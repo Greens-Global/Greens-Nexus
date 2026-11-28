@@ -4009,6 +4009,8 @@ def _run_migrations():
         # plan): create_all builds the table, with RLS disabled.
         # models.ConstructionBudgetLine, construction_budget.py.
         "ALTER TABLE construction_budget_lines ENABLE ROW LEVEL SECURITY",
+        # Draws on a job's budget (Neil, 11/28/2026): models.ConstructionDraw, construction_draws.py.
+        "ALTER TABLE construction_draws ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6129,6 +6131,8 @@ from routers import construction_outside as construction_outside_router  # noqa:
 app.include_router(construction_outside_router.router)  # Construction: outside links - send, list, revoke (Round Three item 4, 11/11/2026)
 from routers import construction_budget as construction_budget_router  # noqa: E402 - construction_budget_lines: create_all + explicit RLS line
 app.include_router(construction_budget_router.router)  # Construction: a job's budget line by line, kept beside Committed and Actual (Neil, 11/28/2026)
+from routers import construction_draws as construction_draws_router  # noqa: E402 - construction_draws: create_all + explicit RLS line
+app.include_router(construction_draws_router.router)  # Construction: draws on a job's budget lines, proposed from the books (Neil, 11/28/2026)
 app.include_router(construction_outside_router.public_router)  # Construction: an outside link's page - one RFI or one sub's punch list, no login (11/11/2026)
 from routers import notes_diagram as notes_diagram_router  # noqa: E402 - one nexus_settings row, no new table
 app.include_router(notes_diagram_router.router)  # Notes boards: Diagram From a Sentence - OFF unless AI is on for Nexus AND a Super Administrator turns it on (Neil, 11/08/2026)

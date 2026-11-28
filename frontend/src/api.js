@@ -3849,6 +3849,14 @@ api.removeCommitmentWaiver = (id, waiverId) => _post(`/construction/commitments/
 api.addBudgetLine = (jobId, data) => _post(`${_jp(jobId)}/budget-lines`, data);
 api.addBudgetLines = (jobId, lines) => _post(`${_jp(jobId)}/budget-lines/bulk`, { lines });
 api.updateBudgetLine = (id, data) => req(`/construction/budget-lines/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+// Draws on a job's budget lines (Neil, 11/28/2026; routers/construction_draws.py): proposed from the
+// books, kept by the job's managers with Accounting access. Never cached - a draw is worked on.
+api.getJobDraws = (jobId) => req(`${_jp(jobId)}/draws`);
+api.startJobDraw = (jobId, data) => _post(`${_jp(jobId)}/draws`, data);
+api.getDraw = (id) => req(`/construction/draws/${encodeURIComponent(id)}`, { timeoutMs: 60_000 });
+api.updateDraw = (id, data) => req(`/construction/draws/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+api.proposeDraw = (id) => _post(`/construction/draws/${encodeURIComponent(id)}/propose`, {});
+api.setDrawStatus = (id, data) => _post(`/construction/draws/${encodeURIComponent(id)}/status`, data);
 // The client and cost codes, read from Intacct (Round Three item 2, 11/11/2026;
 // routers/construction_subs.py and construction_money.py).
 api.searchJobCustomers = (jobId, q) => req(`${_jp(jobId)}/customers?q=${encodeURIComponent(q)}`);
