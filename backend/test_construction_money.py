@@ -43,6 +43,7 @@ os.environ["NEXUS_SKIP_AUTH"] = "true"
 os.environ.pop("ANTHROPIC_API_KEY", None)
 
 import cache                 # noqa: E402
+import construction_changes    # noqa: E402
 import construction_money    # noqa: E402
 import models                # noqa: E402
 from construction_jobs_testkit import (A, ADMIN, CREW, MGR_A, MGR_A2, MGR_B, JobsBase)  # noqa: E402
@@ -427,6 +428,19 @@ class MoneyTests(JobsBase):
         # max(65,000 + 1,200, 51,300 + 0)
         self.assertEqual(body["forecast"], 66200.0)
         self.assertEqual(body["variance"], -1200.0)
+        # 11/28/2026: signing a change order adds it to the job's contract value
+        # (construction_changes.apply). One that is applied is already in the
+        # budget - it used to be added a second time.
+        job = self.db.get(models.ConstructionProject, "pa")
+        first = self.db.query(CO).filter(CO.project_id == "pa", CO.number == "CO-001").one()
+        self.assertTrue(construction_changes.apply(self.db, job, first))
+        self.db.commit()
+        self.assertEqual(job.contract_value, 65000.0)
+        body = self.money().json()
+        self.assertEqual(body["budget"], {"amount": 65000.0, "contractValue": 65000.0, "approvedChanges": 5000.0, "source": "contract"})
+        self.assertEqual((body["changes"]["approved"], body["forecast"]), (5000.0, 66200.0))
+        self.assertTrue(next(c for c in body["changes"]["rows"] if c["number"] == "CO-001")["applied"])
+        job.contract_value = 60000.0
         self.db.query(CO).filter(CO.project_id.in_(["pa", "pb"])).delete(synchronize_session=False)
         self.db.commit()
 
