@@ -3844,6 +3844,11 @@ api.addCommitment = (jobId, data) => _post(`${_jp(jobId)}/commitments`, data);
 api.updateCommitment = (id, data) => req(`/construction/commitments/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
 api.addCommitmentWaiver = (id, data) => _post(`/construction/commitments/${encodeURIComponent(id)}/waivers`, data);
 api.removeCommitmentWaiver = (id, waiverId) => _post(`/construction/commitments/${encodeURIComponent(id)}/waivers/${encodeURIComponent(waiverId)}/remove`, {});
+// A job's budget, line by line (Neil, 11/28/2026; routers/construction_budget.py): read with the
+// job's Money (getJobMoney -> budgetLines), kept by its managers with Accounting access.
+api.addBudgetLine = (jobId, data) => _post(`${_jp(jobId)}/budget-lines`, data);
+api.addBudgetLines = (jobId, lines) => _post(`${_jp(jobId)}/budget-lines/bulk`, { lines });
+api.updateBudgetLine = (id, data) => req(`/construction/budget-lines/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
 // The client and cost codes, read from Intacct (Round Three item 2, 11/11/2026;
 // routers/construction_subs.py and construction_money.py).
 api.searchJobCustomers = (jobId, q) => req(`${_jp(jobId)}/customers?q=${encodeURIComponent(q)}`);

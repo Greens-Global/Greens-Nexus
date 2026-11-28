@@ -4005,6 +4005,10 @@ def _run_migrations():
         # loan_guarantees.py.
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS recourse VARCHAR DEFAULT ''",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS guarantors JSON DEFAULT '[]'",
+        # A job's budget, line by line (Neil, 11/28/2026 - the development money
+        # plan): create_all builds the table, with RLS disabled.
+        # models.ConstructionBudgetLine, construction_budget.py.
+        "ALTER TABLE construction_budget_lines ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6123,6 +6127,8 @@ from routers import construction_drawings as construction_drawings_router  # noq
 app.include_router(construction_drawings_router.router)  # Construction: the drawing register, current set and superseded revisions (Round Two item 9, 11/06/2026)
 from routers import construction_outside as construction_outside_router  # noqa: E402 - construction_outside_links: create_all + explicit RLS line
 app.include_router(construction_outside_router.router)  # Construction: outside links - send, list, revoke (Round Three item 4, 11/11/2026)
+from routers import construction_budget as construction_budget_router  # noqa: E402 - construction_budget_lines: create_all + explicit RLS line
+app.include_router(construction_budget_router.router)  # Construction: a job's budget line by line, kept beside Committed and Actual (Neil, 11/28/2026)
 app.include_router(construction_outside_router.public_router)  # Construction: an outside link's page - one RFI or one sub's punch list, no login (11/11/2026)
 from routers import notes_diagram as notes_diagram_router  # noqa: E402 - one nexus_settings row, no new table
 app.include_router(notes_diagram_router.router)  # Notes boards: Diagram From a Sentence - OFF unless AI is on for Nexus AND a Super Administrator turns it on (Neil, 11/08/2026)

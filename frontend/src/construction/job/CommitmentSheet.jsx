@@ -55,7 +55,7 @@ function FileAttach({ projectId, url, name, onChange, label }) {
 // The cost code (Round Three, 11/11/2026): an Intacct item, the same code the
 // job's cost lines carry, so Committed sits beside Actual per code. The list
 // is the server's (the job's own codes first); typing one not listed is fine.
-function CostCodeRow({ projectId, value, onChange }) {
+export function CostCodeRow({ projectId, value, onChange, desc = 'The Intacct item its costs post to. Left empty, it counts under No Cost Code.' }) {
   const [codes, setCodes] = useState([]);
   useEffect(() => {
     let live = true;
@@ -65,7 +65,7 @@ function CostCodeRow({ projectId, value, onChange }) {
     return () => { live = false; };
   }, [projectId]);
   return (
-    <SettingRow title="Cost Code" htmlFor="cm-code" desc="The Intacct item its costs post to. Left empty, it counts under No Cost Code."
+    <SettingRow title="Cost Code" htmlFor="cm-code" desc={desc}
       control={(
         <span>
           <input id="cm-code" aria-label="Cost Code" className="form-input" list="cm-code-list" style={{ width: 'min(240px, 52vw)' }}

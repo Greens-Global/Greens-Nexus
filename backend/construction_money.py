@@ -384,12 +384,17 @@ def unapplied_approved(changes: list) -> float:
     return round(sum(c["amount"] for c in changes or [] if c["state"] == "approved" and not c.get("applied")), 2)
 
 
-def budget_of(p, approved_changes: float, not_in_contract: float | None = None) -> dict:
-    """The job's budget: its contract value plus the approved changes that
-    value does not hold yet (`not_in_contract`; None = all of them, for a
-    caller that has not read which are applied). `approvedChanges` is every
-    approved change, for the screen."""
+def budget_of(p, approved_changes: float, not_in_contract: float | None = None, lines_total: float | None = None) -> dict:
+    """The job's budget. With budget lines (construction_budget, 11/28/2026):
+    their total plus every approved change (`source: lines`) - the contract
+    value is then the client's side only. Without: the contract value plus
+    the approved changes that value does not hold yet (`not_in_contract`;
+    None = all of them, for a caller that has not read which are applied).
+    `approvedChanges` is every approved change, for the screen."""
     cv = round(float(getattr(p, "contract_value", 0) or 0), 2)
+    if lines_total:
+        return {"amount": round(lines_total + approved_changes, 2), "contractValue": cv,
+                "approvedChanges": round(approved_changes, 2), "source": "lines", "linesTotal": round(lines_total, 2)}
     extra = approved_changes if not_in_contract is None else not_in_contract
     return {"amount": round(cv + extra, 2) if cv else 0.0, "contractValue": cv,
             "approvedChanges": round(approved_changes, 2), "source": "contract"}
