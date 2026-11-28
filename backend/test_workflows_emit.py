@@ -196,3 +196,45 @@ def test_emit_past_depth_two_writes_nothing(db, employee_row):
         emit.CURRENT_RUN.reset(tok)
     db.commit()
     assert db.query(models.WorkflowEvent).count() == 0
+
+
+def _event_count(db):
+    return db.query(models.WorkflowEvent).count()
+
+
+def test_a_batch_holds_its_events_and_writes_them_together(db, employee_row):
+    emit_mod = importlib.import_module("workflows.emit")
+    before = _event_count(db)
+    with emit_mod.batched(db):
+        workflows.emit(db, "employee.status_changed", subject=employee_row, actor="a@x.com")
+        workflows.emit(db, "employee.status_changed", subject=employee_row, actor="b@x.com")
+        assert len(emit_mod.buffered()) == 2
+        assert _event_count(db) == before          # held, nothing written yet
+    assert _event_count(db) == before + 2
+    assert emit_mod.buffered() is None
+
+
+def test_write_buffered_ends_the_batch_so_a_later_emit_is_written_at_once(db, employee_row):
+    """An emit after the caller's final write (the record observer during the
+    commit's own flush) must land inside that commit, never wait for the
+    block to close after it."""
+    emit_mod = importlib.import_module("workflows.emit")
+    before = _event_count(db)
+    with emit_mod.batched(db):
+        workflows.emit(db, "employee.status_changed", subject=employee_row)
+        emit_mod.write_buffered(db)
+        assert _event_count(db) == before + 1
+        workflows.emit(db, "employee.status_changed", subject=employee_row)
+        assert _event_count(db) == before + 2      # written at once, not held
+    assert _event_count(db) == before + 2
+
+
+def test_a_batch_whose_work_fails_writes_nothing(db, employee_row):
+    emit_mod = importlib.import_module("workflows.emit")
+    before = _event_count(db)
+    with pytest.raises(RuntimeError):
+        with emit_mod.batched(db):
+            workflows.emit(db, "employee.status_changed", subject=employee_row)
+            raise RuntimeError("the import failed")
+    assert _event_count(db) == before
+    assert emit_mod.buffered() is None

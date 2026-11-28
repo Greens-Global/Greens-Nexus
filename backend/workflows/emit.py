@@ -242,12 +242,16 @@ def buffered() -> Optional[list]:
 
 def write_buffered(db) -> None:
     """Write what the open `batched` block holds now - before the caller's
-    own commit, so the events commit with the change. Never raises."""
+    own commit, so the events commit with the change - and END the batch:
+    an emit after this (the record observer during the commit's own flush)
+    is written at once, inside that commit, never held until the block
+    closes after it. Never raises."""
     rows = _BUFFER.get()
+    if rows is None:
+        return
+    _BUFFER.set(None)
     if rows:
-        out = list(rows)
-        del rows[:]
-        _write_safely(db, out)
+        _write_safely(db, list(rows))
 
 
 @contextlib.contextmanager
