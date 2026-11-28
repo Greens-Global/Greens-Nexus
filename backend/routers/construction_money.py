@@ -105,7 +105,7 @@ def _money_context(project_id: str, user: dict = Depends(get_current_user), db: 
     return {
         "allowed": True, "jobId": p.id, "link": _link(p), "currency": (p.currency or "USD").upper(),
         "asOf": _today(db, p), "allowedEntities": acct.allowed_entities(user, db),
-        "budget": money.budget_of(p, approved),
+        "budget": money.budget_of(p, approved, money.unapplied_approved(changes)),
         "changes": {"rows": changes, "approved": approved, "pending": pending},
         "spend": spend, "committed": money.requested_not_billed(spend, p.currency or "USD"),
         "canMap": _may_review(db, user, p),
@@ -176,7 +176,7 @@ def _flag_context(user: dict = Depends(get_current_user), db: Session = Depends(
         changes = money.job_changes(db, p.id)
         approved = sum(c["amount"] for c in changes if c["state"] == "approved")
         jobs.append({"id": p.id, **_link(p), "today": _today(db, p),
-                     "budget": money.budget_of(p, approved)["amount"], "committed": committed.get(p.id, 0.0),
+                     "budget": money.budget_of(p, approved, money.unapplied_approved(changes))["amount"], "committed": committed.get(p.id, 0.0),
                      "pending": sum(c["amount"] for c in changes if c["state"] == "pending"),
                      "commitments": money.job_commitments(db, p.id)})
     return {"jobs": jobs, "allowed": acct.allowed_entities(user, db)}

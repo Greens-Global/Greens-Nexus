@@ -262,8 +262,10 @@ PENDING_CHANGE = {"awaiting_approval", "sent"}
 
 def job_changes(db: Session, project_id: str) -> list:
     """The job's change orders as [{id, number, title, status, state:
-    approved|pending, amount}] - read only, from construction_change_orders
-    (phase 3, routers/construction_handover.py owns every write)."""
+    approved|pending, amount, applied}] - read only, from
+    construction_change_orders (phase 3, routers/construction_handover.py owns
+    every write). `applied`: signing already moved the job's contract value
+    by it (construction_changes.apply)."""
     co = models.ConstructionChangeOrder
     rows = (db.query(co)
             .filter(co.project_id == project_id, co.deleted_at == "",
@@ -271,7 +273,7 @@ def job_changes(db: Session, project_id: str) -> list:
             .order_by(co.number, co.created_at).all())
     return [{"id": r.id, "title": r.title or "", "number": r.number or "",
              "status": r.status, "state": "approved" if r.status in APPROVED_CHANGE else "pending",
-             "amount": round(float(r.amount or 0.0), 2)} for r in rows]
+             "amount": round(float(r.amount or 0.0), 2), "applied": bool(r.applied_at)} for r in rows]
 
 
 # ── Spend tagged to the job in Nexus ────────────────────────────────────────
@@ -374,9 +376,22 @@ def worked_out(*, actual: float | None, budget: float, committed: float, pending
             "overBudget": bool(budget) and (act + committed) > budget}
 
 
-def budget_of(p, approved_changes: float) -> dict:
+def unapplied_approved(changes: list) -> float:
+    """Approved change orders the job's contract value does not hold yet.
+    Signing a change order adds its amount to the contract value
+    (construction_changes.apply), so one that is applied is already in the
+    budget - adding it again counted it twice (found 11/28/2026)."""
+    return round(sum(c["amount"] for c in changes or [] if c["state"] == "approved" and not c.get("applied")), 2)
+
+
+def budget_of(p, approved_changes: float, not_in_contract: float | None = None) -> dict:
+    """The job's budget: its contract value plus the approved changes that
+    value does not hold yet (`not_in_contract`; None = all of them, for a
+    caller that has not read which are applied). `approvedChanges` is every
+    approved change, for the screen."""
     cv = round(float(getattr(p, "contract_value", 0) or 0), 2)
-    return {"amount": round(cv + approved_changes, 2) if cv else 0.0, "contractValue": cv,
+    extra = approved_changes if not_in_contract is None else not_in_contract
+    return {"amount": round(cv + extra, 2) if cv else 0.0, "contractValue": cv,
             "approvedChanges": round(approved_changes, 2), "source": "contract"}
 
 
