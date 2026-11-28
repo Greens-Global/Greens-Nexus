@@ -1048,7 +1048,7 @@ export const DOCS = [
       },
     ],
     features: [
-      { name: 'Documents', desc: 'One list of every document you may see, with who it is for, where it stands, the company and the last update. The views on the left narrow it: Needs Me, All Documents, My Drafts, Out For Signature, Signed, HR Records (People editors), Archived and your folders (an empty folder is folded away under Show Empty Folders). The list shows 12 documents a page, grouped by This Week, Earlier This Month and Older, each row with its kind and folder under the name; the Company, Status and Type chips above it narrow the page further. One search covers title, person, signer and tag. Click a row and it opens beside the list with the page, who signed and who is next, its versions, and Open, Download, Remind, Send For Signature, Folder And Tags, Duplicate, Archive and Delete (drafts, press and hold).' },
+      { name: 'Documents', desc: 'One list of every document you may see, with who it is for, where it stands, the company and the last update. The views on the left narrow it: Needs Me, All Documents, My Drafts, Out For Signature, Signed, HR Records (People editors), Archived and your folders. One search covers title, person, signer and tag. Click a row and it opens beside the list with the page, who signed and who is next, its versions, and Open, Download, Remind, Send For Signature, Folder And Tags, Duplicate, Archive and Delete (drafts, press and hold).' },
       { name: 'Templates', desc: 'A board of category cards (HR, Legal, Finance, Operations, Sales, Job Description, Offer Letter...) - a category with no templates has no card. Each card names its first templates and says whether anything still needs publishing; Open shows that category\'s list, and a template started there lands in it. Every template has one status: Draft, Published, Unpublished Changes or Archived. Use Template makes a document from what is published. Click a row for the page, Publish, Edit, Change Department, Duplicate, Archive and Delete (press and hold). The letterheads they print on are Settings > Branding & Email > Letterheads.' },
       { name: 'Nexus Sign', desc: 'Envelopes with statuses: Awaiting Signatures, Partially Executed, Fully Executed, Declined, Voided, Expired. Each signer shows Waiting, Notified, Viewed or Signed. Signed Time Sheets are not listed here: they open from the Time Sheet (Open Signed Copy) for the employee, the approving manager, the company HR contact, Full HR and Super Administrators only.' },
       { name: 'Signing Fields', desc: 'Signature, Initials, Name, Date Signed, Text, Checkbox, Dropdown, Radio and File Upload.' },
@@ -1072,7 +1072,7 @@ export const DOCS = [
     tagline: 'Shared company passwords, kept by their owners, opened by the people who need them.',
     where: 'Dashboard > Passwords',
     access: 'Anyone with the Passwords grant (listed as Passwords in Roles & Access). The grant is given on purpose per role; it is never part of a default bundle, and the tab shows only for people who hold it.',
-    purpose: 'Passwords stores company logins so they are never shared in chat or spreadsheets. It is one list: a search box, one sentence and one row per login. Every login has an owner and says who can open it: its department, a whole company, an Access Group or named people - or view only, for people who need to know a login exists. Everyone else with Passwords can see it exists and ask for timed access. Critical logins are opened only by their owners, the department head, admins and the people named on them. Your Personal Vault is a section of the same list, private, locked with your own password, and nobody else - admins included - can read it.',
+    purpose: 'Passwords stores company logins so they are never shared in chat or spreadsheets. It is one list: a search box, one sentence and one row per login. On a computer each row lines up under Login, Username, Department, Owner and Status, and a click on a heading sorts the list by it; the views (All Logins, Mine, Shared With Me, Needs Attention, No Backup Owner) and every department stand on the left, each with its count. Every login has an owner and says who can open it: its department, a whole company, an Access Group or named people - or view only, for people who need to know a login exists. Everyone else with Passwords can see it exists and ask for timed access. Critical logins are opened only by their owners, the department head, admins and the people named on them. Your Personal Vault is a section of the same list, private, locked with your own password, and nobody else - admins included - can read it.',
     gains: [
       'No more passwords in email, chat or sticky notes.',
       'Every reveal, copy, share and change is logged, with who and when.',
@@ -1107,7 +1107,7 @@ export const DOCS = [
       {
         title: 'Save Your Own Password',
         steps: [
-          'Click + New > Personal Login, or the Personal line in the list. The first time, choose a Personal Vault password.',
+          'Click + New > Personal Login, or Personal beside the list title (on a phone, the Personal line under the list). The first time, choose a Personal Vault password.',
           'Fill in the name, username and password, then save. No one else can see it.',
           'The vault locks itself when the unlock window ends (Settings > Security), or when you click Lock Now.',
         ],
@@ -1129,7 +1129,7 @@ export const DOCS = [
       { name: 'Breach Check', desc: 'Every saved password is checked against Have I Been Pwned (only the first five characters of a scrambled code leave Nexus, never the password), and again every day. A leaked one shows Found in a Breach, and its owners get a bell. It means that exact password is on public lists of leaked passwords - even one you made up yourself, like a keyboard pattern, is often there. Change it with Generate.' },
       { name: 'Six-Digit Codes', desc: 'A login whose site asks for a 6-digit code can hold its authenticator key. Whoever can open the login sees the current code next to the password (and a Code button on the row), so nobody waits on one person\'s phone.' },
       { name: 'Where From', desc: 'Activity records the network address and browser of every reveal, copy and change.' },
-      { name: 'Personal Vault', desc: 'A folded section of the list. Private, encrypted, locked with your own password (10 characters or more). Each row can carry a link, so Open copies the password and takes you to the site. Reset the vault password with a code if you forget it.' },
+      { name: 'Personal Vault', desc: 'Opened with the Personal button beside the list title on a computer; a folded line under the list on a phone. Private, encrypted, locked with your own password (10 characters or more). Each row can carry a link, so Open copies the password and takes you to the site. Reset the vault password with a code if you forget it.' },
       { name: 'Import and Trash', desc: '+ New > Import From a Spreadsheet: Download the Template first - its Company column lists your companies and its Department column only the departments of the company picked on that row. Any Excel or CSV file you already keep works too: match its columns to ours (guessed from the headers), review what is missing and what the vault already holds, pick a fallback department, a backup owner, a location and who can open them - the department each login lists plus any departments, companies, groups or people you add - and import. Removed logins sit in the Trash (under "...") until recovered or deleted for good. Deleting for good takes two people: whoever moved a login to the trash cannot also erase it while it has another owner - that owner (who gets a bell) or an admin confirms.' },
       { name: 'Activity', desc: 'Under "...". Your own actions and every action on the logins you own or manage, searchable by person, login, action and date. Admins see everything.' },
     ],
@@ -1143,7 +1143,7 @@ export const DOCS = [
     },
     tips: [
       'Star the logins you use most; Favorites keeps them at the top of the list.',
-      'Forgot your Personal Vault password? Click Unlock, then Forgot Password. You will verify with a code first.',
+      'Forgot your Personal Vault password? Click Personal, then Forgot Password. You will verify with a code first.',
     ],
   },
   {
@@ -1347,8 +1347,8 @@ export const DOCS = [
       {
         title: 'Get a Report by Email',
         steps: [
-          'Open Reports > Reports and find the report (search, or your favorites).',
-          'Open it to read it as a table, or download it as XLSX, PDF or CSV.',
+          'Open Reports > Reports Center and find the report (search, your favorites, or Monthly Required at the top).',
+          'Open it to read it as a table, set its columns and filters, then Export it as Excel, CSV or PDF - or Memorize it to rerun it the same way.',
           'Click Schedule on its row to email it on a schedule to people you pick (once scheduled reports are switched on); Reports > Scheduled lists every schedule, with Send Now.',
         ],
       },
@@ -1356,9 +1356,9 @@ export const DOCS = [
     features: [
       { name: 'Dashboard', desc: 'Overview (units by facility, Needs Attention, rented units over time, move-ins and move-outs, and the Facility Scorecard), Ops Budget (each site against plan and last year), Portfolio (the Daily Flash for any set of properties you pick), Site Map (the facility\'s 3D site model with Occupancy, Days Vacant, Market and Maintenance layers) and Customer Map (where each facility\'s customers live, with the trade area figures - nothing personal behind a dot).' },
       { name: 'Facilities', desc: 'Collections (Past Due by Age, Tenants Past Due, Failed Payments in the last 31 days, the past-due balance over time), Units & Pricing (unit types by empty rent, Tenants Under Street Rate, Off-Market Units with the reason) and Facility Tasks (overlocks to place, locks to remove, open tasks and leads from Cubby, scheduled move-outs and upcoming move-ins).' },
-      { name: 'Pricing', desc: 'The CMA in four screens - CMA Overview, Comp Set & Manual Entry, Rate History, Review & Push - then Pricing Insights (ranked insights from Cubby\'s pricing, the rent roll and the market) with Competitive Pricing, Trends, Standard Rates, ECRI, Revenue at Risk and Discounts. Competitor rates come from the StorTrack feed, each competitor\'s own pricing page (read once a day) and rates people record by hand. The suggested rate is the market median moved by how full we are, held to a 10% step.' },
-      { name: 'ECRI Management', desc: 'Rent changes for existing tenants: Tenants, Strategies and Rent Changes (batches from Draft to Applied). Managers and above, or an Operations Full grant.' },
-      { name: 'Reports', desc: 'Reports (the library: open any report as a table, download XLSX, PDF or CSV), Scheduled (reports emailed on a schedule), Report Builder (your own metrics from a dataset, saved, shared and scheduled) and Quick Exports (every list on the other screens, plus Cubby\'s Rent Roll and Aged Receivables).' },
+      { name: 'Revenue Management', desc: 'One menu with two sections. Rate Management: the CMA in four screens - CMA Overview, Comp Set & Manual Entry, Rate History, Review & Push - then Pricing Insights (ranked insights from Cubby\'s pricing, the rent roll and the market) with Competitive Pricing, Trends, Standard Rates, ECRI, Revenue at Risk and Discounts. Competitor rates come from the StorTrack feed, each competitor\'s own pricing page (read once a day) and rates people record by hand. The suggested rate is the market median moved by how full we are, held to a 10% step.' },
+      { name: 'ECRI Management', desc: 'The second section of Revenue Management - rent changes for existing tenants: Tenants (each with their rate history and a comments log), Strategies and Rent Changes (batches from Draft to Applied). Managers and above, or an Operations Full grant.' },
+      { name: 'Reports', desc: 'Reports Center (Monthly Required pinned on top, your Memorized Reports - a report saved with its filters and columns, rerun in one click - then every report: open it as a table, add preset columns, show, hide, reorder, sort and filter columns, Export as Excel, CSV or PDF), Scheduled (reports emailed on a schedule), Report Builder (your own metrics from a dataset, saved, shared and scheduled) and Quick Exports (every list on the other screens, plus Cubby\'s Rent Roll and Aged Receivables).' },
       { name: 'Find a Unit or Tenant', desc: 'The search box at the top looks across every facility.' },
       { name: 'Refresh', desc: 'Asks Cubby for a fresh copy now. The header shows when the last sync ran.' },
       { name: 'Settings', desc: 'Push to Cubby (off by default) and the Unit Rules - which unit types are mailboxes, and which records are not units at all - are Settings > Operations.' },
@@ -1469,7 +1469,7 @@ export const DOCS = [
         title: 'Open and Update an Asset',
         steps: [
           'Click an asset in the portfolio (Tiles, List or the Map), or search for it.',
-          'Use the strip across the top: Overview, Maintenance, Records and Timeline for a property; Overview and Records for a vehicle or equipment. Under Records, pick the collection (for example Warranties or Inspections).',
+          'Use the strip across the top: Overview, Maintenance, Records and Timeline for a property; Overview and Records for a vehicle or equipment. Under Records, pick the collection (for example Warranties or Inspections). Plans & Docs is always first in the list; a collection with nothing in it yet shows as an Add row below.',
           'On the Overview, the Details card holds the asset\'s fields: change them and click Save Changes (Cancel drops them). Rows in Records are added and changed in place.',
           'Only what you changed is saved. If someone else changed the same row first, Nexus keeps theirs, reloads and says so - your version is kept on this device for the session.',
         ],

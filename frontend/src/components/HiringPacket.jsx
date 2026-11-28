@@ -130,11 +130,12 @@ function StatusChip({ label, tone }) {
 }
 
 // ── HR's own signature, full screen (same as the timesheet review) ───────────
+// layer: above this z 4300 screen, or the signature pad opens behind it.
 export function PacketSigner({ partyId, onClose, onDone, toastOk, toastErr }) {
   if (!partyId) return null;
   return createPortal(
     <div style={{ position: 'fixed', inset: 0, zIndex: 4300, background: 'var(--bg, #f4f5f7)', display: 'flex', flexDirection: 'column' }}>
-      <SignModal partyId={partyId} onClose={onClose} onDone={onDone}
+      <SignModal partyId={partyId} layer={3000} onClose={onClose} onDone={onDone}
         toastOk={toastOk || (() => {})} toastErr={toastErr || (() => {})} />
     </div>, document.body);
 }
@@ -262,7 +263,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
   const companyPicker = lockCompany ? (
     <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{company}</span>
   ) : (
-    <select className={inline ? 'nx-dl-chip' : 'form-input'} style={inline ? undefined : { width: 240, maxWidth: '100%' }} value={companyId} onChange={e => setCompanyId(e.target.value)} aria-label="Company">
+    <select className={inline ? 'form-input nx-dl-chip' : 'form-input'} style={inline ? undefined : { width: 240, maxWidth: '100%' }} value={companyId} onChange={e => setCompanyId(e.target.value)} aria-label="Company">
       <option value="">All Companies</option>
       {entities.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
     </select>

@@ -2,6 +2,7 @@ import { msalInstance, msalReady } from './msalInstance';
 import { apiTokenRequest, loginRequest } from './authConfig';
 import { BFF_MODE, csrfToken, bffLogin } from './bffAuth';
 import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/storageView';
+import { sessionDead401 } from './lib/session401';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -303,15 +304,6 @@ export function withFreshReads(fn) {
 }
 const freshPath = (path) => (/[?&]fresh=/.test(path) ? path : `${path}${path.includes('?') ? '&' : '?'}fresh=1`);
 
-async function _isTierRefusal(res) {
-  try {
-    const body = await res.clone().json();
-    return body?.detail === 'Insufficient permissions';
-  } catch {
-    return false;
-  }
-}
-
 async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
   if (_freshReads > 0 && attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && freshScoped(path)) path = freshPath(path);
   const authHeader = await getAuthHeader(tokenRefreshed);
@@ -358,14 +350,13 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
   }
   _emitApiRequest(path, options, res.status, _startedAt, _apiBodyWanted(path, res) ? res.clone() : null);
 
+  // Only the sign-in check's own 401 is a dead sign-in (lib/session401.js). A
+  // route's 401 - "Insufficient permissions", Egnyte refusing its token - is an
+  // ordinary refusal: never sent again, never a trip to sign-in.
+  const dead = await sessionDead401(res);
   // BFF mode: a 401 means the session cookie is dead/absent -> server-side login
   // (the replacement for MSAL's token-refresh + interactive reauth).
-  // A tier gate (auth.require_level) answers 401 "Insufficient permissions" to
-  // a person who IS signed in. That is a refusal, not a dead session: retrying
-  // or sending them through a full-page sign-in fixes nothing (11/20/2026).
-  if (res.status === 401 && await _isTierRefusal(res)) {
-    // fall through to the ordinary error handling below
-  } else if (res.status === 401 && BFF_MODE) {
+  if (dead && BFF_MODE) {
     // A 401 is usually TRANSIENT, not a dead session: the server's silent token
     // refresh raced this request, or Microsoft blipped for a moment. Retry once
     // (letting that settle) BEFORE the jarring full-page re-login - so a user
@@ -376,10 +367,10 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
       return req(path, options, attempt, true);
     }
     bffLogin();
-  } else if (res.status === 401 && !tokenRefreshed) {
+  } else if (dead && !tokenRefreshed) {
     // On 401 (expired token), force-refresh MSAL token and retry once
     return req(path, options, attempt, true);
-  } else if (res.status === 401 && tokenRefreshed) {
+  } else if (dead && tokenRefreshed) {
     // Still 401 after a forced refresh: the token is dead and silent renewal can't
     // fix it - recover with a guarded top-level interactive login.
     _maybeReauth();
@@ -465,21 +456,17 @@ async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) 
     }
     throw _networkError(err);
   }
-  // A tier gate (auth.require_level) answers 401 "Insufficient permissions" to
-  // a person who IS signed in. That is a refusal, not a dead session: retrying
-  // or sending them through a full-page sign-in fixes nothing (11/20/2026).
-  if (res.status === 401 && await _isTierRefusal(res)) {
-    // fall through to the ordinary error handling below
-  } else if (res.status === 401 && BFF_MODE) {
+  const dead = await sessionDead401(res);   // as in req(): a route's own 401 is not a dead sign-in
+  if (dead && BFF_MODE) {
     // Same as req(): absorb a transient 401 with one retry before a full-page re-login.
     if (!tokenRefreshed) {
       await new Promise(r => setTimeout(r, 700));
       return reqBlob(path, options, attempt, true);
     }
     bffLogin();
-  } else if (res.status === 401 && !tokenRefreshed) {
+  } else if (dead && !tokenRefreshed) {
     return reqBlob(path, options, attempt, true);
-  } else if (res.status === 401 && tokenRefreshed) {
+  } else if (dead && tokenRefreshed) {
     _maybeReauth();
   }
   if (res.status >= 500 && attempt < MAX_5XX_ATTEMPTS && _isRetryable(options)) {
@@ -1305,7 +1292,7 @@ export const api = {
   reorderPfsProfiles: (ids) => req("/pfs/profile-order", { method: "PUT", body: JSON.stringify({ ids }) }),
   // Leasing: tenants, the rent as it changes, and each month's expected
   // against what the ledger received.
-  getLeasingRentRoll: (year) => req(`/leasing/rent-roll?year=${year}`),
+  getLeasingRentRoll: (year) => req(`/leasing/rent-roll?year=${year}`, { timeoutMs: 120_000 }),
   getLeasingCustomers: () => req("/leasing/customers"),
   createLeasingLease: (body) => req("/leasing/leases", { method: "POST", body: JSON.stringify(body) }),
   updateLeasingLease: (id, body) => req(`/leasing/leases/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -1344,6 +1331,8 @@ export const api = {
   // Operations (storage facilities): every figure on the screen, read from Cubby
   getFacilityOps: (fresh) => req(`/facility-ops/summary${fresh ? "?fresh=1" : ""}`),
   facilityOpsLookup: (q) => req(`/facility-ops/lookup?q=${encodeURIComponent(q)}`),
+  // Hours clocked at each store, last complete days (Facility Scorecard, 11/21/2026). Hours and a head count only.
+  getOpsStoreHours: (days = 7) => req(`/facility-ops/store-hours?days=${days}`),
   facilityOpsReport: (kind, facilityId) => req(`/facility-ops/report/${kind}${facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : ""}`),
   // Operations -> Market Rates: competitors and their recorded rates, kept in Nexus
   getOpsMarket: (facilityId) => req(`/facility-ops/market?facility_id=${encodeURIComponent(facilityId)}`),
@@ -2395,7 +2384,7 @@ export const api = {
   // MRI > Leasing (Charmi, Oct 6): the rent roll narrowed to entities /
   // customers, a tenant's customer record (the popover), the team's note per
   // lease, and the ledger sync (link leases to customers, add new tenants).
-  getLeasingRentRollFor:  (year, { entities = [], customers = [] } = {}) => req(`/leasing/rent-roll?year=${year}${entities.length ? `&entities=${encodeURIComponent(entities.join(','))}` : ''}${customers.length ? `&customers=${encodeURIComponent(customers.join(','))}` : ''}`),
+  getLeasingRentRollFor:  (year, { entities = [], customers = [] } = {}) => req(`/leasing/rent-roll?year=${year}${entities.length ? `&entities=${encodeURIComponent(entities.join(','))}` : ''}${customers.length ? `&customers=${encodeURIComponent(customers.join(','))}` : ''}`, { timeoutMs: 120_000 }),   // ~110 ledger reads on a cold cache (11/25)
   getLeasingCustomer:     (code) => req(`/leasing/customers/${encodeURIComponent(code)}`),
   setLeasingNote:         (id, note) => req(`/leasing/leases/${encodeURIComponent(id)}/note`, { method: 'PUT', body: JSON.stringify({ note }) }),
   syncLeasingFromLedger:  () => req('/accounting/leasing/sync', { method: 'POST' }),
@@ -2483,6 +2472,8 @@ export const api = {
   // 18s default, which also used to flag the API as down (see LoansTab).
   deleteLoan:            (id)              => req(`/accounting/loans/${encodeURIComponent(id)}`, { method: 'DELETE', timeoutMs: 60_000 }),
   getLoansByEntity:      (code, to = '')   => req(`/accounting/loans/by-entity/${encodeURIComponent(code)}${to ? `?to=${encodeURIComponent(to)}` : ''}`, { timeoutMs: 120_000 }),
+  // Rate and maturity typed on a property, offered for the loans that lack them (11/19/2026).
+  getLoanTermSuggestions: (month = '')     => req(`/accounting/loans/term-suggestions${month ? `?month=${encodeURIComponent(month)}` : ''}`, { timeoutMs: 60_000 }),
   getLoanEntityNoi:      ({ entities = [], from = '', to = '' } = {}) => req(`/accounting/loans/noi?${new URLSearchParams({ entities: entities.join(','), ...(from ? { from } : {}), ...(to ? { to } : {}) })}`, { timeoutMs: 120_000 }),
   getLoansReviewSlow:    ({ from = '', to = '', entities = [] } = {}) => req(`/accounting/loans/review?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), ...(entities.length ? { entities: entities.join(',') } : {}) })}`, { timeoutMs: 150_000 }),
   getLoanAccountsSlow:   (entity, to = '') => req(`/accounting/loans/accounts?entity=${encodeURIComponent(entity)}${to ? `&to=${encodeURIComponent(to)}` : ''}`, { timeoutMs: 120_000 }),
@@ -2848,6 +2839,10 @@ export const api = {
   opsRevenuePush:       (id, cid, useCubbyDate = false) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/push`, { method: 'POST', body: JSON.stringify({ use_cubby_date: useCubbyDate }), timeoutMs: 60_000 }),
   opsRevenueExport:     (id) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/export`),
   opsRevenueLetters:    (id) => reqBlob(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/letters.pdf`),
+  // A tenant's rate history, Cubby's notes and the comments log (Oct 28 2026 call, B16).
+  opsTenantHistory:     (facilityId, key) => req(`/facility-ops/revenue/tenant-history?${new URLSearchParams({ facility_id: facilityId, key })}`),
+  addOpsTenantComment:  (data) => req('/facility-ops/revenue/tenant-comments', { method: 'POST', body: JSON.stringify(data) }),
+  withdrawOpsTenantComment: (id) => req(`/facility-ops/revenue/tenant-comments/${encodeURIComponent(id)}/withdraw`, { method: 'POST' }),
   // Operations: stores another operator runs (CubeSmart, Oct 20 2026). Upload
   // with commit=false is a validation preview; commit=true saves (upsert).
   getThirdPartyFacilities: () => req('/third-party/ops-facilities'),

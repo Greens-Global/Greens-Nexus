@@ -1771,8 +1771,19 @@ def _team_rows(db: Session, start: str, end: str, only_emails=None, include_fixe
             return True   # no rate row yet = treated as hourly (default)
         return (getattr(r, "pay_type", None) or "hourly") != "fixed"
 
+    # Only OUR STAFF (payroll_staff's rule): an internal identity, or a guest
+    # on payroll. A guest with no pay rate (a family member, an advisor) or an
+    # external never sits on the Time Sheet list (Charmi, 11/25/2026: a family
+    # member's guest login "is external and should not be coming when we open
+    # the timesheet"). Anyone who punched in the period still shows (by_emp).
+    _paid = {(em or "").strip().lower() for em in _rates}
+
+    def _staff(e) -> bool:
+        kind = (getattr(e, "identity_type", "") or "").strip()
+        return kind in payroll_staff.INTERNAL or (kind == "guest" and (e.work_email or "").strip().lower() in _paid)
+
     roster = {(e.work_email or "").lower() for e in db.query(NexusEmployee).all()
-              if e.work_email and _in_roster((e.work_email or "").lower()) and not _left_before(e, start)}
+              if e.work_email and _staff(e) and _in_roster((e.work_email or "").lower()) and not _left_before(e, start)}
     if only_emails is not None:
         roster &= set(only_emails)
 
@@ -8436,6 +8447,18 @@ def my_schedule_live(user: dict = Depends(get_current_user), db: Session = Depen
             team_day = now.astimezone(shift_expect.zone(cfg.get("timeZone") or _DEFAULT_TEAM_TZ)).date()
             expected = shift_expect.expected_starts(db, candidates, team_day)
             late = [em for em in candidates if shift_expect.late_now(team_day, expected.get(em), now)]
+            if late:
+                # Off today is never Late (Amy Bolanos, 11/23/2026) - the no-show
+                # scan's rule: a full day of approved time off excuses any shift;
+                # time off or a company holiday excuses the usual hours.
+                import shift_attendance
+                iso = team_day.isoformat()
+                off_all_day = shift_attendance._leave_dates(db, late, iso, iso, full_day=True)
+                leave = shift_attendance._leave_dates(db, late, iso, iso)
+                holidays = shift_attendance._holiday_dates(db, shift_attendance._people(db, late), iso, iso)
+                late = [em for em in late if (em, iso) not in off_all_day
+                        and not ((expected.get(em) or {}).get("source") == "preset"
+                                 and ((em, iso) in leave or (em, iso) in holidays))]
     n_in = sum(1 for p in people.values() if p["state"] == "working")
     n_break = sum(1 for p in people.values() if p["state"] == "break")
     counts = {"in": n_in, "break": n_break, "late": len(late),

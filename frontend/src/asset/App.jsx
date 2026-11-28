@@ -8,7 +8,7 @@ import { normLabel, genId, toNumber, snapMap } from './lib/format.js';
 import { editGuard } from './lib/editGuard.js';
 import { makeLogEntry, appendLog, diffChanges, recordDisplayName } from './lib/logging.js';
 import {
-  LOG_SECTION_TO_TAB, UNDOABLE_FIELD_KEYS, recordViewsFor, stripTabsFor, recordLabel, recordHint, assetSub, parseAssetSub,
+  LOG_SECTION_TO_TAB, UNDOABLE_FIELD_KEYS, recordViewsFor, listedRecordViews, stripTabsFor, recordLabel, recordHint, assetSub, parseAssetSub,
   PORTFOLIO_TABS, OVERVIEW_SUB, portfolioSub, parsePortfolioSub, portfolioTabLabel,
 } from './lib/navigation.js';
 import { TIMELINE_FIELDS, permitColumns } from './lib/timelineFields.js';
@@ -18,6 +18,7 @@ import { egnyteFolderOf, normalizeEgnyteFolder } from './lib/egnyteFolder.js';
 import { DEFAULT_VIEW, decodeView, encodeView, presetView, normalizeFilters } from './lib/portfolioQuery.js';
 import { exportPortfolioCsv } from './lib/portfolioCsv.js';
 import { useTabSignals } from './lib/tabSignals.js';
+import { useOpenAtTop } from './lib/openAtTop.js';
 import { patchAssetRow } from './lib/assetPatch.js';
 import { unlinkedProperties } from './lib/ledgerMatch.js';
 import { LedgerLinkPanel } from './components/portfolio/LedgerLinkPanel.jsx';
@@ -122,6 +123,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   const [equipmentItemModal, setEquipmentItemModal] = useState(null); // staged Heavy Equipment asset awaiting its paired Item Management entry
   const [lastManageVisit, setLastManageVisit] = useState(() => { try { return localStorage.getItem('nexus_manage_seen') || ''; } catch { return ''; } });
   const [highlight, setHighlight] = useState(null);
+  useOpenAtTop(activeId ? `${activeId}:${view}` : null, highlight);
   const [reportFor, setReportFor] = useState(null);          // Report a Problem on a phone
   const [openTickets, setOpenTickets] = useState(null);      // ids of properties with open tickets, once asked for
   // Ticket bells and emails deep-link here (Property Tickets, Oct 2026): sub
@@ -928,14 +930,14 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   const recordViews = active ? recordViewsFor(assetKind) : [];
   const onRecords = recordViews.includes(view);
   const recCount = (key) => (!active ? 0 : key === 'permit' ? (active.permits || []).length : recordsFor(key).length);
-  const withRows = recordViews.filter((k) => recCount(k) > 0 || k === view);
+  const withRows = listedRecordViews(recordViews, recCount, view);
   const hasTimeline = !!active && ((active.timeline || []).length > 0 || view === 'timeline');
   const openAdd = (coll) => {
     if (coll === 'permit') setModal({ type: 'plist', field: 'permits', index: null, fields: permitColumns(active?.permits) });
     else setModal({ type: 'row', coll, id: null });
   };
   // The asset's tabs (Neil, 11/17/2026): Overview, Maintenance, Records (a dropdown of the
-  // collections that have rows, and "Add ..." for the empty ones), Timeline only when there is
+  // collections that have rows - Plans & Docs always, first - and "Add ..." for the empty ones), Timeline only when there is
   // one, Activity. Vehicles and equipment: Overview, Records, Activity.
   const assetTabs = !active ? [] : stripTabsFor(assetKind).filter(([k]) => k !== 'timeline' || hasTimeline).map(([key, label]) => (key === 'records' ? {
     key: 'records', label,
