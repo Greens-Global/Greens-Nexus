@@ -24,6 +24,7 @@ import { CARD, TONE } from '../ui';
 import { REQUEST_STAGE, WAIVER_KIND, spendTrack, usd } from '../lib/money';
 import ActualLines from './ActualLines';
 import BudgetLines from './BudgetLines';
+import Draws from './Draws';
 
 // Its own chunk: only a manager adding or opening a commitment loads it.
 const CommitmentSheet = lazy(() => import('./CommitmentSheet'));
@@ -235,6 +236,8 @@ export default function MoneyTab({ project, money, onEdit }) {
 
       {/* 11/28/2026: the budget line by line, with Committed and Actual beside each line. */}
       <BudgetLines budget={m.budgetLines} total={m.budget} canEdit={!!m.canMap} onOpen={setBudgetSheet} onDrill={open} />
+      {/* Draws against those lines; read again when the lines change. */}
+      <Draws project={project} refresh={(m.budgetLines?.rows || []).length} />
 
       {actual && (
         <div style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>

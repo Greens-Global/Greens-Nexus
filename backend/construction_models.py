@@ -889,3 +889,34 @@ class ConstructionBudgetLine(Base):
     created_by      = Column(String, default="")
     created_at      = Column(String, default="")
     modified_at     = Column(String, default="")
+
+
+class ConstructionDraw(Base):
+    """A draw on a job's budget (Neil, 11/28/2026 - the development money
+    plan): the cost since the last draw, asked of the lender or the owners
+    line by line against the budget lines. construction_draws.py holds the
+    rules.
+
+    `lines` (JSON list, the budget's order): {lineId, code, label, amount} -
+    what is asked for on each budget line this time. Proposed from the books
+    when the draw starts, changed only while it is a draft. `number` runs 1,
+    2, 3 on the job and is never reused. `through_on` is the day the cost is
+    counted through. `funded_on` / `funded_amount` are the lender's answer,
+    typed. status: draft | submitted | funded | void - never deleted.
+    New table - create_all builds it; RLS line in main.py."""
+    __tablename__ = "construction_draws"
+    id            = Column(String, primary_key=True)
+    project_id    = Column(String, nullable=False, index=True)
+    number        = Column(Integer, default=0)
+    through_on    = Column(String, default="")           # YYYY-MM-DD
+    status        = Column(String, default="draft", index=True)
+    lines         = Column(JSON, default=list)
+    lender        = Column(String, default="")           # who it is asked of
+    notes         = Column(Text, default="")
+    submitted_at  = Column(String, default="")
+    submitted_by  = Column(String, default="")
+    funded_on     = Column(String, default="")           # YYYY-MM-DD
+    funded_amount = Column(Float, nullable=True)
+    created_by    = Column(String, default="")
+    created_at    = Column(String, default="")
+    modified_at   = Column(String, default="")
