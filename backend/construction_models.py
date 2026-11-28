@@ -859,3 +859,33 @@ class ConstructionOutsideLink(Base):
     revoked_by   = Column(String, default="")
     last_used_at = Column(String, default="")
     uses         = Column(Integer, default=0)
+
+
+class ConstructionBudgetLine(Base):
+    """One line of a job's budget (Neil, 11/28/2026 - the development money
+    plan). A job's budget used to be one figure, its contract value; a
+    development needs it line by line: land, hard costs by trade, soft costs,
+    financing, contingency.
+
+    `cost_code` is the Intacct ITEM the job's cost lines carry (the same code
+    a commitment carries), so Budget sits beside Committed and Actual per
+    code. '' = a line with no code (Contingency) - it has a budget and no
+    actual. One line per cost code on a job.
+
+    `amount` is the current budget; a change to it needs a reason, kept as a
+    `budget_line_changed` activity row with before / after. `original_amount`
+    is what the line was first set to. status: active | void - never deleted.
+    New table - create_all builds it; RLS line in main.py."""
+    __tablename__ = "construction_budget_lines"
+    id              = Column(String, primary_key=True)
+    project_id      = Column(String, nullable=False, index=True)
+    cost_code       = Column(String, default="")
+    label           = Column(String, default="")
+    original_amount = Column(Float, default=0.0)
+    amount          = Column(Float, default=0.0)
+    notes           = Column(Text, default="")
+    sort            = Column(Integer, default=0)
+    status          = Column(String, default="active", index=True)
+    created_by      = Column(String, default="")
+    created_at      = Column(String, default="")
+    modified_at     = Column(String, default="")

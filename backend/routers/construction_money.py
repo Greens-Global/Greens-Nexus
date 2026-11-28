@@ -34,6 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import construction_budget
 import construction_company
 import construction_money as money
 import models
@@ -102,10 +103,15 @@ def _money_context(project_id: str, user: dict = Depends(get_current_user), db: 
     approved = round(sum(c["amount"] for c in changes if c["state"] == "approved"), 2)
     pending = round(sum(c["amount"] for c in changes if c["state"] == "pending"), 2)
     spend = money.tagged_spend(db, p.id, viewer=user.get("email") or "")
+    lines = construction_budget.job_lines(db, p.id)
     return {
         "allowed": True, "jobId": p.id, "link": _link(p), "currency": (p.currency or "USD").upper(),
         "asOf": _today(db, p), "allowedEntities": acct.allowed_entities(user, db),
-        "budget": money.budget_of(p, approved, money.unapplied_approved(changes)),
+        "budget": money.budget_of(p, approved, money.unapplied_approved(changes), construction_budget.total(lines)),
+        "budgetLineRows": lines,
+        # The client's contract as it stands (its approved changes in it): what
+        # Left to Bill is worked out from, whatever the budget is made of.
+        "contract": round(float(p.contract_value or 0) + money.unapplied_approved(changes), 2),
         "changes": {"rows": changes, "approved": approved, "pending": pending},
         "spend": spend, "committed": money.requested_not_billed(spend, p.currency or "USD"),
         "canMap": _may_review(db, user, p),
@@ -130,6 +136,7 @@ async def job_money(ctx: dict = Depends(_money_context)):
         return {"allowed": False, "reason": ctx["reason"]}
     allowed = ctx.pop("allowedEntities")
     commitments = ctx.pop("commitmentRows")
+    lines = ctx.pop("budgetLineRows")
     link = ctx["link"]
     out = {**ctx, "book": "accrual", "mapped": bool(link["project"] and link["entity"]), "actual": None, "client": None,
            "booksError": ""}
@@ -154,6 +161,8 @@ async def job_money(ctx: dict = Depends(_money_context)):
             out["booksError"] = str(e.detail)
     out["commitments"] = money.commitments_view(commitments, billed)
     out["committedByCode"] = money.committed_by_code(commitments)
+    # The budget line by line, with Committed and Actual beside each (11/28/2026).
+    out["budgetLines"] = construction_budget.view(lines, out["actual"], out["committedByCode"])
     # The forecast adds what is committed and not billed yet (Round Two item 8).
     out.update(money.worked_out(
         actual=(out["actual"] or {}).get("amount") if out["actual"] else None,
@@ -168,15 +177,19 @@ def _flag_context(user: dict = Depends(get_current_user), db: Session = Depends(
     tab), with each job's budget and requested-not-billed read in one pass."""
     if int(user.get("level") or 0) < money.MIN_LEVEL or not money.has_accounting_grant(user, db):
         return {"jobs": [], "allowed": set()}
+    line_totals = construction_budget.totals_by_job(db, [p.id for p in _visible_projects(db, user)])
+    # A job has a budget to be over once it has a contract value or budget lines.
     rows = [p for p in _visible_projects(db, user)
-            if _may_see_cost(db, user, p) and p.contract_value and (p.intacct_project_id or "") and (p.intacct_entity or "")]
+            if _may_see_cost(db, user, p) and (p.contract_value or line_totals.get(p.id))
+            and (p.intacct_project_id or "") and (p.intacct_entity or "")]
     committed = money.committed_by_job(db, rows)
     jobs = []
     for p in rows:
         changes = money.job_changes(db, p.id)
         approved = sum(c["amount"] for c in changes if c["state"] == "approved")
         jobs.append({"id": p.id, **_link(p), "today": _today(db, p),
-                     "budget": money.budget_of(p, approved, money.unapplied_approved(changes))["amount"], "committed": committed.get(p.id, 0.0),
+                     "budget": money.budget_of(p, approved, money.unapplied_approved(changes), line_totals.get(p.id))["amount"],
+                     "committed": committed.get(p.id, 0.0),
                      "pending": sum(c["amount"] for c in changes if c["state"] == "pending"),
                      "commitments": money.job_commitments(db, p.id)})
     return {"jobs": jobs, "allowed": acct.allowed_entities(user, db)}
