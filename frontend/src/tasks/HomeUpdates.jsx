@@ -290,7 +290,7 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
           <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${NX.blue}1f`, color: NX.blue }}><Activity size={15} /></span>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Updates</h2>
         </span>
-        <span style={{ fontSize: 13, color: NX.faint }}>
+        <span style={{ fontSize: 13, color: NX.faint, fontWeight: 600 }}>
           {newCount > 0 && <span style={{ color: NX.blue, fontWeight: 600 }}>{newCount} New · </span>}
           On your tasks, last 14 days
         </span>
