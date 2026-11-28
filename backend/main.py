@@ -5950,6 +5950,8 @@ app.include_router(accounting_tax_lines.router)    # Accounting > Reports > Sche
 from routers import pfs_access, pfs_affiliates  # noqa: E402
 app.include_router(pfs_access.router)              # Accounting > PFS: one-time code per file, borrower notice, access log (Charmi, 10/04)
 app.include_router(pfs_affiliates.router)          # Accounting > PFS > Affiliated Entities + co-borrower executive profile (Charmi, 10/04)
+from routers import pfs_net_worth as pfs_net_worth_router  # noqa: E402 - no new table (reads pfs_statements; the family marks are a nexus_settings row)
+app.include_router(pfs_net_worth_router.router)    # Accounting > PFS > Net Worth: across the statement files, only for files open in this session (Neil, 11/28/2026)
 from routers import marketing_gbp  # noqa: E402
 app.include_router(marketing_gbp.router)           # Marketing > Google Business Profile: listings, reviews, replies (Oct 2026)
 app.include_router(marketing_gbp.public_router)    # its OAuth callback - Google redirects a browser here, no bearer token

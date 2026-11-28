@@ -12,6 +12,7 @@ import { downloadBlob, iso, priorMonthEnd } from './reportModel';
 import SendReportDialog from './SendReportDialog';
 import { conditionOf, refSuffix } from './pfsCondition';
 import PfsAffiliated, { PfsExecutiveProfiles } from './PfsAffiliated';
+import PfsNetWorth from './PfsNetWorth';
 import { US_STATES, normalizePfsDetails, zipError } from './pfsAddress';
 import { PfsAccessLog, PfsLockIcon, PfsLockNow, PfsUnlockPanel, isLockedError, usePfsLocks } from './PfsLock';
 import { PersonSelect, DateField } from '../../tasks/components';
@@ -164,6 +165,7 @@ export default function PfsTab({ canEdit = false }) {
   const { markLocked } = locks;
   const fileOpen = locks.isOpen(openId);
   const [showLog, setShowLog] = useState(false);
+  const [showWorth, setShowWorth] = useState(false);   // the Net Worth sheet (11/28/2026)
   // Borrower, History and Executive Profiles keep their edits only while
   // shown: each says here what is unsaved (and how to save it), so a section,
   // a guarantor or leaving the module asks first, and the lock warns before
@@ -387,8 +389,14 @@ export default function PfsTab({ canEdit = false }) {
                 </select>
               </span>
             )}
-            {((profile && fileOpen) || canEdit) && (
+            {(profiles || []).length > 0 && (
               <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {/* 11/28/2026 (Neil): where each file stands, across the files - for everyone with the tab;
+                    a file's figures show there only while that file is open (PfsNetWorth.jsx). */}
+                <button type="button" className="secondary-btn" onClick={() => setShowWorth(true)} title="Each file's net worth as of its last kept statement, and the family total"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 12px', whiteSpace: 'nowrap' }}>
+                  Net Worth
+                </button>
                 {/* Oct 22 (Urmi, Oct 7; Charmi, Oct 15): the Access Log is a
                     button on the top bar beside Export, not a link by the tabs -
                     and it is there before any file is opened. */}
@@ -516,6 +524,7 @@ export default function PfsTab({ canEdit = false }) {
           rule={`A gap is a figure kept by hand that was not updated in the ${PFS_STALE_DAYS} days before the statement date (As of), or has no date. Figures read from the ledger are always current.`} />
       )}
       {showLog && <PfsAccessLog files={profiles || []} initialFileId={openId} onClose={() => setShowLog(false)} />}
+      {showWorth && <PfsNetWorth canEdit={canEdit} onClose={() => setShowWorth(false)} onOpenFile={(id) => { setShowWorth(false); pickFile(id); }} />}
     </AsyncSection>
   );
 }

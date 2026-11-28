@@ -97,6 +97,10 @@ const ENTITIES = [
 vi.mock('../../api', () => ({
   api: {
     getPfsMeta: vi.fn(async () => meta),
+    // Net Worth (11/28/2026): the sheet's own tests are PfsNetWorth.test.jsx.
+    getPfsNetWorth: vi.fn(async () => ({ files: [{ id: 'p1', name: 'Test Guarantor', kind: 'joint', locked: true, inFamilyTotal: false, latest: null, change: null, kept: null }],
+      family: { files: 0, ready: false, why: 'No file is marked for the family total.' }, staleDays: 365, lockOn: true })),
+    setPfsFamilyTotal: vi.fn(async () => ({ ok: true })),
     getPfsProfiles: vi.fn(async () => [
       { id: 'p1', name: 'Test Guarantor', displayName: 'Test Guarantor and Second Person', kind: 'joint', archived: false },
       { id: 'p9', name: 'Closed File', displayName: 'Closed File', kind: 'individual', archived: true },
@@ -226,6 +230,15 @@ describe('PfsTab', () => {
     expect(log.closest('.scroll-tabs')).toBeNull();
     const exportBtn = screen.getByRole('button', { name: /Export/ });
     expect(log.parentElement.parentElement.contains(exportBtn)).toBe(true);   // the same top row
+  });
+
+  // 11/28/2026 (Neil): where each file stands, across the files.
+  it('opens Net Worth from the top bar, for a viewer too', async () => {
+    render(<PfsTab canEdit={false} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Net Worth' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Net Worth' });
+    expect(await within(sheet).findByText('Locked. Open this file to see its figures.')).toBeTruthy();
+    expect(api.getPfsNetWorth).toHaveBeenCalled();
   });
 
   it('picks a guarantor from a dropdown that shows both names and the lock', async () => {
