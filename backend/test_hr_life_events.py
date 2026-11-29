@@ -48,6 +48,16 @@ import services.egnyte as svc  # noqa: E402
 from routers import esign  # noqa: E402
 from routers import hr as hr_router  # noqa: E402
 
+import hr_checklists  # noqa: E402
+
+# The task-assigned email goes out from a daemon thread that looks for the task
+# for up to five minutes (hr_checklists.email_tasks_after_commit). Nothing in
+# this file tests that email, and a thread still looking when the process ends
+# reads a database that is already gone: its traceback, written while Python
+# shuts down, aborted the interpreter after all 67 tests had passed (the full
+# CI run on #1271, 11/29/2026). So no such thread is started here.
+hr_checklists.email_tasks_after_commit = lambda *a, **k: None
+
 # The file's dates are fixed (a hire starting 11/02/2026 whose offer expires
 # 10/30/2026), so the clock is pinned to the day they were written - a run on
 # any later day would otherwise refuse every offer as already expired.
