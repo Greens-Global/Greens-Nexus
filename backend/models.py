@@ -10666,6 +10666,34 @@ class OpsTenantComment(Base):
     withdrawn_by  = Column(String, default="")
 
 
+class OpsCompetitorListing(Base):
+    """Operations pricing (Neil, 11/29/2026): EVERY competitor listing the
+    StorTrack feed carries for a store on a day. Several units of one size at
+    different prices stay several rows - `ops_competitor_rates` keeps one of
+    them by chance, which is why the web-against-web market
+    (ops_market_web.py) reads this table instead. Written only by
+    ops_competitor_listings.py, and only while its switch is on (OFF by
+    default); a store's listings for a day are replaced as a set when the
+    feed corrects that day. `store_key` is `ops_competitors.stortrack_key`.
+    RLS on dev and prod (the startup sweep turns it on)."""
+    __tablename__ = "ops_competitor_listings"
+    id            = Column(String, primary_key=True)             # uuid
+    facility_id   = Column(String, index=True, nullable=False)   # OUR facility that tracks the store
+    store_key     = Column(String, index=True, nullable=False)   # name|street|zip (ops_stortrack.store_key)
+    store_name    = Column(String, default="")
+    day           = Column(String, index=True, nullable=False)   # YYYY-MM-DD, the day StorTrack collected it
+    width         = Column(Float, default=0)                     # feet
+    depth         = Column(Float, default=0)
+    parking       = Column(Boolean, default=False)
+    space_type    = Column(String, default="")
+    climate       = Column(Boolean)                              # None = the feed did not say
+    drive_up      = Column(Boolean)
+    web_cents     = Column(Integer, nullable=False)              # the competitor's web price
+    regular_cents = Column(Integer)                              # its in-store price
+    promo         = Column(String, default="")                   # the special, as advertised
+    weight        = Column(String, default="")                   # HIGH | MODERATE | LOW | NONE, set in Cubby
+    created_at    = Column(String, default="")
+
 # Indexes the hot reads were missing (11/29/2026, Nexus Speed Plan, phase 1).
 # Declared on the models, so a new database gets them from create_all and an
 # existing one from main._ensure_model_indexes on its next boot - no line in
