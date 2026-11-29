@@ -65,14 +65,18 @@ def lock_wait_seconds() -> int:
 
 def compute_fingerprint(source, metadata, extra: str = "") -> str:
     """sha256 of the migration source text + every model table.column (and its
-    type name) + `extra`. Appending a migration statement, or adding a model
-    column, changes it."""
+    type name) and index name + `extra`. Appending a migration statement, or
+    adding a model column or index, changes it."""
     h = hashlib.sha256()
     h.update(source if isinstance(source, bytes) else source.encode("utf-8"))
     h.update(b"\x00models\x00")
     for name in sorted(metadata.tables):
         for col in sorted(metadata.tables[name].columns, key=lambda c: c.name):
             h.update(f"{name}.{col.name}:{type(col.type).__name__}\n".encode("utf-8"))
+        # The indexes too (11/29/2026): an index added to a model must reach
+        # an existing database on the next deploy (main._ensure_model_indexes).
+        for idx_name in sorted(i.name or "" for i in metadata.tables[name].indexes):
+            h.update(f"{name}#{idx_name}\n".encode("utf-8"))
     h.update(b"\x00extra\x00" + extra.encode("utf-8"))
     return h.hexdigest()
 

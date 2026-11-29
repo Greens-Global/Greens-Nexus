@@ -1,6 +1,23 @@
 # Nexus Speed To-Do
 
-Parked backlog from the 09/17/2026 performance audit. Nothing here is built yet.
+Parked backlog from the 09/17/2026 performance audit. The 11/29/2026 review and
+its plan (https://claude.ai/artifact/5RCd5Ez1KTaHnqEQgnhhiV) supersede the order
+below; what has shipped from that plan is listed first.
+
+## Shipped
+
+- 11/29/2026, plan phase 1 (indexes): `main._ensure_model_indexes` creates every
+  index the models declare and the live database lacks, on boot (production was
+  missing 55; `tasks` had none of its own and was read whole 294,000 times);
+  13 new indexes for the reads that run on every page load or every minute
+  (the clock's last punch and day notes, the bell, the Tasks "since" fetch, the
+  screenshot timeline, the mail and Teams retry scans); the hourly recurring-task
+  scan no longer loads tasks whose rule is the JSON value null (2,211 of the
+  3,248 rows it read). Expect a few milliseconds a query, not a visible change
+  by itself - the visible work is the plan's steps A to E.
+
+## Backlog (09/17/2026)
+
 Pick up in the order below; each block is roughly one branch. Re-measure with the
 same method (section at the bottom) before and after so the gain is on record.
 
