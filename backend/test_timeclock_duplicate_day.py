@@ -257,12 +257,19 @@ class DuplicateDayTests(unittest.TestCase):
     def test_working_days_follow_the_persons_shift(self):
         self.db.add(models.Shift(id="s-dup", name="Tue-Thu", start_hhmm="08:30", end_hhmm="17:30", days="2,3,4"))
         self.db.add(models.ShiftAssignment(id="a-dup", employee_email=EMP, shift_id="s-dup"))
+        self.db.commit()
+        # Nothing shared that week: the usual-hours preset says which days.
+        plan = self._dup(source_date=WEEK[0], mode="working", start=WEEK[0], end="2026-10-11", dry_run=True)
+        self.assertEqual([d["date"] for d in plan["days"] if d["action"] == "add"],
+                         [WEEK[1], WEEK[2], WEEK[3]])
         self.db.add(models.ScheduledShift(id="ss-dup", employee_email=EMP, work_date="2026-10-10", start_hhmm="09:00",
                                           end_hhmm="13:00", published=1))   # a Saturday on the schedule
         self.db.commit()
+        # A shared shift that week: the schedule is the week, and a day it
+        # leaves empty is a day off, never the preset (shift_expect rule 1b,
+        # 11/23/2026).
         plan = self._dup(source_date=WEEK[0], mode="working", start=WEEK[0], end="2026-10-11", dry_run=True)
-        self.assertEqual([d["date"] for d in plan["days"] if d["action"] == "add"],
-                         [WEEK[1], WEEK[2], WEEK[3], "2026-10-10"])
+        self.assertEqual([d["date"] for d in plan["days"] if d["action"] == "add"], ["2026-10-10"])
 
     def test_locked_and_future_days_are_skipped(self):
         self.db.add(models.TimeApproval(id="f-dup", employee_email=EMP, kind="final", period_start=WEEK[4],
