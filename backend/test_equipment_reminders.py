@@ -214,7 +214,9 @@ class AssetAlertTests(_ScanBase):
             rows = self._notes(rid)
             self.assertEqual([n.recipient for n in rows], [AM], rid)
         self.assertIn("in 40 days", self._notes(w)[0].body)
-        self.assertIn(TODAY.strftime("%Y") , self._notes(w)[0].body)
+        # The expiry day itself, as a US date (it was "this year", which broke
+        # once 40 days out crossed into the next year).
+        self.assertIn((TODAY + timedelta(days=40)).strftime("%m/%d/%Y"), self._notes(w)[0].body)
         self.assertNotIn(TODAY.isoformat(), self._notes(w)[0].body)   # US dates, not ISO
 
     def test_contact_email_and_parent_inheritance(self):

@@ -147,9 +147,12 @@ describe('DeskHome counts that did not load', () => {
     render(<DeskHome notifications={[]} kpis={{ signatures_needed: 0 }} kpisError={{ kpis: true, signatures: false }} onRetryKpis={onRetryKpis} />);
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain("Couldn't load your counts.");
+    // Wait for the signature read first: the placeholder stands until it
+    // lands, and on a slow runner the check below ran before it had (CI,
+    // 11/28/2026).
+    expect(await screen.findByRole('button', { name: 'To Sign 0' })).toBeTruthy();   // what did load still shows
     expect(document.querySelector('.dk-hero [data-count-skeleton]')).toBeNull();
     expect(document.querySelector('.dk-hero .dk-stat-num').textContent).toBe('-');
-    expect(await screen.findByRole('button', { name: 'To Sign 0' })).toBeTruthy();   // what did load still shows
     expect(document.querySelector('.dk-head-sub').textContent).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     expect(onRetryKpis).toHaveBeenCalledTimes(1);
