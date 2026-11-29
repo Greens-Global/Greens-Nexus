@@ -386,8 +386,15 @@ class LeaveBalanceTests(unittest.TestCase):
 
     def test_no_paid_sick_punch_before_90_days(self):
         self._cutover()
+        # Counted from today: a correction older than 45 days is refused for
+        # its age before this rule is reached, so a fixed day (10/13/2026)
+        # went stale. Nina joined a month ago; the sick day was last week.
+        now = datetime.now()
+        nina = self.db.query(models.NexusEmployee).filter_by(work_email=N).one()
+        nina.start_date = (now - timedelta(days=30)).date().isoformat()
+        self.db.commit()
+        at = _utc((now - timedelta(days=7)).strftime("%Y-%m-%dT08:00"))
         os.environ["NEXUS_DEV_EMAIL"] = N
-        at = _utc("2026-10-13T08:00")
         resp = self.client.post("/timeclock/punch-requests", json={
             "action": "add", "punch_kind": "in", "at": at, "reason": "Sick", "tz_offset_min": PDT,
             "category": "Sick"})
