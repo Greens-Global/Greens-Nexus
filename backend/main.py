@@ -6111,6 +6111,8 @@ from routers import cubby_tasks as cubby_tasks_router  # noqa: E402
 app.include_router(cubby_tasks_router.router)      # Cubby tasks <-> Nexus Tasks: switches, facility -> project map (Neil, Oct 30 2026)
 from routers import ops_cma as ops_cma_router  # noqa: E402
 app.include_router(ops_cma_router.router)          # Operations > Rate Management CMA: comp set, surveys, history, review & push (Miranda, Oct 21 2026)
+from routers import ops_pricing_review as ops_pricing_review_router  # noqa: E402
+app.include_router(ops_pricing_review_router.router)  # Operations > Pricing Review, read-only; 404 until its switch is on (Neil, 11/29/2026)
 from routers import ops_customer_map as ops_customer_map_router  # noqa: E402
 app.include_router(ops_customer_map_router.router)  # Operations > Customer Map: current customers around each facility, with rings (Neil, Oct 21 2026)
 from routers import contractor_invoices as contractor_invoices_router  # noqa: E402
