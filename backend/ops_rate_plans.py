@@ -15,15 +15,23 @@ NOT WIRED IN (Neil, 11/29/2026: "build it but not activate until my express
 written permission"). Nothing imports this module yet; it changes no screen
 and sends nothing to Cubby.
 
-Still to confirm with Miranda, and kept explicit here instead of guessed:
-  - which pricing groups are Economy and which are Premium (no list exists
-    yet, so `default_plan` only tells storage from parking);
-  - "More than 5 Units" in the Standard and Economy descriptions is read as
-    "these plans cover unit types with more than 5 units" (MIN_UNITS); a
-    smaller unit type gets no plan rate and the answer says why;
-  - occupancy is rented units over ALL units of the type, the CMA's rule
-    (ops_cma.py: "Occupancy = occupied / total units");
-  - a result exactly between two half dollars rounds up.
+Decided by Neil, 11/29/2026:
+  - occupancy is rented units over ALL units of the type ("All units"), the
+    CMA's rule too (ops_cma.py: "Occupancy = occupied / total units");
+  - a unit type with 5 or fewer units is left to a person: "More than 5
+    Units" in the Standard and Economy descriptions means those plans give
+    no rate below MIN_UNITS, and the answer says why (83 of our 150 unit
+    types, 147 of 2,725 units, on 11/29/2026).
+
+ON HOLD - TO BE DONE (Neil, 11/29/2026: "We haven't set this up in Cubby
+yet. We need to. Hold this one and remember it needs to be done"): which
+pricing groups are Economy and which are Premium. No list exists, so
+`default_plan` only tells storage from parking and every unit type would
+start on its Standard plan. Do not guess a tier from a name; this must be
+settled with Neil and Miranda before the plans are switched on.
+
+Our own choice, to revisit if Miranda's old system did otherwise: a result
+exactly between two half dollars rounds up.
 
 Pure functions; money is integer cents.
 """
