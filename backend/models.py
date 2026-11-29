@@ -10662,3 +10662,32 @@ class OpsTenantComment(Base):
     created_at    = Column(String, default="")
     withdrawn_at  = Column(String, default="")
     withdrawn_by  = Column(String, default="")
+
+
+# Indexes the hot reads were missing (11/29/2026, Nexus Speed Plan, phase 1).
+# Declared on the models, so a new database gets them from create_all and an
+# existing one from main._ensure_model_indexes on its next boot - no line in
+# the migration lists. Each one answers a read that ran on every page load or
+# every minute: the clock's "last punch" and today's start / end of day notes
+# (/timeclock/status, polled by every open tab), the bell, the Tasks "what
+# changed since" fetch, the screenshot timeline, and the mail and Teams
+# retry scans. The lower(...) ones match the readers that compare emails
+# case-blind. Partial indexes carry their WHERE for both databases.
+from sqlalchemy import func as _ix_func   # noqa: E402 - kept beside the indexes it serves
+
+Index("ix_tasks_modified_at", Task.modified_at)
+Index("ix_time_punches_email_at", TimePunch.employee_email, TimePunch.at)
+Index("ix_time_punches_at", TimePunch.at)
+Index("ix_time_punches_lower_email_at", _ix_func.lower(TimePunch.employee_email), TimePunch.at)
+Index("ix_time_punches_edit_pending", TimePunch.local_date,
+      postgresql_where=text("edit_status = 'pending'"), sqlite_where=text("edit_status = 'pending'"))
+Index("ix_time_bod_email_kind_date", TimeBod.employee_email, TimeBod.kind, TimeBod.local_date)
+Index("ix_time_bod_unsent", TimeBod.created_at,
+      postgresql_where=text("sent = 0"), sqlite_where=text("sent = 0"))
+Index("ix_scheduled_shifts_lower_email_date", _ix_func.lower(ScheduledShift.employee_email), ScheduledShift.work_date)
+Index("ix_time_screenshots_email_at", TimeScreenshot.employee_email, TimeScreenshot.at)
+Index("ix_time_screenshots_date_email", TimeScreenshot.local_date, TimeScreenshot.employee_email)
+Index("ix_time_screenshots_at", TimeScreenshot.at)
+Index("ix_notif_recipient_created", NexusNotification.recipient, NexusNotification.created_at)
+Index("ix_task_email_log_retry", TaskEmailLog.status,
+      postgresql_where=text("status IN ('failed', 'pending')"), sqlite_where=text("status IN ('failed', 'pending')"))

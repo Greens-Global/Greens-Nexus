@@ -2014,6 +2014,15 @@ def _us(iso: str) -> str:
 _SCHEDULED_FREQS = {"daily", "weekly", "monthly", "yearly", "custom"}
 
 
+def _has_recurrence():
+    """Tasks that carry a repeat rule. `recurrence` is a JSON column, and a
+    task saved with no rule holds the JSON value null - which IS NOT NULL is
+    true for. On 11/29/2026 that was 2,211 of the 3,248 rows the hourly scan
+    loaded on production, each a whole task and none with a rule to read.
+    Compared as text, so it reads the same on SQLite, json and jsonb."""
+    return and_(models.Task.recurrence.isnot(None), cast(models.Task.recurrence, String) != "null")
+
+
 def spawn_scheduled_occurrences(db: Session, today_iso: str) -> list[models.Task]:
     """Daily roll-forward for calendar recurrences: every series whose next
     date has arrived gets that occurrence now, whether or not the current one
@@ -2038,7 +2047,7 @@ def spawn_scheduled_occurrences(db: Session, today_iso: str) -> list[models.Task
     so it can never start a chain. Tasks in the Recycle Bin never spawn."""
     spawned: list[models.Task] = []
     rows = (db.query(models.Task)
-            .filter(models.Task.recurrence.isnot(None),
+            .filter(_has_recurrence(),
                     (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None)))
             .all())
     # Subtasks on a schedule of their own roll forward here too (Oct 14 2026).
@@ -2134,7 +2143,7 @@ def _series_members(db: Session, t: models.Task, cache: Optional[dict] = None) -
         if sid:
             same.append(models.Task.recurrence["seriesId"].as_string() == sid)
         rows = (db.query(models.Task)
-                .filter(models.Task.recurrence.isnot(None),
+                .filter(_has_recurrence(),
                         (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None)), or_(*same))
                 .all())
         by_id = {r.id: r for r in rows}
