@@ -175,8 +175,13 @@ def _scheduled_weeks(db: Session, emails_l: list, days: list, week_start_by_emai
     published placement in the planner week of any date in `days`."""
     if not emails_l or not days:
         return set()
-    lo = min(week_bounds(d, "sunday")[0] for d in days)
-    hi = max(week_bounds(d, "monday")[1] for d in days)
+    # Wide enough for either week start. On a Sunday the Sunday-start week
+    # BEGINS that day and the Monday-start week ENDS on it, so taking the
+    # start from one and the end from the other read Sunday alone and missed
+    # the Monday week's shifts - a person off on Sunday showed as Late.
+    both = [week_bounds(d, ws) for d in days for ws in ("sunday", "monday")]
+    lo = min(b[0] for b in both)
+    hi = max(b[1] for b in both)
     out = set()
     for em, wd in (db.query(models.ScheduledShift.employee_email, models.ScheduledShift.work_date)
                    .filter(func.lower(models.ScheduledShift.employee_email).in_(emails_l),
