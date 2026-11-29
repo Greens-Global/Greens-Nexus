@@ -1673,6 +1673,7 @@ def _run_migrations():
                 except Exception:
                     pass  # column already exists
             conn.commit()
+            _ensure_model_indexes(conn)
         return
     migrations = [
         "ALTER TABLE payroll_rates ADD COLUMN IF NOT EXISTS overtime_rule VARCHAR DEFAULT 'ca'",
@@ -4047,6 +4048,7 @@ def _run_migrations():
         _verify_model_columns(conn)
         if _rebuild_slot_exhausted_tables(conn):
             _verify_model_columns(conn)
+        _ensure_model_indexes(conn)
         _enable_rls_everywhere(conn)
 
 
@@ -4215,6 +4217,69 @@ def _rebuild_slot_exhausted_tables(conn):
             REBUILD_LOG[table] = ("failed", str(e).strip().splitlines()[0][:300])
             print(f"[rebuild] {table}: FAILED, nothing changed: {e}")
     return did_any
+
+
+def _ensure_model_indexes(conn) -> int:
+    """Create every index the models declare that the live database lacks.
+    Returns how many it made.
+
+    create_all never adds an index to a table that already exists, so an
+    `index=True` put on a column after its table was first created - or an
+    Index(...) added to models.py - reached new databases only. On 11/29/2026
+    production was missing 55 of them and dev 74; `tasks` had lost every one of
+    its own (project, parent, assignee, owner, team, company, deleted_at) and
+    was read whole 294,000 times. A table rebuilt by the slot-exhaustion repair
+    loses its indexes the same way. Hand-written CREATE INDEX lines in the
+    migration lists only ever covered the indexes somebody remembered.
+
+    So: read the index names once, and send a CREATE INDEX only for a name
+    that is not there - nothing at all on a boot where they all are. Plain
+    CREATE INDEX (not CONCURRENTLY: a build cut short would leave an INVALID
+    index that IF NOT EXISTS then skips forever) with the same short
+    lock_timeout as the migrations, one transaction each, a failure skipped
+    and said. UNIQUE indexes are left alone: one built over rows that already
+    repeat fails, and which row is the real one is a person's call - they are
+    listed so the gap is visible. Only ever creates; never drops or changes."""
+    from sqlalchemy.schema import CreateIndex
+    postgres = conn.dialect.name == "postgresql"
+    try:
+        if postgres:
+            names = "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'"
+            tables = "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+        else:
+            names = "SELECT name FROM sqlite_master WHERE type = 'index'"
+            tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
+        have = {r[0] for r in conn.execute(text(names)).all()}
+        live_tables = {r[0] for r in conn.execute(text(tables)).all()}
+        conn.commit()
+    except Exception as e:      # noqa: BLE001 - an unread catalog creates nothing
+        conn.rollback()
+        print(f"[indexes] catalog not read, nothing created: {e}")
+        return 0
+    made, unique_missing = 0, []
+    for table in models.Base.metadata.sorted_tables:
+        if table.name not in live_tables:
+            continue
+        for idx in sorted(table.indexes, key=lambda i: i.name or ""):
+            if not idx.name or idx.name in have:
+                continue
+            if idx.unique:
+                unique_missing.append(idx.name)
+                continue
+            try:
+                if postgres:
+                    conn.execute(text(f"SET LOCAL lock_timeout = '{MIGRATION_LOCK_TIMEOUT}'"))
+                conn.execute(CreateIndex(idx, if_not_exists=True))
+                conn.commit()
+                made += 1
+            except Exception as e:      # noqa: BLE001 - one index must not stop the rest
+                conn.rollback()
+                print(f"[indexes] {idx.name} skipped: {e}")
+    if made:
+        print(f"[indexes] created {made} the models declare and the database lacked")
+    if unique_missing:
+        print(f"[indexes] unique indexes missing, left for a person: {', '.join(sorted(unique_missing))}")
+    return made
 
 
 def _verify_model_columns(conn):

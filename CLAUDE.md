@@ -83,6 +83,12 @@ keep the diff minimal.
   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` line in BOTH of `main.py`'s
   migration lists (SQLite AND Postgres). Model columns missing from the live DB
   break every SELECT with a 500.
+- New indexes: declare them on the model (`index=True`, or an `Index(...)`
+  appended to `models.py`) - no migration line. `main._ensure_model_indexes`
+  creates, on the next boot, any index the models declare and the live
+  database lacks (11/29/2026: production was missing 55, `tasks` every one
+  of its own). It never builds a UNIQUE index (rows that already repeat
+  would fail it) - those it lists in the boot log for a person to settle.
 - New tables: define the model; `create_all` creates it on startup — but with
   **RLS disabled**. You MUST `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` on BOTH
   dev and prod as part of the release. The backend bypasses RLS via the
