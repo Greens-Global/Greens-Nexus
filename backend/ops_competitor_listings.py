@@ -34,14 +34,14 @@ Blocking (database); the import already runs in a thread.
 """
 from __future__ import annotations
 
-import json
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
 
 import ops_market_web
+import ops_pricing_switch
 
-SETTINGS_KEY = "ops_pricing"
+SETTINGS_KEY = ops_pricing_switch.SETTINGS_KEY
 CAPTURE_FLAG = "captureListings"
 
 # What makes two saved listings the same listing (the name is display only).
@@ -52,17 +52,7 @@ _CONTENT = ("width", "depth", "parking", "space_type", "climate", "drive_up", "w
 def capture_on(db) -> bool:
     """Is saving listings switched on? False on anything but a stored JSON
     true - when in doubt, off."""
-    try:
-        import models
-        row = db.get(models.NexusSetting, SETTINGS_KEY)
-        value = json.loads(row.value) if row and row.value else {}
-        return isinstance(value, dict) and value.get(CAPTURE_FLAG) is True
-    except Exception:  # noqa: BLE001 - when in doubt, the switch is off
-        try:
-            db.rollback()
-        except Exception:  # noqa: BLE001
-            pass
-        return False
+    return ops_pricing_switch.on(db, CAPTURE_FLAG)
 
 
 def _key(item: dict) -> tuple:
