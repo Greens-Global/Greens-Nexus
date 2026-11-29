@@ -211,6 +211,24 @@ class DatabaseTests(unittest.TestCase):
                                          work_email=email, company=company, status="active"))
         self.db.commit()
 
+    def test_a_sunday_reads_the_whole_week_whichever_day_it_starts_on(self):
+        """11/29/2026: on a Sunday the Sunday-start week begins and the
+        Monday-start week ends, and the search read Sunday alone - so a
+        Monday-week company's shifts earlier that week were missed and a
+        person off on Sunday showed as Late from the usual hours."""
+        sun = date(2026, 11, 29)
+        self.db.add(models.ScheduledShift(id="ss-sat", employee_email="sat@x.com", work_date="2026-11-28",
+                                          start_hhmm="09:00", end_hhmm="17:00", published=1))
+        self.db.add(models.ScheduledShift(id="ss-wed", employee_email="wed@x.com", work_date="2026-12-02",
+                                          start_hhmm="09:00", end_hhmm="17:00", published=1))
+        self.db.commit()
+        # Monday week (11/23 - 11/29): Saturday's shift is in Sunday's week.
+        self.assertEqual(se._scheduled_weeks(self.db, ["sat@x.com"], [sun], {"sat@x.com": "monday"}),
+                         {("sat@x.com", date(2026, 11, 23))})
+        # Sunday week (11/29 - 12/05): Wednesday's shift is in Sunday's week.
+        self.assertEqual(se._scheduled_weeks(self.db, ["wed@x.com"], [sun], {"wed@x.com": "sunday"}),
+                         {("wed@x.com", date(2026, 11, 29))})
+
     def test_defaults_without_the_settings_row(self):
         self.assertEqual(se.team_tz(self.db), LA)
         self.assertEqual(se.default_grace_min(self.db), 10)
