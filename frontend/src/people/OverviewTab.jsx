@@ -103,6 +103,8 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
         </Suspense>
       )}
 
+      <div className="pr-cols">
+      <div>
       <SectionHead title="Profile" first>{editBtn('profile')}</SectionHead>
       {editing('profile') ? (
         <div>
@@ -132,6 +134,9 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
         </div>
       )}
 
+      </div>
+
+      <div>
       <OfficeContactHead e={e} canSync={canSync && !t.editing} onSynced={onSaved} toastOk={toastOk} toastErr={toastErr}>
         {editBtn('office')}
       </OfficeContactHead>
@@ -167,7 +172,10 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
         </div>
       )}
 
-      <SectionHead title="Personal Details">{editBtn('personal')}</SectionHead>
+      </div>
+
+      <div>
+      <SectionHead title="Personal Details" first>{editBtn('personal')}</SectionHead>
       {editing('personal') ? (
         <div>
           <Row label="Date of Birth">
@@ -203,12 +211,17 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
         </div>
       )}
 
+      </div>
+
+      <div>
+      <SectionHead title="More Details" first />
+      <EmployeeMoreDetails employee={e} readOnly={readOnlyCustom} toastOk={toastOk} toastErr={toastErr} />
+      </div>
+      </div>
+
       {t.editing && (
         <TabSaveRow t={t} saveDisabled={!d.first_name.trim()} note="Saves Profile, Office & Contact and Personal Details." />
       )}
-
-      <SectionHead title="More Details" />
-      <EmployeeMoreDetails employee={e} readOnly={readOnlyCustom} toastOk={toastOk} toastErr={toastErr} />
     </div>
   );
 }
@@ -239,7 +252,7 @@ function OfficeContactHead({ e, canSync, onSynced, toastOk, toastErr, children }
     setBusy(false);
   }
   return (
-    <SectionHead title="Office & Contact">
+    <SectionHead title="Office & Contact" first>
       {linked && (
         <span title={sync.error ? `Last attempt failed: ${sync.error}` : 'Kept in step with Microsoft 365 both ways'}
           style={{ fontSize: 12, color: sync.error ? '#b45309' : 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>

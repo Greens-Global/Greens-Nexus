@@ -37,7 +37,7 @@ import {
   AlignRight, Link2, Table as TableIcon, Minus, CalendarDays, Pilcrow, ListPlus, Rows3, Columns3, Trash2, Check, X,
   Mic, AudioLines, Clapperboard, Square, Loader2, CaseSensitive, KeyboardOff, FileSymlink,
   Info, Lightbulb, TriangleAlert, ListCollapse,
-  ListTodo, Camera, ImagePlus, Type as TypeIcon, LayoutTemplate,
+  ListTodo, Camera, ImagePlus, Type as TypeIcon, LayoutTemplate, MoreHorizontal,
 } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { matchPeople } from '../lib/peopleSearch';
@@ -128,9 +128,11 @@ const STARTS = [
   { key: 'photo', label: 'Photo', icon: Camera },
   { key: 'templates', label: 'Templates', icon: LayoutTemplate },
 ];
-function StartWith({ phone, onPick }) {
+function StartWith({ phone, onPick, onBlank }) {
   return (
-    <div className="nt-start" role="group" aria-label="Start this note as">
+    // A click on the space around the choices goes to the note's first line.
+    <div className="nt-start" role="group" aria-label="Start this note as"
+      onMouseDown={(e) => { if (!e.target.closest('button')) { e.preventDefault(); onBlank?.(); } }}>
       <span className="nt-start-label">Start with</span>
       <div className="nt-start-row">
         {STARTS.map((s) => (
@@ -217,6 +219,18 @@ export default function NoteEditor({
   const videoInput = useRef(null);
   const photoInput = useRef(null);   // Photo (image/*) on a computer; Photo or Video on a phone
   const [tplOpen, setTplOpen] = useState(false);
+  // More Formatting: where the less-used tools go when the pane is too narrow
+  // for one line (notes.css decides by the toolbar's own width).
+  const [moreFmt, setMoreFmt] = useState(false);
+  const moreRef = useRef(null);
+  useEffect(() => {
+    if (!moreFmt) return undefined;
+    const down = (ev) => { if (!moreRef.current?.contains(ev.target)) setMoreFmt(false); };
+    const key = (ev) => { if (ev.key === 'Escape') setMoreFmt(false); };
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+  }, [moreFmt]);
   const mediaRef = useRef(() => {});
   const actRef = useRef({});
   // Checklist lines that are tasks (checklistTasks.js): when the set of task
@@ -559,6 +573,22 @@ export default function NoteEditor({
   const on = (name, attrs) => !!e?.isActive(name, attrs);
   const run = (fn) => () => { if (e) { touch(); fn(e.chain().focus()).run(); } };
   const inTable = on('table');
+  // The less-used formatting: in the line itself on a wide pane, under More on a narrow one.
+  const extraFmt = (
+    <>
+      <Btn icon={Quote} label="Quote" active={on('blockquote')} onClick={run((c) => c.toggleBlockquote())} />
+      <Btn icon={Info} label="Callout - a note in a box" active={on('callout')} onClick={run((c) => c.setCallout('info'))} />
+      <Btn icon={ListCollapse} label="Toggle - a section that folds away" active={on('toggle')} onClick={run((c) => c.setToggle())} />
+      <Btn icon={SquareCode} label="Code Block" active={on('codeBlock')} onClick={run((c) => c.toggleCodeBlock())} />
+      <Btn icon={Minus} label="Divider" onClick={run((c) => c.setHorizontalRule())} />
+      <Btn icon={FileSymlink} label="Link to a Record - a note, task, job or page ([[)" onClick={startRecordLink} />
+      <Btn icon={TableIcon} label="Insert Table" onClick={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))} />
+      <Sep />
+      <Btn icon={AlignLeft} label="Align Left" active={on({ textAlign: 'left' })} onClick={run((c) => c.setTextAlign('left'))} />
+      <Btn icon={AlignCenter} label="Align Center" active={on({ textAlign: 'center' })} onClick={run((c) => c.setTextAlign('center'))} />
+      <Btn icon={AlignRight} label="Align Right" active={on({ textAlign: 'right' })} onClick={run((c) => c.setTextAlign('right'))} />
+    </>
+  );
 
   return (
     <div className={`nt-editor${compact ? ' is-compact' : ''}${readOnly ? ' is-readonly' : ''}`}>
@@ -586,19 +616,13 @@ export default function NoteEditor({
             onClick={run((c) => (e.can().sinkListItem('taskItem') ? c.sinkListItem('taskItem') : c.sinkListItem('listItem')))} />
           <Btn icon={IndentDecrease} label="Outdent (Shift+Tab)" disabled={!(e?.can().liftListItem('listItem') || e?.can().liftListItem('taskItem'))}
             onClick={run((c) => (e.can().liftListItem('taskItem') ? c.liftListItem('taskItem') : c.liftListItem('listItem')))} />
-          <Sep />
-          <Btn icon={Quote} label="Quote" active={on('blockquote')} onClick={run((c) => c.toggleBlockquote())} />
-          <Btn icon={Info} label="Callout - a note in a box" active={on('callout')} onClick={run((c) => c.setCallout('info'))} />
-          <Btn icon={ListCollapse} label="Toggle - a section that folds away" active={on('toggle')} onClick={run((c) => c.setToggle())} />
-          <Btn icon={SquareCode} label="Code Block" active={on('codeBlock')} onClick={run((c) => c.toggleCodeBlock())} />
-          <Btn icon={Minus} label="Divider" onClick={run((c) => c.setHorizontalRule())} />
           <Btn icon={Link2} label="Link (Ctrl+K)" active={on('link')} onClick={openLink} />
-          <Btn icon={FileSymlink} label="Link to a Record - a note, task, job or page ([[)" onClick={startRecordLink} />
-          <Btn icon={TableIcon} label="Insert Table" onClick={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))} />
           <Sep />
-          <Btn icon={AlignLeft} label="Align Left" active={on({ textAlign: 'left' })} onClick={run((c) => c.setTextAlign('left'))} />
-          <Btn icon={AlignCenter} label="Align Center" active={on({ textAlign: 'center' })} onClick={run((c) => c.setTextAlign('center'))} />
-          <Btn icon={AlignRight} label="Align Right" active={on({ textAlign: 'right' })} onClick={run((c) => c.setTextAlign('right'))} />
+          <span className="nt-tb-extra">{extraFmt}</span>
+          <span className="nt-tb-more" ref={moreRef}>
+            <Btn icon={MoreHorizontal} label="More Formatting" active={moreFmt} onClick={() => setMoreFmt((v) => !v)} />
+            {moreFmt && <div className="nt-tb-more-pop" role="group" aria-label="More formatting">{extraFmt}</div>}
+          </span>
           </div>
           <div className="nt-tb-capture">
           {dictateOk && <TBtn icon={Mic} text={dictation.listening ? 'Stop' : 'Dictate'} label={dictation.listening ? 'Stop Dictating' : 'Dictate - type what you say'}
@@ -647,7 +671,7 @@ export default function NoteEditor({
           onChange={(ev) => { const files = [...(ev.target.files || [])]; ev.target.value = ''; files.forEach((f) => addMedia(f)); }} />
       )}
       {!readOnly && starters && e && e.isEmpty && !live && !busy && (
-        <StartWith phone={phone} onPick={(key) => {
+        <StartWith phone={phone} onBlank={() => e.commands.focus('end')} onPick={(key) => {
           touch();
           if (key === 'photo') { pickPhoto(); return; }
           if (key === 'templates') { setTplOpen(true); return; }
