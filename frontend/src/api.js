@@ -1379,6 +1379,9 @@ export const api = {
   getOpsPortfolio: (ids, month) => req(`/facility-ops/portfolio?ids=${encodeURIComponent((ids || []).join(","))}${month ? `&month=${encodeURIComponent(month)}` : ""}`),
   // Operations > Pricing Insights (Oct 20): ranked insights + sections from Cubby's pricing and the market. '' = every facility.
   getOpsInsights: (facilityId) => req(`/facility-ops/insights?facility_id=${encodeURIComponent(facilityId || "")}`),
+  // Operations > Pricing Review (Neil, 11/29/2026): read only, and off until its switch is on.
+  getOpsPricingReviewStatus: () => req('/facility-ops/pricing-review/status'),
+  getOpsPricingReview: (facilityId) => req(`/facility-ops/pricing-review?facility_id=${encodeURIComponent(facilityId)}`),
 
   // HR - employee master records
   getEmployees:   ()         => req('/hr/employees'),

@@ -23,6 +23,7 @@ const startCubbySync = vi.fn();
 const opsRevenueTenants = vi.fn();
 const getOpsCmaCompset = vi.fn();
 const getOpsStoreHours = vi.fn();
+const getOpsPricingReviewStatus = vi.fn();
 const saveTaskTablePrefs = vi.fn(() => Promise.resolve({}));
 vi.mock('../api', () => ({ api: {
   getOpsCmaCompset: (...a) => getOpsCmaCompset(...a),
@@ -39,6 +40,8 @@ vi.mock('../api', () => ({ api: {
   opsReportCatalog: () => Promise.resolve({ categories: [], reports: [] }),
   getOpsSiteMapFacilities: () => Promise.resolve([{ facilityId: 'fac_b', modelId: 'm', name: 'Murrieta' }]),
   getOpsStoreHours: (...a) => getOpsStoreHours(...a),
+  // Pricing Review (11/29/2026) is in the bar only when this says its switch is on.
+  getOpsPricingReviewStatus: (...a) => getOpsPricingReviewStatus(...a),
   // The person's columns, kept in their profile (operations/opsPrefs.js).
   getTaskTablePrefs: () => Promise.resolve({ prefs: {} }), saveTaskTablePrefs: (...a) => saveTaskTablePrefs(...a),
 } }));
@@ -54,6 +57,10 @@ vi.mock('../operations/SiteMap', async () => {
     return <div>Site Map for {facility?.shortName || 'none'}</div>;
   } };
 });
+// Pricing Review loads its own data; a stand-in says which facility it was handed.
+vi.mock('../operations/PricingReview', () => ({
+  default: function PricingReviewStub({ facility }) { return <div>Pricing Review for {facility?.shortName || 'none'}</div>; },
+}));
 let isManager = false;
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: (r) => (r === 'manager' ? isManager : true) }) }));
 const downloadCsv = vi.fn();
@@ -147,6 +154,7 @@ beforeEach(() => {
   getOpsRates.mockReset().mockResolvedValue(RATES_VIEW);
   getOpsCmaCompset.mockReset().mockResolvedValue(COMPSET);
   getOpsStoreHours.mockReset().mockResolvedValue(null);
+  getOpsPricingReviewStatus.mockReset().mockResolvedValue({ reviewScreen: false });
   opsRevenueTenants.mockReset().mockResolvedValue({ facilityId: 'fac_a', facility: 'Temecula', asOf: '2026-10-13', unitTypes: [], defaults: {}, tenants: [] });
   localStorage.removeItem('nexus.ops.facility');   // the remembered facility
   localStorage.removeItem('nexus.ops.state');      // and state
@@ -204,6 +212,41 @@ describe('Operations module', () => {
     // A menu's own key opens its first item.
     rerender(<FacilityOperations activeSub="facilities" onSubChange={onSubChange} />);
     expect(screen.getByText('Tenants Past Due', { selector: '.dash-card-title' })).toBeTruthy();
+  });
+
+  // Pricing Review (Neil, 11/29/2026): built, not activated. It is in the bar
+  // only while its server switch is on, last in Revenue Management so no
+  // existing key lands anywhere new.
+  const revenueItems = () => screen.getByRole('tab', { name: 'Revenue Management' }).dataset.items.split('|');
+
+  it('keeps Pricing Review out of the bar while its switch is off, and a link to it lands on Overview', async () => {
+    isManager = true;
+    render(<FacilityOperations activeSub="rate-review" onSubChange={vi.fn()} />);
+    await screen.findByText('Facility Scorecard');
+    await waitFor(() => expect(getOpsPricingReviewStatus).toHaveBeenCalledTimes(1));
+    expect(revenueItems()).toEqual(['Rate Management', 'ECRI Management']);
+    expect(screen.queryByText(/Pricing Review for/)).toBeNull();
+    isManager = false;
+  });
+
+  it('keeps Pricing Review out of the bar when the switch cannot be read', async () => {
+    getOpsPricingReviewStatus.mockRejectedValue(new Error('down'));
+    render(<FacilityOperations activeSub="rate-review" onSubChange={vi.fn()} />);
+    await screen.findByText('Facility Scorecard');
+    expect(revenueItems()).toEqual(['Rate Management']);
+    expect(screen.queryByText(/Pricing Review for/)).toBeNull();
+  });
+
+  it('shows Pricing Review last in Revenue Management once its switch is on, for one facility', async () => {
+    getOpsPricingReviewStatus.mockResolvedValue({ reviewScreen: true });
+    isManager = true;
+    const { rerender } = render(<FacilityOperations activeSub="rate-review" onSubChange={vi.fn()} />);
+    expect(await screen.findByText('Pricing Review for Temecula')).toBeTruthy();
+    expect(revenueItems()).toEqual(['Rate Management', 'ECRI Management', 'Pricing Review']);
+    // The menu's own key still opens what it always did.
+    rerender(<FacilityOperations activeSub="revenue-management" onSubChange={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByText(/Pricing Review for/)).toBeNull());
+    isManager = false;
   });
 
   it('narrows to one facility, and an old bookmarked tab lands on Overview', async () => {

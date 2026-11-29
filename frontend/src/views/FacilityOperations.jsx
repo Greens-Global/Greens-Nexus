@@ -39,6 +39,9 @@ const OpsBudget = lazy(() => import('../operations/OpsBudget'));
 const SiteMap = lazy(() => import('../operations/SiteMap'));
 // Pricing Insights (Visesh, Oct 20): insights from Cubby's pricing + the market. Lazy, its own chunk.
 const PricingInsights = lazy(() => import('../operations/PricingInsights'));
+// Pricing Review (Neil, 11/29/2026): the rate plan beside the market, read only. Lazy, its own chunk.
+// In the bar only once /facility-ops/pricing-review/status says its switch is on (off by default).
+const PricingReview = lazy(() => import('../operations/PricingReview'));
 // Customer Map (Neil, Oct 21): current customers around each facility, with rings. Lazy, its own chunk.
 const CustomerMap = lazy(() => import('../operations/CustomerMap'));
 
@@ -142,7 +145,10 @@ const viewKey = (screen, view) => (view === SCREEN_VIEWS[screen].first ? screen 
 // All Facilities picked they open on the first facility (the first one with a
 // site model, for the Site Map) and the dropdown shows which; the page's
 // choice itself stays All, so the other tabs still see every facility.
-const ONE_FACILITY = new Set(['market', 'revenue', 'site-map']);
+const ONE_FACILITY = new Set(['market', 'revenue', 'site-map', 'rate-review']);
+// Pricing Review sits LAST in Revenue Management, beside today's screens, so no existing key lands anywhere new.
+const REVIEW_ITEM = { key: 'rate-review', label: 'Pricing Review', Icon: Scale };
+const withReview = (tabs) => tabs.map((t) => (t.key === 'revenue-management' ? { ...t, items: [...t.items, REVIEW_ITEM] } : t));
 const NO_PERIOD = new Set([...ONE_FACILITY, 'pricing', 'customer-map', 'tenants']);
 const leafKeys = (tabs) => tabs.flatMap((t) => (t.items ? leafKeys(t.items) : [t.key]));
 // A menu's own key (any depth) -> the first page in it.
@@ -257,7 +263,18 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
     return () => { on = false; };
   }, [accessTry]);
   const seesTenants = tenantAccess === 'yes';
-  const tabs = canRevenue ? (seesTenants ? TABS : TABS_NO_TENANTS) : (seesTenants ? STAFF_TABS : STAFF_TABS_NO_TENANTS);
+  // Pricing Review (Neil, 11/29/2026): asked once; off, unanswered or failed = not in the bar.
+  const [reviewOn, setReviewOn] = useState(false);
+  useEffect(() => {
+    let on = true;
+    Promise.resolve()
+      .then(() => api.getOpsPricingReviewStatus?.())
+      .then((s) => { if (on) setReviewOn(s?.reviewScreen === true); })
+      .catch(() => { if (on) setReviewOn(false); });
+    return () => { on = false; };
+  }, []);
+  const baseTabs = canRevenue ? (seesTenants ? TABS : TABS_NO_TENANTS) : (seesTenants ? STAFF_TABS : STAFF_TABS_NO_TENANTS);
+  const tabs = useMemo(() => (reviewOn ? withReview(baseTabs) : baseTabs), [reviewOn, baseTabs]);
   // A menu's own key opens its first item; the old mock tab ids (fms,
   // reputation, site-staff) and anything else unknown open the Overview.
   const leaves = leafKeys(tabs);
@@ -495,6 +512,11 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           {screen === 'customer-map' && (
             <Suspense fallback={<LoadingState size="section" label="Loading the customer map" minHeight={420} />}>
               <CustomerMap facility={current === 'all' ? null : single} state={stateOn} />
+            </Suspense>
+          )}
+          {screen === 'rate-review' && (
+            <Suspense fallback={<LoadingState size="section" label="Loading the pricing review" minHeight={320} />}>
+              <PricingReview facility={single && !isThirdParty(single) ? single : null} />
             </Suspense>
           )}
           {screen === 'pricing' && (
