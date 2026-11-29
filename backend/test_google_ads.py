@@ -89,7 +89,10 @@ class _Case(unittest.TestCase):
 
         def campaign_days(tok, cid, start, end, login=""):
             self.windows.append((cid, start, end, login))
-            return list(self.day_rows.get(cid, []))
+            # Only the days asked for, as Google answers: a row outside the
+            # window is never re-read (it broke this on the 29th to the 31st,
+            # when the "last month" day falls outside the 30 day refresh).
+            return [r for r in self.day_rows.get(cid, []) if start <= r["segments"]["date"] <= end]
 
         fakes_gbp = {
             "exchange_code": lambda code, redirect="": {"refresh_token": "refresh-ads", "access_token": "acc", "scope": "adwords"},
