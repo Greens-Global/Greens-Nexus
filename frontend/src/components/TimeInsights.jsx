@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Monitor, Globe, Activity, Clock, Zap, TrendingUp, ChevronDown, Coffee, Users, Trophy, SlidersHorizontal, X } from 'lucide-react';
 import { api } from '../api';
-import { Spinner } from './AsyncState';
+import { Spinner, LoadingState } from './AsyncState';
 import { useRole } from '../contexts/RoleContext';
 
 // ── Time Insights - workforce activity analytics ──────────────────────────────
@@ -290,7 +290,7 @@ export default function TimeInsights({ start, end, people = [] }) {
   );
 
   if (err) return <div>{selector}<div style={{ ...CARD, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>{err}</div></div>;
-  if (data === null) return <div>{selector}<div style={{ padding: 70, textAlign: 'center' }}><Spinner size="section" /></div></div>;
+  if (data === null) return <div>{selector}<LoadingState /></div>;
   if (data.totalSec === 0) return (
     <div>{selector}
       <div style={{ ...CARD, textAlign: 'center', padding: '52px 24px' }}>

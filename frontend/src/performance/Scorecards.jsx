@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, X, Target, Sparkles, Wand2, Copy, Trash2, Layers } from 'lucide-react';
 import { api } from '../api';
 import { SettingCard } from '../components/settings/SettingsUI';
-import { Spinner, ErrorBanner } from '../components/AsyncState';
+import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import SaveRow from '../components/SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
@@ -220,7 +220,7 @@ export function ScorecardSettings({ company = '', toastOk, toastErr }) {
 
   if (!company) return <p className="nx-set-pad" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>Pick a company to set its role scorecards.</p>;
   if (err) return <ErrorBanner message={err} onRetry={load} />;
-  if (!data) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!data) return <LoadingState />;
   const common = { lib, kpis: data.kpis, manualMax: data.manualMax, canEdit: data.canEdit, busy };
   return (
     <div style={{ display: 'grid', gap: 12 }} data-scorecards="">

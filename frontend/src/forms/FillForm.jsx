@@ -36,7 +36,7 @@ import { storeTaskFile, filesFromPaste, dataUrlToFile } from '../tasks/lib';
 import { getPosition } from '../lib/geoPosition';
 import { useIsMobile } from '../lib/useIsMobile';
 import { useVisualViewport } from '../lib/useVisualViewport';
-import { ErrorBanner, Spinner } from '../components/AsyncState';
+import { ErrorBanner, Spinner, LoadingState } from '../components/AsyncState';
 import { formatAccuracy, formatDistance } from '../lib/distance';
 import { formatDateTime } from '../lib/datetime';
 import { toText } from '../tasks/formula';
@@ -568,7 +568,7 @@ export default function FillForm({ templateId, template: given = null, preview =
     <Modal title={title} onClose={() => onClose?.()} footer={footer} zIndex={zIndex} isDirty={false}>
       <div ref={bodyRef} className="nx-fill" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, fontFamily: FONT }}>
         {loadErr ? <ErrorBanner message={loadErr} onRetry={load} />
-          : !tpl ? <div style={{ padding: 30, display: 'flex', justifyContent: 'center' }}><Spinner size="section" label="Loading the form" /></div>
+          : !tpl ? <LoadingState label="Loading the form" />
           : sent?.queued ? (
             <QueuedNotice id={sent.queued} title={tpl.title} />
           ) : sent ? (

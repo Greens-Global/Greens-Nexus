@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Plus, MapPin } from 'lucide-react';
 import { api } from '../api';
-import { Spinner } from './AsyncState';
+import { LoadingState } from './AsyncState';
 import { placeName } from '../lib/usStates';
 
 const EVENTS = [
@@ -34,7 +34,7 @@ export default function PacketCoverage({ refreshKey, companyId, onSetUp, onOpen,
     return () => { alive = false; };
   }, [refreshKey]);
   if (err) return <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{err}</div>;
-  if (!data) return <div style={{ display: 'flex', justifyContent: 'center', padding: 30 }}><Spinner size="section" /></div>;
+  if (!data) return <LoadingState />;
   const companies = (data.companies || []).filter(c => !companyId || c.id === companyId);
   return (
     <div style={{ display: 'grid', gap: 14 }}>
