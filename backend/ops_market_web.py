@@ -103,8 +103,10 @@ def fit(unit_type: dict, item: dict) -> str:
     climate = unit_type.get("climate")
     if climate is None:
         climate = ops_market.unit_climate(unit_type.get("name"))
-    for ours, theirs in ((climate, item.get("climate")),
-                         (our_drive_up(unit_type.get("name")), item.get("drive_up"))):
+    drive_up = unit_type.get("drive_up")
+    if drive_up is None:
+        drive_up = our_drive_up(unit_type.get("name"))
+    for ours, theirs in ((climate, item.get("climate")), (drive_up, item.get("drive_up"))):
         if ours is not None and theirs is not None and bool(ours) != bool(theirs):
             return "other"
     return "match"
@@ -157,7 +159,8 @@ def market(unit_type: dict, listings: list[dict], today: date, stay_months: int 
     """The market for one of our unit types from one facility's listings.
 
     unit_type  {"name", "width", "depth", "parking"} (cubby.summarize_facility),
-               plus "climate" True / False when Cubby's features say so
+               plus "climate" / "drive_up" True / False when Cubby's features
+               say so (ops_pricing_review.unit_type)
     listings   `listing(...)` dicts for the SAME facility, any days
 
     {"competitors", "count", "low", "high", "median", "netMedian", "specials",
