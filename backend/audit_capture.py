@@ -161,6 +161,7 @@ NOISE_TABLES: frozenset[str] = frozenset({
     # caches and data synced in from outside systems (the source system is the record)
     "ops_report_cache", "ticket_ai_summaries", "accounting_trx", "ramp_transactions",
     "m365_sync_runs", "ops_competitor_rates", "ops_competitors", "construction_ai_jobs",
+    "ops_competitor_listings",
     "cubby_daily_snapshots", "weather_outlook", "weather_advisories",
     "marketing_gbp_daily", "marketing_gbp_keywords", "marketing_gbp_locations",
     "marketing_ads_daily", "marketing_ads_keywords", "marketing_ads_campaigns",
