@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { lastDaysFrom, realMonths, sentimentOf, toReputationReviews, trailingMonths } from './reviewFeed'
-import { computeLifetimeStats, computePeriodStats, filterByRange } from '../reputation/aggregate'
+import { cloudWords, lastDaysFrom, realMonths, sentimentOf, toReputationReviews, trailingMonths } from './reviewFeed'
+import { computeLifetimeStats, computePeriodStats, computeWordFrequency, filterByRange } from '../reputation/aggregate'
 
 const row = (over) => ({
   id: 'a', facility: 'Greens Fresno', reviewer: 'Ana B', rating: 5, text: 'Clean and safe',
@@ -44,7 +44,24 @@ describe('real calendar helpers', () => {
       current: { start: '2026-01-01', end: '2026-01-31' },
       previous: { start: '2025-12-01', end: '2025-12-31' },
       today: '2026-01-15',
+      previousToDate: { start: '2025-12-01', end: '2025-12-15' },
     })
+  })
+
+  it('last month to date stops at its last day', () => {
+    expect(realMonths(new Date(Date.UTC(2026, 2, 31))).previousToDate).toEqual({ start: '2026-02-01', end: '2026-02-28' })
+  })
+
+  it('the word cloud widens until there is enough, and drops words one review used', () => {
+    const count = (rs) => computeWordFrequency(rs)
+    const text = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima'
+    const recent = { id: 'n', date: '2026-11-01T00:00:00Z', text: 'atorage atorage alpha', sentiment: 'Positive' }
+    const old = (id) => ({ id, date: '2026-03-01T00:00:00Z', text, sentiment: 'Positive' })
+    const out = cloudWords([recent, old('a'), old('b')], '2026-11-18', count)
+    expect(out.label).toBe('in the last 12 months')
+    expect(out.words).toHaveLength(12)
+    expect(out.words.map((w) => w.word)).not.toContain('atorage')
+    expect(cloudWords([recent], '2026-11-18', count)).toEqual({ words: [], label: 'in all their reviews' })
   })
 
   it('trailing months and days', () => {

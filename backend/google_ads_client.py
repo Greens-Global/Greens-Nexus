@@ -117,6 +117,8 @@ def _error(r: httpx.Response) -> GbpError:
         msg = r.text
     if r.status_code == 404 and not msg:
         msg = "This Google Ads API version is not available - set GOOGLE_ADS_API_VERSION to a current one."
+    if gbp_client.scope_refused(msg):
+        return GbpError(gbp_client.SCOPE_MISSING, r.status_code)
     text = _FRIENDLY.get(str(code)) or f"Google Ads said: {(msg or r.text or '').strip()[:300]}"
     return GbpError(text, r.status_code)
 

@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Settings2, ChevronDown, Megaphone, PenSquare, Wallet, Target, MapPin, Share2, Camera } from 'lucide-react'
+import { MarketingLive } from './liveContext'
+import { tabAvailable } from './samples'
 import { C, FONT } from '../theme'
 
 const QUICK_ACTIONS = [
@@ -8,13 +10,16 @@ const QUICK_ACTIONS = [
   { key: 'set-budget', label: 'Set Budget', icon: Wallet, tab: 'google-ads', action: 'set-budget' },
   { key: 'set-goals', label: 'Set Goals', icon: Target, tab: 'insights', action: 'set-goals' },
   { key: 'google-posts', label: 'Google Posts', icon: MapPin, tab: 'listings', action: 'google-posts' },
-  { key: 'facebook-posts', label: 'Facebook Posts', icon: Share2, tab: 'listings', action: 'facebook-posts' },
-  { key: 'instagram-posts', label: 'Instagram Posts', icon: Camera, tab: 'listings', action: 'instagram-posts' },
-]
+  { key: 'facebook-posts', label: 'Facebook Posts', icon: Share2, tab: 'listings', action: 'facebook-posts', sampleOnly: true },
+  { key: 'instagram-posts', label: 'Instagram Posts', icon: Camera, tab: 'listings', action: 'instagram-posts', sampleOnly: true },
+].filter((a) => tabAvailable(a.tab))
 
 export default function ManageButton({ onNavigate }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  // Facebook and Instagram exist only on the sample Business Profile page.
+  const live = useContext(MarketingLive)
+  const actions = QUICK_ACTIONS.filter((a) => !(live.gbp && a.sampleOnly))
 
   useEffect(() => {
     function onClick(e) {
@@ -64,7 +69,7 @@ export default function ManageButton({ onNavigate }) {
           >
             Quick Actions
           </div>
-          {QUICK_ACTIONS.map((a) => {
+          {actions.map((a) => {
             const Icon = a.icon
             return (
               <button

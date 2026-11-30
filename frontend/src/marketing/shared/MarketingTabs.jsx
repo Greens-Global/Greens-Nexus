@@ -3,6 +3,7 @@ import { Megaphone, Star, Lightbulb, Search, Building2, KanbanSquare } from 'luc
 import { C, FONT } from '../theme'
 import ModuleTabs from '../../components/ModuleTabs'
 import { useIsMobile } from '../../lib/useIsMobile'
+import { tabAvailable } from './samples'
 import { PHONE_QUERY } from '../../lib/keys'
 
 const OPERATIONAL_TABS = [
@@ -12,7 +13,7 @@ const OPERATIONAL_TABS = [
   { key: 'seo', label: 'SEO Research', icon: Search },
   { key: 'listings', label: 'Business Profile', icon: Building2 },
   { key: 'leads', label: 'Leads', icon: KanbanSquare },
-]
+].filter((t) => tabAvailable(t.key))
 
 const HEADER_TABS = OPERATIONAL_TABS.map(({ key, label, icon }) => ({ key, label, Icon: icon }))
 

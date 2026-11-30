@@ -95,10 +95,9 @@ class _Case(unittest.TestCase):
             return [r for r in self.day_rows.get(cid, []) if start <= r["segments"]["date"] <= end]
 
         fakes_gbp = {
-            "exchange_code": lambda code, redirect="": {"refresh_token": "refresh-ads", "access_token": "acc", "scope": "adwords"},
+            "exchange_code": lambda code, redirect="": {"refresh_token": "refresh-ads", "access_token": "acc", "scope": gac.SCOPES},
             "access_token": lambda refresh: "acc",
             "account_email": lambda tok: "nexus@kadakia.com",
-            "revoke": lambda refresh: None,
         }
         fakes_ads = {
             "accessible_customers": lambda tok: [MANAGER, DIRECT],
@@ -127,6 +126,26 @@ class _Case(unittest.TestCase):
 
     def map(self, **by_campaign):
         google_ads.map_campaigns(self.db, [{"id": k, "facility": v} for k, v in by_campaign.items()], ADMIN)
+
+
+class ScopeTests(_Case):
+    def test_an_unchecked_permission_is_refused_at_connect(self):
+        with mock.patch.object(gbp_client, "exchange_code",
+                               lambda code, redirect="": {"refresh_token": "bad", "access_token": "a", "scope": "openid email"}):
+            with self.assertRaises(GbpError) as cm:
+                self.connect()
+        self.assertEqual(str(cm.exception), gbp_client.SCOPE_MISSING)
+        self.assertFalse(google_ads.status(self.db)["connected"])
+
+    def test_a_scope_refusal_asks_for_a_reconnect(self):
+        r = httpx.Response(403, json={"error": {"message": "Request had insufficient authentication scopes."}})
+        self.assertEqual(str(gac._error(r)), gbp_client.SCOPE_MISSING)
+        self.connect()
+        conn = google_ads.get_connection(self.db)
+        for err in (gbp_client.SCOPE_MISSING, "Google Ads said: Request had insufficient authentication scopes."):
+            conn.last_error = err
+            self.db.commit()
+            self.assertTrue(google_ads.status(self.db)["needsReconnect"])
 
 
 class StateTests(_Case):

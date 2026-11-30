@@ -35,16 +35,37 @@ export function toReputationReviews(rows) {
 }
 
 // This calendar month and the one before, from a real day (default today).
+// `previousToDate` is the same days of last month (11/18 -> 10/01 - 10/18), so
+// a month still under way is never compared with a whole one.
 export function realMonths(today = new Date()) {
   const y = today.getUTCFullYear()
   const m = today.getUTCMonth()
-  return { current: monthRange(y, m), previous: monthRange(y, m - 1), today: toISO(today) }
+  const previous = monthRange(y, m - 1)
+  const sameDay = addDays(previous.start, today.getUTCDate() - 1)
+  return {
+    current: monthRange(y, m), previous, today: toISO(today),
+    previousToDate: { start: previous.start, end: sameDay < previous.end ? sameDay : previous.end },
+  }
 }
 
 // The last `months` calendar months up to `todayISO`, for the rating trend.
 export function trailingMonths(todayISO, months = 12) {
   const [y, m] = todayISO.split('-').map(Number)
   return { start: monthRange(y, m - 1 - (months - 1)).start, end: todayISO }
+}
+
+// The shortest window with enough to say: 90 days, else a year, else every
+// review, counting only words more than one review used. A quiet quarter
+// otherwise fills the cloud with words (and typos) one person wrote once.
+const CLOUD_MIN_WORDS = 12
+export function cloudWords(reviews, todayISO, countWords) {
+  let pick = null
+  for (const [days, label] of [[90, 'in the last 90 days'], [365, 'in the last 12 months'], [0, 'in all their reviews']]) {
+    const inWindow = days ? reviews.filter((r) => r.date.slice(0, 10) >= lastDaysFrom(todayISO, days).start) : reviews
+    pick = { words: countWords(inWindow).filter((w) => w.reviews > 1), label }
+    if (pick.words.length >= CLOUD_MIN_WORDS) break
+  }
+  return pick
 }
 
 // Days back from a real day, for the word cloud's window.

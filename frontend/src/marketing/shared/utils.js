@@ -125,8 +125,14 @@ export function getPreviousPeriod(range) {
   return { start: prevStart, end: prevEnd }
 }
 
-export function lastNDays(n) {
-  return { start: addDays(ANCHOR_DATE, -(n - 1)), end: ANCHOR_DATE }
+// The sample data runs on a frozen clock (ANCHOR_DATE); real figures pass
+// the real day.
+export function todayISO(now = new Date()) {
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
+}
+
+export function lastNDays(n, today = ANCHOR_DATE) {
+  return { start: addDays(today, -(n - 1)), end: today }
 }
 
 export function monthRange(year, month) {
@@ -135,13 +141,13 @@ export function monthRange(year, month) {
   return { start: toISO(start), end: toISO(end) }
 }
 
-export function thisMonth() {
-  const d = parseISO(ANCHOR_DATE)
+export function thisMonth(today = ANCHOR_DATE) {
+  const d = parseISO(today)
   return monthRange(d.getUTCFullYear(), d.getUTCMonth())
 }
 
-export function lastMonth() {
-  const d = parseISO(ANCHOR_DATE)
+export function lastMonth(today = ANCHOR_DATE) {
+  const d = parseISO(today)
   return monthRange(d.getUTCFullYear(), d.getUTCMonth() - 1)
 }
 
@@ -160,6 +166,33 @@ export function formatPercent(n, digits = 2) {
 export function pctChange(current, previous) {
   if (previous === 0) return current === 0 ? 0 : 100
   return ((current - previous) / previous) * 100
+}
+
+const SMALL_BASE = 10   // below this a percent says more than the numbers do
+
+// How a figure moved, in words a card can show: { text, dir, good }.
+//   kind 'count'  - from fewer than 10 it is the difference ("1" fewer), not a percent
+//   kind 'rate'   - a percent; a cost or a ratio with nothing behind it says so
+//   kind 'points' - the difference, to `digits` places
+// dir 0 is no arrow and no color: no change, or nothing to compare with.
+export function comparison(current, previous, { kind = 'count', lowerIsBetter = false, digits = 0 } = {}) {
+  const flat = (text) => ({ text, dir: 0, good: null })
+  const diff = current - previous
+  const moved = (text) => ({ text, dir: diff > 0 ? 1 : -1, good: lowerIsBetter ? diff < 0 : diff > 0 })
+  if (diff === 0) return flat('No Change')
+  if (kind === 'points') {
+    const text = Math.abs(diff).toFixed(digits)
+    return Number(text) === 0 ? flat('No Change') : moved(text)
+  }
+  if (kind === 'count' && previous < SMALL_BASE) {
+    const n = Math.round(Math.abs(diff) * 10) / 10
+    return n === 0 ? flat('No Change') : moved(n.toLocaleString('en-US'))
+  }
+  if (previous === 0) return flat('None Before')
+  // A cost per nothing is not a cost of zero.
+  if (kind === 'rate' && lowerIsBetter && current === 0) return flat('None Now')
+  const pct = Math.abs((diff / previous) * 100).toFixed(1)
+  return Number(pct) === 0 ? flat('No Change') : moved(`${pct}%`)
 }
 
 export function downloadCSV(filename, rows) {

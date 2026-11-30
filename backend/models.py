@@ -6105,6 +6105,7 @@ class MarketingGbpLocation(Base):
     synced_at     = Column(String, default="")
     photo_count   = Column(Integer, default=0)
     last_photo_at = Column(String, default="")          # newest photo's createTime - the "stale photos" alert
+    excluded      = Column(Boolean, default=False)      # left out of every Marketing figure and alert (a listing that is not a storage site); still synced
 
 
 class MarketingReview(Base):

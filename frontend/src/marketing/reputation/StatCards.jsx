@@ -1,5 +1,6 @@
-import { Star, MessageSquare, Inbox, ArrowUp, ArrowDown } from 'lucide-react'
-import { pctChange } from '../shared/utils'
+import { Star, MessageSquare, Inbox } from 'lucide-react'
+import { comparison } from '../shared/utils'
+import Delta from '../shared/Delta'
 import StarRating from '../shared/StarRating'
 import { C } from '../theme'
 
@@ -40,13 +41,10 @@ function StatCard({ def, onClick }) {
             <Icon size={14} />
           </div>
         )}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 11, fontWeight: 600, color: def.isGood ? C.emerald600 : C.red500 }}>
-            {def.deltaLabel.startsWith('-') ? <ArrowDown size={11} /> : <ArrowUp size={11} />}
-            {def.deltaLabel.replace('-', '')}
-          </span>
+        {def.change && <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+          <Delta change={def.change} />
           <span style={{ fontSize: 11, color: C.gray400, whiteSpace: 'nowrap' }}>vs {def.deltaSubtitle}</span>
-        </div>
+        </div>}
       </div>
       <div style={{ fontSize: 12, color: C.gray500, marginBottom: 4, lineHeight: 1.25 }}>{def.label}</div>
       {!isRating && (
@@ -62,42 +60,34 @@ export default function StatCards(props) {
     totalReviews, prevTotalReviews,
     newReviews, prevNewReviews,
     pending, prevPending,
-    previousMonthLabel, onSelectStat,
+    previousMonthLabel, newReviewsLabel = previousMonthLabel, onSelectStat,
   } = props
-
-  const ratingDelta = overallRating - prevOverallRating
-  const totalDelta = pctChange(totalReviews, prevTotalReviews)
-  const newDelta = pctChange(newReviews, prevNewReviews)
-  const pendingDelta = pctChange(pending, prevPending)
 
   const cards = [
     {
       key: 'rating', label: 'Overall Rating', icon: Star, color: { color: C.amber500, background: C.amber50 },
       value: overallRating.toFixed(1),
-      deltaLabel: `${ratingDelta >= 0 ? '+' : ''}${ratingDelta.toFixed(1)}`,
-      isGood: ratingDelta >= 0,
+      change: comparison(overallRating, prevOverallRating, { kind: 'points', digits: 1 }),
       deltaSubtitle: previousMonthLabel,
       stars: overallRating,
     },
     {
       key: 'total', label: 'Total Reviews', icon: MessageSquare, color: { color: C.blue500, background: C.blue50 },
       value: totalReviews.toLocaleString(),
-      deltaLabel: `${totalDelta >= 0 ? '+' : ''}${totalDelta.toFixed(1)}%`,
-      isGood: totalDelta >= 0,
+      change: comparison(totalReviews, prevTotalReviews),
       deltaSubtitle: previousMonthLabel,
     },
     {
       key: 'new', label: 'New Reviews', icon: Inbox, color: { color: C.purple500, background: C.purple50 },
       value: newReviews.toLocaleString(),
-      deltaLabel: `${newDelta >= 0 ? '+' : ''}${newDelta.toFixed(1)}%`,
-      isGood: newDelta >= 0,
-      deltaSubtitle: previousMonthLabel,
+      change: comparison(newReviews, prevNewReviews),
+      deltaSubtitle: newReviewsLabel,
     },
     {
       key: 'pending', label: 'Pending Replies', icon: Inbox, color: { color: C.orange500, background: C.orange50 },
       value: pending.toLocaleString(),
-      deltaLabel: `${pendingDelta >= 0 ? '+' : ''}${pendingDelta.toFixed(1)}%`,
-      isGood: pendingDelta <= 0,
+      // A backlog as of now has no earlier figure to compare with.
+      change: prevPending === undefined ? null : comparison(pending, prevPending, { lowerIsBetter: true }),
       deltaSubtitle: previousMonthLabel,
     },
   ]

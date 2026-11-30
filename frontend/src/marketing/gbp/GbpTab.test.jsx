@@ -16,6 +16,8 @@ vi.mock('../../api', () => ({
     replyGbpReview: vi.fn(),
     startGbpConnect: vi.fn(),
     getGbpPerformance: vi.fn(),
+    setGbpLocationExcluded: vi.fn(),
+    getGbpSummary: vi.fn(),
     getGbpPosts: vi.fn(),
     getGbpPhotos: vi.fn(),
     createGbpPost: vi.fn(),
@@ -56,6 +58,9 @@ const feed = {
   reviews: [
     { id: 'rv1', facility: 'Greens Storage Fresno', reviewer: 'Mark T', rating: 2, text: 'The gate was broken.', createdAt: `${thisMonth}-01T10:00:00Z`, replied: false, repliedAt: '' },
     { id: 'rv2', facility: 'Greens Storage Fresno', reviewer: 'Ana B', rating: 5, text: 'Clean units, friendly staff.', createdAt: `${thisMonth}-01T09:00:00Z`, replied: true, repliedAt: `${thisMonth}-01T12:00:00Z` },
+    // From long ago and still unanswered; its words join the cloud.
+    { id: 'rv3', facility: 'Greens Storage Fresno', reviewer: 'Lee C', rating: 2, text: 'Gate stuck.', createdAt: '2024-02-01T09:00:00Z', replied: false, repliedAt: '' },
+    { id: 'rv4', facility: 'Greens Storage Fresno', reviewer: 'Sam D', rating: 5, text: 'Great.', createdAt: '2024-02-02T09:00:00Z', replied: true, repliedAt: '2024-02-02T10:00:00Z' },
   ],
 };
 
@@ -108,7 +113,10 @@ describe('GbpTab', () => {
     api.getGbpStatus.mockResolvedValue(connected);
     render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
     expect(await screen.findByText('Overall Rating')).toBeTruthy();
-    expect(screen.getByText('3.5')).toBeTruthy();                 // (2 + 5) / 2
+    expect(screen.getByText('3.5')).toBeTruthy();                 // (2 + 5 + 2 + 5) / 4
+    // Every review still waiting, not just this month's.
+    expect(screen.getByText('Pending Replies').closest('button').textContent).toBe('Pending Replies2');
+    expect(screen.queryByText('friendly')).toBeNull();            // one review's word is not a topic
     expect(screen.getByText('Sentiment Breakdown')).toBeTruthy();
     expect(screen.getByText('Rating Trend')).toBeTruthy();
     expect(screen.queryByText('fresno')).toBeNull();              // the location's own name is not a topic
@@ -136,6 +144,27 @@ describe('GbpTab', () => {
     expect(await screen.findByText('240')).toBeTruthy();
     expect(screen.getByText('storage fresno')).toBeTruthy();
     expect(screen.getByText('over 15')).toBeTruthy();
+  });
+
+  it('leaves a location out of the figures and reloads them', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    api.setGbpLocationExcluded.mockResolvedValue({ ...location, excluded: true });
+    render(<GbpTab tab="listings" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    const box = await screen.findByLabelText('Count in Marketing figures');
+    expect(box.checked).toBe(true);
+    const before = api.getGbpPerformance.mock.calls.length;
+    fireEvent.click(box);
+    await waitFor(() => expect(api.setGbpLocationExcluded).toHaveBeenCalledWith('222', true));
+    expect(await screen.findByText('Greens Storage Fresno (not counted)')).toBeTruthy();
+    await waitFor(() => expect(api.getGbpPerformance.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('Manage > Google Posts opens the Posts tab', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    const onClearAction = vi.fn();
+    render(<GbpTab tab="listings" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} action="google-posts" onClearAction={onClearAction} />);
+    expect(await screen.findByText('Fall special: first month free')).toBeTruthy();
+    expect(onClearAction).toHaveBeenCalled();
   });
 
   it('lists posts and publishes a new one with a location photo', async () => {

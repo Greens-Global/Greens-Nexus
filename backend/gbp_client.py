@@ -66,6 +66,30 @@ class GbpError(Exception):
 RECONNECT = "The Google connection has expired or was revoked - an administrator needs to reconnect it."
 
 
+# Google's permission screen has a box per permission; leaving one unchecked
+# still "connects", with a grant that cannot read anything.
+SCOPE_MISSING = ("Google was connected without the permission Nexus needs - an administrator needs to reconnect "
+                 "it and leave every box checked on Google's permission screen.")
+_SCOPE_REFUSED = "insufficient authentication scopes"
+
+
+def needs_reconnect(error: str) -> bool:
+    e = error or ""
+    return RECONNECT in e or SCOPE_MISSING in e or _SCOPE_REFUSED in e.lower()
+
+
+def scope_refused(message: str) -> bool:
+    return _SCOPE_REFUSED in (message or "").lower()
+
+
+def require_scope(tok: dict, scopes: str) -> None:
+    """Refuse a fresh grant that lacks the API permission (the first of
+    `scopes`), before it replaces a working one."""
+    granted = (tok.get("scope") or "").split()
+    if granted and scopes.split()[0] not in granted:
+        raise GbpError(SCOPE_MISSING, 400)
+
+
 def client_id() -> str:
     return os.getenv("GBP_OAUTH_CLIENT_ID", "").strip()
 
@@ -122,6 +146,8 @@ def _check(r: httpx.Response) -> dict:
                    else " - ".join(x for x in (str(err), body.get("error_description") or "") if x)) or r.text
         except (ValueError, AttributeError):
             msg = r.text
+        if scope_refused(msg):
+            raise GbpError(SCOPE_MISSING, r.status_code)
         raise GbpError(f"Google said: {(msg or '').strip()[:300]}", r.status_code)
     if not r.content:
         return {}
@@ -168,15 +194,6 @@ def access_token(refresh_token: str) -> str:
 
 def forget(refresh_token: str) -> None:
     _tokens.pop(refresh_token, None)
-
-
-def revoke(refresh_token: str) -> None:
-    """Best effort: a failed revoke must not keep a disconnect from happening."""
-    try:
-        httpx.post("https://oauth2.googleapis.com/revoke", data={"token": refresh_token}, timeout=_TIMEOUT)
-    except httpx.HTTPError:
-        pass
-    forget(refresh_token)
 
 
 def _auth(token: str) -> dict:

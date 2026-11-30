@@ -97,7 +97,7 @@ export const GBP_BAR = {
   adminBlurb: 'Connect the dedicated Google account that manages the locations. Everyone with Marketing access then works through it.',
   forbidden: 'You are seeing sample data. Real Google reviews need the Marketing access grant - ask an administrator.',
   syncedText: (out) => `Synced ${out?.locations ?? 0} location${out?.locations === 1 ? '' : 's'} and ${out?.reviews ?? 0} review${out?.reviews === 1 ? '' : 's'}.`,
-  disconnectedText: 'Google is disconnected. The synced reviews and reply history are kept.',
+  disconnectedText: 'Google is disconnected here. The synced reviews and reply history are kept. To end Nexus\'s access for good, remove it in the Google account\'s third-party access.',
   countText: (st) => `${st.locationCount} location${st.locationCount === 1 ? '' : 's'}`,
 }
 

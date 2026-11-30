@@ -51,7 +51,7 @@ function BarBreakdown({ rows }) {
   )
 }
 
-export default function StatDetailModal({ statKey, label, reviewsAsOfEnd, reviewsInMonth, sourceSummary, onClose }) {
+export default function StatDetailModal({ statKey, label, reviewsAsOfEnd, reviewsInMonth, pendingReviews, sourceSummary, onClose }) {
   const ratingDistribution = useMemo(() => {
     const counts = [0, 0, 0, 0, 0]
     for (const r of reviewsAsOfEnd) counts[r.rating - 1]++
@@ -65,8 +65,8 @@ export default function StatDetailModal({ statKey, label, reviewsAsOfEnd, review
 
   const newReviewsSorted = useMemo(() => [...reviewsInMonth].sort((a, b) => (a.date < b.date ? 1 : -1)), [reviewsInMonth])
   const pendingReviewsSorted = useMemo(
-    () => reviewsInMonth.filter((r) => r.status !== 'Posted').sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [reviewsInMonth],
+    () => (pendingReviews || reviewsInMonth.filter((r) => r.status !== 'Posted')).slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [pendingReviews, reviewsInMonth],
   )
 
   const headingStyle = { fontSize: 12, fontWeight: 600, color: C.gray400, textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: 12 }
@@ -99,7 +99,7 @@ export default function StatDetailModal({ statKey, label, reviewsAsOfEnd, review
       {statKey === 'pending' && (
         <div>
           <h3 style={headingStyle}>
-            Pending replies this month ({pendingReviewsSorted.length})
+            Pending replies{pendingReviews ? '' : ' this month'} ({pendingReviewsSorted.length})
           </h3>
           <ReviewListTable reviews={pendingReviewsSorted} />
         </div>

@@ -21,12 +21,18 @@ import { filterByRange as insFilterByRange, sumLeadTotals } from '../insights/ag
 //
 // `ads` is the real Google Ads summary (GET /marketing/ads/summary): when
 // Google Ads is connected, budget pacing uses this month's real spend.
-export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null }) {
+//
+// Sample and real never mix: with anything connected, or with `samples` off
+// (production), an alert comes from real figures or not at all. Leads have no
+// real source yet, so the lead goal alert is sample-only.
+export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null, samples = true }) {
   const real = gbp?.connected ? gbp : null
+  const realAds = ads?.connected ? ads : null
+  const sample = samples && !real && !realAds
   const alerts = []
   const month = thisMonth()
 
-  const gaTotals = ads?.connected ? { spend: ads.monthSpend || 0 } : gaSumTotals(gaFilterRange(dailyMetrics, month))
+  const gaTotals = realAds ? { spend: realAds.monthSpend || 0 } : sample ? gaSumTotals(gaFilterRange(dailyMetrics, month)) : { spend: 0 }
   const budgetPct = monthlyBudget > 0 ? (gaTotals.spend / monthlyBudget) * 100 : 0
   if (budgetPct >= 100) {
     alerts.push({
@@ -46,7 +52,7 @@ export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null 
     })
   }
 
-  const samplePending = real ? [] : allReviews.filter((r) => r.status !== 'Posted')
+  const samplePending = !sample ? [] : allReviews.filter((r) => r.status !== 'Posted')
   const pendingReviews = { length: real ? real.unreplied : samplePending.length }
   const agingPending = { length: real ? real.overdueUnreplied : samplePending.filter((r) => hoursSince(r.date) > 48).length }
   const lowRatingPending = { length: real ? real.lowStarUnreplied : samplePending.filter((r) => r.rating <= 2).length }
@@ -84,7 +90,7 @@ export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null 
     })
   }
 
-  const unansweredQuestions = real ? 0 : unansweredCount(initialQuestions, ALL_PROPERTIES)
+  const unansweredQuestions = !sample ? 0 : unansweredCount(initialQuestions, ALL_PROPERTIES)
   if (unansweredQuestions > 0) {
     alerts.push({
       id: 'qna-unanswered',
@@ -97,7 +103,7 @@ export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null 
     })
   }
 
-  const staleProperties = real ? real.stalePhotoLocations || [] : stalePhotoProperties(initialPhotos)
+  const staleProperties = real ? real.stalePhotoLocations || [] : sample ? stalePhotoProperties(initialPhotos) : []
   if (staleProperties.length > 0) {
     alerts.push({
       id: 'photos-stale',
@@ -108,6 +114,7 @@ export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null 
     })
   }
 
+  if (!sample) return alerts
   const monthRows = insFilterByRange(dailyLeadMetrics, month)
   const monthTotals = sumLeadTotals(monthRows)
   const goalPct = leadGoal > 0 ? (monthTotals.leads / leadGoal) * 100 : 0

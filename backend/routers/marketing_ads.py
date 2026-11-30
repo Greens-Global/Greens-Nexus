@@ -93,7 +93,7 @@ def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session
     except GbpError as e:
         # Connected, but the first sync was refused (typically: the Cloud project
         # still has Test access) - the connection is kept; say so.
-        if google_ads.status(db)["connected"]:
+        if google_ads.status(db)["connected"] and gbp_client.SCOPE_MISSING not in str(e):
             return _back("connected", _http(e).detail)
         return _back("error", _http(e).detail)
     return _back("connected")

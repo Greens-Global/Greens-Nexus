@@ -28,7 +28,7 @@ import { computeAlerts } from '../shared/alerts'
 const range = { start: '2026-10-01', end: '2026-10-06' }
 const budgets = { 'Greens Valley Center': 1000, 'Greens Escondido': 0, 'Greens Temecula': 0, 'Greens Fairfield': 0, 'Greens Georgetown': 0 }
 const baseProps = {
-  range, onRangeChange: () => {}, property: 'All Properties', onPropertyChange: () => {}, onNavigate: () => {},
+  range, onRangeChange: () => {}, liveRange: range, onLiveRangeChange: () => {}, savedBudgets: budgets, property: 'All Properties', onPropertyChange: () => {}, onNavigate: () => {},
   alerts: [], insights: [], onClearAlert: () => {}, monthlyBudgetByProperty: budgets, onChangeMonthlyBudget: () => {},
   action: null, onClearAction: () => {},
 }
@@ -111,6 +111,28 @@ describe('GoogleAdsPage', () => {
     render(<GoogleAdsPage {...baseProps} action="set-budget" onSaveBudgets={onSaveBudgets} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Save Changes' }))
     await waitFor(() => expect(onSaveBudgets).toHaveBeenCalledWith(budgets))
+  })
+})
+
+describe('Google Ads on the real calendar', () => {
+  beforeEach(() => api.getAdsStatus.mockResolvedValue(connected))
+
+  it('takes a range after the sample data ends, up to today', async () => {
+    const onLiveRangeChange = vi.fn()
+    render(<GoogleAdsPage {...baseProps} onLiveRangeChange={onLiveRangeChange} />)
+    await screen.findByText('Valley Center - Brand')
+    fireEvent.click(screen.getByRole('button', { name: /Filter/ }))
+    const [from, to] = screen.getAllByPlaceholderText('MM/DD/YYYY')
+    fireEvent.change(from, { target: { value: '10/01/2025' } })
+    fireEvent.change(to, { target: { value: '10/31/2025' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(onLiveRangeChange).toHaveBeenCalledWith({ start: '2025-10-01', end: '2025-10-31' })
+  })
+
+  it('shows no budget until one is saved, never the sample one', async () => {
+    render(<GoogleAdsPage {...baseProps} savedBudgets={null} monthlyBudgetByProperty={{ 'Greens Escondido': 18000 }} />)
+    expect(await screen.findByText('No monthly budget set')).toBeTruthy()
+    expect(screen.queryByText(/18,000/)).toBeNull()
   })
 })
 

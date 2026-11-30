@@ -2399,6 +2399,7 @@ export const api = {
   syncGbp: () => req('/marketing/gbp/sync', { method: 'POST', timeoutMs: 180_000 }),   // may wait on a running sync, then pull performance
   getGbpLocations: () => req('/marketing/gbp/locations'),
   mapGbpLocation: (key, facility) => req(`/marketing/gbp/locations/${key}/facility`, { method: 'PATCH', body: JSON.stringify({ facility }) }),
+  setGbpLocationExcluded: (key, excluded) => req(`/marketing/gbp/locations/${key}/excluded`, { method: 'PATCH', body: JSON.stringify({ excluded }) }),
   updateGbpListing: (key, changes) => req(`/marketing/gbp/locations/${key}/listing`, { method: 'PATCH', body: JSON.stringify(changes) }),
   getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0 } = {}) =>
     req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset) })}`),

@@ -295,11 +295,13 @@ function SampleBusinessProfilePage({ banner, range, onRangeChange, property, onP
 // Real Google data once Google Business Profile is connected; the sample
 // page above until then (marketing/gbp/GbpTab.jsx).
 export default function BusinessProfilePage(props) {
-  const { onNavigate, alerts, insights, onClearAlert } = props
+  const { onNavigate, alerts, insights, onClearAlert, action, onClearAction } = props
   return (
     <GbpTab
       tab="listings"
       tabBarProps={{ onNavigate, alerts, insights, onClearAlert }}
+      action={action}
+      onClearAction={onClearAction}
       renderSample={(banner) => <SampleBusinessProfilePage {...props} banner={banner} />}
     />
   )
