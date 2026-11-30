@@ -32,7 +32,7 @@ import { X, Plus, Trash2, FileText, ChevronUp, ChevronDown, CheckCircle, AlertTr
 import { api } from '../api';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { flowFor, keyLabel, formKey, readinessSummary } from '../lib/packetFlow';
-import { Spinner } from './AsyncState';
+import { Spinner, LoadingState } from './AsyncState';
 import SignOnceModal from './SignOnceModal';
 import PacketReadiness from './PacketReadiness';
 import PacketIntakePanel from './PacketIntakePanel';
@@ -98,7 +98,7 @@ function PreviewModal({ templateId, name, companyId, flow, letterheadId, onClose
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         {url ? <iframe title="Packet document preview" src={url} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
-          : <div style={{ display: 'flex', justifyContent: 'center', padding: 50 }}><Spinner size="section" /></div>}
+          : <LoadingState />}
       </div>
     </div>
   );

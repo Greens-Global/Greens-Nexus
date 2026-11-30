@@ -31,10 +31,13 @@
 @keyframes nxl-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
 .nx-rise { animation: nx-rise .44s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
 @keyframes nx-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.nx-skel { display: block; border-radius: 8px; background: linear-gradient(100deg, var(--skel) 36%, var(--skel-sheen) 50%, var(--skel) 64%); background-size: 320% 100%; animation: nx-sheen 1.7s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 90ms); }
+/* The sheen passes over and back, every bar in step, and rests off the bar
+   between passes: the gradient is 4 bars wide so the light starts and ends a
+   full bar away. */
+.nx-skel { display: block; border-radius: 8px; background: linear-gradient(100deg, var(--skel) 39%, var(--skel-sheen) 50%, var(--skel) 61%); background-size: 400% 100%; animation: nx-sheen .9s ease-in-out infinite alternate; }
 @keyframes nx-sheen { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .nxl svg, .nxl-arc, .nx-skel { animation: none; }
+  .nxl svg, .nxl-arc, .nx-skel, .skel { animation: none; }
   .nxl-arc { stroke-dasharray: 86 126; }
   .nxl-in, .nx-rise { animation: fadeIn .2s ease-out both; }
   .nxl, .nxl.nxl-in { animation: nxl-breathe 2s ease-in-out infinite; }
@@ -116,8 +119,8 @@
 
   /* loader ring and skeleton blocks (see .nxl / .nx-skel above) */
   --loader:     #248f4b;
-  --skel:       #e4eee8;
-  --skel-sheen: #ffffff;
+  --skel:       #dfe7e2;
+  --skel-sheen: #f1f5f2;
   --color-purple: 271,60%,48%;
   --color-red:    350,65%,48%;
   --color-gold:   42,80%,42%;
@@ -3656,9 +3659,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .skel {
   display: inline-block;
   border-radius: 7px;
-  background: linear-gradient(100deg, var(--skel) 36%, var(--skel-sheen) 50%, var(--skel) 64%);
-  background-size: 320% 100%;
-  animation: nx-sheen 1.7s ease-in-out infinite;
+  background: linear-gradient(100deg, var(--skel) 39%, var(--skel-sheen) 50%, var(--skel) 61%);
+  background-size: 400% 100%;
+  animation: nx-sheen .9s ease-in-out infinite alternate;
 }
 
 /* ── E-Sign template editor - paper document (WYSIWYG block editing) ────────── */

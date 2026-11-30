@@ -13,7 +13,7 @@ import { api } from '../api';
 import DefineMergeFieldModal from '../components/DefineMergeFieldModal';
 import { Switch } from '../components/settings/SettingsUI';
 import { StatusWord } from '../components/DocumentSidePanel';
-import { ModalLoading, Spinner } from '../components/AsyncState';
+import { ModalLoading, LoadingState } from '../components/AsyncState';
 import { templateStatus } from '../lib/documentLibrary';
 import { dialog } from '../ui/dialog';
 import { useRole } from '../contexts/RoleContext';
@@ -151,7 +151,7 @@ export default function FormBuilder({ templateId, onClose, toastOk, toastErr }) 
   };
 
   if (loadError) return <div className="nx-dl-empty"><p>{loadError}</p><button type="button" className="secondary-btn" onClick={onClose}>Back To Forms</button></div>;
-  if (!template || !draft) return <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>;
+  if (!template || !draft) return <LoadingState />;
   if (!isForm(template)) {
     return (
       <div className="nx-dl-empty">

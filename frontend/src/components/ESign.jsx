@@ -2213,7 +2213,7 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
       <div style={{ overflowY: 'auto', flex: 1, padding: '20px clamp(12px, 6vw, 60px)' }}>
         <div style={{ maxWidth: 1180, margin: '0 auto' }}>
           {!payload
-            ? <div style={{ padding: 60, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+            ? <LoadingState />
             : <SigningDoc payload={payload} busy={busy} onSubmit={submit} onAct={act} onDecline={decline}
                 gateApi={gateApi} onCleared={() => load().catch(() => {})} uploadApi={uploadApi}
                 historyApi={historyApi} fieldError={fieldError} layer={layer}
@@ -2448,7 +2448,7 @@ export function AttachmentPlacer({ attachment, roles, onSave, onClose, toastErr 
         </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: '26px 20px', minWidth: 0 }}>
           {url ? <PdfDoc url={url} renderOverlay={overlay} />
-               : <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>}
+               : <LoadingState />}
         </div>
         <FieldsPanel recipients={roles.map((r, i) => ({ label: r.label || r.key, sub: `Signs ${_ord(i + 1)}`, color: rcolor(i) }))}
           activeIdx={activeRole} onPick={setActiveRole} offerFields
@@ -3856,7 +3856,7 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
         </span>
       )}>
         {!req ? (
-          <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+          <LoadingState />
         ) : (
           <div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>

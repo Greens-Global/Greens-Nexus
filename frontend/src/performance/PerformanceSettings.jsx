@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../api';
 import { SettingCard, SettingRow, SwitchRow, NumberBox } from '../components/settings/SettingsUI';
-import { Spinner, ErrorBanner } from '../components/AsyncState';
+import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import SaveRow from '../components/SaveRow';
 import { useGroupDirty } from '../lib/groupDirty';
 import TeamsTargetPicker, { EMPTY_TEAMS_TARGET } from '../components/TeamsTargetPicker';
@@ -39,7 +39,7 @@ export function PerformanceReminderSettings({ company = '', onOverride, toastOk,
   }
 
   if (loadErr) return <ErrorBanner message={loadErr} onRetry={load} />;
-  if (!meta) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!meta) return <LoadingState />;
   const canEdit = !!meta.canEdit;
   const vals = meta.settings || {};
   return (
@@ -95,7 +95,7 @@ export function PerformanceKudosSettings({ company = '', onOverride, toastOk, to
   }
 
   if (loadErr) return <ErrorBanner message={loadErr} onRetry={load} />;
-  if (!meta) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!meta) return <LoadingState />;
   const canEdit = !!meta.canEdit;
   const values = meta.settings?.kudosValues || [];
   const add = () => { const v = draft.trim(); if (v && !values.some(x => x.toLowerCase() === v.toLowerCase())) save([...values, v]); };
@@ -173,7 +173,7 @@ export function PerformanceKudosChatSettings({ company = '', onOverride, toastOk
   }
 
   if (loadErr) return <ErrorBanner message={loadErr} onRetry={load} />;
-  if (!meta) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!meta) return <LoadingState />;
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       {company && <span className="nx-set-pad" style={{ fontSize: 12, color: 'var(--muted)' }}>{meta.override ? 'This company has settings of its own.' : 'This company uses the default.'}</span>}

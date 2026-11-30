@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X, FileText, Eye, Send, Ban, CheckCircle, AlertTriangle, Pencil, Lock, RefreshCw, Copy, Mail, PenTool, Info, Printer } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
-import { Spinner } from './AsyncState';
+import { Spinner, LoadingState } from './AsyncState';
 import DetailsFormFields from './DetailsFormFields';
 import SignOnceModal from './SignOnceModal';
 import { REPORTS_TO } from './OfferModal';
@@ -79,7 +79,7 @@ function DocPreview({ eventId, doc, onClose, toastErr }) {
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         {url ? <iframe title={doc.title} src={url} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
-          : <div style={{ display: 'flex', justifyContent: 'center', padding: 50 }}><Spinner size="section" /></div>}
+          : <LoadingState />}
       </div>
     </div>
   );
@@ -109,7 +109,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   if (!data) {
     return (
       <Shell onClose={onClose} title="Packet" sub="">
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 50 }}><Spinner size="section" /></div>
+        <LoadingState />
       </Shell>
     );
   }
