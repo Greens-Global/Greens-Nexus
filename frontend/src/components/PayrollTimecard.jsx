@@ -2279,7 +2279,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
           <Pencil size={13} /> Add Note
         </button>
         )}
-        {!custom && mayPrint(self, ownCard, fin, data?.review) && <PrintTimeSheetButton email={email} start={perStart} toastErr={toastErr} />}
+        {!custom && mayPrint(self, ownCard) && <PrintTimeSheetButton email={email} start={perStart} toastErr={toastErr} />}
         {/* Options holds only display choices now: unrounded
             times. The pay rules that used to sit here (rounding, auto-lunch,
             CA paid breaks) are company settings under Settings > Global
@@ -2676,12 +2676,11 @@ function AddTimeFromRecordButton({ onClick }) {
 }
 
 // Print Time Sheet (Neil, Oct 23 2026): print the period to be signed on
-// paper, not through Nexus Sign, hourly or salaried. Manager and HR, once the
-// manager has approved it (Oct 28 2026) - the server refuses anyone else and
-// any earlier stage either way. The tab opens before the fetch so the browser
-// does not treat it as a pop-up.
-const PRINT_STATUSES = new Set(['approved', 'signing', 'completed', 'correcting']);
-const mayPrint = (self, ownCard, fin, review) => !self && !ownCard && (!!fin || PRINT_STATUSES.has(review?.status));
+// paper, not through Nexus Sign, hourly or salaried. Manager and HR, at any
+// stage - sent back to the employee included (12/01/2026) - printing the hours
+// as they read now; the server refuses anyone else. The tab opens before the
+// fetch so the browser does not treat it as a pop-up.
+const mayPrint = (self, ownCard) => !self && !ownCard;
 function PrintTimeSheetButton({ email, start, toastErr }) {
   const [printing, setPrinting] = useState(false);
   async function printSheet() {
@@ -2700,7 +2699,7 @@ function PrintTimeSheetButton({ email, start, toastErr }) {
   }
   return (
     <button type="button" disabled={printing} onClick={printSheet}
-      title="A PDF of this period to print and sign on paper, not through Nexus Sign. Managers and HR, once the manager has approved it."
+      title="A PDF of this period to print and sign on paper, not through Nexus Sign. Managers and HR, at any stage - it prints the hours as they read now."
       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'none', border: '1px solid var(--wk-line2)', borderRadius: 999, padding: '5px 12px', fontFamily: 'var(--wk-font)', fontSize: 12, fontWeight: 700, color: 'var(--ink)', cursor: printing ? 'default' : 'pointer' }}>
       {printing ? <Spinner size={13} /> : <Printer size={13} />} Print Time Sheet
     </button>

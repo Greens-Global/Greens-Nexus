@@ -451,7 +451,7 @@ class SigningTests(ReviewCase):
 
 class PaperPrintTests(ReviewCase):
     """Neil, Oct 23 2026: print a time sheet to sign on paper, not Nexus Sign;
-    it changes nothing. Manager side and HR, once the manager approved it (Oct 28)."""
+    it changes nothing. Manager side and HR, at any stage (12/01/2026)."""
 
     def setUp(self):
         super().setUp()
@@ -462,15 +462,17 @@ class PaperPrintTests(ReviewCase):
         from pypdf import PdfReader
         return " ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
 
-    def test_prints_once_the_manager_approved_for_manager_and_hr_only(self):
+    def test_prints_at_any_stage_for_manager_and_hr_only(self):
         self.db.add(models.TimecardNote(id="n-1", employee_email=EMP, date=self.start, note="Lunch fixed by hand",
                                         updated_by=MGR, employee_note="Doctor visit"))
         self.db.commit()
         self.addCleanup(lambda: (self.db.query(models.TimecardNote).filter_by(id="n-1").delete(), self.db.commit()))
-        with self.assertRaises(HTTPException) as e:          # not approved yet
-            tsr.paper_pdf(self.db, EMP, ANCHOR, HR)
-        self.assertEqual(e.exception.status_code, 409)
-        self.assertIsNone(self._r())                          # asking starts no review
+        self.assertTrue(tsr.paper_pdf(self.db, EMP, ANCHOR, HR)[0].startswith(b"%PDF"))   # nothing submitted yet
+        self.assertIsNone(self._r())                          # printing starts no review
+        r = tsr.submit(self.db, EMP, ANCHOR)
+        self.assertTrue(tsr.paper_pdf(self.db, EMP, ANCHOR, MGR, team=True)[0].startswith(b"%PDF"))  # with the manager
+        r = tsr.send_back(self.db, r, MGR, "Please check Monday")
+        self.assertTrue(tsr.paper_pdf(self.db, EMP, ANCHOR, MGR, team=True)[0].startswith(b"%PDF"))  # sent back
         tsr.approve(self.db, tsr.submit(self.db, EMP, ANCHOR), MGR)
         before = self._r().status
         pdf, name = tsr.paper_pdf(self.db, EMP, ANCHOR, HR)
