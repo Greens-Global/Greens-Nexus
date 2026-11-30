@@ -3956,3 +3956,7 @@ api.updateLegalEntityOwner = (code, ownerId, body) => req(`${entityPath(code)}/o
 api.endLegalEntityOwner = (code, ownerId, until = '') => req(`${entityPath(code)}/owners/${encodeURIComponent(ownerId)}/end`, { method: 'POST', body: JSON.stringify({ until }) });
 api.getIrFundLegal = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/legal`);
 api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/investors/${encodeURIComponent(investorId)}/entity`, { method: 'PUT', body: JSON.stringify({ code }) });
+// Nexus MCP: the person's own tokens (Profile > Security, docs/Nexus-MCP.md).
+api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
+api.nexusMcpTokenCreate = (label) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label }) });
+api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });

@@ -6200,3 +6200,5 @@ app.include_router(build_preview_auth.router)  # Build Mode hosted previews: a p
 from routers import accounting_entities as accounting_entities_router  # noqa: E402 - legal_entities / legal_entity_owners: create_all + explicit RLS lines
 app.include_router(accounting_entities_router.router)  # Accounting > Entities: each entity's legal record, live books and ownership (Neil, 11/17/2026)
 app.include_router(accounting_entities_router.ir_router)  # Investor Relations: a deal's Legal line and an investor that is one of our entities (11/17/2026)
+from routers import nexus_mcp as nexus_mcp_router  # noqa: E402 - new table nexus_mcp_tokens: create_all + _enable_rls_everywhere
+app.include_router(nexus_mcp_router.router)  # Nexus MCP: a person's own AI assistant reads Nexus as them; read only, off until NEXUS_MCP=true (11/30/2026)
