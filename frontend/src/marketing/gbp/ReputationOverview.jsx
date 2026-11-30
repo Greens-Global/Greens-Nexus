@@ -14,14 +14,13 @@ import {
   filterByRange,
 } from '../reputation/aggregate'
 import { formatMonthLabel } from '../shared/utils'
-import { lastDaysFrom, realMonths, trailingMonths } from './reviewFeed'
-
-const CLOUD_DAYS = 90
+import { cloudWords, realMonths, trailingMonths } from './reviewFeed'
 
 // The charts the sample Reputation page has, drawn from the real Google
 // reviews once Google is connected (gbp/reviewFeed.js) and dated by the real
-// calendar: this month against last month, the last 12 months of ratings,
-// and what customers wrote in the last 90 days. A cloud word searches the
+// calendar: this month against the same days last month, every review still
+// waiting for a reply, the last 12 months of ratings, and what customers
+// wrote lately. A cloud word searches the
 // review list below (GbpTab holds that search).
 export default function ReputationOverview({ reviews, locationNames = [], activeWord, onSelectWord }) {
   const [selectedStat, setSelectedStat] = useState(null)
@@ -32,11 +31,14 @@ export default function ReputationOverview({ reviews, locationNames = [], active
   const lifetimePrev = useMemo(() => computeLifetimeStats(asOf(reviews, months.previous.end)), [reviews, months])
   const inMonth = useMemo(() => filterByRange(reviews, months.current), [reviews, months])
   const monthStats = useMemo(() => computePeriodStats(inMonth), [inMonth])
-  const prevMonthStats = useMemo(() => computePeriodStats(filterByRange(reviews, months.previous)), [reviews, months])
+  const prevMonthStats = useMemo(() => computePeriodStats(filterByRange(reviews, months.previousToDate)), [reviews, months])
+  // The whole backlog, whenever the review was written - the same count as
+  // the list's Unreplied.
+  const pendingReviews = useMemo(() => reviews.filter((r) => r.status !== 'Posted'), [reviews])
   const sentiment = useMemo(() => computeSentimentBreakdown(asOfToday), [asOfToday])
-  const trend = useMemo(() => filterByRange(reviews, trailingMonths(months.today, 12)), [reviews, months])
-  const words = useMemo(
-    () => computeWordFrequency(filterByRange(reviews, lastDaysFrom(months.today, CLOUD_DAYS)), { exclude: locationNames }),
+  const trendMonths = useMemo(() => trailingMonths(months.today, 12), [months])
+  const cloud = useMemo(
+    () => cloudWords(reviews, months.today, (rs) => computeWordFrequency(rs, { exclude: locationNames })),
     [reviews, months, locationNames],
   )
   // Google is the only source connected - the other platforms would read as zero.
@@ -56,22 +58,22 @@ export default function ReputationOverview({ reviews, locationNames = [], active
             prevTotalReviews={lifetimePrev.totalReviews}
             newReviews={monthStats.newReviews}
             prevNewReviews={prevMonthStats.newReviews}
-            pending={monthStats.pending}
-            prevPending={prevMonthStats.pending}
+            newReviewsLabel={`same days in ${formatMonthLabel(months.previous.start)}`}
+            pending={pendingReviews.length}
             previousMonthLabel={formatMonthLabel(months.previous.start)}
             onSelectStat={(key, label) => setSelectedStat({ key, label })}
           />
         </div>
         <WordCloudCard
-          words={words}
+          words={cloud.words}
           activeWord={activeWord || null}
           onSelectWord={onSelectWord}
-          description={`What customers wrote most in the last ${CLOUD_DAYS} days, across every location. Size = frequency; red leans negative, green leans positive. Click a word to search the reviews below.`}
+          description={`What customers wrote most ${cloud.label}, across every location. Size = frequency; red leans negative, green leans positive. Click a word to search the reviews below.`}
         />
       </div>
       <div style={{ gridColumn: 'span 3', display: 'grid', gap: 16, alignContent: 'start', minWidth: 0 }}>
         <SentimentDonut breakdown={sentiment} />
-        <RatingTrendCard reviews={trend} />
+        <RatingTrendCard reviews={asOfToday} shown={trendMonths} />
       </div>
 
       {selectedStat && (
@@ -80,6 +82,7 @@ export default function ReputationOverview({ reviews, locationNames = [], active
           label={selectedStat.label}
           reviewsAsOfEnd={asOfToday}
           reviewsInMonth={inMonth}
+          pendingReviews={pendingReviews}
           sourceSummary={sources}
           onClose={() => setSelectedStat(null)}
         />

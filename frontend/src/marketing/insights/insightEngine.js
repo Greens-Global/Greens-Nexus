@@ -621,6 +621,16 @@ function buildSummary(draft) {
   return `${draft.whatHappened} ${draft.impact} ${actionSentence}`
 }
 
+// The rules that read nothing but a real Google source once it is connected
+// (buildAccountWideInsightInput). Everything else still rests on sample data.
+const REAL_WITH_GBP = ['review-rating', 'sentiment', 'gbp-engagement', 'review-backlog', 'platform-rating-gap']
+const REAL_WITH_ADS = ['budget-pacing', 'campaign-efficiency']
+
+export function realInsights(insights, { gbp = null, ads = null } = {}) {
+  const ids = new Set([...(gbp?.connected ? REAL_WITH_GBP : []), ...(ads?.connected ? REAL_WITH_ADS : [])])
+  return insights.filter((i) => ids.has(i.id))
+}
+
 export function generateInsights(input) {
   const generatedAt = `${ANCHOR_DATE}T00:00:00Z`
   return RULES.map((rule) => rule(input))

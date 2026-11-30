@@ -140,7 +140,7 @@ export const MODULE_CAPABILITIES = {
   marketing: {
     viewer: 'See campaigns, ads and reviews.',
     editor: 'Also edit ads and reply to reviews.',
-    full:   'Also map ad accounts and edit the Business Profile listing.',
+    full:   'Also map ad accounts, edit the Business Profile listing and choose which locations count.',
     tiers:  { administrator: 'connecting and disconnecting the Google and ads accounts' },
   },
   'external-links': {

@@ -132,10 +132,7 @@ export default function InsightsPage({
   )
   const reviewsAsOfEnd = useMemo(() => asOf(scopedReviews, reviewEnd), [scopedReviews, reviewEnd])
   const reviewsAsOfPrevEnd = useMemo(() => asOf(scopedReviews, reviewPrevEnd), [scopedReviews, reviewPrevEnd])
-  const ratingTrendReviews = useMemo(
-    () => (realReviews ? repFilterByRange(scopedReviews, trailingMonths(months.today, 12)) : reviewsAsOfEnd),
-    [realReviews, scopedReviews, months, reviewsAsOfEnd],
-  )
+  const ratingTrendMonths = useMemo(() => (realReviews ? trailingMonths(months.today, 12) : null), [realReviews, months])
   const kpiLabels = useMemo(() => {
     if (!realReviews) return {}
     const [y, m] = months.previous.start.split('-')
@@ -410,7 +407,7 @@ export default function InsightsPage({
           <ConversionFunnelCard sessions={totals.sessions} leads={totals.leads} moveIns={totals.moveIns} />
         </div>
         <div style={{ gridColumn: 'span 2' }}>
-          <RatingTrendCard reviews={ratingTrendReviews} />
+          <RatingTrendCard reviews={reviewsAsOfEnd} shown={ratingTrendMonths} />
         </div>
       </div>
 

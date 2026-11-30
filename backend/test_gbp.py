@@ -72,7 +72,7 @@ class _Case(unittest.TestCase):
         self.reviews = [_review(1), _review(2, "TWO"), _review(3, "FOUR", reply="Thanks!")]
         self.puts, self.deletes, self.patches = [], [], []
         fakes = {
-            "exchange_code": lambda code: {"refresh_token": "refresh-xyz", "access_token": "acc", "scope": "s"},
+            "exchange_code": lambda code: {"refresh_token": "refresh-xyz", "access_token": "acc", "scope": gbp_client.SCOPES},
             "access_token": lambda refresh: "acc",
             "account_email": lambda tok: "nexus@kadakia.com",
             "list_accounts": lambda tok: [{"name": "accounts/999", "type": "PERSONAL"},
@@ -83,7 +83,6 @@ class _Case(unittest.TestCase):
             "update_location": lambda tok, loc, patch, mask: self.patches.append((patch, mask)) or {},
             "get_location": lambda tok, loc: {**LOCATION, "profile": {"description": "New words"},
                                               "metadata": {**LOCATION["metadata"], "hasPendingEdits": True}},
-            "revoke": lambda refresh: None,
             "daily_metrics": self._daily,
             "search_keywords": lambda tok, loc, y, m: [("self storage near me", 120, False), ("greens storage", 15, True)],
             "list_media": lambda tok, acct, loc: [dict(p) for p in self.media],
@@ -214,6 +213,55 @@ class ConnectTests(_Case):
         gbp.disconnect(self.db)
         self.assertFalse(gbp.status(self.db)["connected"])
         self.assertEqual(self.db.query(models.MarketingReview).count(), 3)
+
+
+class AccountTests(_Case):
+    OTHER = {**LOCATION, "name": "locations/333", "title": "Greens Storage Temecula"}
+
+    def _sync(self, by_account):
+        with mock.patch.object(gbp_client, "list_locations", lambda tok, acct: by_account(acct)), \
+             mock.patch.object(gbp_client, "list_reviews",
+                               lambda tok, acct, loc: [{**_review(1), "name": f"{acct}/{loc}/reviews/r1"}]):
+            return gbp.sync(self.db, force=True)
+
+    def test_every_account_the_login_can_open_is_read(self):
+        self._connect()
+        out = self._sync(lambda a: [dict(LOCATION)] if a == ACCOUNT else [dict(self.OTHER)])
+        self.assertEqual(out["locations"], 2)
+        rows = {x.id: x.account_name for x in self.db.query(models.MarketingGbpLocation).all()}
+        self.assertEqual(rows, {LOC: ACCOUNT, "locations/333": "accounts/999"})
+        # Posts and photos go through the account that holds the location.
+        self.assertEqual(gbp._child(self.db.get(models.MarketingGbpLocation, "locations/333"), "localPosts", "p1"),
+                         "accounts/999/locations/333/localPosts/p1")
+
+    def test_a_known_location_keeps_its_account(self):
+        self._connect()
+        self._sync(lambda a: [dict(self.OTHER)] if a == "accounts/999" else [])
+        self._sync(lambda a: [dict(self.OTHER)])                    # now listed under both
+        self.assertEqual(self.db.get(models.MarketingGbpLocation, "locations/333").account_name, "accounts/999")
+        n = self.db.query(models.MarketingReview).filter(models.MarketingReview.location_id == "locations/333").count()
+        self.assertEqual(n, 1)                                      # never filed twice
+
+    def test_one_unreadable_account_is_said_and_the_rest_still_sync(self):
+        self._connect()
+
+        def by_account(a):
+            if a != ACCOUNT:
+                raise GbpError("Google said: permission denied", 403)
+            return [dict(LOCATION)]
+        self.assertEqual(self._sync(by_account)["locations"], 1)
+        self.assertIn("accounts/999", gbp.status(self.db)["lastError"])
+
+
+class ScopeTests(_Case):
+    def test_a_grant_without_the_permission_never_replaces_a_working_one(self):
+        self._connect()
+        with mock.patch.object(gbp_client, "exchange_code",
+                               lambda code: {"refresh_token": "bad", "access_token": "a", "scope": "openid email"}):
+            with self.assertRaises(GbpError) as cm:
+                self._connect()
+        self.assertEqual(str(cm.exception), gbp_client.SCOPE_MISSING)
+        self.assertEqual(gbp._refresh_token(gbp.get_connection(self.db)), "refresh-xyz")
 
 
 class ReplyTests(_Case):
@@ -389,6 +437,13 @@ class LowStarBellTests(_Case):
         gbp.sync(self.db, force=True)                               # seen once, rung once
         self.assertEqual(len(self._bells()), 1)
 
+    def test_an_excluded_location_rings_nothing(self):
+        self._connect()
+        gbp.set_excluded(self.db, LOC, True, AMY)
+        self.reviews.append(self._fresh(8, "ONE"))
+        gbp.sync(self.db, force=True)
+        self.assertEqual(self._bells(), [])
+
     def test_an_old_low_review_surfacing_late_rings_nothing(self):
         self._connect()
         self.reviews.append({**_review(8, "ONE"), "createTime": "2026-08-01T10:00:00Z"})   # an old review
@@ -441,6 +496,42 @@ class PerformanceTests(_Case):
         for a, b in (("x", "2026-10-01"), ("2026-10-02", "2026-10-01"), ("2023-01-01", "2026-10-01")):
             with self.assertRaises(GbpError):
                 gbp.performance(self.db, "", a, b)
+
+
+    def test_days_google_has_not_reported_slide_the_whole_range_back(self):
+        from datetime import date, timedelta
+        self._connect()
+        day = lambda n: (date.today() - timedelta(days=n)).isoformat()   # noqa: E731
+        self.db.query(models.MarketingGbpDaily).delete()
+        for n in range(1, 30):      # the last two days came back as zeros
+            self.db.add(models.MarketingGbpDaily(id=f"{LOC}|{day(n)}", location_id=LOC, date=day(n), maps_views=0 if n < 3 else 5))
+        self.db.commit()
+        out = gbp.performance(self.db, "", day(7), day(1))
+        self.assertEqual((out["start"], out["end"], len(out["rows"])), (day(9), day(3), 7))
+        self.assertEqual({r["mapsViews"] for r in out["rows"]}, {5})
+        self.assertEqual((out["prevRows"][0]["date"], out["prevRows"][-1]["date"]), (day(16), day(10)))
+        # A location with no traffic never moves the range: another one shows the day was reported.
+        self.db.add(models.MarketingGbpDaily(id=f"locations/9|{day(1)}", location_id="locations/9", date=day(1), call_clicks=1))
+        self.db.commit()
+        self.assertEqual(gbp.performance(self.db, LOC, day(7), day(1))["end"], day(1))
+
+    def test_an_excluded_location_leaves_every_total_but_stays_readable(self):
+        self._connect()
+        self.assertFalse(gbp.list_locations(self.db)[0]["excluded"])
+        self.assertTrue(gbp.set_excluded(self.db, LOC, True, AMY)["excluded"])
+        self.assertEqual(gbp.performance(self.db, "", "2026-10-01", "2026-10-02")["rows"][0]["mapsViews"], 0)
+        self.assertEqual(gbp.performance(self.db, LOC, "2026-10-01", "2026-10-02")["rows"][0]["mapsViews"], 15)
+        self.assertEqual(gbp.review_feed(self.db)["reviews"], [])
+        s = gbp.summary(self.db)
+        self.assertEqual((s["reviewCount"], s["unreplied"], s["stalePhotoLocations"]), (0, 0, []))
+        out = gbp.list_reviews(self.db)
+        self.assertEqual((out["total"], out["counts"]["all"]), (0, 0))
+        self.assertEqual(gbp.list_reviews(self.db, location_id=LOC)["total"], 3)
+        self.assertEqual([h["fields"] for h in gbp.listing_history(self.db, LOC)], [["nexus:exclude"]])
+        gbp.sync(self.db, force=True)                               # a sync keeps the choice
+        self.assertTrue(gbp.list_locations(self.db)[0]["excluded"])
+        gbp.set_excluded(self.db, LOC, False, AMY)
+        self.assertEqual(gbp.summary(self.db)["reviewCount"], 3)
 
 
 class SummaryTests(_Case):

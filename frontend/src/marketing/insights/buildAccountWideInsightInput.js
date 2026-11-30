@@ -10,7 +10,7 @@ import { computeTrackedStats, positionDelta } from '../seo/aggregate'
 import { initialLeads } from '../leads/data'
 import { computeLeadStats, daysInStage } from '../leads/aggregate'
 import { ALL_PROPERTIES } from '../shared/facilities'
-import { ANCHOR_DATE, monthCoverageFraction, thisMonth, lastMonth } from '../shared/utils'
+import { ANCHOR_DATE, monthCoverageFraction, thisMonth, lastMonth, todayISO } from '../shared/utils'
 
 // A self-contained, account-wide "this month vs. last month" snapshot -
 // mirrors shared/alerts.ts's pattern exactly (always the current calendar
@@ -131,7 +131,8 @@ export function buildAccountWideInsightInput(params) {
     leadsPipeline: { total: leadStats.total, unassigned: leadStats.unassigned },
     budgetPacing: {
       google: { budget: totalMonthlyBudget, spendMonthToDate: gaSpend },
-      monthCoverage,
+      // Real spend is this calendar month SO FAR, so it is paced by today.
+      monthCoverage: realAds ? monthCoverageFraction({ start: thisMonth(todayISO()).start, end: todayISO() }) : monthCoverage,
     },
     goalPacing: { goal: totalLeadGoal, leadsMonthToDate: totals.leads, monthCoverage },
     propertyRows: propertyBreakdownInRange(range),

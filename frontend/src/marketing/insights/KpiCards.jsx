@@ -1,5 +1,6 @@
-import { UserPlus, Globe, TrendingUp, Wallet, Search, Star, Gauge, ArrowUp, ArrowDown } from 'lucide-react'
-import { formatCurrency, formatNumber, formatPercent, formatRangeLabelMonthYear, pctChange } from '../shared/utils'
+import { UserPlus, Globe, TrendingUp, Wallet, Search, Star, Gauge } from 'lucide-react'
+import { formatCurrency, formatNumber, formatPercent, formatRangeLabelMonthYear, comparison } from '../shared/utils'
+import Delta from '../shared/Delta'
 import StarRating from '../shared/StarRating'
 import { C, card, shadowMd } from '../theme'
 
@@ -22,10 +23,8 @@ export default function KpiCards({ current, previous, previousRange, onSelectMet
     <div className="mktg-cols-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(7,minmax(0,1fr))', gap: 12, marginBottom: 20 }}>
       {KPI_CARD_DEFS.map((c) => {
         const Icon = c.icon
-        const change = c.key === 'nps' ? current[c.key] - previous[c.key] : pctChange(current[c.key], previous[c.key])
-        const isUp = change >= 0
-        const isGood = c.lowerIsBetter ? change <= 0 : change >= 0
-        const deltaText = c.key === 'nps' ? `${Math.abs(change).toFixed(0)}` : `${Math.abs(change).toFixed(1)}%`
+        const change = comparison(current[c.key], previous[c.key], c.key === 'nps' ? { kind: 'points' }
+          : { kind: c.format === formatNumber ? 'count' : 'rate', lowerIsBetter: c.lowerIsBetter })
         return (
           <button
             key={c.key}
@@ -45,10 +44,7 @@ export default function KpiCards({ current, previous, previousRange, onSelectMet
                 <Icon size={14} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 11, fontWeight: 600, color: isGood ? C.emerald600 : C.red500 }}>
-                  {isUp ? <ArrowUp size={11} /> : <ArrowDown size={11} />}
-                  {deltaText}
-                </span>
+                <Delta change={change} />
                 <span style={{ fontSize: 11, color: C.gray400, whiteSpace: 'nowrap' }}>{labels[c.key]?.vs || prevLabel}</span>
               </div>
             </div>

@@ -121,7 +121,7 @@ def status(db: Session) -> dict:
         "connectedAt": conn.connected_at if connected else "",
         "lastSyncAt": conn.last_sync_at if connected else "",
         "lastError": conn.last_error if connected else "",
-        "needsReconnect": bool(connected and gbp_client.RECONNECT in (conn.last_error or "")),
+        "needsReconnect": bool(connected and gbp_client.needs_reconnect(conn.last_error)),
         "accounts": [{"id": a.id, "name": a.name, "currency": a.currency} for a in accounts],
         "campaignCount": len(camps),
         "unmappedCount": sum(1 for c in camps if not c.facility_name),
@@ -136,6 +136,7 @@ def connect(db: Session, code: str, admin_email: str) -> dict:
     if not refresh:
         raise GbpError("Google did not grant offline access. Remove Nexus from the Google account's "
                        "third-party access and connect again.", 400)
+    gbp_client.require_scope(tok, gac.SCOPES)
     access = tok.get("access_token") or gbp_client.access_token(refresh)
     email = gbp_client.account_email(access)
     conn = get_connection(db) or models.MarketingIntegrationToken(id=CONN_ID)
@@ -154,13 +155,16 @@ def connect(db: Session, code: str, admin_email: str) -> dict:
 
 
 def disconnect(db: Session) -> None:
-    """Revoke at Google and forget the token. Synced figures, the facility
-    mapping and the budgets stay."""
+    """Forget the token; never revoke at Google. A revoke ends the whole grant
+    of this Google account and Cloud project - Business Profile, Google Ads,
+    dev and production at once. Ending it for good is done in the Google
+    account's own third-party access. Synced figures, the
+    facility mapping and the budgets stay."""
     conn = get_connection(db)
     if not conn:
         return
     try:
-        gbp_client.revoke(secret_box.decrypt(conn.refresh_token_enc or ""))
+        gbp_client.forget(secret_box.decrypt(conn.refresh_token_enc or ""))
     except ValueError:
         pass
     conn.refresh_token_enc, conn.last_error = "", ""

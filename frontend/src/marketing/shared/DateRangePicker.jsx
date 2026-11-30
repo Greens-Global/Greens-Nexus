@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Calendar, ChevronDown } from 'lucide-react'
-import { DATA_END, DATA_START, lastMonth, lastNDays, thisMonth } from './utils'
+import { ANCHOR_DATE, DATA_END, DATA_START, lastMonth, lastNDays, thisMonth } from './utils'
 import { C, FONT } from '../theme'
 
 const presets = [
-  { label: 'Last 7 Days', get: () => lastNDays(7) },
-  { label: 'Last 30 Days', get: () => lastNDays(30) },
-  { label: 'This Month', get: () => thisMonth() },
-  { label: 'Last Month', get: () => lastMonth() },
+  { label: 'Last 7 Days', get: (today) => lastNDays(7, today) },
+  { label: 'Last 30 Days', get: (today) => lastNDays(30, today) },
+  { label: 'This Month', get: (today) => ({ start: thisMonth(today).start, end: today }) },
+  { label: 'Last Month', get: (today) => lastMonth(today) },
 ]
 
 // The filter always displays and accepts dates as MM/DD/YYYY (YYYY/MM/DD
@@ -32,7 +32,9 @@ function toISO(display) {
   return iso
 }
 
-export default function DateRangePicker({ range, onChange }) {
+// `today`, `min` and `max` default to the sample data's frozen window; a
+// screen on real figures passes the real ones.
+export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, min = DATA_START, max = DATA_END }) {
   const [open, setOpen] = useState(false)
   const [startText, setStartText] = useState(toDisplay(range.start))
   const [endText, setEndText] = useState(toDisplay(range.end))
@@ -64,8 +66,8 @@ export default function DateRangePicker({ range, onChange }) {
       setError('Start date must be before end date.')
       return
     }
-    if (start < DATA_START || end > DATA_END) {
-      setError(`Dates must be between ${toDisplay(DATA_START)} and ${toDisplay(DATA_END)}.`)
+    if (start < min || end > max) {
+      setError(`Dates must be between ${toDisplay(min)} and ${toDisplay(max)}.`)
       return
     }
     onChange({ start, end })
@@ -117,7 +119,7 @@ export default function DateRangePicker({ range, onChange }) {
               <button
                 key={p.label}
                 onClick={() => {
-                  onChange(p.get())
+                  onChange(p.get(today))
                   setOpen(false)
                 }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = C.gray100)}

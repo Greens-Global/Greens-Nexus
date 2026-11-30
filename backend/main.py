@@ -940,6 +940,7 @@ def _run_migrations():
             "ALTER TABLE marketing_integration_tokens ADD COLUMN perf_error VARCHAR DEFAULT ''",
             "ALTER TABLE marketing_gbp_locations ADD COLUMN photo_count INTEGER DEFAULT 0",
             "ALTER TABLE marketing_gbp_locations ADD COLUMN last_photo_at VARCHAR DEFAULT ''",
+            "ALTER TABLE marketing_gbp_locations ADD COLUMN excluded BOOLEAN DEFAULT 0",
             # Property Tickets (Oct 6) - see the Postgres list.
             "ALTER TABLE task_tickets ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
             "ALTER TABLE task_tickets ADD COLUMN property_name VARCHAR DEFAULT ''",
@@ -2761,6 +2762,7 @@ def _run_migrations():
         "ALTER TABLE marketing_integration_tokens ADD COLUMN IF NOT EXISTS perf_error VARCHAR DEFAULT ''",
         "ALTER TABLE marketing_gbp_locations ADD COLUMN IF NOT EXISTS photo_count INTEGER DEFAULT 0",
         "ALTER TABLE marketing_gbp_locations ADD COLUMN IF NOT EXISTS last_photo_at VARCHAR DEFAULT ''",
+        "ALTER TABLE marketing_gbp_locations ADD COLUMN IF NOT EXISTS excluded BOOLEAN DEFAULT FALSE",
         # Marketing > Google Business Profile (Oct 2026). New tables - RLS per
         # CLAUDE.md (the token table holds the sealed Google refresh token).
         "ALTER TABLE marketing_integration_tokens ENABLE ROW LEVEL SECURITY",

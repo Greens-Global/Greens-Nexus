@@ -14,7 +14,7 @@ import MetricDetailModal from './MetricDetailModal'
 import CampaignFacilitiesModal from './CampaignFacilitiesModal'
 import { filterRange, sumTotals, propertyBreakdownInRange } from './aggregate'
 import { geoRows, initialCampaigns, keywordRows, dailyMetrics } from './data'
-import { downloadCSV, formatCurrency, formatDateLabel, formatNumber, formatPercent, getPreviousPeriod, thisMonth } from './utils'
+import { downloadCSV, formatCurrency, formatDateLabel, formatNumber, formatPercent, getPreviousPeriod, thisMonth, todayISO } from './utils'
 import { useAdsReport, useAdsStatus, ADS_BAR, announceAdsChange } from './useAds'
 import { ALL_PROPERTIES, FACILITIES } from '../shared/facilities'
 import PropertyComparisonModal from '../shared/PropertyComparisonModal'
@@ -175,11 +175,18 @@ function breakdownRow(g) {
 }
 
 function LiveGoogleAds(props) {
-  const { range, property, reloadKey, status, onMapped, monthlyBudgetByProperty } = props
+  // Its own range on the real calendar (Marketing.jsx), and only the budgets
+  // somebody saved - the sample page's frozen dates and budgets stay there.
+  const { liveRange: range, onLiveRangeChange, property, reloadKey, status, onMapped, savedBudgets } = props
   const { data, error, loading, reload } = useAdsReport(range, property, reloadKey)
   const { canEditListing: canMap } = useGbpPermissions()
   const [mapping, setMapping] = useState(false)
-  const previousRange = useMemo(() => getPreviousPeriod(range), [range])
+  // The server compares with the same number of days just before; name those days.
+  const previousRange = useMemo(() => {
+    const prev = data?.prevRows || []
+    return prev.length ? { start: prev[0].date, end: prev[prev.length - 1].date } : getPreviousPeriod(range)
+  }, [data, range])
+  const today = todayISO()
 
   const allGeo = useMemo(() => data?.geoRows || [], [data])
   const scopedGeo = useMemo(
@@ -221,6 +228,9 @@ function LiveGoogleAds(props) {
     <AdsView
       {...props}
       live
+      range={range}
+      onRangeChange={onLiveRangeChange}
+      dates={{ today, min: data?.firstDate || '2020-01-01', max: today }}
       liveBar={liveBar}
       body={body}
       rows={data?.rows || []}
@@ -231,7 +241,7 @@ function LiveGoogleAds(props) {
       geoRows={scopedGeo}
       keywordRows={data?.keywordRows || []}
       comparisonRows={comparisonRows}
-      budgets={monthlyBudgetByProperty}
+      budgets={savedBudgets || {}}
     />
   )
 }
@@ -251,6 +261,7 @@ function AdsView({
   onClearAction,
   bar,
   live = false,
+  dates,
   liveBar = null,
   body = null,
   rows,
@@ -351,6 +362,7 @@ function AdsView({
         onClearAlert={onClearAlert}
         monthlyBudget={monthlyBudget}
         monthSpend={monthSpend}
+        dates={dates}
       />
 
       {bar}
