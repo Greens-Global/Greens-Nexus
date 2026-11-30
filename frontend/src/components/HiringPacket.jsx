@@ -21,7 +21,7 @@ import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { formatDateTime } from '../lib/datetime';
 import { currencyOptions } from '../asset/lib/currency';
 import { usePeopleDirectory } from '../lib/queries';
-import { Spinner } from './AsyncState';
+import { Spinner, LoadingState } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
 import { TimeField } from '../tasks/components';
 import { leadsFor } from './HiringSchedule';
@@ -68,7 +68,7 @@ export function EmailPreviewModal({ event, entityId = '', templateId = '', note 
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         {err ? <div style={{ padding: 20 }}><Problem>{err}</Problem></div>
-          : !mail ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner size="section" /></div>
+          : !mail ? <LoadingState />
             : <iframe title="Email preview" srcDoc={mail.html} sandbox="" style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px', background: '#f3f4f6' }} />}
       </div>
     </div>
@@ -283,7 +283,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
         </div>
       )}
       <div className={inline ? 'nx-hd-body' : undefined} style={inline ? undefined : { overflowY: 'auto', flex: 1, padding: '14px 22px 22px' }}>
-        {!data ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner size="section" /></div> : (
+        {!data ? <LoadingState /> : (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: inline ? 'wrap' : undefined }}>
               <div className="scroll-tabs" style={{ display: 'flex', gap: 4, background: 'var(--mist)', borderRadius: 10, padding: 3, maxWidth: '100%' }}>

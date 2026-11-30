@@ -9,7 +9,7 @@ import { Modal } from '../tasks/components';
 import { formatDateTime } from '../lib/datetime';
 import { api } from '../api';
 import { SettingCard, Switch } from '../components/settings/SettingsUI';
-import { Spinner, ErrorBanner } from '../components/AsyncState';
+import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import SaveRow from '../components/SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
@@ -21,7 +21,7 @@ function HistoryModal({ plan, role, onClose }) {
   useEffect(() => { api.perfBonusPlanHistory(plan.id).then((r) => setRows(Array.isArray(r) ? r : [])).catch(() => setRows([])); }, [plan.id]);
   return (
     <Modal title={`${role.name} Bonus Plan History`} onClose={onClose} footer={<button type="button" className="secondary-btn" onClick={onClose}>Close</button>}>
-      {!rows ? <Spinner size="section" /> : (
+      {!rows ? <LoadingState /> : (
         <div role="table" aria-label="Plan history" className="nx-fill" style={{ display: 'grid', alignContent: 'start', overflow: 'auto' }}>
           <div role="row" style={{ display: 'grid', gridTemplateColumns: `minmax(0,1.6fr) repeat(${FIELDS.length}, minmax(0,1fr))`, gap: 8, padding: '4px 8px', fontSize: 12, fontWeight: 600, color: 'var(--muted)' }}>
             <span>Saved</span>{FIELDS.map(([k, l]) => <span key={k}>{l}</span>)}
@@ -135,7 +135,7 @@ export function BonusPlanSettings({ company = '', toastOk, toastErr }) {
 
   if (!company) return <p className="nx-set-pad" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>Pick a company to set its bonus plans.</p>;
   if (err) return <ErrorBanner message={err} onRetry={load} />;
-  if (!data) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!data) return <LoadingState />;
   return (
     <div style={{ display: 'grid', gap: 12 }} data-bonus-plans="">
       <p className="nx-set-pad" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>

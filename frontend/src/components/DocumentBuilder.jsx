@@ -69,7 +69,7 @@ import DefineMergeFieldModal from './DefineMergeFieldModal';
 import TemplateFieldsPanel from './TemplateFieldsPanel';
 import VariableLibrary from './VariableLibrary';
 import AnchoredMenu from './AnchoredMenu';
-import { Spinner } from './AsyncState';
+import { Spinner, LoadingState } from './AsyncState';
 import { PersonSelect, usePeople } from '../tasks/components';
 import { formatPacificDateTime } from '../lib/datetime';
 
@@ -3453,7 +3453,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
         <div ref={previewBoxRef}
           style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 340, ...(previewFill || {}) }}>
           {pdfPreviewLoading ? (
-            <div style={{ padding: 60, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+            <LoadingState />
           ) : pdfPreviewUrl ? (
             <iframe title="Document Preview" src={pdfPreviewUrl} style={{ flex: 1, border: '1px solid var(--line)', borderRadius: 8, width: '100%', minHeight: 0 }} />
           ) : null}
@@ -4490,7 +4490,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
             </div>
             <div style={{ padding: 12, overflowY: 'auto', flex: 1 }}>
               {!versions ? (
-                <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+                <LoadingState />
               ) : versions.length === 0 ? (
                 <div style={{ padding: '20px 8px', color: 'var(--muted)', fontSize: 13 }}>No saved versions yet.</div>
               ) : versions.map((v, i) => (

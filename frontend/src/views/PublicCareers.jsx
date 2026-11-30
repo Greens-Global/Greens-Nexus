@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MapPin, Briefcase, CalendarDays, CheckCircle, Upload, ArrowLeft, DollarSign } from 'lucide-react';
 import { fetchCareersCompany, fetchCareersOpening, submitCareersApplication } from '../api';
 import { formatDate } from '../lib/datetime';
-import { Spinner } from '../components/AsyncState';
+import { Spinner, LoadingState } from '../components/AsyncState';
 import JobDescription from '../components/hiring/JobDescription';
 
 const ink = 'var(--ink, #111827)';
@@ -92,7 +92,7 @@ export default function PublicCareers({ slug, openingId }) {
       </Shell>
     );
   }
-  if (!page) return <Shell company={null}><div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><Spinner size="section" /></div></Shell>;
+  if (!page) return <Shell company={null}><LoadingState /></Shell>;
 
   if (!page.opening) {
     const { company, openings } = page;

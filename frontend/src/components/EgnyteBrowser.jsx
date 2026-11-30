@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Folder, FileText, ChevronRight, X, AlertTriangle } from 'lucide-react';
 import { api } from '../api';
-import { Spinner } from './AsyncState';
+import { Spinner, LoadingState } from './AsyncState';
 import { useDialogFocus, dialogKeyDown } from '../lib/useDialogFocus';
 
 // ── Shared Egnyte file picker modal (Documents module) ───────────────────────
@@ -93,7 +93,7 @@ export default function EgnyteBrowser({
 
         <div className="nx-fill" style={{ flex: 1, display: 'block', overflowY: 'auto', padding: 8, minHeight: 200 }}>
           {loading && (
-            <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+            <LoadingState />
           )}
           {!loading && error && (
             <div style={{ padding: '30px 20px', textAlign: 'center' }}>

@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarClock, CheckCircle2, Hourglass, LogOut, Eye, Send, Pencil, Play, MinusCircle, History } from 'lucide-react';
 import { api } from '../api';
-import { Spinner, SkeletonBlocks, ErrorBanner } from './AsyncState';
+import { Spinner, SkeletonBlocks, ErrorBanner, LoadingState } from './AsyncState';
 import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
@@ -576,7 +576,7 @@ export function ProbationSettings({ company: scoped, onOverride, toastOk, toastE
   }
 
   if (loadErr) return <ErrorBanner message={loadErr} onRetry={() => { setLoadErr(''); load(); }} />;
-  if (!meta || !draft) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!meta || !draft) return <LoadingState />;
   const canEdit = !!meta.canEdit;
   const templates = meta.templates || [];
   const select = (k, label, options, none) => (

@@ -7,7 +7,7 @@ import { StatusLabel } from './StatusLabel';
 import PhotoEditorModal from './PhotoEditorModal';
 import { refreshPhotoMap } from '../lib/peoplePhotos';
 import { ZONE_GROUPS, ALL_ZONES, MAX_ZONES, LOCAL_TZ, currentZones, setZones, zoneOptionLabel, canonicalTz } from '../lib/worldClockZones';
-import { Spinner } from './AsyncState';
+import { Spinner, LoadingState } from './AsyncState';
 import EmailSettingsPanel from '../tasks/MyEmailSettings';
 import KbTrainingEmailPref from './KbTrainingEmailPref';
 import DigestEmailPrefs from './DigestEmailPrefs';
@@ -594,7 +594,7 @@ function SecuritySection({ isMobile }) {
       <h4 style={sub}>Where You Are Signed In</h4>
       <p style={hint}>Every device with a live Nexus sign-in. A new device sends you a bell and an email the moment it signs in.</p>
       {error && <p style={{ ...hint, color: 'hsl(var(--color-red))' }}>{error}</p>}
-      {sessions === null ? <Spinner size="section" /> : (
+      {sessions === null ? <LoadingState /> : (
         <SettingCard>
           {sessions.length === 0 && <SettingRow title="No live sign-ins" desc="Sign in on a device and it shows here." muted />}
           {sessions.map((s) => (
@@ -619,7 +619,7 @@ function SecuritySection({ isMobile }) {
 
       <h4 style={sub}>Recent Sign-Ins</h4>
       <p style={hint}>The last 20 sign-ins to your account. New marks a device you had not used in the last 180 days.</p>
-      {signIns === null ? <Spinner size="section" /> : (
+      {signIns === null ? <LoadingState /> : (
         <SettingCard>
           {signIns.length === 0 && <SettingRow title="No sign-ins recorded yet" muted />}
           {signIns.map((s) => (
