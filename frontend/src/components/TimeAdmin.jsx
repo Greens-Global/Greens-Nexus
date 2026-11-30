@@ -16,7 +16,7 @@ import AddTimeModal from './AddTimeModal';
 import TimeInsights from './TimeInsights';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { MonitoringAlertsLine } from './MonitoringAlerts';
-import { SkeletonBlocks, Spinner } from './AsyncState';
+import { SkeletonBlocks, Spinner, LoadingState } from './AsyncState';
 import { formatDate, formatDateTime, zonedDateTime, zonedInputValue, zonedInputToUtc, zoneOffsetMin } from '../lib/datetime';
 import { takePendingOpen } from '../lib/pendingOpen';
 import TimesheetsToReview from './TimesheetsToReview';
@@ -638,7 +638,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
       )}
 
       {view === 'timecards' && (<>
-      {rows === null && <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>}
+      {rows === null && <LoadingState />}
       {rows !== null && rows.length === 0 && (
         <div style={{ padding: '26px 18px', textAlign: 'center', fontSize: 13, color: 'var(--muted)', border: '1.5px dashed var(--line)', borderRadius: 12 }}>
           No punches in this range. Employees punch in from the Time Clock page in the sidebar.
@@ -729,7 +729,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
         </div>
       )}
       {view === 'insights' && (rows === null
-        ? <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+        ? <LoadingState />
         : (() => {
           const sorted = rows.filter(r => r.workedMin > 0).sort((a, b) => b.workedMin - a.workedMin);
           const maxWork = Math.max(1, ...rows.map(r => r.workedMin));
@@ -967,7 +967,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
               const list = (decidedReqs || []).filter(r => (!actDept || (actDept === '__none' ? !r.department : r.department === actDept))
                 && (!q || (r.employeeName || '').toLowerCase().includes(q) || (r.employeeEmail || '').toLowerCase().includes(q)
                   || (r.reason || '').toLowerCase().includes(q) || (r.decisionNote || '').toLowerCase().includes(q)));
-              if (decidedReqs === null) return <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>;
+              if (decidedReqs === null) return <LoadingState />;
               if (!list.length) {
                 return (
                   <div style={{ padding: '26px 18px', textAlign: 'center', fontSize: 13, color: 'var(--muted)', border: '1.5px dashed var(--line)', borderRadius: 12 }}>
@@ -1001,7 +1001,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                 </div>
               );
             })() : exceptions === null && punchReqs.length === 0 ? (
-              <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+              <LoadingState />
             ) : shown.length === 0 ? (
               <div style={{ padding: '26px 18px', textAlign: 'center', fontSize: 13, color: 'var(--muted)', border: '1.5px dashed var(--line)', borderRadius: 12,
                 display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>

@@ -13,7 +13,7 @@ import { TEMPLATE_STATES, templateStatus, templateUsable, templateCards } from '
 import { PanelShell, PdfPreview, StatusWord } from './DocumentSidePanel';
 import { CreateDocModal } from './DocumentsBrowser';
 import { uploadToSupabase, imageFromPaste } from '../lib/docBuilderUpload';
-import { Spinner, ErrorBanner } from './AsyncState';
+import { ErrorBanner, LoadingState } from './AsyncState';
 import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
@@ -112,7 +112,7 @@ export function LetterheadsPanel({ toastOk, toastErr }) {
   const setDefault = (id) => api.updateDocLetterhead(id, { isDefault: true }).then(() => { toastOk?.('Default letterhead updated'); load(); }).catch(e => toastErr?.(e.message));
 
   if (loadErr && !letterheads) return <ErrorBanner message={loadErr} onRetry={() => { setLoadErr(''); load(); }} />;
-  if (!letterheads) return <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>;
+  if (!letterheads) return <LoadingState />;
 
   return (
     <div>
@@ -448,7 +448,7 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
         </div>
 
         {!templates ? (
-          <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+          <LoadingState />
         ) : visible.length === 0 ? (
           <div className="nx-dl-empty">
             <FileText size={32} aria-hidden="true" />

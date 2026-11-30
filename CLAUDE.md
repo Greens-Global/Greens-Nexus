@@ -340,6 +340,14 @@ keep the diff minimal.
   a skeleton/loader via `AsyncState.jsx` (`AsyncSection` / `SkeletonBlocks`),
   never nothing. New high-risk views get a render-smoke test (`*.test.jsx`, run
   in CI) so a crash-on-render is caught before merge.
+- **Content on its way is the skeleton (Pranshu, 11/29/2026):** rows of a
+  rounded square and a few lines, hairlines between, every bar carrying the
+  one sheen (`.nx-skel`) in step - `LoadingState` / `ViewLoading` for a
+  screen or section, `SkeletonBlocks` where the caller knows the rows. The
+  ring (`Spinner`) is for something being DONE (a button working, signing in,
+  building a preview); never hand-place a ring for data that is loading. A
+  `label` that says what is being done is drawn as one quiet line; one that
+  only says "Loading ..." is for screen readers.
 - File uploads: use the existing Supabase upload helpers (they set
   `cacheControl: '31536000'`; image paths are unique and cached immutably).
 - Cross-view navigation uses the `nexus:navigate` window event

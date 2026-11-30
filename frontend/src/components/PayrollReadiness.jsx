@@ -4,7 +4,7 @@ import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { FILTERS, SETTING_FIELDS, filterRows, issueLines } from '../lib/payrollReadiness';
 import { isStepUpRequired, StepUpNeeded } from '../stepup/StepUp';
-import { Spinner, ErrorBanner } from './AsyncState';
+import { Spinner, ErrorBanner, LoadingState } from './AsyncState';
 import { StatusLabel } from './StatusLabel';
 import { Modal } from '../tasks/components';
 import { SettingCard, SettingRow, NumberBox } from './settings/SettingsUI';
@@ -244,7 +244,7 @@ export function ReadinessThresholds({ company: scoped, onSaved, onOverride, toas
 
   const canEdit = !!meta?.canEdit;
   if (loadErr) return <ErrorBanner message={loadErr} onRetry={() => load(company || '')} />;
-  if (!meta || !vals) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!meta || !vals) return <LoadingState />;
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <p className="nx-set-pad" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>

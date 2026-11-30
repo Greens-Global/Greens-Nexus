@@ -1395,7 +1395,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
   }
 
   if (loadErr) return <ErrorBanner message="Couldn't load candidates right now." onRetry={loadCandidates} />;
-  if (candidates === null) return <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}><Spinner size="section" /></div>;
+  if (candidates === null) return <LoadingState />;
 
   // Neil, Oct 14: Hired and Rejected stay on the board ("there's no need to keep
   // this closed"); a rejected candidate leaves it when removed, or after 90 days.

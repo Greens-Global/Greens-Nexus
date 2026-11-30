@@ -17,7 +17,7 @@ import { msalInstance } from '../msalInstance';
 import { popupRedirectUri } from '../authConfig';
 import { toViewUrl } from '../lib/storageView';
 import AnchoredMenu from '../components/AnchoredMenu';
-import { Spinner } from '../components/AsyncState';
+import { Spinner, LoadingState } from '../components/AsyncState';
 import { PersonSelect } from '../tasks/components';
 import { formatDate, formatPacificDateTime } from '../lib/datetime';
 import PageTrail from '../components/PageTrail';
@@ -897,7 +897,7 @@ export default function Testing() {
     return { ids, due, remaining };
   }, [assignments, myEmail, resultsByCase]);
 
-  if (enabled === null) return <div style={{ padding: 60, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (enabled === null) return <LoadingState />;
   if (!enabled) return <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--muted)' }}>The Testing module is only available on the dev environment.</div>;
 
   async function createRun() {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle, AlertTriangle, Send, Lock, User, MapPin, HeartPulse, FileText, ArrowRight } from 'lucide-react';
 import { fetchPublicIntake, submitPublicIntake } from '../api';
 import { formatDate } from '../lib/datetime';
-import { Spinner } from '../components/AsyncState';
+import { Spinner, LoadingState } from '../components/AsyncState';
 import DetailsFormFields from '../components/DetailsFormFields';
 
 // ── A new hire's details form - /intake/{token} (Oct 14) ────────────────────
@@ -112,7 +112,7 @@ export default function PublicIntake({ token, preview }) {
   );
 
   if (error) return message(AlertTriangle, 'hsl(30,80%,48%)', 'This Link Is Not Valid', error);
-  if (!page) return shell(<div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner size="section" /></div>);
+  if (!page) return shell(<LoadingState />);
   if (page.state === 'submitted' && page.signUrl) {
     // Back on this link before signing: carry on where they left off.
     return shell(

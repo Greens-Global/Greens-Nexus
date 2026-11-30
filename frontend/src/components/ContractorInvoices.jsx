@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { X, Send, Eye } from 'lucide-react';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
-import { ErrorBanner, SkeletonBlocks, Spinner } from './AsyncState';
+import { ErrorBanner, SkeletonBlocks, Spinner, LoadingState } from './AsyncState';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { moneyPrefix } from '../asset/lib/currency';
 
@@ -43,7 +43,7 @@ export function InvoicePdfModal({ id, title, onClose, toastErr }) {
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         {url ? <iframe title={title} src={url} style={{ flex: 1, border: 'none', borderRadius: '0 0 16px 16px' }} />
-          : <div style={{ display: 'flex', justifyContent: 'center', padding: 50 }}><Spinner size="section" /></div>}
+          : <LoadingState />}
       </div>
     </div>
   );
