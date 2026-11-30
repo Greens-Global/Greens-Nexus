@@ -72,11 +72,12 @@ describe('QuickCreateTask composer', () => {
     await tap('Due Date, needed. Pick a date');
     expect(screen.getByRole('button', { name: 'Previous Month' }).disabled).toBe(true);
     await tap('Next Month');
-    const firstOfNext = (() => { const d = new Date(); d.setMonth(d.getMonth() + 1, 1); return d; })();
-    const day = within(screen.getByRole('grid')).getAllByRole('button').find((b) => b.textContent === '1');
+    // The 2nd, never the 1st: on a month's last day the 1st reads "Tomorrow" (11/30/2026).
+    const next = (() => { const d = new Date(); d.setMonth(d.getMonth() + 1, 2); return d; })();
+    const day = within(screen.getByRole('grid')).getAllByRole('button').find((b) => b.textContent === '2');
     await act(async () => { fireEvent.click(day); });
-    const iso = `${firstOfNext.getFullYear()}-${String(firstOfNext.getMonth() + 1).padStart(2, '0')}-01`;
-    expect(within(chips()).getByRole('button', { name: new RegExp(`^Due Date: .*${iso.slice(5, 7)}/01/${iso.slice(0, 4)}`) })).toBeTruthy();
+    const mm = String(next.getMonth() + 1).padStart(2, '0');
+    expect(within(chips()).getByRole('button', { name: new RegExp(`^Due Date: .*${mm}/02/${next.getFullYear()}`) })).toBeTruthy();
   });
 
   it('the screen\'s own project is shown and locked', async () => {

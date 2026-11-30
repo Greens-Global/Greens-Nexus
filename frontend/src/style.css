@@ -10558,7 +10558,16 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .pr-link:hover { text-decoration-color: var(--muted); }
 .pr-section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; flex-wrap: wrap; }
 .pr-section-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); flex: 1; }
-.pr-section { max-width: 780px; }
+/* Overview uses the record's whole width (11/29/2026): the four sections sit
+   two across where there is room for two (each at least 440px), one under
+   the other where there is not. */
+.pr-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 26px 48px; align-items: start; margin-top: 26px; }
+.pr-cols:first-child { margin-top: 0; }
+.pr-cols > div { min-width: 0; }
+/* The same for the Performance cards on a profile: the numbers across the
+   top, the other cards two across where there is room. */
+.pr-perf > div { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
+.pr-perf > div > :first-child { grid-column: 1 / -1; }
 .pr-body { margin-top: 18px; }
 .pr-body > .pr-main { min-width: 0; }
 .pr-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }

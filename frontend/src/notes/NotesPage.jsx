@@ -862,7 +862,7 @@ function NotePane({ id, focusPin = '', people, onBack, onSaved, onTrashChanged, 
                   <ArrowLeft size={15} aria-hidden="true" /> <span className="nt-source-label">Back to {backTo.title}</span>
                 </button>
               )}
-              <span className="nt-head-rule" style={{ background: colorCss(note.color) }} aria-hidden="true" />
+              {isPhone && <span className="nt-head-rule" style={{ background: colorCss(note.color) }} aria-hidden="true" />}
               <input ref={titleRef} className="nt-title" value={note.title || ''} readOnly={readOnly} maxLength={200}
                 placeholder={note.kind === 'daily' ? 'Daily Scratchpad' : board ? 'Untitled Board' : 'Untitled Note'} aria-label={board ? 'Board title' : 'Note title'}
                 onChange={(e) => sync.edit({ title: e.target.value })} />
@@ -871,6 +871,7 @@ function NotePane({ id, focusPin = '', people, onBack, onSaved, onTrashChanged, 
           )}
 
           <div className={`nt-meta${isPhone ? ' is-phone' : ''}`}>
+            {!isPhone && note.color && <span className="nt-color-dot" style={{ background: colorCss(note.color) }} title={`Color: ${NOTE_COLORS.find((c) => c.key === note.color)?.label || ''}`} aria-hidden="true" />}
             {/* A phone (Neil, 11/10/2026): one tight line - the sheet's header
                 already carries the date, and the counts are for a computer. */}
             {mine && !trashed ? (
@@ -907,10 +908,10 @@ function NotePane({ id, focusPin = '', people, onBack, onSaved, onTrashChanged, 
             )}
             <PresenceLine people={sync.people} peers={board ? boardCollab.peers : collab.peers} live={board ? boardCollab.live : collab.live} nameOf={nameOf} />
             {!readOnly && !isPhone && <StatusLine status={status} note={note} merged={sync.merged} nameOf={nameOf} problem={sync.problem} />}
-            {board && tagEditor}
+            {(board || !isPhone) && tagEditor}
           </div>
 
-          {!board && tagEditor}
+          {!board && isPhone && tagEditor}
 
           {meetingNote && (
             <MeetingBand note={note} meeting={meeting} people={people} myEmail={myEmail} toast={toast}
