@@ -12,6 +12,7 @@ import EmailSettingsPanel from '../tasks/MyEmailSettings';
 import KbTrainingEmailPref from './KbTrainingEmailPref';
 import DigestEmailPrefs from './DigestEmailPrefs';
 import WorkflowTextPref from './WorkflowTextPref';
+import NexusMcpTokens from './NexusMcpTokens';
 import { DATE_FORMATS, getDateFormat, setDateFormat, formatDate, formatDateTime } from '../lib/datetime';
 import { Modal, useIsMobile, TimeField } from '../tasks/components';
 import { SettingCard, SettingRow, SwitchRow } from './settings/SettingsUI';
@@ -486,7 +487,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
     ),
     // Security (Neil, 11/02/2026): where you are signed in, sign the other
     // devices out, and the recent sign-ins the new-device notice is about.
-    security: <SecuritySection isMobile={isMobile} />,
+    security: <><SecuritySection isMobile={isMobile} /><NexusMcpTokens /></>,
   };
   const current = SECTIONS.find(([k]) => k === section) || SECTIONS[0];
 

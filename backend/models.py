@@ -10691,3 +10691,18 @@ Index("ix_time_screenshots_at", TimeScreenshot.at)
 Index("ix_notif_recipient_created", NexusNotification.recipient, NexusNotification.created_at)
 Index("ix_task_email_log_retry", TaskEmailLog.status,
       postgresql_where=text("status IN ('failed', 'pending')"), sqlite_where=text("status IN ('failed', 'pending')"))
+
+
+class NexusMcpToken(Base):
+    """A person's own token for the Nexus MCP server (routers/nexus_mcp.py):
+    `nxmcp_` + 43 urlsafe chars, stored only as its sha256, shown once. New
+    table - create_all builds it; RLS by the startup sweep."""
+    __tablename__ = "nexus_mcp_tokens"
+    id           = Column(String, primary_key=True)
+    email        = Column(String, nullable=False, index=True)
+    label        = Column(String, default="")
+    token_hash   = Column(String, nullable=False, unique=True, index=True)
+    created_at   = Column(String, default="")
+    expires_at   = Column(String, default="")
+    last_used_at = Column(String, default="")
+    revoked_at   = Column(String, default="")
