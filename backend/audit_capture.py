@@ -142,7 +142,7 @@ NOISE_TABLES: frozenset[str] = frozenset({
     "vault_otp_sessions", "vault_personal_unlock_sessions", "vault_personal_auth",
     "pfs_access_challenges", "hr_sign_otp_challenges", "asana_oauth_states",
     "egnyte_oauth_states", "egnyte_user_tokens", "asana_user_tokens",
-    "marketing_integration_tokens",
+    "marketing_integration_tokens", "nexus_mcp_tokens",
     # private to one person - never shown to admins (Personal Vault, AI chats)
     "vault_personal_credentials", "ai_conversations", "ai_messages",
     # read markers, UI state and per-person view prefs
