@@ -783,6 +783,7 @@ def _red_rows(db: Session, email: str, my_reports: dict) -> list:
                 })
     rows.extend(_timecard_rows(db, email))
     rows.extend(_timesheet_review_rows(db, email))
+    rows.extend(_unsigned_rows(db, email))
     rows.extend(_punch_fix_rows(db, my_reports))
     rows.extend(_shift_request_rows(db, email, my_reports))
     rows.extend(_item_action_rows(db, email, bool(my_reports)))
@@ -976,6 +977,41 @@ def _timesheet_review_rows(db: Session, email: str) -> list:
             **_since(r.updated_at),
         })
     return rows
+
+
+def _unsigned_rows(db: Session, email: str) -> list:
+    """Approved Time Sheets their employee has not signed (Neil, relayed by
+    Pranshu 12/01/2026: "manager should get to see which employee has still
+    not signed"). The manager sees each from the day after the approval; the
+    company's HR contact sees it instead once HR may finalize it without the
+    signature (timesheet_review.UNSIGNED_WAIT_DAYS), with the button to that
+    Time Sheet. One rule - timesheet_due.unsigned. Never the person's own:
+    theirs is the Sign Your Time Sheet row."""
+    email = (email or "").lower()
+    try:
+        import timesheet_due
+        import timesheet_review as tsr
+        rows = []
+        for u in timesheet_due.unsigned(db):
+            if u["days"] < 1 or u["email"] == email:
+                continue
+            for_hr = u["days"] >= tsr.UNSIGNED_WAIT_DAYS and tsr.hr_of(db, u["email"]) == email
+            if not for_hr and (u["managerEmail"] or tsr.manager_of(db, u["email"])) != email:
+                continue
+            url = _timecard_url(u["email"], u["start"], u["payType"])
+            waited = "1 day" if u["days"] == 1 else f"{u['days']} days"
+            row = {"title": f"{tsr.display_name(db, u['email'])} Has Not Signed Their Time Sheet",
+                   "detail": f"{_fmt_date(u['start'])} - {_fmt_date(u['end'])} - approved {waited} ago, "
+                             "not final until they sign it",
+                   "url": url, "module": "timecard", **_since(u["since"])}
+            if for_hr:
+                row["detail"] += ". You can finalize it without their signature so it is filed."
+                row["cta"], row["urgency"] = ("Open Time Sheet", url), "overdue"
+            rows.append(row)
+        return rows
+    except Exception as e:   # noqa: BLE001 - one section never costs the briefing
+        print(f"[daily_briefing] unsigned time sheets skipped for {email}: {e}")
+        return []
 
 
 def _timecard_rows(db: Session, email: str) -> list:
