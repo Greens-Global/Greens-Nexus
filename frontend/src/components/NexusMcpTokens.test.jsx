@@ -1,0 +1,29 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+const api = vi.hoisted(() => ({ nexusMcpTokens: vi.fn(), nexusMcpTokenCreate: vi.fn(), nexusMcpTokenRevoke: vi.fn() }));
+vi.mock('../api', () => ({ api }));
+const { default: NexusMcpTokens } = await import('./NexusMcpTokens');
+
+beforeEach(() => { vi.clearAllMocks(); });
+
+describe('Connect an AI Assistant', () => {
+  it('shows nothing to someone it is not turned on for', async () => {
+    api.nexusMcpTokens.mockResolvedValue({ enabled: false, tokens: [], apiBase: '' });
+    const { container } = render(<NexusMcpTokens />);
+    await waitFor(() => expect(api.nexusMcpTokens).toHaveBeenCalled());
+    expect(container.textContent).toBe('');
+  });
+
+  it('shows a new token once, with the command, and lists the live ones', async () => {
+    api.nexusMcpTokens.mockResolvedValue({ enabled: true, apiBase: 'https://api.test',
+      tokens: [{ id: '1', label: 'Laptop', expiresAt: '2026-12-30T00:00:00+00:00', lastUsedAt: '' }] });
+    api.nexusMcpTokenCreate.mockResolvedValue({ id: '2', token: 'nxmcp_abc' });
+    render(<NexusMcpTokens />);
+    expect(await screen.findByText('Laptop')).toBeTruthy();
+    fireEvent.click(screen.getByText('Make a Token'));
+    expect(await screen.findByText(/https:\/\/api\.test\/nexus-mcp\/mcp .*Bearer nxmcp_abc/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Done'));
+    expect(screen.queryByText(/nxmcp_abc/)).toBeNull();
+  });
+});

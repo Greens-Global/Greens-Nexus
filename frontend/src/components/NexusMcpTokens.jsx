@@ -1,0 +1,83 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../api';
+import HoldButton from '../ui/HoldButton';
+import { SettingCard, SettingRow } from './settings/SettingsUI';
+import { formatDate, formatDateTime } from '../lib/datetime';
+import { FS } from '../lib/typeScale';
+
+// Profile > Security > Connect an AI Assistant (11/30/2026): a person's own
+// tokens for the Nexus MCP server (routers/nexus_mcp.py, docs/Nexus-MCP.md).
+// Shows nothing to someone it is not turned on for. A new token is on screen
+// once and never stored in the browser.
+export default function NexusMcpTokens() {
+  const [data, setData] = useState(null);
+  const [label, setLabel] = useState('');
+  const [made, setMade] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(() => api.nexusMcpTokens().then((d) => { setData(d); setMsg(''); })
+    .catch(() => setMsg("Couldn't load your connections.")), []);
+  useEffect(() => { load(); }, [load]);
+
+  if (!data?.enabled) return null;
+  const tokens = data.tokens || [];
+  const url = `${data.apiBase || 'http://localhost:8000'}/nexus-mcp/mcp`;
+  const command = `claude mcp add --transport http greens-nexus ${url} --header "Authorization: Bearer ${made}"`;
+
+  async function make() {
+    setBusy(true); setMsg('');
+    try {
+      const t = await api.nexusMcpTokenCreate(label.trim());
+      setMade(t.token); setLabel('');
+      await load();
+    } catch (e) { setMsg(e?.message || 'Could not make the token.'); }
+    setBusy(false);
+  }
+
+  async function copy(text, what) {
+    try { await navigator.clipboard.writeText(text); setMsg(`${what} copied.`); }
+    catch { setMsg('Could not copy - select the text and copy it yourself.'); }
+  }
+
+  const hint = { fontSize: FS.body, color: 'var(--muted)', lineHeight: 1.55, margin: '0 0 12px' };
+  const code = { fontSize: FS.label, fontFamily: 'monospace', overflowWrap: 'anywhere', color: 'var(--ink)', margin: '0 0 10px' };
+  return (
+    <div style={{ marginTop: 22 }}>
+      <h4 style={{ margin: '0 0 8px', fontSize: FS.body, fontWeight: 600, color: 'var(--ink)' }}>Connect an AI Assistant</h4>
+      <p style={hint}>
+        Let your own AI assistant read your tasks, tickets and the Knowledge Base - only what you can already open.
+        What it reads leaves Nexus and goes to that assistant&apos;s provider. Treat a token like a password.
+      </p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        <input className="form-input" aria-label="Token name" placeholder="Name, such as My laptop" value={label}
+          maxLength={120} onChange={(e) => setLabel(e.target.value)} style={{ flex: '1 1 200px', minWidth: 0 }} />
+        <button type="button" className="secondary-btn" onClick={make} disabled={busy} style={{ fontSize: FS.body }}>
+          {busy ? 'Making…' : 'Make a Token'}
+        </button>
+      </div>
+      {made && (
+        <div style={{ margin: '0 0 14px' }}>
+          <p style={hint}>Copy this now - it is not shown again. For Claude Code, paste the command in a terminal.</p>
+          <p style={code}>{command}</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="secondary-btn" onClick={() => copy(command, 'Command')}>Copy Command</button>
+            <button type="button" className="secondary-btn" onClick={() => copy(made, 'Token')}>Copy Token</button>
+            <button type="button" className="secondary-btn" onClick={() => setMade('')}>Done</button>
+          </div>
+        </div>
+      )}
+      {msg && <p role="status" style={hint}>{msg}</p>}
+      {tokens.length > 0 && (
+        <SettingCard>
+          {tokens.map((t) => (
+            <SettingRow key={t.id} title={t.label || 'Unnamed Token'}
+              desc={`${t.lastUsedAt ? `Last used ${formatDateTime(t.lastUsedAt)}` : 'Not used yet'} - expires ${formatDate(t.expiresAt)}`}
+              control={<HoldButton size="sm" label="Revoke" doneLabel="Revoked"
+                onConfirm={() => api.nexusMcpTokenRevoke(t.id)} onDone={load} />} />
+          ))}
+        </SettingCard>
+      )}
+    </div>
+  );
+}

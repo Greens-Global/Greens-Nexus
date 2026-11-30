@@ -253,6 +253,14 @@ PROCESSORS = [
              "Financial Statements and the credential vault are never captured.",
      "hosts": ["api.anthropic.com", "claude.ai"]},
 
+    # Nexus MCP (routers/nexus_mcp.py): the person's own assistant calls us.
+    {"key": "nexus_mcp", "name": "Your own AI assistant (Nexus MCP)", "group": "ai",
+     "env": ["NEXUS_MCP"], "where": "your own AI assistant", "admin_configured": True,
+     "purpose": "Reading Nexus from an AI assistant you connect yourself under Profile > Security.",
+     "data": "What you ask it to read, from what you can already open: your work, tasks, tickets and "
+             "Knowledge Base pages. Confidential HR tickets are never included.",
+     "hosts": []},
+
     # Public data and map services - little or no personal data.
     {"key": "nominatim", "name": "OpenStreetMap (Nominatim and Overpass)", "group": "public", "always": True,
      "env": [], "where": "server and browser",
