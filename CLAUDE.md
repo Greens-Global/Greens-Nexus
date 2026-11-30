@@ -1238,8 +1238,10 @@ keep the diff minimal.
   co-type live over an ENCRYPTED Realtime channel (the module docstring has
   the rules). Voice notes, videos and dictation (`lib/voice.js`,
   `notes/noteMedia.jsx`) work on the web and the phone alike: on the web
-  they sit, named, at the top right of the toolbar - the formatting wraps,
-  never scrolls them out of sight - and in the "/" menu; on a phone they ride
+  they sit, named, on the toolbar's SECOND line (Pranshu, 11/29/2026: the
+  formatting is one line above them, its less-used tools under More
+  Formatting when the pane is narrower than the whole line) - never scrolled
+  out of sight - and in the "/" menu; on a phone they ride
   the bar above the keyboard. Dictation is the browser's own speech
   recognition (no AI, no key); a browser without it shows no microphone.
   Make a Task works on the page and in Quick Note. A new editor feature goes
