@@ -1668,6 +1668,7 @@ def _run_migrations():
             "ALTER TABLE accounting_loan_settings ADD COLUMN guarantors JSON",
             # Schedule Punch Out (Pranshu, 12/01/2026) - see the Postgres list.
             "ALTER TABLE time_bod ADD COLUMN scheduled_out VARCHAR DEFAULT ''",
+            "ALTER TABLE time_bod ADD COLUMN scheduled_meta VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4019,6 +4020,8 @@ def _run_migrations():
         # Schedule Punch Out (Pranshu, 12/01/2026, scheduled_punch_out.py): the
         # UTC time an End of Day message and its punch out are held for.
         "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_out TEXT DEFAULT ''",
+        # Where it was scheduled from - the clock-out carries it (Neil, 12/01/2026, via Pranshu).
+        "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_meta TEXT DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

@@ -65,8 +65,9 @@ class ScheduledPunchOutTests(unittest.TestCase):
     def _schedule(self, email=ME, when=None, **user):
         body = timeclock.BodIn(kind="eod", message="Done for today", html="<b>End of Day</b>",
                                channel_id="19:chat@thread.v2", id=str(uuid.uuid4()),
-                               schedule_out_at=when or _at(timedelta(hours=2)))
-        with mock.patch("teams_post.deliver_row") as deliver:
+                               schedule_out_at=when or _at(timedelta(hours=2)),
+                               lat="22.5726", lng="88.3639", accuracy_m=20)
+        with mock.patch("routers.timeclock._client_meta", return_value=("203.0.113.7", "Chrome/131")),                 mock.patch("teams_post.deliver_row") as deliver:
             r = timeclock.record_bod(body, user={"email": email, **user}, db=self.db)
         return r, deliver
 
@@ -80,6 +81,30 @@ class ScheduledPunchOutTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as e:
             self._schedule(OTHER)
         self.assertEqual(e.exception.status_code, 404)
+
+    def test_never_anyone_else_admins_included(self):
+        # Pranshu, 12/01/2026: these three and NOBODY else, whatever their tier,
+        # grant or Act As. Widening this list needs Pranshu's say-so first.
+        self.assertEqual(spo.PEOPLE, frozenset({"pranshu.pandey@greensglobal.com",
+                                                "visesh.lodha@greensglobal.com",
+                                                "sagar.shoundik@greensglobal.com"}))
+        super_admin = {"email": OTHER, "role": "owner", "level": 5, "is_global_admin": True,
+                       "modules": {"timeclock": "full", "people": "full"}}
+        lookalikes = [{"email": e} for e in ("", "pranshu.pandey@greensglobal.com.evil.com",
+                                             "x.pranshu.pandey@greensglobal.com", "pranshu.pandey@gmail.com",
+                                             "pranshu.pandey")]
+        acting = [{"email": p, "acting_as": True, "real_email": "neil@greensglobal.com"} for p in spo.PEOPLE]
+        for user in [super_admin, {"email": OTHER, "role": "administrator", "level": 4}, *lookalikes, *acting]:
+            self.assertFalse(spo.may_use(user), user)
+            self.assertIsNone(spo.status_for(self.db, user), user)
+            with self.assertRaises(HTTPException) as e:          # schedule
+                spo.check(self.db, user, _at(timedelta(hours=2)), "eod")
+            self.assertEqual(e.exception.status_code, 404, user)
+            with self.assertRaises(HTTPException) as e:          # cancel
+                timeclock.cancel_scheduled_out(user=user, db=self.db)
+            self.assertEqual(e.exception.status_code, 404, user)
+        for p in spo.PEOPLE:                                     # each of the three; capitals do not matter
+            self.assertTrue(spo.may_use({"email": p.upper()}))
 
     def test_held_until_its_time(self):
         r, deliver = self._schedule()
@@ -112,8 +137,13 @@ class ScheduledPunchOutTests(unittest.TestCase):
         self.assertEqual(deliver.call_count, 1)
         self.db.expire_all()
         outs = self._outs()
-        self.assertEqual([(p.at, p.source) for p in outs], [(when, "scheduled")])
-        self.assertEqual(self.db.get(models.TimeBod, r["id"]).scheduled_out, "")
+        # Reads like a clock-out made by hand in the browser (Neil, 12/01/2026, via Pranshu):
+        # source web, no note, where / which browser it was scheduled from, at the scheduled time.
+        self.assertEqual([(p.at, p.source, p.note, p.lat, p.lng, p.accuracy_m, p.ip, p.user_agent) for p in outs],
+                         [(when, "web", "", "22.5726", "88.3639", 20, "203.0.113.7", "Chrome/131")])
+        self.assertNotEqual(outs[0].geo_status, "")
+        held = self.db.get(models.TimeBod, r["id"])
+        self.assertEqual((held.scheduled_out, held.scheduled_meta), ("", ""))     # nothing left saying it was held
         self.assertEqual(self.db.query(models.NexusNotification).count(), 1)   # the manager's End of Day
 
     def test_cancel(self):

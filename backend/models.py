@@ -2574,6 +2574,9 @@ class TimeBod(Base):
     # Schedule Punch Out (scheduled_punch_out.py): the UTC time this End of Day
     # message and its punch out are held for; '' = not held (or already done).
     scheduled_out  = Column(String, default="")
+    # Where the person was when they scheduled it (JSON: lat, lng, accuracy_m,
+    # location_off, ip, ua) - the clock-out is stamped with it (Neil, 12/01/2026, via Pranshu).
+    scheduled_meta = Column(String, default="")
 
 
 class TicketTeamsMessage(Base):
