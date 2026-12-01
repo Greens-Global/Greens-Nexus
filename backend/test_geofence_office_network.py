@@ -8,7 +8,10 @@ accuracy, every day, from the store's internet address. The rule:
   - a PRECISE fix (100 m or better) is judged by GPS alone - the network
     never overrules it;
   - a ROUGH fix, or no fix at all, made from a site's office internet
-    address (hr_work_sites.office_ips) is at that site;
+    address is at that site. Nexus LEARNS the address by itself (no admin
+    typing): precise phone punches inside the fence from it by 2 people or
+    on 3 days, and never a precise punch outside a fence from it (a carrier's
+    shared address). hr_work_sites.office_ips is only an optional override;
   - a browser with location turned OFF stays "Location Off", office network
     or not;
   - another company's site's address never counts;
@@ -58,6 +61,7 @@ class OfficeNetworkTest(unittest.TestCase):
         os.remove(_tmp_db.name)
 
     def setUp(self):
+        timeclock._learned_cache.clear()
         tag = uuid.uuid4().hex[:8]
         self.email = f"office.net.{tag}@greensglobal.com"
         self.company, self.site, self.other = f"co-{tag}", f"site-{tag}", f"other-{tag}"
@@ -116,6 +120,61 @@ class OfficeNetworkTest(unittest.TestCase):
         self.assertFalse(timeclock._ip_in("4.2.3.1", "4.2.2.0/24"))
         self.assertFalse(timeclock._ip_in("", OFFICE_IP))
         self.assertFalse(timeclock._ip_in("not-an-ip", OFFICE_IP))
+
+    # ── learned with no typing (Pranshu, 12/01/2026) ─────────────────────────
+    def _teach(self, ip, email, day, fix=PHONE, status="in_fence", site=None):
+        self.db.add(TimePunch(id=str(uuid.uuid4()), employee_email=email, kind="in", at=f"{day}T16:30:00",
+                              local_date=day, tz_offset_min=0, lat=fix[0], lng=fix[1], accuracy_m=fix[2],
+                              ip=ip, geo_status=status, work_site_id=site or self.site,
+                              source="web", created_by=email, created_at=f"{day}T16:30:00"))
+        self.db.commit()
+        timeclock._learned_cache.clear()
+
+    def _days_ago(self, n):
+        return (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y-%m-%d")
+
+    def test_learned_from_two_peoples_phone_punches(self):
+        new_ip = "4.2.5.20"
+        self.assertEqual(self.judge(DESKTOP, new_ip)["geo_status"], "out_of_fence")   # nothing learned yet
+        self._teach(new_ip, "beth@greensglobal.com", self._days_ago(3))
+        self.assertEqual(self.judge(DESKTOP, new_ip)["geo_status"], "out_of_fence")   # one person, one day
+        self._teach(new_ip, "amy@greensglobal.com", self._days_ago(2))
+        g = self.judge(DESKTOP, new_ip)
+        self.assertEqual((g["geo_status"], g["work_site_id"]), ("in_fence", self.site))
+        self.assertEqual(self.judge(None, new_ip)["geo_status"], "in_fence")
+
+    def test_learned_from_one_person_on_three_days(self):
+        new_ip = "4.2.5.21"
+        for n in (5, 4):
+            self._teach(new_ip, "solo@greensglobal.com", self._days_ago(n))
+        self.assertEqual(self.judge(DESKTOP, new_ip)["geo_status"], "out_of_fence")
+        self._teach(new_ip, "solo@greensglobal.com", self._days_ago(3))
+        self.assertEqual(self.judge(DESKTOP, new_ip)["geo_status"], "in_fence")
+
+    def test_a_carrier_address_seen_away_is_never_learned(self):
+        carrier = "4.2.5.22"
+        for who in ("a@greensglobal.com", "b@greensglobal.com", "c@greensglobal.com"):
+            self._teach(carrier, who, self._days_ago(2))
+        self._teach(carrier, "d@greensglobal.com", self._days_ago(1), fix=FAR_GPS, status="out_of_fence")
+        self.assertEqual(self.judge(DESKTOP, carrier)["geo_status"], "out_of_fence")
+
+    def test_rough_punches_and_old_punches_never_teach(self):
+        new_ip = "4.2.5.23"
+        for who in ("a@greensglobal.com", "b@greensglobal.com"):
+            self._teach(new_ip, who, self._days_ago(2), fix=DESKTOP)            # rough: 183 m
+        self.assertEqual(self.judge(DESKTOP, new_ip)["geo_status"], "out_of_fence")
+        old_ip = "4.2.5.24"
+        for who in ("a@greensglobal.com", "b@greensglobal.com"):
+            self._teach(old_ip, who, self._days_ago(timeclock.LEARN_WINDOW_DAYS + 5))
+        self.assertEqual(self.judge(DESKTOP, old_ip)["geo_status"], "out_of_fence")
+
+    def test_learned_but_location_off_stays_location_off(self):
+        new_ip = "4.2.5.25"
+        for who in ("a@greensglobal.com", "b@greensglobal.com"):
+            self._teach(new_ip, who, self._days_ago(2))
+        self._clock_in()
+        self._punch(new_ip, location_off=True)
+        self.assertEqual(self._last().geo_status, "location_off")
 
     # ── the punch itself ─────────────────────────────────────────────────────
     def _clock_in(self):

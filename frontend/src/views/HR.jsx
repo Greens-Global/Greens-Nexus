@@ -3393,10 +3393,10 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
             on this network a rough fix counts as here (Pranshu, 12/01/2026). */}
         <div style={{ marginTop: 14 }}>
           <label style={FL} htmlFor="site-office-ips">OFFICE INTERNET ADDRESS</label>
-          <input id="site-office-ips" className="form-input" value={f.office_ips || ''} placeholder="e.g. 47.178.42.16"
+          <input id="site-office-ips" className="form-input" value={f.office_ips || ''} placeholder="Learned automatically"
             onChange={e => set('office_ips', e.target.value)} style={{ width: '100%' }} />
           <p style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--muted)' }}>
-            Optional. The public internet address of this location's network - the punch hover on a Time Sheet shows it. A computer without GPS that punches from it counts as here; a phone's GPS still decides, and Location Off stays Location Off. Separate several with commas.
+            Usually left blank: Nexus learns this location's network by itself from phone punches made here. A computer without GPS that punches from it counts as here; a phone's GPS still decides, and Location Off stays Location Off. Type an address only for a brand-new location nobody has punched at by phone yet. Separate several with commas.
           </p>
         </div>
       </div>

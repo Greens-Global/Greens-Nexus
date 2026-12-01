@@ -28,6 +28,7 @@ import os
 import secrets
 import re
 import uuid
+from time import monotonic as _monotonic
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional
@@ -586,11 +587,61 @@ def _ip_in(ip: str, spec: str) -> bool:
     return False
 
 
+# Nexus learns each location's office network by itself (Pranshu, 12/01/2026:
+# "it is not feasible for admins ... to save the internet address for all
+# locations"): an address is a location's when PRECISE GPS punches from it put
+# people inside that location's fence - at least LEARN_MIN_PEOPLE different
+# people or LEARN_MIN_DAYS different days in the last LEARN_WINDOW_DAYS - and
+# no precise punch from it ever landed outside a fence. A phone carrier's
+# shared address (one person, one day, seen all over a region) never
+# qualifies; a rough punch never teaches, so the rule cannot feed itself.
+# Prod, 12/01/2026: every store's address qualifies (Temecula 5 people / 29
+# days, Escondido 3 / 35, Murrieta 2 / 2); carrier addresses are 1 / 1.
+LEARN_WINDOW_DAYS = 60
+LEARN_MIN_PEOPLE = 2
+LEARN_MIN_DAYS = 3
+_LEARN_TTL_SEC = 600
+_learned_cache: dict = {}   # ip -> (expires, frozenset of site ids); per worker
+
+
+def _learned_site_ids(db: Session, ip: str) -> frozenset:
+    """The sites this address has been learned for (see LEARN_*)."""
+    now = _monotonic()
+    hit = _learned_cache.get(ip)
+    if hit and hit[0] > now:
+        return hit[1]
+    since = (datetime.now(timezone.utc) - timedelta(days=LEARN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    rows = (db.query(TimePunch.work_site_id, TimePunch.geo_status, TimePunch.employee_email, TimePunch.local_date)
+            .filter(TimePunch.ip == ip, TimePunch.voided == 0, TimePunch.at >= since,
+                    TimePunch.lat != "", TimePunch.accuracy_m > 0, TimePunch.accuracy_m <= ROUGH_FIX_M)
+            .all())
+    seen: dict = {}
+    shared = False
+    for site_id, status, email, day in rows:
+        if status in ("out_of_fence", "no_site"):
+            shared = True          # precise GPS put someone elsewhere on this address
+            break
+        if status == "in_fence" and site_id:
+            people, days = seen.setdefault(site_id, (set(), set()))
+            people.add((email or "").lower())
+            days.add(day)
+    ids = frozenset() if shared else frozenset(
+        sid for sid, (people, days) in seen.items()
+        if len(people) >= LEARN_MIN_PEOPLE or len(days) >= LEARN_MIN_DAYS)
+    if len(_learned_cache) > 5000:
+        _learned_cache.clear()
+    _learned_cache[ip] = (now + _LEARN_TTL_SEC, ids)
+    return ids
+
+
 def _site_by_ip(ctx: dict, ip: str):
-    """The site whose office network this punch came from, or None. Among
-    several, one of the person's own sites wins."""
+    """The site whose office network this punch came from - learned from its
+    punches, or typed as its Office Internet Address - or None. Only the
+    person's company sites count; among several, one of their own wins."""
+    learned = ctx["learn"](ip) if ctx.get("learn") else frozenset()
     mine = ctx.get("mine") or set()
-    hits = [s for s in ctx.get("ip_sites") or [] if _ip_in(ip, s.office_ips)]
+    hits = [s for s in ctx.get("all_sites") or []
+            if s.id in learned or _ip_in(ip, getattr(s, "office_ips", "") or "")]
     hits.sort(key=lambda s: (s.id not in mine, s.name or ""))
     return hits[0] if hits else None
 
@@ -639,7 +690,7 @@ def _geo_context(db: Session, email: str = "") -> dict:
         if missing:
             sites += db.query(HrWorkSite).filter(HrWorkSite.id.in_(missing)).all()
     return {"sites": [s for s in sites if _has_fence(s)], "mine": mine,
-            "ip_sites": [s for s in sites if (getattr(s, "office_ips", "") or "").strip()],
+            "all_sites": sites, "learn": lambda ip: _learned_site_ids(db, ip),
             "remote": bool(emp and (emp.work_remote or 0)),
             # Hybrid (work_remote 2): remote allowed, but at a site the BOD/EOD tag names it.
             "hybrid": bool(emp and int(emp.work_remote or 0) == 2)}
