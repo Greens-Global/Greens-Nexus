@@ -69,11 +69,12 @@ class HeadCodeTests(unittest.TestCase):
         d = r.json()["detail"]
         self.assertEqual(d["code"], "head_code_required")
         self.assertEqual([(s["dept"], s["companyId"]) for s in d["scopes"]], [("Operations", CO)])
-        # The code goes to the head - by bell (and email) - never to the person asking.
+        # The code goes to the head - by email; the bell says to look for it and
+        # never carries the code (a bell is a phone push) - never to the person asking.
         got = self.client.post("/credvault/head-code/request", json={"companyId": CO, "dept": "Operations", "action": "add Gate"}).json()
         bells = self._db().query(models.NexusNotification).filter(models.NexusNotification.type == "vault_head_code").all()
         self.assertEqual([b.recipient for b in bells], [HEAD])
-        self.assertIn(got["devCode"], bells[0].body)
+        self.assertNotIn(got["devCode"], bells[0].body)
         self.assertIn("add Gate", bells[0].body)
         bad = self.client.post("/credvault/head-code/verify", json={"challengeId": got["challengeId"], "code": "000000", "companyId": CO, "dept": "Operations"})
         self.assertEqual(bad.status_code, 400)

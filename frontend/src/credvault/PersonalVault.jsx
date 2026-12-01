@@ -44,9 +44,10 @@ function PersonalForm({ row, onClose, onSave }) {
   );
 }
 
-export default function PersonalVault({ myEmail, flash, query = "", addSignal = 0, openSignal = 0 }) {
+export default function PersonalVault({ myEmail, flash, clip, query = "", addSignal = 0, openSignal = 0 }) {
   const [rows, setRows] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  const [hasPassword, setHasPassword] = useState(null);         // null = not known yet
   const [unlockedUntil, setUnlockedUntil] = useState(0);       // ms; 0 = locked
   const [gate, setGate] = useState(false);
   const [form, setForm] = useState(null);                      // null | { row }
@@ -57,11 +58,14 @@ export default function PersonalVault({ myEmail, flash, query = "", addSignal = 
   const wantAdd = useRef(false);
   const root = useRef(null);
 
+  // The list itself is behind the unlock (12/01/2026): it is read only while
+  // the vault is open and dropped when it locks. Locked, the fold knows only
+  // whether a Personal Vault password exists.
   const load = useCallback(() => api.cvPersonal().then((r) => { setRows(r || []); setLoaded(true); }).catch(() => setLoaded(true)), []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { api.cvPersonalLockStatus().then((s) => setHasPassword(!!s?.hasPassword)).catch(() => {}); }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   useEffect(() => {
-    if (unlockedUntil && unlockedUntil <= now) { setOpen({}); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
+    if (unlockedUntil && unlockedUntil <= now) { setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
   }, [now, unlockedUntil, flash]);
   // "+ New > Personal Login": the form when it is open, the unlock first when it is not.
   const seenAdd = useRef(addSignal);
@@ -79,20 +83,23 @@ export default function PersonalVault({ myEmail, flash, query = "", addSignal = 
     if (!(unlockedUntil > Date.now())) setGate(true);
   }, [openSignal, unlockedUntil]);
 
-  function lock() { setOpen({}); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
+  function lock() { setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
   function onUnlocked(res) {
     setGate(false);
+    setHasPassword(true);
+    load();
     setUnlockedUntil(Date.now() + ((res?.expiresInSec || 600) * 1000));
     flash("Personal Vault unlocked.");
     if (wantAdd.current) { wantAdd.current = false; setForm({ row: null }); }
   }
-  const relock = (e) => { if (e?.status === 403) { setUnlockedUntil(0); setGate(true); return true; } return false; };
+  const relock = (e) => { if (e?.status === 403) { setUnlockedUntil(0); setRows([]); setLoaded(false); setGate(true); return true; } return false; };
   async function reveal(r) {
     try { const res = await api.cvPersonalReveal(r.id); setOpen((o) => ({ ...o, [r.id]: res.secret })); }
     catch (e) { if (!relock(e)) flash(e?.message || "Could not reveal.", "info"); }
   }
+  // Through the screen's clip(): wiped from the clipboard after 30 seconds like a company password.
   function copy(text, id) {
-    try { navigator.clipboard?.writeText(text); } catch { /* blocked */ }
+    if (clip) clip(text, `personal:${id}`); else { try { navigator.clipboard?.writeText(text); } catch { /* blocked */ } }
     setCopied(id); setTimeout(() => setCopied((c) => (c === id ? "" : c)), 1400);
   }
   // Copy from the row: fetched for the copy when it is not on screen, never shown.
@@ -117,7 +124,9 @@ export default function PersonalVault({ myEmail, flash, query = "", addSignal = 
     flash(`Password copied - paste it on the site.${r.username && r.username !== "-" ? ` Username: ${r.username}` : ""}`);
   }
   async function save(f) {
-    if (form?.row) await api.cvPersonalUpdate(form.row.id, f); else await api.cvPersonalCreate(f);
+    try {
+      if (form?.row) await api.cvPersonalUpdate(form.row.id, f); else await api.cvPersonalCreate(f);
+    } catch (e) { if (relock(e)) { setForm(null); return; } throw e; }
     setForm(null); setOpen((o) => { const n = { ...o }; if (form?.row) delete n[form.row.id]; return n; });
     await load();
     flash(form?.row ? "Personal login updated." : "Saved to your Personal Vault.");
@@ -132,13 +141,13 @@ export default function PersonalVault({ myEmail, flash, query = "", addSignal = 
   const gateEl = gate && <PersonalLockGate userEmail={myEmail} onClose={() => { wantAdd.current = false; setGate(false); }} onUnlocked={onUnlocked} />;
 
   if (!unlocked) {
-    const none = loaded && rows.length === 0;
+    const none = hasPassword === false;
     return (
       <div ref={root} data-personal="locked">
         <button type="button" className="cv-fold" onClick={() => setGate(true)} aria-expanded="false"
           title={`Your own passwords, encrypted and bound to ${myEmail}. Not visible to any admin or team member.`}>
           <Lock size={14} />
-          <span><strong>Personal</strong> - {loaded && rows.length ? `${rows.length}, ` : ""}private to you</span>
+          <span><strong>Personal</strong> - private to you</span>
           <span className="cv-fold-hint">{none ? "Set Up Personal Vault" : "Unlock"}</span>
         </button>
         {gateEl}

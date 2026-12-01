@@ -19,11 +19,17 @@ import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, ro
 import { Monogram } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
 
-function CopyButton({ text, onCopied, title = "Copy", disabled = false }) {
+// `clip` (the screen's): a secret copied here is wiped from the clipboard
+// after 30 seconds like one copied from the list (12/01/2026).
+function CopyButton({ text, onCopied, clip, title = "Copy", disabled = false }) {
   const [done, setDone] = useState(false);
+  function copy() {
+    if (clip) clip(text, `sheet:${title}`);
+    else { try { navigator.clipboard?.writeText(text); } catch { /* clipboard blocked */ } }
+    setDone(true); setTimeout(() => setDone(false), 1400); onCopied?.();
+  }
   return (
-    <button type="button" className="cv-iconbtn" title={title} aria-label={title} disabled={disabled || !text}
-      onClick={() => { try { navigator.clipboard?.writeText(text); } catch { /* clipboard blocked */ } setDone(true); setTimeout(() => setDone(false), 1400); onCopied?.(); }}>
+    <button type="button" className="cv-iconbtn" title={title} aria-label={title} disabled={disabled || !text} onClick={copy}>
       {done ? <Check size={14} style={{ color: "var(--cv-ok)" }} /> : <Copy size={14} />}
     </button>
   );
@@ -31,7 +37,7 @@ function CopyButton({ text, onCopied, title = "Copy", disabled = false }) {
 
 // The authenticator code (Oct 29 2026): comes with the reveal, counts down,
 // and fetches the next one when it rolls over while the drawer is open.
-function TotpRow({ credId, first, onCopied }) {
+function TotpRow({ credId, first, onCopied, clip }) {
   const [totp, setTotp] = useState(first);
   const [left, setLeft] = useState(first.left);
   useEffect(() => { setTotp(first); setLeft(first.left); }, [first]);
@@ -48,14 +54,14 @@ function TotpRow({ credId, first, onCopied }) {
       <span className="cv-field-label">Code</span>
       <span className="cv-field-value cv-mono is-open" style={{ letterSpacing: ".18em", fontWeight: 700 }}>{totp.code.slice(0, 3)} {totp.code.slice(3)}</span>
       <span className="cv-hint" style={{ minWidth: 60, textAlign: "right" }}>{Math.max(0, left)}s</span>
-      <div className="cv-field-actions"><CopyButton text={totp.code} title="Copy Code" onCopied={onCopied} /></div>
+      <div className="cv-field-actions"><CopyButton text={totp.code} title="Copy Code" onCopied={onCopied} clip={clip} /></div>
     </div>
   );
 }
 
 export function CredentialDetail({
   cred, logs, myEmail, nameOf, depts = [], siteName = "", favorite, onToggleFavorite,
-  revealed, onReveal, onHide, onCopiedSecret, onCopyPassword, onCopyCode, done = "",
+  revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, done = "",
   onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged, sheet = false,
 }) {
   const [access, setAccess] = useState(null);
@@ -147,7 +153,7 @@ export function CredentialDetail({
                     ? <button type="button" className="cv-iconbtn" title="Hide" aria-label="Hide Password" onClick={onHide}><EyeOff size={14} /></button>
                     : <button type="button" className="cv-iconbtn" title="Reveal" aria-label="Reveal Password" onClick={onReveal}><Eye size={14} /></button>)}
                   {revealed || !onCopyPassword
-                    ? <CopyButton text={revealed?.secret} title="Copy Password" disabled={!revealed} onCopied={onCopiedSecret} />
+                    ? <CopyButton text={revealed?.secret} title="Copy Password" disabled={!revealed} onCopied={onCopiedSecret} clip={onClip} />
                     : !inTrash && (
                       // Not on screen: copied behind the same code step, logged, never shown.
                       <button type="button" className="cv-iconbtn" title="Copy Password" aria-label="Copy Password" onClick={onCopyPassword}>
@@ -156,7 +162,7 @@ export function CredentialDetail({
                     )}
                 </div>
               </div>
-              {revealed?.totp && <TotpRow credId={cred.id} first={revealed.totp} onCopied={onCopiedSecret} />}
+              {revealed?.totp && <TotpRow credId={cred.id} first={revealed.totp} onCopied={onCopiedSecret} clip={onClip} />}
               {!revealed && cred.hasTotp && !inTrash && (
                 <div className="cv-field" data-totp="">
                   <span className="cv-field-label">Code</span>
@@ -177,7 +183,7 @@ export function CredentialDetail({
                   <span className={`cv-field-value cv-mono ${showPrev ? "is-open" : "is-secret"}`}>{showPrev ? revealed.previousSecret : "••••••••••"}</span>
                   <div className="cv-field-actions">
                     <button type="button" className="cv-iconbtn" title={showPrev ? "Hide" : "Show the password before the last rotation"} aria-label="Toggle Previous Password" onClick={() => setShowPrev((v) => !v)}>{showPrev ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-                    <CopyButton text={revealed.previousSecret} title="Copy Previous Password" disabled={!showPrev} />
+                    <CopyButton text={revealed.previousSecret} title="Copy Previous Password" disabled={!showPrev} onCopied={onCopiedSecret} clip={onClip} />
                   </div>
                 </div>
               )}

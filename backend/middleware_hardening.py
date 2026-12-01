@@ -225,7 +225,7 @@ class RequestRateLimit(BaseHTTPMiddleware):
     # Routes whose path IS the credential: the trip log names the prefix,
     # never the token (the security log is durable).
     TOKEN_PATH_PREFIXES = ("/timeclock/ical/", "/task-changelog-feed/", "/unit-map/", "/documents/word-file/",
-                           "/construction-outside/")
+                           "/construction-outside/", "/vault-share/")
     SHARED_SOURCE_PER_MIN = int(os.getenv("NEXUS_RL_SHARED", "120"))
     SHARED_SOURCE_PREFIXES = ("/mail-actions/", "/briefing-actions/", "/webhooks/github",
                               "/webhooks/teams/")   # Graph change notifications (kudos on Teams, 11/12/2026)

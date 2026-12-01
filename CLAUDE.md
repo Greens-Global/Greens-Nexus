@@ -575,6 +575,16 @@ keep the diff minimal.
   captures nothing on the tab (`dev_notes._blocked`, `BuildModeApp`). People
   see "Passwords" for the place and "login" for one entry - never
   "Credentials" or "vault" in new copy (the Personal Vault keeps its name).
+  Security rules from the 12/01/2026 pass (Neil): Passwords refuses Act As
+  (`credvault._not_acting`, and the Approvals source lists nothing under it) -
+  a person's logins are their own; every Personal route, the list included,
+  is behind the unlock; Approve asks for the same code and step-up as Share;
+  the words for a request's length come from the server (`duration_label`),
+  never the requester; every code we send is counted atomically per try and
+  capped at 10 an hour; a code never rides in a bell (bells are phone
+  pushes); a guest from outside the company lists only the logins open to
+  them; every copied secret goes through the screen's `clip()` (wiped after
+  30 seconds, retried when Nexus gets the focus back).
 - **Full Screen (Neil, 10/31/2026):** a working surface that needs room
   (the workflow builder, Operations) takes `components/FullScreenButton.jsx`
   - `useFullScreen('<module>')` folds the left navigation away and trims the

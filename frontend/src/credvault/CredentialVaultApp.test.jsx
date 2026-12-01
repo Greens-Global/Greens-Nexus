@@ -12,7 +12,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 const calls = {
   cvCredentials: vi.fn(), cvRequests: vi.fn(), cvLogs: vi.fn(), cvOtpStatus: vi.fn(), cvAccess: vi.fn(),
   cvReveal: vi.fn(), cvRequest: vi.fn(), cvApproveRequest: vi.fn(), cvDenyRequest: vi.fn(), cvCopied: vi.fn(),
-  getProjectDepartments: vi.fn(), getPeopleDirectory: vi.fn(), cvPersonal: vi.fn(),
+  getProjectDepartments: vi.fn(), getPeopleDirectory: vi.fn(), cvPersonal: vi.fn(), cvPersonalLockStatus: vi.fn(() => Promise.resolve({ hasPassword: true })),
 };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => (...a) => (calls[k] ? calls[k](...a) : Promise.resolve({})) }) }));
 vi.mock('../contexts/RoleContext', () => ({
@@ -45,6 +45,7 @@ beforeEach(() => {
   calls.getProjectDepartments.mockResolvedValue([{ name: 'Accounting' }, { name: 'IT' }]);
   calls.getPeopleDirectory.mockResolvedValue([{ email: 'olive@x.com', name: 'Olive Owner' }, { email: 'ben@x.com', name: 'Ben Builder' }]);
   calls.cvPersonal.mockResolvedValue([]);
+  calls.cvPersonalLockStatus.mockResolvedValue({ hasPassword: true });
   try { localStorage.clear(); } catch { /* none */ }
 });
 
