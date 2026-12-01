@@ -34,6 +34,7 @@ vi.mock('../api', () => {
     get: (_, key) => (...args) => {
       calls.push([key, ...args]);
       if (key === 'timePayroll') return Promise.resolve({ ...structuredClone(globalThis.__card), email: args[0] });
+      if (key === 'leavePersonBalance') return Promise.resolve({ sick: { available: 2 } });
       if (key === 'timeTeam') return Promise.resolve({ rows: TEAM });
       return Promise.resolve([]);
     },
@@ -65,9 +66,28 @@ describe('the Time Sheet pass', () => {
   it('reads an hourly company holiday as a day off, with no pay', async () => {
     const { container } = await open();
     const row = container.querySelector('tr.ts-holi');
-    expect(row.textContent).toContain('Founders Day - office closed, no work and no pay.');
+    expect(row.textContent).toContain('Founders Day - office closed.');
     expect(row.querySelector('td.r').textContent).toBe('-');
     expect(container.textContent).not.toMatch(/paid holiday|Company holiday \(/);
+  }, 20000);
+
+  it('splits a vacation day: the Sick time left first, the rest Vacation (Charmi, 12/01/2026)', async () => {
+    globalThis.__card = { ...CARD, days: [day('2026-10-19', [{ ...SEG, category: 'Vacation', payClass: 'vacation' }])], review: null };
+    await open();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Split Into Two Types' }));
+    expect((await screen.findByLabelText('Hours')).value).toBe('2');
+    expect(screen.getByText('the other 6:00')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    await waitFor(() => expect(calls.find((c) => c[0] === 'timeSplitLeave'))
+      .toEqual(['timeSplitLeave', 'a', { first: 'Sick', first_min: 120, second: 'Vacation' }]));
+  }, 20000);
+
+  it('worked time has no split', async () => {
+    await open();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await screen.findByRole('dialog', { name: 'Edit punch' });
+    expect(screen.queryByRole('button', { name: 'Split Into Two Types' })).toBeNull();
   }, 20000);
 
   it('hides the empty days on request, keeping worked days and the holiday', async () => {

@@ -219,9 +219,9 @@ class Hourly(unittest.TestCase):
         card["days"][1]["holidayName"], card["days"][1]["holidayType"] = "Worked Day", "mandatory"
         card["totals"]["holidayDays"] = 2
         text = text_of(tp.render(card, ctx())[0])
-        self.assertIn("Holiday: Veterans Day - office closed, not paid.", text)
+        self.assertIn("Holiday: Veterans Day - office closed.", text)
         self.assertIn("Holiday: Worked Day - worked. Only the hours worked are paid; no holiday pay.", text)
-        self.assertIn("Company holidays (2 days) - office closed, not paid - -", text)
+        self.assertIn("Company holidays (2 days) - office closed - -", text)
         self.assertNotIn("credited", text)
 
 

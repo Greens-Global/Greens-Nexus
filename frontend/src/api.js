@@ -1662,9 +1662,14 @@ export const api = {
   // Geofence Punch view (Sep 25): one person's located In/Out punches + fence circles for a period.
   timeGeofencePunches: (email, start, end) => req(`/timeclock/geofence-punches?email=${encodeURIComponent(email || '')}&start=${start || ''}&end=${end || ''}`),
   timeAdjustPunch:   (id, data)  => req(`/timeclock/punches/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  timeHistoryLoad:   (data)      => req('/timeclock/history/load', { method: 'POST', body: JSON.stringify(data) }),
+  timeHistoryUndo:   (email)     => req('/timeclock/history/undo', { method: 'POST', body: JSON.stringify({ email }) }),
+  timeSplitLeave:    (id, data)  => req(`/timeclock/punches/${id}/split-leave`, { method: 'POST', body: JSON.stringify(data) }),
   timeAddPunch:      (data)      => req('/timeclock/punches', { method: 'POST', body: JSON.stringify(data) }),
   // HR / Global Admin: the period's time sheet as a PDF to sign on paper (Neil, Oct 23).
   printTimeSheet:    (email, start) => reqBlob(`/timesheet-review/print?email=${encodeURIComponent(email || '')}&start=${encodeURIComponent(start || '')}`),
+  // Time Sheet exports (12/02/2026): who = one | active | all, no dates = all time. Two minutes: all time is a big file.
+  timeExport:        (p) => reqBlob(`/timeclock/export-time.csv?${new URLSearchParams(p).toString()}`, { timeoutMs: 180_000 }),
   timeExportCsv:     (start, end, mode) => reqBlob(`/timeclock/export.csv?start=${start || ''}&end=${end || ''}&mode=${mode || 'summary'}`),
   // QuickBooks Desktop time import (IIF TIMEACT rows) - Charmi imports this
   // instead of keying hours per employee by hand (Aug 21).
