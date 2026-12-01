@@ -35,7 +35,10 @@ files they cannot see.
 """
 from __future__ import annotations
 
+import contextvars
 import os
+import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
@@ -254,7 +257,56 @@ def _refresh_service_token(stale: str) -> str:
         db.close()
 
 
+# Waiting out a busy Egnyte (Charmi, 12/01/2026: signed Time Sheets never
+# reached Egnyte). Filing makes several calls in a row, which Egnyte throttles;
+# one 429 in the middle sank the whole filing. Inside `patient(seconds)` a
+# throttled call waits and is sent again until those seconds are used up, and
+# a lookup that still fails raises instead of reading as "no such folder"
+# (egnyte_wiring._list_children). Only filing turns it on - a screen never waits.
+_PATIENT: contextvars.ContextVar = contextvars.ContextVar("egnyte_patient", default=None)
+
+
+def is_patient() -> bool:
+    return _PATIENT.get() is not None
+
+
+@contextmanager
+def patient(seconds: float):
+    """The outermost one sets the time; one inside it changes nothing."""
+    if is_patient():
+        yield
+        return
+    mark = _PATIENT.set({"until": time.monotonic() + seconds})
+    try:
+        yield
+    finally:
+        _PATIENT.reset(mark)
+
+
+def _throttled(resp: httpx.Response) -> bool:
+    if resp.status_code == 429:
+        return True
+    if resp.status_code != 403:
+        return False
+    text = resp.text.lower()
+    return "over qps" in text or "over rate" in text
+
+
 def _send(method: str, url: str, token: str | None = None, **kwargs) -> httpx.Response:
+    """_send_once, waiting out throttling inside patient()."""
+    wait = 1.0
+    while True:
+        resp = _send_once(method, url, token, **dict(kwargs))
+        state = _PATIENT.get()
+        if state is None or not _throttled(resp):
+            return resp
+        if time.monotonic() + wait > state["until"]:
+            return resp
+        time.sleep(wait)
+        wait = min(wait * 2, 8.0)
+
+
+def _send_once(method: str, url: str, token: str | None = None, **kwargs) -> httpx.Response:
     """EVERY Egnyte call goes through here.
 
     One place attaching the token is one place that can notice the token died
@@ -312,8 +364,7 @@ def _raise(resp: httpx.Response, what: str) -> None:
     # reached the browser as Cloudflare's own Bad Gateway page with the reason
     # hidden; read as 403 a busy folder looked like a folder you may not see.
     # 429 lets a caller back off and retry.
-    if resp.status_code == 429 or (resp.status_code == 403 and "over qps" in resp.text.lower()) \
-            or (resp.status_code == 403 and "over rate" in resp.text.lower()):
+    if _throttled(resp):
         status = 429
     raise EgnyteError(f"{what}: {resp.text[:200]}", status)
 
@@ -453,7 +504,8 @@ def create_folder(path: str, token: str | None = None) -> dict[str, Any]:
     target = norm(path)
     resp = _send("POST", f"{base_url()}{_FS}{_url_path(target)}", token,
                  json={"action": "add_folder"}, timeout=TIMEOUT_META)
-    if resp.status_code in (403, 405, 409):
+    # A throttled 403 says nothing about the folder - it is not "already there".
+    if resp.status_code in (403, 405, 409) and not _throttled(resp):
         return {"path": target, "created": False, "existed": True}
     _raise(resp, "Could not create Egnyte folder")
     return {"path": target, "created": True, "existed": False}

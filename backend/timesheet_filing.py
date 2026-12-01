@@ -14,8 +14,8 @@ while Egnyte is connected (a missing connection needs a person, not a retry -
 it is retried once Egnyte is connected again, within the window). The
 envelope's own event log is the bookkeeping - every attempt is an
 `archived` / `archive_failed` event - so no new column or table. When the
-last attempt fails, the company's HR contact gets one bell
-(`ts_filing:<envelope>`) to file it by hand from Nexus Sign; the signed copy
+last quick attempt fails, the company's HR contact gets one bell
+(`ts_filing:<envelope>`) and refile_stuck keeps trying; the signed copy
 is always safe in Nexus (Documents, the employee's profile, the email).
 """
 from datetime import datetime, timedelta, timezone
@@ -25,7 +25,7 @@ from models import HrSignEvent, HrSignRequest
 import job_switch
 
 # Minutes after the latest failure before the next attempt; past the end, give up.
-RETRY_AFTER_MIN = (5, 30, 120)
+RETRY_AFTER_MIN = (1, 10, 60)
 # Only envelopes completed this recently are looked at (bounds every pass).
 WINDOW_DAYS = 3
 PER_PASS = 10
@@ -74,9 +74,19 @@ def _give_up(db, req: HrSignRequest, why: str) -> None:
     label = f"{tsr.display_name(db, r.employee_email)}'s time sheet for {tsr._label(r)}"
     upsert_rollup(db, recipient=to, key=f"ts_filing:{req.id}", title="Time Sheet Not Filed in Egnyte",
                   line=(f"{label} is signed and safe in Nexus, but it could not be filed in Egnyte "
-                        f"({why}). Download it from Nexus Sign and file it by hand."),
+                        f"yet ({why}). Nexus keeps trying every few hours. To have it there now, "
+                        "download it from Nexus Sign and file it by hand."),
                   action={"view": "documents", "sub": "documents-esign-requests", "request": req.id},
                   priority=0)
+
+
+def _settle_bell(db, req_id: str) -> None:
+    """Filed after all: HR's "not filed" notice is done."""
+    from models import NexusNotification
+    for n in (db.query(NexusNotification)
+              .filter(NexusNotification.ref_id == f"ts_filing:{req_id}",
+                      NexusNotification.actioned == False).all()):  # noqa: E712
+        n.actioned = True
 
 
 def retry_one(db, req: HrSignRequest, now: datetime) -> str:
@@ -96,7 +106,9 @@ def retry_one(db, req: HrSignRequest, now: datetime) -> str:
     if not blob.is_success:
         esign._log(db, req.id, "archive_failed", f"Retry {fails}: the sealed copy could not be read from storage")
         return "failed"
-    ok, note = esign._egnyte_push(db, req, blob.content)
+    import services.egnyte as svc
+    with svc.patient(PATIENCE_S):
+        ok, note = esign._egnyte_push(db, req, blob.content)
     if ok and not note and _state(db, req.id)[2] > fails:
         return "failed"   # the folder could not be made (egnyte_folder logged it) - retried later
     if ok and not note:
@@ -108,16 +120,15 @@ def retry_one(db, req: HrSignRequest, now: datetime) -> str:
     return "filed" if ok else "failed"
 
 
-# ── Re-file the stuck ones (Charmi, 11/06/2026) ──────────────────────────────
-# Eight signed Time Sheets (10/19 - 11/03) never reached Egnyte and ran out of
-# retries: the person folder lookup read a busy Egnyte (429) as "the HR folder
-# does not exist". A first one-shot pass (8 in a row) hit the same wall. Until
-# REFILE_UNTIL, each pass files at most ONE completed time sheet envelope that
-# has no `archived` event, and tries a given envelope again only
-# REFILE_EVERY_MIN after its last attempt - paced, so a busy Egnyte gets room.
-# Every attempt is an `archived` / `archive_failed` event on the envelope.
-REFILE_UNTIL = datetime(2026, 11, 13, tzinfo=timezone.utc)
-REFILE_EVERY_MIN = 15
+# ── Never give up (Charmi, 12/01/2026) ───────────────────────────────────────
+# "We should be able to see it right away." A Time Sheet that ran out of its
+# quick retries stayed unfiled for good; a first answer (11/06/2026) was a
+# re-file pass that ended on 11/13. It is permanent now: each pass files at
+# most ONE completed time sheet envelope with no `archived` event, the same
+# one again REFILE_EVERY_MIN after its last attempt, for REFILE_DAYS.
+REFILE_EVERY_MIN = 360
+REFILE_DAYS = 90
+PATIENCE_S = 45      # how long one filing waits out a busy Egnyte
 REFILE_NOTE = "Refile"
 
 
@@ -132,15 +143,18 @@ def _last_attempt(db, req_id: str):
 def refile_stuck(db, now: datetime) -> str:
     """One stuck envelope per call: '' (none due), 'filed' or 'failed'."""
     from routers import esign
-    if now >= REFILE_UNTIL or not _egnyte_connected():
+    import services.egnyte as svc
+    if not _egnyte_connected():
         return ""
-    ids = [r.id for r in db.query(HrSignRequest.id)
-           .filter(HrSignRequest.link_kind == "timesheet", HrSignRequest.status == "completed",
-                   HrSignRequest.final_pdf_path != "")
-           .order_by(HrSignRequest.completed_at).all()]
-    for rid in ids:
+    since = (now - timedelta(days=REFILE_DAYS)).isoformat()
+    quick = (now - timedelta(days=WINDOW_DAYS)).isoformat()
+    rows = (db.query(HrSignRequest.id, HrSignRequest.completed_at)
+            .filter(HrSignRequest.link_kind == "timesheet", HrSignRequest.status == "completed",
+                    HrSignRequest.final_pdf_path != "", HrSignRequest.completed_at >= since)
+            .order_by(HrSignRequest.completed_at.desc()).all())
+    for rid, done_at in rows:
         filed, gave_up, fails, _last = _state(db, rid)
-        if filed or not gave_up:
+        if filed or not fails or (not gave_up and done_at >= quick):
             continue       # filed, or still inside the normal retries
         last = _last_attempt(db, rid)
         if last is not None and now < last + timedelta(minutes=REFILE_EVERY_MIN):
@@ -153,9 +167,11 @@ def refile_stuck(db, now: datetime) -> str:
             esign._log(db, req.id, "archive_failed", f"{REFILE_NOTE}: the sealed copy could not be read from storage")
             return "failed"
         before = _state(db, rid)[2]
-        ok, note = esign._egnyte_push(db, req, blob.content)
+        with svc.patient(PATIENCE_S):
+            ok, note = esign._egnyte_push(db, req, blob.content)
         if ok and note:
             esign._log(db, req.id, "archived", f"{REFILE_NOTE}: {note}")
+            _settle_bell(db, req.id)
             return "filed"
         if not ok:
             esign._log(db, req.id, "archive_failed", f"{REFILE_NOTE}: {note}")
