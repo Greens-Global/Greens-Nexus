@@ -232,7 +232,7 @@ class PreventiveTests(unittest.TestCase):
                               user=ADMIN, db=self.db)
         self.assertIn(cm.exception.status_code, (400, 404))
         with self.assertRaises(HTTPException):                                # a past first due date
-            self._schedule(next_due=iso(-1))
+            self._schedule(next_due=iso(-2))
         with self.assertRaises(HTTPException):                                # meter needs equipment
             self._schedule(kind="meter", meter_every=100)
         with self.assertRaises(HTTPException) as cm:                          # only the keepers

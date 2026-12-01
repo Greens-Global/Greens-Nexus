@@ -7,6 +7,7 @@ that also brings back what was replaced.
 Run with: python -m pytest test_timeclock_duplicate_day.py
 """
 import os
+from datetime import date, timedelta
 import tempfile
 import unittest
 import uuid
@@ -272,15 +273,18 @@ class DuplicateDayTests(unittest.TestCase):
         self.assertEqual([d["date"] for d in plan["days"] if d["action"] == "add"], ["2026-10-10"])
 
     def test_locked_and_future_days_are_skipped(self):
+        FUTURE = (date.today() + timedelta(days=30)).isoformat()
         self.db.add(models.TimeApproval(id="f-dup", employee_email=EMP, kind="final", period_start=WEEK[4],
                                         period_end=WEEK[4], revoked=0))
         self.db.commit()
-        plan = self._dup(source_date=WEEK[0], targets=[WEEK[4], "2026-12-01", WEEK[0]], dry_run=True)
+        plan = self._dup(source_date=WEEK[0], targets=[WEEK[4], WEEK[0]], dry_run=True)
         why = {d["date"]: (d["action"], d["reason"]) for d in plan["days"]}
         self.assertEqual(why[WEEK[4]][0], "skip")
         self.assertIn("finalized", why[WEEK[4]][1].lower())
-        self.assertEqual(why["2026-12-01"], ("skip", "This day has not happened yet."))
         self.assertEqual(why[WEEK[0]], ("skip", "This is the day being copied."))
+        # Its own call: picked days must sit within 62 days of each other, and WEEK is in October.
+        plan = self._dup(source_date=WEEK[0], targets=[FUTURE], dry_run=True)
+        self.assertEqual([(d["action"], d["reason"]) for d in plan["days"]], [("skip", "This day has not happened yet.")])
 
     def test_a_source_day_with_an_open_shift_is_refused(self):
         self._punch(WEEK[1], "in", f"{WEEK[1]}T15:30:00")

@@ -1395,8 +1395,8 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     : worked
     ? `${h.name || 'Company holiday'} - the office was closed; time worked is paid as usual.`
     : h.type === 'half_day'
-      ? `${h.name || 'Company holiday'} - the office closed for half the day, no work and no pay.`
-      : `${h.name || 'Company holiday'} - office closed, no work and no pay.`);
+      ? `${h.name || 'Company holiday'} - the office closed for half the day.`
+      : `${h.name || 'Company holiday'} - office closed.`);
   const holidayTag = (h) => <span className="ts-tag ts-tag-hol">{h.type === 'half_day' ? 'Half-Day Holiday' : 'Holiday'}</span>;
   const hReq = (r, inGrid = false) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -3316,6 +3316,28 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
     } catch (e) { fail(e?.message || 'Could not save.'); }
     setBusy(false);
   }
+  // One leave block into two kinds (Charmi, 12/01/2026): "2 hrs of sick and
+  // then the rest can be vacation". Opens on the Sick time the person has left.
+  const canSplit = !self && !!seg?.inId && !!seg?.outId && LEAVE_TYPES.includes(typeOfCategory(seg?.category)) && !seg?.breaks?.length;
+  const splitTotal = canSplit ? Math.round((Date.parse(`${seg.out.slice(0, 19)}Z`) - Date.parse(`${seg.in.slice(0, 19)}Z`)) / 60000) : 0;
+  const [split, setSplit] = useState(null);   // { first, hours, mins, second, left }
+  async function openSplit() {
+    let left = null;
+    try { left = (await api.leavePersonBalance(email))?.sick?.available ?? null; } catch { /* the balance is a hint only */ }
+    const m = left > 0 && left * 60 < splitTotal ? Math.round(left * 60) : Math.floor(splitTotal / 2);
+    setSplit({ first: 'Sick', second: 'Vacation', hours: String(Math.floor(m / 60)), mins: String(m % 60), left });
+  }
+  const splitMin = split ? Math.round((Number(split.hours) || 0) * 60 + (Number(split.mins) || 0)) : 0;
+  const restMin = splitTotal - splitMin;
+  async function saveSplit() {
+    setErr('');
+    setBusy(true);
+    try {
+      await api.timeSplitLeave(seg.inId, { first: split.first, first_min: splitMin, second: split.second });
+      toastOk?.(`Split - ${hhmm(splitMin)} ${split.first}, ${hhmm(restMin)} ${split.second}.`); onDone();
+    } catch (e) { fail(e?.message || 'Could not split this time.'); }
+    setBusy(false);
+  }
   // Delete one punch or the whole pair (Neil, Oct 12-13 - SwipeClock's
   // "delete"). The punch is voided server-side: it leaves the hours but stays
   // on record with who deleted it, so nothing is physically lost.
@@ -3418,6 +3440,30 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
               <datalist id="pr-cats">{categories.map(c => <option key={c} value={c} />)}</datalist>
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>Sick, Vacation or Personal makes this block paid leave - base rate, not counted toward overtime.</span>
             </label>
+          )}
+          {canSplit && !split && (
+            <div><button type="button" className="secondary-btn" style={{ fontSize: 13 }} onClick={openSplit}>Split Into Two Types</button></div>
+          )}
+          {canSplit && split && (
+            <div role="group" aria-label="Split into two types" style={{ display: 'grid', gap: 8, fontSize: 13, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+              <div style={{ fontWeight: 700 }}>Split {hhmm(splitTotal)} Into Two Types</div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select aria-label="First type" className="form-input" style={{ width: 130, fontSize: 13 }} value={split.first} onChange={e => setSplit({ ...split, first: e.target.value })}>
+                  {LEAVE_TYPES.map(t => <option key={t}>{t}</option>)}
+                </select>
+                <input aria-label="Hours" type="number" min="0" className="form-input" style={{ width: 70, fontSize: 13 }} value={split.hours} onChange={e => setSplit({ ...split, hours: e.target.value })} /> h
+                <input aria-label="Minutes" type="number" min="0" max="59" className="form-input" style={{ width: 70, fontSize: 13 }} value={split.mins} onChange={e => setSplit({ ...split, mins: e.target.value })} /> m
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select aria-label="Second type" className="form-input" style={{ width: 130, fontSize: 13 }} value={split.second} onChange={e => setSplit({ ...split, second: e.target.value })}>
+                  {LEAVE_TYPES.map(t => <option key={t}>{t}</option>)}
+                </select>
+                <span>{restMin > 0 ? `the other ${hhmm(restMin)}` : 'nothing left'}</span>
+              </div>
+              {split.left != null && <span style={{ fontSize: 12, color: 'var(--muted)' }}>{split.left > 0 ? hhmm(Math.round(split.left * 60)) : 'No'} Sick time left. Time Sheets not finalized yet are not counted.</span>}
+              <div><button type="button" className="secondary-btn" style={{ fontSize: 13 }} onClick={saveSplit}
+                disabled={busy || splitMin <= 0 || restMin <= 0 || split.first === split.second}>Split</button></div>
+            </div>
           )}
           {isBreak && (
             <span style={{ fontSize: 11, color: 'var(--muted)', marginTop: -6 }}>An unpaid break. It has to fall inside a shift that day - add the shift first if there is none.</span>

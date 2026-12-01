@@ -2961,6 +2961,79 @@ def adjust_punch(punch_id: str, body: PunchAdjust,
     return _serialize(row)
 
 
+class SplitLeaveIn(BaseModel):
+    first: str          # Sick | Vacation | Personal
+    first_min: int
+    second: str
+
+
+def _clear_of_out(at: str, others: list) -> str:
+    """A clock-in at the very second a clock-out sits goes one second after
+    it. Punches are ordered by time alone, so with the same time the in could
+    be read before the out: the day lost its hours, or the fix was refused
+    (Charmi, 12/01/2026 - Sick 9-11 then Vacation 11-5). Seconds never reach
+    the hours shown or paid."""
+    t = _parse_iso((at or "")[:19])
+    taken = {(a or "")[:19] for k, a in others if k == "out"}
+    if t is None or t.strftime("%Y-%m-%dT%H:%M:%S") not in taken:
+        return at
+    return (t + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _punches_near(db: Session, email: str, local_date: str) -> list:
+    d = date.fromisoformat(local_date[:10])
+    return [(p.kind, p.at) for p in _live_punches(db, email, (d - timedelta(days=1)).isoformat(),
+                                                  (d + timedelta(days=1)).isoformat())]
+
+
+@router.post("/punches/{punch_id}/split-leave")
+def split_leave(punch_id: str, body: SplitLeaveIn,
+                user: dict = Depends(require_team_write), db: Session = Depends(get_db)):
+    """One paid-leave block into two kinds of leave - Sick for what is left of
+    it, Vacation for the rest (Charmi, 12/01/2026). Both or neither."""
+    row = db.query(TimePunch).filter(TimePunch.id == punch_id, TimePunch.voided == 0).with_for_update().first()
+    if not row or row.kind != "in":
+        raise HTTPException(404, "Punch not found")
+    scope = _visible_emails(db, user)
+    if scope is not None and row.employee_email not in scope:
+        raise HTTPException(403, "You can only adjust your own team's punches.")
+    _refuse_own_time(user, row.employee_email, _OWN_EDIT)
+    first, second = (body.first or "").strip(), (body.second or "").strip()
+    if not all(x in ("Sick", "Vacation", "Personal") for x in (first, second)) or first == second:
+        raise HTTPException(400, "Pick two different types: Sick, Vacation or Personal.")
+    if not _leave_class(row.category):
+        raise HTTPException(400, "Only Sick, Vacation or Personal time can be split this way.")
+    _, nxt = _punch_neighbors(db, row.employee_email, row.at)
+    if nxt is None or nxt.kind != "out":
+        raise HTTPException(400, "This time has no clock-out right after it, so it can't be split.")
+    t0, t1 = _parse_iso(row.at[:19]), _parse_iso(nxt.at[:19])
+    total = (t1 - t0).total_seconds() / 60
+    if not 0 < body.first_min < total:
+        raise HTTPException(400, "The first part has to be shorter than the whole time.")
+    cut = t0 + timedelta(minutes=body.first_min)
+    _guard_not_finalized(db, row.employee_email, row.local_date)
+    _guard_review(db, row.employee_email, row.local_date, user["email"])
+    now, was = _now_iso(), row.category
+    cut_at = cut.strftime("%Y-%m-%dT%H:%M:%S")
+    said = f"Split by {_display_name(db, user['email'])}: {was} into {first} and {second}."
+    row.category = first
+    row.adjusted_by, row.adjusted_at = user["email"], now
+    row.adjust_note = (f"{row.adjust_note} {said}" if row.adjust_note else said)[:300]
+    for kind, at, cat in (("out", cut_at, ""), ("in", _clear_of_out(cut_at, [("out", cut_at)]), second)):
+        db.add(TimePunch(id=str(uuid.uuid4()), employee_email=row.employee_email, kind=kind, at=at,
+                         local_date=_local_date(at, row.tz_offset_min or 0), tz_offset_min=row.tz_offset_min or 0,
+                         geo_status="no_location", source="manual", category=cat, adjust_note=said,
+                         created_by=user["email"], created_at=now))
+    _tell_employee_timecard(db, row.employee_email, row.local_date,
+                            f"Your {was} time on {_us_day(row.local_date)} was split into {first} and {second}.")
+    _notify_timecard_change(
+        db, employee_email=row.employee_email, actor_email=user["email"], local_date=row.local_date,
+        body=f"{_display_name(db, user['email'])} split {_display_name(db, row.employee_email)}'s {was} time on "
+             f"{_us_day(row.local_date)} into {first} and {second}.", ref_id=row.id)
+    db.commit()
+    return _serialize(row)
+
+
 class ManagerPunchIn(BaseModel):
     employee_email: str
     kind: str
@@ -2987,6 +3060,9 @@ def manager_add_punch(body: ManagerPunchIn, user: dict = Depends(require_team_wr
     # and a 5 PM clock-out added at 10 AM did the same from here (Oct 26).
     if (_at if _at.tzinfo else _at.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise HTTPException(400, "A punch can't be in the future.")
+    if body.kind == "in":
+        _em = body.employee_email.strip().lower()
+        body.at = _clear_of_out(body.at, _punches_near(db, _em, _local_date(body.at, body.tz_offset_min or 0)))
     _guard_not_finalized(db, body.employee_email.strip().lower(),
                          _local_date(body.at, body.tz_offset_min or 0))
     _guard_review(db, body.employee_email.strip().lower(),
@@ -4120,6 +4196,8 @@ def create_punch_request(body: PunchRequestIn, user: dict = Depends(get_current_
                    for r in db.query(PunchRequest).filter(PunchRequest.employee_email == email,
                                                           PunchRequest.status == "pending",
                                                           PunchRequest.action == "add").all()]
+        if body.punch_kind == "in":
+            at_utc = _clear_of_out(at_utc, _punches_near(db, email, local_date) + [(p.kind, p.at) for p in pending])
         _guard_punch_order(db, email, kind=body.punch_kind or "in", at=at_utc, local_date=local_date,
                            extra=pending)
         # AM / PM guard (Charmi, Oct 21): more than 11 hours from the shift's
