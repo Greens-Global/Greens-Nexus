@@ -1662,6 +1662,7 @@ export const api = {
   // Geofence Punch view (Sep 25): one person's located In/Out punches + fence circles for a period.
   timeGeofencePunches: (email, start, end) => req(`/timeclock/geofence-punches?email=${encodeURIComponent(email || '')}&start=${start || ''}&end=${end || ''}`),
   timeAdjustPunch:   (id, data)  => req(`/timeclock/punches/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  timeSplitLeave:    (id, data)  => req(`/timeclock/punches/${id}/split-leave`, { method: 'POST', body: JSON.stringify(data) }),
   timeAddPunch:      (data)      => req('/timeclock/punches', { method: 'POST', body: JSON.stringify(data) }),
   // HR / Global Admin: the period's time sheet as a PDF to sign on paper (Neil, Oct 23).
   printTimeSheet:    (email, start) => reqBlob(`/timesheet-review/print?email=${encodeURIComponent(email || '')}&start=${encodeURIComponent(start || '')}`),

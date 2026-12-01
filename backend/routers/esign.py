@@ -5443,6 +5443,16 @@ def _signed_folder(db: Session, req: HrSignRequest) -> str:
 
 
 def _egnyte_push(db: Session, req: HrSignRequest, blob: bytes) -> tuple:
+    """A signed Time Sheet waits a few seconds for a busy Egnyte (the retry
+    pass, outside this transaction, waits longer); everything else as before."""
+    if (getattr(req, "link_kind", "") or "") != "timesheet":
+        return _egnyte_push_now(db, req, blob)
+    import services.egnyte as egnyte_api
+    with egnyte_api.patient(6):
+        return _egnyte_push_now(db, req, blob)
+
+
+def _egnyte_push_now(db: Session, req: HrSignRequest, blob: bytes) -> tuple:
     """File the sealed PDF into the resolved folder. Best-effort; returns
     (ok, note) for the audit log, note '' = nothing configured to file into.
 

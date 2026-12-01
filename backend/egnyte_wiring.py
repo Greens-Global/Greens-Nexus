@@ -228,16 +228,20 @@ def effective(slot: str) -> tuple[str, str]:
 
 def _person_context(emp, db) -> dict:
     """Placeholder values for one NexusEmployee row."""
-    entity_name = ""
+    entity_name = legal_name = ""
     if getattr(emp, "company", ""):
         from models import HrEntity
         ent = db.query(HrEntity).filter(HrEntity.id == emp.company).first()
         entity_name = (ent.name if ent else "") or ""
+        legal_name = (ent.legal_name if ent else "") or ""
     person = (getattr(emp, "display_name", "") or "").strip() \
         or f"{(emp.first_name or '').strip()} {(emp.last_name or '').strip()}".strip()
     bucket = "Contractors" if (emp.employment_type or "") == "contractor" else "Employees"
     return {
         "entity": entity_name,
+        # The company's folder may carry its legal name: Aarav Construction's
+        # is "MCD Service Inc" (12/01/2026 - none of its people ever resolved).
+        "legal": legal_name,
         "bucket": bucket,
         "person": person,
         "email": (emp.work_email or "").lower(),
@@ -275,7 +279,12 @@ def _list_children(parent: str) -> list[str] | None:
     from services import egnyte as svc
     try:
         return [f["name"] for f in svc.list_folder(parent or "/")["folders"]]
-    except svc.EgnyteError:
+    except svc.EgnyteError as e:
+        # Filing (svc.patient): only "not there" / "no access" is an answer.
+        # A busy or broken Egnyte read as "no such folder" lost signed Time
+        # Sheets and made a second folder beside the real one (12/01/2026).
+        if svc.is_patient() and e.status not in (403, 404):
+            raise
         return None
 
 
@@ -576,6 +585,8 @@ def resolve_person_folder(slot: str, emp, db) -> dict:
     entities_root, rest_template = _entity_parent_template(template)
     entity_names = _list_children(entities_root)
     candidates = _match_candidates(entity_names or [], ctx["entity"])
+    if ctx.get("legal"):
+        candidates += [n for n in _match_candidates(entity_names or [], ctx["legal"]) if n not in candidates]
     for entity_name in candidates:
         entity_root = f"{entities_root.rstrip('/')}/{entity_name}"
         rest_filled = fill(rest_template, ctx)
@@ -588,6 +599,12 @@ def resolve_person_folder(slot: str, emp, db) -> dict:
                 got = _match_path_from(entity_root, other_segs)
             if got:
                 return {"folder": got, "source": "template", "proposed": filled}
+            # Filing never goes looking elsewhere once the company's own HR
+            # folder is there: a same-named folder under Applications or
+            # Disciplinaries is not the person's file. They get one of their own.
+            from services import egnyte as svc
+            if svc.is_patient() and segs and _match_path_from(entity_root, segs[:-1]):
+                continue
         found = _find_folder(entity_root, ctx["person"])
         if found:
             return {"folder": found, "source": "discovered", "proposed": filled}
@@ -695,6 +712,8 @@ def provision_person_folder(emp, db) -> str:
             if parent is None and "{bucket}" in template:
                 other = "Employees" if ctx["bucket"] == "Contractors" else "Contractors"
                 parent = _match_path(fill(template, {**ctx, "bucket": other}).rpartition("/")[0])
+            if parent is None and ctx.get("legal") and "{entity}" in template:
+                parent = _match_path(fill(template, {**ctx, "entity": ctx["legal"]}).rpartition("/")[0])
             if parent is None:
                 # The match lists folders and reads any Egnyte error as "no
                 # such folder" - so a busy Egnyte (429, 11/06/2026: eight
@@ -712,7 +731,12 @@ def provision_person_folder(emp, db) -> str:
                 raise ValueError(f"The parent folder for this person ({parent_t}) does not exist in Egnyte yet - create the entity's HR folders there first.")
             folder = svc.norm(f"{parent}/{leaf}")
         svc.create_folder(folder)
+    # Only the ones missing, a numbered "2. Confidential" counting as there:
+    # fewer calls on every filing, and no twin beside the real one.
+    have = {_fold_loose(n) for n in (_list_children(folder) or [])}
     for sub in ("Contractor Documents", "Confidential"):
+        if _fold_loose(sub) in have:
+            continue
         try:
             svc.create_folder(f"{folder}/{sub}")
         except svc.EgnyteError:

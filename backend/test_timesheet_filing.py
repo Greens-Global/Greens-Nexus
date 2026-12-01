@@ -44,10 +44,10 @@ class FilingRetryTests(ReviewCase):
         self.pushes = []
         self.ok = False
         esign._egnyte_push = self._push
-        # The 11/06 re-file is off here (past its end); its own test turns it on.
-        self._until = tf.REFILE_UNTIL
-        tf.REFILE_UNTIL = datetime(2000, 1, 1, tzinfo=timezone.utc)
-        self.addCleanup(setattr, tf, "REFILE_UNTIL", self._until)
+        # The re-file pass is off here; its own tests put it back.
+        self._refile = tf.refile_stuck
+        tf.refile_stuck = lambda db, now: ""
+        self.addCleanup(setattr, tf, "refile_stuck", self._refile)
 
     def tearDown(self):
         svc.configured = self._cfg
@@ -75,7 +75,7 @@ class FilingRetryTests(ReviewCase):
     def test_retried_after_the_backoff_then_filed(self):
         rid = self._signed()
         self.assertEqual(self._events(rid), [("archive_failed", "Egnyte copy failed (ReadTimeout)")])
-        self.assertEqual(tf.process_due(_later(1), self.db), {"filed": 0, "failed": 0, "gave_up": 0})
+        self.assertEqual(tf.process_due(_later(0), self.db), {"filed": 0, "failed": 0, "gave_up": 0})
         self.ok = True
         self.assertEqual(tf.process_due(_later(6), self.db)["filed"], 1)
         self.assertGreater(self.pushes[-1], 1000)              # the sealed PDF itself
@@ -87,7 +87,7 @@ class FilingRetryTests(ReviewCase):
 
     def test_gives_up_after_the_last_retry_and_tells_hr_once(self):
         rid = self._signed()
-        for minutes in (6, 40, 130):
+        for minutes in (2, 40, 130):
             self.assertEqual(tf.process_due(_later(minutes), self.db)["failed"], 1)
         self.assertEqual(tf.process_due(_later(400), self.db)["gave_up"], 1)
         self.assertEqual(tf.process_due(_later(900), self.db), {"filed": 0, "failed": 0, "gave_up": 0})
@@ -97,25 +97,31 @@ class FilingRetryTests(ReviewCase):
         (bell,) = self.db.query(models.NexusNotification).filter_by(recipient=HR).filter(
             models.NexusNotification.ref_id == f"ts_filing:{rid}").all()
         self.assertEqual(bell.title, "Time Sheet Not Filed in Egnyte")
-        self.assertIn("file it by hand", bell.body)
+        self.assertIn("keeps trying", bell.body)
 
     def test_refile_retries_a_given_up_time_sheet_paced(self):
         """Charmi, 11/06/2026: signed Time Sheets that ran out of retries are
-        filed again - one per pass, the same envelope again only 15 minutes
-        after its last try, nothing once filed or after REFILE_UNTIL."""
+        filed again - one per pass, the same envelope again only six hours
+        after its last try, nothing once filed. It never ends (12/01/2026),
+        and HR's bell closes when it lands."""
         rid = self._signed()
         for minutes in (6, 40, 130, 400):
             tf.process_due(_later(minutes), self.db)
         self.assertEqual(self._events(rid)[-1][0], tf.GAVE_UP)
-        tf.REFILE_UNTIL = _later(100000)
+        tf.refile_stuck = self._refile
         n = len(self.pushes)
         # Event times are the real clock: the give-up was "now".
-        self.assertEqual(tf.refile_stuck(self.db, _later(5)), "")        # 15 min after give-up
-        self.assertEqual(tf.refile_stuck(self.db, _later(20)), "failed")
+        self.assertEqual(tf.refile_stuck(self.db, _later(300)), "")      # six hours after give-up
+        self.assertEqual(tf.refile_stuck(self.db, _later(400)), "failed")
         self.assertEqual(self._events(rid)[-1], ("archive_failed", "Refile: Egnyte copy failed (ReadTimeout)"))
-        self.assertEqual(tf.refile_stuck(self.db, _later(10)), "")       # paced
+        self.assertEqual(tf.refile_stuck(self.db, _later(300)), "")      # paced
         self.ok = True
-        tf.process_due(_later(20), self.db)
+        self.assertEqual(tsr.egnyte_filing(self.db, self._r()), "trying")
+        tf.process_due(_later(400), self.db)
+        self.assertEqual(tsr.egnyte_filing(self.db, self._r()), "filed")
+        self.assertEqual(self.db.query(models.NexusNotification).filter(
+            models.NexusNotification.ref_id == f"ts_filing:{rid}",
+            models.NexusNotification.actioned == False).count(), 0)  # noqa: E712
         self.assertEqual(len(self.pushes), n + 2)
         self.assertEqual(self._events(rid)[-1][0], "archived")
         self.assertTrue(self._events(rid)[-1][1].startswith("Refile: filed in Egnyte"))
@@ -124,8 +130,8 @@ class FilingRetryTests(ReviewCase):
 
     def test_refile_leaves_one_inside_its_normal_retries(self):
         rid = self._signed()
-        tf.REFILE_UNTIL = _later(100000)
-        self.assertEqual(tf.refile_stuck(self.db, _later(60)), "")
+        tf.refile_stuck = self._refile
+        self.assertEqual(tf.refile_stuck(self.db, _later(600)), "")
         self.assertEqual(len(self._events(rid)), 1)
 
     def test_nothing_while_egnyte_is_not_connected(self):
@@ -198,6 +204,42 @@ class FolderAndNameTests(ReviewCase):
     def test_the_numbered_folder_wins_over_the_plain_one_made_beside_it(self):
         self.tree[ERIN] += ["Timesheets & Attendance", "3. Timesheets & Attendance"]
         self.assertEqual(tsr.egnyte_folder(self.db, self._req()), f"{ERIN}/3. Timesheets & Attendance")
+
+    def _legal(self):
+        """Charmi, 12/01/2026: the company's folder carries its legal name."""
+        ent = self.db.query(models.HrEntity).filter(models.HrEntity.name == "Greens Test Co").first()
+        ent.legal_name = "Mcx Service, Inc."
+        self.db.commit()
+        hr = "/Shared/#Entities/Mcx Service Inc/Human Resources"
+        self.tree = {"/": ["Shared"], "/Shared": ["#Entities"], "/Shared/#Entities": ["Mcx Service Inc"],
+                     "/Shared/#Entities/Mcx Service Inc": ["Human Resources"],
+                     hr: ["Employees", "Applications"], f"{hr}/Employees": ["Erin Test"],
+                     f"{hr}/Applications": []}
+        return hr
+
+    def test_the_company_folder_under_its_legal_name(self):
+        hr = self._legal()
+        self.assertEqual(tsr.egnyte_folder(self.db, self._req()), f"{hr}/Employees/Erin Test/Timesheets & Attendance")
+
+    def test_a_missing_person_folder_is_made_there_not_found_elsewhere(self):
+        hr = self._legal()
+        self.tree[f"{hr}/Employees"] = []
+        self.tree[f"{hr}/Applications"] = ["Erin Test"]
+        with svc.patient(1):
+            got = tsr.egnyte_folder(self.db, self._req())
+        self.assertEqual(got, f"{hr}/Employees/Erin Test/Timesheets & Attendance")
+
+    def test_a_busy_listing_is_not_a_missing_folder(self):
+        def busy(path, **k):
+            raise svc.EgnyteError("busy", status=429)
+        real_list, svc.list_folder = svc.list_folder, busy
+        egnyte_wiring._list_children = self._real[3][2]
+        try:
+            self.assertIsNone(egnyte_wiring._list_children("/Shared"))
+            with svc.patient(1), self.assertRaises(svc.EgnyteError):
+                egnyte_wiring._list_children("/Shared")
+        finally:
+            svc.list_folder = real_list
 
     def test_the_file_name(self):
         req = self._req()
