@@ -1216,6 +1216,18 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
                                      "warnBeforeMin": _thr}
         except Exception as e:   # a hint only - never fail the clock for it
             print(f"[early_punch] status hint skipped for {email}: {e}")
+    # An approved Time Sheet still waiting on this person's signature: the
+    # client asks "Sign it now?" AFTER a clock-in lands - never before, never
+    # a blocked punch (timesheet_due.unsigned; Pranshu, 12/01/2026).
+    sign_wait = None
+    try:
+        import timesheet_due
+        _sw = timesheet_due.sign_waiting(db, email)
+        if _sw:
+            sign_wait = {"label": _sw["label"], "approver": _sw["approver"], "days": _sw["days"],
+                         "start": _sw["start"], "payType": _sw["payType"]}
+    except Exception as e:   # a hint only - never fail the clock for it
+        print(f"[timeclock] sign hint skipped for {email}: {e}")
     return {
         "lastPunch": _serialize(last) if last else None,
         "eodRequired": _open and has_eod is None and not _bod_ex,
@@ -1236,6 +1248,8 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
         # {shiftStartUtc, shiftStart, warnBeforeMin} before the first clock-in
         # of a day with an expected start, else null (see above).
         "earlyWarning": early_warning,
+        # {label, approver, days, start, payType} or null (see above).
+        "signWaiting": sign_wait,
         # Today's expected shift for the clock's shift track (start -> end,
         # orange while clocked in): {start, end (HH:MM in the shift's zone),
         # startUtc, endUtc, source: scheduled | preset, date (its work date)},

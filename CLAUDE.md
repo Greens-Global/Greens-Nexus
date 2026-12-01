@@ -974,6 +974,18 @@ keep the diff minimal.
   itself. The Time Sheet table leads Action Required. The bell fires on
   the last day and the day after close; Submit / Approve settle it
   (`settle_bells`). Never add a second reminder rule.
+- **Approved, not signed yet (Pranshu, 12/01/2026; the manager's line is
+  Neil's ask):** an approved Time Sheet is not final, and its signed copy is
+  not filed to Egnyte, until the employee signs. ONE list,
+  `timesheet_due.unsigned`, read by: the employee's "Sign Your Time Sheet"
+  bell, one a day from the day after the approval (`sign_bell_for`; any
+  review round ends it - `_round`); the question right AFTER a clock-in
+  lands (`signWaiting` on `/timeclock/status`, Sign Now / Later - never
+  before the punch, never a blocked punch); the manager's Daily Briefing
+  line per person; and, from `UNSIGNED_WAIT_DAYS` on, the HR contact's, with
+  the button to that Time Sheet. Nothing signs or finalizes by code: HR's
+  Finalize Without Employee Signature stays the one way out. A card HR
+  corrected is not on the list (it is accepted by itself after the wait).
 - HR signing order (Neil, Oct 22 2026): the company NEVER signs before the
   employee - no pre-signed or countersigned document is ever sent out. An
   offer letter is signed by the candidate only (no company signer, no Signs

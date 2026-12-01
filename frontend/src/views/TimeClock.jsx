@@ -956,6 +956,16 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     }
   }
 
+  // An approved Time Sheet the person has not signed (status.signWaiting):
+  // asked once the clock-in has LANDED, so the question never delays or costs
+  // a punch (Pranshu, 12/01/2026). Later closes it; it asks again next clock-in.
+  async function askToSign(w) {
+    const ok = await dialog.confirm(
+      `${w.approver || 'Your manager'} approved your time sheet for ${w.label}. It is not final, and your signed copy is not filed, until you sign it.`,
+      { title: 'Sign Your Time Sheet', confirmText: 'Sign Now', cancelText: 'Later' });
+    if (ok) setTab('timesheet');
+  }
+
   async function actualPunch(kind, consented = false) {
     if (busy) return;
     // First in-punch of the day: gate on the monitoring notice if consent is owed.
@@ -1000,6 +1010,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       toast(true, `${KIND_DONE[kind] || KIND_META[kind].label} at ${localTime(p.at)}${where}.`);
       window.dispatchEvent(new CustomEvent('nexus:timeclock-changed')); // sync the global mini-timer
       load();
+      if (kind === 'in' && status?.signWaiting) askToSign(status.signWaiting);
     } else {
       const e = res.error;
       // The backend can also gate the in-punch with a 409 - show the notice,

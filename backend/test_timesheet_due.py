@@ -285,6 +285,80 @@ class BellTests(_Case):
         self.assertEqual(self._bells(), [("2026-11-01", True)])   # sent - no day-after bell
 
 
+class UnsignedTests(_Case):
+    """Approved, not signed yet (12/01/2026): ONE list - the employee's daily
+    bell and clock-in question, the manager's briefing line, then HR's."""
+    HR = "hr.due@greensglobal.com"
+
+    def _approved(self):
+        self.person()
+        self.shift("2026-11-03")
+        return tsr.approve_period(self.db, EMP, "2026-11-01", BOSS)
+
+    def _waited(self, days):
+        return mock.patch("timesheet_due._days_since", lambda iso: days)
+
+    def _bells(self):
+        self.db.expire_all()
+        return [(n.title, n.actioned) for n in self.db.query(models.NexusNotification)
+                .filter(models.NexusNotification.ref_id == "2026-11-01:sign",
+                        models.NexusNotification.recipient == EMP).order_by(models.NexusNotification.created_at).all()]
+
+    def test_asked_from_the_approval_but_no_bell_or_manager_line_that_day(self):
+        self._approved()
+        w = timesheet_due.sign_waiting(self.db, EMP)
+        self.assertEqual((w["label"], w["approver"], w["days"]), ("11/01/2026 - 11/14/2026", "Maria Lopez", 0))
+        self.assertIsNone(timesheet_due.sign_bell_for(self.db, EMP))
+        self.assertEqual(daily_briefing._unsigned_rows(self.db, BOSS), [])
+        self.assertIsNone(timesheet_due.sign_waiting(self.db, BOSS))
+
+    def test_one_bell_a_day_until_the_card_moves_on(self):
+        r = self._approved()
+        with self._waited(2):
+            self.assertIn("Maria Lopez approved your time sheet for 11/01/2026 - 11/14/2026 2 days ago",
+                          timesheet_due.sign_bell_for(self.db, EMP)["body"])
+            reminders.run_daily_scan()
+            reminders.run_daily_scan()                      # the same day: nothing new
+            self.assertEqual(self._bells(), [("Sign Your Time Sheet", False)])
+            # The next day: yesterday's is ended, so one bar, never a stack.
+            self.db.query(models.NexusNotification).filter(
+                models.NexusNotification.ref_id == "2026-11-01:sign").update({"created_at": "2026-01-01T00:00:00"})
+            self.db.commit()
+            reminders.run_daily_scan()
+            self.assertEqual(self._bells(), [("Sign Your Time Sheet", True), ("Sign Your Time Sheet", False)])
+        # Any round (signed, recalled, finalized) ends it.
+        tsr._round(self.db, r, by=EMP, action="signed_employee")
+        self.db.commit()
+        self.assertEqual([done for _, done in self._bells()], [True, True])
+
+    def test_the_manager_sees_who_and_hr_once_it_may_finalize(self):
+        self._approved()
+        ent = self.db.query(models.HrEntity).filter(models.HrEntity.id == ENT).first()
+        ent.hr_contact_email = self.HR
+        self.db.commit()
+        with self._waited(1):
+            [row] = daily_briefing._unsigned_rows(self.db, BOSS)
+            self.assertEqual(row["title"], "Pat Due Has Not Signed Their Time Sheet")
+            self.assertIn("11/01/2026 - 11/14/2026 - approved 1 day ago", row["detail"])
+            self.assertNotIn("cta", row)
+            self.assertEqual(daily_briefing._unsigned_rows(self.db, self.HR), [])    # HR waits its 3 days
+            self.assertEqual(daily_briefing._unsigned_rows(self.db, EMP), [])        # never the person's own
+        with self._waited(tsr.UNSIGNED_WAIT_DAYS):
+            [row] = daily_briefing._unsigned_rows(self.db, self.HR)
+            self.assertIn("finalize it without their signature", row["detail"])
+            self.assertEqual(row["cta"][0], "Open Time Sheet")
+            self.assertEqual(len(daily_briefing._unsigned_rows(self.db, BOSS)), 1)   # the manager still sees it
+
+    def test_signed_it_is_off_every_list(self):
+        r = self._approved()
+        r.status = "completed"
+        self.db.commit()
+        with self._waited(5):
+            self.assertEqual(timesheet_due.unsigned(self.db), [])
+            self.assertIsNone(timesheet_due.sign_bell_for(self.db, EMP))
+            self.assertEqual(daily_briefing._unsigned_rows(self.db, BOSS), [])
+
+
 class RenderTests(_Case):
     def test_the_email_leads_with_the_time_sheet_and_its_button(self):
         self.person()

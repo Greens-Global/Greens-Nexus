@@ -400,6 +400,12 @@ def _round(db: Session, r: TimesheetReview, *, by: str, action: str, note: str =
         r.last_snapshot = now
     r.rounds = list(r.rounds or []) + [entry]
     r.updated_at = entry["at"]
+    # A Sign Your Time Sheet bell speaks of the card as it stood (timesheet_due.unsigned).
+    try:
+        import timesheet_due
+        timesheet_due.end_sign_bells(db, r.employee_email, r.period_start)
+    except Exception as e:   # noqa: BLE001 - a bell must never cost a round
+        print(f"[timesheet_review] sign bells not ended for {r.employee_email}: {e}")
     # Workflows (Oct 28 2026): every round is one outbox row - never raises.
     import workflows
     try:

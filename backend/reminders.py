@@ -409,6 +409,22 @@ def run_daily_scan() -> int:
                         "Submit Your Time Sheet", bell["body"],
                         ref_id=bell["ref_id"], action=bell["action"], priority=1,
                     )
+                # 0b. Approved, not signed yet: one bell a day until it is
+                # (timesheet_due.unsigned; Pranshu, 12/01/2026).
+                sp = db.begin_nested()
+                try:
+                    sign = timesheet_due.sign_bell_for(db, e.work_email.lower())
+                    if sign and not _already_sent(db, timesheet_due.BELL_TYPE, sign["ref_id"], e.work_email.lower()):
+                        timesheet_due.end_sign_bells(db, e.work_email, sign["start"])   # yesterday's
+                        sent += _notify(
+                            db, timesheet_due.BELL_TYPE, e.work_email,
+                            "Sign Your Time Sheet", sign["body"],
+                            ref_id=sign["ref_id"], action=sign["action"], priority=1,
+                        )
+                    sp.commit()
+                except Exception as ex:   # noqa: BLE001 - one person's time sheet never stops the scan
+                    sp.rollback()
+                    print(f"[reminders] sign bell failed for {e.work_email}: {ex}")
 
             # 1. Right-to-work / visa doc expiry (compliance.expiryDate)
             exp = (e.compliance or {}).get("expiryDate", "")
