@@ -1,5 +1,6 @@
 import asyncio
 import json
+import ipaddress
 import re
 import time
 import uuid
@@ -4052,6 +4053,8 @@ class WorkSiteIn(BaseModel):
     latitude: Optional[str] = ""
     longitude: Optional[str] = ""
     radius_m: Optional[int] = 150
+    # The office's own internet address(es) - see timeclock._site_by_ip.
+    office_ips: Optional[str] = ""
     # Optional: also add the new site to this company's list (adding a site from
     # a company's Work Sites tab). Blank = library only.
     company:  Optional[str] = ""
@@ -4074,6 +4077,7 @@ class WorkSiteUpdate(BaseModel):
     latitude: Optional[str] = None
     longitude: Optional[str] = None
     radius_m: Optional[int] = None
+    office_ips: Optional[str] = None
     notes:    Optional[str] = None
     address_verified: Optional[bool] = None
     location_source: Optional[str] = None
@@ -4100,12 +4104,39 @@ def _serialize_site(s: HrWorkSite, companies=None) -> dict:
     return {
         "id": s.id, "name": s.name, "address": s.address, "latitude": s.latitude,
         "longitude": s.longitude, "radiusM": s.radius_m,
+        "officeIps": getattr(s, "office_ips", "") or "",
         "companies": sorted(companies or []),
         "notes": s.notes, "createdAt": s.created_at, "updatedAt": s.updated_at,
         # '' = the point came from the old map pin; the UI asks for a re-check.
         "addressVerifiedAt": s.address_verified_at or "", "addressVerifiedBy": s.address_verified_by or "",
         "locationSource": getattr(s, "location_source", "") or "", "mapLink": getattr(s, "map_link", "") or "",
     }
+
+
+def _clean_office_ips(raw: str) -> str:
+    """A site's office internet addresses as stored: public IPs or small
+    ranges, comma-separated. Refused: anything that is not an address, a
+    private / reserved one (every home router hands those out), and a range
+    wider than one office (/24, or /48 for IPv6) - a punch from it counts as
+    at the site (timeclock._site_by_ip), so a wide range would excuse anyone."""
+    out = []
+    for part in re.split(r"[,\s]+", (raw or "").strip()):
+        if not part:
+            continue
+        try:
+            net = ipaddress.ip_network(part, strict=False)
+        except ValueError:
+            raise HTTPException(400, f"Office internet address: '{part}' is not an internet address.")
+        if not net.network_address.is_global:
+            raise HTTPException(400, f"Office internet address: {part} is a private address - use the office's public one.")
+        if net.prefixlen < (24 if net.version == 4 else 48):
+            raise HTTPException(400, f"Office internet address: {part} covers too many addresses - use the office's own address.")
+        text = str(net.network_address) if net.num_addresses == 1 else str(net)
+        if text not in out:
+            out.append(text)
+    if len(out) > 10:
+        raise HTTPException(400, "Office internet address: 10 at most.")
+    return ", ".join(out)
 
 
 _LOCATION_SOURCES = ("", "address", "google_link")
@@ -4244,6 +4275,7 @@ def create_work_site(body: WorkSiteIn, user: dict = Depends(require_hr_write), d
         id=str(uuid.uuid4()), name=body.name.strip(), address=(body.address or "").strip(),
         latitude=(body.latitude or "").strip(), longitude=(body.longitude or "").strip(),
         radius_m=body.radius_m if body.radius_m is not None else 150,
+        office_ips=_clean_office_ips(body.office_ips),
         company="", notes=body.notes or "",
         created_by=user["email"], created_at=now, updated_at=now,
     )
@@ -4278,6 +4310,8 @@ def update_work_site(site_id: str, body: WorkSiteUpdate, user: dict = Depends(re
     source = fields.pop("location_source", None)
     link = fields.pop("map_link", None)
     company_ids = fields.pop("company_ids", None)
+    if fields.get("office_ips") is not None:
+        fields["office_ips"] = _clean_office_ips(fields["office_ips"])
     if company_ids is not None:
         _set_site_companies(db, site_id, company_ids, hr_scope(user, db), user["email"])
     for key, value in fields.items():

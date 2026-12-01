@@ -36,7 +36,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -121,7 +121,7 @@ class WebPingIn(BaseModel):
 
 
 @router.post("/ping")
-def web_ping(body: WebPingIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def web_ping(body: WebPingIn, request: Request = None, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Store one location sample for the caller while they are clocked in.
     Anything that does not qualify answers 200 with `stored: 0` and a
     `skipped` reason, so a stale tab never shows an error."""
@@ -156,7 +156,7 @@ def web_ping(body: WebPingIn, user: dict = Depends(get_current_user), db: Sessio
         db.flush()
     acc = max(0, min(100000, int(body.accuracy_m or 0)))
     at = _iso(now)
-    geo = tc._geofence(db, str(lat), str(lng), acc, email=email)
+    geo = tc._geofence(db, str(lat), str(lng), acc, email=email, ip=tc._client_meta(request)[0])
     db.add(TrackPing(id=str(uuid.uuid4()), session_id=sess.id, employee_email=email,
                      at=at, received_at=at, local_date=tc._local_date(at, body.tz_offset_min or 0),
                      lat=str(lat)[:24], lng=str(lng)[:24], accuracy_m=acc, battery_pct=-1,

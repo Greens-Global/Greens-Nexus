@@ -1669,6 +1669,7 @@ def _run_migrations():
             # Schedule Punch Out (Pranshu, 12/01/2026) - see the Postgres list.
             "ALTER TABLE time_bod ADD COLUMN scheduled_out VARCHAR DEFAULT ''",
             "ALTER TABLE time_bod ADD COLUMN scheduled_meta VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_work_sites ADD COLUMN office_ips VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4022,6 +4023,8 @@ def _run_migrations():
         "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_out TEXT DEFAULT ''",
         # Where it was scheduled from - the clock-out carries it (Neil, 12/01/2026, via Pranshu).
         "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_meta TEXT DEFAULT ''",
+        # A site's own internet address: a rough-location punch from it is at the site (Pranshu, 12/01/2026).
+        "ALTER TABLE hr_work_sites ADD COLUMN IF NOT EXISTS office_ips TEXT DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

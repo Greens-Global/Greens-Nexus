@@ -21,6 +21,7 @@ import base64
 import csv
 import hashlib
 import io
+import ipaddress
 import json
 import math
 import os
@@ -560,6 +561,47 @@ def _has_coords(lat, lng) -> bool:
         return False
 
 
+# A fix rougher than this is a computer's network guess, not GPS: a phone or a
+# laptop with GPS reads 4-50 m; a desktop's Wi-Fi / IP estimate 150 m or worse
+# (Miranda at GS Murrieta, Nov 2026: 176-239 m, always ~400 m from the store).
+ROUGH_FIX_M = 100
+
+
+def _ip_in(ip: str, spec: str) -> bool:
+    """The address is one of a site's office addresses (IPs or CIDRs,
+    separated by commas or spaces). An IPv4 address seen as IPv6
+    (::ffff:a.b.c.d) still matches."""
+    try:
+        addr = ipaddress.ip_address((ip or "").strip())
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    for part in re.split(r"[,\s]+", spec or ""):
+        try:
+            if part and addr in ipaddress.ip_network(part, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _site_by_ip(ctx: dict, ip: str):
+    """The site whose office network this punch came from, or None. Among
+    several, one of the person's own sites wins."""
+    mine = ctx.get("mine") or set()
+    hits = [s for s in ctx.get("ip_sites") or [] if _ip_in(ip, s.office_ips)]
+    hits.sort(key=lambda s: (s.id not in mine, s.name or ""))
+    return hits[0] if hits else None
+
+
+def _on_office_network(site, plat=None, plng=None) -> dict:
+    d = 0
+    if plat is not None and _has_fence(site):
+        d = int(round(_haversine_m(plat, plng, float(site.latitude), float(site.longitude))))
+    return {"geo_status": "in_fence", "work_site_id": site.id, "work_site_name": site.name or "", "distance_m": d}
+
+
 def _location_trail_on(db: Session, email: str) -> bool:
     """Location Trail While Clocked In is on for this person's company
     (routers/location_trail.py stores the web pings)."""
@@ -597,12 +639,13 @@ def _geo_context(db: Session, email: str = "") -> dict:
         if missing:
             sites += db.query(HrWorkSite).filter(HrWorkSite.id.in_(missing)).all()
     return {"sites": [s for s in sites if _has_fence(s)], "mine": mine,
+            "ip_sites": [s for s in sites if (getattr(s, "office_ips", "") or "").strip()],
             "remote": bool(emp and (emp.work_remote or 0)),
             # Hybrid (work_remote 2): remote allowed, but at a site the BOD/EOD tag names it.
             "hybrid": bool(emp and int(emp.work_remote or 0) == 2)}
 
 
-def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
+def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict, ip: str = "") -> dict:
     """Where ONE punch was, judged on its own coordinates.
 
     - Inside any company site's fence -> in_fence AT THAT SITE. Where fences
@@ -618,10 +661,17 @@ def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
     than 500 m is too rough to put the punch AT a site (low_accuracy) - unless
     even the whole error circle misses every fence, which is a certain Out of
     Location (a laptop 70 km away with a +/-2 km IP fix is not "approximately"
-    at the office)."""
+    at the office).
+    A ROUGH fix (worse than ROUGH_FIX_M - a computer with no GPS) made from
+    a site's office internet address is at that site (Pranshu, 12/01/2026).
+    A precise fix is never overruled by the network: GPS decides."""
     remote = ctx.get("remote")
     mine = ctx.get("mine") or set()
     acc = max(0, int(accuracy_m or 0))
+    if acc > ROUGH_FIX_M and ip:
+        office = _site_by_ip(ctx, ip)
+        if office is not None:
+            return _on_office_network(office, plat, plng)
     nearest = None      # (distance, site)
     inside = None       # (not mine, distance, site)
     maybe_inside = False
@@ -648,14 +698,20 @@ def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
             "work_site_id": s.id, "work_site_name": s.name or "", "distance_m": int(round(d))}
 
 
-def _geofence(db: Session, lat, lng, accuracy_m: int, email: str = "", ctx: dict = None) -> dict:
+def _geofence(db: Session, lat, lng, accuracy_m: int, email: str = "", ctx: dict = None, ip: str = "") -> dict:
     """Soft-gate verdict for a punch (see _judge). Pass `ctx` (_geo_context)
-    when judging many punches for one person."""
-    try:
-        plat, plng = float(lat), float(lng)
-    except (TypeError, ValueError):
+    when judging many punches for one person, and the punch's `ip` so a
+    computer with no GPS on a site's office network reads as at the site.
+    No coordinates: that site when the address matches, else no_location -
+    the CALLER keeps "Location Off" for a browser with location blocked
+    (never overruled by the network: Pranshu, 12/01/2026)."""
+    if not _has_coords(lat, lng):
+        if ip:
+            office = _site_by_ip(ctx if ctx is not None else _geo_context(db, email), ip)
+            if office is not None:
+                return _on_office_network(office)
         return dict(_NO_LOCATION)
-    return _judge(plat, plng, accuracy_m, ctx if ctx is not None else _geo_context(db, email))
+    return _judge(float(lat), float(lng), accuracy_m, ctx if ctx is not None else _geo_context(db, email), ip=ip)
 
 
 def _manager_set_site(p) -> bool:
@@ -685,7 +741,7 @@ def _live_geo(db: Session, email: str, punches: list) -> dict:
     ctx = _geo_context(db, email)
     out = {}
     for p in todo:
-        g = _geofence(db, p.lat, p.lng, int(p.accuracy_m or 0), ctx=ctx)
+        g = _geofence(db, p.lat, p.lng, int(p.accuracy_m or 0), ctx=ctx, ip=p.ip or "")
         if g["geo_status"] != "no_location":
             out[p.id] = g
     return out
@@ -1445,10 +1501,9 @@ def punch(body: PunchIn, request: Request,
         prev = _parse_iso(last.at)
         if prev and (datetime.now(timezone.utc) - prev).total_seconds() < 60:
             raise HTTPException(409, "Duplicate punch - you just did that.")
-    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
-    if not _has_coords(body.lat, body.lng):
-        geo = dict(_LOCATION_OFF if body.location_off else _NO_LOCATION)
     ip, ua = _client_meta(request)
+    geo = (dict(_LOCATION_OFF) if body.location_off and not _has_coords(body.lat, body.lng)
+           else _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=ip))
     row = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind=body.kind, at=at,
                     local_date=_local_date(at, body.tz_offset_min or 0),
                     tz_offset_min=body.tz_offset_min or 0,
@@ -1547,7 +1602,7 @@ def punch_location(body: PunchLocationIn, user: dict = Depends(get_current_user)
     row = _unlocated_clock_in(db, email, LOCATION_FIX_WINDOW)
     if row is None:
         return {"updated": False}
-    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
+    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=row.ip or "")
     row.lat, row.lng = body.lat.strip()[:24], body.lng.strip()[:24]
     row.accuracy_m = max(0, int(body.accuracy_m or 0))
     for k, v in geo.items():
@@ -6419,9 +6474,7 @@ def track_clock(body: TrackClockIn, request: Request, dev: AgentDevice = Depends
     if body.kind not in _allowed_kinds(_effective_last_kind(last)):
         raise HTTPException(409, f"Can't clock '{body.kind}' right now.")
     now = _now_iso()
-    geo = (_geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
-           if (body.lat or "").strip() else
-           {"geo_status": "no_location", "work_site_id": "", "work_site_name": "", "distance_m": 0})
+    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=_client_meta(request)[0])
     _row = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind=body.kind, at=now,
                      local_date=_local_date(now, body.tz_offset_min or 0),
                      tz_offset_min=body.tz_offset_min or 0,
@@ -12806,15 +12859,17 @@ def _where_label(geo: dict, ctx: dict) -> str:
 
 
 @router.get("/where")
-def where_label(lat: str = "", lng: str = "", accuracy_m: int = 0, location_off: bool = False,
+def where_label(lat: str = "", lng: str = "", accuracy_m: int = 0, location_off: bool = False, request: Request = None,
                 user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The BOD/EOD composer's location tag for the caller's current position.
     No position (Oct 20): "Location Off" when the browser blocks location,
     else "No Location" - the same words as the Time Sheet, never a blank."""
     ctx = _geo_context(db, user["email"])
-    if not ctx.get("remote") and not _has_coords(lat, lng):
-        return {"label": _OFF_SITE_LABEL["location_off" if location_off else "no_location"]}
-    return {"label": _where_label(_geofence(db, lat, lng, accuracy_m, ctx=ctx), ctx)}
+    geo = (dict(_LOCATION_OFF) if location_off and not _has_coords(lat, lng)
+           else _geofence(db, lat, lng, accuracy_m, ctx=ctx, ip=_client_meta(request)[0]))
+    if not ctx.get("remote") and geo["geo_status"] in ("location_off", "no_location"):
+        return {"label": _OFF_SITE_LABEL[geo["geo_status"]]}
+    return {"label": _where_label(geo, ctx)}
 
 
 def _day_report(db: Session, row, tz: int) -> None:
