@@ -106,7 +106,7 @@ export default function GooglePerformanceSection({ locations, reloadKey = 0 }) {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <select value={locationKey} onChange={(e) => setLocationKey(e.target.value)} style={select} aria-label="Location">
             <option value="">All Locations</option>
-            {locations.map((l) => <option key={l.key} value={l.key}>{l.facility || l.title}{l.excluded ? ' (not counted)' : ''}</option>)}
+            {locations.map((l) => <option key={l.key} value={l.key}>{l.name || l.title}{l.excluded ? ' (not counted)' : ''}</option>)}
           </select>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={select} aria-label="Date range">
             {RANGES.map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}

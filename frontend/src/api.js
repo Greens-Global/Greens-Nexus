@@ -1715,6 +1715,8 @@ export const api = {
   // Team Leave Calendar (Oct 27 2026): one month, scoped by the server.
   timeOffCalendar:   (month, company = '') => req(`/timeclock/timeoff/calendar?month=${month}${company ? `&company=${encodeURIComponent(company)}` : ''}`),
   timeBodRecord:     (data)      => req('/timeclock/bod', { method: 'POST', body: JSON.stringify(data) }),
+  // Schedule Punch Out (private): cancel the held punch out and its End of Day.
+  timeCancelScheduledOut: ()     => req('/timeclock/scheduled-out', { method: 'DELETE' }),
   // BOD/EOD location tag (Remote / site / Off-Site Punch) for a position.
   timeWhere:         (pos, off)  => req(`/timeclock/where?lat=${encodeURIComponent(pos?.lat || '')}&lng=${encodeURIComponent(pos?.lng || '')}&accuracy_m=${pos?.accuracy_m || 0}${off ? '&location_off=true' : ''}`),
   // My Teams chats, listed server-side via the session's Graph token (no MSAL popup).
@@ -1882,7 +1884,7 @@ export const api = {
   cvRequests:       ()           => req('/credvault/requests'),
   cvApproveRequest: (id)         => req(`/credvault/requests/${id}/approve`, { method: 'POST' }),
   cvDenyRequest:    (id)         => req(`/credvault/requests/${id}/deny`, { method: 'POST' }),
-  cvLogs:           ()           => req('/credvault/logs'),
+  cvLogs:           (credId)     => req(`/credvault/logs${credId ? `?credId=${encodeURIComponent(credId)}` : ''}`),
   cvPersonal:       ()           => req('/credvault/personal'),
   cvPersonalCreate: (body)       => req('/credvault/personal', { method: 'POST', body: JSON.stringify(body) }),
   cvPersonalDelete: (id)         => req(`/credvault/personal/${id}`, { method: 'DELETE' }),
@@ -1911,6 +1913,8 @@ export const api = {
   cvHeadCodeVerify:  (body)      => req('/credvault/head-code/verify', { method: 'POST', body: JSON.stringify(body) }),
   cvImportTemplate:  ()          => reqBlob('/credvault/import-template'),
   cvEndExternal:     (id)        => req(`/credvault/external-shares/${id}/end`, { method: 'POST' }),
+  // The yearly "who can open it - still right?" check (12/01/2026, vault_review.py).
+  cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──
   getDocFolders:      ()             => req('/documents/folders'),
@@ -2467,6 +2471,7 @@ export const api = {
   getAdsReport: ({ start, end, facility = '' }) => req(`/marketing/ads/report?${new URLSearchParams({ start, end, facility })}`),
   getAdsCampaigns: () => req('/marketing/ads/campaigns'),
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
+  getMarketingProperties: () => req('/marketing/ads/properties'),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).

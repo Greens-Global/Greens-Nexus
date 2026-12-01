@@ -1566,10 +1566,12 @@ def _credvault_requests(db: Session, user: dict, ctx: dict) -> list:
     behind the vault's own grant. Decided HERE since 11/18/2026 (Neil): the
     vault's own Approvals tab is gone. Approve runs in place - the screen
     asks for the vault's code first (lib/approvalActions.js PREFLIGHT) and
-    the vault's approve route still checks it; Deny runs in place too. The
+    the vault's approve route checks it too (require_vault_otp); Deny runs in place too. The
     row's link opens the login itself."""
     from auth import require_module_grant
     from routers.credvault import list_requests
+    if user.get("acting_as"):            # Passwords refuses Act As (credvault._not_acting)
+        return []
     u = require_module_grant("credvault")(user={**user}, db=db)
     me = _me(user)
     out = []

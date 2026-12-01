@@ -1667,6 +1667,15 @@ def _run_migrations():
             # The guarantee record on a loan (Neil, 11/21/2026) - see the Postgres list.
             "ALTER TABLE accounting_loan_settings ADD COLUMN recourse VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_loan_settings ADD COLUMN guarantors JSON",
+            # Schedule Punch Out (Pranshu, 12/01/2026) - see the Postgres list.
+            "ALTER TABLE time_bod ADD COLUMN scheduled_out VARCHAR DEFAULT ''",
+            "ALTER TABLE time_bod ADD COLUMN scheduled_meta VARCHAR DEFAULT ''",
+            # Time Clock exemptions per person (Pranshu, 12/01/2026) - see the Postgres list.
+            "ALTER TABLE nexus_employees ADD COLUMN monitoring_exempt INTEGER DEFAULT 0",
+            "ALTER TABLE nexus_employees ADD COLUMN bod_exempt INTEGER DEFAULT 0",
+            "ALTER TABLE nexus_employees ADD COLUMN time_tracking_exempt INTEGER DEFAULT 0",
+            # The yearly owner access review on a login (Neil, 12/01/2026) - see the Postgres list.
+            "ALTER TABLE vault_credentials ADD COLUMN access_reviewed_at VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4015,6 +4024,19 @@ def _run_migrations():
         "ALTER TABLE construction_budget_lines ENABLE ROW LEVEL SECURITY",
         # Draws on a job's budget (Neil, 11/28/2026): models.ConstructionDraw, construction_draws.py.
         "ALTER TABLE construction_draws ENABLE ROW LEVEL SECURITY",
+        # Schedule Punch Out (Pranshu, 12/01/2026, scheduled_punch_out.py): the
+        # UTC time an End of Day message and its punch out are held for.
+        "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_out TEXT DEFAULT ''",
+        # Where it was scheduled from - the clock-out carries it (Neil, 12/01/2026, via Pranshu).
+        "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_meta TEXT DEFAULT ''",
+        # Time Clock exemptions per person (Pranshu, 12/01/2026), People > Time &
+        # Scheduling: each adds to the role / group flag of the same name.
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS monitoring_exempt INTEGER DEFAULT 0",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS bod_exempt INTEGER DEFAULT 0",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS time_tracking_exempt INTEGER DEFAULT 0",
+        # Once a year each login's owner says who can open it is still right
+        # (Neil, 12/01/2026, vault_review.py): when they last did.
+        "ALTER TABLE vault_credentials ADD COLUMN IF NOT EXISTS access_reviewed_at VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5083,6 +5105,12 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(teams_post_loop()))
         except Exception as e:
             print(f"[startup] teams post queue skipped: {e}")
+        try:
+            # Schedule Punch Out (private, 12/01/2026): releases held punch outs.
+            from scheduled_punch_out import scheduled_out_loop
+            _tasks.append(_a.create_task(scheduled_out_loop()))
+        except Exception as e:
+            print(f"[startup] scheduled punch out loop skipped: {e}")
         try:
             from teams_post import ticket_teams_post_loop
             _tasks.append(_a.create_task(ticket_teams_post_loop()))

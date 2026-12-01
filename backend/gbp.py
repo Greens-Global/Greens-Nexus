@@ -203,6 +203,27 @@ def _address(loc: dict) -> str:
     return ", ".join(p for p in parts if p)
 
 
+def place_names(db: Session) -> dict:
+    """{location id: the name to show}. Its Nexus property, else Google's
+    title - and where several share one (five listings are "Greens Storage"),
+    the city is added, then the street when one city holds two."""
+    def parts(loc):
+        a = (loc.listing or {}).get("storefrontAddress") or {}
+        return a.get("locality") or "", next(iter(a.get("addressLines") or []), "")
+
+    locs = db.query(models.MarketingGbpLocation).all()
+    names = {x.id: (x.facility_name or x.title or "") for x in locs}
+    for extra in (0, 1):   # city, then street
+        seen: dict = {}
+        for n in names.values():
+            seen[n.lower()] = seen.get(n.lower(), 0) + 1
+        for x in locs:
+            more = parts(x)[extra]
+            if seen[names[x.id].lower()] > 1 and more:
+                names[x.id] = f"{names[x.id]}{' - ' if extra == 0 else ', '}{more}"
+    return names
+
+
 def _upsert_location(db: Session, account: str, loc: dict) -> models.MarketingGbpLocation:
     row = db.get(models.MarketingGbpLocation, loc["name"]) or models.MarketingGbpLocation(id=loc["name"])
     row.account_name, row.title, row.address = account, loc.get("title") or "", _address(loc)
@@ -302,14 +323,15 @@ def _sync(db: Session, force: bool) -> dict:
                 new = _upsert_review(db, row.id, rv)
                 reviews += 1
                 if new is not None and known and not row.excluded and _is_fresh_low(new):
-                    low.append((new, row.facility_name or row.title))
+                    low.append((new, row.id))
             db.flush()
             stats = (db.query(func.count(models.MarketingReview.id), func.avg(models.MarketingReview.rating))
                      .filter(models.MarketingReview.location_id == row.id, models.MarketingReview.rating > 0).one())
             row.review_count, row.avg_rating = int(stats[0] or 0), round(float(stats[1] or 0), 2)
         conn.last_sync_at, conn.last_error = now_iso(), "; ".join(errors)[:500]
         db.commit()
-        _notify_low_reviews(db, low)
+        names = place_names(db) if low else {}
+        _notify_low_reviews(db, [(new, names.get(lid, "")) for new, lid in low])
         _sync_content(db, conn, token)
         return {"locations": len(locs), "reviews": reviews}
     except IntegrityError:
@@ -395,7 +417,7 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
         q = q.filter((models.MarketingReview.reply_text == "") | (models.MarketingReview.reply_text.is_(None)))
     total = q.count()
     rows = q.order_by(models.MarketingReview.reviewed_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 500)).all()
-    titles = {loc.id: loc.title for loc in db.query(models.MarketingGbpLocation).all()}
+    titles = place_names(db)
     names = _names(db, {r.replied_by for r in rows})
     counts = {
         "all": base.count(),
@@ -439,8 +461,7 @@ def reply(db: Session, review_id: str, text: str, actor: str) -> dict:
     r.replied_by, r.replied_at = (actor or "").lower(), now_iso()
     _log(db, r.id, action, actor, text, True)
     db.commit()
-    loc = db.get(models.MarketingGbpLocation, r.location_id)
-    return review_dict(r, {r.location_id: loc.title if loc else ""}, _names(db, {r.replied_by}))
+    return review_dict(r, place_names(db), _names(db, {r.replied_by}))
 
 
 def _settle(token: str, review_name: str, err: GbpError, landed):
@@ -487,10 +508,11 @@ def history(db: Session, review_id: str) -> list:
 
 # ── Locations and the listing ────────────────────────────────────────────────
 
-def location_dict(loc: models.MarketingGbpLocation) -> dict:
+def location_dict(loc: models.MarketingGbpLocation, names: dict | None = None) -> dict:
     listing = loc.listing or {}
     return {
-        "id": loc.id, "key": loc.id.split("/")[-1], "title": loc.title, "address": loc.address, "phone": loc.phone, "website": loc.website,
+        "id": loc.id, "key": loc.id.split("/")[-1], "title": loc.title,
+        "name": (names or {}).get(loc.id) or loc.facility_name or loc.title, "address": loc.address, "phone": loc.phone, "website": loc.website,
         "placeId": loc.place_id, "reviewLink": review_link(loc.place_id), "facility": loc.facility_name,
         "reviewCount": loc.review_count, "avgRating": loc.avg_rating, "syncedAt": loc.synced_at,
         "description": (listing.get("profile") or {}).get("description") or "",
@@ -503,7 +525,9 @@ def location_dict(loc: models.MarketingGbpLocation) -> dict:
 
 
 def list_locations(db: Session) -> list:
-    return [location_dict(x) for x in db.query(models.MarketingGbpLocation).order_by(models.MarketingGbpLocation.title).all()]
+    names = place_names(db)
+    rows = [location_dict(x, names) for x in db.query(models.MarketingGbpLocation).all()]
+    return sorted(rows, key=lambda x: x["name"].lower())
 
 
 def map_facility(db: Session, location_id: str, facility: str) -> dict:
@@ -512,7 +536,7 @@ def map_facility(db: Session, location_id: str, facility: str) -> dict:
         raise GbpError("That location is no longer here - sync and try again.", 404)
     loc.facility_name = (facility or "").strip()
     db.commit()
-    return location_dict(loc)
+    return location_dict(loc, place_names(db))
 
 
 def _excluded_ids(db: Session) -> list:
@@ -535,7 +559,7 @@ def set_excluded(db: Session, location_id: str, excluded: bool, actor: str) -> d
         loc.excluded = bool(excluded)
         _log_listing(db, location_id, actor, ["nexus:exclude" if excluded else "nexus:include"], {}, True)
         db.commit()
-    return location_dict(loc)
+    return location_dict(loc, place_names(db))
 
 
 def update_listing(db: Session, location_id: str, changes: dict, actor: str) -> dict:
@@ -582,7 +606,7 @@ def update_listing(db: Session, location_id: str, changes: dict, actor: str) -> 
         db.commit()
     except GbpError as e:
         print(f"[gbp] listing {loc.id} read-back failed: {e}")
-    return location_dict(db.get(models.MarketingGbpLocation, loc.id))
+    return location_dict(db.get(models.MarketingGbpLocation, loc.id), place_names(db))
 
 
 def _log_listing(db: Session, location_id: str, actor: str, mask: list, patch: dict, ok: bool, error: str = "") -> None:
@@ -843,7 +867,8 @@ def summary(db: Session) -> dict:
     stale = []
     if conn.perf_synced_at:
         cutoff = (now - timedelta(days=STALE_PHOTO_DAYS)).isoformat()
-        stale = [(loc.facility_name or loc.title) for loc in db.query(models.MarketingGbpLocation).all()
+        names = place_names(db)
+        stale = [names[loc.id] for loc in db.query(models.MarketingGbpLocation).all()
                  if not loc.excluded and (loc.last_photo_at or "") < cutoff]
     return {
         "connected": True,
@@ -873,7 +898,9 @@ def review_feed(db: Session) -> dict:
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
         return {"connected": False, "reviews": []}
-    places = {loc.id: (loc.facility_name or loc.title or "") for loc in db.query(models.MarketingGbpLocation).all()}
+    # A mapped location keeps the bare property name: the property filter matches it.
+    names = place_names(db)
+    places = {loc.id: (loc.facility_name or names[loc.id]) for loc in db.query(models.MarketingGbpLocation).all()}
     R = models.MarketingReview
     rows = (_without(db.query(R.id, R.location_id, R.reviewer_name, R.rating, R.text, R.reviewed_at,
                               R.reply_text, R.replied_at, R.reply_updated_at), R.location_id, _excluded_ids(db))

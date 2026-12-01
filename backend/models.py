@@ -1049,6 +1049,12 @@ class NexusEmployee(Base):
     time_zone                = Column(String, default="")
     work_start               = Column(String, default="")
     work_end                 = Column(String, default="")
+    # Time Clock exemptions for this one person (Pranshu, 12/01/2026), set in
+    # People > Time & Scheduling. Each ADDS to the role / group flag of the same
+    # name on nexus_groups: exempt when the person's own flag or any group says so.
+    monitoring_exempt        = Column(Integer, default=0)
+    bod_exempt               = Column(Integer, default=0)
+    time_tracking_exempt     = Column(Integer, default=0)
 
 
 class HrRemovedIdentity(Base):
@@ -2571,6 +2577,12 @@ class TimeBod(Base):
     html           = Column(String, default="")
     attempts       = Column(Integer, default=0)
     last_try_at    = Column(String, default="")
+    # Schedule Punch Out (scheduled_punch_out.py): the UTC time this End of Day
+    # message and its punch out are held for; '' = not held (or already done).
+    scheduled_out  = Column(String, default="")
+    # Where the person was when they scheduled it (JSON: lat, lng, accuracy_m,
+    # location_off, ip, ua) - the clock-out is stamped with it (Neil, 12/01/2026, via Pranshu).
+    scheduled_meta = Column(String, default="")
 
 
 class TicketTeamsMessage(Base):
@@ -4429,6 +4441,7 @@ class VaultCredential(Base):
     totp_enc           = Column(String, default="")           # authenticator key, Fernet (vault_totp.py, Oct 29 2026)
     company_id         = Column(String, default="")           # home company (HrEntity id, Oct 29 2026) - grouping and the Overview filter; the wall follows the owner
     site_id            = Column(String, default="")           # the work site (HrWorkSite id) a site-specific login belongs to, "" = none (11/13/2026)
+    access_reviewed_at = Column(String, default="")           # ISO - the owner last said "Still Right" to who can open it (vault_review.py, 12/01/2026)
 
 
 class VaultPersonalCredential(Base):

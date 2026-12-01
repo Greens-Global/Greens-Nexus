@@ -6,6 +6,7 @@
 // the headers and the person corrects it.
 import { TYPES, TIERS } from "./vaultShared";
 import { siteOf } from "./vaultModel";
+import { passwordStrength } from "./generator";
 
 export const FIELDS = [
   { key: "name", label: "Name", required: true },
@@ -64,13 +65,6 @@ export function applyMap(rows, map) {
 }
 
 const fixUrl = (u) => (!u ? "" : /^https?:\/\//i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? `https://${u}` : "");
-
-/** "weak" | "fair" | "strong" - the same rule as the server's _eval_strength. */
-export function passwordStrength(pwd) {
-  if (!pwd) return "weak";
-  const s = (pwd.length >= 12 ? 1 : 0) + (/[A-Z]/.test(pwd) ? 1 : 0) + (/[0-9]/.test(pwd) ? 1 : 0) + (/[^A-Za-z0-9]/.test(pwd) ? 1 : 0);
-  return s >= 3 ? "strong" : s >= 2 ? "fair" : "weak";
-}
 
 /** What is wrong with a row, given the department it falls back to and the
  *  companies / departments in Settings (11/13/2026: the template names a

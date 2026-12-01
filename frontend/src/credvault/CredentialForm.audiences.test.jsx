@@ -8,7 +8,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 const calls = { cvAudienceOptions: vi.fn() };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => (...a) => (calls[k] ? calls[k](...a) : Promise.resolve({})) }) }));
 vi.mock('../tasks/components', () => ({
-  Modal: ({ children, footer }) => <div>{children}{footer}</div>,
+  Modal: ({ children, footer, isDirty }) => <div data-dirty={isDirty ? 'yes' : 'no'}>{children}{footer}</div>,
   PersonSelect: ({ value, onChange, placeholder }) => <input aria-label={placeholder} value={value || ''} onChange={(e) => onChange(e.target.value)} />,
   PersonMultiSelect: ({ value, onChange, placeholder }) => <input aria-label={placeholder} value={(value || []).join(',')} onChange={(e) => onChange(e.target.value ? e.target.value.split(',') : [])} />,
   DateField: ({ value, onChange }) => <input aria-label="Expires On" value={value || ''} onChange={(e) => onChange(e.target.value)} />,
@@ -110,6 +110,7 @@ describe('Company, then Department', () => {
     form({ onSave });
     await waitFor(() => expect(companiesBox().getByRole('button', { name: 'Greens Nexus' }).getAttribute('aria-pressed')).toBe('true'));
     expect(deptsBox().getByRole('button', { name: 'IT' }).getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('[data-dirty]').getAttribute('data-dirty')).toBe('no');                  // untouched: closing it asks nothing
     fillBasics();
     fireEvent.click(screen.getByRole('button', { name: 'Save Login' }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());

@@ -250,7 +250,7 @@ export const DOCS = [
         title: 'Punch In for the Day',
         steps: [
           'Open Workday from the left menu. The Time Clock is the first card on Overview.',
-          'Click Punch In (or Play on the clock in the left menu). The first time, read the monitoring notice and acknowledge it. Write your Beginning of Day message when asked - unless your role is exempt, Nexus does not clock you in without it.',
+          'Click Punch In (or Play on the clock in the left menu). The first time, read the monitoring notice and acknowledge it. Write your Beginning of Day message when asked - unless you are exempt, Nexus does not clock you in without it.',
           'Allow location if your browser asks. On a phone this gives the most accurate location check.',
         ],
       },
@@ -259,7 +259,7 @@ export const DOCS = [
         steps: [
           'Click Start Break when you step away and say why in the Going on Break box - it posts to your Teams chat. The button changes to End Break.',
           'Click End Break when you are back.',
-          'Click Punch Out at the end of your day and write your End of Day message - the clock-out waits for it unless your role is exempt.',
+          'Click Punch Out at the end of your day and write your End of Day message - the clock-out waits for it unless you are exempt.',
         ],
       },
       {
@@ -1072,7 +1072,7 @@ export const DOCS = [
     tagline: 'Shared company passwords, kept by their owners, opened by the people who need them.',
     where: 'Dashboard > Passwords',
     access: 'Anyone with the Passwords grant (listed as Passwords in Roles & Access). The grant is given on purpose per role; it is never part of a default bundle, and the tab shows only for people who hold it.',
-    purpose: 'Passwords stores company logins so they are never shared in chat or spreadsheets. It is one list: a search box, one sentence and one row per login. On a computer each row lines up under Login, Username, Department, Owner and Status, and a click on a heading sorts the list by it; the views (All Logins, Mine, Shared With Me, Needs Attention, No Backup Owner) and every department stand on the left, each with its count. Every login has an owner and says who can open it: its department, a whole company, an Access Group or named people - or view only, for people who need to know a login exists. Everyone else with Passwords can see it exists and ask for timed access. Critical logins are opened only by their owners, the department head, admins and the people named on them. Your Personal Vault is a section of the same list, private, locked with your own password, and nobody else - admins included - can read it.',
+    purpose: 'Passwords stores company logins so they are never shared in chat or spreadsheets. It is one list: a search box, one sentence and one row per login. On a computer each row lines up under Login, Username, Department, Owner and Status, and a click on a heading sorts the list by it. Every login has an owner and says who can open it: its department, a whole company, an Access Group or named people - or view only, for people who need to know a login exists. Everyone else with Passwords can see it exists and ask for timed access. Critical logins are opened only by their owners, the department head, admins and the people named on them. Your Personal Vault is a section of the same list, private, locked with your own password, and nobody else - admins included - can read it.',
     gains: [
       'No more passwords in email, chat or sticky notes.',
       'Every reveal, copy, share and change is logged, with who and when.',
@@ -1107,7 +1107,7 @@ export const DOCS = [
       {
         title: 'Save Your Own Password',
         steps: [
-          'Click + New > Personal Login, or Personal beside the list title (on a phone, the Personal line under the list). The first time, choose a Personal Vault password.',
+          'Click + New > Personal Login, or the Personal line in the list. The first time, choose a Personal Vault password.',
           'Fill in the name, username and password, then save. No one else can see it.',
           'The vault locks itself when the unlock window ends (Settings > Security), or when you click Lock Now.',
         ],
@@ -1129,7 +1129,7 @@ export const DOCS = [
       { name: 'Breach Check', desc: 'Every saved password is checked against Have I Been Pwned (only the first five characters of a scrambled code leave Nexus, never the password), and again every day. A leaked one shows Found in a Breach, and its owners get a bell. It means that exact password is on public lists of leaked passwords - even one you made up yourself, like a keyboard pattern, is often there. Change it with Generate.' },
       { name: 'Six-Digit Codes', desc: 'A login whose site asks for a 6-digit code can hold its authenticator key. Whoever can open the login sees the current code next to the password (and a Code button on the row), so nobody waits on one person\'s phone.' },
       { name: 'Where From', desc: 'Activity records the network address and browser of every reveal, copy and change.' },
-      { name: 'Personal Vault', desc: 'Opened with the Personal button beside the list title on a computer; a folded line under the list on a phone. Private, encrypted, locked with your own password (10 characters or more). Each row can carry a link, so Open copies the password and takes you to the site. Reset the vault password with a code if you forget it.' },
+      { name: 'Personal Vault', desc: 'A folded section of the list. Private, encrypted, locked with your own password (10 characters or more). Each row can carry a link, so Open copies the password and takes you to the site. Reset the vault password with a code if you forget it.' },
       { name: 'Import and Trash', desc: '+ New > Import From a Spreadsheet: Download the Template first - its Company column lists your companies and its Department column only the departments of the company picked on that row. Any Excel or CSV file you already keep works too: match its columns to ours (guessed from the headers), review what is missing and what the vault already holds, pick a fallback department, a backup owner, a location and who can open them - the department each login lists plus any departments, companies, groups or people you add - and import. Removed logins sit in the Trash (under "...") until recovered or deleted for good. Deleting for good takes two people: whoever moved a login to the trash cannot also erase it while it has another owner - that owner (who gets a bell) or an admin confirms.' },
       { name: 'Activity', desc: 'Under "...". Your own actions and every action on the logins you own or manage, searchable by person, login, action and date. Admins see everything.' },
     ],
@@ -1143,7 +1143,7 @@ export const DOCS = [
     },
     tips: [
       'Star the logins you use most; Favorites keeps them at the top of the list.',
-      'Forgot your Personal Vault password? Click Personal, then Forgot Password. You will verify with a code first.',
+      'Forgot your Personal Vault password? Click Unlock, then Forgot Password. You will verify with a code first.',
     ],
   },
   {
@@ -2057,6 +2057,7 @@ export const DOCS = [
       { name: 'Performance on the Profile', desc: 'On a person\'s Overview, for their reporting chain and HR only: their numbers this quarter, their current goals and their reviews, with the signed copies of past ones. Anyone else does not see the section at all.' },
       { name: 'Who Sees a Review', desc: 'The employee sees their own self review, and the manager\'s review once HR shares it. Their manager reads the self review once it is submitted. Managers above read the manager\'s review once it is written and the self review once it is shared. HR sees everything. Ready for Promotion and the private note for HR are never shown to the employee or printed on their copy; the private note is seen only by HR and the person who wrote it.' },
       { name: 'Work Mode', desc: 'On an employee profile: On-Site, Remote (punch from anywhere) or Hybrid (their usual locations some days, remote on others - a punch at a company location counts at that site, anywhere else counts as Remote, never Out of Location). For On-Site and Hybrid, optionally click their usual locations - any number of them. A punch inside any company location counts as at that site; their usual sites only win where two sites overlap.' },
+      { name: 'Time Clock Exemptions', desc: 'On an employee profile, under Time & Scheduling > Time Clock: the same three exemptions a role has, for this one person - Exempt From Screen-Share Monitoring, Skip Day and Break Messages, and Exempt From Time Tracking (no time clock, no Time Sheet). Each switch saves on click. One their role already turns on shows on and locked with the role named; change that one on the role in Settings > Access.' },
     ],
     manager: {
       title: 'HR & Admins',

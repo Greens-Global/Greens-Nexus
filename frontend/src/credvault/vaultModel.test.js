@@ -44,6 +44,12 @@ describe('collections', () => {
     expect(inCollection(rows[4], 'attention', ctx)).toBe(false);
     expect(inCollection(rows[3], 'attention', ctx)).toBe(true);
   });
+  it('Mine matches the owner or backup owner whatever the case of the email', () => {
+    expect(inCollection(cred({ owner: me.toUpperCase() }), 'mine', ctx)).toBe(true);
+    expect(inCollection(cred({ owner: 'ben@x.com', backupOwner: me }), 'mine', { myEmail: me.toUpperCase() })).toBe(true);
+    expect(inCollection(cred({ owner: 'ben@x.com' }), 'mine', ctx)).toBe(false);
+    expect(inCollection(cred({ owner: '' }), 'mine', { myEmail: '' })).toBe(false);
+  });
   it('the sentence counts each phrase over what the API returned', () => {
     expect(sentenceCounts(rows, me)).toEqual({ open: 3, mine: 2, shared: 1, attention: 1, nobackup: 2, locked: 1, trash: 1 });
   });
@@ -84,10 +90,10 @@ describe('collections', () => {
   });
   it('sorts by name, department, owner, rotation age and health', () => {
     const live = rows.filter((c) => !c.deletedAt);
-    expect(sortCredentials(live, { col: 'name', dir: 'asc' })[0].name).toBe('Hidden');
-    expect(sortCredentials(live, { col: 'name', dir: 'desc' })[0].name).toBe('Weak');
-    expect(sortCredentials(live, { col: 'health', dir: 'asc' })[0].strength).toBe('weak');
-    expect(sortCredentials(live, { col: 'dept', dir: 'asc' }).at(-1).dept).toBe('IT');
+    expect(sortCredentials(live, 'name')[0].name).toBe('Hidden');
+    expect(sortCredentials(live, 'name').at(-1).name).toBe('Weak');
+    expect(sortCredentials(live, 'health')[0].strength).toBe('weak');
+    expect(sortCredentials(live, 'dept').at(-1).dept).toBe('IT');
   });
 });
 

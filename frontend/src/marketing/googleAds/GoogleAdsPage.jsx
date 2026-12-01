@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Link2 } from 'lucide-react'
 import GoogleAdsHeader from './GoogleAdsHeader'
 import KpiCards from './KpiCards'
@@ -17,6 +17,7 @@ import { geoRows, initialCampaigns, keywordRows, dailyMetrics } from './data'
 import { downloadCSV, formatCurrency, formatDateLabel, formatNumber, formatPercent, getPreviousPeriod, thisMonth, todayISO } from './utils'
 import { useAdsReport, useAdsStatus, ADS_BAR, announceAdsChange } from './useAds'
 import { ALL_PROPERTIES, FACILITIES } from '../shared/facilities'
+import { MarketingLive } from '../shared/liveContext'
 import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import MarketingTabBar from '../shared/MarketingTabBar'
 import GbpConnectionBar, { Notice } from '../gbp/GbpConnectionBar'
@@ -179,6 +180,7 @@ function LiveGoogleAds(props) {
   // somebody saved - the sample page's frozen dates and budgets stay there.
   const { liveRange: range, onLiveRangeChange, property, reloadKey, status, onMapped, savedBudgets } = props
   const { data, error, loading, reload } = useAdsReport(range, property, reloadKey)
+  const { properties } = useContext(MarketingLive)
   const { canEditListing: canMap } = useGbpPermissions()
   const [mapping, setMapping] = useState(false)
   // The server compares with the same number of days just before; name those days.
@@ -229,6 +231,7 @@ function LiveGoogleAds(props) {
       {...props}
       live
       range={range}
+      properties={properties}
       onRangeChange={onLiveRangeChange}
       dates={{ today, min: data?.firstDate || '2020-01-01', max: today }}
       liveBar={liveBar}
@@ -261,6 +264,7 @@ function AdsView({
   onClearAction,
   bar,
   live = false,
+  properties = FACILITIES,
   dates,
   liveBar = null,
   body = null,
@@ -352,7 +356,7 @@ function AdsView({
         range={range}
         onRangeChange={onRangeChange}
         property={property}
-        properties={FACILITIES}
+        properties={properties}
         onPropertyChange={onPropertyChange}
         onDownload={downloadReport}
         onCompare={setCompareSelection}
@@ -429,7 +433,7 @@ function AdsView({
 
       {showSetBudget && (
         <SetBudgetModal
-          facilities={FACILITIES}
+          facilities={properties}
           googleBudgetByProperty={activeBudgetByProperty}
           onChangeGoogleBudget={onChangeMonthlyBudget}
           onSaveAll={onSaveBudgets}

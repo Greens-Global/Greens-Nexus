@@ -53,6 +53,21 @@ import "./credvault.css";
 
 const CLIP_SECONDS = 30;       // a copied password is wiped from the clipboard after this
 
+// Chrome refuses a clipboard write from a tab that is not focused - after
+// Open the site has the focus when the 30 seconds end - so a refused wipe
+// waits for Nexus to come back and tries once more (12/01/2026).
+function wipeClipboard() {
+  const write = () => navigator.clipboard?.writeText("") ?? Promise.resolve();
+  Promise.resolve().then(write).catch(() => {
+    const again = () => {
+      if (document.visibilityState === "hidden") return;
+      window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again);
+      Promise.resolve().then(write).catch(() => {});
+    };
+    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
+  });
+}
+
 export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const { myEmail, can, canAccessModule } = useRole();
   const isAdmin = can("administrator");
@@ -70,17 +85,24 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [orgOpts, setOrgOpts] = useState({ companies: [], departments: [], sites: [] });   // Settings > Companies / Locations, for the form and the search
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [credLogs, setCredLogs] = useState(null);           // the open login's own history (GET /logs?credId)
 
   const refresh = useCallback(async () => {
     const [c, r, l, o] = await Promise.all([api.cvCredentials(), api.cvRequests(), api.cvLogs(), api.cvOtpStatus().catch(() => ({ verified: false }))]);
     setCreds(c || []); setRequests(r || []); setLogs(l || []); setOtp(o || { verified: false });
     setLoadError(false);
   }, []);
+  // After an action that went through: a list that fails to come back shows
+  // the Retry line, never "Could not save" for a save that worked.
+  // A refusal with words of its own (Act As: "not available while acting as
+  // someone") is shown as it is; anything else is the plain Retry line.
+  const loadFailed = useCallback((e) => setLoadError(e?.status === 403 && typeof e?.message === "string" ? e.message : true), []);
+  const reload = useCallback(() => { refresh().catch(loadFailed); }, [refresh, loadFailed]);
   useEffect(() => {
-    refresh().catch(() => setLoadError(true)).finally(() => setLoading(false));
+    refresh().catch(loadFailed).finally(() => setLoading(false));
     api.getProjectDepartments().then((rows) => setHrDepts((rows || []).map((d) => d.name).filter(Boolean))).catch(() => {});
     api.cvAudienceOptions().then((o) => setOrgOpts({ companies: o?.companies || [], departments: o?.departments || [], sites: o?.sites || [] })).catch(() => {});
-  }, [refresh]);
+  }, [refresh, loadFailed]);
 
   // ── ui state ────────────────────────────────────────────────────────────
   const [view, setView] = useState("all");                 // the sentence's phrase in force, or "trash"
@@ -158,6 +180,14 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   }, [creds, hrDepts]);
   const deptsInUse = useMemo(() => [...new Set(live(creds).map((c) => c.dept).filter(Boolean))].sort(), [creds]);
   const selected = useMemo(() => creds.find((c) => c.id === selectedId) || null, [creds, selectedId]);
+  // The open login's history comes by itself, so it is never cut by the
+  // newest-500 of everyone's (12/01/2026); it follows every refresh of `logs`.
+  useEffect(() => {
+    if (!selectedId) { setCredLogs(null); return undefined; }
+    let current = true;
+    api.cvLogs(selectedId).then((l) => { if (current) setCredLogs(l || []); }).catch(() => {});
+    return () => { current = false; };
+  }, [selectedId, logs]);
   const verified = otp.verified && otp.until > now;
   const checkedEditable = creds.filter((c) => checked.has(c.id) && c.canEdit && !c.deletedAt);
   const canManage = isAdmin || creds.some((c) => c.canEdit);
@@ -179,12 +209,13 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   function open(id) { setActivityOpen(false); setSelectedId(id); }
   // The clipboard: write, say so on the row, and wipe it after CLIP_SECONDS
   // so a password does not sit there all afternoon (Bitwarden's default).
+  // Every copy of a secret goes through here - the sheet's and Personal's too.
   async function clip(text, key) {
     try { await navigator.clipboard?.writeText(text); } catch { /* blocked */ }
     setDone(key); setTimeout(() => setDone((d) => (d === key ? "" : d)), 1600);
     clearTimeout(clipTimer.current);
     setClipLeft(CLIP_SECONDS);
-    clipTimer.current = setTimeout(() => { navigator.clipboard?.writeText("").catch?.(() => {}); setClipLeft(0); }, CLIP_SECONDS * 1000);
+    clipTimer.current = setTimeout(() => { wipeClipboard(); setClipLeft(0); }, CLIP_SECONDS * 1000);
   }
   function used(id) { setRecents(noteRecent(id)); }
 
@@ -281,7 +312,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       setSelectedId(res.id);
     }
     setForm(null); setRevealed(null);
-    await refresh();
+    reload();
   }
   // The wizard shows the result itself and closes on Done; this only sends
   // the rows and refreshes the list behind it.
@@ -294,30 +325,32 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     const second = secondOwners(c, myEmail);
     const ok = await dialog.confirm(`Move ${c.name} to the trash? It can be recovered from there.${second.length ? ` To delete it for good, ${second.map(nameOf).join(" or ")} or an admin confirms - not you.` : ""}`, { title: "Move to Trash", confirmText: "Move to Trash", danger: true });
     if (!ok) return;
-    try { await withHead(() => api.cvDelete(c.id), `move ${c.name} to the trash`); closeDetail(); await refresh(); flash(`${c.name} moved to the trash.`); } catch (e) { flash(e?.message || "Could not remove.", "info"); }
+    try { await withHead(() => api.cvDelete(c.id), `move ${c.name} to the trash`); closeDetail(); reload(); flash(`${c.name} moved to the trash.`); } catch (e) { flash(e?.message || "Could not remove.", "info"); }
   }
   async function trashChecked() {
     const n = checkedEditable.length;
     if (!n) return;
     const ok = await dialog.confirm(`Move ${n} login${n === 1 ? "" : "s"} to the trash? They can be recovered from there.`, { title: "Move to Trash", confirmText: "Move to Trash", danger: true });
     if (!ok) return;
-    try { await withHead(() => api.cvBulkDelete(checkedEditable.map((c) => c.id)), `move ${n} logins to the trash`); setChecked(new Set()); setSelecting(false); await refresh(); flash(`${n} moved to the trash.`); } catch (e) { flash(e?.message || "Could not remove.", "info"); }
+    try { await withHead(() => api.cvBulkDelete(checkedEditable.map((c) => c.id)), `move ${n} logins to the trash`); setChecked(new Set()); setSelecting(false); reload(); flash(`${n} moved to the trash.`); } catch (e) { flash(e?.message || "Could not remove.", "info"); }
   }
   async function restore(c) {
-    try { await withHead(() => api.cvRestore(c.id), `recover ${c.name}`); await refresh(); flash(`${c.name} recovered.`); } catch (e) { flash(e?.message || "Could not recover.", "info"); }
+    try { await withHead(() => api.cvRestore(c.id), `recover ${c.name}`); reload(); flash(`${c.name} recovered.`); } catch (e) { flash(e?.message || "Could not recover.", "info"); }
   }
   // Held on the drawer's Delete Permanently (Neil, Oct 30 2026): no dialog;
   // a refusal throws so the button rewinds with the reason.
   async function purge(c) {
     try { await withHead(() => api.cvPurge(c.id), `delete ${c.name} for good`); } catch (e) { throw new Error(e?.message || "Could not delete.", { cause: e }); }
-    closeDetail(); await refresh(); flash(`${c.name} deleted permanently.`, "info");
+    closeDetail(); reload(); flash(`${c.name} deleted permanently.`, "info");
   }
+  // The Share sheet stays open until the share went through (12/01/2026: a
+  // refusal used to lose everything picked).
   async function share(c, body) {
-    setShareFor(null);
     await gated(async () => {
       try {
         const r = await withHead(() => api.cvShare(c.id, body), `share ${c.name}`);
-        await refresh();
+        setShareFor(null);
+        reload();
         const total = (r?.granted || 0) + (r?.external || 0);
         const who = body.recipients.length === 1 && !body.departments.length && !(body.externals || []).length ? nameOf(body.recipients[0]) : `${total} ${total === 1 ? "person" : "people"}`;
         flash(`${c.name} shared with ${who} ${body.durationLabel.startsWith("Until") ? body.durationLabel.toLowerCase() : `for ${body.durationLabel.toLowerCase()}`}.${r?.external ? ` ${r.external} outside Nexus got an email link.` : ""}`);
@@ -335,12 +368,12 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   }
   function approve(r) {
     gated(async () => {
-      try { await api.cvApproveRequest(r.id); await refresh(); flash(`Approved. ${r.requestedBy} has ${r.duration.toLowerCase()} of access to ${r.cred}.`); }
+      try { await api.cvApproveRequest(r.id); reload(); flash(`Approved. ${r.requestedBy} has ${r.duration.toLowerCase()} of access to ${r.cred}.`); }
       catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not approve.", "info"); }
     });
   }
   async function deny(r) {
-    try { await api.cvDenyRequest(r.id); await refresh(); flash(`Declined ${r.requestedBy}'s request for ${r.cred}.`, "info"); } catch (e) { flash(e?.message || "Could not decline.", "info"); }
+    try { await api.cvDenyRequest(r.id); reload(); flash(`Declined ${r.requestedBy}'s request for ${r.cred}.`, "info"); } catch (e) { flash(e?.message || "Could not decline.", "info"); }
   }
   function toggleFavorite(id) { setFavorites((f) => { const n = new Set(f); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
 
@@ -378,10 +411,10 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     ...SORTS.map(([k, label], i) => ({ key: `sort:${k}`, label: `Sort by ${label}`, checked: sort === k, sep: i === 0 })),
   ];
   const detailProps = selected && {
-    cred: selected, logs, myEmail, nameOf, depts: deptsInUse, siteName: selected.siteName || "", done,
+    cred: selected, logs: credLogs || logs, myEmail, nameOf, depts: deptsInUse, siteName: selected.siteName || "", done,
     favorite: favorites.has(selected.id), onToggleFavorite: () => toggleFavorite(selected.id),
     revealed: revealed?.id === selected.id ? revealed : null,
-    onReveal: () => gated(() => reveal(selected), selected.homeDept), onHide: () => setRevealed(null), onCopiedSecret: () => copiedSecret(selected),
+    onReveal: () => gated(() => reveal(selected), selected.homeDept), onHide: () => setRevealed(null), onCopiedSecret: () => copiedSecret(selected), onClip: clip,
     onCopyPassword: () => copyPassword(selected), onCopyCode: () => copyCode(selected),
     onEdit: () => setForm({ cred: selected }), onTrash: () => trash(selected), onRestore: () => restore(selected), onPurge: () => purge(selected),
     onShare: () => setShareFor(selected), onRequest: () => setRequestFor(selected), onChanged: () => refresh().catch(() => {}),
@@ -390,22 +423,22 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
 
   return (
     <div className="cv-root">
+      {/* A failed load is the line above, never an empty list (12/01/2026). */}
       {loadError && (
-        <p className="cv-load-error" role="alert">Could not load your logins. <button type="button" className="secondary-btn" onClick={() => refresh().catch(() => setLoadError(true))}>Retry</button></p>
+        <p className="cv-load-error" role="alert">{typeof loadError === "string" ? loadError : "Could not load your logins."} <button type="button" className="secondary-btn" onClick={() => refresh().catch(loadFailed)}>Retry</button></p>
       )}
 
-      <LoginList rows={creds} depts={deptsInUse} favorites={favorites} recents={recents} query={query} onQuery={setQuery}
+      {!(loadError && !creds.length) && <LoginList rows={creds} depts={deptsInUse} favorites={favorites} recents={recents} query={query} onQuery={setQuery}
         view={view} onView={setView} sort={sort} onSort={setSort} selectedId={selectedId} now={now} nameOf={nameOf} myEmail={myEmail} done={done} clipLeft={clipLeft}
         verified={verified ? verifiedLabel(otp.until, now) : ""} everyone={isAdmin} waiting={waiting} onWaiting={openWaiting} autoFocus={!isMobile}
         selecting={selecting} checked={checked} onCheck={toggleChecked} onTrashChecked={trashChecked} onDoneSelecting={() => setSelecting(false)}
         onOpen={open} onCopyUser={copyUser} onCopyPassword={copyPassword} onOpenSite={openSite} onCopyCode={copyCode} onRequest={setRequestFor}
-        personalSignal={personalAdd + personalOpen} onPersonal={() => setPersonalOpen((n) => n + 1)}
         // No page title (Neil, 11/06/2026): the module bar names the place. "+ New"
         // and "..." close the search row - one first row, nothing floating above it.
         actions={<><NewButton title="Add a login" items={newItems} onPick={pickNew} compact={isMobile} /><MoreMenu items={moreItems} onPick={pickMore} /></>}>
         {/* Always mounted, so its unlock window survives a filter and back (one unlock per window, Neil Oct 14 2026). */}
-        <PersonalVault myEmail={myEmail} flash={flash} query={query} addSignal={personalAdd} openSignal={personalOpen} />
-      </LoginList>
+        <PersonalVault myEmail={myEmail} flash={flash} clip={clip} query={query} addSignal={personalAdd} openSignal={personalOpen} />
+      </LoginList>}
 
       {activityOpen && <ActivitySheet logs={logs} canOpen={(id) => creds.some((c) => c.id === id)} onOpen={open} onClose={() => setActivityOpen(false)} />}
       {requestsOpen && <RequestsSheet requests={requests} depts={deptsInUse} nameOf={nameOf} onApprove={approve} onDeny={deny} onClose={() => setRequestsOpen(false)} />}

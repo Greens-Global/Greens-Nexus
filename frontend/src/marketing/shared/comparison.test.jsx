@@ -49,7 +49,7 @@ describe('ratingTrend', () => {
 
 describe('Manage', () => {
   const open = (gbp) => {
-    render(<MarketingLive.Provider value={{ gbp }}><ManageButton onNavigate={() => {}} /></MarketingLive.Provider>)
+    render(<MarketingLive.Provider value={{ gbp, properties: [] }}><ManageButton onNavigate={() => {}} /></MarketingLive.Provider>)
     fireEvent.click(screen.getByRole('button', { name: /Manage/ }))
   }
 

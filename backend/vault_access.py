@@ -217,10 +217,15 @@ def replace(db, cred_id: str, rows_in, actor: str) -> list:
     return rows_in
 
 
-def labels(db, rows) -> list:
+def label_names(db) -> tuple:
+    """(companies, groups) id -> name, read once and handed to labels() by a list."""
+    return ({c.id: c.name for c in db.query(models.HrEntity.id, models.HrEntity.name).all()},
+            {g.id: g.name for g in db.query(models.NexusGroup.id, models.NexusGroup.name).all()})
+
+
+def labels(db, rows, names: tuple | None = None) -> list:
     """Rows as the screen shows them: [{kind, value, level, label}]."""
-    companies = {c.id: c.name for c in db.query(models.HrEntity.id, models.HrEntity.name).all()}
-    groups = {g.id: g.name for g in db.query(models.NexusGroup.id, models.NexusGroup.name).all()}
+    companies, groups = names or label_names(db)
     out = []
     for r in rows:
         if r.kind == "company":

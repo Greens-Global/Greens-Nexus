@@ -253,6 +253,35 @@ class AccountTests(_Case):
         self.assertIn("accounts/999", gbp.status(self.db)["lastError"])
 
 
+class PlaceNameTests(_Case):
+    def _add(self, n, city, street="1 A St", title="Greens Storage", facility=""):
+        self.db.add(models.MarketingGbpLocation(id=f"locations/{n}", title=title, facility_name=facility, listing={
+            "storefrontAddress": {"locality": city, "addressLines": [street]}}))
+        self.db.commit()
+
+    def test_a_shared_title_says_its_city_then_its_street(self):
+        self._add(1, "Temecula")
+        self._add(2, "Fairfield")
+        self._add(3, "Murrieta", "10 Adams Ave")
+        self._add(4, "Murrieta", "20 Oak Rd")
+        self._add(5, "Temecula", title="Greens Global")
+        self._add(6, "")                                            # no address on Google
+        self._add(7, "Escondido", facility="Greens Escondido")
+        self.assertEqual([x["name"] for x in gbp.list_locations(self.db)], [
+            "Greens Escondido", "Greens Global", "Greens Storage", "Greens Storage - Fairfield",
+            "Greens Storage - Murrieta, 10 Adams Ave", "Greens Storage - Murrieta, 20 Oak Rd", "Greens Storage - Temecula"])
+        self.assertEqual(gbp.map_facility(self.db, "locations/2", "Greens Fairfield")["name"], "Greens Fairfield")
+
+    def test_reviews_carry_it_and_a_mapped_one_keeps_the_property_name(self):
+        self._connect()
+        self._add(9, "Temecula", title="Greens Storage Fresno")
+        self.assertEqual({r["location"] for r in gbp.list_reviews(self.db)["reviews"]}, {"Greens Storage Fresno - Fresno"})
+        self.assertEqual({r["facility"] for r in gbp.review_feed(self.db)["reviews"]}, {"Greens Storage Fresno - Fresno"})
+        gbp.map_facility(self.db, LOC, "Greens Fairfield")
+        gbp.map_facility(self.db, "locations/9", "Greens Fairfield")
+        self.assertEqual({r["facility"] for r in gbp.review_feed(self.db)["reviews"]}, {"Greens Fairfield"})
+
+
 class ScopeTests(_Case):
     def test_a_grant_without_the_permission_never_replaces_a_working_one(self):
         self._connect()
