@@ -217,6 +217,7 @@ def _sweep_once() -> int:
         return 0
     from database import SessionLocal
     from models import TimeBod
+    from sqlalchemy import or_
     db = SessionLocal()
     delivered = 0
     try:
@@ -226,7 +227,9 @@ def _sweep_once() -> int:
         rows = (db.query(TimeBod)
                 .filter(TimeBod.sent == 0, TimeBod.html != "", TimeBod.channel_id != "",
                         TimeBod.attempts < MAX_ATTEMPTS, TimeBod.created_at >= cutoff,
-                        TimeBod.created_at < fresh)
+                        TimeBod.created_at < fresh,
+                        # held for a scheduled punch out - scheduled_punch_out.py releases it
+                        or_(TimeBod.scheduled_out == "", TimeBod.scheduled_out.is_(None)))
                 .order_by(TimeBod.created_at.asc()).limit(25).all())
         for row in rows:
             if deliver_row(db, row):

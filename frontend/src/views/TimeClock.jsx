@@ -17,6 +17,7 @@ import ModuleTabs from '../components/ModuleTabs';
 import PayrollTimecard from '../components/PayrollTimecard';
 import TimeSheetAdvances, { useTimeSheetAdvances } from '../components/TimeSheetAdvances';
 import BodModal from '../components/BodModal';
+import SchedulePunchOut from '../components/SchedulePunchOut';
 import { useTimeStatus, patchTimeStatus } from '../lib/useTimeStatus';
 import { punchDurable, replayPending, readPending, utcStamp, holdPunch, signedIn } from '../lib/punchQueue';
 import PunchCostCode from '../construction/PunchCostCode';
@@ -1371,7 +1372,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   {/* Construction Round Three (11/11/2026): the cost code for a punch-in, a full-width
                       line above the buttons, only when today's shift is on a job with labor codes. */}
                   {(status.allowed || []).includes('in') && <PunchCostCode />}
-                  {(status.allowed || []).map(kind => {
+                  {/* A held punch out (private Schedule Punch Out) is cancelled first, not raced. */}
+                  {(status.allowed || []).filter(kind => !(kind === 'out' && status.scheduledOut?.at)).map(kind => {
                     const M = KIND_META[kind];
                     return (
                       <button key={kind} className="wd-punch" onClick={async () => {
@@ -1398,6 +1400,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                       </button>
                     );
                   })}
+                  <SchedulePunchOut status={status} onChanged={load} toast={toast} />
               </div>
             </div>
 

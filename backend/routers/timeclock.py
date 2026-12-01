@@ -77,6 +77,7 @@ import india_contractor_pay
 import workflows
 from shift_day import shift_day as _shift_day, shift_bounds_by_day as _shift_bounds_by_day
 import shift_log
+import scheduled_punch_out
 import shift_group_departments as _sgd
 
 router = APIRouter(prefix="/timeclock", tags=["timeclock"])
@@ -1262,6 +1263,8 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
         # Role-flagged people skip EVERY message prompt (BOD, EOD, break start/
         # end) - punches go straight through (Neil, Aug 25).
         "bodExempt": _bod_ex,
+        # Schedule Punch Out (private): null for everyone but its three people.
+        "scheduledOut": scheduled_punch_out.status_for(db, user),
         # Salaried/exempt people (Charmi, Aug 21): the client hides the punch
         # card and every "hours this week" surface. Set on the person's role in
         # Settings > Access (Visesh, Oct 2).
@@ -1365,6 +1368,14 @@ def punch(body: PunchIn, request: Request,
             # stays for older clients.
             raise HTTPException(409, {"code": "stale_open_shift", "message": _msg, "text": _msg})
         raise HTTPException(409, f"Can't punch '{body.kind}' right now - allowed: {', '.join(allowed)}")
+    if body.kind == "out":
+        # A held punch out (scheduled_punch_out.py) is cancelled first, never raced.
+        _held = scheduled_punch_out.held(db, email)
+        if _held:
+            _t = _parse_iso(_held.scheduled_out) - timedelta(minutes=body.tz_offset_min or 0)
+            _m = (f"Your punch out is scheduled for {_t.strftime('%I:%M %p').lstrip('0')} on "
+                  f"{_t.strftime('%m/%d/%Y')}. Cancel it on the Time Clock page to punch out now.")
+            raise HTTPException(409, {"code": "punch_out_scheduled", "message": _m})
     # Beginning / End-of-day messages are POLICY, enforced here for every
     # surface (Neil, Oct 16: "enforced per policy everywhere based on roles"),
     # not only by whichever screen the person punched from. Roles flagged
@@ -11901,7 +11912,8 @@ def _compute_timecard(db: Session, em: str, start: str, end: str, round_min: Opt
     # or changed punch reads bold on the card.
     _src = {"web": "Web browser", "mobile": "Mobile app", "manual": "Entered by a manager",
             "self_manual": "Missed punch entered by the employee",
-            "offline": "Recorded offline, synced later", "auto_eod": "Auto clock-out at end of day"}
+            "offline": "Recorded offline, synced later", "auto_eod": "Auto clock-out at end of day",
+            "scheduled": "Scheduled punch out"}
     _names = {}
 
     def _who(e):
@@ -12763,6 +12775,9 @@ class BodIn(BaseModel):
     # at most once, so the browser can retry a POST whose outcome it never saw
     # (network drop, 5xx) instead of dropping the message - see bodQueue.js.
     id: Optional[str] = ""
+    # Schedule Punch Out (private, scheduled_punch_out.py): an EOD held until
+    # this time, when it punches out and posts. '' = now, as always.
+    schedule_out_at: Optional[str] = ""
 
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -12798,6 +12813,44 @@ def where_label(lat: str = "", lng: str = "", accuracy_m: int = 0, location_off:
     return {"label": _where_label(_geofence(db, lat, lng, accuracy_m, ctx=ctx), ctx)}
 
 
+def _day_report(db: Session, row, tz: int) -> None:
+    # A real BOD/EOD (not the "already sent elsewhere" skip marker) tells the
+    # manager in ONE day report per person, rewritten as the day goes (Neil,
+    # Oct 14 2026): "Beginning of Day - Amy" with her message when she clocks
+    # in, then the same notice becomes "End of Day - Amy" with both messages
+    # when she clocks out - unread again, back at the top.
+    if row.kind in ("bod", "eod") and row.message != "(sent outside Nexus)":
+        emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == row.employee_email).first()
+        if emp and emp.manager_email:
+            name = f"{emp.first_name} {emp.last_name}".strip() or row.employee_email
+            day = [r for r in (db.query(TimeBod)
+                               .filter(TimeBod.employee_email == row.employee_email,
+                                       TimeBod.local_date == row.local_date,
+                                       TimeBod.kind.in_(("bod", "eod")))
+                               .filter(TimeBod.id != row.id).all())
+                   if (r.message or "") != "(sent outside Nexus)"] + [row]
+
+            def _at(r):
+                t = _parse_iso(r.created_at)
+                return (t - timedelta(minutes=tz)).strftime("%I:%M %p").lstrip("0") if t else ""
+
+            def _line(k, label):
+                r = max((x for x in day if x.kind == k), key=lambda x: x.created_at or "", default=None)
+                if not r:
+                    return ""
+                msg = " ".join((r.message or "").split())
+                msg = msg if len(msg) <= 220 else msg[:217].rstrip() + "..."
+                return f"{label}, {_at(r)}: {msg}" if msg else f"{label}, {_at(r)}"
+
+            lines = [x for x in (_line("bod", "Beginning of Day"), _line("eod", "End of Day")) if x]
+            stage = "End of Day" if any(x.kind == "eod" for x in day) else "Beginning of Day"
+            from notify_rollup import upsert_rollup
+            upsert_rollup(db, recipient=emp.manager_email, key=f"{row.employee_email}:{row.local_date}",
+                          title=f"{stage} - {name}", line="\n".join(lines), replace=True,
+                          action={"view": "hr", "sub": "hr-people"},
+                          company=notification_company(db, emp.manager_email))
+
+
 @router.post("/bod")
 def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     now = _now_iso()
@@ -12816,6 +12869,9 @@ def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session 
                     "queued": (not dup.sent) and bool(dup.channel_id and dup.html), "duplicate": True}
     else:
         row_id = str(uuid.uuid4())
+    held_for = ""
+    if (body.schedule_out_at or "").strip():
+        held_for = scheduled_punch_out.check(db, user, body.schedule_out_at, kind)
     chan_id = (body.channel_id or "")[:120]
     chan_name = (body.channel_name or "")[:120]
     target_type = "channel" if (body.target_type or "") == "channel" else "chat"
@@ -12849,50 +12905,18 @@ def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session 
                   sent=1 if body.sent else 0,
                   # A stale "no chat" note from the client is wrong once we've resolved one.
                   send_error=("" if chan_id else (body.send_error or "")[:300]),
-                  created_at=now, html=(body.html or "")[:8000], attempts=0, last_try_at="")
+                  created_at=held_for or now, html=(body.html or "")[:8000], attempts=0, last_try_at="",
+                  scheduled_out=held_for)
     db.add(row)
-    # A real BOD/EOD (not the "already sent elsewhere" skip marker) tells the
-    # manager in ONE day report per person, rewritten as the day goes (Neil,
-    # Oct 14 2026): "Beginning of Day - Amy" with her message when she clocks
-    # in, then the same notice becomes "End of Day - Amy" with both messages
-    # when she clocks out - unread again, back at the top.
-    if kind in ("bod", "eod") and row.message != "(sent outside Nexus)":
-        emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == user["email"]).first()
-        if emp and emp.manager_email:
-            name = f"{emp.first_name} {emp.last_name}".strip() or user["email"]
-            day = [r for r in (db.query(TimeBod)
-                               .filter(TimeBod.employee_email == user["email"],
-                                       TimeBod.local_date == row.local_date,
-                                       TimeBod.kind.in_(("bod", "eod")))
-                               .filter(TimeBod.id != row.id).all())
-                   if (r.message or "") != "(sent outside Nexus)"] + [row]
-            tz = body.tz_offset_min or 0
-
-            def _at(r):
-                t = _parse_iso(r.created_at)
-                return (t - timedelta(minutes=tz)).strftime("%I:%M %p").lstrip("0") if t else ""
-
-            def _line(k, label):
-                r = max((x for x in day if x.kind == k), key=lambda x: x.created_at or "", default=None)
-                if not r:
-                    return ""
-                msg = " ".join((r.message or "").split())
-                msg = msg if len(msg) <= 220 else msg[:217].rstrip() + "..."
-                return f"{label}, {_at(r)}: {msg}" if msg else f"{label}, {_at(r)}"
-
-            lines = [x for x in (_line("bod", "Beginning of Day"), _line("eod", "End of Day")) if x]
-            stage = "End of Day" if any(x.kind == "eod" for x in day) else "Beginning of Day"
-            from notify_rollup import upsert_rollup
-            upsert_rollup(db, recipient=emp.manager_email, key=f"{user['email']}:{row.local_date}",
-                          title=f"{stage} - {name}", line="\n".join(lines), replace=True,
-                          action={"view": "hr", "sub": "hr-people"},
-                          company=notification_company(db, emp.manager_email))
+    # A held (scheduled) End of Day tells the manager when it is released.
+    if not held_for:
+        _day_report(db, row, body.tz_offset_min or 0)
     db.commit()
     # One inline delivery attempt so the common case lands in Teams before the
     # toast shows. Sync endpoint = FastAPI threadpool, so blocking HTTP is fine
     # here. Anything that fails stays queued - teams_post_loop retries until it
     # delivers; the punch itself committed above regardless.
-    if (not row.sent) and row.channel_id and row.html:
+    if (not row.sent) and row.channel_id and row.html and not held_for:
         try:
             import teams_post
             teams_post.deliver_row(db, row)
@@ -12909,7 +12933,25 @@ def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session 
             off_today.maybe_post(db, row)
         except Exception as e:
             print(f"[off-today] skipped for {row.channel_id[:12]}: {e}")
-    return {"ok": True, "id": row.id, "sent": bool(row.sent), "queued": queued}
+    return {"ok": True, "id": row.id, "sent": bool(row.sent), "queued": queued, "scheduledOut": held_for}
+
+
+@router.delete("/scheduled-out")
+def cancel_scheduled_out(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Cancel the caller's held punch out and its End of Day message (private,
+    scheduled_punch_out.py). The conditional delete loses to a release
+    already under way, which then answers 409."""
+    if not scheduled_punch_out.may_use(user):
+        raise HTTPException(404, "Not Found")
+    row = scheduled_punch_out.held(db, user["email"])
+    if not row:
+        raise HTTPException(404, "Nothing is scheduled.")
+    n = (db.query(TimeBod).filter(TimeBod.id == row.id, TimeBod.scheduled_out == row.scheduled_out)
+         .delete(synchronize_session=False))
+    db.commit()
+    if not n:
+        raise HTTPException(409, "It has already gone out.")
+    return {"ok": True}
 
 
 @router.get("/my-chats")
