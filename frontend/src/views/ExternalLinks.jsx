@@ -4,6 +4,7 @@ import { api } from '../api';
 import NewButton from '../components/NewButton';
 import AsyncSection, { SkeletonBlocks } from '../components/AsyncState';
 import { PersonalLockGate } from '../credvault/vaultShared';
+import { revealPersonal } from '../credvault/personalCrypto';
 import { LinkIcon } from '../components/LinkIcon.jsx';
 import { useLinkViews } from './useLinkViews';
 import { useTileDrag } from './useTileDrag';
@@ -844,8 +845,8 @@ export default function ExternalLinks() {
 
   const revealAndOpen = async (link, win) => {
     try {
-      const res = await api.cvPersonalReveal(link.vault_cred_id);
-      try { await navigator.clipboard?.writeText(res.secret); } catch { /* clipboard blocked - link still opens */ }
+      const secret = await revealPersonal(link.vault_cred_id);   // opened in this browser when encrypted (12/01/2026)
+      try { await navigator.clipboard?.writeText(secret); } catch { /* clipboard blocked - link still opens */ }
       setBanner({ kind: 'ok', text: `Password for "${link.name}" copied to your clipboard - paste it on the page that just opened.` });
       gotoAndDetach(win, link.url);
       bumpPersonalClick(link);

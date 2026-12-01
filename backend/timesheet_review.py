@@ -1815,10 +1815,23 @@ def egnyte_folder(db: Session, req) -> str:
         # file": logged, so timesheet_filing's retry pass picks it up (Oct 20).
         try:
             from routers.esign import _log
-            _log(db, req.id, "archive_failed", f"Egnyte folder not ready: {type(e).__name__}")
+            why = f"Egnyte {e.status}" if getattr(e, "status", None) else type(e).__name__
+            _log(db, req.id, "archive_failed", f"Egnyte folder not ready: {why}: {str(e)[:160]}")
         except Exception:
             pass
         return ""
+
+
+def egnyte_filing(db: Session, r) -> str:
+    """'filed', 'trying' (a failed filing is retried), or '' when Nexus never
+    tried (no envelope, Egnyte off)."""
+    if not r.sign_request_id:
+        return ""
+    from models import HrSignEvent
+    kinds = {t for (t,) in db.query(HrSignEvent.type).filter(
+        HrSignEvent.request_id == r.sign_request_id,
+        HrSignEvent.type.in_(("archived", "archive_failed"))).all()}
+    return "filed" if "archived" in kinds else "trying" if kinds else ""
 
 
 def egnyte_filename(db: Session, req) -> str:
@@ -2115,6 +2128,9 @@ def state_for(db: Session, email: str, start: str, viewer: str, viewer_team: boo
         "canApprove": manager_side and r.status == "with_manager",
         "canEmployeeApprove": is_self and r.status == "approved",
         "isHr": hr_view,
+        # Where the signed copy stands in Egnyte - the screen said "filed"
+        # whether or not it was (Charmi, 12/01/2026).
+        "egnyteFiling": egnyte_filing(db, r) if r.status == "completed" else "",
         "approvalLog": (approval_log(db, r, _offset(db, email))
                         if r.status in ("approved", "signing", "completed", CORRECTING) else []),
         # HR's correction of a finalized period (Oct 22).

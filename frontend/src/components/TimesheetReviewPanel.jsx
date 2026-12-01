@@ -434,7 +434,8 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
             ? <p style={{ fontSize: 13, margin: '0 0 10px', fontWeight: 700 }}><Lock size={13} style={{ verticalAlign: '-2px' }} /> Finalized for payroll by HR without the employee's signature.</p>
             : r.status === 'completed'
             ? <p style={{ fontSize: 13, margin: '0 0 10px', color: 'hsl(var(--color-green))', fontWeight: 700, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span><CheckCircle size={13} style={{ verticalAlign: '-2px' }} /> Approved and signed - finalized for payroll. The sealed copy is filed to the employee's HR folder.</span>
+                <span><CheckCircle size={13} style={{ verticalAlign: '-2px' }} /> Approved and signed - finalized for payroll.{r.egnyteFiling === 'filed' ? " The sealed copy is filed to the employee's HR folder in Egnyte." : ''}</span>
+                {r.egnyteFiling === 'trying' && <span style={{ color: 'hsl(var(--color-red))', fontWeight: 600 }}>Not in Egnyte yet - Nexus keeps trying.</span>}
                 {r.signRequestId && <button type="button" className="secondary-btn" onClick={openSigned} style={{ fontSize: 13 }}>Open Signed Copy</button>}
               </p>
             : r.inCorrection

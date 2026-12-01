@@ -8,7 +8,7 @@ import WidgetBoundary from '../components/WidgetBoundary';
 import { WidgetCrashCard, WidgetSkeleton } from './listParts.jsx';
 import { WIDGETS, widgetAllowed, widgetHidden, limitsOf } from './widgets.jsx';
 import DashboardGrid from './DashboardGrid';
-import DeskHome, { DeskGreeting } from './DeskHome';
+import DeskHome, { AttentionGreeting } from './DeskHome';
 import { WidgetGallery, ConfigModal } from './WidgetGallery';
 import { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
@@ -366,9 +366,10 @@ export default function CustomDashboard() {
         ) : (
           /* Saved views + Customize keep the page greeting - it belongs to the
              Dashboard, not to a layout, so picking a custom view (or saving one
-             as default) can never make "Good morning" disappear. */
+             as default) can never make "Good morning" disappear - and its
+             "items that need your attention" line with it (12/01/2026). */
           <>
-            <div style={{ margin: '2px 0 18px' }}><DeskGreeting right={controls} menu={viewMenu} /></div>
+            <div style={{ margin: '2px 0 18px' }}><AttentionGreeting kpis={d.kpis} kpisError={d.kpisError} notifications={notifications} right={controls} menu={viewMenu} /></div>
             {d.editing && isPhone && (
               <p style={{ margin: '0 2px 18px', fontSize: 13, color: 'var(--muted)', lineHeight: 1.45 }}>
                 Use the arrows to reorder, the gear to change what a widget shows. The new order carries over to desktop.
