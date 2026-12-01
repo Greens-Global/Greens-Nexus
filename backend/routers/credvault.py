@@ -66,10 +66,18 @@ async def _remember_request(request: Request) -> None:
     _REQ.set((ip or "", (request.headers.get("user-agent") or "")[:200]))
 
 
+def _not_acting(user: dict = Depends(get_current_user)) -> None:
+    """Passwords is a person's own (12/01/2026): under Act As the identity is
+    the target's, so their department, grants and live code or unlock window
+    would open logins for the actor - and the log would name the target."""
+    if user.get("acting_as"):
+        raise HTTPException(403, "Passwords is not available while acting as someone - a person's logins are their own")
+
+
 router = APIRouter(
     prefix="/credvault",
     tags=["Credential Vault"],
-    dependencies=[Depends(require_module_grant("credvault")), Depends(_remember_request)],
+    dependencies=[Depends(_not_acting), Depends(require_module_grant("credvault")), Depends(_remember_request)],
 )
 
 TIERS = ("Standard", "High", "Critical")
@@ -378,9 +386,24 @@ def _send_email_otp(to_email: str, code: str) -> str:
     return code
 
 
+CODES_PER_HOUR = 10      # the outside-share link's cap (vault_share.py), for every code we send
+
+
+def _hourly_cap(db: Session, email: str, purpose: str) -> None:
+    """At most CODES_PER_HOUR codes a person and purpose (12/01/2026): the
+    30-second cooldown alone let a script send ~120 texts an hour."""
+    hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    n = (db.query(func.count(models.VaultOtpChallenge.id))
+         .filter(models.VaultOtpChallenge.email == email, models.VaultOtpChallenge.purpose == purpose,
+                 models.VaultOtpChallenge.created_at >= hour_ago).scalar() or 0)
+    if n >= CODES_PER_HOUR:
+        raise HTTPException(429, "Too many codes in the last hour - try again later.")
+
+
 def _create_otp_challenge(db: Session, email: str, purpose: str, channel: str) -> dict:
     """Shared by /otp/request and /personal/lock/forgot. Raises on send failure
     (nothing is persisted in that case) or if a resend is requested too soon."""
+    _hourly_cap(db, email, purpose)
     recent = (db.query(models.VaultOtpChallenge)
               .filter(models.VaultOtpChallenge.email == email, models.VaultOtpChallenge.purpose == purpose,
                       models.VaultOtpChallenge.consumed_at == "")
@@ -427,14 +450,25 @@ def _consume_otp_challenge(db: Session, challenge_id: str, email: str, purpose: 
         raise HTTPException(400, "This code was already used - request a new one.")
     if ch.expires_at <= _now():
         raise HTTPException(400, "This code has expired - request a new one.")
-    if ch.attempts >= OTP_MAX_ATTEMPTS:
+    # Every try is counted atomically BEFORE the compare: guesses sent at once
+    # used to all read attempts < 5 and all get compared (12/01/2026).
+    took = (db.query(models.VaultOtpChallenge)
+            .filter(models.VaultOtpChallenge.id == ch.id, models.VaultOtpChallenge.attempts < OTP_MAX_ATTEMPTS,
+                    models.VaultOtpChallenge.consumed_at == "")
+            .update({models.VaultOtpChallenge.attempts: models.VaultOtpChallenge.attempts + 1}, synchronize_session=False))
+    db.commit()
+    if not took:
         raise HTTPException(429, "Too many incorrect attempts - request a new one.")
-    if _hash_otp_code(ch.id, (code or "").strip()) != ch.code_hash:
-        ch.attempts += 1
-        db.commit()
-        left = OTP_MAX_ATTEMPTS - ch.attempts
+    if not hmac.compare_digest(_hash_otp_code(ch.id, (code or "").strip()), ch.code_hash or ""):
+        db.refresh(ch)
+        left = max(0, OTP_MAX_ATTEMPTS - ch.attempts)
         raise HTTPException(400, f"Incorrect code ({left} attempt{'s' if left != 1 else ''} left).")
-    ch.consumed_at = _now()
+    # Consumed with a conditional write too, so one right code opens one window.
+    if not (db.query(models.VaultOtpChallenge)
+            .filter(models.VaultOtpChallenge.id == ch.id, models.VaultOtpChallenge.consumed_at == "")
+            .update({models.VaultOtpChallenge.consumed_at: _now()}, synchronize_session=False)):
+        raise HTTPException(400, "This code was already used - request a new one.")
+    db.refresh(ch)
     return ch
 
 
@@ -711,6 +745,27 @@ class CredentialIn(BaseModel):
     siteId: str | None = None    # work site (HrWorkSite id) for a site-specific login; None on an edit = unchanged
 
 
+def _clean_backup(db: Session, v: str, owner: str) -> str:
+    """A backup owner is someone in Nexus People, never the owner (12/01/2026:
+    import and transfer checked this, create and edit did not)."""
+    v = (v or "").lower().strip()
+    if not v:
+        return ""
+    if v == (owner or "").lower():
+        raise HTTPException(400, "The backup owner must be someone other than the owner")
+    if not db.query(models.NexusEmployee.id).filter(func.lower(models.NexusEmployee.work_email) == v).first():
+        raise HTTPException(400, "The backup owner must be someone in Nexus People")
+    return v
+
+
+def _clean_company(db: Session, user: dict, v: str) -> str:
+    """A home company the caller may use; "" stays "" (12/01/2026: import checked this)."""
+    v = (v or "").strip()
+    if v and not company_ok(v, company_scope(user, db)):
+        raise HTTPException(403, "That company is not one you can add logins to")
+    return v
+
+
 def _clean_site(db: Session, v: str | None) -> str:
     """A work site id from Settings > Locations, or "" for none."""
     v = (v or "").strip()
@@ -795,6 +850,14 @@ def _alert_now(db: Session, c: models.VaultCredential) -> None:
     _run_alerts(db, [c], only=c.id)
 
 
+def _us_day(iso: str) -> str:
+    """YYYY-MM-DD... -> MM/DD/YYYY for words a person reads; "" stays ""."""
+    try:
+        return datetime.strptime((iso or "")[:10], "%Y-%m-%d").strftime("%m/%d/%Y")
+    except ValueError:
+        return iso or ""
+
+
 def _clean_date(v: str) -> str:
     v = (v or "").strip()[:10]
     if not v:
@@ -829,17 +892,23 @@ def list_credentials(user: dict = Depends(get_current_user), db: Session = Depen
     heads = VA.heads_map(db, rows)
     auds = VA.rows_for(db, [c.id for c in rows])
     exposed = vault_external.exposed_ids(db)
+    names = VA.label_names(db)              # once, not two queries a row (12/01/2026)
+    guest = bool(user.get("external"))
     out = []
     for c in rows:
         access = _access_for(c, user, ctx, mine, heads.get(c.id), auds.get(c.id))
         if c.deleted_at and access not in MANAGE:
+            continue
+        # A guest from outside the company sees only what is open to them
+        # (Neil, 12/01/2026) - not every login's name, link and owner.
+        if guest and access == "request":
             continue
         out.append(_cred_dict(
             c,
             reused=bool(not c.deleted_at and c.secret_hash and hash_counts.get(c.secret_hash, 0) > 1),
             shared_with=1 + grant_counts.get(c.id, 0),
             access=access, grant_until=mine.get(c.id, ""),
-            audiences=VA.labels(db, auds.get(c.id, [])),
+            audiences=VA.labels(db, auds.get(c.id, []), names),
             home=_home_dept(c, ctx, auds.get(c.id)),
             shared_outside=c.id in exposed,
         ))
@@ -865,7 +934,9 @@ def create_credential(body: CredentialIn, user: dict = Depends(get_current_user)
     if not body.secret:
         raise HTTPException(400, "Password/secret is required")
     strength, breached = _check_password(body.secret)
-    _head(db, user, [VH.scope((body.companyId or "").strip() or company_of(user["email"], db), body.dept)])
+    company = _clean_company(db, user, body.companyId) or company_of(user["email"], db)
+    backup = _clean_backup(db, body.backupOwner, user["email"])
+    _head(db, user, [VH.scope(company, body.dept)])
     row = models.VaultCredential(
         id=str(uuid.uuid4()),
         name=body.name.strip(),
@@ -879,10 +950,10 @@ def create_credential(body: CredentialIn, user: dict = Depends(get_current_user)
         secret_hash=_hash(body.secret),
         totp_enc=_enc(_clean_totp(body.totpSecret)) if _clean_totp(body.totpSecret) else "",
         tier=body.tier if body.tier in TIERS else "Standard",
-        company_id=(body.companyId or "").strip() or company_of(user["email"], db),
+        company_id=company,
         site_id=_clean_site(db, body.siteId),
         owner_email=user["email"],
-        backup_owner_email=(body.backupOwner or "").lower().strip(),
+        backup_owner_email=backup,
         strength=strength,
         breached=breached,
         rotation_max=body.rotationMax or 90,
@@ -931,6 +1002,7 @@ def update_credential(cred_id: str, body: CredentialIn,
         changed.append({"field": "Department", "from": c.dept or "-", "to": body.dept})
         c.dept = body.dept
     if body.companyId and body.companyId != (c.company_id or ""):
+        _clean_company(db, user, body.companyId)
         changed.append({"field": "Company", "from": c.company_id or "-", "to": body.companyId})
         c.company_id = body.companyId
     if body.siteId is not None and _clean_site(db, body.siteId) != (c.site_id or ""):
@@ -945,16 +1017,30 @@ def update_credential(cred_id: str, body: CredentialIn,
         c.username = body.username
     new_backup = (body.backupOwner or "").lower().strip()
     if new_backup != (c.backup_owner_email or ""):
-        changed.append({"field": "Backup owner", "from": c.backup_owner_email or "-", "to": new_backup or "-"})
+        new_backup = _clean_backup(db, new_backup, c.owner_email)
+        changed.append({"field": "Backup Owner", "from": c.backup_owner_email or "-", "to": new_backup or "-"})
         c.backup_owner_email = new_backup
-    c.url = _clean_url(body.url)
-    c.note = (body.note or "").strip()
+    # Every edited field goes in the log (12/01/2026: link, notes and rotation
+    # changed silently). Notes can hold recovery hints, so only "changed".
+    new_url = _clean_url(body.url)
+    if new_url != (c.url or ""):
+        changed.append({"field": "Link", "from": c.url or "-", "to": new_url or "-"})
+        c.url = new_url
+    new_note = (body.note or "").strip()
+    if new_note != (c.note or ""):
+        changed.append({"field": "Notes", "from": "", "to": "Changed"})
+        c.note = new_note
     new_exp = _clean_date(body.expiresAt)
     if new_exp != (c.expires_at or ""):
-        changed.append({"field": "Expires", "from": c.expires_at or "-", "to": new_exp or "-"})
+        changed.append({"field": "Expires", "from": _us_day(c.expires_at) or "-", "to": _us_day(new_exp) or "-"})
         c.expires_at = new_exp
-    c.rotation_max = body.rotationMax or c.rotation_max or 90
-    c.custom_expiry = bool(body.customExpiry)
+    new_rot = body.rotationMax or c.rotation_max or 90
+    if new_rot != (c.rotation_max or 90):
+        changed.append({"field": "Rotate Every", "from": f"{c.rotation_max or 90} Days", "to": f"{new_rot} Days"})
+        c.rotation_max = new_rot
+    if bool(body.customExpiry) != bool(c.custom_expiry):
+        changed.append({"field": "Custom Rotation", "from": "On" if c.custom_expiry else "Off", "to": "On" if body.customExpiry else "Off"})
+        c.custom_expiry = bool(body.customExpiry)
     # Empty secret = keep current password (never echoed back to the client).
     # A new one is a rotation: the old password is kept for one rotation so a
     # change that did not take on the other system can still be read back.
@@ -970,7 +1056,7 @@ def update_credential(cred_id: str, body: CredentialIn,
         # falls before the next rotation) goes, so the expiry alerts stop.
         due = _days_until(c.expires_at)
         if due is not None and due < (c.rotation_max or 90):
-            changed.append({"field": "Expires", "from": c.expires_at, "to": "-"})
+            changed.append({"field": "Expires", "from": _us_day(c.expires_at), "to": "-"})
             c.expires_at = ""
     if body.clearTotp and c.totp_enc:
         changed.append({"field": "Authenticator", "from": "set", "to": "-"})
@@ -986,7 +1072,7 @@ def update_credential(cred_id: str, body: CredentialIn,
             VA.replace(db, c.id, new, user["email"])
             # autoflush is off: label the cleaned rows, not a re-query that cannot see them yet.
             after = VA.labels(db, [SimpleNamespace(**r) for r in new])
-            changed.append({"field": "Who can open", "from": ", ".join(a["label"] for a in before) or "-",
+            changed.append({"field": "Who Can Open", "from": ", ".join(a["label"] for a in before) or "-",
                             "to": ", ".join(a["label"] for a in after) or "-"})
     _log(db, user, "Edited", c.name, c.dept, c.id, detail=changed or None)
     if any(d["field"] == "Password" for d in changed):
@@ -1050,10 +1136,9 @@ def bulk_delete(body: BulkIds, user: dict = Depends(get_current_user), db: Sessi
         c.deleted_at = _now()
         c.deleted_by = user["email"]
         _tell_trashed(db, user, c)
+        # One row per login (12/01/2026), so each login's history shows it went.
+        _log(db, user, "Removed", c.name, c.dept, c.id)
         count += 1
-    if count:
-        label = f"{count} credential{'' if count == 1 else 's'}"
-        _log(db, user, "Removed", label, "-")
     db.commit()
     return {"deleted": count}
 
@@ -1085,7 +1170,17 @@ def purge_credential(cred_id: str, user: dict = Depends(get_current_user), db: S
         raise HTTPException(403, f"You moved this to the trash, so a second person confirms the delete: {names}, or an admin.")
     _head(db, user, [_scope_of(db, c)])
     _log(db, user, "Deleted Permanently", c.name, c.dept, c.id,
-         detail=[{"field": "Moved to the trash by", "from": "", "to": c.deleted_by or "-"}])
+         detail=[{"field": "Moved to the Trash By", "from": "", "to": c.deleted_by or "-"}])
+    # What hung off it goes too (12/01/2026): a pending request on an erased
+    # login used to sit in Approvals for good, answering 404.
+    now = _now()
+    db.query(models.VaultAccessGrant).filter(models.VaultAccessGrant.cred_id == c.id).delete(synchronize_session=False)
+    db.query(models.VaultCredentialAudience).filter(models.VaultCredentialAudience.cred_id == c.id).delete(synchronize_session=False)
+    db.query(models.VaultShareRequest).filter(models.VaultShareRequest.cred_id == c.id, models.VaultShareRequest.status == "pending") \
+        .update({"status": "denied", "decided_at": now, "decided_by": user["email"]}, synchronize_session=False)
+    # No change-the-password alert either: there is no login left to change.
+    db.query(models.VaultExternalShare).filter(models.VaultExternalShare.cred_id == c.id, models.VaultExternalShare.ended_at == "") \
+        .update({"ended_at": now, "ended_by": user["email"], "change_alerted_at": now}, synchronize_session=False)
     db.delete(c)
     db.commit()
     return {"ok": True}
@@ -1191,7 +1286,15 @@ def current_totp(cred_id: str, user: dict = Depends(get_current_user), db: Sessi
 
 class RequestIn(BaseModel):
     durationMs: int = 14400000
-    durationLabel: str = "4 Hours"
+    durationLabel: str = ""          # ignored - duration_label() words it from durationMs
+
+
+def duration_label(ms: int) -> str:
+    """'4 Hours', '7 Days', '1 Day 6 Hours' - the length a grant runs once approved."""
+    hours = max(1, round((ms or 0) / 3600000))
+    days, hours = divmod(hours, 24)
+    parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in ((days, "Day"), (hours, "Hour")) if n]
+    return " ".join(parts)
 
 
 @router.post("/credentials/{cred_id}/request")
@@ -1214,17 +1317,20 @@ def request_access(cred_id: str, body: RequestIn,
         return {"requested": True, "pending": True}
     owner = (c.owner_email or "").lower()
     duration_ms = max(60000, min(body.durationMs or 14400000, MAX_SHARE_MS))
+    # The words the approver reads come from the length the grant will run,
+    # never from the requester (12/01/2026: "1 Hour" over 180 days).
+    label = duration_label(duration_ms)
     db.add(models.VaultShareRequest(
         id=str(uuid.uuid4()), cred_id=c.id,
         requested_by_email=user["email"], shared_to_email=user["email"],
-        owner_email=owner, duration_ms=duration_ms, duration_label=body.durationLabel or "4 Hours",
+        owner_email=owner, duration_ms=duration_ms, duration_label=label,
         status="pending", created_at=_now(),
     ))
-    _log(db, user, "Requested", c.name, c.dept, c.id)
+    _log(db, user, "Requested", c.name, c.dept, c.id, detail=[{"field": "For", "from": "", "to": label}])
     for who in {owner, (c.backup_owner_email or "").lower()} - {""}:
         _notify(db, type="vault_access", recipient=who,
                 title="Passwords - Access Request",
-                body=f"{_display_name(user['email'], db)} asked for {body.durationLabel or '4 Hours'} of access to "
+                body=f"{_display_name(user['email'], db)} asked for {label} of access to "
                      f"{c.name} ({c.dept}). Approve or deny it on the Approvals tab.",
                 ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": "approvals"})
     db.commit()
@@ -1234,6 +1340,8 @@ def request_access(cred_id: str, body: RequestIn,
 @router.post("/credentials/{cred_id}/copied")
 def log_copied(cred_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     c = _get_cred(cred_id, db, user)
+    if not _can_reveal(c, user, db):      # 12/01/2026: anyone could write "Copied" on any login
+        raise HTTPException(403, {"code": "vault_access_required", "message": "Ask the owner for access to this credential."})
     _log(db, user, "Copied", c.name, c.dept, c.id)
     db.commit()
     return {"ok": True}
@@ -1330,7 +1438,7 @@ def _transfer(db: Session, user: dict, c: models.VaultCredential, new_owner: str
     old = (c.owner_email or "").lower()
     detail = [{"field": "Owner", "from": old or "-", "to": new_owner}]
     if (c.backup_owner_email or "").lower() == new_owner:
-        detail.append({"field": "Backup owner", "from": new_owner, "to": "-"})
+        detail.append({"field": "Backup Owner", "from": new_owner, "to": "-"})
         c.backup_owner_email = ""
     c.owner_email = new_owner
     _log(db, user, "Transferred", c.name, c.dept, c.id, detail=detail)
@@ -1557,6 +1665,7 @@ def _share_outside(db: Session, user: dict, c: models.VaultCredential, outside: 
 def external_ended_alert(db: Session, share: models.VaultExternalShare, c: models.VaultCredential) -> None:
     """An outside share ended and the password it showed is still current:
     the owner, backup owner and department head change it (11/13/2026)."""
+    import html as _html
     people = []
     for e in [c.owner_email, c.backup_owner_email, *sorted(VA.heads_for(db, c))]:
         e = (e or "").strip().lower()
@@ -1571,7 +1680,7 @@ def external_ended_alert(db: Session, share: models.VaultExternalShare, c: model
     if people and graph_mail.graph_configured():
         try:
             graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=people, cc=None,
-                                 subject=f"Change the password for {c.name}", html=f"<p>{body}</p>")
+                                 subject=f"Change the Password for {c.name}", html=f"<p>{_html.escape(body)}</p>")
         except graph_mail.GraphMailError as e:
             print(f"[credvault] outside share ended email failed: {e}")
 
@@ -1602,11 +1711,22 @@ def list_requests(user: dict = Depends(get_current_user), db: Session = Depends(
     q = db.query(models.VaultShareRequest).filter(models.VaultShareRequest.status == "pending")
     rows = q.all()
     out = []
-    creds = {c.id: c for c in db.query(models.VaultCredential).all()}
+    ids = {r.cred_id for r in rows}
+    creds = {c.id: c for c in db.query(models.VaultCredential).filter(models.VaultCredential.id.in_(ids or {""})).all()}
     scope, cmap = _owner_company_map(db, user)
+    # _may_decide's rule with the grant and the heads read once, not per row (12/01/2026).
+    me = user["email"]
+    full = _module_level(me, "credvault", db) >= _MODULE_LEVEL_RANK["full"]
+    heads = VA.heads_map(db, list(creds.values()))
+
+    def may(r, c) -> bool:
+        if _is_admin(user) or r.owner_email == me:
+            return True
+        return bool(c) and (full or me in {(c.owner_email or "").lower(), (c.backup_owner_email or "").lower()}
+                            or me in heads.get(c.id, set()))
     for r in rows:
         c = creds.get(r.cred_id)
-        if not _may_decide(r, c, user, db):
+        if not may(r, c):
             continue
         if c and not _in_company(c, scope, cmap):
             continue
@@ -1617,7 +1737,7 @@ def list_requests(user: dict = Depends(get_current_user), db: Session = Depends(
             "requestedByEmail": r.requested_by_email,
             "sharedToEmail": r.shared_to_email,
             "ownerEmail": r.owner_email,
-            "duration": r.duration_label or "1 Hour",
+            "duration": duration_label(r.duration_ms or 3600000),
             "durationMs": r.duration_ms or 3600000,
             "ts": _ms(r.created_at),
         })
@@ -1647,9 +1767,15 @@ def _decide_request(req_id: str, user: dict, db: Session) -> models.VaultShareRe
 
 
 @router.post("/requests/{req_id}/approve")
-def approve_request(req_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def approve_request(req_id: str, user: dict = Depends(get_current_user),
+                    _otp: dict = Depends(require_vault_otp), db: Session = Depends(get_db)):
+    """Approving gives a password away like Share does, so it asks for the same
+    code and step-up (12/01/2026: only the screen asked before)."""
     r = _decide_request(req_id, user, db)
     c = _get_cred(r.cred_id, db)
+    if c.deleted_at:
+        raise HTTPException(400, "This login is in the trash - restore it before giving access")
+    _require_critical_stepup(c, user, db)
     recipient = (r.shared_to_email or r.requested_by_email or "").lower()
     duration_ms = r.duration_ms or 3600000
     expires = (datetime.now(timezone.utc) + timedelta(milliseconds=duration_ms)).isoformat()
@@ -1661,10 +1787,10 @@ def approve_request(req_id: str, user: dict = Depends(get_current_user), db: Ses
     r.decided_at = _now()
     r.decided_by = user["email"]
     _log(db, user, "Shared", c.name, c.dept, c.id, detail=[{"field": "With", "from": "", "to": recipient},
-                                                            {"field": "For", "from": "", "to": r.duration_label or ""}])
+                                                            {"field": "For", "from": "", "to": duration_label(duration_ms)}])
     _notify(db, type="vault_access", recipient=recipient,
             title="Passwords - Access Approved",
-            body=f"{_display_name(user['email'], db)} approved {r.duration_label or 'temporary'} access to {c.name}. Open Passwords to view it.",
+            body=f"{_display_name(user['email'], db)} approved {duration_label(duration_ms)} of access to {c.name}. Open Passwords to view it.",
             ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": f"cred-{c.id}"})
     db.commit()
     return {"ok": True}
@@ -1685,25 +1811,6 @@ def deny_request(req_id: str, user: dict = Depends(get_current_user), db: Sessio
                 ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": f"cred-{c.id}"})
     db.commit()
     return {"ok": True}
-
-
-@router.get("/grants")
-def list_grants(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Active grants shared TO me - metadata only; reveal is a separate call."""
-    now = _now()
-    rows = (db.query(models.VaultAccessGrant)
-            .filter(models.VaultAccessGrant.granted_to == user["email"],
-                    models.VaultAccessGrant.expires_at > now)
-            .all())
-    creds = {c.id: c for c in db.query(models.VaultCredential)
-             .filter(models.VaultCredential.id.in_([g.cred_id for g in rows] or [""])).all()}
-    return [{
-        "id": g.id, "credId": g.cred_id,
-        "credName": creds[g.cred_id].name if g.cred_id in creds else "(deleted)",
-        "dept": creds[g.cred_id].dept if g.cred_id in creds else "",
-        "grantedBy": _display_name(g.granted_by, db), "grantedByEmail": g.granted_by,
-        "grantedAt": _ms(g.granted_at), "expiresAt": _ms(g.expires_at),
-    } for g in rows]
 
 
 @router.get("/credentials/{cred_id}/access")
@@ -1733,7 +1840,7 @@ def credential_access(cred_id: str, user: dict = Depends(get_current_user), db: 
               .filter(models.VaultShareRequest.cred_id == c.id, models.VaultShareRequest.status == "pending").all()):
         out["pending"].append({"id": r.id, "email": r.shared_to_email or r.requested_by_email,
                                "name": _display_name(r.shared_to_email or r.requested_by_email, db),
-                               "duration": r.duration_label or "", "ts": _ms(r.created_at)})
+                               "duration": duration_label(r.duration_ms or 3600000), "ts": _ms(r.created_at)})
     return out
 
 
@@ -1752,44 +1859,38 @@ def revoke_grant(grant_id: str, user: dict = Depends(get_current_user), db: Sess
     return {"ok": True}
 
 
-@router.post("/grants/{grant_id}/reveal")
-def reveal_grant(grant_id: str, user: dict = Depends(get_current_user),
-                 _otp: dict = Depends(require_vault_otp), db: Session = Depends(get_db)):
-    g = db.get(models.VaultAccessGrant, grant_id)
-    if not g or g.granted_to != user["email"]:
-        raise HTTPException(404, "Grant not found")
-    if g.expires_at <= _now():
-        raise HTTPException(403, "This shared access has expired")
-    c = _get_cred(g.cred_id, db)
-    secret = _dec(c.secret_enc)
-    _log(db, user, "Revealed", c.name, c.dept, c.id)
-    db.commit()
-    return {"secret": secret}
-
-
 # ── Activity log ──────────────────────────────────────────────────────────────
 @router.get("/logs")
-def list_logs(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """The activity log, newest first. A Personal Vault row (loc PERSONAL_LOG_MARK)
+def list_logs(credId: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The activity log, newest first (`credId` = one login's history, for its
+    sheet). A Personal Vault row (loc PERSONAL_LOG_MARK)
     is shown to its actor only - the names of someone's private credentials
     are nobody else's business, admins included (Oct 14 2026: they used to be
     listed for every grant holder). Company walls: a row follows its
     credential's owner, or the actor when it has no credential."""
-    rows = (db.query(models.VaultAccessLog)
-            .order_by(models.VaultAccessLog.created_at.desc())
-            .limit(500).all())
     scope, cmap = _owner_company_map(db, user)
     creds = db.query(models.VaultCredential).all()
     owners = {c.id: (c.owner_email or "").lower() for c in creds} if scope is not None else {}
     # Oct 29 2026: an employee used to see every reveal in the company - who
-    # opened the bank portal, and when. Now: admins see everything; everyone
-    # else sees their own actions and every action on a credential they
-    # manage (owner, backup owner, department head).
-    if _is_admin(user):
+    # opened the bank portal, and when. Now: admins and Full grants see
+    # everything on their side of the wall; everyone else sees their own
+    # actions and every action on a credential they manage (owner, backup
+    # owner, department head).
+    me = user["email"]
+    if _is_admin(user) or _module_level(me, "credvault", db) >= _MODULE_LEVEL_RANK["full"]:
         managed = None
     else:
         heads = VA.heads_map(db, creds)
-        managed = {c.id for c in creds if _can_modify(c, user) or user["email"] in heads.get(c.id, set())}
+        managed = {c.id for c in creds if _can_modify(c, user) or me in heads.get(c.id, set())}
+    # Filtered in the query, then capped (12/01/2026): the cap used to come
+    # first, across everyone, so a login's own history was cut short.
+    L = models.VaultAccessLog
+    q = db.query(L).filter((func.coalesce(L.loc, "") != PERSONAL_LOG_MARK) | (L.actor_email == me))
+    if managed is not None:
+        q = q.filter((L.actor_email == me) | L.cred_id.in_(managed or {""}))
+    if credId:
+        q = q.filter(L.cred_id == credId)
+    rows = q.order_by(L.created_at.desc()).limit(500).all()
     out = []
     for r in rows:
         if r.loc == PERSONAL_LOG_MARK and r.actor_email != user["email"]:
@@ -1884,6 +1985,7 @@ def head_code_request(body: HeadCodeIn, user: dict = Depends(get_current_user), 
     if not who:
         raise HTTPException(400, "Nobody can approve this yet - ask HR to set the department's head under Settings > Companies.")
     purpose = VH.purpose(sc)
+    _hourly_cap(db, user["email"], purpose)
     recent = (db.query(models.VaultOtpChallenge)
               .filter(models.VaultOtpChallenge.email == user["email"], models.VaultOtpChallenge.purpose == purpose,
                       models.VaultOtpChallenge.consumed_at == "")
@@ -1891,26 +1993,33 @@ def head_code_request(body: HeadCodeIn, user: dict = Depends(get_current_user), 
     if recent and _seconds_since(recent.created_at) < OTP_RESEND_COOLDOWN_SEC:
         raise HTTPException(429, f"Please wait {max(1, int(OTP_RESEND_COOLDOWN_SEC - _seconds_since(recent.created_at)))}s before asking again.")
     code, cid = _gen_otp_code(), str(uuid.uuid4())
+    import html as _html
     asker = _display_name(user["email"], db)
     what = (body.action or "change a login").strip()[:120]
     where = f"{sc[1] or 'every department'}{' at ' + _company_name(db, sc[0]) if sc[0] else ''}"
-    text = (f"{asker} wants to {what} in {where}. If you agree, give them this code: {code}. "
+    # The code goes by email only (12/01/2026): every named bell is also a
+    # phone push, and a code does not belong on a lock screen.
+    text = (f"{asker} wants to {what} in {where}. If you agree, pass on the code we emailed you. "
             f"It works for {OTP_CODE_TTL_SEC // 60} minutes. Ignore this if you do not.")
     for head in who:
         _notify(db, type="vault_head_code", recipient=head, title="Passwords - Code Requested", body=text,
                 actor=user["email"], action={"view": "credvault", "sub": "activity"})
     dev_code = ""
     if graph_mail.graph_configured():
+        e_asker, e_what, e_where = _html.escape(asker), _html.escape(what), _html.escape(where)
         try:
             graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=who, cc=None,
                                  subject=f"Passwords - {asker} Asks for Your Code",
-                                 html=(f"<p>{asker} wants to {what} in {where}.</p>"
+                                 html=(f"<p>{e_asker} wants to {e_what} in {e_where}.</p>"
                                        f"<p>If you agree, give them this code:</p>"
                                        f"<p style='font-size:28px;font-weight:700;letter-spacing:6px'>{code}</p>"
                                        f"<p>It works for {OTP_CODE_TTL_SEC // 60} minutes. If you do not agree, ignore this email.</p>"))
         except graph_mail.GraphMailError as e:
-            print(f"[credvault] head code email failed: {e} - the bell still carries it")
-    elif not _ON_AZURE:
+            print(f"[credvault] head code email failed: {e}")
+            raise HTTPException(502, "Could not email the code to the department head - try again in a minute.")
+    elif _ON_AZURE:
+        raise HTTPException(503, "Email isn't configured on this deployment yet, so the head's code cannot be sent.")
+    else:
         print(f"[credvault] HEAD CODE STUB (Graph not configured) - code for {user['email']} in {where}: {code}")
         dev_code = code
     db.add(models.VaultOtpChallenge(
@@ -1937,7 +2046,7 @@ def head_code_verify(body: HeadVerifyIn, user: dict = Depends(get_current_user),
     ch = _consume_otp_challenge(db, body.challengeId, user["email"], VH.purpose(sc), body.code)
     ttl = VH.open_window(db, user["email"], sc, str(uuid.uuid4()))
     _log(db, user, "Head Approved", f"Changes in {sc[1] or 'every department'}", sc[1], "",
-         detail=[{"field": "Code from", "from": "", "to": ", ".join(_display_name(e, db) for e in (ch.target or "").split(",") if e)}])
+         detail=[{"field": "Code From", "from": "", "to": ", ".join(_display_name(e, db) for e in (ch.target or "").split(",") if e)}])
     db.commit()
     return {"ok": True, "expiresInSec": ttl}
 
@@ -1958,10 +2067,10 @@ def import_template(user: dict = Depends(get_current_user), db: Session = Depend
 
 
 # ── Personal vault (strictly owner-scoped - no admin bypass) ─────────────────
-# 10 characters (Oct 29 2026, was 6): the password is tried online, and the
-# lock routes now sit on the tight per-IP limit (middleware_hardening
-# SENSITIVE_PREFIXES) - an existing shorter password keeps working.
-PERSONAL_MIN_LEN = 10
+# 12 characters (12/01/2026; 10 since Oct 29 2026, 6 before): the password is
+# tried online, and the lock routes sit on the tight per-IP limit
+# (middleware_hardening SENSITIVE_PREFIXES) - an existing shorter one keeps working.
+PERSONAL_MIN_LEN = 12
 class PersonalAuthIn(BaseModel):
     password: str = ""
 
@@ -1998,7 +2107,7 @@ def personal_lock_setup(body: PersonalAuthIn, user: dict = Depends(get_current_u
         raise HTTPException(400, f"Password must be at least {PERSONAL_MIN_LEN} characters")
     row = db.get(models.VaultPersonalAuth, user["email"])
     if row and row.password_hash:
-        raise HTTPException(400, "A Personal Vault password is already set - use Forgot password to reset it.")
+        raise HTTPException(400, "A Personal Vault password is already set - use Forgot Password to reset it.")
     if not row:
         row = models.VaultPersonalAuth(email=user["email"])
         db.add(row)
@@ -2056,8 +2165,11 @@ class PersonalIn(BaseModel):
     url: str = ""
 
 
+# Every personal route is behind the unlock (12/01/2026): the list carried
+# names, usernames, links and notes - recovery codes live there - to anyone
+# holding the session.
 @router.get("/personal")
-def list_personal(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_personal(user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
     rows = (db.query(models.VaultPersonalCredential)
             .filter(models.VaultPersonalCredential.owner_email == user["email"])
             .order_by(models.VaultPersonalCredential.created_at.desc())
@@ -2070,7 +2182,7 @@ def list_personal(user: dict = Depends(get_current_user), db: Session = Depends(
 
 
 @router.post("/personal")
-def create_personal(body: PersonalIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_personal(body: PersonalIn, user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
     if not body.name.strip() or not body.secret:
         raise HTTPException(400, "Name and password are required")
     row = models.VaultPersonalCredential(
@@ -2091,7 +2203,7 @@ def create_personal(body: PersonalIn, user: dict = Depends(get_current_user), db
 
 
 @router.patch("/personal/{pid}")
-def update_personal(pid: str, body: PersonalIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_personal(pid: str, body: PersonalIn, user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
     """Owner-only edit; an empty secret keeps the current one."""
     row = db.get(models.VaultPersonalCredential, pid)
     if not row or row.owner_email != user["email"]:
@@ -2111,7 +2223,7 @@ def update_personal(pid: str, body: PersonalIn, user: dict = Depends(get_current
 
 
 @router.delete("/personal/{pid}")
-def delete_personal(pid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def delete_personal(pid: str, user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
     row = db.get(models.VaultPersonalCredential, pid)
     if not row or row.owner_email != user["email"]:
         raise HTTPException(404, "Not found")

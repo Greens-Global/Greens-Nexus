@@ -373,11 +373,11 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
           <Field label={cred?.hasTotp && !form.clearTotp ? "Authenticator Key (set)" : "Authenticator Key"}>
             {cred?.hasTotp && !form.clearTotp ? (
               <div className="cv-form-grid" style={{ alignItems: "center" }}>
-                <input value={form.totpSecret} onChange={(e) => set("totpSecret", e.target.value)} className="cv-ipt" placeholder="Unchanged if left blank" autoComplete="off" />
+                <input value={form.totpSecret} onChange={(e) => set("totpSecret", e.target.value)} className="cv-ipt" placeholder="Unchanged if left blank" {...KEY_BOX} />
                 <button type="button" className="cv-btn" onClick={() => set("clearTotp", true)}>Remove Authenticator</button>
               </div>
             ) : (
-              <input value={form.totpSecret} onChange={(e) => { set("totpSecret", e.target.value); set("clearTotp", false); }} className="cv-ipt" placeholder="The text under the site's QR code, or the otpauth:// link" autoComplete="off" />
+              <input value={form.totpSecret} onChange={(e) => { set("totpSecret", e.target.value); set("clearTotp", false); }} className="cv-ipt" placeholder="The text under the site's QR code, or the otpauth:// link" {...KEY_BOX} />
             )}
             <p className="cv-hint" style={{ marginTop: 4 }}>For logins with two-step sign-in: whoever can open this login gets the current 6-digit code too, so nobody waits on one person's phone.</p>
           </Field>
@@ -745,6 +745,10 @@ export function ShareModal({ cred, people, nameOf, onClose, onSubmit }) {
   );
 }
 
+// The authenticator key is drawn as dots like a password (12/01/2026): it
+// makes every code the login will ever need, so it is worth more than one.
+const KEY_BOX = { autoComplete: "off", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "", style: { WebkitTextSecurity: "disc" } };
+
 export function RequestModal({ cred, nameOf, onClose, onSubmit }) {
   const [d, setD] = useState({ key: "4h", ms: 14400000, label: "4 Hours" });
   const [busy, setBusy] = useState(false);
@@ -753,12 +757,12 @@ export function RequestModal({ cred, nameOf, onClose, onSubmit }) {
     <Modal title="Request Access" onClose={onClose} width="clamp(420px, 40vw, 560px)"
       footer={<>
         <button type="button" className="cv-btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="cv-btn-dark" onClick={go} disabled={busy}><Send size={14} /> {busy ? "Sending…" : "Send Request"}</button>
+        <button type="button" className="cv-btn-dark" onClick={go} disabled={busy || !d}><Send size={14} /> {busy ? "Sending…" : "Send Request"}</button>
       </>}>
       <div className="cv-root" style={{ gap: 14, animation: "none" }}>
         <p className="cv-hint" style={{ marginTop: -4 }}>{cred.name} · {cred.dept} · owned by {nameOf(cred.owner)}</p>
         <Field label="For"><DurationPicker value={d} onChange={setD} /></Field>
-        <div className="cv-callout"><span>{nameOf(cred.owner)} or an admin approves this. You get a bell notification when they decide, and the password shows here for {d.label.toLowerCase()} from then.</span></div>
+        <div className="cv-callout"><span>{nameOf(cred.owner)} or an admin approves this. You get a bell notification when they decide, and the password shows here {d ? `for ${d.custom ? "as long as you asked" : d.label.toLowerCase()} from then` : "once they do"}.</span></div>
       </div>
     </Modal>
   );

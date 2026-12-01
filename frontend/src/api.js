@@ -1881,7 +1881,7 @@ export const api = {
   cvRequests:       ()           => req('/credvault/requests'),
   cvApproveRequest: (id)         => req(`/credvault/requests/${id}/approve`, { method: 'POST' }),
   cvDenyRequest:    (id)         => req(`/credvault/requests/${id}/deny`, { method: 'POST' }),
-  cvLogs:           ()           => req('/credvault/logs'),
+  cvLogs:           (credId)     => req(`/credvault/logs${credId ? `?credId=${encodeURIComponent(credId)}` : ''}`),
   cvPersonal:       ()           => req('/credvault/personal'),
   cvPersonalCreate: (body)       => req('/credvault/personal', { method: 'POST', body: JSON.stringify(body) }),
   cvPersonalDelete: (id)         => req(`/credvault/personal/${id}`, { method: 'DELETE' }),

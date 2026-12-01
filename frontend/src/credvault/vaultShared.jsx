@@ -331,6 +331,15 @@ export function VaultOtpModal({ onClose, onVerified, title = "Verify Your Identi
 // the box is plain text; elsewhere it stays a password box.
 const MASK_BY_CSS = typeof CSS !== "undefined" && !!CSS.supports?.("-webkit-text-security", "disc");
 
+// The Personal Vault's own password follows the same rule (12/01/2026: Chrome
+// offered to save it to the person's Google account), and is 12 characters
+// at least, as the server asks (credvault.PERSONAL_MIN_LEN).
+const PERSONAL_MIN = 12;
+const UNLOCK_BOX = {
+  type: MASK_BY_CSS ? "text" : "password", style: MASK_BY_CSS ? { WebkitTextSecurity: "disc" } : undefined,
+  autoComplete: "off", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "",
+};
+
 export function PasswordField({ value, onChange, placeholder, required = true, label = "Password", error = "" }) {
   const [show, setShow] = useState(false);
   return (
@@ -388,7 +397,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   );
 
   async function doSetup() {
-    if (password.trim().length < 6) { setError("Password must be at least 6 characters."); return; }
+    if (password.trim().length < PERSONAL_MIN) { setError(`Password must be at least ${PERSONAL_MIN} characters.`); return; }
     if (password !== password2) { setError("Passwords don't match."); return; }
     setBusy(true); setError("");
     try { const res = await api.cvPersonalLockSetup(password); onUnlocked(res); }
@@ -415,7 +424,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   }
 
   async function submitReset() {
-    if (password.trim().length < 6) { setError("Password must be at least 6 characters."); return; }
+    if (password.trim().length < PERSONAL_MIN) { setError(`Password must be at least ${PERSONAL_MIN} characters.`); return; }
     if (password !== password2) { setError("Passwords don't match."); return; }
     setBusy(true); setError("");
     try { const res = await api.cvPersonalLockReset(challenge.challengeId, code, password); onUnlocked(res); }
@@ -438,10 +447,10 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <Field label="New password" required>
-          <input type="password" value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder="At least 6 characters" autoFocus />
+          <input value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder={`At least ${PERSONAL_MIN} characters`} autoFocus {...UNLOCK_BOX} />
         </Field>
         <Field label="Confirm password" required>
-          <input type="password" value={password2} onChange={(e) => { setPassword2(e.target.value); setError(""); }} className="cv-ipt" placeholder="Re-enter password"
+          <input value={password2} onChange={(e) => { setPassword2(e.target.value); setError(""); }} className="cv-ipt" placeholder="Re-enter password" {...UNLOCK_BOX}
             onKeyDown={(e) => e.key === "Enter" && doSetup()} />
         </Field>
       </div>
@@ -458,7 +467,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       <ModalHeader icon={<Lock size={19} />} tint="indigo" title="Unlock Personal Vault" subtitle="Enter your Personal Vault password." />
       {msaTag}
       <Field label="Password" required>
-        <input type="password" value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder="Personal Vault password" autoFocus
+        <input value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder="Personal Vault password" autoFocus {...UNLOCK_BOX}
           onKeyDown={(e) => e.key === "Enter" && doVerify()} />
       </Field>
       {error && <div style={{ fontSize: 12, color: "var(--cv-rose)", marginTop: 10 }}>{error}</div>}
@@ -517,10 +526,10 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       <ModalHeader icon={<Lock size={19} />} tint="indigo" title="Choose a New Password" subtitle="Verified - set a new Personal Vault password." />
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <Field label="New password" required>
-          <input type="password" value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder="At least 6 characters" autoFocus />
+          <input value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder={`At least ${PERSONAL_MIN} characters`} autoFocus {...UNLOCK_BOX} />
         </Field>
         <Field label="Confirm password" required>
-          <input type="password" value={password2} onChange={(e) => { setPassword2(e.target.value); setError(""); }} className="cv-ipt" placeholder="Re-enter password"
+          <input value={password2} onChange={(e) => { setPassword2(e.target.value); setError(""); }} className="cv-ipt" placeholder="Re-enter password" {...UNLOCK_BOX}
             onKeyDown={(e) => e.key === "Enter" && submitReset()} />
         </Field>
       </div>

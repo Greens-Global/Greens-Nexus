@@ -188,7 +188,7 @@ class VaultAccessTests(unittest.TestCase):
         self.assertEqual(self._row(ACCT, cid)["access"], "company")
         logs = self._as(OWNER).get("/credvault/logs").json()
         edit = next(e for e in logs if e["action"] == "Edited")
-        self.assertEqual(edit["detail"][0]["field"], "Who can open")
+        self.assertEqual(edit["detail"][0]["field"], "Who Can Open")
         self.assertIn("Everyone in IT", edit["detail"][0]["from"])
         self.assertIn("Everyone, every company", edit["detail"][0]["to"])
 
