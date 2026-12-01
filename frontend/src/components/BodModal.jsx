@@ -4,7 +4,7 @@ import { Sunrise, Sunset, Coffee, Play, X, Send, MessageSquare } from 'lucide-re
 import { api } from '../api';
 import { bodDurable, newBodId } from '../lib/bodQueue';
 import { msalInstance } from '../msalInstance';
-import { formatTime } from '../lib/datetime';
+import { formatTime, formatDate } from '../lib/datetime';
 import { getPosition, PUNCH_GEO_MS } from '../lib/geoPosition';
 import { locationPermission } from '../lib/punchLocation';
 import { useRole } from '../contexts/RoleContext';
@@ -159,8 +159,13 @@ const LABEL_ROW = { display: 'flex', alignItems: 'center', justifyContent: 'spac
 
 const isMobileViewport = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
 
-export default function BodModal({ mode = 'bod', required = false, onSent, onSkip, onClose, toastOk, toastErr }) {
-  const M = MODES[mode] || MODES.bod;
+// `scheduleAt` (a Date, EOD only - the private Schedule Punch Out): the post is
+// written for that time and held by the server until then, when it punches out.
+export default function BodModal({ mode = 'bod', required = false, onSent, onSkip, onClose, toastOk, toastErr, scheduleAt = null }) {
+  const M = scheduleAt
+    ? { ...MODES.eod, title: 'Schedule Punch Out', cta: `Schedule for ${formatTime(scheduleAt)}`,
+        sub: `Your End of Day goes to Teams and you punch out at ${formatTime(scheduleAt)} on ${formatDate(scheduleAt)}.` }
+    : MODES[mode] || MODES.bod;
   const { accounts } = useMsal();
   const { actingAs, realEmail } = useRole();
   // Act As (Jul 2026): while impersonating, the post is still attributed to and
@@ -289,7 +294,7 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
     //   End of Day
     //   Fri, July 24th, 2026
     //   12:50 AM
-    const now = new Date();
+    const now = scheduleAt || new Date();
     const ordinal = (n) => { const v = n % 100; return n + (['th', 'st', 'nd', 'rd'][(v - 20) % 10] || ['th', 'st', 'nd', 'rd'][v] || 'th'); };
     // Locale pinned to en-US so the post reads the same for everyone regardless
     // of the sender's browser locale. Date line format: "Fri, July 24th, 2026".
@@ -301,7 +306,7 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
     const numbered = (lines) => lines.map((t, i) => `${i + 1}. ${esc(t)}`).join('<br/>');
     const taskLines = normalize(tasks);
     const pendingLines = mode === 'eod' ? normalize(pending) : [];
-    return `<b>${M.title}</b><br/>${dateStr}<br/>${timeStr}${where ? ` (${esc(where)})` : ''}${onBehalf}<br/><br/>${esc(message)}`
+    return `<b>${scheduleAt ? MODES.eod.title : M.title}</b><br/>${dateStr}<br/>${timeStr}${where ? ` (${esc(where)})` : ''}${onBehalf}<br/><br/>${esc(message)}`
       + (taskLines.length ? `<br/><br/><b>${M.tasksHead}</b><br/>${numbered(taskLines)}` : '')
       + (pendingLines.length ? `<br/><br/><b>Pending Tasks</b><br/>${numbered(pendingLines)}` : '');
   }
@@ -331,9 +336,11 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
       html: buildHtml(where),
       sent: false, send_error: '',
       tz_offset_min: new Date().getTimezoneOffset(),
+      ...(scheduleAt ? { schedule_out_at: scheduleAt.toISOString() } : {}),
     });
     const resp = r.ok ? r.resp : null;
-    if (resp?.sent) toastOk(`Posted to ${targetName || 'your chat'} and recorded.`);
+    if (resp?.scheduledOut) toastOk(`Scheduled - you punch out and your End of Day posts at ${formatTime(scheduleAt)} on ${formatDate(scheduleAt)}.`);
+    else if (resp?.sent) toastOk(`Posted to ${targetName || 'your chat'} and recorded.`);
     else if (resp?.queued) toastOk(`Recorded - your ${MODES[mode]?.tag || 'Teams'} post to ${targetName || 'your chat'} is on its way.`);
     // ok without sent/queued = no bound chat, or an older backend answered
     // (mid-deploy version skew). The row recorded either way.
@@ -465,7 +472,7 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
             </label>
           )}
           <div style={{ flex: required && M.ackLabel && !M.noSkip && !isMobile ? 'none' : 1 }} />
-          {!M.noSkip && !isMobile && (
+          {!M.noSkip && !isMobile && !scheduleAt && (
             <button className="secondary-btn" onClick={skip} disabled={required && !ack}
               title={required && !ack ? 'Tick the box if you already sent it' : ''}>Skip</button>
           )}

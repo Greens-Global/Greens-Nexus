@@ -1712,6 +1712,8 @@ export const api = {
   // Team Leave Calendar (Oct 27 2026): one month, scoped by the server.
   timeOffCalendar:   (month, company = '') => req(`/timeclock/timeoff/calendar?month=${month}${company ? `&company=${encodeURIComponent(company)}` : ''}`),
   timeBodRecord:     (data)      => req('/timeclock/bod', { method: 'POST', body: JSON.stringify(data) }),
+  // Schedule Punch Out (private): cancel the held punch out and its End of Day.
+  timeCancelScheduledOut: ()     => req('/timeclock/scheduled-out', { method: 'DELETE' }),
   // BOD/EOD location tag (Remote / site / Off-Site Punch) for a position.
   timeWhere:         (pos, off)  => req(`/timeclock/where?lat=${encodeURIComponent(pos?.lat || '')}&lng=${encodeURIComponent(pos?.lng || '')}&accuracy_m=${pos?.accuracy_m || 0}${off ? '&location_off=true' : ''}`),
   // My Teams chats, listed server-side via the session's Graph token (no MSAL popup).

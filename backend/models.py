@@ -2571,6 +2571,9 @@ class TimeBod(Base):
     html           = Column(String, default="")
     attempts       = Column(Integer, default=0)
     last_try_at    = Column(String, default="")
+    # Schedule Punch Out (scheduled_punch_out.py): the UTC time this End of Day
+    # message and its punch out are held for; '' = not held (or already done).
+    scheduled_out  = Column(String, default="")
 
 
 class TicketTeamsMessage(Base):
