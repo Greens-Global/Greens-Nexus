@@ -53,6 +53,15 @@ _is_leader = _IS_SQLITE     # single-process local dev is always the leader
 _released = False           # set by release_lease(): this process is shutting down
 
 
+def jobs_off() -> bool:
+    """NEXUS_BACKGROUND_JOBS=off: this app answers requests and never runs a
+    background job. For a second app put up against the PRODUCTION database to
+    be measured (the West US move, 12/01/2026): it must not win the lease, or
+    the real reminders and emails would go out from an app nobody is watching.
+    Unset (every deployed app today) = the jobs run as always."""
+    return os.getenv("NEXUS_BACKGROUND_JOBS", "").strip().lower() in ("off", "0", "false", "no")
+
+
 def is_background_leader() -> bool:
     """True on the one instance that should run the background jobs. The loops can
     call this each iteration as a belt-and-suspenders guard, but the manager below
@@ -155,6 +164,10 @@ async def elect_and_run(start_jobs):
     know to look."""
     global _is_leader, _released
     _released = False           # a fresh start (only ever re-entered in tests)
+    if jobs_off():
+        _is_leader = False
+        print("[leader] NEXUS_BACKGROUND_JOBS is off - this app runs no background jobs and never takes the lease")
+        return
 
     if _IS_SQLITE:
         _is_leader = True
