@@ -12,7 +12,7 @@ import { api } from "../api";
 import HoldButton from "../ui/HoldButton";
 import { formatTime } from "../lib/datetime";
 import { Modal } from "../tasks/components";
-import { PersonalLockGate, Field, PasswordField, TYPES } from "./vaultShared";
+import { PersonalLockGate, Field, PasswordField, TYPES, typeLabel } from "./vaultShared";
 import { Monogram } from "./vaultCards";
 
 function PersonalForm({ row, onClose, onSave }) {
@@ -33,7 +33,7 @@ function PersonalForm({ row, onClose, onSave }) {
         <Field label="Name" required><input value={form.name} onChange={(e) => set("name", e.target.value)} className="cv-ipt" placeholder="e.g. Personal Gmail, Home Wi-Fi" autoFocus /></Field>
         <div className="cv-form-grid">
           <Field label="Username / Email"><input value={form.username} onChange={(e) => set("username", e.target.value)} className="cv-ipt" placeholder="account@…" autoComplete="off" /></Field>
-          <Field label="Type"><select value={form.type} onChange={(e) => set("type", e.target.value)} className="cv-ipt">{TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
+          <Field label="Type"><select value={form.type} onChange={(e) => set("type", e.target.value)} className="cv-ipt">{TYPES.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}</select></Field>
         </div>
         <PasswordField value={form.secret} onChange={(v) => set("secret", v)} required={!editing} label={editing ? "New Password" : "Password"} placeholder={editing ? "Unchanged if left blank" : "Enter or generate a password"} />
         <Field label="Link"><input value={form.url} onChange={(e) => set("url", e.target.value)} className="cv-ipt" placeholder="https://… (Open signs you in from the list)" /></Field>
@@ -164,9 +164,10 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
         <span>Personal</span>
         <span className="cv-sec-note">private to you - unlocked, locks at {formatTime(new Date(unlockedUntil))}</span>
         <button type="button" className="cv-sum-btn" onClick={lock}>Lock Now</button>
-        <button type="button" className="cv-sum-btn" onClick={() => setForm({ row: null })}>Add</button>
       </h3>
-      {rows.length === 0 && <div className="cv-none"><strong>Nothing here yet</strong><span>Add the passwords only you should hold. They never leave this account.</span></div>}
+      {/* "+ New > Personal Login" is the create button; an empty section may name the thing once. */}
+      {rows.length === 0 && <div className="cv-none"><strong>Nothing here yet</strong><span>Add the passwords only you should hold. They never leave this account.</span>
+        <button type="button" className="cv-sum-btn" onClick={() => setForm({ row: null })}>New Personal Login</button></div>}
       {rows.length > 0 && shown.length === 0 && <div className="cv-none"><span>No personal login matches.</span></div>}
       {shown.map((r) => {
         const secret = open[r.id];
@@ -177,7 +178,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
               <Monogram name={r.name} dept="" depts={[]} size={28} />
               <span className="cv-l-main">
                 <span className="cv-l-name"><span>{r.name}</span></span>
-                <span className="cv-l-sub">{[hasUser ? r.username : "no username", r.type && r.type !== "Password" ? r.type : "", r.note].filter(Boolean).join(" - ")}</span>
+                <span className="cv-l-sub">{[hasUser ? r.username : "no username", r.type && r.type !== "Password" ? typeLabel(r.type) : "", r.note].filter(Boolean).join(" - ")}</span>
                 {secret && <span className="cv-mono cv-l-secret">{secret}</span>}
               </span>
             </span>

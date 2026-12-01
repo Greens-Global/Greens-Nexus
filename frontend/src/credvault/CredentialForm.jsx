@@ -6,9 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Upload, Download, CheckCircle2, AlertCircle, Share2, Send, Users, Building2, X, Eye, EyeOff, Check, RefreshCw } from "lucide-react";
 import { api, saveBlob } from "../api";
 import { Modal, PersonSelect, PersonMultiSelect, DateField, ChipMultiSelect } from "../tasks/components";
-import { Field, PasswordField, TYPES, TIERS } from "./vaultShared";
+import { Field, PasswordField, TYPES, TIERS, typeLabel } from "./vaultShared";
 import { DURATIONS, ROTATION_CHOICES, audienceKey, siteOf, localDay } from "./vaultModel";
 import { formatDate, formatTime } from "../lib/datetime";
+import { LoadingState } from "../components/AsyncState";
 import { useIsMobile } from "../lib/useIsMobile";
 import { FIELDS, guessMap, applyMap, validateRows, findDuplicates, toPayload } from "./importModel";
 
@@ -121,7 +122,7 @@ export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors =
     <>
       <Field label="Company" required as="div" error={errors.cos}>
         <div className={`cv-pick-box${errors.cos ? " is-error" : ""}`} data-scope="companies">
-          {!loaded ? <span className="cv-hint">Loading…</span> : opts.companies.length === 0
+          {!loaded ? <LoadingState compact label="Loading companies" style={{ padding: "4px 0", minHeight: 0 }} /> : opts.companies.length === 0
             ? <span className="cv-hint">No companies set up under Settings &gt; Companies.</span>
             : <ChipMultiSelect value={allCos ? [ALL] : cos} onChange={pickCompanies} placeholder="Pick a company" searchPlaceholder="Search companies…"
                 options={[...(allIds.length > 1 ? [{ id: ALL, label: "All Companies" }] : []), ...opts.companies.map((c) => ({ id: c.id, label: c.name }))]} />}
@@ -284,6 +285,10 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
   const [cos, setCos] = useState(() => (editing ? companiesOf(form.audiences, homeCo, companies.map((c) => c.id)) : (homeCo ? [homeCo] : companies.length === 1 ? [companies[0].id] : [])));
   // A new login starts on the person's own company and department (11/13/2026),
   // else on the only company there is; set once, when the options arrive.
+  // What "unchanged" means for Save your changes?: the form as it opened,
+  // including the department filled in below - a blank Add Login closed
+  // untouched must not ask.
+  const [initial, setInitial] = useState(form);
   const started = useRef(editing);
   useEffect(() => {
     if (started.current || !optsState.loaded) return;
@@ -294,10 +299,11 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
     setCos([co]);
     if (me.dept && me.companyId === co) {
       const multi = allIds.length > 1;
-      setForm((f) => (f.audiences.length ? f : { ...f, audiences: deptAudience(me.dept, multi ? co : "") }));
+      const fill = (f) => (f.audiences.length ? f : { ...f, audiences: deptAudience(me.dept, multi ? co : "") });
+      setForm(fill);
+      setInitial(fill);
     }
   }, [optsState.loaded, optsState.opts.me, allIds]);
-  const [initial] = useState(form);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showErrors, setShowErrors] = useState(false);
@@ -352,7 +358,7 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
           <ScopePicker value={form.audiences} onChange={setAudiences} cos={cos} onCos={(next) => { setCos(next); if (!sitesFor(sites, next).some((x) => x.id === form.siteId)) set("siteId", ""); }}
             homeCo={homeCo} errors={shown} optsState={optsState} />
           <div className="cv-form-grid">
-            <Field label="Type"><select value={form.type} onChange={(e) => set("type", e.target.value)} className="cv-ipt">{TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
+            <Field label="Type"><select value={form.type} onChange={(e) => set("type", e.target.value)} className="cv-ipt">{TYPES.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}</select></Field>
             <Field label="Tier">
               <select value={form.tier} onChange={(e) => set("tier", e.target.value)} className="cv-ipt">{TIERS.map((t) => <option key={t}>{t}</option>)}</select>
             </Field>
@@ -472,7 +478,7 @@ export function ImportWizard({ depts, sites = [], departments = [], people, myEm
   const [templateBusy, setTemplateBusy] = useState(false);
   async function downloadTemplate() {
     setTemplateBusy(true); setError("");
-    try { const { blob, filename } = await api.cvImportTemplate(); saveBlob(blob, filename || "credentials-import-template.xlsx"); }
+    try { const { blob, filename } = await api.cvImportTemplate(); saveBlob(blob, filename || "passwords-import-template.xlsx"); }
     catch (e) { setError(e?.message || "Could not download the template."); }
     setTemplateBusy(false);
   }
@@ -492,7 +498,8 @@ export function ImportWizard({ depts, sites = [], departments = [], people, myEm
   }
   const Steps = (
     <div className="cv-steps" aria-label="Steps">
-      {STEP_TITLES.map((t, i) => <span key={t} className={`cv-step${i === step ? " is-on" : i < step ? " is-done" : ""}`}>{i < step ? <CheckCircle2 size={13} /> : <span className="cv-step-n">{i + 1}</span>} {t}</span>)}
+      {STEP_TITLES.map((t, i) => [i > 0 && <span key={`s${i}`} className="cv-step-sep" aria-hidden="true">-</span>,
+        <span key={t} className={`cv-step${i === step ? " is-on" : i < step ? " is-done" : ""}`} aria-current={i === step ? "step" : undefined}>{i < step && <CheckCircle2 size={13} aria-hidden="true" />}{i + 1}. {t}</span>])}
     </div>
   );
   return (
@@ -573,7 +580,7 @@ export function ImportWizard({ depts, sites = [], departments = [], people, myEm
             <span className="cv-chip tone-ok"><CheckCircle2 size={12} /> {ready.length} ready</span>
             {dups.length > 0 && (
               <label className="cv-chip tone-warn" style={{ cursor: "pointer", gap: 6 }}>
-                <input type="checkbox" checked={skipDups} onChange={(e) => setSkipDups(e.target.checked)} style={{ margin: 0 }} /> skip {dups.length} already in the vault
+                <input type="checkbox" checked={skipDups} onChange={(e) => setSkipDups(e.target.checked)} style={{ margin: 0 }} /> skip {dups.length} already in Passwords
               </label>
             )}
             {bad.length > 0 && <span className="cv-chip tone-bad"><AlertCircle size={12} /> {bad.length} will be left out</span>}
@@ -587,7 +594,7 @@ export function ImportWizard({ depts, sites = [], departments = [], people, myEm
                   <div className="cv-sub">{[r.dept, r.username, siteOf(r.url)].filter(Boolean).join(" · ") || "-"}</div>
                 </div>
                 <span className="cv-hint" style={{ textAlign: "right" }}>
-                  {r.problems.join(", ")}{r.duplicateOf ? `${r.problems.length ? " · " : ""}already in the vault as ${r.duplicateOf.name}` : ""}
+                  {r.problems.join(", ")}{r.duplicateOf ? `${r.problems.length ? " · " : ""}already in Passwords as ${r.duplicateOf.name}` : ""}
                 </span>
               </div>
             ))}
@@ -597,13 +604,13 @@ export function ImportWizard({ depts, sites = [], departments = [], people, myEm
           <div className="cv-empty" style={{ padding: "28px 20px" }}>
             <CheckCircle2 size={34} style={{ color: "var(--cv-ok)", display: "block", margin: "0 auto 10px" }} />
             <strong>{result.imported} login{result.imported === 1 ? "" : "s"} imported</strong>
-            {result.skipped + result.dups > 0 ? `${result.skipped + result.dups} already in the vault were skipped. ` : ""}{result.bad > 0 ? `${result.bad} row${result.bad === 1 ? "" : "s"} had no name, password or department and were left out. ` : ""}
+            {result.skipped + result.dups > 0 ? `${result.skipped + result.dups} already in Passwords were skipped. ` : ""}{result.bad > 0 ? `${result.bad} row${result.bad === 1 ? "" : "s"} had no name, password or department and were left out. ` : ""}
             {result.refused.length > 0 && (
               <div className="cv-callout tone-warn" style={{ marginTop: 12, textAlign: "left" }} data-import-refused="">
                 <span><b>{result.refused.length} left out:</b> {result.refused.map((r) => `${r.name} (${r.reason})`).join("; ")}.</span>
               </div>
             )}
-            <p className="cv-hint" style={{ marginTop: 12 }}>They are on the list now, owned by you{backupOwner ? ` with ${nameOf(backupOwner)} as backup` : ""}. The spreadsheet can go: delete it, and tell the team the vault is the place from now on.</p>
+            <p className="cv-hint" style={{ marginTop: 12 }}>They are on the list now, owned by you{backupOwner ? ` with ${nameOf(backupOwner)} as backup` : ""}. The spreadsheet can go: delete it, and tell the team Passwords is the place from now on.</p>
           </div>
         )}
       </div>
