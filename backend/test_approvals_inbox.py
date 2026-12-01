@@ -170,7 +170,7 @@ class InboxCase(unittest.TestCase):
         res = self.client.post("/approvals/decided", json={"kind": "time_off", "id": "to-9", "group": "timeoff", "action": "approve",
                                                            "title": "Vacation - 3 days", "personEmail": EMP, "personName": "Erin Test",
                                                            "department": "Accounting", "company": ENTITY,
-                                                           "createdAt": (date.today() - timedelta(days=4)).isoformat() + "T08:00:00+00:00"})
+                                                           "createdAt": (date.today() - timedelta(days=4)).isoformat() + "T00:00:00+00:00"})
         self.assertEqual(res.status_code, 201, res.text)
         self.assertEqual(self.client.post("/approvals/decided", json={"kind": "time_off", "id": "", "action": "approve"}).status_code, 400)
         h = self.client.get("/approvals/history").json()
