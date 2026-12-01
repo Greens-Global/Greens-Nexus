@@ -29,6 +29,7 @@ import TimeSheetAdvances, { AskAdvanceButton, useTimeSheetAdvances } from './Tim
 // offline, 11/03/2026). Same modal, same props.
 const GeofencePunchModal = lazy(() => import('./GeofencePunchModal'));
 import AddTimeModal from './AddTimeModal';
+import ExportTimeModal from './ExportTimeModal';
 import AddTimeFromRecordModal from './AddTimeFromRecordModal';
 import RecordTag from './RecordTag';
 import { recordOf } from '../lib/duplicateDay';
@@ -1046,6 +1047,8 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     try { localStorage.setItem('nexus.payroll.intacct', JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
     return next;
   });
+  const [exportOpen, setExportOpen] = useState(false);
+  // scope null = not a payroll file (Export Time), so no readiness warning.
   async function exportFile(fetcher, label, range = [perStart, perEnd], scope = {}) {
     const up = await ensureStepUp();
     if (!up.ok) { if (!up.cancelled) toastErr?.('Identity check didn’t complete.'); return; }
@@ -1055,7 +1058,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       // exported dates are not ready. `scope` keeps the warning to who the
       // export actually carries (Charmi, 11/03/2026: a one-company IIF
       // warned about all 28 people of every company).
-      if (!await confirmExportReadiness(range[0], range[1], scope)) return;
+      if (scope && !await confirmExportReadiness(range[0], range[1], scope)) return;
       let res;
       try { res = await fetcher(); }
       catch (e) {
@@ -2501,9 +2504,10 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
                   style={{ fontSize: 13 }}>Unlock</button>
               </div>
             )}
+            {!self && showPay && isFixed && <div className="ts-exp"><button type="button" className="secondary-btn" disabled={exporting} onClick={() => setExportOpen(true)} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> {exporting ? 'Exporting...' : 'Export Time'}</button></div>}
             {!self && showPay && !isFixed && (
             <div className="ts-exp">
-              <button className="secondary-btn" disabled={exporting} onClick={() => exportFile(() => api.timeExportCsv(start, end, 'punches'), 'CSV', [start, end])} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> CSV</button>
+              <button type="button" className="secondary-btn" disabled={exporting} onClick={() => setExportOpen(true)} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> {exporting ? 'Exporting...' : 'Export Time'}</button>
               {!custom && <button className="secondary-btn" disabled={exporting} title="Intacct General Ledger import of this period's payroll by employee - wages by pay class, with department and entity as dimensions. Same file layout as the accounting app's bank import."
                 onClick={() => setIntacctOpen((v) => !v)} aria-expanded={intacctOpen}
                 style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> Export for Intacct</button>}
@@ -2540,6 +2544,10 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         </p>
       )}
 
+      {exportOpen && (
+        <ExportTimeModal name={nameFor(email)} email={email} start={perStart} end={perEnd} onClose={() => setExportOpen(false)}
+          onExport={(p) => { setExportOpen(false); exportFile(() => api.timeExport(p), 'Time export', [perStart, perEnd], null); }} />
+      )}
       {T && <TimecardBonuses card={data} periodStart={perStart} self={self} locked={ownCard || (!!fin && !data.review?.isHr)} fmtM={fmtM} showPay={showPay}
         onChanged={load} toastOk={toastOk} toastErr={toastErr} />}
       {T && <TimeSheetAdvances adv={adv} self={self} me={myEmail} toastOk={toastOk} toastErr={toastErr} />}

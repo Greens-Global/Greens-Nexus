@@ -445,7 +445,6 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertEqual(vac("?as_of=2026-09-30"), 52)
         self.assertEqual(self.client.get("/leave-balances/admin?as_of=09/30/2026").status_code, 400)
 
-
     def test_guests_on_payroll_are_staff(self):
         """Charmi, 11/20/2026: Nayeli, Alana and Sophia sign in with gmail
         (Entra guests) yet are paid hourly - they were missing from Leave
@@ -476,10 +475,6 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertTrue(payroll_staff.is_staff(self.db, emp(A)))
         self.assertFalse(payroll_staff.is_staff(self.db, emp(G2)))
         self.assertFalse(payroll_staff.is_staff(self.db, emp(X)))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
     # ── Compare With QuickBooks and the reasons (11/20/2026) ──
     def test_paid_basis_counts_the_leave_hours(self):
@@ -519,6 +514,35 @@ if __name__ == "__main__":
         # A salaried month across the date: each day by its own rule.
         self.assertIn("on 20.00 h", earned("2026-11-01", "2026-11-30", "2026-11-28", "2026-11-29")["note"])
 
+    def test_sick_vacation_and_overtime_earn_no_vacation(self):
+        """The call of 12/02/2026, with the real pay engine: from 11/29 only the
+        regular hours worked earn - even when the policy says every paid hour."""
+        self._cutover()
+        day = lambda d, h, cat="": self._shift(d, h, cat)  # noqa: E731
+        day("2026-11-30", 10)                # 8 regular + 2 overtime
+        day("2026-12-01", 8, "Sick")
+        day("2026-12-02", 8, "Vacation")
+        day("2026-12-03", 4)
+        for basis in ("worked", "paid"):
+            pols = lb.policies(self.db)
+            lb.save_policies(self.db, {"us-ca": {**pols["us-ca"], "vacation": {**pols["us-ca"]["vacation"], "basis": basis}}}, HR_EMAIL)
+            self.db.commit()
+            rows = lb.period_entries(self.db, A, "2026-11-29", "2026-12-12")
+            acc = next(e for e in rows if e["kind"] == "accrual")
+            self.assertIn("on 12.00 h", acc["note"], basis)
+            self.assertEqual({e["bucket"]: e["hours"] for e in rows if e["kind"] == "used"},
+                             {"sick": -8.0, "vacation": -8.0})
+
+    def _shift(self, d, hours, cat=""):
+        for kind, at, c in (("in", "16:00:00", cat), ("out", None, "")):
+            t = f"{d}T{at}" if at else f"{d}T{16 + hours:02d}:00:00"
+            if not at and 16 + hours >= 24:
+                nd = (lb.date.fromisoformat(d) + lb.timedelta(days=1)).isoformat()
+                t = f"{nd}T{16 + hours - 24:02d}:00:00"
+            self.db.add(models.TimePunch(id=f"{d}{kind}", employee_email=A, kind=kind, at=t, local_date=d, tz_offset_min=480,
+                                         category=c, voided=0, geo_status="no_location", source="web"))
+        self.db.commit()
+
     def test_the_rate_and_the_day_it_began(self):
         self._cutover()
         v = lb.balances(self.db, A, today=TODAY)["vacation"]       # started 06/01/2024
@@ -531,10 +555,12 @@ if __name__ == "__main__":
         the balance. The balance says so."""
         self._cutover()
         self._alice_period()
+        w, v = tc._pay_period("2026-09-14"), tc._pay_period("2026-09-21")     # the worked week, the vacation day
         op = lb.open_periods(self.db, A, CUT, TODAY, preview=True)
-        self.assertEqual([(p["start"], p["end"], p["hasLeave"]) for p in op], [(PS, PE, True)])
-        self.assertIn(-8, [round(e["hours"], 2) for e in op[0]["entries"] if e["kind"] == "used"])
-        tc.finalize_timecard(tc.FinalizeIn(email=A, start=PS, end=PE, allow_exceptions=True), user=HR, db=self.db)
+        self.assertEqual([(p["start"], p["end"], p["hasLeave"]) for p in op], [(*w, False), (*v, True)])
+        self.assertIn(-8, [round(e["hours"], 2) for e in op[1]["entries"] if e["kind"] == "used"])
+        for s, e in (w, v):
+            tc.finalize_timecard(tc.FinalizeIn(email=A, start=s, end=e, allow_exceptions=True), user=HR, db=self.db)
         self.assertEqual(lb.open_periods(self.db, A, CUT, TODAY), [])
 
     def _qb_report(self, blocks):
@@ -594,3 +620,7 @@ if __name__ == "__main__":
         self.assertEqual(alice["sick"]["difference"], 0)
         self.assertEqual(self.client.post("/leave-balances/compare-quickbooks",
                                           json={"file": base64.b64encode(b"not excel").decode()}).status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
