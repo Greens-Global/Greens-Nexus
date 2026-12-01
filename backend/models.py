@@ -4458,6 +4458,10 @@ class VaultPersonalCredential(Base):
     strength    = Column(String, default="strong")
     url         = Column(String, default="")           # the sign-in page (Oct 29 2026) - Open from My Logins
     created_at  = Column(String, default="")
+    # Browser-encrypted (Neil, 12/01/2026): the whole entry as ONE AES-GCM blob
+    # under the person's vault key, made in the browser. A row with a blob has
+    # empty name / username / note / url / secret_enc - the server cannot read it.
+    blob        = Column(String, default="")
 
 
 class VaultShareRequest(Base):
@@ -4547,6 +4551,14 @@ class VaultPersonalAuth(Base):
     email         = Column(String, primary_key=True)
     password_hash = Column(String, default="")
     updated_at    = Column(String, default="")
+    # Browser encryption (Neil, 12/01/2026). Set = this person's Personal Vault
+    # is encrypted in the browser: {v, iter, pwSalt, pwWrapped, rkSalt, rkWrapped}
+    # - salts, the iteration count and the vault key wrapped by the password and
+    # by the recovery key. password_hash then holds a hash of the VERIFIER (a
+    # separate derivation of the password), never bits that unwrap the key;
+    # recovery_hash the same for the recovery key.
+    vault_keys    = Column(JSON, nullable=True)
+    recovery_hash = Column(String, default="")
 
 
 class VaultPersonalUnlockSession(Base):

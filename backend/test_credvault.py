@@ -17,11 +17,13 @@ What the vault promises and this file holds it to:
 
     cd backend && .venv/bin/python -m pytest test_credvault.py -q
 """
+import base64
 import hashlib
 import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -578,6 +580,149 @@ class VaultHardeningTests(unittest.TestCase):
         self.assertEqual(self._as(OTHER).post("/credvault/personal/p2/reveal").json()["secret"], "old")   # blank keeps it
         rows = self._as(OTHER).get("/credvault/personal").json()
         self.assertEqual((rows[0]["name"], rows[0]["note"]), ("Bank (joint)", "with Sam"))
+
+    # ── Personal Vault encrypted in the browser (Neil, 12/01/2026) ─────────
+    @staticmethod
+    def _b(n):
+        """n random bytes as base64 - the shape the browser sends."""
+        return base64.b64encode(os.urandom(n)).decode()
+
+    def _vault(self):
+        return {"verifier": self._b(32), "recoveryVerifier": self._b(32),
+                "keys": {"v": 1, "iter": 600000, "pwSalt": self._b(16), "pwWrapped": self._b(60),
+                         "rkSalt": self._b(16), "rkWrapped": self._b(60)}}
+
+    def _lock(self, who):
+        db = database.SessionLocal()
+        db.query(models.VaultPersonalUnlockSession).filter_by(email=who).delete()
+        db.commit()
+        db.close()
+
+    def _personal_rows(self, who):
+        db = database.SessionLocal()
+        rows = db.query(models.VaultPersonalCredential).filter_by(owner_email=who).all()
+        db.close()
+        return rows
+
+    def test_an_encrypted_entry_is_never_taken_or_read_without_the_unlock(self):
+        v = self._vault()
+        r = self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        self.assertEqual((r.status_code, r.json()["encrypted"]), (200, True), r.text)
+        # The verifiers are stored hashed - never as sent, never the bits that unwrap.
+        db = database.SessionLocal()
+        a = db.get(models.VaultPersonalAuth, OTHER)
+        db.close()
+        for sent, stored in ((v["verifier"], a.password_hash), (v["recoveryVerifier"], a.recovery_hash)):
+            self.assertNotIn(sent, stored)
+            self.assertTrue(CV._verify_password(sent, stored))
+        # Locked, the status gives the salts but never a wrapped key.
+        st = self._as(OTHER).get("/credvault/personal/lock/status").json()
+        self.assertEqual((st["encrypted"], st["pwSalt"], st["iter"]), (True, v["keys"]["pwSalt"], 600000))
+        self.assertNotIn("pwWrapped", json.dumps(st))
+        blob = self._b(90)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal", json={"blob": blob}).status_code, 200)
+        pid = self._personal_rows(OTHER)[0].id
+        # Plaintext beside the blob, or instead of it, is refused.
+        self.assertEqual(self._as(OTHER).post("/credvault/personal", json={"name": "Bank", "secret": "x", "blob": blob}).status_code, 400)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal", json={"name": "Bank", "secret": "x"}).status_code, 400)
+        self._lock(OTHER)
+        for r in (self._as(OTHER).get("/credvault/personal"), self._as(OTHER).post("/credvault/personal", json={"blob": blob}),
+                  self._as(OTHER).patch(f"/credvault/personal/{pid}", json={"blob": blob}),
+                  self._as(OTHER).post(f"/credvault/personal/{pid}/reveal"), self._as(OTHER).get("/credvault/personal/convert")):
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(r.json()["detail"]["code"], "personal_vault_locked")
+        self.assertEqual(len(self._personal_rows(OTHER)), 1)
+        wrong = self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": self._b(32)})
+        self.assertEqual((wrong.status_code, wrong.json()["detail"]), (400, "Incorrect password"))
+        ok = self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).json()
+        self.assertEqual(ok["pwWrapped"], v["keys"]["pwWrapped"])
+        self.assertEqual(self._as(OTHER).get("/credvault/personal").json(), [{"id": pid, "blob": blob, "createdAt": unittest.mock.ANY}])
+        self.assertEqual(self._as(OTHER).post(f"/credvault/personal/{pid}/reveal").json(), {"blob": blob})
+        self.assertEqual(self._as(OWNER).post(f"/credvault/personal/{pid}/reveal").status_code, 403)   # not unlocked, not theirs
+        row = self._personal_rows(OTHER)[0]
+        self.assertEqual((row.name, row.username, row.secret_enc, row.note, row.url), ("", "", "", "", ""))
+
+    def _legacy_vault(self, who, password="old-password-123"):
+        db = database.SessionLocal()
+        db.add(models.VaultPersonalAuth(email=who, password_hash=CV._hash_password(password)))
+        for pid, name, secret in (("p1", "Bank", "b4nk-Secret"), ("p2", "Home Wi-Fi", "w1fi-Secret")):
+            db.add(models.VaultPersonalCredential(id=f"{pid}-{who}", owner_email=who, name=name, username="me",
+                                                  secret_enc=CV._enc(secret), created_at=_iso()))
+        db.commit()
+        db.close()
+
+    def test_conversion_is_all_or_nothing(self):
+        self._legacy_vault(OTHER)
+        p1, p2 = f"p1-{OTHER}", f"p2-{OTHER}"
+        r = self._as(OTHER).post("/credvault/personal/lock/verify", json={"password": "old-password-123"}).json()
+        self.assertEqual((r["encrypted"], r["convert"]), (False, 2))
+        src = {e["id"]: e for e in self._as(OTHER).get("/credvault/personal/convert").json()}
+        self.assertEqual((src[p1]["name"], src[p1]["secret"]), ("Bank", "b4nk-Secret"))
+        v = self._vault()
+        good = {p1: self._b(80), p2: self._b(80)}
+        for entries, code in (([{"id": p1, "blob": good[p1]}, {"id": p2, "blob": "not base64!"}], 400),
+                              ([{"id": p1, "blob": good[p1]}], 409),
+                              ([{"id": p1, "blob": good[p1]}, {"id": p2, "blob": good[p2]}, {"id": "p3", "blob": good[p2]}], 409)):
+            self.assertEqual(self._as(OTHER).post("/credvault/personal/convert", json={**v, "entries": entries}).status_code, code)
+            # Nothing moved: the old rows and the old password stand.
+            self.assertTrue(all(r.secret_enc and r.name and not r.blob for r in self._personal_rows(OTHER)))
+            self.assertEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["encrypted"], False)
+        entries = [{"id": k, "blob": b} for k, b in good.items()]
+        r = self._as(OTHER).post("/credvault/personal/convert", json={**v, "entries": entries})
+        self.assertEqual(r.json(), {"ok": True, "converted": 2})
+        self.assertEqual({r.id: (r.blob, r.name, r.secret_enc) for r in self._personal_rows(OTHER)},
+                         {p1: (good[p1], "", ""), p2: (good[p2], "", "")})
+        self.assertEqual(self._as(OTHER).get("/credvault/personal/convert").json(), [])
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/convert", json={**v, "entries": entries}).status_code, 409)
+        # From now on the old password opens nothing; the verifier does.
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"password": "old-password-123"}).status_code, 400)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).status_code, 200)
+
+    def _reset_code(self, who):
+        db = database.SessionLocal()
+        cid = str(uuid.uuid4())
+        db.add(models.VaultOtpChallenge(id=cid, email=who, purpose="personal_reset", channel="email",
+                                        code_hash=CV._hash_otp_code(cid, "123456"), expires_at=_iso(600), created_at=_iso()))
+        db.commit()
+        db.close()
+        return cid
+
+    def test_starting_over_deletes_only_that_persons_entries(self):
+        self._legacy_vault(OWNER)                                   # someone else's Personal Vault
+        v = self._vault()
+        self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        for _ in range(2):
+            self._as(OTHER).post("/credvault/personal", json={"blob": self._b(80)})
+        self._lock(OTHER)
+        cid = self._reset_code(OTHER)
+        # No new vault with it: refused, and the code is not used up.
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/reset", json={"challengeId": cid, "code": "123456",
+                                                                                       "newPassword": "a-new-password-1"}).status_code, 400)
+        self.assertEqual(len(self._personal_rows(OTHER)), 2)
+        fresh = self._vault()
+        r = self._as(OTHER).post("/credvault/personal/lock/reset", json={"challengeId": cid, "code": "123456", **fresh})
+        self.assertEqual((r.status_code, r.json()["encrypted"]), (200, True), r.text)
+        self.assertEqual(self._personal_rows(OTHER), [])
+        self.assertEqual(len(self._personal_rows(OWNER)), 2)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).status_code, 400)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": fresh["verifier"]}).status_code, 200)
+
+    def test_the_recovery_key_sets_a_new_password_and_keeps_every_entry(self):
+        v = self._vault()
+        self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        self._as(OTHER).post("/credvault/personal", json={"blob": self._b(80)})
+        self._lock(OTHER)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": self._b(32)}).status_code, 400)
+        got = self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": v["recoveryVerifier"]}).json()
+        self.assertEqual(got, {"rkWrapped": v["keys"]["rkWrapped"]})
+        self.assertEqual(self._as(OTHER).get("/credvault/personal").status_code, 403)   # asking does not unlock
+        new = {"verifier": self._b(32), "pwSalt": self._b(16), "pwWrapped": self._b(60)}
+        r = self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": v["recoveryVerifier"], **new})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(self._as(OTHER).get("/credvault/personal").json()), 1)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).status_code, 400)
+        ok = self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": new["verifier"]}).json()
+        self.assertEqual(ok["pwWrapped"], new["pwWrapped"])
 
     # ── daily reminders ────────────────────────────────────────────────────
     def test_expiry_alerts_3_1_0_days_before_then_weekly_to_owner_backup_and_head(self):
