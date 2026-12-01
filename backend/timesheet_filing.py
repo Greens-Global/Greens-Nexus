@@ -132,6 +132,14 @@ PATIENCE_S = 45      # how long one filing waits out a busy Egnyte
 REFILE_NOTE = "Refile"
 
 
+def _production() -> bool:
+    """The dev site shares the real Egnyte, and its stuck Time Sheets are test
+    ones under real names: only production keeps trying."""
+    import os
+    site = os.getenv("WEBSITE_SITE_NAME", "").strip().lower()
+    return bool(site) and "dev" not in site
+
+
 def _last_attempt(db, req_id: str):
     row = (db.query(HrSignEvent.at)
            .filter(HrSignEvent.request_id == req_id,
@@ -192,7 +200,7 @@ def process_due(now: datetime = None, db=None) -> dict:
     out = {"filed": 0, "failed": 0, "gave_up": 0}
     try:
         try:
-            got = refile_stuck(db, now)
+            got = refile_stuck(db, now) if _production() else ""
             db.commit()
             if got:
                 print(f"[timesheet-filing] refile: {got}")

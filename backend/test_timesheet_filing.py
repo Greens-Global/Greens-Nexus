@@ -109,6 +109,8 @@ class FilingRetryTests(ReviewCase):
             tf.process_due(_later(minutes), self.db)
         self.assertEqual(self._events(rid)[-1][0], tf.GAVE_UP)
         tf.refile_stuck = self._refile
+        self.addCleanup(setattr, tf, "_production", tf._production)
+        tf._production = lambda: True
         n = len(self.pushes)
         # Event times are the real clock: the give-up was "now".
         self.assertEqual(tf.refile_stuck(self.db, _later(300)), "")      # six hours after give-up
@@ -127,6 +129,12 @@ class FilingRetryTests(ReviewCase):
         self.assertTrue(self._events(rid)[-1][1].startswith("Refile: filed in Egnyte"))
         self.assertEqual(tf.refile_stuck(self.db, _later(900)), "")      # filed: left alone
         self.assertEqual(len(self.pushes), n + 2)
+
+    def test_only_production_keeps_trying(self):
+        from unittest import mock
+        for site, want in (("greens-nexus-api", True), ("greens-nexus-api-dev", False), ("", False)):
+            with mock.patch.dict("os.environ", {"WEBSITE_SITE_NAME": site}):
+                self.assertEqual(tf._production(), want, site)
 
     def test_refile_leaves_one_inside_its_normal_retries(self):
         rid = self._signed()
