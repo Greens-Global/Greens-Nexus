@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { MapPin, Pencil, History, Copy, ExternalLink, QrCode, Download, Plus, Trash2, Building2 } from 'lucide-react'
 import { api } from '../../api'
@@ -7,7 +7,7 @@ import { formatDateTime } from '../../lib/datetime'
 import { DateField } from '../../tasks/components'
 import Modal from '../shared/Modal'
 import StarRating from '../shared/StarRating'
-import { FACILITIES } from '../shared/facilities'
+import { MarketingLive } from '../shared/liveContext'
 import { C } from '../theme'
 import { announceGbpChange, errorText } from './useGbp'
 import { DAY_LABEL, formToRegular, formToSpecial, hoursProblem, regularToForm, specialToForm } from './hours'
@@ -97,7 +97,7 @@ function ReviewLink({ location }) {
       </div>
       {qr && (
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <img src={qr} alt={`QR code for leaving a Google review of ${location.title}`} width={120} height={120}
+          <img src={qr} alt={`QR code for leaving a Google review of ${location.name || location.title}`} width={120} height={120}
                style={{ borderRadius: 6, border: '1px solid ' + C.gray200, background: '#fff' }} />
           <a href={qr} download={`review-qr-${location.key}.png`} style={{ ...btn, textDecoration: 'none' }}>
             <Download size={12} />Download PNG
@@ -168,7 +168,7 @@ function EditListingModal({ location, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={`Edit Listing - ${location.title}`} onClose={onClose} isDirty={dirty} onSave={save}>
+    <Modal title={`Edit Listing - ${location.name || location.title}`} onClose={onClose} isDirty={dirty} onSave={save}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <Notice kind="info">Changes go to Google as soon as you save. Google may hold some edits for its own review before they show publicly.</Notice>
         <div>
@@ -264,6 +264,7 @@ function stalePhotos(location) {
 }
 
 function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
+  const { properties } = useContext(MarketingLive)
   const [tab, setTab] = useState('listing')
   useEffect(() => { if (postsKey) setTab('posts') }, [postsKey])   // Manage > Google Posts
   const [editing, setEditing] = useState(false)
@@ -275,6 +276,7 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
     setMapErr('')
     try {
       onChange(await api.mapGbpLocation(location.key, facility))
+      announceGbpChange()   // reviews and alerts name the property
     } catch (e) {
       setMapErr(errorText(e))
     }
@@ -290,14 +292,14 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
     }
   }
 
-  const facilityOptions = [...new Set([...FACILITIES, ...(location.facility ? [location.facility] : [])])]
+  const facilityOptions = [...new Set([...properties, ...(location.facility ? [location.facility] : [])])]
 
   return (
     <div style={{ background: C.white, border: '1px solid ' + C.gray200, borderRadius: 12, padding: 16 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 15, fontWeight: 600, color: C.gray900 }}>{location.title}</span>
+            <span style={{ fontSize: 15, fontWeight: 600, color: C.gray900 }}>{location.name || location.title}</span>
             {location.pendingGoogleReview && (
               <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 500, background: C.amber50, color: C.amber700 }}>
                 Pending Google Review
