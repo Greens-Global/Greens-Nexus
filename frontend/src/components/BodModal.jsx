@@ -202,6 +202,8 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
   // Location tag beside the time (Pranshu, 10/14): Remote / the site / Off-Site
   // Punch. Started on open so the GPS wait overlaps the typing, not the send.
   const whereRef = useRef(null);
+  // Schedule Punch Out: where they are now - the clock-out is stamped with it (Neil, 12/01/2026, via Pranshu).
+  const placeRef = useRef({});
   const messageRef = useRef(null);
   useEffect(() => {
     if (mode !== 'bod' && mode !== 'eod') return;
@@ -210,7 +212,11 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
     // slow (desktop Wi-Fi), and no fix at all now reads "Location Off" /
     // "No Location" like the Time Sheet instead of a blank.
     whereRef.current = getPosition(PUNCH_GEO_MS.in, { fallbackMaxAgeMs: 15 * 60 * 1000 })
-      .then(async (pos) => api.timeWhere(pos, !pos && (await locationPermission()) === 'denied'))
+      .then(async (pos) => {
+        const off = !pos && (await locationPermission()) === 'denied';
+        placeRef.current = pos ? { lat: String(pos.lat), lng: String(pos.lng), accuracy_m: Math.round(pos.accuracy_m || 0) } : { location_off: off };
+        return api.timeWhere(pos, off);
+      })
       .then((r) => r?.label || '').catch(() => '');
   }, [mode]);
 
@@ -336,7 +342,7 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
       html: buildHtml(where),
       sent: false, send_error: '',
       tz_offset_min: new Date().getTimezoneOffset(),
-      ...(scheduleAt ? { schedule_out_at: scheduleAt.toISOString() } : {}),
+      ...(scheduleAt ? { schedule_out_at: scheduleAt.toISOString(), ...placeRef.current } : {}),
     });
     const resp = r.ok ? r.resp : null;
     if (resp?.scheduledOut) toastOk(`Scheduled - you punch out and your End of Day posts at ${formatTime(scheduleAt)} on ${formatDate(scheduleAt)}.`);

@@ -11912,8 +11912,7 @@ def _compute_timecard(db: Session, em: str, start: str, end: str, round_min: Opt
     # or changed punch reads bold on the card.
     _src = {"web": "Web browser", "mobile": "Mobile app", "manual": "Entered by a manager",
             "self_manual": "Missed punch entered by the employee",
-            "offline": "Recorded offline, synced later", "auto_eod": "Auto clock-out at end of day",
-            "scheduled": "Scheduled punch out"}
+            "offline": "Recorded offline, synced later", "auto_eod": "Auto clock-out at end of day"}
     _names = {}
 
     def _who(e):
@@ -12778,6 +12777,11 @@ class BodIn(BaseModel):
     # Schedule Punch Out (private, scheduled_punch_out.py): an EOD held until
     # this time, when it punches out and posts. '' = now, as always.
     schedule_out_at: Optional[str] = ""
+    # Where the person is as they schedule it; the clock-out is stamped with it.
+    lat: Optional[str] = ""
+    lng: Optional[str] = ""
+    accuracy_m: Optional[int] = 0
+    location_off: Optional[bool] = False
 
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -12852,7 +12856,8 @@ def _day_report(db: Session, row, tz: int) -> None:
 
 
 @router.post("/bod")
-def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def record_bod(body: BodIn, request: Request = None,
+               user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     now = _now_iso()
     kind = body.kind if body.kind in ("bod", "eod", "break", "break_end") else "bod"
     # Idempotent on the client's id: the same message re-sent after an unknown
@@ -12906,7 +12911,8 @@ def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session 
                   # A stale "no chat" note from the client is wrong once we've resolved one.
                   send_error=("" if chan_id else (body.send_error or "")[:300]),
                   created_at=held_for or now, html=(body.html or "")[:8000], attempts=0, last_try_at="",
-                  scheduled_out=held_for)
+                  scheduled_out=held_for,
+                  scheduled_meta=scheduled_punch_out.meta(body, *_client_meta(request)) if held_for else "")
     db.add(row)
     # A held (scheduled) End of Day tells the manager when it is released.
     if not held_for:

@@ -8,8 +8,14 @@ and posts the message to their Teams chat. The held message is an ordinary
 delivers, which skips a held row until this module releases it. A manual
 punch out is refused while one is held (cancel it first), so the two never
 race. Nothing under Act As.
+
+The clock-out reads exactly like one made by hand in the browser (Neil, 12/01/2026, via Pranshu): source
+web, no note, and the location, IP and browser captured when it was scheduled
+(checked against the geofence, out-of-fence notice and all), at the scheduled
+time. Only the `time_bod` row knew it was held, and that is cleared on release.
 """
 import asyncio
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -80,17 +86,25 @@ def check(db, user: dict, when: str, kind: str) -> str:
     return _iso(t)
 
 
+def meta(body, ip: str, ua: str) -> str:
+    """What the clock-out is stamped with: where the person was as they scheduled it."""
+    return json.dumps({"lat": (body.lat or "").strip()[:24], "lng": (body.lng or "").strip()[:24],
+                       "accuracy_m": max(0, int(body.accuracy_m or 0)),
+                       "location_off": bool(body.location_off), "ip": ip, "ua": ua})
+
+
 def fire(db, row) -> bool:
     """Release one held End of Day whose time has come: punch out (when the
     shift is still open), tell the manager, then deliver the Teams post.
     The claim is a conditional UPDATE in the punch's own transaction, so two
     workers can never punch twice."""
-    from models import TimeBod, TimePunch, AgentDevice
+    from models import TimeBod, TimePunch, AgentDevice, NexusEmployee
     from routers import timeclock as tc
     email, at = row.employee_email, row.scheduled_out
+    m = json.loads(row.scheduled_meta or "{}")
     tc._lock_person(db, email)
     n = (db.query(TimeBod).filter(TimeBod.id == row.id, TimeBod.scheduled_out == at)
-         .update({TimeBod.scheduled_out: ""}, synchronize_session=False))
+         .update({TimeBod.scheduled_out: "", TimeBod.scheduled_meta: ""}, synchronize_session=False))
     if not n:
         db.rollback()
         return False
@@ -100,10 +114,19 @@ def fire(db, row) -> bool:
     tz = (last.tz_offset_min or 0) if last else 0
     if (last and last.kind != "out" and (last.at or "") < at
             and (tc._parse_iso(at) - tc._parse_iso(last.at)) <= timedelta(minutes=tc._MAX_SHIFT_MIN)):
-        db.add(TimePunch(id=str(uuid.uuid4()), employee_email=email, kind="out", at=at,
-                         local_date=tc._local_date(at, tz), tz_offset_min=tz,
-                         geo_status="", source="scheduled", note="Scheduled punch out",
-                         created_by=email, created_at=tc._now_iso()))
+        lat, lng, acc = m.get("lat", ""), m.get("lng", ""), int(m.get("accuracy_m") or 0)
+        geo = (tc._geofence(db, lat, lng, acc, email=email) if tc._has_coords(lat, lng)
+               else dict(tc._LOCATION_OFF if m.get("location_off") else tc._NO_LOCATION))
+        punch = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind="out", at=at,
+                          local_date=tc._local_date(at, tz), tz_offset_min=tz,
+                          lat=lat, lng=lng, accuracy_m=acc, note="",
+                          ip=m.get("ip", ""), user_agent=m.get("ua", ""), source="web",
+                          created_by=email, created_at=tc._now_iso(), **geo)
+        db.add(punch)
+        if geo["geo_status"] == "out_of_fence":          # the same notice a hand-made clock-out sends
+            emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == email).first()
+            if emp and emp.manager_email:
+                tc._notify_out_of_fence(db, emp, punch, geo)
         tc.close_track_session(db, email, "clock_out")
         for d in db.query(AgentDevice).filter(AgentDevice.active_email == email).all():
             d.active_email = ""
