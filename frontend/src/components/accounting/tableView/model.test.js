@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MAX_RULES, applyView, arrange, canMove, defaultState, distinctValues, filterCount, moveColumn, normalizeState,
+  MAX_RULES, applyView, arrange, canMove, defaultState, distinctValues, filterCount, moveColumn, normalizeState, placeColumn,
   ruleHit, ruleReady, ruleText, sameState, sumColumn, viewTable,
 } from './model';
 
@@ -127,6 +127,15 @@ describe('columns', () => {
     expect(canMove(COLS, s, 'date', -1)).toBe(false);
     expect(canMove(COLS, s, 'memo', 1)).toBe(false);
     expect(canMove(COLS, s, 'vendor', 1)).toBe(true);
+  });
+
+  it('a dragged column takes the place of the one it is dropped on', () => {
+    const s = normalizeState({});
+    expect(placeColumn(COLS, s, 'date', 'amount')).toEqual(['vendor', 'amount', 'date', 'memo']);
+    expect(placeColumn(COLS, s, 'memo', 'vendor')).toEqual(['date', 'memo', 'vendor', 'amount']);
+    expect(placeColumn(COLS, s, 'date', 'date')).toEqual(['date', 'vendor', 'amount', 'memo']);
+    const fixed = [{ ...COLS[0], fixed: true }, COLS[1], COLS[2]];
+    expect(placeColumn(fixed, s, 'amount', 'date')).toEqual(['vendor', 'amount']);
   });
 });
 
