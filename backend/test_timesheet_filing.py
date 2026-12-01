@@ -249,6 +249,18 @@ class FolderAndNameTests(ReviewCase):
         finally:
             svc.list_folder = real_list
 
+    def test_filing_adds_no_folder_to_one_hr_already_keeps(self):
+        """Charmi, 12/01/2026: no "Confidential" beside "6. Internal & Confidential"."""
+        made = []
+        svc.create_folder = lambda path, token=None: made.append(path) or {}
+        self.tree[ERIN] = ["3. Timesheets & Attendance", "6. Internal & Confidential"]
+        req = self._req()
+        self.assertEqual(tsr.egnyte_folder(self.db, req), f"{ERIN}/3. Timesheets & Attendance")
+        self.assertEqual(made, [])
+        emp = self.db.query(models.NexusEmployee).filter(models.NexusEmployee.last_name == "Test").first()
+        egnyte_wiring.provision_person_folder(emp, self.db, subfolders=True)     # HR's own Create Folder
+        self.assertTrue(any(p.endswith("/Contractor Documents") for p in made))
+
     def test_the_file_name(self):
         req = self._req()
         name = tsr.egnyte_filename(self.db, req)

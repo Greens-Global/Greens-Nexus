@@ -680,7 +680,7 @@ def list_person_document_groups(root: str) -> dict | None:
     return {"rootFiles": _files(listing.get("files", [])), "folders": folders}
 
 
-def provision_person_folder(emp, db) -> str:
+def provision_person_folder(emp, db, subfolders: bool = False) -> str:
     """Create the person's standard Egnyte folder set (Neil's taxonomy: the
     person folder plus "Contractor Documents" and "Confidential") under the
     wired location, and return the created/existing folder path.
@@ -694,6 +694,12 @@ def provision_person_folder(emp, db) -> str:
     existing = resolve_person_folder("people.person-folder", emp, db)
     if existing["folder"]:
         folder = existing["folder"]
+        # Filing a document adds nothing to a folder HR already keeps (Charmi,
+        # 12/01/2026: signed Time Sheets left an empty "Confidential" and
+        # "Contractor Documents" beside "6. Internal & Confidential"). Only a
+        # folder made here, or HR's own Create Folder (`subfolders`), gets them.
+        if not subfolders:
+            return folder
     else:
         ctx = _person_context(emp, db)
         if not ctx["person"]:

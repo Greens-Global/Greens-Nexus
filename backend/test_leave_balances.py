@@ -499,6 +499,26 @@ if __name__ == "__main__":
         self.assertIn("on 48.00 h paid", acc.note)
         self.assertEqual(lb.balances(self.db, A, today=TODAY)["vacation"]["basis"], "paid")
 
+    def test_overtime_earns_nothing_from_its_day_on(self):
+        """Charmi, 12/01/2026: no vacation on overtime or double time from
+        11/29/2026 - a day before it keeps earning on every hour worked."""
+        from unittest import mock
+        import timesheet_review
+        self._cutover()
+        day = lambda d: {"date": d, "workedMin": 720, "regMin": 480, "otMin": 180, "dtMin": 60}  # noqa: E731
+
+        def earned(start, end, *days):
+            with mock.patch.object(timesheet_review, "card_for", return_value={"days": [day(d) for d in days]}):
+                return next(e for e in lb.period_entries(self.db, A, start, end) if e["kind"] == "accrual")
+        before = earned("2026-11-15", "2026-11-28", "2026-11-28")
+        self.assertIn("on 12.00 h worked", before["note"])
+        self.assertNotIn("overtime", before["note"])
+        after = earned("2026-11-29", "2026-12-12", "2026-11-29")
+        self.assertIn("on 8.00 h worked, overtime not counted", after["note"])
+        self.assertAlmostEqual(after["hours"], before["hours"] * 8 / 12, places=3)
+        # A salaried month across the date: each day by its own rule.
+        self.assertIn("on 20.00 h", earned("2026-11-01", "2026-11-30", "2026-11-28", "2026-11-29")["note"])
+
     def test_the_rate_and_the_day_it_began(self):
         self._cutover()
         v = lb.balances(self.db, A, today=TODAY)["vacation"]       # started 06/01/2024

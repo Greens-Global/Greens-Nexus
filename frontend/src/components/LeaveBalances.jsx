@@ -628,7 +628,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
         {pol.name} - started {b.startDate ? day(b.startDate) : 'date not on file'}, {(EMP_TYPES.find(([v]) => v === b.employmentType) || ['', b.employmentType || 'type not set'])[1]}.
         {' '}Vacation: {bucketHint(b, 'vacation', pol)} Sick: {bucketHint(b, 'sick', pol)}
         {b.vacation?.method === 'per_hour' && b.vacation.hoursPerYear > 0 && (
-          <> Earns {rateLine(b.vacation, pol)}, on {b.vacation.basis === 'paid' ? 'every paid hour' : 'hours worked'}.</>
+          <> Earns {rateLine(b.vacation, pol)}, on {b.vacation.basis === 'paid' ? 'every paid hour' : 'hours worked'}, overtime not counted from 11/29/2026.</>
         )}
       </div>
       {(b.openPeriods || []).map(op => (
