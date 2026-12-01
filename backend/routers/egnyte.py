@@ -583,7 +583,7 @@ def person_folder_provision(email: str, user: dict = Depends(_require_hr_edit),
     emp = _emp_or_404(email, db)
     _assert_person_scope(emp, user, db)
     try:
-        wiring.provision_person_folder(emp, db)
+        wiring.provision_person_folder(emp, db, subfolders=True)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except svc.EgnyteError as exc:

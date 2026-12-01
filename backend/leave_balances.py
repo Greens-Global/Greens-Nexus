@@ -45,6 +45,10 @@ BUCKETS = ("vacation", "sick")
 # Sheet included - what QuickBooks' accrual counts. A policy setting, never
 # a code path per company.
 BASES = ("worked", "paid")
+# From this day vacation is not earned on overtime or double time (Charmi,
+# 12/01/2026: "also not on OT ... effective from 11/29"). By DAY, so a period
+# before it that is finalized or rebuilt later keeps what it earned then.
+NO_OVERTIME_FROM = "2026-11-29"
 
 # Phase 1A of the Benefit Accrual roadmap (10/26/2026 plan doc). The ledger
 # today has two first-class buckets - vacation and sick (BUCKETS). The plan
@@ -808,6 +812,7 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
     base = float(vp.get("baseHoursPerYear") or 2080)
     paid_basis = vp.get("basis") == "paid"
     earned = 0.0
+    no_ot = False       # some overtime was left out (said in the note)
     on_hours = 0.0      # the hours the accrual was earned on (shown in its note)
     used = {}           # (bucket, year) -> [hours, last day]
     for d in card.get("days") or []:
@@ -816,10 +821,14 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
             continue     # the cutover day itself is inside the opening import
         leave = {"sick": (d.get("sickMin") or 0) + (d.get("personalMin") or 0),
                  "vacation": d.get("vacationMin") or 0}
-        worked = (d.get("regMin") or 0) + (d.get("otMin") or 0) + (d.get("dtMin") or 0)
+        ot = (d.get("otMin") or 0) + (d.get("dtMin") or 0)
+        worked = (d.get("regMin") or 0) + ot
         if not worked and d.get("workedMin"):
             worked = max(0, (d.get("workedMin") or 0) - leave["sick"] - leave["vacation"])
         basis_min = worked + (leave["sick"] + leave["vacation"] if paid_basis else 0)
+        if ds >= NO_OVERTIME_FROM:
+            basis_min -= ot
+            no_ot = no_ot or ot > 0
         if per_hour and basis_min:
             rate = _tier(vp.get("tiers"), _years_on(start_d, date.fromisoformat(ds))) / base
             earned += basis_min / 60 * rate
@@ -850,7 +859,8 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
     if earned > 0:
         out.append({"bucket": "vacation", "hours": round(earned, 4), "kind": "accrual", "date": end,
                     "note": f"Earned in pay period {span} on {on_hours:.2f} h "
-                            f"{'paid' if paid_basis else 'worked'}"})
+                            f"{'paid' if paid_basis else 'worked'}"
+                            f"{', overtime not counted' if no_ot else ''}"})
     for (b, _y), (h, last) in sorted(used.items()):
         out.append({"bucket": b, "hours": -round(h, 4), "kind": "used", "date": last,
                     "note": f"Paid {b} in pay period {span}"})

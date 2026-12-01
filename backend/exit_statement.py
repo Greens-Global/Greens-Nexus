@@ -857,6 +857,7 @@ def file_to_egnyte(db: Session, row: ExitStatement, emp: NexusEmployee, blob: by
             folder = egnyte_wiring.provision_person_folder(emp, db)
             if not folder:
                 return False, "their Egnyte folder could not be found or made"
+            svc.create_folder(f"/{folder.strip('/')}/Confidential")
             path = f"/{folder.strip('/')}/Confidential/{name}"
         svc.upload_file(path, blob)
         row.egnyte_path = path
