@@ -4,6 +4,7 @@ import { formatDate, formatDateTime } from '../lib/datetime';
 import { COUNTRIES, countryName } from '../lib/countries';
 import { DateField } from '../tasks/components';
 import { Spinner } from '../components/AsyncState';
+import StateSelect from '../components/StateSelect';
 import { EmployeeMoreDetails } from '../components/EmployeeCustomFields';
 import { useTabDraft } from './useTabDraft';
 import { Row, SectionHead, EditButton, TabSaveRow } from './shared';
@@ -152,15 +153,19 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
             <input id="ov-street_address" className="form-input" style={BOX} value={d.street_address} onChange={set('street_address')} placeholder="Work address - shown in Outlook and Teams" />
           </Row>
           {input('City', 'city')}
-          {input('State or Province', 'state')}
-          {input('ZIP or Postal Code', 'postal_code')}
+          {/* Country stands above State (12/02/2026): the states listed are
+              the picked country's, and a new country starts with no state. */}
           <Row label="Country or Region" htmlFor="ov-country">
-            <select id="ov-country" className="form-input" style={BOX} value={d.country} onChange={set('country')}>
+            <select id="ov-country" className="form-input" style={BOX} value={d.country} onChange={ev => t.patch({ country: ev.target.value, state: '' })}>
               <option value="">-</option>
               {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.name} ({c.code})</option>)}
             </select>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Where this person actually is - also drives their email signature's phone country code.</div>
           </Row>
+          <Row label="State or Province" htmlFor="ov-state">
+            <StateSelect id="ov-state" style={BOX} country={d.country} value={d.state} onChange={v => t.patch({ state: v })} />
+          </Row>
+          {input('ZIP or Postal Code', 'postal_code')}
         </div>
       ) : (
         <div>
