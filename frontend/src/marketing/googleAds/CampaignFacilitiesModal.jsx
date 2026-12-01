@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import Modal from './Modal'
 import { api } from '../../api'
 import { SkeletonBlocks } from '../../components/AsyncState'
-import { FACILITIES, suggestFacility } from '../shared/facilities'
+import { suggestFacility } from '../shared/facilities'
+import { MarketingLive } from '../shared/liveContext'
 import { C } from '../theme'
 
 const UNASSIGNED = 'Unassigned'
@@ -14,6 +15,8 @@ const select = { width: '100%', padding: '6px 8px', borderRadius: 8, border: '1p
 // unmapped campaign counts as Unassigned. Unmapped campaigns start with a
 // suggestion from their name - nothing is saved until Save.
 export default function CampaignFacilitiesModal({ onClose, onSaved }) {
+  const { properties } = useContext(MarketingLive)
+  const atOpen = useRef(properties)   // suggestions come from the list as it was on open
   const [campaigns, setCampaigns] = useState(null)
   const [choice, setChoice] = useState({})
   const [error, setError] = useState('')
@@ -23,7 +26,7 @@ export default function CampaignFacilitiesModal({ onClose, onSaved }) {
     api.getAdsCampaigns()
       .then((rows) => {
         setCampaigns(rows || [])
-        setChoice(Object.fromEntries((rows || []).map((c) => [c.id, c.facility || suggestFacility(c.name)])))
+        setChoice(Object.fromEntries((rows || []).map((c) => [c.id, c.facility || suggestFacility(c.name, atOpen.current)])))
       })
       .catch((e) => setError(e?.message || 'The campaigns could not be loaded.'))
   }, [])
@@ -71,7 +74,7 @@ export default function CampaignFacilitiesModal({ onClose, onSaved }) {
                 <select value={choice[c.id] || ''} onChange={(e) => setChoice((p) => ({ ...p, [c.id]: e.target.value }))}
                         style={select} aria-label={`Property for ${c.name}`}>
                   <option value="">{UNASSIGNED}</option>
-                  {FACILITIES.map((f) => <option key={f} value={f}>{f}</option>)}
+                  {[...new Set([...properties, ...(c.facility ? [c.facility] : [])])].map((f) => <option key={f} value={f}>{f}</option>)}
                 </select>
               </div>
             )

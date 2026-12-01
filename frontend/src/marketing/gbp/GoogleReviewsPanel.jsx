@@ -337,7 +337,7 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
             <select value={locationKey} onChange={(e) => setLocationKey(e.target.value)} aria-label="Location"
                     style={{ ...btn, paddingRight: 28 }}>
               <option value="">All Locations</option>
-              {locations.map((l) => <option key={l.key} value={l.key}>{l.facility || l.title}</option>)}
+              {locations.map((l) => <option key={l.key} value={l.key}>{l.name || l.title}</option>)}
             </select>
             <label style={{ ...btn, cursor: 'text' }}>
               <Search size={12} />

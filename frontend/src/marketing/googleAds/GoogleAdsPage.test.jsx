@@ -22,11 +22,12 @@ vi.mock('../../contexts/RoleContext', () => ({
 
 import { api } from '../../api'
 import GoogleAdsPage from './GoogleAdsPage'
+import { MarketingLive } from '../shared/liveContext'
 import { suggestFacility } from '../shared/facilities'
 import { computeAlerts } from '../shared/alerts'
 
 const range = { start: '2026-10-01', end: '2026-10-06' }
-const budgets = { 'Greens Valley Center': 1000, 'Greens Escondido': 0, 'Greens Temecula': 0, 'Greens Fairfield': 0, 'Greens Georgetown': 0 }
+const budgets = { 'Greens Valley Center': 1000, 'Greens Escondido': 0, 'Greens Temecula': 0, 'Greens Fairfield': 0, 'Greens Murrieta': 0 }
 const baseProps = {
   range, onRangeChange: () => {}, liveRange: range, onLiveRangeChange: () => {}, savedBudgets: budgets, property: 'All Properties', onPropertyChange: () => {}, onNavigate: () => {},
   alerts: [], insights: [], onClearAlert: () => {}, monthlyBudgetByProperty: budgets, onChangeMonthlyBudget: () => {},
@@ -133,6 +134,26 @@ describe('Google Ads on the real calendar', () => {
     render(<GoogleAdsPage {...baseProps} savedBudgets={null} monthlyBudgetByProperty={{ 'Greens Escondido': 18000 }} />)
     expect(await screen.findByText('No monthly budget set')).toBeTruthy()
     expect(screen.queryByText(/18,000/)).toBeNull()
+  })
+})
+
+describe('Google Ads properties', () => {
+  it('maps to the real list, and an old name stays visible on its campaign', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    api.getAdsCampaigns.mockResolvedValue([
+      { id: '100|1', name: '25698 Adams Avenue, Murrieta, CA $300', facility: '', status: 'Active', platform: '', account: '' },
+      { id: '100|2', name: 'Old', facility: 'Greens Georgetown', status: 'Active', platform: '', account: '' },
+    ])
+    render(
+      <MarketingLive.Provider value={{ gbp: false, properties: ['Greens Austin', 'Greens Murrieta'] }}>
+        <GoogleAdsPage {...baseProps} />
+      </MarketingLive.Provider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /Map Campaigns/ }))
+    const murrieta = await screen.findByLabelText(/Property for 25698 Adams/)
+    expect(murrieta.value).toBe('Greens Murrieta')
+    expect([...murrieta.options].map((o) => o.textContent)).toEqual(['Unassigned', 'Greens Austin', 'Greens Murrieta'])
+    expect(screen.getByLabelText('Property for Old').value).toBe('Greens Georgetown')
   })
 })
 

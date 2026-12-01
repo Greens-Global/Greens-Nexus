@@ -175,5 +175,5 @@ export const leadGoalByPropertyDefault = {
   'Greens Escondido': 90,
   'Greens Temecula': 65,
   'Greens Fairfield': 55,
-  'Greens Georgetown': 30,
+  'Greens Murrieta': 30,
 }

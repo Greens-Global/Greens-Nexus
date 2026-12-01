@@ -65,6 +65,11 @@ def report(start: str, end: str, facility: str = "", db: Session = Depends(get_d
         raise _http(e)
 
 
+@router.get("/properties", dependencies=[Depends(can_view)])
+def properties(db: Session = Depends(get_db)):
+    return google_ads.properties(db)
+
+
 @router.post("/oauth/start", dependencies=[Depends(require_administrator)])
 def oauth_start(user: dict = Depends(get_current_user)):
     reason = google_ads_client.not_configured_reason()
