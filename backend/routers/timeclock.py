@@ -1696,6 +1696,14 @@ def my_timesheet(start: str = "", end: str = "",
 
 # ── Manager / HR endpoints ────────────────────────────────────────────────────
 
+def _not_here_yet(emp, end: str) -> bool:
+    """Someone who has left and only started after `end`: not a row on a pay
+    period from before their time (SwipeClock history, 12/01/2026 - past
+    people from 2015 on would otherwise stand on every period back to 2015)."""
+    start = (emp.start_date or "")[:10]
+    return (emp.status or "active") in ("inactive", "offboarded") and bool(start and end) and start > end
+
+
 def _left_before(emp, start: str) -> bool:
     """An inactive / offboarded person whose leaving took effect before `start`
     - off the payroll roster for that period (Neil, Oct 22). One who left
@@ -1783,7 +1791,8 @@ def _team_rows(db: Session, start: str, end: str, only_emails=None, include_fixe
         return kind in payroll_staff.INTERNAL or (kind == "guest" and (e.work_email or "").strip().lower() in _paid)
 
     roster = {(e.work_email or "").lower() for e in db.query(NexusEmployee).all()
-              if e.work_email and _staff(e) and _in_roster((e.work_email or "").lower()) and not _left_before(e, start)}
+              if e.work_email and _staff(e) and _in_roster((e.work_email or "").lower()) and not _left_before(e, start)
+              and not _not_here_yet(e, end)}
     if only_emails is not None:
         roster &= set(only_emails)
 
