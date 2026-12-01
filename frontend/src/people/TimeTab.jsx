@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
-import { timeTrackingText } from '../lib/timeTracking';
 import { useRole } from '../contexts/RoleContext';
 import { dialog } from '../ui/dialog';
 import { SkeletonBlocks, Spinner, ErrorBanner } from '../components/AsyncState';
@@ -20,7 +19,7 @@ import { fullName, goTo } from './lib';
 // how and where they punch, their usual hours and shift teams, whether time
 // is tracked, and their leave policy. Shifts owns the usual hours and the
 // teams; Time Off owns the leave balances - this shows them and links there.
-export default function TimeTab({ e, onSchedule = true, onScheduleChange, canEdit = false, canSeeComp = false, toastOk, toastErr }) {
+export default function TimeTab({ e, onSchedule = true, onScheduleChange, canEdit = false, toastOk, toastErr }) {
   const name = fullName(e) || 'This person';
   const email = (e.workEmail || '').toLowerCase();
   const [busy, setBusy] = useState(false);
@@ -53,8 +52,6 @@ export default function TimeTab({ e, onSchedule = true, onScheduleChange, canEdi
 
       <ShiftFacts email={email} />
 
-      <SectionHead icon={Clock} title="Time Tracking" />
-      <TimeTrackingRow employeeId={e.id} canSeeComp={canSeeComp} />
 
       <SectionHead icon={CalendarDays} title="Leave Policy" />
       <LeavePolicy email={email} />
@@ -106,23 +103,40 @@ function ShiftFacts({ email }) {
   );
 }
 
-// Tracked or exempt - set on the person's role in Settings > Access (Visesh, 10/02).
-function TimeTrackingRow({ employeeId, canSeeComp }) {
-  const [loaded, setPayroll] = useState(undefined);
-  const payroll = canSeeComp ? loaded : null;
-  useEffect(() => {
-    if (!canSeeComp) return undefined;
-    let live = true;
-    api.getCompensation(employeeId).then(r => { if (live) setPayroll(r?.payroll || null); }).catch(() => { if (live) setPayroll(null); });
-    return () => { live = false; };
-  }, [employeeId, canSeeComp]);
-  if (payroll === undefined) return <SkeletonBlocks count={1} height={18} />;
-  return (
-    <>
-      <Row icon={Clock} label="Time Tracking" value={payroll ? timeTrackingText(payroll) : 'Set on the role'} />
-      <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Set on the person's role in Settings &gt; Access, beside the screen-share exemption.</div>
-    </>
-  );
+// The three Time Clock exemptions for this one person (Pranshu, 12/01/2026),
+// beside the same three on the role in Settings > Access. A role that already
+// turns one on shows it on and locked, named - it is changed on the role.
+const EXEMPTIONS = [
+  { key: 'monitoring', field: 'monitoring_exempt', title: 'Exempt From Screen-Share Monitoring',
+    desc: 'Clocks in without sharing a screen, and no screenshots are captured.' },
+  { key: 'bod', field: 'bod_exempt', title: 'Skip Day and Break Messages',
+    desc: 'Never asked for the beginning / end of day or break messages - punches go straight through.' },
+  { key: 'timeTracking', field: 'time_tracking_exempt', title: 'Exempt From Time Tracking',
+    desc: 'No time clock and no Time Sheet.' },
+];
+
+// Read and saved with Work Mode (the same GET / PUT), so one load and one Retry.
+function ClockExemptions({ employee, ex, canEdit, onSaved, toastOk, toastErr }) {
+  const [busy, setBusy] = useState('');
+  const firstName = employee.firstName || employee.first_name || 'this person';
+  const save = async (o, next) => {
+    if (busy || !canEdit) return;
+    setBusy(o.key);
+    try {
+      onSaved(await api.setGeofence(employee.id, { [o.field]: next }));
+      toastOk(`${o.title} is ${next ? 'on' : 'off'} for ${firstName}.`);
+    } catch (err) { toastErr(err?.message || 'Could not save the time clock setting.'); }
+    setBusy('');
+  };
+  return EXEMPTIONS.map(o => {
+    const s = ex?.[o.key] || {};
+    return (
+      <SwitchRow key={o.key} id={`exempt-${o.key}-${employee.id}`} title={o.title}
+        desc={s.via ? `${o.desc} On for everyone in ${s.via} - change it in Settings > Access.` : o.desc}
+        checked={!!(s.own || s.via)} onChange={(next) => save(o, next)}
+        disabled={!canEdit || !!busy || !!s.via} />
+    );
+  });
 }
 
 // The person's leave policy and what is left - People > Time > Time Off changes it.
@@ -304,6 +318,10 @@ function GeofenceSection({ employee, toastOk, toastErr }) {
             </div>
           )}
           <style>{`@media (max-width:640px){.acc-grid{grid-template-columns:1fr !important}}`}</style>
+
+          <SectionHead icon={Clock} title="Time Clock" />
+          <ClockExemptions employee={employee} ex={gf.exemptions} canEdit={canEdit}
+            onSaved={g => setData(d => ({ ...(d || {}), geofence: g }))} toastOk={toastOk} toastErr={toastErr} />
         </>
       )}
     </div>
