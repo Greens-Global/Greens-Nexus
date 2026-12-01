@@ -138,6 +138,5 @@ def verify(token: str, body: VerifyIn, request: Request, response: Response, db:
     out = {"name": cred.name, "username": "" if (cred.username or "") == "-" else (cred.username or ""), "url": cred.url or "",
            "secret": cv._dec(cred.secret_enc), "until": cv._ms(share.expires_at)}
     if cred.totp_enc:
-        code, left = vault_totp.code_at(cv._dec(cred.totp_enc))
-        out["totp"] = {"code": code, "left": left}
+        out["totp"] = vault_totp.payload(cv._dec(cred.totp_enc))
     return out

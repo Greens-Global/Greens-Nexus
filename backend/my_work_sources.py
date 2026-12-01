@@ -23,6 +23,8 @@ never re-derives it:
                                                by daily_briefing._due_row
   training   kb_training.my_training_summary   courses assigned and not done;
              kb_core.signoff_state             policies waiting for sign-off
+  passwords  vault_review.due_for              logins whose yearly "who can open
+                                               it - still right?" check is due
 
 Left out on purpose: a decision on someone ELSE's request stays in Approvals
 (a manager's queue is not a to-do list), and a form is something a person
@@ -222,3 +224,18 @@ def _training(db: Session, user: dict, me: str, ctx: dict) -> list:
     # Copies: collect() stamps each item with its source, and a cached row
     # must not carry one caller's stamp into the next read.
     return [dict(r) for r in _training_cache.get_or_load(me, lambda: _training_rows(db, user, me))]
+
+
+# ── Passwords (vault_review - the yearly owner access check) ──────────────────
+
+@source("passwords", "Passwords")
+def _passwords(db: Session, user: dict, me: str, ctx: dict) -> list:
+    import vault_review
+    from auth import _MODULE_LEVEL_RANK, _module_level
+    if int(user.get("level") or 0) < 4 and _module_level(me, "credvault", db) < _MODULE_LEVEL_RANK["viewer"]:
+        return []           # no Passwords grant: nothing to open, so nothing to ask
+    return [item("vault", c.id, title=f"Who can open {c.name} - still right?", where="Passwords",
+                 due_on=vault_review.due_on(c), status="todo", status_label="Waiting on You",
+                 link={"view": "credvault", "sub": f"cred-{c.id}"}, cta="Check Access",
+                 detail="Once a year the owner checks who can open each login.")
+            for c in vault_review.due_for(db, me, ctx.get("today"))]

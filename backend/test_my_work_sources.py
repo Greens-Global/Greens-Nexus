@@ -111,7 +111,7 @@ class RegistryTests(unittest.TestCase):
                               "cta": "Review & Sign", "detail": ""})
 
     def test_the_shipped_sources_in_chip_order(self):
-        self.assertEqual([s.key for s in self._saved], ["tasks", "tickets", "todo", "timesheet", "training"])
+        self.assertEqual([s.key for s in self._saved], ["tasks", "tickets", "todo", "timesheet", "training", "passwords"])
 
 
 class YoursToDoTests(unittest.TestCase):

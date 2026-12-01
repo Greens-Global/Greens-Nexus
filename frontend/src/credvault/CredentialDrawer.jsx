@@ -19,6 +19,7 @@ import PersonActions from "../components/PersonActions";
 import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, timeLeft } from "./vaultModel";
 import { Monogram } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
+import { useAutoHide } from "./useAutoHide";
 
 // `clip` (the screen's): a secret copied here is wiped from the clipboard
 // after 30 seconds like one copied from the list (12/01/2026).
@@ -46,14 +47,17 @@ function TotpRow({ credId, first, onCopied, clip }) {
     const t = setInterval(() => setLeft((n) => n - 1), 1000);
     return () => clearInterval(t);
   }, []);
+  // The key's own period (a site's otpauth link may say 60 seconds, 12/01/2026).
+  const period = totp.period || 30;
   useEffect(() => {
     if (left > 0) return;
-    api.cvTotp(credId).then((r) => { setTotp(r); setLeft(r.left); }).catch(() => setLeft(30));
-  }, [left, credId]);
+    api.cvTotp(credId).then((r) => { setTotp(r); setLeft(r.left); }).catch(() => setLeft(period));
+  }, [left, credId, period]);
+  const half = Math.ceil(totp.code.length / 2);     // 123 456, or 1234 5678 for an 8-digit key
   return (
     <div className="cv-field" data-totp="">
       <span className="cv-field-label">Code</span>
-      <span className="cv-field-value cv-mono is-open" style={{ letterSpacing: ".18em", fontWeight: 700 }}>{totp.code.slice(0, 3)} {totp.code.slice(3)}</span>
+      <span className="cv-field-value cv-mono is-open" style={{ letterSpacing: ".18em", fontWeight: 700 }}>{totp.code.slice(0, half)} {totp.code.slice(half)}</span>
       <span className="cv-hint" style={{ minWidth: 60, textAlign: "right" }}>{Math.max(0, left)}s</span>
       <div className="cv-field-actions"><CopyButton text={totp.code} title="Copy Code" onCopied={onCopied} clip={clip} /></div>
     </div>
@@ -67,6 +71,18 @@ export function CredentialDetail({
 }) {
   const [access, setAccess] = useState(null);
   const [showPrev, setShowPrev] = useState(false);
+  // A revealed password (and the previous one) hides itself after 30 seconds,
+  // and at once when the tab is hidden (useAutoHide, 12/01/2026).
+  useAutoHide(revealed ? `${cred.id}:${showPrev}` : "", () => { setShowPrev(false); onHide?.(); });
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  // The yearly access check (vault_review): Still Right stamps it; Change is Edit.
+  async function stillRight() {
+    setReviewing(true); setReviewError("");
+    try { await api.cvAccessReviewed(cred.id); onChanged?.(); }
+    catch (e) { setReviewError(e?.message || "Could not save - try again."); }
+    finally { setReviewing(false); }
+  }
   // The drawer keeps its own second clock for the grant countdowns, so the
   // list behind it is not re-rendered every second.
   const [now, setNow] = useState(() => Date.now());
@@ -189,6 +205,7 @@ export function CredentialDetail({
                 </div>
               )}
               {revealed?.previousSecret && revealed.prevRotatedAt && <p className="cv-hint">Previous password kept from the rotation on {formatDate(revealed.prevRotatedAt)}. It goes when the password is rotated again.</p>}
+              {revealed && <p className="cv-hint">It hides again after 30 seconds, or as soon as you leave this tab.</p>}
               {!revealed && !inTrash && <p className="cv-hint">{cred.homeDept ? "Your department's login - it opens without a code. Revealing is logged." : "Revealing is logged. The first reveal asks for a code by text or email."}</p>}
             </>) : (
               <p className="cv-hint" data-not-shared="">
@@ -265,6 +282,21 @@ export function CredentialDetail({
             {cred.access === "shared" && cred.grantUntil && <div className="cv-person"><span>You <span className="cv-muted">· shared access, {timeLeft(cred.grantUntil - now)} left</span></span></div>}
             {!cred.canReveal && !inTrash && (
               <button type="button" className="cv-btn-dark" style={{ marginTop: 10 }} onClick={onRequest}><Send size={14} /> Request Access</button>
+            )}
+            {cred.canEdit && !inTrash && (
+              <div style={{ marginTop: 10 }} data-access-review={cred.accessReviewDue ? "due" : ""}>
+                <p className="cv-hint">
+                  {cred.accessReviewedAt ? `Access last reviewed ${formatDate(cred.accessReviewedAt)}.` : "Access not reviewed yet."}
+                  {cred.accessReviewDue && <span className="tone-warn"> Due for its yearly check - is everyone above still right?</span>}
+                  {reviewError && <span className="tone-bad"> {reviewError}</span>}
+                </p>
+                {cred.accessReviewDue && (
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <button type="button" className="cv-btn" disabled={reviewing} onClick={stillRight}><Check size={14} /> {reviewing ? "Saving…" : "Still Right"}</button>
+                    <button type="button" className="cv-btn" onClick={onEdit}><Pencil size={14} /> Change</button>
+                  </div>
+                )}
+              </div>
             )}
           </section>
 

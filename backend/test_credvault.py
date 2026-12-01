@@ -335,13 +335,134 @@ class VaultHardeningTests(unittest.TestCase):
         self.assertIsNotNone(db.get(models.VaultPersonalCredential, "p9"))     # personal vault untouched
         db.close()
 
-    def test_offboarding_with_nobody_to_inherit_still_ends_access(self):
-        cid = self._create()
+    def test_offboarding_with_nobody_to_inherit_goes_to_the_head_else_a_super_admin(self):
+        # 12/01/2026: never left ownerless.
+        SUPER = "sam.super" + D
+        acct = self._create(name="Bank")                               # Accounting: Pia heads it
+        ops = self._create(name="Fleet", dept="Operations")            # no head: a Super Administrator
+        it = self._create(name="Domain", dept="IT")                    # the leaver heads IT: past them
         db = database.SessionLocal()
+        db.query(models.HrDepartment).delete()
+        db.add(models.HrDepartment(id="dA", company_id=CO_A, name="Accounting", lead_email=PEER, backup_email=""))
+        db.add(models.HrDepartment(id="dI", company_id=CO_A, name="IT", lead_email=OWNER, backup_email=""))
+        db.add(models.NexusRole(email=SUPER, role="owner", display_name="Sam Super"))
+        db.commit()
         out = CV.handover_person(db, OWNER, "", actor=ADMIN)
         db.commit()
-        self.assertEqual(out["credentials"], 0)
-        self.assertEqual(db.get(models.VaultCredential, cid).owner_email, OWNER)   # admins can transfer it later
+        self.assertEqual(out["credentials"], 3)
+        self.assertEqual([db.get(models.VaultCredential, c).owner_email for c in (acct, ops, it)], [PEER, SUPER, SUPER])
+        db.query(models.HrDepartment).delete()
+        db.commit()
+        db.close()
+
+    def test_offboarding_puts_every_login_they_could_open_up_for_a_new_password(self):
+        today = _iso()[:10]
+        mine = self._create(name="Stripe")                                                    # owned
+        dept = self._create(who=PEER, name="Payroll", backupOwner="")                         # their department opens it
+        granted = self._create(who=OTHER, name="Fleet", dept="Operations", backupOwner="")    # a live grant
+        closed = self._create(who=OTHER, name="Yard", dept="Operations", backupOwner="")      # nothing of theirs
+        view = self._create(who=OTHER, name="Gate", dept="Operations", backupOwner="",
+                            audiences=[{"kind": "person", "value": OWNER, "level": "view"}])  # sees it, cannot open it
+        db = database.SessionLocal()
+        db.add(models.VaultAccessGrant(id="g-off", cred_id=granted, granted_to=OWNER, granted_by=OTHER,
+                                       granted_at=_iso(), expires_at=_iso(3600)))
+        db.add(models.VaultExternalShare(id="x-off", cred_id=mine, email="vendor@example.com", token_hash="h-off",
+                                         shared_by=OWNER, created_at=_iso(), expires_at=_iso(3600)))
+        db.commit()
+        out = CV.handover_person(db, OWNER, OTHER, actor=ADMIN)
+        db.commit()
+        self.assertEqual((out["toChange"], out["outside"], out["grants"]), (3, 1, 1))
+        exp = {c: db.get(models.VaultCredential, c).expires_at for c in (mine, dept, granted, closed, view)}
+        self.assertEqual(exp, {mine: today, dept: today, granted: today, closed: "", view: ""})
+        self.assertNotEqual(db.get(models.VaultExternalShare, "x-off").ended_at, "")       # their outside share ended
+        # ONE bell per person who looks after them, with the count - never the leaver.
+        bells = db.query(models.NexusNotification).filter(models.NexusNotification.type == "vault_offboard").all()
+        self.assertEqual(sorted(b.recipient for b in bells), sorted([OTHER, BACKUP, PEER]))
+        by = {b.recipient: b for b in bells}
+        self.assertIn("could open 2 logins", by[OTHER].body)                               # Stripe (now theirs) and Fleet
+        self.assertIn("could open 1 login ", by[PEER].body)
+        self.assertEqual(json.loads(by[BACKUP].action), {"view": "credvault", "sub": "attention"})
+        # The daily alerts take it from there, and a new password ends them.
+        self.assertGreaterEqual(CV.rotation_reminders(db), 3)
+        self.assertTrue(db.query(models.NexusNotification).filter(models.NexusNotification.type == "vault_expiry",
+                                                                  models.NexusNotification.ref_id == mine).first())
+        r = self._as(OTHER).patch(f"/credvault/credentials/{mine}", json={"name": "Stripe", "dept": "Accounting", "secret": "N3w-After-Leaving!"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._cred(mine).expires_at, "")
+        db.query(models.VaultExternalShare).delete()
+        db.commit()
+        db.close()
+
+    # ── the yearly owner access review (Neil, 12/01/2026) ─────────────────
+    def _age(self, cid, days, reviewed=None):
+        db = database.SessionLocal()
+        c = db.get(models.VaultCredential, cid)
+        c.created_at = _iso(-days * 86400)
+        if reviewed is not None:
+            c.access_reviewed_at = _iso(-reviewed * 86400) if reviewed else ""
+        db.commit()
+        db.close()
+
+    def _row(self, who, cid):
+        return next(c for c in self._as(who).get("/credvault/credentials").json() if c["id"] == cid)
+
+    def _my_work(self, who):
+        import my_work_sources
+        db = database.SessionLocal()
+        try:
+            return my_work_sources._passwords(db, {"email": who, "level": 1}, who, {"today": _iso()[:10]})
+        finally:
+            db.close()
+
+    def test_a_login_is_due_for_its_access_check_a_year_after_the_last_one(self):
+        cid = self._create()
+        self.assertFalse(self._row(OWNER, cid)["accessReviewDue"])
+        self._age(cid, 366)
+        self.assertTrue(self._row(OWNER, cid)["accessReviewDue"])
+        rows = self._my_work(OWNER)
+        self.assertEqual([(r["kind"], r["id"], r["title"]) for r in rows], [("vault", cid, "Who can open Stripe - still right?")])
+        self.assertEqual(rows[0]["link"], {"view": "credvault", "sub": f"cred-{cid}"})
+        self.assertEqual(self._my_work(BACKUP), [])                    # the owner is asked, not the backup owner
+        self.assertEqual(self._as(PEER).post(f"/credvault/credentials/{cid}/access-reviewed").status_code, 403)
+        r = self._as(BACKUP).post(f"/credvault/credentials/{cid}/access-reviewed")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(self._row(OWNER, cid)["accessReviewDue"])
+        self.assertEqual(self._my_work(OWNER), [])
+        self.assertTrue(any(e["action"] == "Reviewed Access" and e["credId"] == cid for e in self._logs(OWNER)))
+        self._age(cid, 800, reviewed=364)                              # reviewed under a year ago: not due
+        self.assertEqual(self._my_work(OWNER), [])
+        # No owner: the backup owner is asked.
+        db = database.SessionLocal()
+        db.get(models.VaultCredential, cid).owner_email = ""
+        db.commit()
+        db.close()
+        self._age(cid, 800, reviewed=0)
+        self.assertEqual([r["id"] for r in self._my_work(BACKUP)], [cid])
+
+    def test_one_bell_per_owner_rolls_up_what_is_due_and_closes_when_done(self):
+        import vault_review
+        a, b = self._create(name="Stripe"), self._create(name="Bank")
+        self._age(a, 400)
+        self._age(b, 400)
+        db = database.SessionLocal()
+        self.assertEqual(vault_review.bell_pass(db), 1)
+        db.commit()
+        self.assertEqual(vault_review.bell_pass(db), 0)                # same list, same day: left alone
+        bells = db.query(models.NexusNotification).filter(models.NexusNotification.type == vault_review.NTYPE).all()
+        self.assertEqual([(x.recipient, x.title) for x in bells], [(OWNER, "Passwords - 2 Logins to Check")])
+        first = bells[0].id
+        db.close()
+        self._as(OWNER).post(f"/credvault/credentials/{a}/access-reviewed")
+        db = database.SessionLocal()
+        bells = db.query(models.NexusNotification).filter(models.NexusNotification.type == vault_review.NTYPE).all()
+        self.assertEqual([(x.id, x.title, json.loads(x.action)) for x in bells],
+                         [(first, "Passwords - 1 Login to Check", {"view": "credvault", "sub": f"cred-{b}"})])
+        db.close()
+        self._as(OWNER).post(f"/credvault/credentials/{b}/access-reviewed")
+        db = database.SessionLocal()
+        bell = db.get(models.NexusNotification, first)
+        self.assertTrue(bell.actioned)
+        self.assertEqual(vault_review.bell_pass(db), 0)
         db.close()
 
     # ── department scope (Neil, Oct 14 2026) ────────────────────────────────
