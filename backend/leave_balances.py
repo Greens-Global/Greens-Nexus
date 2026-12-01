@@ -827,7 +827,10 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
             worked = max(0, (d.get("workedMin") or 0) - leave["sick"] - leave["vacation"])
         basis_min = worked + (leave["sick"] + leave["vacation"] if paid_basis else 0)
         if ds >= NO_OVERTIME_FROM:
-            basis_min -= ot
+            # Regular hours worked and nothing else, whatever the policy's
+            # basis says: sick, vacation, personal and overtime hours earn no
+            # vacation (Charmi 12/01, the call of 12/02/2026).
+            basis_min = worked - ot
             no_ot = no_ot or ot > 0
         if per_hour and basis_min:
             rate = _tier(vp.get("tiers"), _years_on(start_d, date.fromisoformat(ds))) / base

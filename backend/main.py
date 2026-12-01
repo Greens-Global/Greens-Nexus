@@ -22,6 +22,7 @@ import models
 from database import engine, DATABASE_URL
 from routers import timeclock
 from routers import time_history as time_history_router
+from routers import time_export as time_export_router
 from routers import tasks, purchases, reviews, marketing, accounting, operations, unifi, dashboard, requisitions, roles, notifications, audit, groups, items as items_router, hr, property_assets, esign, dashboards as dashboards_router, myhr, hr_interviews, outlook_addin, accounting_dashboard, accounting_saved, pfs, leasing
 # NOTE: `inventory_requests` router retired Jul 2026 (P2-1) - legacy inventory stack removed.
 from routers import task_projects, task_config  # Task Module (Jul 2026)
@@ -5920,6 +5921,7 @@ app.include_router(doc_comments_router.router)   # comments on a Documents edito
 app.include_router(doc_word_link_router.router)   # a signed link Word on the computer opens (Nov 2026)
 app.include_router(timeclock.router)
 app.include_router(time_history_router.router)   # SwipeClock history load, Super Administrators (12/01/2026)
+app.include_router(time_export_router.router)   # Time Sheet exports: a person, active, everyone (12/02/2026)
 app.include_router(myhr.router)
 app.include_router(directory_router.router)   # Contact Directory - every internal user, contact fields only
 app.include_router(outlook_addin.router)

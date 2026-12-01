@@ -1659,6 +1659,8 @@ export const api = {
   timeAddPunch:      (data)      => req('/timeclock/punches', { method: 'POST', body: JSON.stringify(data) }),
   // HR / Global Admin: the period's time sheet as a PDF to sign on paper (Neil, Oct 23).
   printTimeSheet:    (email, start) => reqBlob(`/timesheet-review/print?email=${encodeURIComponent(email || '')}&start=${encodeURIComponent(start || '')}`),
+  // Time Sheet exports (12/02/2026): who = one | active | all, no dates = all time. Two minutes: all time is a big file.
+  timeExport:        (p) => reqBlob(`/timeclock/export-time.csv?${new URLSearchParams(p).toString()}`, { timeoutMs: 180_000 }),
   timeExportCsv:     (start, end, mode) => reqBlob(`/timeclock/export.csv?start=${start || ''}&end=${end || ''}&mode=${mode || 'summary'}`),
   // QuickBooks Desktop time import (IIF TIMEACT rows) - Charmi imports this
   // instead of keying hours per employee by hand (Aug 21).
