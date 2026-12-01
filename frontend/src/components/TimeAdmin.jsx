@@ -12,6 +12,7 @@ import { dialog } from '../ui/dialog';
 import DayTimeline from './DayTimeline';
 import PayrollTimecard from './PayrollTimecard';
 import RetroPayReport from './RetroPayReport';
+import TimeHistoryLoad from './TimeHistoryLoad';
 import AddTimeModal from './AddTimeModal';
 import TimeInsights from './TimeInsights';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
@@ -142,7 +143,7 @@ const HD = { fontSize: 13, fontWeight: 600, color: 'var(--ink)' };
 // the People > Leave tab was retired (Oct 27 2026). The dashboard card does not.
 export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = false }) {
   // The manager tier sees its team's hours, never pay (Oct 6).
-  const { hrTeam, myEmail } = useRole() || {};
+  const { hrTeam, myEmail, myLevel } = useRole() || {};
   // Your own time is approved and fixed by your manager or HR, never here (Oct 20, _refuse_own_time).
   const isMe = (em) => !!em && !!myEmail && em.toLowerCase() === myEmail.toLowerCase();
   // payroll (the timecard) | actions (punch requests + missing punches) | timeoff | hours.
@@ -784,6 +785,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
         initialStart={payrollTarget.start} initialPayType={payrollTarget.payType} desk />}
       {/* Retro Pay (Oct 17): back-dated rate changes on finalized periods. Pay - never the manager tier. */}
       {view === 'payroll' && !hrTeam && <RetroPayReport />}
+      {view === 'payroll' && myLevel >= 5 && <TimeHistoryLoad />}
 
       {/* Contractor invoices (Oct 21): drafted at finalize, approved and emailed here. */}
       {view === 'invoices' && !hrTeam && (
