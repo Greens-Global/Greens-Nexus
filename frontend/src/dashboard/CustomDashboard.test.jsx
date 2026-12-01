@@ -20,7 +20,7 @@ vi.mock('./DashboardGrid', () => ({ default: () => <div>grid</div> }));
 vi.mock('./WidgetGallery', () => ({ WidgetGallery: () => null, ConfigModal: () => null }));
 vi.mock('./DeskHome', () => ({
   default: ({ headerRight, headerMenu }) => <div>{headerRight}{headerMenu}</div>,
-  DeskGreeting: ({ right, menu }) => <div>{right}{menu}</div>,
+  AttentionGreeting: ({ right, menu }) => <div>{right}{menu}</div>,
 }));
 
 import CustomDashboard from './CustomDashboard';

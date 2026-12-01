@@ -142,8 +142,9 @@ function Stat({ i, label, value, sub, tip, chip, Icon, onGo, links = [], failed 
 // The greeting + session header, on its own so the Dashboard page can wear it
 // over EVERY layout - the designed Home below it AND saved custom-view grids
 // (saving a default view used to swallow the greeting with the rest of Home;
-// Visesh, Aug 12). `summary` is an optional node after the date line - Home
-// passes its attention-count sentence, grid views just get the date.
+// Visesh, Aug 12). `summary` is the line under it - the attention-count
+// sentence, on Home and on every saved view alike (AttentionGreeting; Neil,
+// 12/01/2026: "I want it to show up" on a custom view).
 export function DeskGreeting({ summary = null, right = null, menu = null }) {
   const { accounts } = useMsal();
   const { actingAs, myHomeZone } = useRole();
@@ -270,30 +271,66 @@ function FavoritesCard({ myEmail }) {
   );
 }
 
+// What needs you today, and the sentence that says it: ONE count for Home
+// and every saved view (12/01/2026). Signatures waiting on you + actionable
+// unread bells + approvals (approvals_inbox, the Approvals tab's own number -
+// an approval bell is then not counted twice).
+function useAttention({ kpis = {}, kpisError = null, notifications = [] }) {
+  const actionCounts = useActionCounts();
+  const [sigs, setSigs] = useState(null);   // null = not read yet
+  const [sigsFailed, setSigsFailed] = useState(false);   // the read failed: "To Sign" is unknown, not 0
+  const loadSigs = useCallback(() => {
+    api.mySignatures().then(r => { setSigsFailed(false); setSigs(Array.isArray(r) ? r : (r?.requests || r?.items || [])); })
+      .catch(() => { setSigsFailed(true); setSigs([]); });
+  }, []);
+  useEffect(() => { loadSigs(); }, [loadSigs]);
+  const countsFailed = !!kpisError?.kpis;
+
+  const approvalsWaiting = tabCount(actionCounts, 'dashboard', 'approvals');
+  const isApprovalBell = (n) => n.action?.view === 'dashboard' && String(n.action?.sub || '').startsWith('approvals');
+  const unread = notifications.filter(n => !n.read && !n.closed);
+  const allActionable = unread.filter(n => n.action && !n.actioned && !(approvalsWaiting > 0 && isApprovalBell(n)));
+  const pendingSigs = sigs ? sigs.length : null;
+  // Everything that needs you, not just the rows that fit: the count, the
+  // summary sentence and the "+N more" row all say the real number.
+  const attentionTotal = (pendingSigs || 0) + allActionable.length + approvalsWaiting;
+
+  // "All caught up" only when it is true: not while the band below counts
+  // open tasks (the same number, kpis.my_open_tasks: in progress, overdue or
+  // due in the next 30 days), and not when a count did not load.
+  const openTasks = Number(kpis.my_open_tasks) || 0;
+  const summary = attentionTotal > 0
+    ? <>You have <b>{attentionTotal} item{attentionTotal === 1 ? '' : 's'}</b> that need your attention today.</>
+    : openTasks > 0
+      ? <>You have <b>{openTasks} open task{openTasks === 1 ? '' : 's'}</b>.</>
+      : (countsFailed || sigsFailed) ? null : <>You're all caught up.</>;
+
+  return { sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary };
+}
+
+// The greeting over a saved view's grid, with the same sentence as Home.
+export function AttentionGreeting({ kpis, kpisError, notifications, right = null, menu = null }) {
+  const { summary } = useAttention({ kpis, kpisError, notifications });
+  return <DeskGreeting summary={summary} right={right} menu={menu} />;
+}
+
 export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, notifications = [], markRead, headerRight = null, headerMenu = null }) {
   const { can, myEmail } = useRole();
   const now = useNow();
   // `|| {}`: null outside NotificationProvider (render tests).
   const { openPanel } = useNotifications() || {};
-  const actionCounts = useActionCounts();
 
   // Live extras: session state (the My-hours strip), pending signatures, team
   // KPIs (managers). All read-only, all existing endpoints, all safe to fail
   // quietly. DeskGreeting reads the same shared time status for its own chip
   // (lib/useTimeStatus - one request for both, and for the floating timer).
   const { status } = useTimeStatus();
-  const [sigs, setSigs] = useState(null);   // null = not read yet
-  const [sigsFailed, setSigsFailed] = useState(false);   // the read failed: "To Sign" is unknown, not 0
+  const { sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary } =
+    useAttention({ kpis, kpisError, notifications });
   const [teamKpis, setTeamKpis] = useState(null);
-  const loadSigs = useCallback(() => {
-    api.mySignatures().then(r => { setSigsFailed(false); setSigs(Array.isArray(r) ? r : (r?.requests || r?.items || [])); })
-      .catch(() => { setSigsFailed(true); setSigs([]); });
-  }, []);
   useEffect(() => {
-    loadSigs();
     if (can('supervisor')) api.dashKpis('team').then(r => setTeamKpis(r?.kpis || null)).catch(() => {});
-  }, [can, loadSigs]);
-  const countsFailed = !!kpisError?.kpis;
+  }, [can]);
   const retryCounts = () => { if (countsFailed) onRetryKpis?.(); if (sigsFailed) loadSigs(); };
 
   const last = status?.lastPunch;
@@ -305,17 +342,8 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
 
   // Approvals waiting on you come from the ONE count (approvals_inbox, the
   // same number as the Approvals tab's badge) - Home used to say "You're all
-  // caught up" beside "Approvals 2" (phone review, 11/13/2026). An approval
-  // bell is then not counted a second time.
-  const approvalsWaiting = tabCount(actionCounts, 'dashboard', 'approvals');
-  const isApprovalBell = (n) => n.action?.view === 'dashboard' && String(n.action?.sub || '').startsWith('approvals');
-  const unread = notifications.filter(n => !n.read && !n.closed);
-  const allActionable = unread.filter(n => n.action && !n.actioned && !(approvalsWaiting > 0 && isApprovalBell(n)));
-  const actionable = allActionable.slice(0, 6);
-  const pendingSigs = sigs ? sigs.length : null;
-  // Everything that needs you, not just the rows that fit: the count, the
-  // summary sentence and the "+N more" row all say the real number.
-  const attentionTotal = (pendingSigs || 0) + allActionable.length + approvalsWaiting;
+  // caught up" beside "Approvals 2" (phone review, 11/13/2026).
+  const actionable = useMemo(() => allActionable.slice(0, 6), [allActionable]);
 
   // "Needs your attention": signatures first (hard blockers), then actionable
   // unread notifications.
@@ -360,16 +388,6 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
   // on My HR. Notifications left out first, since there are usually more.
   const hiddenNotifs = allActionable.length - queue.filter(r => r.key.startsWith('ntf-')).length;
   const viewAll = () => { if (hiddenNotifs > 0 && openPanel) openPanel(); else navTo('myhr'); };
-
-  // "All caught up" only when it is true: not while the band below counts
-  // open tasks (the same number, kpis.my_open_tasks: in progress, overdue or
-  // due in the next 30 days), and not when a count did not load.
-  const openTasks = Number(kpis.my_open_tasks) || 0;
-  const summary = attentionTotal > 0
-    ? <>You have <b>{attentionTotal} item{attentionTotal === 1 ? '' : 's'}</b> that need your attention today.</>
-    : openTasks > 0
-      ? <>You have <b>{openTasks} open task{openTasks === 1 ? '' : 's'}</b>.</>
-      : (countsFailed || sigsFailed) ? null : <>You're all caught up.</>;
 
   const counts = [
     // `value` stays undefined until /kpis (or the signature fetch) lands, so
