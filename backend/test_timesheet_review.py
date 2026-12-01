@@ -354,7 +354,6 @@ class SigningTests(ReviewCase):
         text = " ".join(t for t, _y in found)
         self.assertIn("By execution and signature of this time sheet, I agree I have reviewed this", text)
         self.assertIn("accurate and correct.", text)
-        self.assertIn("have not already reported to my supervisor.", text)      # Neil, 12/01/2026
         y_of = {t: y for t, y in found}
         height = float(page.mediabox.height)
         sign_top = height - tsr._sig_fields(spot)[0]["y"] * height   # top edge of the employee's signature field
@@ -420,16 +419,20 @@ class SigningTests(ReviewCase):
                    "NET PAY THIS MONTH", "Signed by employee - finalizes the time sheet"):
             self.assertIn(s_, text)
         self.assertNotIn("Day Total", text)
-        # Country or Region US: the meal and rest statement prints for salaried
-        # staff too (Pranshu, Oct 20) - without Report a Missed Break, whose
-        # premium pay only an hourly card pays.
+        # California salaried staff: the meal and rest statement prints for
+        # them too (Neil, 12/01/2026, the meal reminder's rule) - without
+        # Report a Missed Break, whose premium pay only an hourly card pays.
         self.assertIn(tsr.BREAK_STATEMENT, text)
         self.assertNotIn("reported instead of signing", text)
         self.assertTrue(tsr.needs_break_attestation(self.db, r))
         self.assertFalse(tsr.can_report_breaks(self.db, r))
         self.assertFalse(tsr.break_attestation_state(self.db, r)["canReport"])
 
-    def test_the_meal_and_rest_statement_follows_country_or_region(self):
+    def test_the_meal_rest_and_injury_statement_is_california_only(self):
+        """Neil, 12/01/2026: "It should be California only" - the meal and rest
+        break and injury sentences print for California staff (the meal
+        reminder's rule: hourly or salaried, USD, California rule, in the US);
+        everyone else signs the hours sentence alone."""
         r = tsr.submit(self.db, EMP, ANCHOR)
         emp = self.db.query(models.NexusEmployee).filter_by(work_email=EMP).one()
         from pypdf import PdfReader
@@ -438,21 +441,39 @@ class SigningTests(ReviewCase):
         def text():
             return " ".join(" ".join((p.extract_text() or "").split())
                             for p in PdfReader(io.BytesIO(tsr.build_pdf(self.db, r)[0])).pages)
+        self.assertEqual(tsr.attestation_text(False), tsr.EMPLOYEE_ATTESTATION)
+        self.assertEqual(tsr.attestation_text(True),
+                         f"{tsr.EMPLOYEE_ATTESTATION} {tsr.BREAK_STATEMENT} {tsr.INJURY_STATEMENT}")
+        # No pay rate on file: not California, whatever the country.
+        emp.country = "US"
+        self.db.commit()
+        self.assertFalse(tsr.needs_break_attestation(self.db, r))
+        rate = models.PayrollRate(employee_email=EMP, pay_type="hourly", currency="USD", hourly_rate=22,
+                                  overtime_rule="federal")
+        self.db.add(rate)
+        self.db.commit()
+        # US, but on the federal rule: the hours sentence alone.
+        self.assertFalse(tsr.needs_break_attestation(self.db, r))
+        t = text()
+        self.assertIn("By execution and signature of this time sheet", t)      # the attestation always
+        self.assertNotIn(tsr.BREAK_STATEMENT, t)
+        self.assertNotIn("work-related injury", t)
+        # California rule in the US: all three sentences.
+        rate.overtime_rule = "ca"
+        self.db.commit()
+        self.assertTrue(tsr.needs_break_attestation(self.db, r))
+        t = text()
+        self.assertIn(tsr.BREAK_STATEMENT, t)
+        self.assertIn("have not already reported to my supervisor.", t)
+        # California rule but working in India: not California.
         emp.country = "IN"
         self.db.commit()
         self.assertFalse(tsr.needs_break_attestation(self.db, r))
-        self.assertNotIn(tsr.BREAK_STATEMENT, text())
-        self.assertIn("By execution and signature of this time sheet", text())      # the attestation always
-        self.assertIn("I did not suffer any work-related injury or illness", text())  # injury sentence too
-        self.assertEqual(tsr.attestation_text(False),
-                         f"{tsr.EMPLOYEE_ATTESTATION} {tsr.INJURY_STATEMENT}")
-        self.assertEqual(tsr.attestation_text(True),
-                         f"{tsr.EMPLOYEE_ATTESTATION} {tsr.BREAK_STATEMENT} {tsr.INJURY_STATEMENT}")
+        self.assertNotIn("work-related injury", text())
         emp.country = ""                         # not set: the company's country decides
         self.db.query(models.HrEntity).filter_by(id=ENTITY).one().country = "US"
         self.db.commit()
         self.assertTrue(tsr.needs_break_attestation(self.db, r))
-        self.assertIn(tsr.BREAK_STATEMENT, text())
 
 
 class PaperPrintTests(ReviewCase):
