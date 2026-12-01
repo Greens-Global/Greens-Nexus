@@ -66,7 +66,20 @@ def _profile_dict(e: NexusEmployee, db: Session) -> dict:
         # Directory works out for them until they do.
         "timeZone": person_zone.of(e), "workStart": e.work_start or "", "workEnd": e.work_end or "",
         "detectedTimeZone": _detected_zone(db, e),
+        # My Documents > Employee Handbook (Neil, 12/02/2026): California
+        # employees only - '' for everyone else (employee_handbook.py).
+        "handbookUrl": _handbook_link(db, e),
     }
+
+
+def _handbook_link(db: Session, e: NexusEmployee) -> str:
+    try:
+        import employee_handbook
+        return employee_handbook.link_for(db, e)
+    except Exception:   # noqa: BLE001 - one row in My Documents, never a failed profile
+        import logging
+        logging.getLogger(__name__).exception("employee handbook link failed")
+        return ""
 
 
 def _detected_zone(db: Session, e: NexusEmployee) -> str:

@@ -8,6 +8,7 @@ import {
   FileSignature, CircleHelp, MessageSquare, UserPen, Award,
 } from 'lucide-react';
 import { api } from '../api';
+import EmployeeHandbookRow from '../components/EmployeeHandbookRow';
 import { SkeletonBlocks, Spinner, CountSkeleton } from '../components/AsyncState';
 import { formatDate, formatDateLong } from '../lib/datetime';
 import { approvedLeaveDays, fmtDays } from '../lib/workdayStats';
@@ -663,7 +664,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
               {/* My Documents (Neil, 11/08/2026): under My Equipment in this
                   column, so My Schedule stands alone on the right. One line
                   while there is no document. */}
-              {totalDocCount === 0 ? (
+              {totalDocCount === 0 && !profile?.handbookUrl ? (
                 <div className="dash-card wd-oneline">
                   <span className="dash-card-title">My Documents</span>
                   <span className="wd-oneline-text">No documents yet.</span>
@@ -676,7 +677,9 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                     <input className="form-input" placeholder="Search…" aria-label="Search my documents" value={docQuery} onChange={e => setDocQuery(e.target.value)}
                       style={{ fontSize: 12, padding: '5px 10px', height: 'auto', width: 130 }} />
                   ) : <FileText size={15} style={{ color: 'var(--muted)' }} />)}
-                {(() => {
+                {/* California employees only - the server sends no link to anyone else (Neil, 12/02/2026). */}
+                <EmployeeHandbookRow url={profile?.handbookUrl} />
+                {totalDocCount > 0 && (() => {
                   const q = docQuery.trim().toLowerCase();
                   const searching = !!q;
                   const filtered = docSections

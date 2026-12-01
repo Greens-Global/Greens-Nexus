@@ -6246,3 +6246,5 @@ app.include_router(accounting_entities_router.router)  # Accounting > Entities: 
 app.include_router(accounting_entities_router.ir_router)  # Investor Relations: a deal's Legal line and an investor that is one of our entities (11/17/2026)
 from routers import nexus_mcp as nexus_mcp_router  # noqa: E402 - new table nexus_mcp_tokens: create_all + _enable_rls_everywhere
 app.include_router(nexus_mcp_router.router)  # Nexus MCP: a person's own AI assistant reads Nexus as them; read only, off until NEXUS_MCP=true (11/30/2026)
+from routers import hr_handbook as hr_handbook_router  # noqa: E402 - no new table: one nexus_settings row
+app.include_router(hr_handbook_router.router)  # Settings > Hiring & Onboarding > Employee Handbook: the link California employees open from My Documents (Neil, 12/02/2026)
