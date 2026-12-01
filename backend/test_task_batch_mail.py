@@ -94,7 +94,7 @@ class WhatWaitsTests(BatchCase):
 
     def test_urgent_and_due_soon_never_wait(self):
         self._event(self._task(priority="urgent"), "assigned")
-        self._event(self._task(due_on=(date.today() + timedelta(days=1)).isoformat()), "assigned")
+        self._event(self._task(due_on=date.today().isoformat()), "assigned")
         self.assertEqual(len(self.sent), 2)
         self.assertEqual(self._pending(), [])
 

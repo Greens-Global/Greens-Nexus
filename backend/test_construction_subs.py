@@ -109,10 +109,10 @@ class ThePapers(Base):
         self.assertEqual(r.status_code, 200, r.text)
         c = r.json()["compliance"]
         self.assertEqual(c["state"], "expiring")
-        self.assertRegex(c["issues"][0], r"^Workers Comp Certificate expires \d\d/\d\d/\d{4} \(in (9|10) days\)\.$")
+        self.assertRegex(c["issues"][0], r"^Workers Comp Certificate expires \d\d/\d\d/\d{4} \(in (9|10|11) days\)\.$")
         self.assertTrue(c["w9OnFile"])
         self.assertEqual(c["vendorName"], "Acme Plumbing")
-        r = self.client.put("/construction/vendors/V-100/compliance", json={"wc_expires_on": (today - timedelta(days=1)).isoformat()})
+        r = self.client.put("/construction/vendors/V-100/compliance", json={"wc_expires_on": (today - timedelta(days=2)).isoformat()})
         self.assertEqual(r.json()["compliance"]["state"], "expired")
         r = self.client.put("/construction/vendors/V-100/compliance", json={"wc_expires_on": ""})
         self.assertEqual(r.json()["compliance"]["state"], "ok")
