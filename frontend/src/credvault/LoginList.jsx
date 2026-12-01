@@ -5,8 +5,11 @@
 //     username, site, department, location, company, type, tier, owner and
 //     state (vaultModel.loginHaystack). "/" jumps to it, Enter opens the
 //     first result.
-//   - The sentence is the menu: its phrases are the old collections; a click
-//     filters the list, a phrase at zero is not shown.
+//   - The sentence is the menu, on every width: its phrases are the old
+//     collections; a click filters the list, a phrase at zero is not shown.
+//     No rail of views or departments beside the list, no Personal button or
+//     switch - Personal is the folded, locked section of this same list
+//     (Neil, 11/18/2026, kept on 12/01/2026 over the 11/26 trial of both).
 //   - One button a row: Open (copies the password, opens the site, says the
 //     username) or Copy when there is no site. User, Password and Code show on
 //     hover or keyboard focus; a touch screen has no hover, so it keeps them
@@ -19,29 +22,26 @@
 //     same facts together as the row's second line (Pranshu, 11/25/2026). There
 //     User, Password and Code are their icons alone, named on hover, so the
 //     Status column keeps its room.
-//   - On a computer the views stand on the left (Pranshu, 11/26/2026 - to be
-//     shown to Neil before it merges, since it stands beside "the sentence is
-//     the menu"): the sentence's phrases as a standing list, then every
-//     department with its count. One is in force at a time; the search looks
-//     inside it. A narrow window and a phone keep the sentence.
-//   - On a computer Personal is a button beside the list's title, not a folded
-//     line under the last row (Pranshu, 11/26/2026): pressed, the list shows
-//     the Personal section alone (it unlocks first); pressed again, or a view
-//     picked, brings the company logins back. A narrow window and a phone keep
-//     the folded line at the foot of the list.
 // The screen (CredentialVaultApp) owns the data and every gated call; this
 // file lays the list out.
-import { useEffect, useRef, useState } from "react";
-import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User, Lock } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User } from "lucide-react";
 import { ACCESS_LABEL, flagWords, healthFlags, listLogins, sentenceCounts, siteOf, timeLeft, SORTS } from "./vaultModel";
 import { Monogram } from "./vaultCards";
+import { logoSources } from "../components/LinkIcon";
 
-/** The site's own icon when the row has a link, else the department monogram. */
+/** The site's own icon when the row has a link, else the department monogram.
+ *  The logo comes the way every Links tile gets it (LinkIcon.logoSources):
+ *  our own cached copy first, then the outside resolvers - never every
+ *  browser straight to icon.horse, which rate-limits an office's one address
+ *  (Aug 31). */
 export function SiteIcon({ cred, depts, size = 28 }) {
-  const [broken, setBroken] = useState(false);
   const host = siteOf(cred.url);
-  if (!host || broken) return <Monogram name={cred.name} dept={cred.dept} depts={depts} size={size} />;
-  return <img className="cv-site-icon" style={{ width: size, height: size }} src={`https://icon.horse/icon/${host}`} alt="" onError={() => setBroken(true)} loading="lazy" />;
+  const sources = useMemo(() => (host ? logoSources(`https://${host}`, Math.max(size * 3, 96)) : []), [host, size]);
+  const [attempt, setAttempt] = useState(0);
+  const src = sources[attempt];
+  if (!src) return <Monogram name={cred.name} dept={cred.dept} depts={depts} size={size} />;
+  return <img key={src} className="cv-site-icon" style={{ width: size, height: size }} src={src} alt="" onError={() => setAttempt((n) => n + 1)} loading="lazy" />;
 }
 
 function RowActions({ cred, done, onCopyUser, onCopyPassword, onOpenSite, onCopyCode }) {
@@ -164,7 +164,7 @@ function Sentence({ counts, view, onView, everyone, waiting, onWaiting }) {
   ].filter(Boolean);
   if (everyone) phrases[0][1] = `${counts.open} ${plural(counts.open, "login", "logins")}`;
   return (
-    <span className="cv-sum-phrases cv-narrow" data-sentence="">
+    <span className="cv-sum-phrases" data-sentence="">
       {phrases.map(([key, words, tone], i) => (
         <span key={key}>
           {i > 0 && <span aria-hidden="true"> - </span>}
@@ -181,64 +181,16 @@ function Sentence({ counts, view, onView, everyone, waiting, onWaiting }) {
   );
 }
 
-const VIEWS = [["all", "All Logins"], ["mine", "Mine"], ["shared", "Shared With Me"], ["attention", "Needs Attention"], ["nobackup", "No Backup Owner"]];
-const VIEW_TONE = { attention: "tone-bad", nobackup: "tone-warn" };
-
-/** The views on the left (computers): the sentence's phrases as a standing
- *  list, then each department. One is in force at a time. */
-function Rail({ counts, depts, view, dept, onView, onDept, waiting, onWaiting }) {
-  const n = { all: counts.open, mine: counts.mine, shared: counts.shared, attention: counts.attention, nobackup: counts.nobackup };
-  const item = (key, label, count, tone, on, pick) => (
-    <button key={key} type="button" className="cv-rail-item" aria-current={on ? "true" : undefined} onClick={pick}>
-      <span className="cv-rail-name">{label}</span>
-      <span className={`cv-rail-n ${count > 0 ? tone : ""}`}>{count}</span>
-    </button>
-  );
-  return (
-    <nav className="cv-rail" aria-label="Views" data-rail="">
-      {VIEWS.map(([key, label]) => item(key, label, n[key], VIEW_TONE[key] || "", view === key && !dept, () => onView(key)))}
-      {waiting > 0 && item("waiting", "Requests Waiting", waiting, "", false, onWaiting)}
-      {depts.length > 0 && <p className="cv-rail-label">Departments</p>}
-      {depts.map(([d, count]) => item(`d:${d}`, d, count, "", dept === d, () => onDept(d)))}
-    </nav>
-  );
-}
-
 export default function LoginList({
   rows, depts, favorites, recents, query, onQuery, view, onView, sort, onSort, selectedId, now, nameOf, myEmail, done, clipLeft,
   verified = "", everyone = false, waiting = 0, onWaiting, autoFocus = true,
   selecting = false, checked = new Set(), onCheck, onTrashChecked, onDoneSelecting,
   onOpen, onCopyUser, onCopyPassword, onOpenSite, onCopyCode, onRequest, actions = null, children,
-  personalSignal = 0, onPersonal,
 }) {
   const [showLocked, setShowLocked] = useState(false);
   const box = useRef(null);
   const counts = sentenceCounts(rows, myEmail);
-  // The rail's department: one more way to narrow the whole list. A view picked
-  // anywhere else ("...", a link, the sentence) takes its place.
-  const [dept, setDept] = useState("");
-  if (dept && view !== "all") setDept("");
-  const deptCounts = new Map();
-  rows.forEach((c) => { if (!c.deletedAt && c.canReveal && c.dept) deptCounts.set(c.dept, (deptCounts.get(c.dept) || 0) + 1); });
-  const railDepts = [...deptCounts].sort((a, b) => a[0].localeCompare(b[0]));
-  const deptOn = view === "all" && deptCounts.has(dept) ? dept : "";
-  // Personal, on a computer: the button beside the title shows that section
-  // alone. "+ New > Personal Login" and a link to Personal (personalSignal) turn
-  // it on too; a view picked anywhere turns it off.
-  const [personalOn, setPersonalOn] = useState(false);
-  const [seenPersonal, setSeenPersonal] = useState(0);
-  if (personalSignal !== seenPersonal) { setSeenPersonal(personalSignal); setPersonalOn(true); }
-  if (personalOn && view !== "all") setPersonalOn(false);
-  const personalShown = personalOn && view === "all" && !selecting;
-  const pickView = (key) => { setDept(""); setPersonalOn(false); onView(key); };
-  const pickDept = (d) => { setDept(d); setPersonalOn(false); if (view !== "all") onView("all"); };
-  const togglePersonal = () => {
-    if (personalShown) { setPersonalOn(false); return; }
-    setDept(""); if (view !== "all") onView("all");
-    setPersonalOn(true); onPersonal?.();
-  };
-  const title = deptOn || VIEWS.find(([k]) => k === view)?.[1] || "";
-  const g = listLogins(deptOn ? rows.filter((c) => c.dept === deptOn) : rows, { view, query, favorites, recents, sort, myEmail, nameOf });
+  const g = listLogins(rows, { view, query, favorites, recents, sort, myEmail, nameOf });
   const shown = g.sections.reduce((n, s) => n + s.rows.length, 0);
   const first = g.sections[0]?.rows[0] || g.locked[0] || null;
   const searching = !!query.trim();
@@ -263,8 +215,6 @@ export default function LoginList({
 
   return (
     <div className="cv-one" data-login-list="">
-      <Rail counts={counts} depts={railDepts} view={personalShown ? "" : view} dept={deptOn} onView={pickView} onDept={pickDept} waiting={waiting} onWaiting={onWaiting} />
-      <div className="cv-main">
       {/* One first row: the search, then "+ New" and "..." at its end - not a row of their own above it. */}
       <div className="cv-top">
       <label className="cv-search">
@@ -293,15 +243,9 @@ export default function LoginList({
             <span aria-hidden="true"> - </span>
             <button type="button" className="cv-sum-btn" onClick={() => onView("all")}>Back to All</button>
           </span>
-        ) : (<>
-          <span className="cv-sum-title" data-title="">{personalShown
-            ? <><strong>Personal</strong> - private to you</>
-            : <><strong>{title}</strong> - {shown} {plural(shown, "login", "logins")}</>}</span>
-          <button type="button" className="cv-l-btn cv-personal-btn" aria-pressed={personalShown} onClick={togglePersonal}
-            title="Your own passwords, private to you. No admin or teammate can see them."><Lock size={13} aria-hidden="true" /> Personal</button>
-          <Sentence counts={counts} view={view} onView={pickView} everyone={everyone} waiting={waiting} onWaiting={onWaiting} />
-          {deptOn && <span className="cv-sum-note cv-narrow">{deptOn} only - <button type="button" className="cv-sum-btn" onClick={() => setDept("")}>Show All</button></span>}
-        </>)}
+        ) : (
+          <Sentence counts={counts} view={view} onView={onView} everyone={everyone} waiting={waiting} onWaiting={onWaiting} />
+        )}
         {sort !== "name" && view !== "trash" && !selecting && (
           <span className="cv-sum-note">sorted by {sortName.toLowerCase()} - <button type="button" className="cv-sum-btn" onClick={() => onSort("name")}>Clear</button></span>
         )}
@@ -311,7 +255,6 @@ export default function LoginList({
         </span>
       </div>
 
-      <div className={`cv-company${personalShown ? " is-off" : ""}`}>
       {shown === 0 && !(view === "all" && g.locked.length) && (
         <div className="cv-none">
           <strong>{view === "trash" ? "The trash is empty" : searching ? "No logins match" : view === "shared" ? "Nothing shared with you right now"
@@ -331,12 +274,9 @@ export default function LoginList({
         </section>
       ))}
 
-      </div>
-
       {/* Personal - its own section of the same list (PersonalVault), on the whole list only. */}
-      <div className={`cv-personal-slot${personalShown ? " is-on" : ""}`} hidden={view !== "all" || selecting || !!deptOn}>{children}</div>
+      <div hidden={view !== "all" || selecting}>{children}</div>
 
-      <div className={`cv-company${personalShown ? " is-off" : ""}`}>
       {g.locked.length > 0 && view === "all" && !selecting && (<>
         <button type="button" className="cv-fold" onClick={() => setShowLocked((v) => !v)} aria-expanded={lockedOpen}>
           {lockedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -358,8 +298,6 @@ export default function LoginList({
           </div>
         ))}
       </>)}
-      </div>
-      </div>
     </div>
   );
 }

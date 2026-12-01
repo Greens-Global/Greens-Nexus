@@ -12,8 +12,9 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { useDialogFocus, trapTab } from "../lib/useDialogFocus";
+import { useEscapeLayer } from "../tasks/components";
 import { formatDate, formatDateTime } from "../lib/datetime";
-import { agoLabel, actionTone, Pager } from "./vaultShared";
+import { agoLabel, actionTone, Pager, typeLabel } from "./vaultShared";
 import PersonActions from "../components/PersonActions";
 import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, timeLeft } from "./vaultModel";
 import { Monogram } from "./vaultCards";
@@ -62,7 +63,7 @@ function TotpRow({ credId, first, onCopied, clip }) {
 export function CredentialDetail({
   cred, logs, myEmail, nameOf, depts = [], siteName = "", favorite, onToggleFavorite,
   revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, done = "",
-  onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged, sheet = false,
+  onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged,
 }) {
   const [access, setAccess] = useState(null);
   const [showPrev, setShowPrev] = useState(false);
@@ -111,14 +112,14 @@ export function CredentialDetail({
   const history = allHistory.slice((histPage - 1) * 10, histPage * 10);
 
   return (
-    <div className={`cv-detail${sheet ? " is-sheet" : ""}`} role={sheet ? undefined : "region"} aria-label={sheet ? undefined : cred.name}>
+    <div className="cv-detail">
         <div className="cv-drawer-head">
           <Monogram name={cred.name} dept={cred.dept} depts={depts} size={44} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3>{cred.name}</h3>
             {cred.url && /^https?:\/\//i.test(cred.url) && <a className="cv-link cv-detail-domain" href={cred.url} target="_blank" rel="noopener noreferrer">{cred.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}<ExternalLink size={11} /></a>}
             <p className="cv-detail-words">
-              {[ACCESS_LABEL[cred.access] || cred.access, cred.tier && cred.tier !== "Standard" ? cred.tier : "", cred.dept, siteName, cred.type].filter(Boolean).join(" - ")}
+              {[ACCESS_LABEL[cred.access] || cred.access, cred.tier && cred.tier !== "Standard" ? cred.tier : "", cred.dept, siteName, typeLabel(cred.type)].filter(Boolean).join(" - ")}
               {inTrash && <span className="tone-bad"> - In Trash</span>}
               {flags.map((f) => <span key={f.key} className={`tone-${f.tone}`} title={f.hint || f.label}> - {flagWords(f, cred)}</span>)}
             </p>
@@ -238,7 +239,7 @@ export function CredentialDetail({
             {/* Who may open it (Oct 29 2026): the audience rows, or the old department rule when there are none. */}
             {(cred.audiences || []).filter((a) => cred.tier !== "Critical" || a.kind === "person").map((a) => (
               <div className="cv-person" key={`${a.kind}:${a.value}`}>
-                <span>{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View only" : a.kind === "person" ? "Can open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
+                <span>{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
                 {a.kind === "person" && <PersonActions email={a.value} name={nameOf(a.value)} myEmail={myEmail} />}
               </div>
             ))}
@@ -323,16 +324,12 @@ export default function CredentialSheet(props) {
   const panelRef = useRef(null);
   useDialogFocus(panelRef);
   const { onClose, cred } = props;
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".cv-modal-overlay, .modal-overlay, .nx-overlay")) onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeLayer(() => onClose());
   return (
     <>
       <div className="cv-drawer-overlay" onMouseDown={onClose} />
       <aside className="cv-drawer" role="dialog" aria-modal="true" aria-label={cred.name} ref={panelRef} tabIndex={-1} onKeyDown={trapTab}>
-        <CredentialDetail {...props} sheet />
+        <CredentialDetail {...props} />
       </aside>
     </>
   );
