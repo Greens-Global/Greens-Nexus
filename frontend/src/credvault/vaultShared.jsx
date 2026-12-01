@@ -13,6 +13,8 @@ import {
   CheckCircle2, Shuffle, MessageCircle, Mail, KeyRound,
 } from "lucide-react";
 import { api } from "../api";
+import { generate, START } from "./generator";
+import { GeneratorOptions, StrengthLine } from "./GeneratorOptions";
 
 // The Microsoft four-square mark - the Personal Vault is bound to the signed-in
 // Entra account, and the lock gate says so with it.
@@ -34,21 +36,6 @@ export const TIERS = ["Standard", "High", "Critical"];
 export const TYPES = ["Password", "API key", "Access key", "Certificate"];
 const TYPE_LABEL = { "API key": "API Key", "Access key": "Access Key" };
 export const typeLabel = (t) => TYPE_LABEL[t] || t || "";
-
-
-export function generatePassword() {
-  // The browser's cryptographic generator, never Math.random (Oct 14 2026).
-  // Rejection sampling keeps every character equally likely.
-  const chars = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*";
-  const limit = 256 - (256 % chars.length);
-  const out = [];
-  while (out.length < 16) {
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    for (const b of bytes) { if (b < limit && out.length < 16) out.push(chars[b % chars.length]); }
-  }
-  return out.join("");
-}
 
 
 const ACTION_COLORS = {
@@ -299,7 +286,10 @@ const UNLOCK_BOX = {
 
 export function PasswordField({ value, onChange, placeholder, required = true, label = "Password", error = "" }) {
   const [show, setShow] = useState(false);
+  const [gen, setGen] = useState(null);         // the generator's options, once Generate was pressed (GeneratorOptions.jsx)
+  const regenerate = (o) => { setGen(o); onChange(generate(o)); };
   return (
+    <div>
     <Field label={label} required={required} error={error}>
       <div style={{ display: "flex", gap: 8 }}>
         <div style={{ position: "relative", flex: 1 }}>
@@ -311,9 +301,12 @@ export function PasswordField({ value, onChange, placeholder, required = true, l
             {show ? <EyeOff size={15} /> : <Eye size={15} />}
           </button>
         </div>
-        <button type="button" onClick={() => onChange(generatePassword())} className="cv-btn" style={{ flexShrink: 0 }}><Shuffle size={15} /> Generate</button>
+        <button type="button" onClick={() => regenerate(gen || START)} className="cv-btn" style={{ flexShrink: 0 }}><Shuffle size={15} /> Generate</button>
       </div>
     </Field>
+    <StrengthLine value={value} />
+    {gen && <GeneratorOptions value={gen} onChange={regenerate} />}
+    </div>
   );
 }
 

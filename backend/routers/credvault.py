@@ -45,6 +45,7 @@ import vault_totp
 import vault_head as VH
 import vault_alerts
 import vault_external
+import vault_review
 
 # Where a request came from (Oct 29 2026): set once per request by the router
 # dependency below, read by _log so every reveal, share and change says which
@@ -217,7 +218,7 @@ def rotate_vault_keys(db: Session) -> int:
 
 
 def _eval_strength(pwd: str) -> str:
-    """Mirror of the frontend evalStrength()."""
+    """Mirror of the frontend passwordStrength() (credvault/generator.js) - keep them identical."""
     if not pwd:
         return "weak"
     s = (1 if len(pwd) >= 12 else 0)
@@ -717,6 +718,8 @@ def _cred_dict(c: models.VaultCredential, reused: bool, shared_with: int,
         "homeDept": bool(home and can_reveal),
         # Its current password was shown to someone outside Nexus (vault_external).
         "sharedOutside": bool(shared_outside and can_reveal),
+        # The yearly "who can open it - still right?" check (vault_review, 12/01/2026).
+        "accessReviewedAt": _ms(c.access_reviewed_at) or None, "accessReviewDue": vault_review.is_due(c),
     }
 
 
@@ -1235,8 +1238,7 @@ def reveal_credential(cred_id: str, user: dict = Depends(get_current_user), db: 
     _require_critical_stepup(c, user, db)
     out = {"secret": _dec(c.secret_enc)}
     if c.totp_enc:
-        code, left = vault_totp.code_at(_dec(c.totp_enc))
-        out["totp"] = {"code": code, "left": left}
+        out["totp"] = vault_totp.payload(_dec(c.totp_enc))
     if c.prev_secret_enc and access in MANAGE:
         try:
             out["previousSecret"] = _dec(c.prev_secret_enc)
@@ -1280,8 +1282,7 @@ def current_totp(cred_id: str, user: dict = Depends(get_current_user), db: Sessi
         raise HTTPException(403, {"code": "vault_access_required", "message": "Ask the owner for access to this credential."})
     _code_unless_home(c, user, db)
     _require_critical_stepup(c, user, db)
-    code, left = vault_totp.code_at(_dec(c.totp_enc))
-    return {"code": code, "left": left}
+    return vault_totp.payload(_dec(c.totp_enc))
 
 
 class RequestIn(BaseModel):
@@ -1476,29 +1477,68 @@ def transfer_credential(cred_id: str, body: TransferIn,
     return {"ok": True, "owner": new_owner}
 
 
+OFFBOARD_KEYS = ("credentials", "backups", "grants", "requests", "toChange", "outside")
+
+
 def handover_person(db: Session, email: str, to_email: str, actor: str = "") -> dict:
-    """HR offboarding (hr.apply_status_change, Oct 14 2026): the leaver's company
-    credentials move to `to_email` - the same person their tasks went to - they
-    stop being anyone's backup owner, the shared access they held ends now, and
-    their pending requests are closed. Their Personal Vault is left alone:
-    nobody else may read it, so there is nothing to hand over. Runs inside the
-    status change's session and does not commit."""
+    """HR offboarding (hr.apply_status_change, Oct 14 2026; 12/01/2026):
+    - every live company login the leaver could OPEN (owner, backup owner,
+      department head, a live grant, an audience that admits them) is due for
+      a new password today: its Expires On becomes today, so the daily alerts
+      (vault_alerts) chase it until the password changes, and its owner,
+      backup owner and department head get ONE bell each with the count;
+    - what they owned goes to `to_email` - the same person their tasks went
+      to - else to the login's department head, else a Super Administrator
+      (vault_head.dept_heads / super_admins, skipping the leaver): never left
+      ownerless;
+    - they stop being anyone's backup owner, the shared access they held and
+      the outside shares they made end now (vault_external then asks for the
+      password change), and their pending requests are closed.
+    Runs inside the status change's session and does not commit."""
+    # Their Personal Vault is deliberately NOT read or moved: it is private to
+    # them, nobody else may read it (admins included), so there is nothing to
+    # hand over and no password in it that a colleague knows.
     leaver = (email or "").strip().lower()
     heir = (to_email or "").strip().lower()
     user = {"email": (actor or "system").lower(), "level": 4}
-    out = {"credentials": 0, "backups": 0, "grants": 0, "requests": 0, "to": heir}
+    out = {**{k: 0 for k in OFFBOARD_KEYS}, "to": heir}
     if not leaver:
         return out
-    if heir and heir != leaver:
-        for c in (db.query(models.VaultCredential)
-                  .filter(func.lower(models.VaultCredential.owner_email) == leaver).all()):
-            _transfer(db, user, c, heir, note=" - its previous owner has left")
+    now = _now()
+    # What they could open - read before their grants and person rows go.
+    live = db.query(models.VaultCredential).filter(models.VaultCredential.deleted_at == "").all()
+    ctx = VA.person_ctx(db, leaver)
+    granted = {g for (g,) in db.query(models.VaultAccessGrant.cred_id)
+               .filter(models.VaultAccessGrant.granted_to == leaver, models.VaultAccessGrant.expires_at > now).all()}
+    heads = VA.heads_map(db, live)
+    auds = VA.rows_for(db, [c.id for c in live])
+    could_open = [c for c in live
+                  if leaver in ((c.owner_email or "").lower(), (c.backup_owner_email or "").lower())
+                  or leaver in heads.get(c.id, set()) or c.id in granted
+                  or VA.audience_access(c, auds.get(c.id, []), ctx) not in ("", "view")]
+    def heir_for(c) -> str:
+        if heir and heir != leaver:
+            return heir
+        for who in (VH.dept_heads(db, _scope_of(db, c)), VH.super_admins(db)):
+            who = [e for e in who if e != leaver]
+            if who:
+                return who[0]
+        return ""
+    for c in (db.query(models.VaultCredential)
+              .filter(func.lower(models.VaultCredential.owner_email) == leaver).all()):
+        to = heir_for(c)
+        if to:
+            _transfer(db, user, c, to, note=" - its previous owner has left")
             out["credentials"] += 1
     for c in (db.query(models.VaultCredential)
               .filter(func.lower(models.VaultCredential.backup_owner_email) == leaver).all()):
         c.backup_owner_email = ""
         out["backups"] += 1
-    now = _now()
+    for x in (db.query(models.VaultExternalShare)
+              .filter(func.lower(models.VaultExternalShare.shared_by) == leaver, models.VaultExternalShare.ended_at == "",
+                      models.VaultExternalShare.expires_at > now).all()):
+        x.ended_at, x.ended_by = now, user["email"]
+        out["outside"] += 1
     for g in (db.query(models.VaultAccessGrant)
               .filter(models.VaultAccessGrant.granted_to == leaver,
                       models.VaultAccessGrant.expires_at > now).all()):
@@ -1512,9 +1552,26 @@ def handover_person(db: Session, email: str, to_email: str, actor: str = "") -> 
                       | (models.VaultShareRequest.shared_to_email == leaver)).all()):
         r.status, r.decided_at, r.decided_by = "denied", now, user["email"]
         out["requests"] += 1
-    if any(out[k] for k in ("credentials", "backups", "grants", "requests")):
+    today, gone = now[:10], _display_name(leaver, db)
+    tell: dict = {}
+    for c in could_open:
+        if not c.expires_at or c.expires_at > today:
+            _log(db, user, "Due for Change", c.name, c.dept, c.id, detail=[
+                {"field": "Expires", "from": c.expires_at or "-", "to": today},
+                {"field": "Why", "from": "", "to": f"{gone} left and could open it"}])
+            c.expires_at = today
+        out["toChange"] += 1
+        for who in {(c.owner_email or "").lower(), (c.backup_owner_email or "").lower(), *heads.get(c.id, set())} - {leaver, ""}:
+            tell[who] = tell.get(who, 0) + 1
+    for who, n in sorted(tell.items()):
+        _notify(db, type="vault_offboard", recipient=who, title="Passwords - Change the Logins a Leaver Could Open",
+                body=(f"{gone} has left. They could open {n} login{'s' if n != 1 else ''} you look after, so "
+                      f"{'it is' if n == 1 else 'they are'} due for a new password today. Change {'it' if n == 1 else 'them'} "
+                      f"on the site and save the new password in Passwords."),
+                ref_id=leaver, actor=user["email"], action={"view": "credvault", "sub": "attention"})
+    if any(out[k] for k in OFFBOARD_KEYS):
         _log(db, user, "Offboarded", leaver, "-", detail=[
-            {"field": k, "from": "", "to": str(out[k])} for k in ("credentials", "backups", "grants", "requests") if out[k]])
+            {"field": k, "from": "", "to": str(out[k])} for k in OFFBOARD_KEYS if out[k]])
     return out
 
 
@@ -1842,6 +1899,26 @@ def credential_access(cred_id: str, user: dict = Depends(get_current_user), db: 
                                "name": _display_name(r.shared_to_email or r.requested_by_email, db),
                                "duration": duration_label(r.duration_ms or 3600000), "ts": _ms(r.created_at)})
     return out
+
+
+@router.post("/credentials/{cred_id}/access-reviewed")
+def access_reviewed(cred_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Still Right (vault_review, Neil 12/01/2026): whoever manages the login
+    says who can open it is still right, for another year. A change instead
+    is the login's own Edit and Share."""
+    c = _get_cred(cred_id, db, user)
+    if c.deleted_at:
+        raise HTTPException(400, "Credential is in the trash")
+    if not _can_modify(c, user, db):
+        raise HTTPException(403, "Only the owner, backup owner or an admin can check who can open this login")
+    c.access_reviewed_at = _now()
+    _log(db, user, "Reviewed Access", c.name, c.dept, c.id)
+    db.commit()
+    # The reviewer's rolled-up bell says one fewer now, not tomorrow.
+    who = vault_review.reviewer(c)
+    if who and vault_review.upsert_bell(db, who, vault_review.due_for(db, who), create=False):
+        db.commit()
+    return {"ok": True, "reviewedAt": _ms(c.access_reviewed_at)}
 
 
 @router.delete("/grants/{grant_id}")
@@ -2335,6 +2412,9 @@ def run_daily_rotation_reminders() -> int:
         n = rotation_reminders(db)
         if n:
             print(f"[reminders] credential vault: {n} rotation/expiry reminder(s)")
+        # The yearly owner access review: one rolled-up bell per owner (vault_review).
+        if vault_review.bell_pass(db):
+            db.commit()
         return n
     finally:
         db.close()

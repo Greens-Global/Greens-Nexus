@@ -3,8 +3,9 @@
 // account: nobody else, admins included, can read it. It sits folded and
 // locked in the list; one password unlock opens it for the server's window
 // (Settings > Security, Personal Vault unlock time) and it locks itself when
-// that window ends or on Lock Now. Passwords stay readable while unlocked -
-// no per-row timer. The list's search narrows it once it is open; "+ New >
+// that window ends or on Lock Now. A password shown on a row hides again 30
+// seconds after the last one was shown, and at once when the tab is hidden
+// (useAutoHide, 12/01/2026). The list's search narrows it once it is open; "+ New >
 // Personal Login" (`addSignal`) unlocks first when it has to.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, Eye, EyeOff, Copy, Check, Pencil, ShieldCheck, ExternalLink } from "lucide-react";
@@ -14,6 +15,7 @@ import { formatTime } from "../lib/datetime";
 import { Modal } from "../tasks/components";
 import { PersonalLockGate, Field, PasswordField, TYPES, typeLabel } from "./vaultShared";
 import { Monogram } from "./vaultCards";
+import { useAutoHide } from "./useAutoHide";
 
 function PersonalForm({ row, onClose, onSave }) {
   const editing = !!row;
@@ -57,6 +59,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   const unlocked = unlockedUntil > now;
   const wantAdd = useRef(false);
   const root = useRef(null);
+  useAutoHide(Object.keys(open).join(","), () => setOpen({}));
 
   // The list itself is behind the unlock (12/01/2026): it is read only while
   // the vault is open and dropped when it locks. Locked, the fold knows only
