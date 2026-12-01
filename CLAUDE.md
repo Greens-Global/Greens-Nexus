@@ -585,6 +585,26 @@ keep the diff minimal.
   pushes); a guest from outside the company lists only the logins open to
   them; every copied secret goes through the screen's `clip()` (wiped after
   30 seconds, retried when Nexus gets the focus back).
+  **The Personal Vault is encrypted in the browser** (Neil, 12/01/2026: "Yes,
+  with a recovery key"; `credvault/personalCrypto.js`, WebCrypto only): a
+  random AES-GCM vault key per person, wrapped by the Personal Vault password
+  and by a one-time recovery key (PBKDF2-SHA256, 600,000 rounds, each split by
+  HKDF into the wrapping key and a separate VERIFIER - the server checks only
+  the verifier, stored hashed, and hands out the password-wrapped key after
+  it matches). Each entry is ONE blob of the whole entry; the server stores
+  salts, wrapped keys and blobs (`vault_personal_auth.vault_keys` /
+  `recovery_hash`, `vault_personal_credentials.blob`) and can read none of it.
+  The recovery key is shown once and nothing saves until "I saved my recovery
+  key" is ticked. Forgot the password: the recovery key re-wraps the same key
+  under a new password; without it, after the SMS / email code, the person can
+  only START OVER (hold to confirm) - every entry deleted. Nobody, a Super
+  Administrator included, can read or recover it. An entry still under the old
+  server key converts on the person's first unlock (`GET` / `POST
+  /credvault/personal/convert`, all or nothing, ids kept). The key lives in
+  memory only (never local / session storage or IndexedDB) and is forgotten
+  on lock. Never add a server-side decrypt path for a converted entry, never
+  send the password or the wrapping key to the server, never log a blob, key,
+  salt or verifier.
 - **Full Screen (Neil, 10/31/2026):** a working surface that needs room
   (the workflow builder, Operations) takes `components/FullScreenButton.jsx`
   - `useFullScreen('<module>')` folds the left navigation away and trims the

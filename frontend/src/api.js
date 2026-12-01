@@ -1891,10 +1891,10 @@ export const api = {
   cvOtpRequest:     (channel)    => req('/credvault/otp/request', { method: 'POST', body: JSON.stringify({ channel }) }),
   cvOtpVerify:      (challengeId, code) => req('/credvault/otp/verify', { method: 'POST', body: JSON.stringify({ challengeId, code }) }),
   cvPersonalLockStatus: ()       => req('/credvault/personal/lock/status'),
-  cvPersonalLockSetup:  (password) => req('/credvault/personal/lock/setup', { method: 'POST', body: JSON.stringify({ password }) }),
-  cvPersonalLockVerify: (password) => req('/credvault/personal/lock/verify', { method: 'POST', body: JSON.stringify({ password }) }),
+  cvPersonalLockSetup:  (vault) => req('/credvault/personal/lock/setup', { method: 'POST', body: JSON.stringify(vault) }),
+  cvPersonalLockVerify: (body)  => req('/credvault/personal/lock/verify', { method: 'POST', body: JSON.stringify(body) }),   // { verifier } - or { password } once, for a vault not yet encrypted
   cvPersonalLockForgot: (channel)  => req('/credvault/personal/lock/forgot', { method: 'POST', body: JSON.stringify({ channel }) }),
-  cvPersonalLockReset:  (challengeId, code, newPassword) => req('/credvault/personal/lock/reset', { method: 'POST', body: JSON.stringify({ challengeId, code, newPassword }) }),
+  cvPersonalLockReset:  (challengeId, code, newPassword, vault) => req('/credvault/personal/lock/reset', { method: 'POST', body: JSON.stringify({ challengeId, code, newPassword, ...vault }) }),
   cvTransfer:       (id, ownerEmail) => req(`/credvault/credentials/${id}/transfer`, { method: 'POST', body: JSON.stringify({ ownerEmail }) }),
   // Oct 14 2026 rebuild: ask for access, who has it, end a grant early,
   // the identity-check window, edit a personal credential.
@@ -1905,6 +1905,10 @@ export const api = {
   cvRevokeGrant:    (grantId)    => req(`/credvault/grants/${grantId}`, { method: 'DELETE' }),
   cvOtpStatus:      ()           => req('/credvault/otp/status'),
   cvPersonalUpdate: (id, body)   => req(`/credvault/personal/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  // The Personal Vault encrypted in the browser (12/01/2026, credvault/personalCrypto.js).
+  cvPersonalLockRecover:   (body) => req('/credvault/personal/lock/recover', { method: 'POST', body: JSON.stringify(body) }),
+  cvPersonalConvertSource: ()     => req('/credvault/personal/convert'),
+  cvPersonalConvert:       (body) => req('/credvault/personal/convert', { method: 'POST', body: JSON.stringify(body) }),
   // The department head's code for a change (11/13/2026, vault_head.py) and the import template.
   cvHeadCodeRequest: (body)      => req('/credvault/head-code/request', { method: 'POST', body: JSON.stringify(body) }),
   cvHeadCodeVerify:  (body)      => req('/credvault/head-code/verify', { method: 'POST', body: JSON.stringify(body) }),
