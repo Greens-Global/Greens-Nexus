@@ -168,6 +168,36 @@ class TimeTrackingExemptRole(unittest.TestCase):
         with open(timeclock.__file__, encoding="utf-8") as fh:
             self.assertNotIn("row.time_tracking_exempt =", fh.read())
 
+    def test_person_switches_add_to_the_role(self):
+        """People > Time & Scheduling (Pranshu, 12/01/2026): each exemption set on
+        one person, beside the role's; the role's still shows, named."""
+        crew_id = "tte-1"
+        g = hr.get_geofence(crew_id, user=ADMIN, db=self.db)["geofence"]
+        self.assertEqual(g["exemptions"]["timeTracking"], {"own": False, "via": ""})
+        self.assertFalse(timeclock._is_monitoring_exempt(self.db, CREW))
+        self.assertFalse(timeclock._is_bod_exempt(self.db, CREW))
+        mode_before = g["mode"]
+        out = hr.set_geofence(crew_id, hr.GeofenceIn(time_tracking_exempt=True, bod_exempt=True,
+                                                     monitoring_exempt=True), user=ADMIN, db=self.db)
+        self.assertEqual(out["mode"], mode_before)            # the work mode is untouched
+        self.assertEqual(out["setBy"], "")                     # "Last changed by" stays about the work mode
+        self.assertTrue(out["exemptions"]["bod"]["own"])
+        self.assertTrue(timeclock.is_time_tracking_exempt(self.db, CREW.upper()))
+        self.assertEqual(timeclock.time_tracking_exempt_via(self.db, CREW), "")   # no role does it
+        self.assertIn(CREW, timeclock.time_tracking_exempt_emails(self.db))
+        self.assertTrue(timeclock._is_monitoring_exempt(self.db, CREW))
+        self.assertTrue(timeclock._is_bod_exempt(self.db, CREW))
+        self.assertEqual(hr.payroll_fields(self.db, self.db.get(models.NexusEmployee, crew_id))["timeTrackingExempt"], True)
+        self.assertFalse(timeclock.is_time_tracking_exempt(self.db, LEGACY))   # nobody else moved
+        hr.set_geofence(crew_id, hr.GeofenceIn(time_tracking_exempt=False), user=ADMIN, db=self.db)
+        self.assertFalse(timeclock.is_time_tracking_exempt(self.db, CREW))
+        self.assertTrue(timeclock._is_bod_exempt(self.db, CREW))   # omitted = unchanged
+        # A role's exemption is named beside the person's own switch.
+        lead = hr.get_geofence("tte-0", user=ADMIN, db=self.db)["geofence"]["exemptions"]["timeTracking"]
+        self.assertEqual(lead, {"own": False, "via": "Managing Principal"})
+        with self.assertRaises(HTTPException):   # an empty save is still refused
+            hr.set_geofence(crew_id, hr.GeofenceIn(), user=ADMIN, db=self.db)
+
 
 if __name__ == "__main__":
     unittest.main()

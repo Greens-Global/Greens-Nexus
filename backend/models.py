@@ -1049,6 +1049,12 @@ class NexusEmployee(Base):
     time_zone                = Column(String, default="")
     work_start               = Column(String, default="")
     work_end                 = Column(String, default="")
+    # Time Clock exemptions for this one person (Pranshu, 12/01/2026), set in
+    # People > Time & Scheduling. Each ADDS to the role / group flag of the same
+    # name on nexus_groups: exempt when the person's own flag or any group says so.
+    monitoring_exempt        = Column(Integer, default=0)
+    bod_exempt               = Column(Integer, default=0)
+    time_tracking_exempt     = Column(Integer, default=0)
 
 
 class HrRemovedIdentity(Base):

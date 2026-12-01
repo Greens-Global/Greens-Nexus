@@ -5294,8 +5294,9 @@ def payroll_fields(db: Session, emp: NexusEmployee) -> dict:
     shows it: the OT rule in force, full-day hours and the exemption flag.
     The time-tracking exemption is read from the person's role (Settings >
     Access, Visesh Oct 2) - shown read-only here with the role that sets it."""
-    from routers.timeclock import time_tracking_exempt_via
+    from routers.timeclock import is_time_tracking_exempt, time_tracking_exempt_via
     _via = time_tracking_exempt_via(db, emp.work_email) if emp is not None and emp.work_email else ""
+    _exempt = is_time_tracking_exempt(db, emp.work_email) if emp is not None and emp.work_email else False
     row = (db.query(PayrollRate).filter(PayrollRate.employee_email == (emp.work_email or "").lower()).first()
            if emp is not None and emp.work_email else None)
     return {
@@ -5306,7 +5307,7 @@ def payroll_fields(db: Session, emp: NexusEmployee) -> dict:
         # Where they work and how we know (Oct 20 2026) - shown beside the rule.
         "workState": _work_state_out(db, emp),
         "fullDayHours": float(getattr(row, "full_day_hours", 8) or 8) if row else 8.0,
-        "timeTrackingExempt": bool(_via),
+        "timeTrackingExempt": _exempt,
         "timeTrackingExemptVia": _via,
         "hourlyRate": float(getattr(row, "hourly_rate", 0) or 0) if row else 0.0,
         "monthlySalary": float(getattr(row, "monthly_salary", 0) or 0) if row else 0.0,
@@ -5761,9 +5762,24 @@ def employee_bod_log(eid: str, start: str = "", end: str = "",
 _WORK_MODES = {"onsite": 0, "remote": 1, "hybrid": 2}
 
 
-def _geofence_payload(emp: NexusEmployee) -> dict:
+# People > Time & Scheduling's Time Clock switches -> the nexus_employees column.
+_EXEMPT_FIELDS = {"monitoring": "monitoring_exempt", "bod": "bod_exempt", "timeTracking": "time_tracking_exempt"}
+
+
+def _exemptions(db: Session, emp: NexusEmployee) -> dict:
+    """Each Time Clock exemption: the person's own switch, and the role / group
+    that already turns it on for them ("" = none) - that one is changed in
+    Settings > Access, never here."""
+    from routers.timeclock import exempt_via
+    em = (emp.work_email or "").strip().lower()
+    return {key: {"own": bool(getattr(emp, col, 0)), "via": exempt_via(db, em, col) if em else ""}
+            for key, col in _EXEMPT_FIELDS.items()}
+
+
+def _geofence_payload(emp: NexusEmployee, db: Session) -> dict:
     code = int(emp.work_remote or 0)
     return {
+        "exemptions": _exemptions(db, emp),
         "mode": {1: "remote", 2: "hybrid"}.get(code, "onsite"),
         "remote": bool(code),   # builds older than Hybrid read only this
         # Allowed work sites (Sep 29): [] = any company site. workSiteId is
@@ -5815,7 +5831,7 @@ def get_geofence(eid: str, user: dict = Depends(require_hr_read), db: Session = 
         pool += db.query(HrWorkSite).filter(HrWorkSite.id.in_(pinned)).all()
     sites = [{"id": s.id, "name": s.name or "", "radiusM": int(s.radius_m or 150)}
              for s in pool if (s.latitude or "") and (s.longitude or "")]
-    return {"geofence": _geofence_payload(emp), "lastPunchLocation": last_loc, "workSites": sites}
+    return {"geofence": _geofence_payload(emp, db), "lastPunchLocation": last_loc, "workSites": sites}
 
 
 class GeofenceIn(BaseModel):
@@ -5833,6 +5849,10 @@ class GeofenceIn(BaseModel):
     radius_m: Optional[int] = None
     label:    Optional[str] = None
     source:   Optional[str] = None
+    # The person's own Time Clock exemptions (12/01/2026). Omitted = unchanged.
+    monitoring_exempt:    Optional[bool] = None
+    bod_exempt:           Optional[bool] = None
+    time_tracking_exempt: Optional[bool] = None
 
 
 @router.put("/employees/{eid}/geofence")
@@ -5844,7 +5864,16 @@ def set_geofence(eid: str, body: GeofenceIn, user: dict = Depends(require_hr_wri
     _assert_scope(emp, hr_scope(user, db))
     if body.mode is not None and body.mode not in _WORK_MODES:
         raise HTTPException(400, "Work mode must be On-Site, Remote or Hybrid.")
-    if body.mode is None and body.remote is None and body.work_site_id is None and body.work_site_ids is None:
+    exempts = {col: getattr(body, col) for col in _EXEMPT_FIELDS.values() if getattr(body, col) is not None}
+    for col, on in exempts.items():
+        setattr(emp, col, 1 if on else 0)
+    placing = not (body.mode is None and body.remote is None and body.work_site_id is None and body.work_site_ids is None)
+    if not placing and exempts:
+        # Only the exemptions changed: "Last changed by" stays about the work mode.
+        emp.updated_at = datetime.now(timezone.utc).isoformat()
+        db.commit(); db.refresh(emp)
+        return _geofence_payload(emp, db)
+    if not placing:
         raise HTTPException(400, "Personal work locations were retired - mark the person remote, "
                                  "or leave them on-site to punch from any company location.")
     if body.mode is not None:
@@ -5862,7 +5891,7 @@ def set_geofence(eid: str, body: GeofenceIn, user: dict = Depends(require_hr_wri
     emp.geofence_set_at = datetime.now(timezone.utc).isoformat()
     emp.updated_at = emp.geofence_set_at
     db.commit(); db.refresh(emp)
-    return _geofence_payload(emp)
+    return _geofence_payload(emp, db)
 
 
 # ---------------------------------------------------------------------------

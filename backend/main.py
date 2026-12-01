@@ -1669,6 +1669,10 @@ def _run_migrations():
             # Schedule Punch Out (Pranshu, 12/01/2026) - see the Postgres list.
             "ALTER TABLE time_bod ADD COLUMN scheduled_out VARCHAR DEFAULT ''",
             "ALTER TABLE time_bod ADD COLUMN scheduled_meta VARCHAR DEFAULT ''",
+            # Time Clock exemptions per person (Pranshu, 12/01/2026) - see the Postgres list.
+            "ALTER TABLE nexus_employees ADD COLUMN monitoring_exempt INTEGER DEFAULT 0",
+            "ALTER TABLE nexus_employees ADD COLUMN bod_exempt INTEGER DEFAULT 0",
+            "ALTER TABLE nexus_employees ADD COLUMN time_tracking_exempt INTEGER DEFAULT 0",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4022,6 +4026,11 @@ def _run_migrations():
         "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_out TEXT DEFAULT ''",
         # Where it was scheduled from - the clock-out carries it (Neil, 12/01/2026, via Pranshu).
         "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_meta TEXT DEFAULT ''",
+        # Time Clock exemptions per person (Pranshu, 12/01/2026), People > Time &
+        # Scheduling: each adds to the role / group flag of the same name.
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS monitoring_exempt INTEGER DEFAULT 0",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS bod_exempt INTEGER DEFAULT 0",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS time_tracking_exempt INTEGER DEFAULT 0",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

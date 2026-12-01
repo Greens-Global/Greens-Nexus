@@ -3604,24 +3604,21 @@ def _policy_dict(p: MonitoringPolicy) -> dict:
     }
 
 
-def _is_monitoring_exempt(db: Session, email: str) -> bool:
-    """True when the person belongs to any group flagged monitoring_exempt - used
-    for leadership, who clock in without sharing a screen and are not captured."""
-    gids = [m.group_id for m in db.query(NexusGroupMember.group_id)
-            .filter(NexusGroupMember.email == email).all()]
-    if not gids:
-        return False
-    return db.query(NexusGroup.id).filter(
-        NexusGroup.id.in_(gids), NexusGroup.monitoring_exempt == 1).first() is not None
+# The three Time Clock exemptions (monitoring_exempt, bod_exempt,
+# time_tracking_exempt) are set on a role / access group in Settings > Access
+# (Visesh, Oct 2) AND, since 12/01/2026 (Pranshu), on one person in People >
+# Time & Scheduling - the same column name on nexus_employees. A person is
+# exempt when their own flag or ANY group they belong to says so.
+def own_exempt(db: Session, email: str, flag: str) -> bool:
+    """True when the person's own record carries `flag` (People > Time & Scheduling)."""
+    em = (email or "").strip().lower()
+    return bool(em) and db.query(NexusEmployee.id).filter(
+        func.lower(NexusEmployee.work_email) == em, getattr(NexusEmployee, flag) == 1).first() is not None
 
 
-def time_tracking_exempt_via(db: Session, email: str) -> str:
-    """The name of the role / access group that makes this person exempt from
-    time tracking, or "" when they are tracked. Exempt = no time clock and no
-    timesheet (salaried leadership). Set per role in Settings > Access beside
-    the screen-share exemption (Visesh, Oct 2) - payroll_rates.time_tracking_exempt
-    is a legacy column and is no longer read. Any group the person belongs to
-    counts; a job role is named in preference to a plain access group."""
+def exempt_via(db: Session, email: str, flag: str) -> str:
+    """The name of the role / access group whose `flag` covers this person, or
+    "". A job role is named in preference to a plain access group."""
     em = (email or "").strip().lower()
     if not em:
         return ""
@@ -3629,38 +3626,50 @@ def time_tracking_exempt_via(db: Session, email: str) -> str:
             .filter(func.lower(NexusGroupMember.email) == em).all()]
     if not gids:
         return ""
-    rows = db.query(NexusGroup).filter(
-        NexusGroup.id.in_(gids), NexusGroup.time_tracking_exempt == 1).all()
+    rows = db.query(NexusGroup).filter(NexusGroup.id.in_(gids), getattr(NexusGroup, flag) == 1).all()
     if not rows:
         return ""
     rows.sort(key=lambda g: (0 if getattr(g, "is_job_role", 0) else 1, (g.name or "").lower()))
     return rows[0].name or "a role"
 
 
+def _is_exempt(db: Session, email: str, flag: str) -> bool:
+    return own_exempt(db, email, flag) or bool(exempt_via(db, email, flag))
+
+
+def _is_monitoring_exempt(db: Session, email: str) -> bool:
+    """Leadership and the like: clock in without sharing a screen, never captured."""
+    return _is_exempt(db, email, "monitoring_exempt")
+
+
+def time_tracking_exempt_via(db: Session, email: str) -> str:
+    """The role / access group that makes this person exempt from time tracking
+    (no time clock, no timesheet), or "" - their own flag is not a group, so
+    "" with is_time_tracking_exempt True means it is set on the person.
+    payroll_rates.time_tracking_exempt is a legacy column and is no longer read."""
+    return exempt_via(db, email, "time_tracking_exempt")
+
+
 def is_time_tracking_exempt(db: Session, email: str) -> bool:
-    """True when any group the person belongs to has time_tracking_exempt=1."""
-    return bool(time_tracking_exempt_via(db, email))
+    """True when the person, or any group they belong to, is time-tracking exempt."""
+    return _is_exempt(db, email, "time_tracking_exempt")
 
 
 def time_tracking_exempt_emails(db: Session) -> set:
-    """Every exempt member's email (lowercase), in two queries - for list views."""
+    """Every exempt person's email (lowercase), in three queries - for list views."""
+    out = {(e.work_email or "").strip().lower() for e in db.query(NexusEmployee.work_email)
+           .filter(NexusEmployee.time_tracking_exempt == 1).all() if e.work_email}
     gids = [g.id for g in db.query(NexusGroup.id).filter(NexusGroup.time_tracking_exempt == 1).all()]
-    if not gids:
-        return set()
-    return {(m.email or "").strip().lower() for m in db.query(NexusGroupMember.email)
-            .filter(NexusGroupMember.group_id.in_(gids)).all() if m.email}
+    if gids:
+        out |= {(m.email or "").strip().lower() for m in db.query(NexusGroupMember.email)
+                .filter(NexusGroupMember.group_id.in_(gids)).all() if m.email}
+    return out
 
 
 def _is_bod_exempt(db: Session, email: str) -> bool:
-    """True when the person belongs to any group/role flagged bod_exempt - they
-    skip the Beginning/End-of-day and break message prompts entirely (Neil,
+    """Skip the Beginning/End-of-day and break message prompts entirely (Neil,
     Aug 25: field workers who cannot type were blocked from clocking in)."""
-    gids = [m.group_id for m in db.query(NexusGroupMember.group_id)
-            .filter(NexusGroupMember.email == email).all()]
-    if not gids:
-        return False
-    return db.query(NexusGroup.id).filter(
-        NexusGroup.id.in_(gids), NexusGroup.bod_exempt == 1).first() is not None
+    return _is_exempt(db, email, "bod_exempt")
 
 
 _AGENT_FRESH_SEC = 180   # heartbeat is 60s; tolerate ~2 missed beats

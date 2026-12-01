@@ -250,7 +250,7 @@ export const DOCS = [
         title: 'Punch In for the Day',
         steps: [
           'Open Workday from the left menu. The Time Clock is the first card on Overview.',
-          'Click Punch In (or Play on the clock in the left menu). The first time, read the monitoring notice and acknowledge it. Write your Beginning of Day message when asked - unless your role is exempt, Nexus does not clock you in without it.',
+          'Click Punch In (or Play on the clock in the left menu). The first time, read the monitoring notice and acknowledge it. Write your Beginning of Day message when asked - unless you are exempt, Nexus does not clock you in without it.',
           'Allow location if your browser asks. On a phone this gives the most accurate location check.',
         ],
       },
@@ -259,7 +259,7 @@ export const DOCS = [
         steps: [
           'Click Start Break when you step away and say why in the Going on Break box - it posts to your Teams chat. The button changes to End Break.',
           'Click End Break when you are back.',
-          'Click Punch Out at the end of your day and write your End of Day message - the clock-out waits for it unless your role is exempt.',
+          'Click Punch Out at the end of your day and write your End of Day message - the clock-out waits for it unless you are exempt.',
         ],
       },
       {
@@ -2057,6 +2057,7 @@ export const DOCS = [
       { name: 'Performance on the Profile', desc: 'On a person\'s Overview, for their reporting chain and HR only: their numbers this quarter, their current goals and their reviews, with the signed copies of past ones. Anyone else does not see the section at all.' },
       { name: 'Who Sees a Review', desc: 'The employee sees their own self review, and the manager\'s review once HR shares it. Their manager reads the self review once it is submitted. Managers above read the manager\'s review once it is written and the self review once it is shared. HR sees everything. Ready for Promotion and the private note for HR are never shown to the employee or printed on their copy; the private note is seen only by HR and the person who wrote it.' },
       { name: 'Work Mode', desc: 'On an employee profile: On-Site, Remote (punch from anywhere) or Hybrid (their usual locations some days, remote on others - a punch at a company location counts at that site, anywhere else counts as Remote, never Out of Location). For On-Site and Hybrid, optionally click their usual locations - any number of them. A punch inside any company location counts as at that site; their usual sites only win where two sites overlap.' },
+      { name: 'Time Clock Exemptions', desc: 'On an employee profile, under Time & Scheduling > Time Clock: the same three exemptions a role has, for this one person - Exempt From Screen-Share Monitoring, Skip Day and Break Messages, and Exempt From Time Tracking (no time clock, no Time Sheet). Each switch saves on click. One their role already turns on shows on and locked with the role named; change that one on the role in Settings > Access.' },
     ],
     manager: {
       title: 'HR & Admins',
