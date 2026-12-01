@@ -1459,10 +1459,18 @@ def accept_unsigned_corrections(db: Session, now_utc: datetime | None = None) ->
 # ── The document and the envelope ────────────────────────────────────────────
 
 # What the employee attests to by signing, printed just above their signature
-# line (Charmi, Oct 1 - the paper time sheet; Pranshu, Oct 20 - "in this pay
-# period"). US staff read BREAK_STATEMENT right after it, as one paragraph.
+# line as one paragraph (Charmi, Oct 1 - the paper time sheet; Pranshu, Oct 20
+# - "in this pay period"; Neil, 12/01/2026 - the injury sentence). US staff read
+# BREAK_STATEMENT between the two; everyone else reads the two alone.
 EMPLOYEE_ATTESTATION = ("By execution and signature of this time sheet, I agree I have reviewed this "
                         "time sheet, and agree in this pay period that the hours stated are accurate and correct.")
+INJURY_STATEMENT = ("I did not suffer any work-related injury or illness during this pay period that I "
+                    "have not already reported to my supervisor.")
+
+
+def attestation_text(us: bool) -> str:
+    """The whole statement above the employee's signature line."""
+    return " ".join([EMPLOYEE_ATTESTATION] + ([BREAK_STATEMENT] if us else []) + [INJURY_STATEMENT])
 
 
 def _sig_fields(spot: dict) -> list:
@@ -1605,7 +1613,7 @@ def build_pdf(db: Session, r: TimesheetReview, card: dict | None = None, paper_b
         # rest break statement is boxed with the attestation just above the
         # signature, so signing confirms it (on_progress records it). A missed
         # break is reported instead of signing (claim_breaks).
-        "attestation": [f"{EMPLOYEE_ATTESTATION} {BREAK_STATEMENT}" if ca else EMPLOYEE_ATTESTATION],
+        "attestation": [attestation_text(ca)],
         "sign_note": ["A missed meal or rest break is reported instead of signing: the time sheet goes back "
                       "to the manager, who adds the premium pay."] if ca and can_report_breaks(db, r) else [],
         # Every step with who and when (Oct 16, Neil: "manager Sahil approved

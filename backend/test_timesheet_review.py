@@ -354,6 +354,7 @@ class SigningTests(ReviewCase):
         text = " ".join(t for t, _y in found)
         self.assertIn("By execution and signature of this time sheet, I agree I have reviewed this", text)
         self.assertIn("accurate and correct.", text)
+        self.assertIn("have not already reported to my supervisor.", text)      # Neil, 12/01/2026
         y_of = {t: y for t, y in found}
         height = float(page.mediabox.height)
         sign_top = height - tsr._sig_fields(spot)[0]["y"] * height   # top edge of the employee's signature field
@@ -442,6 +443,11 @@ class SigningTests(ReviewCase):
         self.assertFalse(tsr.needs_break_attestation(self.db, r))
         self.assertNotIn(tsr.BREAK_STATEMENT, text())
         self.assertIn("By execution and signature of this time sheet", text())      # the attestation always
+        self.assertIn("I did not suffer any work-related injury or illness", text())  # injury sentence too
+        self.assertEqual(tsr.attestation_text(False),
+                         f"{tsr.EMPLOYEE_ATTESTATION} {tsr.INJURY_STATEMENT}")
+        self.assertEqual(tsr.attestation_text(True),
+                         f"{tsr.EMPLOYEE_ATTESTATION} {tsr.BREAK_STATEMENT} {tsr.INJURY_STATEMENT}")
         emp.country = ""                         # not set: the company's country decides
         self.db.query(models.HrEntity).filter_by(id=ENTITY).one().country = "US"
         self.db.commit()
