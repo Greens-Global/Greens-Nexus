@@ -1629,7 +1629,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       {/* Time off */}
 
       {tab === 'timeoff' && (<>
-      <LeaveBalanceCard balance={leaveBal} />
+      <LeaveBalanceCard balance={leaveBal} requests={Array.isArray(timeoff) ? timeoff : null} history />
       <div style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, padding: '16px 18px', marginBottom: 12, boxShadow: 'var(--wk-shadow)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 14 }}>
           <span className="wkc-chip"><CalendarDays size={14} /></span>

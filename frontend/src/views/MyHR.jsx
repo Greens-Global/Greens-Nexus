@@ -11,7 +11,7 @@ import { api } from '../api';
 import { SkeletonBlocks, Spinner, CountSkeleton } from '../components/AsyncState';
 import { formatDate, formatDateLong } from '../lib/datetime';
 import { approvedLeaveDays, fmtDays } from '../lib/workdayStats';
-import { fmtLeave } from '../components/LeaveBalances';
+import { LeaveBalanceCard } from '../components/LeaveBalances';
 import EgnytePreview from '../egnyte/EgnytePreview';
 import { canPreview } from '../egnyte/lib';
 import MyShifts from '../components/MyShifts';
@@ -440,17 +440,10 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   // requests; ticket rows use StatusLabel).
   const chip = (s) => { const m = STATUS_META[s] || STATUS_META.pending; return <span style={{ padding: '2px 10px', borderRadius: 14, fontSize: 11, fontWeight: 700, background: m.bg, color: m.fg, flexShrink: 0 }}>{m.label}</span>; };
   const pendingCount = Array.isArray(leave) ? leave.filter(r => r.status === 'pending').length : 0;
-  // The paid-leave balance once HR has balances on (the Time Off tab's
-  // payload, handed in by TimeClock so both surfaces read the same numbers).
-  // A bucket outside the policy stays out.
-  const balBits = leaveBalance?.live
-    ? ['vacation', 'sick']
-        .filter(k => leaveBalance[k] && leaveBalance[k].method !== 'none')
-        .map(k => `${fmtLeave(leaveBalance[k].available, leaveBalance.policy)} ${k === 'sick' ? 'sick' : 'vacation'}`)
-    : [];
   // The year's time off rides My Schedule's week line (Neil, 11/08/2026 - the
   // Time Off This Year tile went): the figure opens the Time Off tab, the
-  // balance and the pending count follow it.
+  // pending count follows it. The balances are their own section (Neil,
+  // 12/01/2026), under My Profile.
   const timeOffTrail = (
     <>
       Time off this year:{' '}
@@ -458,7 +451,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
         title={`Approved time off in ${yr}, counted in working days (Mon-Fri). A partial day counts as its share of an 8-hour day. Opens Time Off.`}>
         {leaveLabel}
       </button>
-      {balBits.length ? ` · ${balBits.join(' · ')} left` : ''}{pendingCount ? ` · ${pendingCount} pending` : ''}
+      {pendingCount ? ` · ${pendingCount} pending` : ''}
     </>
   );
   const clockParts = typeof clock === 'function' ? clock() : null;
@@ -615,6 +608,13 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   </div>
                 )}
               </div>
+
+              {/* Time Off (Neil, 12/01/2026): what vacation and sick time is
+                  left to take - the Time Off tab's own rows (LeaveBalanceCard,
+                  the same payload TimeClock hands both tabs). Nothing until
+                  HR turns balances on. */}
+              <LeaveBalanceCard balance={leaveBalance} requests={Array.isArray(leave) ? leave : null}
+                onRequest={onOpenTimeOff} className="dash-card" />
 
               {/* More Details (Oct 27 2026): the fields HR shares with employees -
                   nothing at all until there is one. */}

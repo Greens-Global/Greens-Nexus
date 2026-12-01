@@ -118,7 +118,7 @@ describe('Workday Overview with the Time Clock', () => {
     expect(await screen.findByRole('button', { name: 'Reason: Personal' })).toBeTruthy();
   }, SLOW);
 
-  it('shows the paid-leave balance on the week line once HR has balances on (11/02, line since 11/08)', async () => {
+  it('shows the balances as their own Time Off section, not on the week line (Neil, 12/01/2026)', async () => {
     globalThis.__answers.leaveMyBalance = {
       live: true,
       policy: { name: 'US Hourly' },
@@ -127,7 +127,13 @@ describe('Workday Overview with the Time Clock', () => {
     };
     await renderWorkday('overview');
     await screen.findByText('My Schedule');
-    await waitFor(() => expect(document.querySelector('[data-trail]')?.textContent).toContain('Time off this year: 0d · 51h 04m vacation · 2h 00m sick left'));
+    const section = await screen.findByRole('region', { name: 'Time Off' });
+    expect(within(section).getByRole('group', { name: 'Vacation' }).textContent).toContain('51h 04m');
+    expect(within(section).getByRole('group', { name: 'Sick' }).textContent).toContain('2h 00m');
+    await waitFor(() => expect(document.querySelector('[data-trail]')?.textContent).toMatch(/^Time off this year: 0d$/));
+    // Request opens the Time Off tab's form.
+    fireEvent.click(within(section).getByRole('button', { name: 'Request' }));
+    expect(await screen.findByRole('button', { name: 'Reason: Personal' })).toBeTruthy();
   }, SLOW);
 
   it('keeps the plain time-off figure while balances are not set up', async () => {
