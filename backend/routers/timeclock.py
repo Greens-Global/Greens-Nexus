@@ -2017,6 +2017,41 @@ def team_timesheet(start: str = "", end: str = "",
     return _no_pay(db, user, {"rows": rows})
 
 
+@router.get("/team/former")
+def team_former(user: dict = Depends(require_team_read), db: Session = Depends(get_db)):
+    """People who left (inactive / offboarded) and have punches - SwipeClock
+    history included - inside the caller's team scope, each with the first
+    and last day they punched (Charmi, 12/02/2026: "we should be able to see
+    time cards for the inactive ones too"). The Payroll list lists someone
+    only for a period they worked in (_left_before), so the screen finds a
+    leaver here and opens the period of their last day. Names and days only."""
+    from sqlalchemy import func
+    vis = _visible_emails(db, user)
+    gone = {(e.work_email or "").lower(): e for e in db.query(NexusEmployee).all()
+            if e.work_email and (e.status or "active") in ("inactive", "offboarded")}
+    if vis is not None:
+        vis = {(v or "").lower() for v in vis}
+        gone = {em: e for em, e in gone.items() if em in vis}
+    if not gone:
+        return {"rows": []}
+    low = func.lower(TimePunch.employee_email)
+    span = (db.query(low, func.min(TimePunch.local_date), func.max(TimePunch.local_date))
+            .filter(TimePunch.voided == 0, low.in_(list(gone)))
+            .group_by(low).all())
+    rates = {(r.employee_email or "").lower(): (getattr(r, "pay_type", None) or "hourly")
+             for r in db.query(PayrollRate).all()}
+    rows = []
+    for em, first, last in span:
+        e = gone.get(em)
+        if e is None:
+            continue
+        rows.append({"email": e.work_email, "name": f"{e.first_name or ''} {e.last_name or ''}".strip() or em,
+                     "firstDay": first or "", "lastDay": last or "",
+                     "payType": rates.get(em, "hourly")})
+    rows.sort(key=lambda r: r["name"].lower())
+    return {"rows": rows}
+
+
 def _team_review_status(db: Session, emails: list, start: str, end: str) -> tuple[dict, set]:
     """({email: {"status", "agreedAt"}}, {finalized emails}) for the team list.
     The review that counts is the one whose period holds the MIDDLE day of
