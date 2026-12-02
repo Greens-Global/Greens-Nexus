@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { crisisCheck } from '../lib/crisisSupport';
 import {
-  User, Phone, Mail, Heart, CalendarDays, Network, BadgeCheck,
+  User, Phone, Mail, Heart, CalendarDays, Network,
   FileText, Download, Pencil, Check, X,
   Banknote, MessageSquarePlus, Package, ArrowRight,
   HardDrive, Folder, FolderOpen, ChevronRight, ChevronLeft, Eye,
@@ -11,7 +11,7 @@ import { api } from '../api';
 import { SkeletonBlocks, Spinner, CountSkeleton } from '../components/AsyncState';
 import { formatDate, formatDateLong } from '../lib/datetime';
 import { approvedLeaveDays, fmtDays } from '../lib/workdayStats';
-import { fmtLeave } from '../components/LeaveBalances';
+import { LeaveBalanceCard } from '../components/LeaveBalances';
 import EgnytePreview from '../egnyte/EgnytePreview';
 import { canPreview } from '../egnyte/lib';
 import MyShifts from '../components/MyShifts';
@@ -440,17 +440,10 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   // requests; ticket rows use StatusLabel).
   const chip = (s) => { const m = STATUS_META[s] || STATUS_META.pending; return <span style={{ padding: '2px 10px', borderRadius: 14, fontSize: 11, fontWeight: 700, background: m.bg, color: m.fg, flexShrink: 0 }}>{m.label}</span>; };
   const pendingCount = Array.isArray(leave) ? leave.filter(r => r.status === 'pending').length : 0;
-  // The paid-leave balance once HR has balances on (the Time Off tab's
-  // payload, handed in by TimeClock so both surfaces read the same numbers).
-  // A bucket outside the policy stays out.
-  const balBits = leaveBalance?.live
-    ? ['vacation', 'sick']
-        .filter(k => leaveBalance[k] && leaveBalance[k].method !== 'none')
-        .map(k => `${fmtLeave(leaveBalance[k].available, leaveBalance.policy)} ${k === 'sick' ? 'sick' : 'vacation'}`)
-    : [];
   // The year's time off rides My Schedule's week line (Neil, 11/08/2026 - the
   // Time Off This Year tile went): the figure opens the Time Off tab, the
-  // balance and the pending count follow it.
+  // pending count follows it. The balances are their own section (Neil,
+  // 12/01/2026), under My Profile.
   const timeOffTrail = (
     <>
       Time off this year:{' '}
@@ -458,7 +451,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
         title={`Approved time off in ${yr}, counted in working days (Mon-Fri). A partial day counts as its share of an 8-hour day. Opens Time Off.`}>
         {leaveLabel}
       </button>
-      {balBits.length ? ` · ${balBits.join(' · ')} left` : ''}{pendingCount ? ` · ${pendingCount} pending` : ''}
+      {pendingCount ? ` · ${pendingCount} pending` : ''}
     </>
   );
   const clockParts = typeof clock === 'function' ? clock() : null;
@@ -533,6 +526,15 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
             {/* ── Left rail: contact, equipment, documents ── (minWidth 0: a long line
                 must wrap, not widen the column past a phone) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+              {/* Time Off (Neil, 12/01/2026): what vacation and sick time is
+                  left to take - the Time Off tab's own rows (LeaveBalanceCard,
+                  the same payload TimeClock hands both tabs). Nothing until
+                  HR turns balances on. It leads the column (UI pass,
+                  12/02/2026): the balance is what people come to check, the
+                  profile below it is what they already know. */}
+              <LeaveBalanceCard balance={leaveBalance} requests={Array.isArray(leave) ? leave : null}
+                onRequest={onOpenTimeOff} className="dash-card" />
+
               {/* My Profile, compact (Neil, 11/08/2026, after seeing the
                   cleanup): the header row, Reports to and Start date, then
                   Contact & Emergency as the old card had it - the one thing
@@ -546,11 +548,6 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                     <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>{profile.firstName} {profile.lastName}</div>
                     <div style={{ fontSize: 13, color: 'var(--muted)' }}>{[profile.jobTitle, profile.department].filter(Boolean).join(' · ')}</div>
                   </div>
-                  {profile.status === 'active' && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 14, fontSize: 11, fontWeight: 700, background: 'hsla(var(--color-green),0.12)', color: 'hsl(var(--color-green))' }}>
-                      <BadgeCheck size={12} /> Active
-                    </span>
-                  )}
                 </div>
                 {/* No employee code here (Neil, Oct 1): it is only used for
                     Intacct reporting, so it stays in People for HR and
@@ -746,7 +743,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   week, swap/offer requests and availability. Beside (never
                   above) your details column, so the clock stays where it is. */}
               <div className="dash-card myhr-span2" id="myhr-schedule" style={{ scrollMarginTop: 80 }}>
-                {cardHead('My Schedule', 'Your shifts this week, and your group\'s')}
+                {cardHead('My Schedule')}
                 <MyShifts embedded focusConfirm={focusConfirm} trail={timeOffTrail} />
               </div>
 
