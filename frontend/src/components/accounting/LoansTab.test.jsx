@@ -137,10 +137,30 @@ describe('LoansTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Customize/ }));
     fireEvent.click(screen.getByLabelText(/Show Closed Loans/));
     expect((await screen.findAllByText('Old Wells Fargo')).length).toBeGreaterThan(0);
-    expect(screen.getByText('By Lender')).toBeTruthy();
+    // 12/02/2026 (Neil): no By Lender / By Entity boxes - the bar's Lender and Entities filters instead.
+    expect(screen.queryByText('By Lender')).toBeNull();
+    expect(screen.queryByText('By Entity')).toBeNull();
     expect(screen.getByText('Maturities - Next 24 Months')).toBeTruthy();
     expect(api.getLoansReview).toHaveBeenCalledTimes(1);
     expect(api.getLoansReview.mock.calls[0][0]).toMatchObject({ from: expect.stringMatching(/^\d{4}-\d{2}-01$/), to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), entities: [] });
+  });
+
+  it('filters by lender from the top bar; the totals and the export follow (Neil, 12/02/2026)', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    fireEvent.click(screen.getByRole('button', { name: 'Lenders' }));
+    const list = await screen.findByRole('listbox', { name: 'Lenders' });
+    // The open loans' lenders; the closed one is not offered while closed loans are hidden.
+    expect(within(list).queryByRole('option', { name: /Old Wells Fargo/ })).toBeNull();
+    fireEvent.click(within(list).getByRole('option', { name: /^Chase/ }));
+    fireEvent.click(within(list).getByRole('option', { name: /^F&M Bank/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Lenders' }).textContent).toContain('2 lenders');
+    expect(screen.queryAllByText('Golden 1 Credit Union').filter((el) => el.closest('tbody.loan')).length).toBe(0);
+    const total = screen.getByText('Total').closest('tr');
+    // F&M 1,252,000 + Chase 400,000.
+    expect(within(total).getByText('1,652,000.00')).toBeTruthy();
+    expect(_test.visibleLoans(review.loans, { lenders: ['Chase'] }).map((r) => r.id)).toEqual(['FL2']);
   });
 
   it('has the standard table view: a value list narrows the loans, the totals follow, a hidden detail column can be shown, the export follows the view (10/23, item 01)', async () => {

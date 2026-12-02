@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Database, FileText, FolderOpen, FolderUp, Mail, PenLine, Pencil } from 'lucide-react';
+import { ChevronRight, Database, FileText, FolderOpen, FolderUp, Landmark, Mail, PenLine, Pencil } from 'lucide-react';
 import { api } from '../../api';
-import Amount, { Figure, formatAmount, parseAmountInput } from './Amount';
+import Amount, { formatAmount, parseAmountInput } from './Amount';
 import { formatDate } from '../../lib/datetime';
-import { BarMore, BarSearch, BarSummary, ColumnResizer, ControlBar, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, Pager, PeriodStepper, SyncButton, control, fitSelect, widest } from './reportControls';
-import { useColumnWidths, useCustomizePrefs, useFitHeight, usePaged } from './tableHooks';
+import { BarMore, BarSearch, BarSummary, ControlBar, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, Pager, PeriodStepper, SyncButton, ValuesPicker, control, fitSelect, widest } from './reportControls';
+import { useCustomizePrefs, useFitHeight, usePaged } from './tableHooks';
 import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './tableView';
 import { useTableSync } from './tableSync';
 import { ColumnFilterRow, useColumnFilters } from './columnFilters';
@@ -129,6 +129,8 @@ const NAME_BAND = { lender: [180, 300], entity: [160, 260] };
 const dash = <span style={{ color: 'var(--text-muted)' }}>-</span>;
 const KIND = { external: 'External', intercompany: 'Intercompany', given: 'Loan Given' };
 
+// A loan with no lender typed, as the Lender filter lists it.
+const NO_LENDER = '(No Lender)';
 const TYPES = [['all', 'Internal and External'], ['external', 'External Only'], ['internal', 'Internal Only']];
 const dscrText = (v) => (v == null ? '-' : `${v.toFixed(2)}x`);
 /** "1.12x - Below 1.25x" when the covenant breaks: the words, never the color alone. */
@@ -154,11 +156,14 @@ export const notAvailable = (e) => e?.status === 503 || /not configured|not avai
 // The amortization schedule and the stress test open from the loan's sheet
 // (LoanSheet.jsx, 11/19/2026), over it.
 
-/** The loans the filters let through, closed ones only when asked for. */
-export function visibleLoans(loans, { type = 'all', text = '', showClosed = false } = {}) {
+/** The loans the filters let through, closed ones only when asked for.
+ *  `lenders` (12/02/2026): the names picked in the bar's Lender filter, [] = all. */
+export function visibleLoans(loans, { type = 'all', text = '', showClosed = false, lenders = [] } = {}) {
   const q = text.trim().toLowerCase();
+  const pick = new Set(lenders);
   return loans.filter((r) => (showClosed || !r.closed)
     && (type === 'all' || (type === 'internal') === !!r.internal)
+    && (!pick.size || pick.has(r.lender || NO_LENDER))
     && (!q || [r.lender, r.loanNo, r.entityName, r.entityCode, r.glAccount, r.vendorName, r.vendorId, r.notes].some((v) => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -166,22 +171,6 @@ export function visibleLoans(loans, { type = 'all', text = '', showClosed = fals
  *  active loans missing their terms, so the weighted rate, the maturity chart
  *  and the stress test cannot work them out). A closed loan needs none. */
 export const missingTerms = (r) => !r.closed && (r.ratePct == null || !r.maturity || r.monthlyPayment == null);
-
-/** Totals by lender or by entity over the loans shown. */
-export function groupTotals(rows, key, labelKey) {
-  const by = new Map();
-  rows.forEach((r) => {
-    const k = r[key] || '';
-    if (!by.has(k)) by.set(k, { key: k, label: r[labelKey] || k || '(no lender)', loans: 0, balance: 0, debtServiceT12: 0, noiT12: 0, entities: new Set(), wired: [] });
-    const g = by.get(k);
-    g.loans += 1;
-    if (r.wiring === 'ok' && r.glAccount) g.wired.push({ account: r.glAccount, location: r.entityCode });
-    g.balance += r.balance || 0;
-    g.debtServiceT12 += r.debtServiceT12 || 0;
-    if (!g.entities.has(r.entityCode)) { g.entities.add(r.entityCode); g.noiT12 += r.noiT12 || 0; }
-  });
-  return [...by.values()].map((g) => ({ ...g, dscr: g.debtServiceT12 > 0.005 ? Math.round((g.noiT12 / g.debtServiceT12) * 100) / 100 : null })).sort((a, b) => b.balance - a.balance);
-}
 
 // The loans on screen as a table for linesFile (Excel / CSV / PDF and the
 // Email / Save to Files dialog) - the Reports tab's export path.
@@ -289,32 +278,6 @@ function ClosedToggle({ checked, onChange, closedCount }) {
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: 2 }} />
       <span>Show Closed Loans<span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{`Loans with nothing owed as of the date, or marked inactive${closedCount ? ` (${closedCount} now)` : ''}.`}</span></span>
     </label>
-  );
-}
-
-function Totals({ title, rows, onDrill }) {
-  const cw = useColumnWidths(title === 'By Lender' ? 'loans-by-lender' : 'loans-by-entity', {}, { min: 50 });
-  const th = (key, label, style) => <th aria-label={label} style={headStyle(cw.width(key), style)}>{label}<ColumnResizer {...cw.resizer(key, `${title} ${label}`)} /></th>;
-  return (
-    <section style={{ display: 'grid', gap: 6, minWidth: 0 }} aria-label={title}>
-      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{title}</h3>
-      <div className="req-table-wrapper">
-      <table className="req-table acct-loan-totals" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        <thead><tr>{th('name', title === 'By Lender' ? 'Lender' : 'Entity')}{th('loans', 'Loans', { ...num, minWidth: 52 })}{th('balance', 'Balance', { ...num, minWidth: 120 })}{th('ds', 'Debt Service (T12)', { ...num, minWidth: 120 })}{th('noi', 'NOI (T12)', { ...num, minWidth: 110 })}{th('dscr', 'DSCR', { ...num, minWidth: 64 })}</tr></thead>
-        <tbody>
-          {rows.map((g) => (
-            <tr key={g.key || g.label}>
-              <td style={{ minWidth: 150, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{g.label || '(no lender)'}</td><td style={num}>{g.loans}</td>
-              <td style={num} title={g.wired.length < g.loans ? 'Loans kept by hand have no ledger lines; the lines are the wired loans\' principal accounts' : undefined}>{g.wired.length
-                ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind the ${title} balance of ${g.label || '(no lender)'}`} onClick={() => onDrill(g)}><Amount value={g.balance} /></button>
-                : <Amount value={g.balance} />}</td><td style={num}><Amount value={g.debtServiceT12} zero="dash" /></td>
-              <td style={num}><Amount value={g.noiT12} zero="dash" /></td><td style={num}><Figure text={dscrText(g.dscr)} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      </div>
-    </section>
   );
 }
 
@@ -461,6 +424,7 @@ export default function LoansTab({ canEdit = false }) {
   const [period, setPeriod] = useState(firstPeriod);
   const [picked, setPicked] = useState([]);
   const [type, setType] = useState('all');
+  const [lenders, setLenders] = useState([]);   // the Lender filter (12/02/2026)
   const [text, setText] = useState('');
   const [entities, setEntities] = useState([]);
   const [limited, setLimited] = useState(false);
@@ -528,10 +492,12 @@ export default function LoansTab({ canEdit = false }) {
 
   const all = useMemo(() => review?.loans || [], [review]);
   const filtered = useMemo(() => {
-    const base = visibleLoans(all, { type, text, showClosed });
+    const base = visibleLoans(all, { type, text, showClosed, lenders });
     return needTerms ? base.filter(missingTerms) : base;
-  }, [all, type, text, showClosed, needTerms]);
-  const missingCount = useMemo(() => visibleLoans(all, { type, text, showClosed }).filter(missingTerms).length, [all, type, text, showClosed]);
+  }, [all, type, text, showClosed, lenders, needTerms]);
+  const missingCount = useMemo(() => visibleLoans(all, { type, text, showClosed, lenders }).filter(missingTerms).length, [all, type, text, showClosed, lenders]);
+  // The lenders the Lender filter offers: those of the loans read (closed ones only while shown).
+  const lenderNames = useMemo(() => [...new Set(all.filter((r) => showClosed || !r.closed).map((r) => r.lender || NO_LENDER))], [all, showClosed]);
   const offers = useMemo(() => (canEdit ? offersFor(suggested.list, all) : []), [canEdit, suggested, all]);
   // Each offer through the ordinary loan save, one after another; what did not save is said.
   const fillOffers = async (chosen) => {
@@ -563,10 +529,11 @@ export default function LoansTab({ canEdit = false }) {
   const unavailable = error && notAvailable(error);
   const to = review?.to || period.to;
   const from = review?.from || period.from;
-  const entityLabel = !picked.length ? (limited ? 'All My Entities' : 'All Entities')
-    : picked.length === 1 ? `${entities.find((o) => o.code === picked[0])?.name || 'Unnamed'} (${picked[0]})` : `${picked.length} entities`;
+  const entityLabel = (!picked.length ? (limited ? 'All My Entities' : 'All Entities')
+    : picked.length === 1 ? `${entities.find((o) => o.code === picked[0])?.name || 'Unnamed'} (${picked[0]})` : `${picked.length} entities`)
+    + (!lenders.length ? '' : lenders.length === 1 ? ` · ${lenders[0]}` : ` · ${lenders.length} lenders`);
   // Rows per Page (Customize): the page shown; totals and exports keep every row.
-  const paged = usePaged(rows, custom.pageSize, [period.from, period.to, picked, type, text, showClosed, needTerms, tv.state, JSON.stringify(boxes.typed)]);
+  const paged = usePaged(rows, custom.pageSize, [period.from, period.to, picked, lenders, type, text, showClosed, needTerms, tv.state, JSON.stringify(boxes.typed)]);
   // A figure read from a ledger account opens its lines in Reports (item 33),
   // the way the dashboard's Close tab does.
   const drill = (e, account, accountName, entity, range) => {
@@ -617,7 +584,6 @@ export default function LoansTab({ canEdit = false }) {
       default: return null;
     }
   };
-  const drillGroup = (g) => drillMany(null, `${g.label || '(no lender)'} - Balance`, `The principal accounts of ${g.wired.length} wired ${g.wired.length === 1 ? 'loan' : 'loans'} as of ${formatDate(to)}`, g.wired, false);
   const openLoan = all.find((r) => r.id === openId) || null;
   const onPeriod = (p) => {
     if (p.preset && p.preset !== 'custom') { const [f, t] = presetRange(p.preset).map(iso); setPeriod({ preset: p.preset, from: f, to: t }); return; }
@@ -664,8 +630,7 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .acct-term { text-decoration-style: dotted; }
         .acct-loans .acct-term-add { color: var(--wk-brand, #2b45e1); text-decoration: none; font-weight: 600; }
         .acct-loans .acct-term:hover { color: var(--wk-brand, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
-        .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }
-        .acct-loan-totals td { padding-top: 6px; padding-bottom: 6px; vertical-align: middle; }${FILTER_CSS}
+        .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }${FILTER_CSS}
       `}</style>
       <div className="scroll-tabs" role="tablist" aria-label="Loans & Financing" style={{ display: 'flex', gap: 6 }}>
         {[['loans', 'Loans'], ['stress', 'Stress Test'], ['planning', 'Loan Planning']].map(([k, l]) => (
@@ -678,15 +643,18 @@ export default function LoansTab({ canEdit = false }) {
           Columns, the type, the summary, Entities and Sync, then Export. The
           search is an icon until used. */}
       <ControlBar style={{ padding: '4px 0 8px', borderBottom: '1px solid var(--border-color)' }}>
-        <BarMore level={4} active={picked.length ? 1 : 0}>
-        <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} />
-        </BarMore>
+        {/* 12/02/2026 (Neil): the filters stay on the bar - Entities never folds into More. */}
+        <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />
         <PeriodStepper config={period} period="range" onChange={onPeriod} />
         {view === 'loans' && <>
         {/* Charmi, Teams 11/05/2026 ("I do not see the Internal, External Filter"): it stays on the bar, never folded into More. */}
         <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Internal or External" style={{ ...control, ...fitSelect(TYPES.find(([k]) => k === type)?.[1], { base: widest(TYPES.map(([, l]) => l)) }), color: type === 'all' ? 'var(--text-primary)' : 'var(--wk-brand, #2b45e1)' }}>
           {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
+        {/* 12/02/2026 (Neil): "The lender box and the entity box should not be there at all ... it should
+            just be a filter at the top bar." By Lender / By Entity are gone; Entities (above) and Lender filter the list. */}
+        <ValuesPicker values={lenderNames} value={lenders} onChange={setLenders} allLabel="All Lenders" noun="lenders" ariaLabel="Lenders"
+          placeholder="Search lender" empty="No lenders on the loans read." Icon={Landmark} fold={false} />
         {/* 11/19/2026: the loans whose Rate, Maturity or Monthly Payment is not typed yet, one click away. */}
         {(missingCount > 0 || needTerms) && (
           <button type="button" className="secondary-btn" aria-pressed={needTerms} onClick={() => setNeedTerms((v) => !v)}
@@ -890,12 +858,6 @@ export default function LoansTab({ canEdit = false }) {
         </div>
       )}
 
-      {view === 'loans' && !loading && rows.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '18px 28px', marginTop: 8 }}>
-          <Totals title="By Lender" rows={groupTotals(rows, 'lender', 'lender')} onDrill={drillGroup} />
-          <Totals title="By Entity" rows={groupTotals(rows, 'entityCode', 'entityName')} onDrill={drillGroup} />
-        </div>
-      )}
       {view === 'loans' && !loading && rows.length > 0 && <Maturities month={to.slice(0, 7)} rows={rows.filter((r) => !r.closed)} />}
       {/* 11/21/2026 (Neil): who stands behind the loans shown - nothing until one has a guarantee record. */}
       {view === 'loans' && !loading && rows.length > 0 && <LoanGuarantees rows={rows} />}
@@ -935,4 +897,4 @@ export function SetupDialog({ month, asof, onClose, onCreated, pollMs = POLL_MS 
   return <LoanSetupDialog asof={date} onClose={onClose} onCreated={onCreated} pollMs={pollMs} />;
 }
 
-export const _test = { dscrText, visibleLoans, groupTotals, loansTable, termBody, interestTitle };
+export const _test = { dscrText, visibleLoans, loansTable, termBody, interestTitle };
