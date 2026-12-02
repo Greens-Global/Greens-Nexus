@@ -492,13 +492,19 @@ keep the diff minimal.
   shows ONE scroll bar: while it is open the page's own bar and html's
   stable gutter are taken off and the body is padded by the same width, so
   nothing behind it moves.
-  The phone menu (`MobileMenu.jsx`) opens on ONE row - the web's own time
-  clock (`SidebarClock`, the same component as the computer's sidebar, never
-  a phone copy or the old chip; Neil, 11/13/2026) and the close button - then
-  the modules: no N tile or wordmark, no photo, name, job title or tier mark
-  (Neil, 11/13/2026: "Not adding any value just adding bloat"; the phone
-  header already says NEXUS beside it); the header's photo is the way to the
-  profile.
+  The phone menu (`MobileMenu.jsx`) opens on ONE row - the Nexus N and
+  "Nexus" (tap = Dashboard) on the left and the close button on the right
+  (Neil, 12/02/2026: "isn't showing Nexus at the top or the logo", reversing
+  his 11/13/2026 "no N tile or wordmark") - then the web's own time clock
+  under it (`SidebarClock`, the same component as the computer's sidebar,
+  never a phone copy or the old chip; Neil, 11/13/2026), then the modules: no
+  photo, name, job title or tier mark (Neil, 11/13/2026: "Not adding any
+  value just adding bloat"); the header's photo is the way to the profile.
+  The N is sized to the icons under it, never larger (Neil, 12/02/2026:
+  "shrink the size of the icon ... more symmetrically appropriate"): 24px on
+  the rail and 26px in the phone menu, so its drawn width is the module
+  icons' width, centered on their column, with "Nexus" starting where the
+  module names start (`.sidebar .dk-mark`, `.mobile-menu-brand` in style.css).
 - **Quick Actions is the bolt (Neil, 11/12/2026, mock
   https://claude.ai/artifact/KKVpfc4ZqEjyaTUF3DDoDj):** the green bolt in
   the top header (where the "+" Create menu was, Oct 29 2026) starts things

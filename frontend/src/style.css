@@ -2632,9 +2632,18 @@ html { overflow-x: hidden; }
    rail's groups in order, and no chevron on a row that simply goes
    somewhere (only a row that opens a list keeps one). Someone with no time
    clock gets the close button alone at the right. */
-.mobile-menu-head { display: flex; align-items: flex-start; gap: 6px; padding: 12px 6px 6px 16px; border-bottom: 1px solid var(--line); }
+.mobile-menu-head { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 12px 6px 6px 16px; border-bottom: 1px solid var(--line); }
+/* The brand row (Neil, 12/02/2026): the N (26px; its ink 19px wide, the
+   module icons' width) centered on the icons' column, "Nexus" level with the
+   module names, the close button on the right, all on one center line. */
+.mobile-menu-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.mobile-menu-brand { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 6px 8px 6px 4px; background: none; border: 0; border-radius: 10px; color: inherit; cursor: pointer; font: inherit; }
+.mobile-menu-brand .dk-mark { width: 26px; height: 26px; }
+.mobile-menu-brand .company-name { font-weight: 800; font-size: 18px; letter-spacing: -.01em; color: var(--ink); line-height: 1; }
+.mobile-menu-brand:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.mobile-menu-top .mobile-menu-close { margin: 0; display: flex; align-items: center; justify-content: center; }
 .mm-kicker { font-family: var(--wk-font); font-size: 12px; font-weight: 500; color: var(--wk-dim); padding: 12px 20px 2px; }
-.mobile-menu-clock { flex: 1; min-width: 0; padding: 0 0 6px; }
+.mobile-menu-clock { flex: 1; min-width: 0; padding: 4px 10px 6px 0; }
 .mobile-menu-clock:empty { padding: 0; }
 /* The sidebar's clock, as it is on the web, without the sidebar's own edge. */
 .mobile-menu-clock .sidebar-foot { padding: 0; border-top: 0; }
@@ -4679,6 +4688,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
   width: 34px; height: 34px; display: block; object-fit: contain;
   flex-shrink: 0;
 }
+/* The rail's N (Neil, 12/02/2026: "shrink the size of the icon ... make it
+   more symmetrically appropriate"): 24px - the N's own ink is then 17px wide,
+   the width of the module icons below it - centered on their column (x 28),
+   and "Nexus" starts where the module names start (x 46). The folded rail
+   centers it as before. */
+.sidebar .sidebar-header { padding-left: 16px; }
+.sidebar .dk-mark { width: 24px; height: 24px; }
+.sidebar:not(.collapsed) .sidebar-brand { gap: 6px; }
+.sidebar.collapsed .sidebar-header { padding-left: 0; }
 .sidebar .company-name {
   font-family: var(--wk-font); font-weight: 800; font-size: 18px;
   letter-spacing: -.01em; color: var(--ink); line-height: 1;
