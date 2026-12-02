@@ -308,19 +308,5 @@ export async function sheetPdf(doc, title, opts = {}) {
   return { bytes, pages: pageNo, name: `${name}.pdf`, charts: plans.reduce((s, p) => s + p.charts, 0) };
 }
 
-/** Hand a PDF to the browser's print dialog; a browser that will not print a framed PDF gets it in a new tab. */
-export function printPdf(bytes) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-  const open = () => { try { window.open(url, '_blank', 'noopener'); } catch { /* the person can still download it */ } };
-  const touch = typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0 && /iPhone|iPad|Android/i.test(navigator.userAgent || '');
-  if (touch) { open(); return; }
-  const frame = document.createElement('iframe');
-  frame.setAttribute('aria-hidden', 'true');
-  frame.setAttribute('title', 'Print');
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-  frame.onload = () => { try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch { open(); } };
-  frame.src = url;
-  document.body.appendChild(frame);
-  // The frame has to outlive the print dialog; ten minutes is longer than anyone leaves one open.
-  setTimeout(() => { try { frame.remove(); URL.revokeObjectURL(url); } catch { /* nothing to free */ } }, 600000);
-}
+// Printing is the app's one helper (lib/printPdf.js), re-exported so the sheet's callers keep their import.
+export { printPdf } from '../lib/printPdf';

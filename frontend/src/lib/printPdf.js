@@ -7,17 +7,20 @@
 export function printPdf(blobOrBytes) {
   const blob = blobOrBytes instanceof Blob ? blobOrBytes : new Blob([blobOrBytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
-  const later = () => setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }, 60000);
-  const tab = () => { window.open(url, '_blank', 'noopener'); later(); };
+  // The frame and the address have to outlive the print dialog; ten minutes is longer than anyone leaves one open.
+  const KEEP = 600000;
+  const later = () => setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }, KEEP);
+  const tab = () => { try { window.open(url, '_blank', 'noopener'); } catch { /* the person can still download it */ } later(); };
   const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   if (touch) { tab(); return 'tab'; }
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('title', 'Print');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   frame.onload = () => {
     try { frame.contentWindow.focus(); frame.contentWindow.print(); }
     catch { tab(); }
-    setTimeout(() => { frame.remove(); }, 60000);
+    setTimeout(() => { frame.remove(); }, KEEP);
     later();
   };
   frame.src = url;
