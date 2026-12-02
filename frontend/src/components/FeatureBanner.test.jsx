@@ -26,7 +26,7 @@ beforeEach(() => {
   api.getFeatureBanner.mockResolvedValue(SHOW);
   api.getReleasedSince.mockResolvedValue({ counts: {}, total: 0 });
 });
-afterEach(() => { cleanup(); document.documentElement.style.removeProperty('--nx-announce-h'); });
+afterEach(() => { cleanup(); document.documentElement.style.removeProperty('--nx-news-h'); });
 
 describe('the weekly New in Nexus bar', () => {
   it('says what shipped by category, bug fixes included', async () => {
@@ -127,10 +127,10 @@ describe('the weekly New in Nexus bar', () => {
   it('takes its height off the full-height views while it shows', async () => {
     render(<FeatureBanner activeView="tasks" onNavigate={() => {}} />);
     await screen.findByRole('region', { name: 'New in Nexus' });
-    expect(document.documentElement.style.getPropertyValue('--nx-announce-h')).toMatch(/px$/);
+    expect(document.documentElement.style.getPropertyValue('--nx-news-h')).toMatch(/px$/);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss for this week' }));
     fireEvent.animationEnd(screen.getByRole('region', { name: 'New in Nexus' }));
-    await waitFor(() => expect(document.documentElement.style.getPropertyValue('--nx-announce-h')).toBe(''));
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue('--nx-news-h')).toBe(''));
   });
 });
 

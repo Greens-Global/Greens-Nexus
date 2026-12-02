@@ -356,6 +356,28 @@ export function RoleProvider({ children }) {
     window.location.assign('/');
   }, []);
 
+  // Switch Person (Neil, 12/02/2026): from inside a session straight to
+  // another person, from the Act As bar. The new session is started as the
+  // REAL person (no session header - the server refuses a start from inside
+  // one), so a refusal leaves the current session exactly as it was; only
+  // once it is open is the old one ended, then the app reboots as the new
+  // person, as startActAs does.
+  const switchActAs = useCallback(async (targetEmail) => {
+    const oldId = getActAsSessionId();
+    const result = await api.startActAsAsSelf(targetEmail);
+    const info = {
+      sessionId: result.session_id, targetEmail: result.target_email,
+      targetName: result.target_name, expiresAt: result.expires_at,
+    };
+    if (oldId) {
+      try { await api.stopActAsAsSelf(oldId); } catch { /* best-effort - TTL expiry covers it */ }
+    }
+    setActAsSessionId(info.sessionId);
+    sessionStorage.setItem(ACT_AS_INFO_KEY, JSON.stringify(info));
+    window.location.assign('/');
+    return info;
+  }, []);
+
   // ── Access Groups ──────────────────────────────────────────────────────────
   const refreshGroups = useCallback(() => {
     // Force-fresh (staleTime 0) and write through the shared cache so every
@@ -458,7 +480,7 @@ export function RoleProvider({ children }) {
       groups, refreshGroups, createGroup, updateGroup, deleteGroup,
       addGroupMembers, removeGroupMember, assignGroupRole,
       myGrantedModules, canAccessModule,
-      actingAs, startActAs, stopActAs,
+      actingAs, startActAs, stopActAs, switchActAs,
       myLevel, myTier, myTitle, myHomeZone,
       hrContactFor,
       isGlobalAdmin, manageCompanies, companyWalled, manageCompanyRows,
