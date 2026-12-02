@@ -1378,8 +1378,24 @@ keep the diff minimal.
   "Working together", `frontend/src/sheets/`, `frontend/src/docLive/`).** A
   spreadsheet is a Document of kind `sheet` (content = the workbook snapshot,
   `type: 'nexus-sheet'`) - folders, tags, the library, archive and versions
-  are a document's; no templates, merge fields, PDF / Word export or signing
-  (it downloads as .xlsx / .csv in the browser). The engine is ours
+  are a document's; no templates, merge fields or Word export (it downloads
+  as .xlsx / .csv in the browser). **A sheet prints, downloads as a PDF and
+  goes to Nexus Sign** (Neil, 12/01/2026: "Sheets can be exported to pdf and
+  signed", reversing the 11/05 "no PDF export or signing"): the PDF is made
+  IN THE BROWSER, where the formula engine lives (`sheets/pdf.js`, pdf-lib,
+  no server route) - letter paper, the used columns fitted to the page
+  width, hidden and filtered rows left out, frozen rows repeated on every
+  page, the sheet's name, tab, date and "Page 2 of 5" on each; charts are
+  not drawn and the screen says so. File > Download as PDF uses the person's
+  last setup (This Tab / Every Tab, Landscape / Portrait, gridlines - the
+  Print panel, kept in this browser; the panel shows the first page as it
+  will go out, drawn by `notes/board/pdfPage`, and its choices are
+  `data-nx-noguard` - never unsaved work); File > Send For Signature and the
+  library panel's Send For Signature (`docLive/sheetOut.js`, the saved copy,
+  every tab) hand the PDF to the Send wizard through PDF Tools' own note
+  (`ESIGN_PREFILL_PENDING`) with NO `sourceDocumentId`: the envelope is a
+  snapshot and the sheet stays an editable draft - never mark a sheet final
+  because a copy of it was sent. The engine is ours
   (`sheets/`, own formula engine, no new dependency); rows and columns have
   stable ids and formulas are stored by those ids, so concurrent inserts and
   deletes keep every formula pointing at the right cell. The owner (or an
