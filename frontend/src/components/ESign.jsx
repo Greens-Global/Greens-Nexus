@@ -165,7 +165,8 @@ const riseStyle = (on, i) => (on ? { '--i': Math.min(i, 5) } : null);
 
 const SIG_FONTS = ['"Segoe Script"', '"Brush Script MT"', '"Lucida Handwriting"'];
 
-const FL = { fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6, letterSpacing: '.05em', textTransform: 'uppercase' };
+// A field's label: weight, not an uppercase eyebrow (Neil, 11/17/2026).
+const FL = { fontSize: 12, fontWeight: 600, color: 'var(--ink)', display: 'block', marginBottom: 6 };
 
 // Name box that auto-fills the email: type a teammate's name, matching people
 // drop down beneath, picking one populates name + email. Free text stays as a
@@ -209,19 +210,17 @@ function NameCombo({ value, employees, onChange, onPick, placeholder, style }) {
 function FieldsPanel({ recipients, activeIdx, onPick, activeType, setActiveType, placed, recipientsSlot, width = 330, offerFields = false, note = null }) {
   const c = (recipients[activeIdx] || recipients[0] || { color: rcolor(0) }).color;
   const types = Object.entries(FIELD_META).filter(([, M]) => offerFields || !M.merge);
-  const initials = (s) => (s || '?').split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
   return (
     <div style={{ width, borderLeft: '1px solid var(--line)', background: 'var(--card)', overflowY: 'auto', padding: '16px 18px', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>Recipients &amp; Fields</div>
+      <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>Recipients &amp; Fields</div>
       {recipientsSlot}
       <div style={{ display: 'grid', gap: 8 }}>
         {!recipientsSlot && recipients.map((r, i) => (
           <button key={i} onClick={() => onPick(i)}
-            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px 8px 0', borderRadius: 10, cursor: 'pointer', textAlign: 'left', fontFamily: 'Inter,sans-serif', overflow: 'hidden',
-              border: i === activeIdx ? `2px solid ${r.color.solid}` : '1.5px solid var(--line)', background: i === activeIdx ? r.color.soft : 'var(--card)' }}>
-            <span style={{ width: 4, alignSelf: 'stretch', background: r.color.solid, borderRadius: '0 2px 2px 0', flexShrink: 0 }} />
-            <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--muted)', flexShrink: 0 }}>{i + 1}</span>
-            <span style={{ width: 30, height: 30, borderRadius: '50%', background: r.color.soft, border: `1.5px solid ${r.color.solid}`, color: r.color.solid, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{initials(r.label)}</span>
+            aria-pressed={i === activeIdx}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 4px', cursor: 'pointer', textAlign: 'left', fontFamily: 'Inter,sans-serif', overflow: 'hidden',
+              border: 'none', borderBottom: '1px solid var(--line)', borderRadius: 0, background: i === activeIdx ? 'var(--mist)' : 'none' }}>
+            <span style={{ width: 22, height: 22, borderRadius: '50%', background: r.color.solid, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{i + 1}</span>
             <span style={{ minWidth: 0 }}>
               <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
               {r.sub && <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.sub}</span>}
@@ -230,20 +229,20 @@ function FieldsPanel({ recipients, activeIdx, onPick, activeType, setActiveType,
         ))}
       </div>
       {note}
-      <div style={{ margin: '18px 0 6px' }}><label style={{ ...FL, marginBottom: 0 }}>Drag and drop fields on the document for</label></div>
+      <div style={{ margin: '18px 0 6px' }}><label style={{ ...FL, fontSize: 13, fontWeight: 700, marginBottom: 0 }}>Fields For</label></div>
       <select className="form-input" value={activeIdx} onChange={e => onPick(+e.target.value)} style={{ width: '100%', fontWeight: 700 }}>
         {recipients.map((r, i) => <option key={i} value={i}>{r.label}</option>)}
       </select>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 12 }}>
+      {/* The field types are buttons you drag, drawn as an icon and a word -
+          no box around each (Neil, 11/17/2026). The one in hand is marked. */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 8px', marginTop: 10 }}>
         {types.map(([ft, M]) => (
           <button key={ft} draggable onDragStart={e => e.dataTransfer.setData('field', ft)} onClick={() => setActiveType(ft)}
-            title="Drag onto the document, or select and click the page"
-            style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 7, borderRadius: 10, cursor: 'grab', textAlign: 'left', fontFamily: 'Inter,sans-serif',
-              border: activeType === ft ? `2px solid ${c.solid}` : '1.5px solid var(--line)', background: activeType === ft ? c.soft : 'var(--card)' }}>
-            <span style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--line)', background: 'var(--card)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <M.Icon size={14} style={{ color: c.solid }} />
-            </span>
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)' }}>{M.label}</span>
+            title="Drag onto the document, or select and click the page" aria-pressed={activeType === ft} data-field-type={ft}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 7, cursor: 'grab', textAlign: 'left', fontFamily: 'Inter,sans-serif',
+              border: 'none', background: activeType === ft ? 'var(--mist)' : 'none' }}>
+            <M.Icon size={15} style={{ color: c.solid, flexShrink: 0 }} />
+            <span style={{ fontSize: 13, fontWeight: activeType === ft ? 700 : 500, color: 'var(--ink)' }}>{M.label}</span>
           </button>
         ))}
       </div>
@@ -337,7 +336,7 @@ function FieldLabelModal({ field, onSave, onClose }) {
           <button className="primary-btn" onClick={() => { onSave({ label: label.trim(), required }); close(); }}>Save</button>
         </>
       )}>
-      <label style={FL}>What should the signer attach?</label>
+      <label style={FL}>What Should the Signer Attach?</label>
       <input className="form-input" autoFocus value={label} style={{ width: '100%' }}
         placeholder="Certificate of insurance" onChange={e => setLabel(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter') save(); }} />
@@ -957,8 +956,7 @@ function HistoryPanel({ loadHistory, onClose, zIndex = 1450 }) {
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 8px', alignItems: 'baseline' }}>
                       <b style={{ fontSize: 13, fontWeight: 700 }}>{r.label}</b>
                       {r.you && (
-                        <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase',
-                          color: 'var(--pine, #166534)' }}>You</span>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--pine, #166534)' }}>You</span>
                       )}
                       <span style={{ fontSize: 12, color: 'var(--muted)', marginLeft: 'auto', whiteSpace: 'nowrap' }}>
                         {formatDateTime(r.at)}
@@ -1737,7 +1735,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
             copy above, print and sign it, then return the scan to them directly. Nothing is
             signed electronically.
           </p>
-          <label style={FL}>Reason (shared with the sender)</label>
+          <label style={FL}>Reason (Shared With the Sender)</label>
           <textarea className="form-input" rows={3} style={{ width: '100%', resize: 'vertical', fontFamily: 'Inter,sans-serif', fontSize: 13 }}
             value={declineReason} onChange={e => setDeclineReason(e.target.value)} autoFocus />
         </div>
@@ -1805,8 +1803,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               style={{ background: 'var(--card)', border: '1px solid var(--line)',
                 borderRadius: 10, boxShadow: 'var(--shadow-lg, 0 8px 28px rgba(0,0,0,0.18))' }}>
               <div style={{ maxWidth: 320, maxHeight: 280, overflowY: 'auto', padding: '8px 0' }}>
-                <div style={{ padding: '4px 14px 8px', fontSize: 11, fontWeight: 700, letterSpacing: '.05em',
-                  textTransform: 'uppercase', color: 'var(--muted)', borderBottom: '1px solid var(--line)', marginBottom: 4 }}>
+                <div style={{ padding: '4px 14px 8px', fontSize: 12, fontWeight: 700, color: 'var(--ink)', borderBottom: '1px solid var(--line)', marginBottom: 4 }}>
                   {allDone ? 'Nothing left to fill' : `${outstanding.length} required field${outstanding.length === 1 ? '' : 's'} left`}
                 </div>
                 {allDone ? (
@@ -1988,7 +1985,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         {/* Packet documents - attached PDFs signed in the same session */}
         {(payload.documents || []).map((d, di) => (
           <div key={di} style={{ marginTop: 16 }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--muted)', letterSpacing: '.05em', textTransform: 'uppercase', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
               <FileText size={13} /> {d.name || `Document ${di + 2}`}
             </div>
             <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '24px 12px', background: 'var(--mist)' }}>
@@ -2360,7 +2357,7 @@ export function AttachmentPlacer({ attachment, roles, onSave, onClose, toastErr 
           margin undoes the Modal's 20px padding); each column scrolls itself. */}
       <div style={{ flex: '1 1 auto', display: 'flex', minHeight: 0, margin: -20, background: 'var(--bg, #f3f4f6)' }}>
         <div style={{ width: 180, borderRight: '1px solid var(--line)', background: 'var(--card)', padding: '14px 12px', flexShrink: 0, overflowY: 'auto' }}>
-          <label style={FL}>Included documents</label>
+          <label style={FL}>Included Documents</label>
           <div style={{ border: '1.5px solid var(--pine)', borderRadius: 10, padding: '14px 10px', textAlign: 'center', background: 'var(--mist)' }}>
             <FileText size={26} style={{ color: 'var(--pine)' }} />
             <div style={{ fontSize: 12, fontWeight: 700, marginTop: 6, wordBreak: 'break-word' }}>{attachment.name}</div>
@@ -3233,7 +3230,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                      TypedFieldInput and validateFieldValue the Documents
                      wizard uses - one form, two doors. */
                   <>
-                    <label style={FL}>Fill in {pendingTpl.name}</label>
+                    <label style={FL}>Fill In {pendingTpl.name}</label>
                     <div style={{ border: '1.5px solid var(--line)', borderRadius: 12, padding: 14, background: 'var(--card)' }}>
                       {/* Blank is a real answer: anything left empty is filled
                           from the person picked in About (and the Company)
@@ -3271,7 +3268,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                   </>
                 ) : (
                 <>
-                <label style={FL}>Start from a template</label>
+                <label style={FL}>Start From a Template</label>
                 <div style={{ position: 'relative', marginBottom: 8 }}>
                   <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} />
                   <input className="form-input" value={tplQuery} onChange={e => setTplQuery(e.target.value)}
@@ -3281,11 +3278,11 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                     whole panel, so a drag scrolled the templates and never reached
                     the upload box or About/Company below it. One scroll surface
                     there: the panel's own. */}
-                <div style={{ display: 'grid', gap: 8, ...(isMobile ? {} : { maxHeight: 340, overflowY: 'auto' }) }}>
+                <div style={{ display: 'grid', borderTop: '1px solid var(--line)', ...(isMobile ? {} : { maxHeight: 340, overflowY: 'auto' }) }}>
                   {shownDocTemplates.map(t => (
-                    <button key={t.id} onClick={() => pickDocTemplate(t)} disabled={generating === t.id}
-                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: 12, cursor: 'pointer', textAlign: 'left', fontFamily: 'Inter,sans-serif',
-                        background: 'var(--card)', border: docTemplateId === t.id ? '2px solid var(--pine)' : '1.5px solid var(--line)' }}>
+                    <button key={t.id} onClick={() => pickDocTemplate(t)} disabled={generating === t.id} aria-pressed={docTemplateId === t.id} data-template-row
+                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 6px', cursor: 'pointer', textAlign: 'left', fontFamily: 'Inter,sans-serif',
+                        background: 'none', border: 'none', borderBottom: '1px solid var(--line)', borderRadius: 0 }}>
                       <FileText size={17} style={{ color: 'var(--pine)', flexShrink: 0 }} />
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{t.name}</span>
@@ -3315,7 +3312,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                 )}
               </div>
               <div>
-                <label style={FL}>Or choose a PDF / Word document</label>
+                <label style={FL}>Or Choose a PDF or Word Document</label>
                 <label onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
                   onDrop={e => { e.preventDefault(); setDragOver(false); pickFile(e.dataTransfer.files?.[0]); }}
                   style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 180, borderRadius: 14, cursor: 'pointer',
@@ -3359,7 +3356,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
 
                 <div style={{ marginTop: 18, display: 'grid', gap: 12 }}>
                   <div>
-                    <label style={FL}>About (person - fills merge fields)</label>
+                    <label style={FL}>About (Person - Fills Merge Fields)</label>
                     <PersonSelect value={subjectRows.find(r => r.key === subjectId)?.email || null}
                       onChange={v => setSubjectId(subjectRows.find(r => r.email === v)?.key || '')}
                       people={subjectRows} placeholder="Pick a person" noneLabel="None" ariaLabel="About"
@@ -3413,9 +3410,9 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                     <span style={{ width: 26, height: 26, borderRadius: '50%', background: cc ? 'var(--mist)' : c.solid, color: cc ? 'var(--muted)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: cc ? 11 : 13, fontWeight: 800 }}>{cc ? 'CC' : i + 1}</span>
                     <button onClick={() => movParty(i, 1)} disabled={i === parties.length - 1} style={{ background: 'none', border: 'none', cursor: i === parties.length - 1 ? 'default' : 'pointer', color: i === parties.length - 1 ? 'var(--line)' : 'var(--muted)', display: 'flex', padding: 2 }}><ChevronDown size={14} /></button>
                   </div>
-                  <div style={{ flex: 1, border: '1.5px solid var(--line)', borderLeft: `4px solid ${cc ? 'var(--line)' : c.solid}`, borderRadius: 12, padding: '13px 15px', background: 'var(--card)', opacity: cc ? 0.92 : 1 }}>
+                  <div style={{ flex: 1, padding: '10px 0 14px', borderBottom: '1px solid var(--line)' }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
-                      {p.roleLabel && <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.05em', textTransform: 'uppercase', color: c.solid }}>{p.roleLabel}</span>}
+                      {p.roleLabel && <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{p.roleLabel}</span>}
                       {/* Template roles are the document's signature slots - they must sign.
                           Free (pdf/CC) parties can flip between signing and copy-only. */}
                       {(isPdf || cc) && (
@@ -3552,11 +3549,11 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                       </div>
                     )}
                   </div>
-                  <div style={{ display: 'grid', gap: 8 }}>
+                  <div style={{ display: 'grid' }}>
                     {parties.map((p, i) => {
                       const c = rcolor(i), cc = isCC(p);
                       return (
-                        <div key={i} style={{ border: '1.5px solid var(--line)', borderLeft: `4px solid ${cc ? 'var(--line)' : c.solid}`, borderRadius: 10, padding: '9px 10px', background: 'var(--card)' }}>
+                        <div key={i} data-signer-row style={{ padding: i === 0 ? '0 0 12px' : '12px 0', borderTop: i === 0 ? 'none' : '1px solid var(--line)' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6, flexWrap: 'wrap' }}>
                             <span style={{ width: 20, height: 20, borderRadius: '50%', background: cc ? 'var(--mist)' : c.solid, color: cc ? 'var(--muted)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{cc ? 'CC' : i + 1}</span>
                             <div style={{ display: 'inline-flex', borderRadius: 7, border: '1px solid var(--line)', overflow: 'hidden' }}>
@@ -3619,12 +3616,12 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
           <div style={{ maxWidth: 1100, margin: '0 auto', padding: '26px 18px', display: 'grid', gridTemplateColumns: mergeTokens.length ? 'minmax(220px, 300px) 1fr' : '1fr', gap: 20, alignItems: 'start' }}>
             {mergeTokens.length > 0 && (
               <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 14, padding: '16px 16px', position: 'sticky', top: 20 }}>
-                <label style={FL}>Merge fields</label>
+                <label style={FL}>Merge Fields</label>
                 <p style={{ fontSize: 11, color: 'var(--muted)', margin: '0 0 12px' }}>Blank = auto-filled from the person/company. Highlighted paragraphs still have gaps.</p>
                 <div style={{ display: 'grid', gap: 10 }}>
                   {mergeTokens.map(tk => (
                     <div key={tk}>
-                      <label style={{ ...FL, marginBottom: 3, fontSize: 11 }}>{tk.replace(/_/g, ' ')}{unresolvedTokens.includes(tk) && <span style={{ color: '#b45309' }}> · needed</span>}</label>
+                      <label style={{ ...FL, marginBottom: 3, fontSize: 11, textTransform: 'capitalize' }}>{tk.replace(/_/g, ' ')}{unresolvedTokens.includes(tk) && <span style={{ color: '#b45309' }}> · needed</span>}</label>
                       <input className="form-input" style={{ width: '100%', borderColor: unresolvedTokens.includes(tk) ? '#fbbf24' : undefined }}
                         value={merge[tk] || ''} placeholder={previewMerge[tk] || 'type a value'}
                         onChange={e => setMerge(m => ({ ...m, [tk]: e.target.value }))} />
@@ -3637,7 +3634,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
               {(tpl.body || []).map(previewPara)}
               {(tpl.attachments || []).length > 0 && (
                 <div style={{ marginTop: 20, paddingTop: 14, borderTop: '1px dashed #e5e7eb' }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: '#6b7280', letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 8 }}>Also in this packet</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#111827', marginBottom: 8 }}>Also in This Packet</div>
                   {tpl.attachments.map((a, i) => (
                     <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '5px 0', color: '#374151' }}>
                       <FileText size={13} style={{ color: 'var(--pine)' }} />
@@ -3680,7 +3677,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                 )}
                 {!many && (
                 <label style={{ ...FL, marginBottom: 10 }}>
-                  Recipients - {routing === 'parallel' ? 'everyone signs at once' : 'they sign in order'}
+                  Recipients{withRoles.length > 1 ? (routing === 'parallel' ? ', All at Once' : ', In Order') : ''}
                 </label>
                 )}
                 {!many && withRoles.map((p, i) => {
@@ -3699,7 +3696,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
               </div>
               <div style={{ display: 'grid', gap: 12, paddingTop: 14 }}>
                 <div>
-                  <label style={FL}>Message to signers</label>
+                  <label style={FL}>Message to Signers</label>
                   <textarea className="form-input" rows={2} style={{ width: '100%', resize: 'vertical', fontFamily: 'Inter,sans-serif', fontSize: 13 }}
                     value={message} onChange={e => setMessage(e.target.value)} placeholder="optional note shown in the email + signing page" />
                 </div>
@@ -3710,7 +3707,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
               </div>
               <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '2fr 1fr', marginTop: 14 }}>
                 <div>
-                  <label style={FL}>Document type</label>
+                  <label style={FL}>Document Type</label>
                   <select className="form-input" style={{ width: '100%' }} value={documentClass}
                     onChange={e => setDocumentClass(e.target.value)}>
                     <option value="">Select the type…</option>
@@ -3722,7 +3719,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                   </select>
                 </div>
                 <div>
-                  <label style={FL}>Governing law (optional)</label>
+                  <label style={FL}>Governing Law (Optional)</label>
                   <select className="form-input" style={{ width: '100%' }} value={governingLaw}
                     onChange={e => setGoverningLaw(e.target.value)}>
                     <option value="">Not specified</option>
@@ -4233,21 +4230,6 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
     </div>
   );
 
-  // Amber nudge when a pending envelope is running out of runway
-  const expiryChip = (expiresOn, status = 'pending') => {
-    if (!expiresOn || status !== 'pending') return null;
-    // Whole-day UTC difference so this agrees with the backend's UTC-date expiry
-    // (was Math.ceil of a 23:59:59 stamp - overstated by one and never hit 'today').
-    const dayNum = ms => Math.floor(ms / 86400000);
-    const days = dayNum(new Date(`${expiresOn}T00:00:00Z`).getTime()) - dayNum(Date.now());
-    if (days < 0 || days > 3) return null;
-    return (
-      <span style={{ padding: '2px 9px', borderRadius: 14, fontSize: 11, fontWeight: 800, background: 'rgba(251,191,36,0.18)', color: '#b45309', whiteSpace: 'nowrap' }}>
-        {days <= 0 ? 'Expires today' : `Expires in ${days}d`}
-      </span>
-    );
-  };
-
   const visibleRequests = sortRequests((requests || []).filter(r => {
     if (reqFilter !== 'all' && r.status !== reqFilter) return false;
     const q = reqSearch.trim().toLowerCase();
@@ -4332,19 +4314,27 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
       {sub === 'inbox' && (
         !inbox ? <SkeletonBlocks count={3} height={62} borderRadius={12} />
         : inbox.length === 0 ? empty(FileSignature, 'Nothing awaiting your signature.')
-        : inbox.map((item, i) => (
-          <div key={item.partyId} className={riseClass(inboxIn)} style={{ ...riseStyle(inboxIn, i), display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', border: '1px solid var(--line)', borderLeft: `4px solid ${item.myTurn ? '#fbbf24' : 'var(--line)'}`, borderRadius: 12, marginBottom: 8, background: 'var(--card)' }}>
-            <FileSignature size={17} style={{ color: item.myTurn ? '#f59e0b' : 'var(--muted)', flexShrink: 0 }} />
+        : inbox.map((item, i) => {
+          const soon = expiryWords(item.expiresOn);
+          return (
+          <div key={item.partyId} className={riseClass(inboxIn)} data-inbox-row
+            style={{ ...riseStyle(inboxIn, i), display: 'flex', alignItems: 'center', gap: 12, padding: '13px 4px', borderBottom: '1px solid var(--line)', borderTop: i === 0 ? '1px solid var(--line)' : 'none' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>from {item.from}{item.expiresOn && ` · expires ${formatDate(item.expiresOn, item.expiresOn)}`}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
+                {item.myTurn && <span style={{ color: 'hsl(var(--color-orange))', fontWeight: 600 }}>Your turn to sign</span>}
+                {item.myTurn && ' · '}from {item.from}
+                {item.expiresOn && (soon
+                  ? <span style={{ color: '#b45309', fontWeight: 600 }}> · {soon}</span>
+                  : ` · expires ${formatDate(item.expiresOn, item.expiresOn)}`)}
+              </div>
             </div>
-            {expiryChip(item.expiresOn)}
             {item.myTurn
               ? <button className="primary-btn" onClick={() => setSignParty(item.partyId)} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>Review &amp; Sign <ChevronRight size={13} /></button>
               : <span style={{ fontSize: 12, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Clock size={12} /> Waiting on others</span>}
           </div>
-        ))
+          );
+        })
       )}
 
       {sub === 'requests' && (
@@ -4441,8 +4431,8 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
           : (
             <>
               {drafts.map((d, i) => (
-                <div key={d.id} className={riseClass(draftsIn)} style={{ ...riseStyle(draftsIn, i), display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 16px', border: '1px solid var(--line)', borderRadius: 12, marginBottom: 8, background: 'var(--card)' }}>
-                  <FilePlus2 size={17} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+                <div key={d.id} className={riseClass(draftsIn)} data-draft-row
+                  style={{ ...riseStyle(draftsIn, i), display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 4px', borderBottom: '1px solid var(--line)', borderTop: i === 0 ? '1px solid var(--line)' : 'none' }}>
                   <div style={{ flex: '1 1 160px', minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title}</div>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>

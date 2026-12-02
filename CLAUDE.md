@@ -1473,6 +1473,19 @@ keep the diff minimal.
   screen. Rows are parted by hairlines with the state as words - no card, no
   colored bar, no pill; the filter buttons stay as they are.
 
+- **Nexus Sign follows the 11/17 design rule (Neil, 12/01/2026: "Restyle
+  nexus sign to the 11/17 rule is ok").** The Send wizard, Inbox, Sent
+  Requests, Drafts and the envelope panel carry no uppercase eyebrow, no
+  pill around a state, no colored bar down a row or a recipient, no card
+  around each template, signer or field type: labels are weight (`FL`), rows
+  are parted by hairlines, a state is words on the row's own line ("Your
+  turn to sign", "expires in 2 days"), the field types are an icon and a
+  word. A signer's color stays where it does a job - the numbered dot and
+  that person's fields on the page - and nowhere else. The step pills, the
+  filter buttons and the upload box are controls and stay. Looks only: no
+  step, legal wording or record changed. `ESign.restyle.test.jsx` fails an
+  uppercase eyebrow or a colored side bar coming back into Nexus Sign.
+
 - **Cubby tasks in Nexus Tasks (Neil, Oct 30 2026, `backend/cubby_tasks.py`,
   Settings > Operations > Cubby Tasks).** After each 15-minute Cubby sync
   (`cubby_sync.run_claimed` calls `cubby_tasks.after_sync`), every open
