@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   MAX_RULES, MAX_VIEWS, MAX_WIDTH, MIN_WIDTH, applyView, arrange, canMove, defaultState, distinctValues,
-  filterCount, kindOf, moveColumn, normalizeState, opsFor, ruleId, sameState,
+  filterCount, kindOf, moveColumn, normalizeState, opsFor, placeColumn, ruleId, sameState,
 } from './model';
 
 // One table's view, kept per person (10/23 meeting, item 01; Viral 09:21: "As
@@ -181,6 +181,8 @@ export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = nu
       onFit: (w) => actions.setWidth(key, w > 0 ? w : null),
     }),
     move: (key, dir) => setState((s) => ({ ...s, order: moveColumn(columns, s, key, dir) })),
+    /** The Columns list's drag: `key` takes `target`'s place. */
+    place: (key, target) => setState((s) => ({ ...s, order: placeColumn(columns, s, key, target) })),
     canMove: (key, dir) => canMove(columns, state, key, dir),
     show: (key, on) => setState((s) => {
       const vis = { ...s.vis };

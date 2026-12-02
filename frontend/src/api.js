@@ -1659,6 +1659,8 @@ export const api = {
   timeSelfPunch:     (data)      => req('/timeclock/punch/manual', { method: 'POST', body: JSON.stringify(data) }),
   timeMy:            (start, end) => req(`/timeclock/me?start=${start || ''}&end=${end || ''}`),
   timeTeam:          (start, end) => req(`/timeclock/team?start=${start || ''}&end=${end || ''}`),
+  // People who left, with the first / last day they punched (12/02/2026) - Payroll's search finds them.
+  timeTeamFormer:    () => req('/timeclock/team/former'),
   // Geofence Punch view (Sep 25): one person's located In/Out punches + fence circles for a period.
   timeGeofencePunches: (email, start, end) => req(`/timeclock/geofence-punches?email=${encodeURIComponent(email || '')}&start=${start || ''}&end=${end || ''}`),
   timeAdjustPunch:   (id, data)  => req(`/timeclock/punches/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),

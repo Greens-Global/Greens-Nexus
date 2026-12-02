@@ -259,9 +259,9 @@ const FILTER_CSS = `
         .acct-loans .acct-filter-row input, .acct-loans .acct-filter-row select { width: 100%; min-width: 0; box-sizing: border-box; height: 24px; padding: 0 6px; border: 1px solid var(--border-color); border-radius: 6px; font: inherit; font-size: 12px; font-weight: 400; background: var(--bg-card); color: var(--text-primary); }
         .acct-loans .acct-filter-row input::placeholder { color: var(--text-muted); opacity: .7; }
         .acct-loans .acct-filter-row input:not(:placeholder-shown) { border-color: var(--wk-brand, #2b45e1); background: var(--wk-brand-tint, #e8ecfd); }
-        .acct-loans .acct-op-filter { display: flex; gap: 3px; align-items: center; min-width: 110px; }
-        .acct-loans .acct-op-filter select { width: auto; flex: 0 0 auto; padding: 0 2px; }
-        .acct-loans .acct-op-filter input { flex: 1 1 auto; min-width: 48px; text-align: right; }`;
+        .acct-loans .acct-op-filter { display: flex; gap: 3px; align-items: center; min-width: 0; }
+        .acct-loans .acct-op-filter select { width: 40px; flex: 0 0 40px; padding: 0 2px; }
+        .acct-loans .acct-op-filter input { flex: 1 1 auto; min-width: 24px; text-align: right; }`;
 
 /** The export's columns (round 3, Charmi 10/06): the columns shown, in their
  *  order, then each `alwaysExport` detail column that is hidden, in setup

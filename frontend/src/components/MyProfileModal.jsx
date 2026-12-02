@@ -20,6 +20,8 @@ import { useRailMotion, FOLLOW_COMPANY } from '../lib/railMotion';
 import SaveRow from './SaveRow';
 import { useInstallPrompt, usePushSubscription } from '../lib/pwa';
 import { FS } from '../lib/typeScale';
+import { useTimeStatus } from '../lib/useTimeStatus';
+import SchedulePunchOut from './SchedulePunchOut';
 
 const WK_THEMES = [['cobalt', 'Cobalt', '#2b45e1'], ['warm', 'Warm Sand', '#f5ead0']];
 
@@ -59,6 +61,9 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
   const installer = useInstallPrompt();
   const pushSub = usePushSubscription();
   const isMobile = useIsMobile();
+  // Schedule Punch Out lives here, not on the clock card (Pranshu, 12/02/2026);
+  // it renders nothing for anyone outside its three people.
+  const { status: timeStatus, reload: reloadTime } = useTimeStatus();
   const [section, setSection] = useState(
     SECTIONS.some(([k]) => k === initialSection) ? initialSection : (focusEmail ? 'email' : 'appearance'));
   // The settings API answers 403 for an account with no Task module access -
@@ -270,12 +275,16 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
           {error && profile && <div style={{ fontSize: 12, color: 'hsl(var(--color-red))', marginTop: 4 }}>{error}</div>}
         </>)}
       </div>
-      {profile && (
-        <button type="button" className="secondary-btn" onClick={() => setPhotoOpen(true)}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, flex: 'none' }}>
-          <Camera size={14} aria-hidden="true" /> {profile.photoUrl ? 'Change Photo' : 'Add Photo'}
-        </button>
-      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', flex: 'none', maxWidth: '50%' }}>
+        <SchedulePunchOut status={timeStatus} onChanged={reloadTime}
+          toast={(ok, text) => (ok ? setStatus(text) : setError(text))} />
+        {profile && (
+          <button type="button" className="secondary-btn" onClick={() => setPhotoOpen(true)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, flex: 'none' }}>
+            <Camera size={14} aria-hidden="true" /> {profile.photoUrl ? 'Change Photo' : 'Add Photo'}
+          </button>
+        )}
+      </div>
     </div>
   );
 
