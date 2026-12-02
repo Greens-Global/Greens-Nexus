@@ -348,8 +348,22 @@ def _url_path(path: str) -> str:
     string makes httpx read the '#' as a FRAGMENT delimiter and silently drop the
     rest - so /Shared/#Entities was requested as /Shared and Egnyte cheerfully
     returned the parent, which looked like "the folder won't open". safe="/"
-    keeps separators intact while encoding '#', '?', spaces and the rest."""
-    return quote(norm(path), safe="/")
+    keeps separators intact while encoding '#', '?', spaces and the rest.
+
+    A '.' or '..' segment is refused here, for EVERY call (12/02/2026): httpx
+    resolves dot segments before it sends, so '<my folder>/../<another>' passed
+    a caller's "starts with my folder" check and then read the other folder.
+    No real Egnyte path has one."""
+    return quote(_no_dot_segments(path), safe="/")
+
+
+def _no_dot_segments(path: str) -> str:
+    """The normalised path, or a 403 when a segment is '.' or '..'. Checked
+    AFTER norm(), which turns a backslash into a slash - so 'x\\..\\y' is caught."""
+    target = norm(path)
+    if any(seg in (".", "..") for seg in target.split("/")):
+        raise EgnyteError("That Egnyte path is not allowed", 403)
+    return target
 
 
 def _raise(resp: httpx.Response, what: str) -> None:
@@ -525,7 +539,8 @@ def set_folder_description(path: str, description: str, token: str | None = None
 def move_item(path: str, destination: str, token: str | None = None) -> dict[str, Any]:
     """Move (or rename - same verb, destination carries the new name) a file or
     folder. Destination is the FULL new path including the item's name."""
-    src, dest = norm(path), norm(destination)
+    # The destination travels in the body, where _url_path never sees it.
+    src, dest = norm(path), _no_dot_segments(destination)
     resp = _send("POST", f"{base_url()}{_FS}{_url_path(src)}", token,
                  json={"action": "move", "destination": dest}, timeout=TIMEOUT_META)
     _raise(resp, "Could not move that item in Egnyte")
@@ -534,7 +549,7 @@ def move_item(path: str, destination: str, token: str | None = None) -> dict[str
 
 def copy_item(path: str, destination: str, token: str | None = None) -> dict[str, Any]:
     resp = _send("POST", f"{base_url()}{_FS}{_url_path(norm(path))}", token,
-                 json={"action": "copy", "destination": norm(destination)}, timeout=TIMEOUT_META)
+                 json={"action": "copy", "destination": _no_dot_segments(destination)}, timeout=TIMEOUT_META)
     _raise(resp, "Could not copy that item in Egnyte")
     return {"path": norm(destination), "from": norm(path)}
 
