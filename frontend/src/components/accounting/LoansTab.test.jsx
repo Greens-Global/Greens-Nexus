@@ -140,7 +140,9 @@ describe('LoansTab', () => {
     // 12/02/2026 (Neil): no By Lender / By Entity boxes - the bar's Lender and Entities filters instead.
     expect(screen.queryByText('By Lender')).toBeNull();
     expect(screen.queryByText('By Entity')).toBeNull();
-    expect(screen.getByText('Maturities - Next 24 Months')).toBeTruthy();
+    // 12/02/2026 (Neil): when loans mature is the bar's Matures filter, not a list under the table.
+    expect(screen.queryByText('Maturities - Next 24 Months')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Matures' })).toBeTruthy();
     expect(api.getLoansReview).toHaveBeenCalledTimes(1);
     expect(api.getLoansReview.mock.calls[0][0]).toMatchObject({ from: expect.stringMatching(/^\d{4}-\d{2}-01$/), to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), entities: [] });
   });
@@ -246,7 +248,7 @@ describe('LoansTab', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Operator for Balance' }), { target: { value: '>' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Balance' }), { target: { value: '1,000,000' } });
     expect(shown()).toHaveLength(2);
-    expect(within(screen.getByText('Total').closest('tr')).getByText('15,752,000.00')).toBeTruthy();
+    expect(within(screen.getByText('Total').closest('tr')).getByText('1,252,000.00', { selector: 'td *' })).toBeTruthy();
     // ...and so does the filter box: nothing left, the boxes stay so they can be cleared.
     fireEvent.click(screen.getByRole('button', { name: 'Filter loans' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter loans' }), { target: { value: 'chase' } });
@@ -658,7 +660,7 @@ describe('LoansTab', () => {
     const t = _test.loansTable(_test.visibleLoans(review.loans), { from: '2026-10-01', to: '2026-10-06', entityLabel: 'All Entities' });
     expect(t.rows).toHaveLength(4);
     expect(t.columns.map((c) => c.label).slice(0, 5)).toEqual(['Lender', 'Loan #', 'GL Code', 'Entity', 'Monthly Payment']);
-    expect(t.totals[6]).toBe(1252000 + 400000 + 20000 + 14500000);
+    expect(t.totals[6]).toBe(1252000 + 400000 + 20000);   // Golden 1's debit balance is not owed (12/02/2026)
     expect(t.subtitle).toContain('10/06/2026');
   });
 });
@@ -688,7 +690,7 @@ describe('LoansTab shared controls', () => {
     await screen.findByText(/Page 1 of 2/);
     expect(container.querySelectorAll('tbody.loan')).toHaveLength(2);
     // The footer totals all four open loans, not the page.
-    expect(within(container.querySelector('tfoot')).getByText('16,172,000.00')).toBeTruthy();
+    expect(within(container.querySelector('tfoot')).getByText('1,672,000.00')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText(/Page 2 of 2/);
     expect(container.querySelectorAll('tbody.loan')).toHaveLength(2);
@@ -1051,5 +1053,48 @@ describe('LoansTab, the 11/19 clean-up', () => {
     expect(missingTerms(loan({ maturity: '' }))).toBe(true);
     expect(missingTerms(loan({ monthlyPayment: null }))).toBe(true);
     expect(missingTerms(loan({ monthlyPayment: null, closed: true }))).toBe(false);
+  });
+});
+
+describe('Loans review fixes (Neil, 12/02/2026)', () => {
+  const { maturesIn, visibleLoans, owedTotal, debitLine, loanVendor, interestVendor, loansTable } = _test;
+  it('Matures counts from the period end', () => {
+    const at = (maturity) => ({ maturity });
+    expect(maturesIn(at('2026-06-30'), 'past', '2026-10-06')).toBe(true);
+    expect(maturesIn(at('2027-04-30'), '6', '2026-10-06')).toBe(true);
+    expect(maturesIn(at('2027-05-01'), '6', '2026-10-06')).toBe(false);
+    expect(maturesIn(at('2027-10-31'), '12', '2026-10-06')).toBe(true);
+    expect(maturesIn(at('2026-06-30'), '24', '2026-10-06')).toBe(false);
+    expect(maturesIn(at(null), 'none', '2026-10-06')).toBe(true);
+    expect(maturesIn(at(null), '24', '2026-10-06')).toBe(false);
+    expect(visibleLoans(review.loans, { matures: '6', asOf: '2026-10-06' }).map((r) => r.id)).toEqual(['FL2']);
+  });
+
+  it('a debit balance stays out of every balance total and is named', () => {
+    const open = review.loans.filter((r) => !r.closed);
+    expect(owedTotal(open)).toBe(1672000);
+    expect(debitLine(open)).toContain('Golden 1 Credit Union - Greens Escondido, LLC. 14,500,000.00');
+    expect(debitLine(open.filter((r) => !r.debitBalance))).toBe('');
+    expect(loansTable(open, { from: '2026-10-01', to: '2026-10-06', entityLabel: 'All' }).totals[6]).toBe(1672000);
+  });
+
+  it('a vendor-wired loan drills into that vendor\'s lines only', () => {
+    const r = { vendorId: 'V-PPB', vendorName: 'Pacific Premier Bank', interestSource: 'vendor', vendorUnread: false };
+    expect(loanVendor(r)).toEqual({ kind: 'vendor', code: 'V-PPB', name: 'Pacific Premier Bank' });
+    expect(interestVendor(r)).toEqual(loanVendor(r));
+    expect(interestVendor({ ...r, interestSource: 'wired' })).toBeNull();
+    expect(loanVendor({ ...r, vendorUnread: true })).toBeNull();
+    expect(loanVendor({})).toBeNull();
+  });
+
+  it('shows the debit-balance line and a Not Read flag on screen', async () => {
+    api.getLoansReview.mockResolvedValueOnce({ ...review, loans: [...review.loans, loan({ id: 'FL9', lender: 'Unread Bank', wiring: 'unread', balance: 0, owed: 0, principalPaid: null, interestPaid: null, debtService: 0, dscr: null })] });
+    render(<LoansTab canEdit />);
+    const row = await rowOf('Unread Bank');
+    expect(within(row).getByText('Not Read')).toBeTruthy();
+    expect(within(row).queryByText('Check Wiring')).toBeNull();
+    expect(screen.getByRole('note').textContent).toContain('Not in the balance total');
+    const total = screen.getByText('Total').closest('tr');
+    expect(within(total).getByText('1,672,000.00')).toBeTruthy();
   });
 });

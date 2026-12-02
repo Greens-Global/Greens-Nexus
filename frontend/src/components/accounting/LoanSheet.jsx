@@ -52,6 +52,8 @@ export function loanFlags(r) {
   if (r.lineOfCredit) out.push({ key: 'loc', text: 'Line of Credit', tone: 'brand' });
   if (r.wiring === 'manual') out.push({ key: 'manual', text: 'Manual', tone: 'muted', title: 'Kept by hand - not in Intacct' });
   if (r.wiring === 'missing') out.push({ key: 'wiring', text: 'Check Wiring', tone: 'warn', title: `GL ${r.glAccount} has no lines in this entity on the ledger - check the principal account under Change Loan.` });
+  // 12/02/2026 review: the accounting app did not answer for this entity - not a wiring problem.
+  if (r.wiring === 'unread') out.push({ key: 'unread', text: 'Not Read', tone: 'warn', title: "The ledger for this entity could not be read this time - its figures are blank. Open again to retry." });
   if (r.wiring === 'ok' && !r.closed && r.interestSource === 'none') out.push({ key: 'interest', text: 'Link Interest Account', tone: 'warn', title: 'No interest expense account is linked - pick it under Change Loan (pencil) so Interest Paid is read from the ledger.' });
   if (r.closed) out.push({ key: 'closed', text: 'Closed', tone: 'muted' });
   return out;
@@ -106,7 +108,7 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
         <div style={{ padding: '6px 24px 20px', display: 'grid', gap: 22, alignContent: 'start', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <section aria-label="Terms" style={{ display: 'grid' }}>
             <h4 style={sectionTitle}>Terms</h4>
-            <Line label={`Balance as of ${formatDate(to)}`}>{figure ? figure('balance') : loan.wiring === 'missing' ? dash : money(loan.balance)}</Line>
+            <Line label={`Balance as of ${formatDate(to)}`}>{figure ? figure('balance') : loan.wiring === 'missing' || loan.wiring === 'unread' ? dash : money(loan.balance)}</Line>
             <Line label="Rate" title="Typed, not read from Intacct">{term('ratePct', rateText(loan) || dash)}</Line>
             <Line label="Maturity" title="Typed, not read from Intacct">{term('maturity', loan.maturity ? formatDate(loan.maturity) : dash)}</Line>
             <Line label="Monthly Payment" title="Typed, not read from Intacct">{term('monthlyPayment', loan.monthlyPayment == null ? dash : <Amount value={loan.monthlyPayment} />)}</Line>

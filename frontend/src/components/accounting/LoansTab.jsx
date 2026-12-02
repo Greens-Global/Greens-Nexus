@@ -140,6 +140,20 @@ const dscrText = (v) => (v == null ? '-' : `${v.toFixed(2)}x`);
 export const dscrCovenantText = (r) => (r.dscr == null ? '-' : r.belowCovenant ? `${dscrText(r.dscr)} - Below ${Number(r.covenantMin).toFixed(2)}x${r.covenantTyped === false ? ' (default)' : ''}` : dscrText(r.dscr));
 const rateText = (r) => (r.ratePct == null ? '' : `${Number(r.ratePct).toFixed(2)}%${r.rateType ? ` ${r.rateType === 'variable' ? 'variable' : 'fixed'}` : ''}`);
 const sumOf = (rows, k) => Math.round(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100;
+/** What is owed (12/02/2026 review): a debit balance - the account went the
+ *  wrong way, an overpayment or a misposting - is never added into a balance
+ *  total; the screen names those loans on a line of their own. */
+export const owedTotal = (rows) => sumOf(rows.filter((r) => !r.debitBalance), 'balance');
+/** The vendor a loan's Principal Paid was read from (Oct 22 vendor wiring), or null. */
+export const loanVendor = (r) => (r.vendorId && !r.vendorUnread ? { kind: 'vendor', code: r.vendorId, name: r.vendorName || r.vendorId } : null);
+/** ... and its Interest Paid: only when the interest came from the vendor's lines. */
+export const interestVendor = (r) => (r.interestSource === 'vendor' ? loanVendor(r) : null);
+/** "Not in the balance total: Chase - Greens Escondido 1,200.00 debit." '' = none. */
+export function debitLine(rows) {
+  const d = rows.filter((r) => r.debitBalance);
+  if (!d.length) return '';
+  return `Not in the balance total - ${d.length === 1 ? 'a debit balance' : `${d.length} debit balances`} (the account went the wrong way; open the loan to check): ${d.map((r) => `${r.lender || r.loanNo || 'a loan'}${r.entityName ? ` - ${r.entityName}` : ''} ${formatAmount(r.balance)}`).join(', ')}.`;
+}
 /** How a row's Interest Paid was read, for its hover (Oct 22: the "Interest
  *  Shared" tag is gone, the hover still says it; a negative figure says why). */
 export function interestTitle(r) {
@@ -156,14 +170,32 @@ export const notAvailable = (e) => e?.status === 503 || /not configured|not avai
 // The amortization schedule and the stress test open from the loan's sheet
 // (LoanSheet.jsx, 11/19/2026), over it.
 
+// The bar's Matures filter (Neil, 12/02/2026): it replaced the "Maturities -
+// Next 24 Months" list under the table - the same question, asked of the list.
+const shiftMonth = (m, by) => { const i = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 + by; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`; };
+export const MATURES = [['any', 'Any Maturity'], ['past', 'Already Matured'], ['6', 'Matures in 6 Months'], ['12', 'Matures in 12 Months'], ['24', 'Matures in 24 Months'], ['none', 'No Maturity Typed']];
+/** Does the loan's maturity fall in the Matures pick, counted from `asOf`
+ *  (the period's last day)? "In 12 months" = from that day through the end of
+ *  the twelfth month after it. */
+export function maturesIn(r, matures, asOf) {
+  if (!matures || matures === 'any') return true;
+  const m = r.maturity ? String(r.maturity).slice(0, 10) : '';
+  if (matures === 'none') return !m;
+  if (!m || !asOf) return false;
+  if (matures === 'past') return m < asOf;
+  return m >= asOf && m.slice(0, 7) <= shiftMonth(asOf.slice(0, 7), Number(matures));
+}
+
 /** The loans the filters let through, closed ones only when asked for.
- *  `lenders` (12/02/2026): the names picked in the bar's Lender filter, [] = all. */
-export function visibleLoans(loans, { type = 'all', text = '', showClosed = false, lenders = [] } = {}) {
+ *  `lenders` (12/02/2026): the names picked in the bar's Lender filter, [] = all;
+ *  `matures` / `asOf`: the Matures filter. */
+export function visibleLoans(loans, { type = 'all', text = '', showClosed = false, lenders = [], matures = 'any', asOf = '' } = {}) {
   const q = text.trim().toLowerCase();
   const pick = new Set(lenders);
   return loans.filter((r) => (showClosed || !r.closed)
     && (type === 'all' || (type === 'internal') === !!r.internal)
     && (!pick.size || pick.has(r.lender || NO_LENDER))
+    && maturesIn(r, matures, asOf)
     && (!q || [r.lender, r.loanNo, r.entityName, r.entityCode, r.glAccount, r.vendorName, r.vendorId, r.notes].some((v) => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -191,7 +223,7 @@ export function loansTable(rows, { from, to, entityLabel }) {
     rows: rows.map((r) => [r.lender, r.loanNo, r.glCode ?? r.glAccount ?? '', r.entityName, n(r.monthlyPayment), n(r.originalPrincipal), r.balance, n(r.principalPaid), n(r.interestPaid), n(r.debtService),
       rateText(r), r.maturity ? formatDate(r.maturity) : '', dscrText(r.dscr), r.internal ? 'Internal' : 'External', r.glAccount || '', r.interestAccount || '',
       loanTypeLabel(r.loanType), r.vendorId ? `${r.vendorName || r.vendorId} (${r.vendorId})` : '', r.lineOfCredit ? n(r.draws) : '', r.docsPath || '', r.statementsPath || '']),
-    totals: ['Total', '', '', '', sumOf(rows, 'monthlyPayment'), sumOf(rows, 'originalPrincipal'), sumOf(rows, 'balance'), sumOf(rows, 'principalPaid'), sumOf(rows, 'interestPaid'), sumOf(rows, 'debtService'), '', '', '', '', '', '',
+    totals: ['Total', '', '', '', sumOf(rows, 'monthlyPayment'), sumOf(rows, 'originalPrincipal'), owedTotal(rows), sumOf(rows, 'principalPaid'), sumOf(rows, 'interestPaid'), sumOf(rows, 'debtService'), '', '', '', '', '', '',
       '', '', sumOf(rows.filter((r) => r.lineOfCredit), 'draws'), '', ''],
   };
 }
@@ -278,45 +310,6 @@ function ClosedToggle({ checked, onChange, closedCount }) {
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: 2 }} />
       <span>Show Closed Loans<span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{`Loans with nothing owed as of the date, or marked inactive${closedCount ? ` (${closedCount} now)` : ''}.`}</span></span>
     </label>
-  );
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const shiftMonth = (m, by) => { const i = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 + by; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`; };
-const monthLabel = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
-
-function Maturities({ month, rows }) {
-  const strip = Array.from({ length: 24 }, (_x, i) => shiftMonth(month, i));
-  const by = new Map();
-  rows.forEach((r) => {
-    const m = (r.maturity || '').slice(0, 7);
-    if (!m || m < month || m > strip[strip.length - 1]) return;
-    if (!by.has(m)) by.set(m, { balance: 0, loans: [] });
-    by.get(m).balance += r.balance;
-    by.get(m).loans.push(r);
-  });
-  // 11/19/2026 (Charmi: the Loans page "very hard to work with"): the months
-  // that have a maturity, one line each - no strip of 24 boxes, most of them
-  // empty. The same loans and the same sums as before.
-  const months = strip.filter((m) => by.has(m));
-  return (
-    <section style={{ display: 'grid', gap: 6 }} aria-label="Maturities - Next 24 Months">
-      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Maturities - Next 24 Months</h3>
-      {!months.length ? <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No loan shown matures in the next 24 months (maturity dates are typed under Change Loan).</div> : (
-        <div role="list" style={{ display: 'grid' }}>
-          {months.map((m) => {
-            const cell = by.get(m);
-            return (
-              <div key={m} role="listitem" style={{ display: 'grid', gridTemplateColumns: 'minmax(80px, 110px) minmax(0, 1fr) auto', gap: 12, alignItems: 'baseline', padding: '6px 0', borderBottom: '1px solid var(--border-color)', fontSize: 13 }}>
-                <span style={{ fontWeight: 600 }}>{monthLabel(m)}</span>
-                <span style={{ color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>{cell.loans.map((l) => `${l.lender || l.loanNo}${l.loanNo && l.lender ? ` #${l.loanNo}` : ''} (${l.entityName})`).join(', ')}</span>
-                <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', textAlign: 'right' }}><Amount value={cell.balance} /></span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -425,6 +418,7 @@ export default function LoansTab({ canEdit = false }) {
   const [picked, setPicked] = useState([]);
   const [type, setType] = useState('all');
   const [lenders, setLenders] = useState([]);   // the Lender filter (12/02/2026)
+  const [matures, setMatures] = useState('any'); // the Matures filter (12/02/2026)
   const [text, setText] = useState('');
   const [entities, setEntities] = useState([]);
   const [limited, setLimited] = useState(false);
@@ -491,11 +485,12 @@ export default function LoansTab({ canEdit = false }) {
   const review = res.data;
 
   const all = useMemo(() => review?.loans || [], [review]);
+  const asOf = review?.to || period.to;
   const filtered = useMemo(() => {
-    const base = visibleLoans(all, { type, text, showClosed, lenders });
+    const base = visibleLoans(all, { type, text, showClosed, lenders, matures, asOf });
     return needTerms ? base.filter(missingTerms) : base;
-  }, [all, type, text, showClosed, lenders, needTerms]);
-  const missingCount = useMemo(() => visibleLoans(all, { type, text, showClosed, lenders }).filter(missingTerms).length, [all, type, text, showClosed, lenders]);
+  }, [all, type, text, showClosed, lenders, matures, asOf, needTerms]);
+  const missingCount = useMemo(() => visibleLoans(all, { type, text, showClosed, lenders, matures, asOf }).filter(missingTerms).length, [all, type, text, showClosed, lenders, matures, asOf]);
   // The lenders the Lender filter offers: those of the loans read (closed ones only while shown).
   const lenderNames = useMemo(() => [...new Set(all.filter((r) => showClosed || !r.closed).map((r) => r.lender || NO_LENDER))], [all, showClosed]);
   const offers = useMemo(() => (canEdit ? offersFor(suggested.list, all) : []), [canEdit, suggested, all]);
@@ -531,21 +526,26 @@ export default function LoansTab({ canEdit = false }) {
   const from = review?.from || period.from;
   const entityLabel = (!picked.length ? (limited ? 'All My Entities' : 'All Entities')
     : picked.length === 1 ? `${entities.find((o) => o.code === picked[0])?.name || 'Unnamed'} (${picked[0]})` : `${picked.length} entities`)
-    + (!lenders.length ? '' : lenders.length === 1 ? ` · ${lenders[0]}` : ` · ${lenders.length} lenders`);
+    + (!lenders.length ? '' : lenders.length === 1 ? ` · ${lenders[0]}` : ` · ${lenders.length} lenders`)
+    + (matures === 'any' ? '' : ` · ${MATURES.find(([k]) => k === matures)?.[1] || ''}`);
   // Rows per Page (Customize): the page shown; totals and exports keep every row.
-  const paged = usePaged(rows, custom.pageSize, [period.from, period.to, picked, lenders, type, text, showClosed, needTerms, tv.state, JSON.stringify(boxes.typed)]);
+  const paged = usePaged(rows, custom.pageSize, [period.from, period.to, picked, lenders, matures, type, text, showClosed, needTerms, tv.state, JSON.stringify(boxes.typed)]);
   // A figure read from a ledger account opens its lines in Reports (item 33),
   // the way the dashboard's Close tab does.
-  const drill = (e, account, accountName, entity, range) => {
+  // `party`: a loan wired to its lender's vendor (Oct 22) reads Principal and
+  // Interest Paid from that vendor's lines only, so its drill opens those
+  // lines only (12/02/2026 review: it opened every vendor's). The balance is
+  // the whole account's and drills without one.
+  const drill = (e, account, accountName, entity, range, party = null) => {
     e.stopPropagation();
-    requestReportDrill({ account, accountName, from: range ? from : '', to, entity: entity || '' });
+    requestReportDrill({ account, accountName, from: range ? from : '', to, entity: entity || '', ...(party ? { party } : null) });
   };
   // A figure read from several accounts opens their lines together in the side panel.
   const drillMany = (e, title, caption, accounts, range) => {
     e?.stopPropagation?.();
-    setLines({ title, caption, queries: accounts.map((a) => ({ account: a.account, location: a.location, from: range ? from : undefined, to })) });
+    setLines({ title, caption, queries: accounts.map((a) => ({ account: a.account, location: a.location, from: range ? from : undefined, to, ...(a.party ? { party_kind: a.party.kind, party: a.party.code } : null) })) });
   };
-  const interestOf = (r) => (r.interestAccounts || []).map((a) => ({ account: a.code, location: r.entityCode }));
+  const interestOf = (r) => { const p = interestVendor(r); return (r.interestAccounts || []).map((a) => ({ account: a.code, location: r.entityCode, ...(p ? { party: p } : null) })); };
   // Audit 11/19/2026: the loan's posted figures, drawn ONE way for the table
   // and the loan sheet, so a figure in the sheet opens its ledger lines too
   // (CLAUDE.md: every posted amount drills to its lines).
@@ -559,26 +559,26 @@ export default function LoansTab({ canEdit = false }) {
       </>);
       case 'balance': return (<>
                         {r.debitBalance && <span style={{ marginRight: 6, fontSize: 11, fontWeight: 700, color: 'var(--warn-fg)' }}><WarnMark size={11} />Check Sign</span>}
-                        {r.wiring === 'missing' ? dash : r.wiring === 'ok' && r.glAccount
+                        {r.wiring === 'missing' || r.wiring === 'unread' ? dash : r.wiring === 'ok' && r.glAccount
                           ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind the balance of ${r.lender || r.loanNo}`} onClick={(e) => drill(e, r.glAccount, r.glTitle || r.lender, r.entityCode, false)}><Amount value={r.balance} /></button>
                           : <Amount value={r.balance} />}
       </>);
       case 'principal': return (<>
                         {r.principalPaid == null ? dash : r.wiring === 'ok' && r.glAccount && Math.abs(Number(r.principalPaid) || 0) > 0.005
-                          ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind the principal paid on ${r.lender || r.loanNo}`} onClick={(e) => drill(e, r.glAccount, r.glTitle || r.lender, r.entityCode, true)}><Amount value={r.principalPaid} zero="dash" /></button>
+                          ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind the principal paid on ${r.lender || r.loanNo}`} onClick={(e) => drill(e, r.glAccount, r.glTitle || r.lender, r.entityCode, true, loanVendor(r))}><Amount value={r.principalPaid} zero="dash" /></button>
                           : <Amount value={r.principalPaid} zero="dash" />}
       </>);
       case 'interest': return (<>
                         {r.interestPaid == null ? dash : r.interestAccounts?.length && Math.abs(Number(r.interestPaid) || 0) > 0.005
                           ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind the interest paid on ${r.lender || r.loanNo}`}
-                            onClick={(e) => (r.interestAccounts.length === 1 ? drill(e, r.interestAccounts[0].code, r.interestAccounts[0].title, r.entityCode, true)
+                            onClick={(e) => (r.interestAccounts.length === 1 ? drill(e, r.interestAccounts[0].code, r.interestAccounts[0].title, r.entityCode, true, interestVendor(r))
                               : drillMany(e, `${r.lender || r.loanNo} - Interest Paid`, `GL ${r.interestAccounts.map((a) => a.code).join(', ')}, ${formatDate(from)} - ${formatDate(to)}`, interestOf(r), true))}><Amount value={r.interestPaid} zero="dash" /></button>
                           : <Amount value={r.interestPaid} zero="dash" />}
       </>);
       case 'ds': return (<>
                         {r.wiring === 'ok' && r.glAccount && Math.abs(Number(r.debtService) || 0) > 0.005
                           ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind the debt service of ${r.lender || r.loanNo}`}
-                            onClick={(e) => drillMany(e, `${r.lender || r.loanNo} - Debt Service`, `Principal (debits to GL ${r.glAccount}) and interest${r.interestAccounts?.length ? ` (GL ${r.interestAccounts.map((a) => a.code).join(', ')})` : ''}, ${formatDate(from)} - ${formatDate(to)}`, [{ account: r.glAccount, location: r.entityCode }, ...interestOf(r)], true)}><Amount value={r.debtService} zero="dash" /></button>
+                            onClick={(e) => drillMany(e, `${r.lender || r.loanNo} - Debt Service`, `Principal (debits to GL ${r.glAccount}) and interest${r.interestAccounts?.length ? ` (GL ${r.interestAccounts.map((a) => a.code).join(', ')})` : ''}, ${formatDate(from)} - ${formatDate(to)}`, [{ account: r.glAccount, location: r.entityCode, party: loanVendor(r) }, ...interestOf(r)], true)}><Amount value={r.debtService} zero="dash" /></button>
                           : <Amount value={r.debtService} zero="dash" />}
       </>);
       default: return null;
@@ -600,7 +600,11 @@ export default function LoansTab({ canEdit = false }) {
   // What the view leaves - its rows, order and columns - plus the 10/06 details, shown or not.
   const table = () => {
     const base = loansTable([], { from, to, entityLabel });
-    return viewTable(rows, loanExportColumns(tv.columns, tv.allColumns), { title: base.title, period: base.period, subtitle: base.subtitle });
+    const out = viewTable(rows, loanExportColumns(tv.columns, tv.allColumns), { title: base.title, period: base.period, subtitle: base.subtitle });
+    // The Balance total is what is owed: debit balances stay out of it (12/02/2026), as on screen.
+    const at = out.columns.findIndex((c) => c.label === 'Balance');
+    if (out.totals && at >= 0) out.totals[at] = owedTotal(rows);
+    return out;
   };
   const exportAs = async (format) => {
     if (busy) return;
@@ -616,12 +620,12 @@ export default function LoansTab({ canEdit = false }) {
   };
 
   const cols = tv.columns.length;
-  const totals = { monthly: sumOf(rows, 'monthlyPayment'), original: sumOf(rows, 'originalPrincipal'), balance: sumOf(rows, 'balance'), principal: sumOf(rows, 'principalPaid'), interest: sumOf(rows, 'interestPaid'), ds: sumOf(rows, 'debtService') };
+  const totals = { monthly: sumOf(rows, 'monthlyPayment'), original: sumOf(rows, 'originalPrincipal'), balance: owedTotal(rows), principal: sumOf(rows, 'principalPaid'), interest: sumOf(rows, 'interestPaid'), ds: sumOf(rows, 'debtService') };
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <style>{`
-        .acct-loans tbody.loan:nth-of-type(even) > tr.loan-row > td { background: color-mix(in srgb, var(--bg-secondary), var(--text-primary) 5%); }
+        .acct-loans tbody.loan:nth-of-type(even) > tr.loan-row > td { background: var(--acct-band); }
         .acct-loans tbody.loan > tr.loan-row:hover > td { background: var(--wk-brand-tint, #e8ecfd); }
         .acct-loans tbody.loan > tr.loan-row { cursor: pointer; }
         .acct-loans tbody.loan > tr.loan-row.closed > td { color: var(--text-muted); }
@@ -655,6 +659,11 @@ export default function LoansTab({ canEdit = false }) {
             just be a filter at the top bar." By Lender / By Entity are gone; Entities (above) and Lender filter the list. */}
         <ValuesPicker values={lenderNames} value={lenders} onChange={setLenders} allLabel="All Lenders" noun="lenders" ariaLabel="Lenders"
           placeholder="Search lender" empty="No lenders on the loans read." Icon={Landmark} fold={false} />
+        {/* 12/02/2026 (Neil): when loans mature is a filter here, not a list under the table. */}
+        <select value={matures} onChange={(e) => setMatures(e.target.value)} aria-label="Matures" title={`Counted from ${formatDate(asOf)}`}
+          style={{ ...control, ...fitSelect(MATURES.find(([k]) => k === matures)?.[1], { base: widest(MATURES.map(([, l]) => l)) }), color: matures === 'any' ? 'var(--text-primary)' : 'var(--wk-brand, #2b45e1)' }}>
+          {MATURES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
         {/* 11/19/2026: the loans whose Rate, Maturity or Monthly Payment is not typed yet, one click away. */}
         {(missingCount > 0 || needTerms) && (
           <button type="button" className="secondary-btn" aria-pressed={needTerms} onClick={() => setNeedTerms((v) => !v)}
@@ -855,10 +864,10 @@ export default function LoansTab({ canEdit = false }) {
             </table>
           </div>
           {!loading && <Pager {...paged} style={{ borderTop: '1px solid var(--border-color)' }} />}
+          {!loading && debitLine(rows) && <div role="note" style={{ fontSize: 13, color: 'var(--warn-fg)', padding: '6px 0' }}><WarnMark />{debitLine(rows)}</div>}
         </div>
       )}
 
-      {view === 'loans' && !loading && rows.length > 0 && <Maturities month={to.slice(0, 7)} rows={rows.filter((r) => !r.closed)} />}
       {/* 11/21/2026 (Neil): who stands behind the loans shown - nothing until one has a guarantee record. */}
       {view === 'loans' && !loading && rows.length > 0 && <LoanGuarantees rows={rows} />}
 
@@ -897,4 +906,4 @@ export function SetupDialog({ month, asof, onClose, onCreated, pollMs = POLL_MS 
   return <LoanSetupDialog asof={date} onClose={onClose} onCreated={onCreated} pollMs={pollMs} />;
 }
 
-export const _test = { dscrText, visibleLoans, loansTable, termBody, interestTitle };
+export const _test = { dscrText, visibleLoans, loansTable, termBody, interestTitle, maturesIn, owedTotal, debitLine, loanVendor, interestVendor };
