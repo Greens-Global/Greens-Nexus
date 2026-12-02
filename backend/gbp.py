@@ -838,7 +838,7 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     }
 
 
-# ── The summary the alerts bell and AI Analyst read ──────────────────────────
+# ── The summary the alerts bell and Marketing Analyst read ──────────────────────────
 
 def summary(db: Session) -> dict:
     """Real review figures for Marketing's alerts and insight rules, in the

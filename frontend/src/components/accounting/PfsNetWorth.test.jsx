@@ -9,7 +9,7 @@ vi.mock('../../api', () => ({ api: { getPfsNetWorth: vi.fn(), setPfsFamilyTotal:
 
 import { api } from '../../api';
 import PfsNetWorth from './PfsNetWorth';
-import { byHandWords, changeWords, familyWords, standsWords, usd } from './pfsNetWorth';
+import { byHandWords, changeWords, familyWords, standsWords, usd } from './pfsNetWorthModel';
 
 const LATEST = {
   asOf: '2026-09-30', keptAt: '2026-10-05T10:00:00+00:00', assets: 5700000, liabilities: 2100000, netWorth: 3600000,

@@ -233,7 +233,7 @@ def notes_of(result: dict) -> list[str]:
     stamp = stamp_line(result.get("fetchedAt") or result.get("syncedAt") or "")
     if stamp:
         out.append(f"Figures from Cubby as of {stamp}.")
-    out.append(PRIVACY)
+    out.append(result.get("privacy") or PRIVACY)
     return out
 
 

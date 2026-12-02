@@ -18,8 +18,9 @@ describe('sample data', () => {
   })
 
   it('hides exactly the sample tabs, and an old link to one lands on Ad Performance', () => {
-    expect(SAMPLE_TABS.map((t) => tabAvailable(t, false))).toEqual([false, false, false])
-    expect(['google-ads', 'reputation', 'listings'].every((t) => tabAvailable(t, false))).toBe(true)
+    expect(SAMPLE_TABS.map((t) => tabAvailable(t, false))).toEqual([false, false])
+    // Insights reads real figures only (12/03/2026), so production has it.
+    expect(['google-ads', 'reputation', 'listings', 'insights'].every((t) => tabAvailable(t, false))).toBe(true)
     expect(tabForSub('marketing-leads', true)).toBe('leads')
     expect(tabForSub('marketing-leads', false)).toBe('google-ads')
     expect(tabForSub('marketing-listings', false)).toBe('listings')

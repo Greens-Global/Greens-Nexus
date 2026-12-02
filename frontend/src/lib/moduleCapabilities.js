@@ -139,8 +139,8 @@ export const MODULE_CAPABILITIES = {
   },
   marketing: {
     viewer: 'See campaigns, ads and reviews.',
-    editor: 'Also edit ads and reply to reviews.',
-    full:   'Also map ad accounts, edit the Business Profile listing and choose which locations count.',
+    editor: 'Also edit ads, reply to reviews and decide Review Bonus mentions.',
+    full:   'Also map ad accounts, edit the Business Profile listing, choose which locations count, and set up, close and email the Review Bonus.',
     tiers:  { administrator: 'connecting and disconnecting the Google and ads accounts' },
   },
   'external-links': {
