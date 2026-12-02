@@ -17,7 +17,6 @@ import ModuleTabs from '../components/ModuleTabs';
 import PayrollTimecard from '../components/PayrollTimecard';
 import TimeSheetAdvances, { useTimeSheetAdvances } from '../components/TimeSheetAdvances';
 import BodModal from '../components/BodModal';
-import SchedulePunchOut from '../components/SchedulePunchOut';
 import { useTimeStatus, patchTimeStatus } from '../lib/useTimeStatus';
 import { punchDurable, replayPending, readPending, utcStamp, holdPunch, signedIn } from '../lib/punchQueue';
 import PunchCostCode from '../construction/PunchCostCode';
@@ -1432,7 +1431,6 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                       </button>
                     );
                   })}
-                  <SchedulePunchOut status={status} onChanged={load} toast={toast} />
               </div>
             </div>
 
