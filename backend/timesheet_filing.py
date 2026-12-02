@@ -74,7 +74,7 @@ def _give_up(db, req: HrSignRequest, why: str) -> None:
     label = f"{tsr.display_name(db, r.employee_email)}'s time sheet for {tsr._label(r)}"
     upsert_rollup(db, recipient=to, key=f"ts_filing:{req.id}", title="Time Sheet Not Filed in Egnyte",
                   line=(f"{label} is signed and safe in Nexus, but it could not be filed in Egnyte "
-                        f"yet ({why}). Nexus keeps trying every few hours. To have it there now, "
+                        f"yet ({why}). Nexus keeps trying every hour. To have it there now, "
                         "download it from Nexus Sign and file it by hand."),
                   action={"view": "documents", "sub": "documents-esign-requests", "request": req.id},
                   priority=0)
@@ -126,7 +126,7 @@ def retry_one(db, req: HrSignRequest, now: datetime) -> str:
 # re-file pass that ended on 11/13. It is permanent now: each pass files at
 # most ONE completed time sheet envelope with no `archived` event, the same
 # one again REFILE_EVERY_MIN after its last attempt, for REFILE_DAYS.
-REFILE_EVERY_MIN = 360
+REFILE_EVERY_MIN = 60     # hourly (12/02/2026): a refused try costs one call, and the daily quota comes back once a day
 REFILE_DAYS = 90
 PATIENCE_S = 45      # how long one filing waits out a busy Egnyte
 REFILE_NOTE = "Refile"
