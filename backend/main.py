@@ -23,7 +23,7 @@ from database import engine, DATABASE_URL
 from routers import timeclock
 from routers import time_history as time_history_router
 from routers import time_export as time_export_router
-from routers import tasks, purchases, reviews, marketing, accounting, operations, unifi, dashboard, requisitions, roles, notifications, audit, groups, items as items_router, hr, property_assets, esign, dashboards as dashboards_router, myhr, hr_interviews, outlook_addin, accounting_dashboard, accounting_saved, pfs, leasing
+from routers import tasks, purchases, accounting, operations, unifi, dashboard, requisitions, roles, notifications, audit, groups, items as items_router, hr, property_assets, esign, dashboards as dashboards_router, myhr, hr_interviews, outlook_addin, accounting_dashboard, accounting_saved, pfs, leasing
 # NOTE: `inventory_requests` router retired Jul 2026 (P2-1) - legacy inventory stack removed.
 from routers import task_projects, task_config  # Task Module (Jul 2026)
 from routers import tickets as tickets_router    # Ticket Module - split out of task_config (Jul 2026)
@@ -4048,6 +4048,10 @@ def _run_migrations():
         # Once a year each login's owner says who can open it is still right
         # (Neil, 12/01/2026, vault_review.py): when they last did.
         "ALTER TABLE vault_credentials ADD COLUMN IF NOT EXISTS access_reviewed_at VARCHAR DEFAULT ''",
+        # Marketing > Review Bonus (12/02/2026, review_bonus.py): new tables.
+        "ALTER TABLE review_bonus_mentions ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE review_bonus_yelp ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE review_bonus_reports ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5405,6 +5409,17 @@ async def lifespan(app: FastAPI):
                 print("[startup] Google Business Profile sync skipped (not the deployed worker)")
         except Exception as e:
             print(f"[startup] Google Business Profile sync skipped: {e}")
+        # Review Bonus (Marketing, 12/02/2026): the monthly email, off until
+        # someone turns it on. Deployed worker only - a laptop must not mail.
+        try:
+            from leader import is_deployed_worker
+            if is_deployed_worker():
+                from review_bonus import review_bonus_loop
+                _tasks.append(_a.create_task(review_bonus_loop()))
+            else:
+                print("[startup] Review Bonus skipped (not the deployed worker)")
+        except Exception as e:
+            print(f"[startup] Review Bonus skipped: {e}")
         # Google Ads mirror (Marketing, Oct 2026): spend per campaign per day,
         # every 2 hours. Deployed worker only, for the same reasons.
         try:
@@ -5928,8 +5943,6 @@ def version():
 
 app.include_router(tasks.router)
 app.include_router(purchases.router)
-app.include_router(reviews.router)
-app.include_router(marketing.router)
 app.include_router(external_links.router) # External Links
 app.include_router(external_links.personal_router) # Personal Links: private, owner-scoped shortcuts (Aug 12)
 app.include_router(link_layouts.router) # Per-user Links Module layout (folders/ordering/favorites) (Aug 13)
@@ -6064,6 +6077,10 @@ app.include_router(pfs_net_worth_router.router)    # Accounting > PFS > Net Wort
 from routers import marketing_gbp  # noqa: E402
 app.include_router(marketing_gbp.router)           # Marketing > Google Business Profile: listings, reviews, replies (Oct 2026)
 app.include_router(marketing_gbp.public_router)    # its OAuth callback - Google redirects a browser here, no bearer token
+from routers import review_bonus as review_bonus_router  # noqa: E402
+app.include_router(review_bonus_router.router)     # Marketing > Review Bonus (12/02/2026)
+from routers import marketing_insights as marketing_insights_router  # noqa: E402
+app.include_router(marketing_insights_router.router)  # Marketing > Insights: Cubby leads and move-ins, Ads, Business Profile (12/03/2026)
 from routers import property_tickets  # noqa: E402
 app.include_router(property_tickets.router)        # Tickets <-> Asset Management properties: the ticket property picker (Neil, 10/05)
 app.include_router(site_models_router.router)      # Site Models: to-scale 3D property models, public unit finder, owner markup pins (Neil, 10/11)

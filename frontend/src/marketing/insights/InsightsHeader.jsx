@@ -9,6 +9,7 @@ import { C } from '../theme'
 export default function InsightsHeader({
   range,
   onRangeChange,
+  dates,
   property,
   properties,
   onPropertyChange,
@@ -34,16 +35,16 @@ export default function InsightsHeader({
               onMouseLeave={(e) => (e.currentTarget.style.background = C.purple50)}
             >
               <Sparkles size={12} />
-              AI Marketing Analyst
+              Marketing Analyst
             </button>
           </div>
           <p style={{ fontSize: 13, color: C.gray500 }}>
-            Uncover key insights to drive growth across campaigns, reviews, and customer interactions.
+            Leads and move-ins from Cubby, with what Google Ads and Business Profile brought in.
           </p>
         </div>
 
         <div className="mktg-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-          <button
+          {onDownload && <button
             onClick={onDownload}
             style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid ' + C.gray200, fontSize: 13, fontWeight: 500, color: C.gray600, background: 'transparent', cursor: 'pointer' }}
             onMouseEnter={(e) => (e.currentTarget.style.background = C.gray50)}
@@ -51,8 +52,8 @@ export default function InsightsHeader({
           >
             <Download size={13} />
             Download Report
-          </button>
-          <DateRangePicker range={range} onChange={onRangeChange} />
+          </button>}
+          <DateRangePicker range={range} onChange={onRangeChange} {...dates} />
           <PropertyFilter value={property} options={properties} onChange={onPropertyChange} onCompare={onCompare} />
         </div>
       </div>

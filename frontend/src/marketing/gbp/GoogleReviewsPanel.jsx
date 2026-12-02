@@ -4,7 +4,7 @@ import { api } from '../../api'
 import AsyncSection, { SkeletonBlocks } from '../../components/AsyncState'
 import { formatDateTime } from '../../lib/datetime'
 import StarRating from '../shared/StarRating'
-import { generateAiReply, replyVariationCount, COMPANY } from '../reputation/aiReplyEngine'
+import { generateAiReply, replyVariationCount } from '../reputation/aiReplyEngine'
 import { C } from '../theme'
 import { announceGbpChange, errorText } from './useGbp'
 
@@ -31,17 +31,17 @@ function sentimentOf(rating) {
 }
 
 // A starting draft from the rule-based reply engine, with the location's
-// real phone number in place of the engine's placeholder. A person always
+// real phone number (else "the office"). A person always
 // reads and posts it - nothing is sent automatically.
 function suggestReply(review, location, variant) {
-  const text = generateAiReply({
+  return generateAiReply({
     sentiment: sentimentOf(review.rating),
     facility: location?.facility || location?.title || review.location,
     name: (review.reviewer || '').split(' ')[0] || 'there',
     reviewText: review.comment || '',
     variantIndex: variant % replyVariationCount(),
+    phone: location?.phone,
   })
-  return text.split(COMPANY.phone).join(location?.phone || 'the office')
 }
 
 function Stat({ label, value, sub }) {
