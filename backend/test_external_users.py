@@ -113,6 +113,30 @@ class TestGuestTimeSheetSigning(unittest.TestCase):
             auth._external_record, auth._grants_for = old_rec, old_grants
 
 
+class TestGuestOwnLeaveBalance(unittest.TestCase):
+    """Charmi, 12/02/2026: employees who sign in as guests saw no
+    sick or vacation hours on Workday - /leave-balances/me was refused here.
+    Their own balance and weather calls open; HR's leave screens do not."""
+
+    def test_own_balance_opens_hr_tables_do_not(self):
+        from types import SimpleNamespace
+        old_rec, old_grants = auth._external_record, auth._grants_for
+        auth._external_record = lambda em: {"external": True, "status": "active", "expires_at": ""}
+        auth._grants_for = lambda em, db: {"timeclock", "myhr"}
+        user = {"email": "g@gmail.com", "role": "employee", "level": 1}
+        try:
+            for path in ("/leave-balances/me", "/weather-call/mine", "/weather-call/my-prefs"):
+                req = SimpleNamespace(url=SimpleNamespace(path=path))
+                self.assertTrue(auth.apply_external_policy(req, dict(user))["external"], path)
+            for path in ("/leave-balances/admin", "/leave-balances/person/x@greensglobal.com",
+                         "/leave-balances/adjust", "/weather-call/g1/2026-12-02"):
+                req = SimpleNamespace(url=SimpleNamespace(path=path))
+                with self.assertRaises(HTTPException, msg=path):
+                    auth.apply_external_policy(req, dict(user))
+        finally:
+            auth._external_record, auth._grants_for = old_rec, old_grants
+
+
 class _ExternalBase(unittest.TestCase):
     """Shared setup: dev-identity path + guaranteed-clean guest/admin rows."""
 
