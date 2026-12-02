@@ -13,9 +13,10 @@ import { WarnMark } from './warnMark';
 // emails, no notifications, nothing saved. The gaps follow the entity and the
 // period picked on the screen.
 //
-//   MRE   a month that is over and reads Missed while the line has no note;
-//         a line with no expected amount, or no frequency (Custom without its
-//         number of months).
+//   MRE   a line with no expected amount, or no frequency (Custom without its
+//         number of months). A Missed month is no longer listed here (Neil,
+//         12/02/2026): it is handled once, in MRE > Exceptions, where it
+//         takes a note, a task and a review.
 //   MRI   a month that is over and reads Unpaid with no note on it; a source
 //         with no amount, or no frequency (Custom without its months).
 //   PFS   a figure kept by hand that was not updated in the 90 days before
@@ -34,8 +35,8 @@ function frequencyGap(line, { blank = false } = {}) {
   return null;
 }
 
-/** MRE: one group per line with gaps, in the months [from, to] of the grid shown. */
-export function mreGaps(rows, [from, to] = [0, 11]) {
+/** MRE: one group per line whose setup has a gap. (A Missed month is Exceptions', 12/02/2026.) */
+export function mreGaps(rows) {
   const out = [];
   (rows || []).forEach((r) => {
     const l = r.line;
@@ -44,11 +45,6 @@ export function mreGaps(rows, [from, to] = [0, 11]) {
     if (!(Number(l.expectedAmount) > 0)) items.push({ key: 'amount', text: 'No expected amount' });
     const freq = frequencyGap(l, { blank: true });
     if (freq) items.push(freq);
-    if (!(l.notes || '').trim()) {
-      (r.months || []).slice(from, to + 1).forEach((c) => {
-        if (c?.status === 'missed') items.push({ key: `missed-${c.month}`, text: `${monthText(c.month)} Missed, no note` });
-      });
-    }
     if (items.length) out.push({ id: l.id, title: l.vendorName || l.vendorId, subtitle: `${l.vendorId} · ${l.entityName || l.entityCode} · ${frequencyLabel(l)}`, items });
   });
   return out;

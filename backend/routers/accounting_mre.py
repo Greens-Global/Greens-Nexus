@@ -1410,6 +1410,8 @@ async def delete_line(line_id: str, user: dict = Depends(_full), scope: dict = D
         db = SessionLocal()
         try:
             db.query(models.RecurringExpense).filter(models.RecurringExpense.id == line_id).delete(synchronize_session=False)
+            # Its month notes go with it (12/02/2026): they describe a line that never was.
+            db.query(models.RecurringExpenseMonthNote).filter(models.RecurringExpenseMonthNote.line_id == line_id).delete(synchronize_session=False)
             db.commit()
         finally:
             db.close()

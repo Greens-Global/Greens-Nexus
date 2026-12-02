@@ -4055,6 +4055,8 @@ def _run_migrations():
         "ALTER TABLE review_bonus_mentions ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE review_bonus_yelp ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE review_bonus_reports ENABLE ROW LEVEL SECURITY",
+        # Accounting > MRE: a note and a review mark on one month of a line (Neil, 12/02/2026): new table.
+        "ALTER TABLE recurring_expense_month_notes ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6070,6 +6072,8 @@ from routers import accounting_loan_plans  # noqa: E402
 app.include_router(accounting_loan_plans.router)   # Accounting > Loans: amortization schedules + rate stress scenarios per loan (Oct 6)
 from routers import accounting_mre  # noqa: E402
 app.include_router(accounting_mre.router)          # Accounting > Reporting > MRE: monthly recurring expenses, paid read from the ledger (Oct 6)
+from routers import accounting_mre_months  # noqa: E402
+app.include_router(accounting_mre_months.router)   # MRE: a note on one month, the Exceptions review, a task for it (Neil, 12/02/2026)
 from routers import accounting_tax_lines  # noqa: E402
 app.include_router(accounting_tax_lines.router)    # Accounting > Reports > Schedule C (draft): account-to-line mapping, Nexus only (10/27 item 18)
 from routers import pfs_access, pfs_affiliates  # noqa: E402

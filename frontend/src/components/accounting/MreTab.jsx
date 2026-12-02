@@ -26,6 +26,9 @@ import { usePopupNudge } from '../../lib/usePopupNudge';
 import { DateField } from '../../tasks/components';
 import HoldButton from '../../ui/HoldButton';
 import { isBypassing } from '../../lib/dialogGuard';
+import { ExceptionsButton, ExceptionsPanel, MonthNotePanel, clearNoteDrafts } from './MreExceptions';
+import { buildExceptions, exceptionsTable, fixBody, lineItems, mergeMonthNotes, monthNotesText, noteLine, summarizeNotes, taskDefaults, withMonthNotes } from './mreExceptions';
+import { TaskComposer } from '../../forms/entryMounts';
 
 export { CUSTOM_MAX_MONTHS, frequencyLabel, stepMonths };
 
@@ -380,7 +383,8 @@ export function mreViewColumns(extra = [], span = [0, 11]) {
     if (c.key === 'expected') return { ...money(c), exportAs: [{ label: 'Expected', num: true, width: 80, get: (r) => r.line.expectedAmount }] };
     if (c.key === 'total') return { ...money(c), total: true, exportAs: [{ label: 'Total', num: true, width: 84, total: true, get: (r) => spanFigures(r, span).paid }] };
     if (c.key === 'balance') return { ...money(c), total: true, exportAs: [{ label: 'Balance', num: true, width: 84, total: true, get: (r) => spanFigures(r, span).balance }] };
-    if (c.key === 'notes') return { ...c, exportAs: [{ label: 'Notes', width: 160, get: (r) => r.line.notes || '' }] };
+    // 12/02/2026: what was said about each month goes out beside the line's own note.
+    if (c.key === 'notes') return { ...c, exportAs: [{ label: 'Notes', width: 160, get: (r) => r.line.notes || '' }, { label: 'Month Notes', width: 260, get: (r) => monthNotesText(r, span) }] };
     if (/^m\d+$/.test(c.key)) {
       const i = Number(c.key.slice(1));
       // A month with nothing posted that a payment covers says so in the file too (12/02/2026); the totals add up the amounts.
@@ -507,14 +511,18 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   const [showZero, setShowZero] = useState(false);
   const [states, setStates] = useState([]);           // the legend's picks ([] = every line)
   const [endedOnly, setEndedOnly] = useState(false);  // the Possibly Ended count, clicked
-  const [data, setData] = useState(null);
+  const [raw, setData] = useState(null);              // the grid as the server gave it
+  // 12/02/2026: what was said about each month (note, reviewed, task), carried on its cell.
+  const [monthNotes, setMonthNotes] = useState([]);
+  const [notesError, setNotesError] = useState('');
+  const data = useMemo(() => withMonthNotes(raw, monthNotes), [raw, monthNotes]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(null);       // a line (new or existing)
   const [sending, setSending] = useState(null);       // 'email' | 'egnyte'
   const [sent, setSent] = useState(null);
   const [busy, setBusy] = useState('');
-  const [lines, setLines] = useState(null);           // { line, from, to, title } - the ledger lines behind a figure
+  const [lines, setLines] = useState(null);           // { line, from, to, title, month?, back? } - the ledger lines behind a figure; `month` = one month, with its note
   const closeLines = useCallback(() => setLines(null), []);
   const seq = useRef(0);
   const showEnded = !!prefs.mreShowEnded;
@@ -535,6 +543,15 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
       .finally(() => { if (mine === seq.current) setLoading(false); });
   }, [year, pickedKey]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let alive = true;
+    if (!api.getMreMonths) return undefined;
+    api.getMreMonths(year, pickedKey ? pickedKey.split(',') : [])
+      .then((d) => { if (alive) { setMonthNotes(d?.months || []); setNotesError(''); } })
+      .catch(() => { if (alive) { setMonthNotes([]); setNotesError("Couldn't load the month notes. The list below is worked out without them."); } });
+    return () => { alive = false; };
+  }, [year, pickedKey]);
+  useEffect(() => () => clearNoteDrafts(), []);
   // 10/23 meeting, item 13: Sync reads the grid again past the server's cache;
   // the rows, the filters, the sort and an open popup stay while it does.
   const ts = useTableSync(load);
@@ -620,7 +637,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   const [completeOpen, setCompleteOpen] = useState(false);
   const [completeNote, setCompleteNote] = useState('');
   const [focus, setFocus] = useState(null);
-  const gaps = useMemo(() => mreGaps(data?.rows, [spanFrom, spanTo]), [data, spanFrom, spanTo]);
+  const gaps = useMemo(() => mreGaps(data?.rows), [data]);
   const pickGap = (g) => {
     setCompleteNote('');
     const r = (data?.rows || []).find((x) => x.line.id === g.id);
@@ -635,6 +652,71 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
     }
     setFocus((f) => ({ id: g.id, n: (f?.n || 0) + 1 }));
   };
+
+  // 12/02/2026 (Neil): Exceptions - the months that are off for the entities
+  // and the period picked, sorted by what there is to do (mreExceptions.js).
+  // The count on the button is the months that need a person.
+  const [excOpen, setExcOpen] = useState(false);
+  const [excBusy, setExcBusy] = useState(false);
+  const [excSaid, setExcSaid] = useState({ status: '', error: '' });
+  const [tasking, setTasking] = useState(null);       // { entry, defaults } - New Task, filled in
+  const asOf = data?.asOf || '';
+  const exceptions = useMemo(() => buildExceptions(data?.rows, { span: [spanFrom, spanTo], asOf }), [data, spanFrom, spanTo, asOf]);
+  const notesSummary = useMemo(() => summarizeNotes(data?.rows, { span: [spanFrom, spanTo], exceptions }), [data, spanFrom, spanTo, exceptions]);
+  const keepNotes = (res) => setMonthNotes((list) => mergeMonthNotes(list, res));
+  const said = (status = '', err = '') => setExcSaid({ status, error: err });
+  const working = (work, done) => {
+    setExcBusy(true);
+    said();
+    return work.then((res) => { said(done(res) || ''); return res; })
+      .catch((e) => { said('', e?.message || 'Could not save.'); throw e; })
+      .finally(() => setExcBusy(false));
+  };
+  const nameOf = (entry) => entry.line.vendorName || entry.line.vendorId;
+  const saveNote = (lineId, body) => api.saveMreMonthNote(lineId, body).then(keepNotes);
+  const reviewEntry = (entry, reviewed) => working(
+    api.reviewMreMonths(entry.id, entry.items.map((i) => ({ month: i.month, paid: i.posted })), reviewed).then(keepNotes),
+    () => `${nameOf(entry)}: ${reviewed ? 'marked reviewed' : 'back to review'}.`).catch(() => {});
+  const fixEntry = (entry) => working(
+    api.fixMreLine(entry.id, fixBody(entry.fix)).then((line) => { savedLine(line); return line; }),
+    () => `${nameOf(entry)}: the line is updated. Its months are read again.`).catch(() => {});
+  const startTask = (entry) => {
+    setExcBusy(true);
+    said();
+    (api.getMreAssignees ? api.getMreAssignees(entry.id) : Promise.resolve({ emails: [] })).catch(() => ({ emails: [] }))
+      .then((d) => setTasking({ entry, defaults: taskDefaults(entry, { assignees: d?.emails || [] }) }))
+      .finally(() => setExcBusy(false));
+  };
+  const taskMade = (task) => {
+    const entry = tasking?.entry;
+    if (!entry || !task?.id) return;
+    api.setMreMonthTask(entry.id, entry.items.map((i) => i.month), task.id).then(keepNotes)
+      .then(() => said(`${nameOf(entry)}: the task is made and kept on the month.`))
+      .catch((e) => said('', e?.message || 'The task was made, but it could not be kept on the month.'));
+  };
+  const openMonth = (entry, item) => {
+    setExcOpen(false);
+    setLines({ line: entry.line, ...monthRange(item.month), title: monthLabel(item.month), month: item.month, back: true });
+  };
+  const backToExceptions = () => { setLines(null); setExcOpen(true); };
+  const exportExceptions = () => {
+    if (busy) return;
+    setBusy('exceptions');
+    linesFile(exceptionsTable(exceptions, { title: 'MRE Exceptions', period: periodLabel, subtitle: `${entityLabel} · ${periodLabel} · ${formatDate(asOf || iso(new Date()))}`, formatDate, frequencyLabel }), 'excel')
+      .then((file) => downloadBlob(file.name, file))
+      .catch((e) => said('', e?.message || 'Could not export.'))
+      .finally(() => setBusy(''));
+  };
+  // The month open in the side panel, as the grid reads it now.
+  const monthOpen = useMemo(() => {
+    if (!lines?.month) return null;
+    const row = (data?.rows || []).find((r) => r.line.id === lines.line.id);
+    const cell = row?.months?.find((c) => c?.month === lines.month) || null;
+    if (!row || !cell) return null;
+    const items = lineItems(row, { span: [0, 11], thisMonth: (asOf || iso(new Date())).slice(0, 7) });
+    const item = items.find((i) => i.month === lines.month) || null;
+    return { row, cell, item, others: items.filter((i) => i.month !== lines.month && !i.reviewed) };
+  }, [lines, data, asOf]);
 
   return (
     <AsyncSection loading={data === null} skeleton={<SkeletonBlocks count={4} />}>
@@ -660,7 +742,10 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
           <div className="acct-bar-end">
             {/* Gaps are not a change: More's count is what the person changed (UI test 10/27: "More (1 changed)" from gaps alone). */}
             <BarMore level={3}>
-            <CompletenessButton count={gapCount(gaps)} open={completeOpen} onClick={() => setCompleteOpen((o) => !o)} />
+            <ExceptionsButton count={exceptions.toReview} fix={exceptions.counts.fix} open={excOpen} onClick={() => { setExcOpen((o) => !o); setCompleteOpen(false); setLines(null); said(); }} />
+            </BarMore>
+            <BarMore level={3}>
+            <CompletenessButton count={gapCount(gaps)} open={completeOpen} onClick={() => { setCompleteOpen((o) => !o); setExcOpen(false); }} />
             </BarMore>
             <BarMore level={4}>
             <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
@@ -744,10 +829,27 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
         <LineEditor line={editing} entities={entities} canDelete={canDelete} onClose={() => setEditing(null)}
           onSaved={savedLine} />
       )}
-      {lines && <MreLines key={`${lines.line.id}|${lines.from}|${lines.to}`} {...lines} onClose={closeLines} />}
+      {lines && (
+        <MreLines key={`${lines.line.id}|${lines.from}|${lines.to}`} {...lines} onClose={closeLines}>
+          {monthOpen && (
+            <MonthNotePanel line={lines.line} month={lines.month} cell={monthOpen.cell} note={monthOpen.cell.note || null} others={monthOpen.others}
+              statusText={STATUS[monthOpen.cell.status] ? monthTitle(monthOpen.cell, STATUS[monthOpen.cell.status].label) : ''}
+              canEdit={canEdit} canTask={!!monthOpen.item} onBack={lines.back ? backToExceptions : null}
+              onSave={(body) => saveNote(lines.line.id, body)}
+              onTask={() => startTask({ id: lines.line.id, line: lines.line, row: monthOpen.row, items: [monthOpen.item], insight: '' })} />
+          )}
+        </MreLines>
+      )}
+      {excOpen && (
+        <ExceptionsPanel caption={`MRE · ${entityLabel} · ${periodLabel}`} ex={exceptions} summary={notesSummary} canEdit={canEdit} busy={excBusy || busy === 'exceptions'}
+          status={excSaid.status} error={excSaid.error} notesError={notesError}
+          onMonth={openMonth} onShow={(e) => pickGap({ id: e.id })} onNote={(e, body) => saveNote(e.id, body)} onReview={reviewEntry} onTask={startTask}
+          onFix={fixEntry} onEdit={(e) => setEditing(e.line)} onExport={exportExceptions} onClose={() => setExcOpen(false)} />
+      )}
+      {tasking && <TaskComposer defaults={tasking.defaults} onClose={() => setTasking(null)} onCreated={taskMade} />}
       {completeOpen && (
         <CompletenessPanel caption={`MRE · ${entityLabel} · ${periodLabel}`} groups={gaps} note={completeNote} onPick={pickGap} onClose={() => setCompleteOpen(false)}
-          rule="A gap is a month that is over and reads Missed while the line has no note, or a line with no expected amount, or no frequency (a Custom frequency without its number of months runs every month until it is set). Ended lines are left out." />
+          rule="A gap is a line with no expected amount, or no frequency (a Custom frequency without its number of months runs every month until it is set). Ended lines are left out. A month that reads Missed is under Exceptions." />
       )}
       {sending && (
         <SendReportDialog mode={sending} title={`Monthly Recurring Expenses ${year}`} baseName={`Monthly Recurring Expenses - ${year}`} what="lines"
@@ -875,7 +977,8 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
             const f = spanFigures(r, span);
             const months = Object.fromEntries(idx.map((i) => {
               const c = r.months[i];
-              return [`m${i}`, c ? <MonthCell cell={c} width={w(`m${i}`)} onOpen={onLines && Math.abs(Number(c.paid) || 0) > 0.005 ? () => onLines({ line: r.line, ...monthRange(c.month), title: monthLabel(c.month) }) : null} /> : <td />];
+              // 12/02/2026: every month opens - its ledger lines when something posted, and its note either way.
+              return [`m${i}`, c ? <MonthCell cell={c} width={w(`m${i}`)} onOpen={onLines ? () => onLines({ line: r.line, ...monthRange(c.month), title: monthLabel(c.month), month: c.month }) : null} /> : <td />];
             }));
             const optional = Object.fromEntries(OPTIONAL_COLUMNS.map(([k]) => [k, (
               <td className={k === 'variancePct' ? 'acct-num' : undefined} title={optionalValue(r.line, k)}
@@ -968,13 +1071,15 @@ export function mreLinesQueries(line, from, to) {
 // each entry number opening the whole entry. Call of 10/27 (item 17): in the
 // module's side panel with Open Full (LinesPanel, shared by the reports), the
 // columns resizable, and Open in Reports for the same lines on the ledger.
-function MreLines({ line, from, to, title, onClose }) {
+function MreLines({ line, from, to, title, onClose, children = null }) {
   const queries = useMemo(() => mreLinesQueries(line, from, to), [line, from, to]);
   const accounts = line.expenseAccounts || [];
   return (
     <LinesPanel label={`${line.vendorName}, ${title}`} title={`${line.vendorName} - ${title}`} widthsKey="mre" queries={queries} onClose={onClose}
       caption={`Posted to ${accounts.join(', ')} for vendor ${line.vendorId} in ${line.entityName || line.entityCode}, ${formatDate(from)} - ${formatDate(to)}`}
-      report={{ ...(accounts.length === 1 ? { account: accounts[0], accountName: '' } : {}), party: { kind: 'vendor', code: line.vendorId, name: line.vendorName }, from, to, entity: line.entityCode }} />
+      report={{ ...(accounts.length === 1 ? { account: accounts[0], accountName: '' } : {}), party: { kind: 'vendor', code: line.vendorId, name: line.vendorName }, from, to, entity: line.entityCode }}>
+      {children}
+    </LinesPanel>
   );
 }
 
@@ -991,26 +1096,46 @@ function Chip({ text }) {
   return <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--bg-secondary)', borderRadius: 999, padding: '0 6px', flexShrink: 0 }}>{text}</span>;
 }
 
+// A month with nothing posted still opens (its note); only a posted figure is
+// underlined as a drill-down.
+const plainOpen = { border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' };
+// The mark on a month that has a note (12/02/2026): a small dot in the cell's
+// corner. Out of the flow on purpose - beside the figure it made the cell's
+// contents wider than the column and the amount's end was cut off.
+function NoteDot() {
+  return <span data-testid="note-dot" aria-hidden="true" style={{ position: 'absolute', top: 4, left: 4, width: 5, height: 5, borderRadius: '50%', background: 'currentColor', opacity: 0.85 }} />;
+}
+
 function MonthCell({ cell, width, onOpen = null }) {
   const st = STATUS[cell.status];
-  if (cell.tenantPays && !(Math.abs(Number(cell.paid) || 0) > 0.005)) {
+  const posted = Math.abs(Number(cell.paid) || 0) > 0.005;
+  const said = noteLine(cell.note);
+  const noted = said ? ` Note: ${said}` : '';
+  const month = monthLabel(cell.month);
+  const cs = (extra) => cellStyle(width, said ? { ...extra, position: 'relative' } : extra);
+  // What the cell shows, as the way into the month: its ledger lines when something posted, its note either way.
+  const open = (shown, style = null) => (!onOpen ? <>{said && <NoteDot />}{shown}</> : (
+    <button type="button" className={posted ? 'acct-drill' : undefined} onClick={onOpen} aria-label={posted ? `Ledger lines for ${month}` : `Open ${month}`}
+      style={posted ? style : { ...plainOpen, ...(style || {}) }}>{said && <NoteDot />}{shown}</button>
+  ));
+  if (cell.tenantPays && !posted) {
     // 11/18/2026 (Charmi): the tenant pays it this month - never expected, never Missed.
-    return <td className="acct-num mre-m" data-tenant-pays="true" title={`${monthLabel(cell.month)}: the tenant pays this one`} style={cellStyle(width, { color: 'var(--text-muted)', fontSize: 11 })}>Tenant Pays</td>;
+    return <td className="acct-num mre-m" data-tenant-pays="true" title={`${month}: the tenant pays this one.${noted}`} style={cs({ color: 'var(--text-muted)', fontSize: 11 })}>{open('Tenant Pays')}</td>;
   }
   if (!st) {
     // Not due this month; what was paid anyway still opens its lines.
     return (
-      <td className="acct-num mre-m" style={cellStyle(width, { color: 'var(--text-muted)' })}>
-        {onOpen ? <button type="button" className="acct-drill" onClick={onOpen} aria-label={`Ledger lines for ${monthLabel(cell.month)}`}><Amount value={cell.paid} zero="dash" /></button> : <Amount value={cell.paid || 0} zero="dash" />}
+      <td className="acct-num mre-m" title={said ? `${month}.${noted}` : undefined} style={cs({ color: 'var(--text-muted)' })}>
+        {open(<Amount value={cell.paid || 0} zero="dash" />)}
       </td>
     );
   }
-  const title = monthTitle(cell, st.label);
-  const nothingPosted = cell.status === 'missed' || (cell.status === 'covered' && !(Math.abs(Number(cell.paid) || 0) > 0.005));
+  const title = `${monthTitle(cell, st.label)}${noted}`;
+  const nothingPosted = cell.status === 'missed' || (cell.status === 'covered' && !posted);
   if (cell.cover && cell.status === 'covered' && nothingPosted) {
     // Inside a covered period (12/02/2026): one quiet band across the months it
     // covers - lighter than a paid amount, no line between the months.
-    return <td className="acct-num mre-m" title={title} aria-label={title} data-status="covered" data-cover="true" style={cellStyle(width, { background: 'rgba(21,128,61,0.07)', color: st.fg, fontWeight: 400, fontSize: 12 })}>Covered</td>;
+    return <td className="acct-num mre-m" title={title} aria-label={title} data-status="covered" data-cover="true" style={cs({ background: 'rgba(21,128,61,0.07)', color: st.fg, fontWeight: 400, fontSize: 12 })}>{open('Covered')}</td>;
   }
   const over = cell.status === 'over';
   const shown = cell.status === 'missed' ? 'Missed' : nothingPosted ? 'Covered' : cell.status === 'upcoming' && !cell.paid ? <Amount value={cell.expected} zero="dash" />
@@ -1018,10 +1143,8 @@ function MonthCell({ cell, width, onOpen = null }) {
       : <Amount value={cell.paid} zero="dash" />;
   return (
     <td className="acct-num mre-m" title={title} aria-label={title} data-status={cell.status}
-      style={cellStyle(width, { background: st.bg, color: st.fg, fontWeight: cell.status === 'paid' ? 500 : over ? 700 : 600, borderLeft: '1px solid var(--bg-card)', ...(cell.status === 'upcoming' ? { fontStyle: 'italic' } : {}) })}>
-      {onOpen && !nothingPosted
-        ? <button type="button" className="acct-drill" onClick={onOpen} aria-label={`Ledger lines for ${monthLabel(cell.month)}`} style={{ color: 'inherit', fontWeight: 'inherit' }}>{shown}</button>
-        : shown}
+      style={cs({ background: st.bg, color: st.fg, fontWeight: cell.status === 'paid' ? 500 : over ? 700 : 600, borderLeft: '1px solid var(--bg-card)', ...(cell.status === 'upcoming' ? { fontStyle: 'italic' } : {}) })}>
+      {open(shown, { color: 'inherit', fontWeight: 'inherit', fontStyle: 'inherit' })}
     </td>
   );
 }

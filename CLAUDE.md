@@ -1714,6 +1714,30 @@ keep the diff minimal.
   the punch days). Never loosen that rule - a change from a day Nexus
   prices goes through People > Pay & Benefits.
 
+- **Monthly Recurring Expenses (Neil, 12/02/2026, `routers/accounting_mre.py`,
+  `routers/accounting_mre_months.py`, `components/accounting/MreTab.jsx`,
+  `mreExceptions.js`, plan https://claude.ai/artifact/MfGzNC58tf3XCepkbu2fB6).**
+  COVERED: a payment on a line that is not monthly covers its whole period
+  from the month it posts ("It should highlight the whole year that applies
+  to that payment so it doesn't look like payments are getting missed") -
+  those months read Covered, the line says "Covered May 2026 to Apr 2027",
+  and the next one is due the month after; the server judges it, never the
+  screen. Over is red with an arrow. A MONTH NOTE is one row per line and
+  month (`recurring_expense_month_notes`, RLS on dev and prod): the note and
+  an optional reason, who reviewed it and the figure they saw, and the task
+  made for it - every month opens (its ledger lines when something posted,
+  its note either way) and a noted month carries a dot. EXCEPTIONS is the
+  months that are off, sorted by what to do, by RULES (no AI): Fix The Line
+  (the line's own amount or variance is out of date - a change is suggested
+  with its effect and nothing changes until its button is pressed), Needs A
+  Look (a note, Create Task through New Task's one door, Mark Reviewed) and
+  Waiting On The Books (the month just ended reading Missed, until the
+  15th). A month is To Review or Reviewed, nothing else; a reviewed month
+  comes back by itself when the ledger figure changes. The button counts
+  Needs A Look only. A Missed month is handled in Exceptions, never in
+  Completeness, which keeps to how the line is set up. Never add a second
+  note store, a state beyond the two, or a fix that applies by itself.
+
 ## Asana — removed (Sep 2026)
 
 The Asana workspace is gone and the two-way sync, import, OAuth, webhook and

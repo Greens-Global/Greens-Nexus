@@ -4032,3 +4032,12 @@ api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
 api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
+// Accounting > MRE: a note on one month, the Exceptions review and its task
+// (Neil, 12/02/2026, routers/accounting_mre_months.py).
+const mreLine = (id) => `/accounting/mre/lines/${encodeURIComponent(id)}`;
+api.getMreMonths = (year, entities = []) => req(`/accounting/mre/months?year=${year}${entities.length ? `&entities=${encodeURIComponent(entities.join(','))}` : ''}`);
+api.saveMreMonthNote = (id, body) => req(`${mreLine(id)}/months`, { method: 'PUT', body: JSON.stringify(body) });
+api.reviewMreMonths = (id, months, reviewed = true) => req(`${mreLine(id)}/months/review`, { method: 'POST', body: JSON.stringify({ months, reviewed }) });
+api.setMreMonthTask = (id, months, taskId) => req(`${mreLine(id)}/months/task`, { method: 'POST', body: JSON.stringify({ months, taskId }) });
+api.getMreAssignees = (id) => req(`${mreLine(id)}/assignees`);
+api.fixMreLine = (id, body) => req(`${mreLine(id)}/fix`, { method: 'POST', body: JSON.stringify(body) });
