@@ -672,7 +672,8 @@ def list_person_document_groups(root: str) -> dict | None:
             return None
 
     with ThreadPoolExecutor(max_workers=min(6, max(1, len(subs)))) as pool:
-        listings = list(pool.map(_list, subs))
+        # Under the caller's context, so svc.watch() sees these calls too.
+        listings = list(pool.map(svc.run_in_context(_list), subs))
     folders = [
         {"name": sub["name"], "files": _files(sub_listing.get("files", []))}
         for sub, sub_listing in zip(subs, listings) if sub_listing is not None

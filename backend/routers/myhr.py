@@ -1205,7 +1205,11 @@ def my_egnyte_documents(user: dict = Depends(get_current_user), db: Session = De
     # subfolder - measured at ~19 s on dev, on every My HR visit (Sep 29).
     # "Not available yet" is cached too, so a person without a folder doesn't
     # pay the walk on every visit either.
-    def load():
+    # 12/02/2026: and kept in the database for hours (egnyte_docs_cache) - the
+    # per-worker three minutes alone spent Egnyte's 1,000 calls a day.
+    import egnyte_docs_cache
+
+    def walk():
         res = wiring.resolve_person_folder("people.person-folder", emp, db)
         if not res["folder"]:
             return {"available": False}
@@ -1213,6 +1217,16 @@ def my_egnyte_documents(user: dict = Depends(get_current_user), db: Session = De
         if groups is None:
             return {"available": False}     # folder not created yet - show nothing
         return {"available": True, "folder": res["folder"], **groups}
+
+    def load():
+        kept = egnyte_docs_cache.get(user["email"])
+        if kept is not None:
+            return kept
+        with svc.watch() as seen:
+            out = walk()
+        if not seen["trouble"]:
+            egnyte_docs_cache.put(user["email"], out)
+        return out
     return cache.myhr_egnyte_docs.get_or_load(user["email"].lower(), load)
 
 
