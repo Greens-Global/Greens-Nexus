@@ -616,8 +616,13 @@ keep the diff minimal.
   orange / red brand) is FIXED across the very top of the window on every
   screen - above the left menu, the header and the New in Nexus bar, PDF
   Tools included: "Acting As", the person, "everything you do is recorded as
-  <first name>'s", the end time and ONE white Exit Act As button, no close
-  button. The browser tab reads "Acting As <name> - ...". Its height is
+  <first name>'s", the end time, Switch Person and ONE white Exit Act As
+  button, no close button. Switch Person opens the profile menu's own Act As
+  finder (`ActAsFinder switching`): the list and the new session are asked
+  for as the REAL person (`api.*AsSelf`, no session header - the server
+  refuses a start from inside a session), the new session starts BEFORE the
+  old one ends (RoleContext `switchActAs`), so a refusal changes nothing.
+  The browser tab reads "Acting As <name> - ...". Its height is
   `--nx-actas-h`, the news bar's `--nx-news-h`, and style.css adds the two
   into `--nx-announce-h`, which everything under them follows - never set
   `--nx-announce-h` directly, and never move Act As back under the header.

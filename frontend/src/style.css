@@ -7683,6 +7683,20 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
 .nx-actas-exit:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 0, 0, .2); }
 .nx-actas-exit:disabled { cursor: progress; opacity: .85; transform: none; }
 .nx-actas-exit:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* Switch Person: the quiet one - a white outline beside the solid Exit. Its
+   panel is the profile menu's Act As finder (.header-user-dropdown), hung
+   under the bar's right end. */
+.nx-actas-switch {
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: transparent; color: #fff; border: 0; border-radius: 9px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .6);
+  padding: 8px 14px; font: 700 13px var(--wk-font, 'Inter', sans-serif); cursor: pointer; white-space: nowrap;
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+.nx-actas-switch:hover, .nx-actas-switch[aria-expanded="true"] { background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85); }
+.nx-actas-switch:disabled { cursor: progress; opacity: .85; }
+.nx-actas-switch:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.nx-actas-pop { right: 12px; top: calc(100% + 6px); width: min(300px, calc(100vw - 24px)); color: var(--ink); font-size: 13px; line-height: 1.4; }
 .nx-actas-short { display: none; }
 @media (max-width: 640px) {
   .nx-actas-row { padding: 8px max(8px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); gap: 10px; font-size: 13px; }
@@ -7691,12 +7705,16 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
   .nx-actas-text { white-space: normal; }
   .nx-actas-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nx-actas-exit { height: 40px; padding: 0 14px; }
+  .nx-actas-switch { width: 40px; height: 40px; padding: 0; }
+  .nx-actas-avatar { display: none; }   /* the room goes to "ends 2:17 PM" beside Switch and Exit */
+  .nx-actas-pop { right: 8px; }
 }
 @media print { .nx-actas-bar { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .nx-actas-bar { animation: none; }
-  .nx-actas-exit { transition: none; }
+  .nx-actas-exit, .nx-actas-switch { transition: none; }
   .nx-actas-exit:hover { transform: none; }
+  .nx-actas-pop { animation: none; }
 }
 
 /* ── Business Intelligence board (Oct 13 2026) ──────────────────────────────

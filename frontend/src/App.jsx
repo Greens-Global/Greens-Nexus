@@ -756,8 +756,9 @@ function MainApp() {
       if (!document.documentElement.contains(e.target)) return;
       // The top header never folds it (Neil, 11/12/2026, navigation review):
       // folding re-measures the module tabs under the pointer, so the first
-      // click on a header menu (Tickets' More) opened nothing.
-      if (e.target.closest?.('.top-header')) return;
+      // click on a header menu (Tickets' More) opened nothing. The Act As bar
+      // above it is header too (Switch Person's panel, 12/02/2026).
+      if (e.target.closest?.('.top-header, .nx-actas-bar')) return;
       if (sidebarRef.current && !sidebarRef.current.contains(e.target)) {
         setSidebarCollapsed(true);
       }
