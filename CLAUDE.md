@@ -1414,6 +1414,23 @@ keep the diff minimal.
   `VITE_DOCS_LIVE=off` + a redeploy turns live Docs off. Never add a second
   live channel, a second sheet engine or a sheet store outside `documents`.
 
+- **Sheets on a phone (Neil, 12/01/2026, `sheets/PhoneBar.jsx`,
+  `docLive/SheetWorkspace.jsx`):** the same shape as the Document Builder's
+  phone editor - ONE header row (Back, the name, the save state, Share and
+  the Sheet Menu), the grid, and `SheetPhoneBar` on the keyboard (the Notes
+  phone bar's look: undo, redo, bold, currency, percent, fill, sum, a row
+  below; Aa opens italic, underline, alignment, wrap, decimals, a column and
+  Format Cells). The computer's toolbar is not drawn. The menus are DATA
+  (`menus` in `SheetEditor.jsx`): the computer's menu bar and the phone's
+  Menu sheet (`PhoneMenuSheet` over `sheets/phoneMenus.js`) draw that ONE list - a new
+  command goes in the list, never in a phone copy; the phone leaves out only
+  the keyboard hints and Help. Variables and Version History sit in the
+  menu's Sheet row; Full Screen is a computer's. Every bar button runs the
+  editor's own command (`run`), so the bar owns no behavior. A second tap on
+  the selected cell opens it for typing (a phone has no double-click). The
+  bar steps aside under any dialog, the Files tab bar and the "Files" trail
+  line while a sheet is open. A viewer gets the grid and no bar.
+
 - **PDF Tools (Neil, 11/02/2026, `frontend/public/pdf-editor-app/`,
   `views/PdfEditorModule.jsx`, `views/pdfTools/`, `routers/pdf_tools.py`).** A
   static engine in a same-origin iframe, under Documents > PDF Tools. The shell
