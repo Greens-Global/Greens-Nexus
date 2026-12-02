@@ -283,6 +283,40 @@ def patient(seconds: float):
         _PATIENT.reset(mark)
 
 
+# What a load cost and whether Egnyte said anything but yes or "not there"
+# (12/02/2026: the 1,000-call daily quota ran out). A screen that keeps an
+# answer for hours (egnyte_docs_cache) keeps it only when nothing went wrong:
+# a throttled or broken call must never be remembered as "no folder".
+_WATCH: contextvars.ContextVar = contextvars.ContextVar("egnyte_watch", default=None)
+
+
+@contextmanager
+def watch():
+    """{"calls": n, "trouble": bool} for every call made inside it - this
+    thread, and pool threads started through run_in_context."""
+    state = {"calls": 0, "trouble": False}
+    mark = _WATCH.set(state)
+    try:
+        yield state
+    finally:
+        _WATCH.reset(mark)
+
+
+def run_in_context(fn):
+    """fn wrapped to run under the caller's context (watch, patient) in a
+    worker thread - a ThreadPoolExecutor does not carry it over by itself."""
+    ctx = contextvars.copy_context()
+    return lambda *a, **k: ctx.copy().run(fn, *a, **k)
+
+
+def _note(resp: httpx.Response) -> None:
+    state = _WATCH.get()
+    if state is not None:
+        state["calls"] += 1
+        if not resp.is_success and resp.status_code != 404:
+            state["trouble"] = True
+
+
 def _throttled(resp: httpx.Response) -> bool:
     if resp.status_code == 429:
         return True
@@ -321,12 +355,16 @@ def _send_once(method: str, url: str, token: str | None = None, **kwargs) -> htt
     headers = {**base_headers, "Authorization": f"Bearer {sending}"}
     resp = httpx.request(method, url, headers=headers, **kwargs)
     if resp.status_code != 401 or token is not None:
+        _note(resp)
         return resp
     fresh = _refresh_service_token(sending)
     if not fresh or fresh == sending:
+        _note(resp)
         return resp
     headers["Authorization"] = f"Bearer {fresh}"
-    return httpx.request(method, url, headers=headers, **kwargs)
+    resp = httpx.request(method, url, headers=headers, **kwargs)
+    _note(resp)
+    return resp
 
 
 def norm(path: str) -> str:
@@ -505,6 +543,12 @@ def upload_file(path: str, content: bytes, token: str | None = None) -> dict[str
         timeout=TIMEOUT_BYTES,
     )
     _raise(resp, "Could not upload to Egnyte")
+    try:
+        # A signed Time Sheet shows on My Documents at once, not hours later.
+        import egnyte_docs_cache
+        egnyte_docs_cache.written(target)
+    except Exception:  # noqa: BLE001 - the upload itself went through
+        pass
     return {
         "path": target,
         "entryId": resp.headers.get("X-Sha512-Checksum", "") and resp.headers.get("ETag", ""),
