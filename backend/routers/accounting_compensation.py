@@ -32,14 +32,28 @@ Three reads:
       P.OHR, P.SHR, P.VHR in the STAT journal), which the accounting app
       leaves out when it builds its ledger - so they cannot be read here yet.
 
+  /accounting/compensation/pay      per person in People (Neil, 12/01/2026:
+      "pull in employee rate history and tenure with the company as well as
+      current salary or pay details"): hire date and tenure, employment
+      type, the pay in force today with the day it took effect, the
+      Annualized Base, the last change and every change on record. It reads
+      the pay SETUP - PayrollRate and PayrollRateHistory, through Pay &
+      Benefits' own history rule (hr.rate_history_list) - never a second
+      one, and never the ledger: what was PAID stays the ledger's. Nexus
+      holds a change only from the day it was first recorded here; `historyFrom`
+      says which day that is so the screen can say what it does not know.
+
 Who may read it: wages for everyone are payroll figures. The gate is the
 strictest one already used for them (Accounting > Allocations): the FULL level
 on the Accounting grant (administrators bypass, as everywhere), a fresh
 step-up, AND no entity limit - the roster covers every company, so there is
 no part of it to show a person limited to certain entities (CR-02: the
-policy is `COMP_ENTITY_SCOPED_POLICY` in accounting_assumptions.py). The HR
-record's compensation block (hr_comp grant) is not read; the workers' comp
-rate (models.WorkersCompRate, item 14) is the one thing from People. No
+policy is `COMP_ENTITY_SCOPED_POLICY` in accounting_assumptions.py). The pay
+setup and its history ride the same gate and no new grant (Neil, 12/01/2026:
+whoever opens this report today also sees pay history). The HR record's
+compensation block itself (benefits, bank accounts, GSTIN - the hr_comp
+grant) is still not read; from People come the workers' comp rate
+(models.WorkersCompRate, item 14), the start date and the pay setup. No
 figure is ever logged.
 
 SPEED (CR-02, Oct 23 2026: Jan-Sep "never finished loading"): the Time Clock
@@ -693,3 +707,142 @@ async def compensation_lines(from_: str = Query(alias="from"), to: str = Query(.
         lines.extend(drill_line(x, side) for x in got)
     lines.sort(key=lambda r: (r["entry_date"], r["entry_no"], r["gl_code"]))
     return {"from": from_, "to": to, "lines": lines, "total": _r2(sum(r["amount"] for r in lines)), "truncated": truncated}
+
+
+# ── Pay setup, tenure and pay history (Neil, 12/01/2026) ─────────────────────
+# The report said what each person COST and nothing about what they are PAID
+# or how long they have been here. This read adds it from People: no ledger,
+# no Time Clock pass, three table reads for everyone.
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TYPE_CHANGED, CURRENCY_CHANGED, RULE_CHANGED = "Pay Type Changed", "Currency Changed", "Overtime Rule Changed"
+
+
+def _day(value) -> str:
+    """A stored date as YYYY-MM-DD, or '' when it is not one."""
+    v = str(value or "").strip()[:10]
+    if not _DAY.match(v):
+        return ""
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        return ""
+    return v
+
+
+def annual_base(pay_type: str, rate: float) -> float:
+    """The pay setup carried over a year (accounting_assumptions.COMP_ANNUAL_HOURS). Pure."""
+    return _r2(float(rate or 0) * (12 if pay_type == "salary" else A.COMP_ANNUAL_HOURS))
+
+
+def pay_changes(history: list) -> list:
+    """Pay & Benefits' history (hr.rate_history_list, newest first) with what
+    each entry changed from the one before it: `previous`, `change` and `pct`
+    when the two are the same kind of pay in the same currency, else a `note`
+    saying what changed instead (an hourly rate is never compared with a
+    monthly salary, rupees never with dollars). Oldest first. Pure."""
+    out, prev = [], None
+    for h in reversed(history or []):
+        e = {"effectiveDate": _day(h.get("effectiveDate")), "payType": "salary" if h.get("payBasis") == "salary" else "hourly",
+             "rate": _r2(h.get("base")), "currency": h.get("currency") or "USD", "changedBy": h.get("changedBy") or "",
+             "changedAt": h.get("changedAt") or "", "previous": None, "change": None, "pct": None, "note": ""}
+        if prev is not None:
+            if prev["payType"] != e["payType"]:
+                e["note"] = TYPE_CHANGED
+            elif prev["currency"] != e["currency"]:
+                e["note"] = CURRENCY_CHANGED
+            elif prev["rate"] == e["rate"]:
+                e["note"] = RULE_CHANGED   # a row is only added when something changed; the pay did not
+            else:
+                e["previous"], e["change"] = prev["rate"], _r2(e["rate"] - prev["rate"])
+                e["pct"] = round(e["change"] / prev["rate"] * 100, 2) if prev["rate"] else None
+        out.append(e)
+        prev = e
+    return out
+
+
+def _is_pay_change(e: dict) -> bool:
+    return e.get("change") is not None or e.get("note") in (TYPE_CHANGED, CURRENCY_CHANGED)
+
+
+def pay_summary(changes: list, today: str) -> dict:
+    """What is in force on `today` (YYYY-MM-DD) from pay_changes' list: the
+    latest entry on or before it - the timecard's own rule (timeclock._rate_on:
+    '' is "since always", and a person whose only entry is still ahead is
+    priced at it) - the last entry that changed the pay, and the next one
+    already entered for a later day. Pure."""
+    if not changes:
+        return {"payType": "", "rate": 0.0, "currency": "", "rateEffective": "", "annualBase": 0.0, "lastChange": None,
+                "monthsSinceChange": None, "upcoming": None}
+    import hr_analytics
+    past = [e for e in changes if e["effectiveDate"] <= today]
+    cur = past[-1] if past else changes[0]
+    ahead = [e for e in changes if e["effectiveDate"] > today and e is not cur]
+    last = next((e for e in reversed(past) if _is_pay_change(e)), None)
+    since = hr_analytics._months_since(last["effectiveDate"], date.fromisoformat(today)) if last and last["effectiveDate"] else None
+    pick = ("effectiveDate", "previous", "rate", "change", "pct", "note", "payType", "currency")
+    return {"payType": cur["payType"], "rate": cur["rate"], "currency": cur["currency"], "rateEffective": cur["effectiveDate"],
+            "annualBase": annual_base(cur["payType"], cur["rate"]),
+            "lastChange": {k: last[k] for k in pick} if last else None, "monthsSinceChange": since,
+            "upcoming": {k: ahead[0][k] for k in pick} if ahead else None}
+
+
+def tenure_months(start: str, today: str) -> Optional[int]:
+    """Whole months from the start date to `today` (HR Analytics' own count), or None with no start date or one still ahead. Pure."""
+    if not start or start > today:
+        return None
+    import hr_analytics
+    return hr_analytics._months_since(start, date.fromisoformat(today))
+
+
+def _pay_sync(db: Session, today: str) -> dict:
+    """Everyone in People with their pay setup, as of `today`. Three reads."""
+    from routers import hr
+    companies = {c.id: c.name or "" for c in db.query(models.HrEntity).all()}
+    everyone = db.query(models.NexusEmployee).execution_options(include_deleted=True).all()
+    names = {}
+    for e in everyone:
+        if e.work_email:
+            names[e.work_email.lower()] = (e.display_name or f"{e.first_name or ''} {e.last_name or ''}").strip()
+    rates = {(r.employee_email or "").lower(): r for r in db.query(models.PayrollRate).all()}
+    hist: dict[str, list] = {}
+    for r in db.query(models.PayrollRateHistory).all():
+        hist.setdefault((r.employee_email or "").lower(), []).append(r)
+    people: dict[str, dict] = {}
+    no_start, no_rate, first_dated = [], [], ""
+    # As _people_and_rates: an active record wins over an old one with the same email.
+    for e in sorted(everyone, key=lambda e: (e.status == "active" and not (e.deleted_at or ""))):
+        em = (e.work_email or "").lower()
+        active = (e.status or "active") == "active" and not (e.deleted_at or "")
+        rows = sorted(hist.get(em, []), key=lambda r: ((r.effective_date or ""), (r.created_at or ""))) if em else []
+        changes = pay_changes(hr.rate_history_list(rows, rates.get(em) if em else None))
+        for c in changes:
+            c["changedBy"] = names.get(c["changedBy"].lower(), c["changedBy"])
+            if c["effectiveDate"] and (not first_dated or c["effectiveDate"] < first_dated):
+                first_dated = c["effectiveDate"]
+        start = _day(e.start_date)
+        name = (e.display_name or f"{e.first_name or ''} {e.last_name or ''}").strip()
+        people[em or f"id:{e.id}"] = {
+            "email": em, "code": (e.employee_code or "").strip(), "name": name, "company": e.company or "",
+            "companyName": companies.get(e.company or "", ""), "department": e.department or "",
+            "title": e.job_title or e.designation or "", "employmentType": e.employment_type or "", "active": active,
+            "internal": (e.identity_type or "internal") == "internal", "startDate": start,
+            "tenureMonths": tenure_months(start, today) if active else None,
+            **pay_summary(changes, today), "history": list(reversed(changes)),
+        }
+    for p in people.values():
+        if p["active"] and p["internal"]:
+            if not p["startDate"]:
+                no_start.append(p["name"])
+            if not p["rate"]:
+                no_rate.append(p["name"])
+    rows = sorted(people.values(), key=lambda p: (p["companyName"].lower(), p["department"].lower(), p["name"].lower()))
+    return {"asOf": today, "annualHours": A.COMP_ANNUAL_HOURS, "historyFrom": first_dated, "people": rows,
+            "gaps": {"noStartDate": sorted(no_start), "noRate": sorted(no_rate)}}
+
+
+@router.get("/pay")
+def compensation_pay(_su: dict = Depends(require_stepup), db: Session = Depends(get_db)):
+    """Hire date, tenure, the pay in force today and every change on record,
+    per person in People. A sync route: FastAPI runs it in the threadpool."""
+    import hr_analytics
+    return _pay_sync(db, hr_analytics.today_in(hr_analytics.DEFAULT_TZ).isoformat())
