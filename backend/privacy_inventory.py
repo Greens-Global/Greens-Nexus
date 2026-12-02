@@ -345,6 +345,7 @@ NOT_PROCESSORS = {
     "www.speedtest.net": "link", "adp.com": "link", "slack.com": "link", "linkedin.com": "link",
     "www.linkedin.com": "link", "employers.indeed.com": "link", "x.com": "link", "facebook.com": "link",
     "instagram.com": "link", "ads.google.com": "link", "search.google.com": "review link",
+    "www.yelp.com": "review link (a placeholder in the Review Bonus link box)",
     "www.hubspot.com": "link", "www.procore.com": "link", "www.sage.com": "link",
     "construction.autodesk.com": "link", "coconstruct.com": "link",
     # the organization's own sites and Nexus itself
