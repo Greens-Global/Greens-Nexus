@@ -5474,19 +5474,17 @@ def append_rate_history(db: Session, emp: NexusEmployee, effective_date: str, by
                               created_by=by, created_at=datetime.now(timezone.utc).isoformat(), **vals))
 
 
-def rate_history_out(db: Session, emp: NexusEmployee) -> list:
-    """The History table on Pay & Benefits: newest first. With no rows yet,
-    the current PayrollRate is shown as the "since always" entry."""
-    if not emp or not emp.work_email:
-        return []
-    rows = _rate_history_rows(db, emp.work_email)
+def rate_history_list(rows: list, rate=None) -> list:
+    """rate_history_out's rule without its reads, so a report over everyone
+    (Accounting > Compensation, 12/01/2026) prices no query per person:
+    `rows` = one person's PayrollRateHistory oldest first, `rate` = their
+    PayrollRate (read only when there are no rows). Newest first. Pure."""
     out = [{"id": r.id, "effectiveDate": r.effective_date or "", "payType": r.pay_type or "hourly",
             "base": float(r.monthly_salary or 0) if (r.pay_type or "hourly") == "fixed" else float(r.hourly_rate or 0),
             "payBasis": "salary" if (r.pay_type or "hourly") == "fixed" else "hourly",
             "currency": r.currency or "USD", "overtimeRule": r.overtime_rule or "ca",
-            "changedBy": r.created_by or "", "changedAt": r.created_at or ""} for r in rows]
+            "changedBy": r.created_by or "", "changedAt": r.created_at or ""} for r in rows or []]
     if not out:
-        rate = db.query(PayrollRate).filter(PayrollRate.employee_email == emp.work_email.lower()).first()
         if rate and (float(rate.hourly_rate or 0) or float(rate.monthly_salary or 0)):
             fixed = (rate.pay_type or "hourly") == "fixed"
             out = [{"id": "", "effectiveDate": "", "payType": rate.pay_type or "hourly",
@@ -5495,6 +5493,16 @@ def rate_history_out(db: Session, emp: NexusEmployee) -> list:
                     "overtimeRule": rate.overtime_rule or "ca", "changedBy": rate.updated_by or "",
                     "changedAt": rate.updated_at or ""}]
     return list(reversed(out))
+
+
+def rate_history_out(db: Session, emp: NexusEmployee) -> list:
+    """The History table on Pay & Benefits: newest first. With no rows yet,
+    the current PayrollRate is shown as the "since always" entry."""
+    if not emp or not emp.work_email:
+        return []
+    rows = _rate_history_rows(db, emp.work_email)
+    rate = None if rows else db.query(PayrollRate).filter(PayrollRate.employee_email == emp.work_email.lower()).first()
+    return rate_history_list(rows, rate)
 
 
 @router.put("/employees/{eid}/compensation")

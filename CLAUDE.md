@@ -1573,6 +1573,32 @@ keep the diff minimal.
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
 
+- **Employee Compensation (Neil, 12/01/2026, `routers/accounting_compensation.py`,
+  `components/accounting/CompensationReport.jsx`):** what a person COST is the
+  Intacct ledger's (the lines carrying the employee); what they are PAID is
+  the pay setup in People, read by `GET /accounting/compensation/pay` through
+  Pay & Benefits' own history rule (`hr.rate_history_list`) - never a second
+  history rule, never the ledger for a rate. Neil's calls: whoever opens the
+  report (Accounting at Full, the identity check, no entity limit) also sees
+  pay and pay history - no new grant; Annualized Base is the hourly rate x
+  2,080 hours or the monthly salary x 12 (`COMP_ANNUAL_HOURS`), and a currency
+  is never converted or added to another. A rate is compared only with the
+  same kind of pay in the same currency (else the row says what changed).
+  Pay never lands on a ledger row whose People code names somebody else
+  (`withPay`). A person working here with a pay rate and nothing on the
+  ledger is a row that says so. Cost Per Hour Worked, Burden %, Overtime %
+  and Change From Prior Year % are worked out, so they do not drill down -
+  and Cost Per Hour shows only when Time Clock has hours for every month of
+  the person's in the range (`hourParts`). What is missing is said in plain
+  lines above the table - no tiles. **Import Earlier Pay History** (Pay
+  Changes; also needs `hr_comp` at Editor) writes `payroll_rate_history`, the
+  table every Time Sheet is priced from, under ONE rule: every imported day
+  is before the first day Nexus has for the person and the last imported
+  rate is the one Nexus already has from then, so no priced day changes
+  (`plan_pay_history`; `test_accounting_compensation_pay_import.py` walks
+  the punch days). Never loosen that rule - a change from a day Nexus
+  prices goes through People > Pay & Benefits.
+
 ## Asana — removed (Sep 2026)
 
 The Asana workspace is gone and the two-way sync, import, OAuth, webhook and
