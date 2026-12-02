@@ -1449,6 +1449,30 @@ keep the diff minimal.
   prints the PDF itself (`lib/printPdf.js`). The trail is never rewritten: an
   old "1 parties" row is read as "1 party" on screen only.
 
+- **Nexus Sign: faster sending and tracking (Neil, 12/01/2026, the same
+  plan, `components/esign/`).** SUGGESTED FIELDS (`suggestFields.js`): a PDF
+  that arrives with no fields is read for its own Signature, By, Date, Name
+  and Initials lines - plain text matching in the browser, NO AI, nothing
+  uploaded - and a field is placed on each; one signature line is one
+  signer's block, the first for the first signer, the next for the next
+  signer added; one sentence says what was placed, with Undo. Only a label
+  followed by a colon or an underline counts - never a word in a paragraph.
+  SEND TO MANY (`sendMany.js`, `SendManyPanel.jsx`) is a switch on
+  Recipients & Fields, not a second wizard: a list of people (typed, or
+  pasted from a spreadsheet, 100 at most), the fields placed once for Each
+  Person, ONE ENVELOPE A PERSON through the ordinary `POST
+  /esign/requests/pdf` - each its own record and trail, so never a batch
+  route that skips that route's checks. A person who could not be sent stays
+  on the list with the reason; those sent leave it, so Try Again never sends
+  twice. A row's note (a unit, an account) goes after the envelope's name.
+  SENT REQUESTS (`sentRequests.js`): each row's own line says whose turn it
+  is and for how long ("Waiting on Jordan Avery, 4 days" - from the last
+  signature before them, else the send), Longest Waiting is the default
+  order (kept in this browser), what is still out can be ticked and reminded
+  together through the ordinary Remind, and Download CSV writes the rows on
+  screen. Rows are parted by hairlines with the state as words - no card, no
+  colored bar, no pill; the filter buttons stay as they are.
+
 - **Cubby tasks in Nexus Tasks (Neil, Oct 30 2026, `backend/cubby_tasks.py`,
   Settings > Operations > Cubby Tasks).** After each 15-minute Cubby sync
   (`cubby_sync.run_claimed` calls `cubby_tasks.after_sync`), every open

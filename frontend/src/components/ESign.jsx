@@ -28,6 +28,10 @@ import SignTextField from './esign/SignTextField';
 import { PdfDoc } from './esign/PdfDoc';
 import { rcolor } from './esign/signerColors';
 import EnvelopeDocument from './esign/EnvelopeDocument';
+import SendManyPanel from './esign/SendManyPanel';
+import { suggestFromPdf, fieldsFor, linesNamed } from './esign/suggestFields';
+import { kindOf, personOk, titleFor } from './esign/sendMany';
+import { SORTS, sortRequests, stateLine, signedCount, signersOf, requestsCsv, downloadCsv } from './esign/sentRequests';
 
 // ── HR Section C - Native E-Sign (DocuSign-style UX) ──────────────────────────
 // Send wizard (Document → Recipients → Fields → Review) with color-coded
@@ -202,7 +206,7 @@ function NameCombo({ value, employees, onChange, onPick, placeholder, style }) {
 // dropdown, and a 2-column field grid (drag onto the page, or select + click).
 // Shared by the template-attachment placer and the send wizard's field step.
 // `recipientsSlot` swaps the static list for an editable recipients section.
-function FieldsPanel({ recipients, activeIdx, onPick, activeType, setActiveType, placed, recipientsSlot, width = 330, offerFields = false }) {
+function FieldsPanel({ recipients, activeIdx, onPick, activeType, setActiveType, placed, recipientsSlot, width = 330, offerFields = false, note = null }) {
   const c = (recipients[activeIdx] || recipients[0] || { color: rcolor(0) }).color;
   const types = Object.entries(FIELD_META).filter(([, M]) => offerFields || !M.merge);
   const initials = (s) => (s || '?').split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
@@ -225,6 +229,7 @@ function FieldsPanel({ recipients, activeIdx, onPick, activeType, setActiveType,
           </button>
         ))}
       </div>
+      {note}
       <div style={{ margin: '18px 0 6px' }}><label style={{ ...FL, marginBottom: 0 }}>Drag and drop fields on the document for</label></div>
       <select className="form-input" value={activeIdx} onChange={e => onPick(+e.target.value)} style={{ width: '100%', fontWeight: 700 }}>
         {recipients.map((r, i) => <option key={i} value={i}>{r.label}</option>)}
@@ -349,7 +354,6 @@ function FieldLabelModal({ field, onSave, onClose }) {
     </Modal>
   );
 }
-const chip = (m) => ({ padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: m.bg, color: m.fg, whiteSpace: 'nowrap' });
 const initialsOf = (name) => (name || '').split(' ').slice(0, 3).map(w => w[0]?.toUpperCase() || '').join('') || '-';
 
 // Full-page E-Sign screens (send wizard, signing) render IN the Nexus shell -
@@ -2558,6 +2562,17 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   // or the next signer added would take p1 and with it the first signer's fields.
   const rkCounter = useRef((dr?.parties || []).reduce((top, p) => Math.max(top, Number(/^p(\d+)$/.exec(p?._rk || '')?.[1]) || 0), 0));
   const [pageInView, setPageInView] = useState({ page: 1, pages: 0 });
+  // Send To Many (Neil, 12/01/2026): the same document and fields to a list
+  // of people, one envelope each. `people` is the list; the one signer left
+  // in `parties` stands for Each Person and owns the fields.
+  const [sendMode, setSendMode] = useState(dr?.sendMode === 'many' ? 'many' : 'one');
+  const [people, setPeople] = useState(dr?.people || []);
+  const [progress, setProgress] = useState(null);   // { at, of } while the envelopes go out
+  // Suggested Fields (12/01/2026): the signature lines the PDF's own text has
+  // (esign/suggestFields.js), one block a signer. `used` blocks are placed;
+  // `ids` are the fields that came from them, so Undo takes back only those.
+  const [suggest, setSuggest] = useState(null);
+  const suggestFor = useRef(null);
 
   useEffect(() => { api.getCandidates().then(setCandidates).catch(() => setCandidates([])); }, []);
   // The source PDF of a resumed draft. Fetched, not re-generated: the field
@@ -2581,7 +2596,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
       if (draftId) form.append('id', draftId);
       form.append('payload', JSON.stringify({
         source, templateId, subjectId, entityId, title, message, expiresOn,
-        routing, merge, parties, fields, excludedAck, documentClass, governingLaw,
+        routing, merge, parties, fields, excludedAck, documentClass, governingLaw, sendMode, people,
       }));
       if (file) form.append('file', file);
       const saved = await api.saveSignDraft(form);
@@ -2814,6 +2829,12 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     } else if (fl.type !== 'application/pdf') { toastErr('Choose a PDF or Word (.docx) file.'); return false; }
     setFile(fl); setSource('pdf'); setTemplateId(''); setFields(placed?.fields || []);
     setTitle(t => t || fl.name.replace(/\.pdf$/i, ''));
+    // No fields came with it: read the PDF's own Signature and Date lines.
+    setSuggest(null);
+    suggestFor.current = fl;
+    if (!placed?.fields?.length) {
+      suggestFromPdf(fl).then((blocks) => { if (suggestFor.current === fl && blocks.length) setSuggest({ blocks, used: 0, ids: [] }); });
+    }
     if (placed?.parties?.length) { setParties(placed.parties); return true; }
     // Switching INTO pdf mode: fields belong to people via _rk. Parties carried
     // over from a template pick or candidate prefill have no _rk - without one,
@@ -2968,11 +2989,65 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     </div>
   );
 
+  const many = isPdf && sendMode === 'many';
+  // Suggested Fields: one block of the document's own lines for each signer,
+  // in order. A signer added later takes the next block still unplaced; in
+  // Send To Many the first block is Each Person's.
+  const signerKeys = signerParties.map(x => x.p._rk || '').join('|');
+  useEffect(() => {
+    if (!suggest || suggest.off || !isPdf) return;
+    const keys = signerKeys.split('|').filter(Boolean);
+    const upto = Math.min(suggest.blocks.length, keys.length);
+    if (suggest.used >= upto) return;
+    const made = [];
+    for (let i = suggest.used; i < upto; i++) made.push(...fieldsFor(suggest.blocks[i], keys[i]));
+    setFields(fs => [...fs, ...made]);
+    setSuggest(sg => (sg ? { ...sg, used: upto, ids: [...sg.ids, ...made.map(f => f.id)] } : sg));
+  }, [suggest, signerKeys, isPdf]);
+  const suggested = suggest && !suggest.off ? fields.filter(f => suggest.ids.includes(f.id)) : [];
+  const undoSuggested = () => {
+    setFields(fs => fs.filter(f => !suggest.ids.includes(f.id)));
+    setSuggest(sg => ({ ...sg, off: true, ids: [] }));
+  };
+  const moreLines = suggest && !suggest.off && !many ? suggest.blocks.length - suggest.used : 0;
+  const suggestNote = suggested.length > 0 && (
+    <p data-suggested style={{ fontSize: 13, color: 'var(--ink)', margin: '4px 0 0', lineHeight: 1.5 }}>
+      {suggested.length} suggested field{suggested.length === 1 ? '' : 's'} placed from the document's own {linesNamed(suggested)} line{suggested.length === 1 ? '' : 's'}.
+      {' '}Move or remove any of them.{' '}
+      <button type="button" onClick={undoSuggested}
+        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 700, color: 'hsl(var(--color-blue))' }}>Undo</button>
+      {moreLines > 0 && (
+        <span style={{ display: 'block', color: 'var(--muted)', marginTop: 4 }}>
+          The document has {moreLines} more signature line{moreLines === 1 ? '' : 's'}. Add a signer and {moreLines === 1 ? 'its' : 'their'} fields are placed too.
+        </span>
+      )}
+    </p>
+  );
+
+  // One Envelope <-> Send To Many. Going to many keeps ONE signer, who stands
+  // for Each Person and keeps their fields; someone already typed in moves
+  // onto the list. Coming back leaves that one signer to be named.
+  const setMode = (mode) => {
+    if (mode === sendMode) return;
+    if (mode === 'many') {
+      const first = signerParties[0]?.p || { _rk: newRk(), kind: 'internal', party_role: 'signer' };
+      if (first.name?.trim() && /@/.test(first.email || '') && !people.some(q => q.email === first.email.trim().toLowerCase())) {
+        setPeople(ps => [...ps, { name: first.name.trim(), email: first.email.trim().toLowerCase(), note: '', kind: first.kind }]);
+      }
+      setParties([{ ...first, name: '', email: '', access_code: '', phone: '', party_role: 'signer' }]);
+      setFields(fs => fs.filter(f => f.role === first._rk));
+      setActiveRecipient(0);
+    }
+    setSendMode(mode);
+  };
+  const sendLabel = many ? (progress ? `Sending ${progress.at} of ${progress.of}` : `Send ${people.length} Envelope${people.length === 1 ? '' : 's'}`) : 'Send';
+
   // ── Steps + validation ──────────────────────────────────────────────────────
   // PDF envelopes: recipients and fields live on ONE page (Egnyte Sign style).
   const steps = isPdf ? ['Document', 'Recipients & Fields', 'Review & Send']
                       : ['Document', 'Recipients', 'Preview', 'Review & Send'];
-  const partiesOk = () => signerParties.length > 0 && parties.every(p => p.name.trim() && /@/.test(p.email));
+  const partiesOk = () => (many ? people.length > 0 && people.every(personOk)
+    : signerParties.length > 0 && parties.every(p => p.name.trim() && /@/.test(p.email)));
   const stepOk = () => {
     if (step === 0) return source === 'template' ? !!tpl : !!file;
     if (isPdf) return step !== 1 || (partiesOk() && fields.length > 0);
@@ -2981,6 +3056,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   };
   const stepHint = () => {
     if (step === 0) return 'Pick a template or upload a PDF first.';
+    if (many && people.length === 0) return 'Add the people this goes to - type a name or paste a list.';
     if (signerParties.length === 0) return 'At least one recipient has to sign - the rest can receive copies.';
     if (!partiesOk()) return 'Every recipient needs a name and a valid email.';
     if (isPdf && step === 1 && fields.length === 0) return 'Drag at least one field onto the document.';
@@ -2995,7 +3071,47 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     : !documentClass ? 'Pick the document type first'
     : excludedAck ? '' : 'Confirm the document type first';
 
+  // Send To Many: the SAME send as one envelope, once a person - each envelope
+  // is its own legal record with its own trail, so each goes through the one
+  // route that checks it. A person who could not be sent stays on the list
+  // with the reason; the rest are gone from it, so Try Again never doubles up.
+  async function sendToMany() {
+    if (busy) return; setBusy(true);
+    const each = signerParties[0]?.p;
+    const left = []; let first = null, ok = 0;
+    for (let i = 0; i < people.length; i++) {
+      const person = people[i];
+      setProgress({ at: i + 1, of: people.length });
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        form.append('payload', JSON.stringify({
+          title: titleFor(title.trim() || file.name, person), entityId, message, expiresOn, fields, routing: 'sequential', excludedAck,
+          documentClass, governingLaw,
+          parties: [{ roleKey: each._rk, name: person.name, email: person.email, kind: person.kind || kindOf(person.email, employees), ordinal: 1, partyRole: 'signer', accessCode: '', phone: '' }],
+        }));
+        const sent = await api.sendSignPdf(form);
+        first = first || sent; ok++;
+      } catch (e) {
+        left.push({ ...person, error: e?.message || 'Could not send.' });
+        // The very first one failing is about the envelope, not the person:
+        // stop there, with everyone still on the list.
+        if (!ok && i === 0) { left.push(...people.slice(1)); break; }
+      }
+    }
+    setProgress(null);
+    if (ok) onSent(first, { many: ok });
+    if (left.length) {
+      setPeople(left); setBusy(false);
+      toastErr(ok ? `${ok} sent, ${left.filter(p => p.error).length} not sent - they are still on the list with the reason.` : (left[0].error || 'Could not send.'));
+      return;
+    }
+    toastOk(`Sent ${ok} envelope${ok === 1 ? '' : 's'}, one to each person.`);
+    onClose();
+  }
+
   async function send() {
+    if (many) return sendToMany();
     if (busy) return; setBusy(true);
     const subject = subjectId.startsWith('e:') ? { employee_id: subjectId.slice(2) }
       : subjectId.startsWith('c:') ? { candidate_id: subjectId.slice(2) } : {};
@@ -3094,7 +3210,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
           ) : (
             <button className="primary-btn" onClick={send} disabled={sendBlocked} title={sendTitle}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, opacity: sendBlocked ? 0.6 : 1 }}>
-              {busy ? <Spinner size={14} /> : <Send size={13} />} Send
+              {busy ? <Spinner size={14} /> : <Send size={13} />} {sendLabel}
             </button>
           )}
         </div>
@@ -3402,14 +3518,30 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
               <PdfDoc file={file} zoom={zoom} renderOverlay={editorOverlay} labels={false}
                 onPageInView={(i, n) => setPageInView(v => (v.page === i + 1 && v.pages === n ? v : { page: i + 1, pages: n }))} />
             </div>
-            <FieldsPanel width={368}
-              recipients={signerParties.map(({ p, i }) => ({ label: p.name || `Recipient ${i + 1}`, sub: p.email || '', color: rcolor(i) }))}
-              activeIdx={activeRecipient} onPick={setActiveRecipient}
+            <FieldsPanel width={368} note={suggestNote}
+              recipients={many ? [{ label: 'Each Person', sub: '', color: rcolor(signerParties[0]?.i || 0) }]
+                : signerParties.map(({ p, i }) => ({ label: p.name || `Recipient ${i + 1}`, sub: p.email || '', color: rcolor(i) }))}
+              activeIdx={many ? 0 : activeRecipient} onPick={many ? () => {} : setActiveRecipient}
               activeType={activeType} setActiveType={setActiveType} placed={fields.length}
               recipientsSlot={(
                 <div style={{ marginBottom: 4 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                    <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--muted)', flex: 1 }}>Who signs?</span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', flex: 1 }}>Who Signs</span>
+                    {/* One document to a list of people, one envelope each
+                        (12/01/2026) - a switch here, not a second wizard. */}
+                    {!tpl && (
+                      <div role="group" aria-label="How this is sent" style={{ display: 'inline-flex', borderRadius: 7, border: '1px solid var(--line)', overflow: 'hidden' }}>
+                        {[['one', 'One Envelope'], ['many', 'Send To Many']].map(([v, l]) => (
+                          <button key={v} type="button" aria-pressed={sendMode === v} onClick={() => setMode(v)}
+                            title={v === 'many' ? 'The same document and fields to a list of people - a separate envelope each' : 'One envelope, one or more signers'}
+                            style={{ padding: '3px 9px', fontSize: 11, fontWeight: 700, border: 'none', cursor: 'pointer', fontFamily: 'Inter,sans-serif', background: sendMode === v ? 'var(--ink)' : 'var(--card)', color: sendMode === v ? 'var(--card)' : 'var(--muted)' }}>{l}</button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {many && <SendManyPanel people={people} onChange={setPeople} employees={employees} NameBox={NameCombo} toastOk={toastOk} toastErr={toastErr} />}
+                  {!many && (<>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: signerParties.length > 1 ? 8 : 0 }}>
                     {signerParties.length > 1 && (
                       <div style={{ display: 'inline-flex', borderRadius: 7, border: '1px solid var(--line)', overflow: 'hidden' }}
                         title="In order: one at a time. All at once: everyone is invited immediately.">
@@ -3476,6 +3608,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                     <button className="secondary-btn" onClick={() => setParties(ps => [...ps, { _rk: newRk(), name: '', email: '', kind: 'internal', party_role: 'cc', access_code: '', phone: '' }])}
                       style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Plus size={11} /> CC (copy only)</button>
                   </div>
+                  </>)}
                   <div style={{ height: 1, background: 'var(--line)', margin: '14px 0 10px' }} />
                 </div>
               )} />
@@ -3531,10 +3664,26 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                 </div>
               </div>
               <div style={{ padding: '14px 0', borderBottom: '1px solid var(--line)' }}>
+                {many && (
+                  <div data-review-many>
+                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+                      {people.length} {people.length === 1 ? 'Person' : 'People'}, a Separate Envelope Each
+                    </div>
+                    {people.slice(0, 8).map((q) => (
+                      <div key={q.email} style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '4px 0' }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{q.name}{q.note && <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 400 }}> · {q.note}</span>}</span>
+                        <span style={{ fontSize: 12, color: q.error ? 'hsl(var(--color-red))' : 'var(--muted)', overflowWrap: 'anywhere', textAlign: 'right' }}>{q.error ? `Not sent - ${q.error}` : q.email}</span>
+                      </div>
+                    ))}
+                    {people.length > 8 && <div style={{ fontSize: 12, color: 'var(--muted)', paddingTop: 4 }}>and {people.length - 8} more</div>}
+                  </div>
+                )}
+                {!many && (
                 <label style={{ ...FL, marginBottom: 10 }}>
                   Recipients - {routing === 'parallel' ? 'everyone signs at once' : 'they sign in order'}
                 </label>
-                {withRoles.map((p, i) => {
+                )}
+                {!many && withRoles.map((p, i) => {
                   const cc = NON_SIGNING_ROLES.includes(p.party_role || 'signer');
                   const roleNote = { approver: 'approves, does not sign',
                                      certified_delivery: 'confirms receipt',
@@ -3646,7 +3795,8 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
               </div>
             </div>
             <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 12, textAlign: 'center' }}>
-              Signer 1 is notified immediately; everyone else follows in order. You can remind, void or track it under Sent requests.
+              {many ? 'Everyone is notified right away, each with an envelope of their own. You can remind, void or track them under Sent Requests.'
+                : 'Signer 1 is notified immediately; everyone else follows in order. You can remind, void or track it under Sent requests.'}
             </p>
           </div>
         )}
@@ -3676,7 +3826,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
           ) : (
             <button className="primary-btn" onClick={send} disabled={sendBlocked} title={sendTitle}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, flexShrink: 0, opacity: sendBlocked ? 0.6 : 1 }}>
-              {busy ? <Spinner size={14} /> : <Send size={13} />} Send
+              {busy ? <Spinner size={14} /> : <Send size={13} />} {sendLabel}
             </button>
           )}
         </div>
@@ -3975,6 +4125,16 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
   const [detailId, setDetailId] = useState(null);
   const [reqSearch, setReqSearch] = useState('');
   const [reqFilter, setReqFilter] = useState('all');
+  // Sent Requests you can work from (Neil, 12/01/2026): an order (kept in this
+  // browser), a tick on what is still out, Remind for all of them at once.
+  const [reqSort, setReqSortRaw] = useState(() => {
+    try { const v = localStorage.getItem('nexus.sign.sort'); return SORTS.some(([k]) => k === v) ? v : 'waiting'; } catch { return 'waiting'; }
+  });
+  const setReqSort = (v) => { setReqSortRaw(v); try { localStorage.setItem('nexus.sign.sort', v); } catch { /* private mode: this visit only */ } };
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortBtn = useRef(null);
+  const [picked, setPicked] = useState(() => new Set());
+  const [reminding, setReminding] = useState(false);
   const [drafts, setDrafts] = useState(null);
   const [resumeDraft, setResumeDraft] = useState(null);
   // Send Again (12/01/2026): the wizard's start, made from an envelope - its
@@ -4088,13 +4248,40 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
     );
   };
 
-  const visibleRequests = (requests || []).filter(r => {
+  const visibleRequests = sortRequests((requests || []).filter(r => {
     if (reqFilter !== 'all' && r.status !== reqFilter) return false;
     const q = reqSearch.trim().toLowerCase();
     if (!q) return true;
     return (r.title || '').toLowerCase().includes(q) ||
       (r.parties || []).some(p => (p.name || '').toLowerCase().includes(q) || (p.email || '').toLowerCase().includes(q));
-  });
+  }), reqSort);
+  // Only what is on screen and still out can be reminded.
+  const pickedRows = visibleRequests.filter(r => r.status === 'pending' && picked.has(r.id));
+  const togglePick = (id) => setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  async function remindPicked() {
+    if (reminding || !pickedRows.length) return;
+    setReminding(true);
+    let ok = 0; const failed = [];
+    for (const r of pickedRows) {
+      try { await api.remindSign(r.id); ok++; } catch (e) { failed.push(`${r.title} (${e?.message || 'not sent'})`); }
+    }
+    setReminding(false); setPicked(new Set()); loadRequests();
+    if (failed.length) toastErr(`${ok} reminded. Not reminded: ${failed.join('; ')}.`);
+    else toastOk(`Reminded the signer${ok === 1 ? '' : 's'} on ${ok} envelope${ok === 1 ? '' : 's'}.`);
+  }
+  const exportCsv = () => {
+    const d = new Date();
+    const stamp = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-${d.getFullYear()}`;
+    downloadCsv(`Sent Requests - ${stamp}.csv`, requestsCsv(visibleRequests));
+  };
+  // The few days before an envelope runs out, as words on the row's own line.
+  const expiryWords = (expiresOn, status = 'pending') => {
+    if (!expiresOn || status !== 'pending') return '';
+    const dayNum = ms => Math.floor(ms / 86400000);
+    const days = dayNum(new Date(`${expiresOn}T00:00:00Z`).getTime()) - dayNum(Date.now());
+    if (days < 0 || days > 3) return '';
+    return days <= 0 ? 'expires today' : `expires in ${days} day${days === 1 ? '' : 's'}`;
+  };
 
   // Signing + send wizard REPLACE the tab content in place - the Nexus
   // sidebar/header and HR tabs stay put (not a full-screen portal).
@@ -4110,7 +4297,7 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
       prefill={resumeDraft ? { draft: resumeDraft } : again || prefill}
       onPrefillConsumed={onPrefillConsumed} toastOk={toastOk} toastErr={toastErr}
       onClose={() => { setSendOpen(false); setResumeDraft(null); setAgain(null); onPrefillConsumed?.(); loadDrafts(); }}
-      onSent={(sent) => {
+      onSent={(sent, info) => {
         loadRequests(); loadInbox();
         // A draft that was sent is not a draft any more.
         if (resumeDraft?.id) api.deleteSignDraft(resumeDraft.id).catch(() => {});
@@ -4118,8 +4305,9 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
         onSentRequest?.(sent);
         // Land on what was just sent (Neil, 12/01/2026): Sent Requests with
         // the new envelope open - not an Inbox that has nothing to do with it.
+        // Send To Many made several: the list itself is the place to land.
         setSub('requests');
-        if (sent?.id) setDetailId(sent.id);
+        if (sent?.id && !info?.many) setDetailId(sent.id);
       }} />
     </div>
   );
@@ -4182,37 +4370,65 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
                   </button>
                 ))}
               </div>
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {pickedRows.length > 0 && (
+                  <>
+                    <span aria-live="polite" style={{ fontSize: 13, color: 'var(--muted)' }}>{pickedRows.length} selected</span>
+                    <button className="secondary-btn" disabled={reminding} onClick={remindPicked} style={{ fontSize: 13 }}>
+                      {reminding ? 'Reminding...' : `Remind ${pickedRows.length}`}
+                    </button>
+                  </>
+                )}
+                <button ref={sortBtn} className="secondary-btn" onClick={() => setSortOpen(o => !o)} aria-haspopup="menu" aria-expanded={sortOpen} title="Order"
+                  style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {SORTS.find(([k]) => k === reqSort)?.[1]} <ChevronDown size={13} />
+                </button>
+                <AnchoredMenu anchorRef={sortBtn} open={sortOpen} onClose={() => setSortOpen(false)} align="end" minWidth={180} aria-label="Order"
+                  style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--shadow-lg)', padding: 5 }}>
+                  {SORTS.map(([k, label]) => (
+                    <button key={k} type="button" role="menuitemradio" aria-checked={reqSort === k} onClick={() => { setReqSort(k); setSortOpen(false); }}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit', color: 'var(--ink)', fontWeight: reqSort === k ? 700 : 400 }}>
+                      <span style={{ width: 14, display: 'inline-flex' }}>{reqSort === k && <Check size={13} />}</span>{label}
+                    </button>
+                  ))}
+                </AnchoredMenu>
+                <button className="secondary-btn" onClick={exportCsv} disabled={!visibleRequests.length} title="The rows on screen, as a spreadsheet" style={{ fontSize: 13 }}>Download CSV</button>
+              </div>
             </div>
             {visibleRequests.length === 0 && (
               <div style={{ textAlign: 'center', padding: '30px 16px', fontSize: 13, color: 'var(--muted)' }}>
                 Nothing matches - clear the search or pick another status.
               </div>
             )}
+            {/* Rows parted by hairlines; the state is words on the row's own
+                line - whose turn it is and for how long - never a pill or a
+                colored bar (Neil, 11/17/2026). */}
+            <div style={{ borderTop: visibleRequests.length ? '1px solid var(--line)' : 'none' }}>
             {visibleRequests.map((r, i) => {
               const m = REQ_STATUS[reqStatusKey(r)] || REQ_STATUS.pending;
-              const signers = (r.parties || []).filter(p => p.partyRole !== 'cc');
-              const signed = signers.filter(p => p.status === 'signed').length;
-              const total = signers.length;
+              const total = signersOf(r).length;
+              const out = r.status === 'pending';
+              const soon = expiryWords(r.expiresOn, r.status);
               return (
-                <div key={r.id} onClick={() => setDetailId(r.id)} className={riseClass(requestsIn)}
-                  style={{ ...riseStyle(requestsIn, i), display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', border: '1px solid var(--line)', borderLeft: `4px solid ${m.fg}`, borderRadius: 12, marginBottom: 8, background: 'var(--card)', cursor: 'pointer' }}>
-                  <FileSignature size={17} style={{ color: m.fg, flexShrink: 0 }} />
+                <div key={r.id} onClick={() => setDetailId(r.id)} className={riseClass(requestsIn)} data-sent-row
+                  style={{ ...riseStyle(requestsIn, i), display: 'flex', alignItems: 'center', gap: 12, padding: '13px 4px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}>
+                  <span style={{ width: 18, display: 'flex', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+                    {out && <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r.id)} aria-label={`Select ${r.title}`} style={{ width: 16, height: 16, margin: 0, cursor: 'pointer', accentColor: 'var(--pine)' }} />}
+                  </span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 8, marginTop: 3 }}>
-                      <span style={{ width: 70, height: 4, borderRadius: 4, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
-                        <span style={{ display: 'block', height: '100%', width: `${total ? (signed / total) * 100 : 0}%`, background: m.fg }} />
-                      </span>
-                      {signed}/{total} signed · sent {formatPacificDate(r.createdAt)}
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, overflowWrap: 'anywhere' }}>
+                      <span data-sent-state style={{ color: m.fg, fontWeight: 600 }}>{stateLine(r)}</span>
+                      {' '}· {signedCount(r)} of {total} signed · sent {formatPacificDate(r.createdAt)}
                       {r.routing === 'parallel' && ' · all at once'}
+                      {soon && <span style={{ color: '#b45309', fontWeight: 600 }}> · {soon}</span>}
                     </div>
                   </div>
-                  {expiryChip(r.expiresOn, r.status)}
-                  <span style={chip(m)}>{m.label}</span>
-                  <ChevronRight size={15} style={{ color: 'var(--muted)' }} />
+                  <ChevronRight size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />
                 </div>
               );
             })}
+            </div>
           </>
         )
       )}
