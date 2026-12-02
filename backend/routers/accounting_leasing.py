@@ -62,6 +62,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import models
+import recurring_coverage
 from auth import require_module_grant
 from database import SessionLocal
 from routers import accounting, acct_scan, leasing
@@ -451,6 +452,47 @@ async def proposals(entities: Optional[str] = None, accounts: Optional[str] = No
     if job.result is None:
         return JSONResponse(status_code=202, content=job.progress())
     return _with_status(job.result, await asyncio.to_thread(_active_leases))
+
+
+def _received(r: dict) -> float:
+    return _r2(r.get("credit")) - _r2(r.get("debit"))
+
+
+@router.get("/coverage")
+async def coverage(scope: dict = Depends(entity_scope)):
+    """Untracked Recurring, the income side (12/01/2026): the customers that
+    posted to an entity's income accounts in nine or more of the last twelve
+    complete months and have no active line on MRI, largest first -
+    recurring_coverage.untracked. Every income account counts, not only rent
+    (Charmi, Oct 7: "any source of income that is coming in"). Income posted
+    with no customer (storage rent from the property system) has no payer to
+    follow and is not listed. One grouped ledger read, kept ten minutes for
+    each reach; a ledger that does not answer gives `available: false`."""
+    try:
+        entities = [e for e in await _entities(scope) if not is_historical_entity(e)]
+        codes = sorted(e["code"] for e in entities)
+        if not codes or not acct_scan.aggregate_available():
+            return {"available": False}
+        await _limit(scope, None, ",".join(codes))
+        this = date.today().isoformat()[:7]
+        months = [shift_month(this, back) for back in range(12, 0, -1)]
+        key = ("mri", months[0], None if scope["allowed"] is None else tuple(codes))
+        rows = recurring_coverage.cached(key)
+        if rows is None:
+            async with _sem():
+                rows = await acct_scan.party_months([], month_bounds(months[0])[0], month_bounds(months[-1])[1], "customer", sections=list(_INCOME))
+            if rows is None:
+                return {"available": False}
+            recurring_coverage.keep(key, rows)
+        have = await asyncio.to_thread(_active_leases)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 - the accounting service is down or slow: no line on the screen
+        print(f"[mri] coverage: not read ({type(e).__name__})", flush=True)
+        return {"available": False}
+    out = recurring_coverage.untracked(rows, entities, set(have), amount=_received, months=months,
+                                       account_ok=lambda r: (r.get("section") or "") in _INCOME)
+    return {"available": True, **out}
 
 
 @router.get("/from-ledger/income-accounts")

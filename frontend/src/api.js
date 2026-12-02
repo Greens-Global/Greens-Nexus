@@ -3500,6 +3500,9 @@ export const api = {
   getDiagramAiSettings: () => req("/notes/diagram/settings"),
   setDiagramAiSettings: (diagramAiEnabled) => req("/notes/diagram/settings", { method: "PUT", body: JSON.stringify({ diagramAiEnabled }) }),
   diagramFromSentence: (sentence) => req("/notes/diagram/from-sentence", { method: "POST", body: JSON.stringify({ sentence }), timeoutMs: 90_000 }),
+  // MRI / MRE > Untracked Recurring (12/01/2026): what posts most months and has no line.
+  getMreCoverage:      () => req('/accounting/mre/coverage', { timeoutMs: 60_000 }),
+  getLeasingCoverage:  () => req('/accounting/leasing/coverage', { timeoutMs: 60_000 }),
 };
 
 // Workflows' query strings (Oct 28 2026): "" for nothing, "?a=1&b=2" with

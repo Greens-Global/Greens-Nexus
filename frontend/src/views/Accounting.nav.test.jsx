@@ -209,7 +209,7 @@ describe('Accounting navigation', () => {
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Payroll' }));
     expect(menuLabels('Payroll')).toEqual(['Compensation', 'Payroll Summary']);
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Ask My Accountant', 'Budgets']);
+    expect(menuLabels('Trackers')).toEqual(['Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Recurring Overview', 'Ask My Accountant', 'Budgets']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Monthly Recurring Expenses' }));
     expect(await screen.findByTestId('tab-mre')).toBeTruthy();
   });
@@ -360,7 +360,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="ama" />);
     expect((await screen.findByTestId('tab-ama')).getAttribute('data-limited')).toBe('yes');
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Ask My Accountant', 'Budgets']);
+    expect(menuLabels('Trackers')).toEqual(['Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Recurring Overview', 'Ask My Accountant', 'Budgets']);
   });
 
   it('sends header search words to Reports, and the same box drives Reports there', async () => {
