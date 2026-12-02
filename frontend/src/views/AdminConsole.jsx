@@ -182,6 +182,8 @@ const LeaveSetup = lazy(() => import('../components/LeaveBalances').then(m => ({
 const fromLeaveYearEnd = lazyFrom(() => import('../components/LeaveYearEnd'));
 const LeaveYearEndSettings = fromLeaveYearEnd('LeaveYearEndSettings');
 const TimeOffApprovalSettings = fromLeaveYearEnd('TimeOffApprovalSettings');
+// When a Time Sheet must be approved by (Neil, 12/02/2026, timesheet_approve_due.py).
+const ApprovalDueSettings = lazy(() => import('../components/timesheet/ApprovalDueSettings'));
 const IntacctNightlySync = lazy(() => import('../components/IntacctEmployeeCodes').then(m => ({ default: m.IntacctNightlySync })));
 const LetterheadsPanel = lazy(() => import('../components/DocumentTemplates').then(m => ({ default: m.LetterheadsPanel })));
 // ...and the three that had no screen of their own (views/SettingsPanels.jsx).
@@ -424,6 +426,11 @@ const GROUPS = [
     needs: { role: 'administrator', tenant: true },
     sub: 'Punch rounding (off by default), the auto-lunch deduction and California paid rest breaks - the default for every time sheet, and each company\'s own.',
     keywords: 'time clock punch rounding nearest minutes swipeclock auto lunch deduction meal break paid rest break california time sheet hours overtime' },
+  // PUT /timeclock/payroll/approval-due: the pay rules' gate (require_administrator + _require_company_manage).
+  { id: 'timesheet-approval-due', subject: 'pay', face: 'both', scope: 'layered', icon: CalendarClock, title: 'Time Sheet Approval Due', flush: true,
+    needs: { role: 'administrator', tenant: true },
+    sub: 'How many days after a pay period ends its time sheet must be approved, and by what time - the default for every company, and each company\'s own.',
+    keywords: 'time sheet timesheet approval approve deadline due overdue days after period ends time of day manager reminder bell payroll' },
   { id: 'payroll-export-codes', subject: 'pay', face: 'both', scope: 'company', icon: FileText, title: 'Payroll Export Codes',
     needs: { role: 'administrator' },
     sub: 'The payroll item name each pay class carries in the QuickBooks IIF and the Intacct payroll memo, and the QuickBooks company name, per company.',
@@ -877,6 +884,7 @@ const COMPANY_STATE = {
   'timeclock-policy': (cid) => Promise.all([api.timeRoundingGet(cid), api.timeAutoLunchGet(cid), api.timeBreakPolicyGet(cid)])
     .then(rules => ownState(rules.some(r => r?.hasOverride))),
   'payroll-readiness': (cid) => api.payrollReadinessSettings(cid).then(m => ownState(!!m?.override)),
+  'timesheet-approval-due': (cid) => api.timeApprovalDueGet(cid).then(r => ownState(!!r?.hasOverride)),
   'time-off-reasons': (cid) => api.timeOffTypes(cid).then(r => ownState(!!r?.hasOverride)),
   'probation': (cid) => api.probationSettings(cid).then(r => ownState(!!r?.override)),
   'headcount-requests': (cid) => api.headcountSettings(cid).then(r => ({ own: !!r?.on, label: r?.on ? 'On' : 'Off' })),
@@ -2159,6 +2167,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'timeclock-policy':
         return <PayRulesSection key={key} chrome={chrome} company={company} {...layered} toastOk={toastOk} toastErr={toastErr} />;
       case 'hiring-documents':     return <HiringSetupSection key={key} id={id} Modal={PacketsModal} label="Open Hiring Documents" chrome={chrome} toastOk={toastOk} toastErr={toastErr} modalProps={company ? { companyId: company, lockCompany: true } : undefined} />;
+      case 'timesheet-approval-due': return <LazyPanelSection key={key} id={id} Panel={ApprovalDueSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'payroll-export-codes': return <LazyPanelSection key={key} id={id} Panel={PayrollExportCodes} chrome={chrome} report={report} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'pay-premiums':         return <LazyPanelSection key={key} id={id} Panel={PayPremiums} chrome={chrome} report={report} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'india-contractor-policy': return <LazyPanelSection key={key} id={id} Panel={IndiaContractorPolicySettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;

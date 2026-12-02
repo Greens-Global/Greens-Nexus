@@ -4031,3 +4031,6 @@ api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
 api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
+// Settings > Time & Pay > Time Sheet Approval Due (Neil, 12/02/2026): days after the period ends and the time of day, layered per company.
+api.timeApprovalDueGet = (company = '') => req(`/timeclock/payroll/approval-due${company ? `?company=${encodeURIComponent(company)}` : ''}`);
+api.timeApprovalDueSet = (data, company = '') => req(`/timeclock/payroll/approval-due${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(data) });

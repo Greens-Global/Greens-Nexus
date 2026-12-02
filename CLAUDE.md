@@ -1010,6 +1010,19 @@ keep the diff minimal.
   itself. The Time Sheet table leads Action Required. The bell fires on
   the last day and the day after close; Submit / Approve settle it
   (`settle_bells`). Never add a second reminder rule.
+- **Approve by a deadline (Neil, 12/02/2026, `timesheet_approve_due.py`):**
+  ONE rule for when a Time Sheet must be approved: the period's last day +
+  N days at a time of day (default 2 days, 5:00 PM; Settings > Time & Pay >
+  Time Sheet Approval Due, layered per company) on the EMPLOYEE's company
+  clock, a weekend moved to Monday. It rides `approveDue` on the approver's
+  payloads only (state_for's manager side, queue_row, not_reviewed, the
+  Approvals row's `due`) - managers only, never the employee (Neil). The
+  panel draws it directly under the approval buttons
+  (`components/timesheet/ApproveDue.jsx`, words over `lib/approveDue.js`);
+  it never blocks a late approval. Bells: one per approver per period on the
+  last daily scan before the deadline, one once overdue (it replaces the due
+  bell), rewritten in place and settled on approve / send back - never a
+  daily nag, never a second deadline rule.
 - **Approved, not signed yet (Pranshu, 12/01/2026; the manager's line is
   Neil's ask):** an approved Time Sheet is not final, and its signed copy is
   not filed to Egnyte, until the employee signs. ONE list,
