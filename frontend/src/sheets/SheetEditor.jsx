@@ -42,6 +42,9 @@ import {
   FilterPop, ListPick, NoteEditor, VariablePicker,
 } from './panels.jsx';
 import { keyId, isMac } from './shortcuts.js';
+import SheetPhoneBar from './PhoneBar.jsx';
+import { phoneMenus } from './phoneMenus.js';
+import { PhoneMenuSheet } from '../components/docRibbon/PhoneBar';
 import './sheets.css';
 
 const RH0 = 46;         // row number column (the outline gutter adds to it)
@@ -139,7 +142,8 @@ export default function SheetEditor(props) {
 
 // `me` is who you are ({email, name, color}): presence comes from the host,
 // notes are signed with it.
-function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '', onChange, toastErr, variables = [], variableValues = {}, onSendForSignature = null }) {
+function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '', onChange, toastErr, variables = [], variableValues = {}, onSendForSignature = null,
+  phone = false, phoneMenuOpen = false, onPhoneMenuClose = () => {}, phoneMenuExtra = [] }) {
   const scroller = useRef(null);
   const editEl = useRef(null);       // the cell editor or the formula bar, whichever has the caret
   const fileRef = useRef(null);
@@ -925,6 +929,9 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
     const link = cellAt(r, c)?.l;
     if (link && (e.ctrlKey || e.metaKey) && !right) { openLink(link); return; }
     if (right && r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2) return;
+    // A phone has no double-click to count on: a second tap on the cell that is
+    // already selected opens it for typing (and brings the keyboard up).
+    if (phone && canEdit && !right && !e.shiftKey && !edit && sel.r === r && sel.c === c && sel.r2 === r && sel.c2 === c) { startEdit(undefined, 'edit'); return; }
     select(e.shiftKey ? { ...sel, r2: r, c2: c } : { r, c, r2: r, c2: c }, false);
     dragRef.current = 'cells';
   };
@@ -1597,92 +1604,99 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
   }
   if (activeRule && activeRule.kind !== 'checkbox' && !validValue(activeRule, activeV, eng, ctx, tab)) info.push({ k: 'err', text: `Not valid: this cell takes ${ruleWords(activeRule)}.` });
 
+  // The menus as data (12/01/2026): the computer's bar and the phone's Menu
+  // sheet draw this ONE list, so a phone never has a second copy of a command.
+  const menus = [
+    { label: 'File', items: [
+        { label: 'Import and Replace', icon: FileUp, onClick: () => askImport(true), disabled: !canEdit },
+        { label: 'Import as New Tabs', icon: FileUp, onClick: () => askImport(false), disabled: !canEdit },
+        '-',
+        { label: 'Download as .xlsx', icon: FileDown, onClick: () => download('xlsx') },
+        { label: 'Download This Tab as .csv', icon: FileDown, onClick: () => download('csv') },
+        { label: pdfBusy === 'download' ? 'Preparing the PDF...' : 'Download as PDF', icon: FileDown, onClick: () => makePdf('download'), disabled: !!pdfBusy },
+        '-',
+        { label: 'Print...', icon: Printer, onClick: () => setPanel('print') },
+        ...(onSendForSignature ? [{ label: 'Send For Signature...', icon: Send, onClick: () => setPanel('print-sign') }] : []),
+    ] },
+    { label: 'Edit', items: [
+        { label: `Undo (${MOD}+Z)`, onClick: undo, disabled: !canEdit || !stacks.undo },
+        { label: `Redo (${MOD}+Y)`, onClick: redo, disabled: !canEdit || !stacks.redo },
+        '-',
+        { label: 'Paste Values Only', onClick: () => pasteSpecial('values'), disabled: !canEdit },
+        { label: 'Paste Formatting Only', onClick: () => pasteSpecial('formats'), disabled: !canEdit },
+        { label: 'Paste Formulas Only', onClick: () => pasteSpecial('formulas'), disabled: !canEdit },
+        { label: 'Paste Transposed', onClick: () => pasteSpecial('transpose'), disabled: !canEdit },
+        '-',
+        { label: `Fill Down (${MOD}+D)`, onClick: () => fillFromEdge('down'), disabled: !canEdit },
+        { label: `Fill Right (${MOD}+R)`, onClick: () => fillFromEdge('right'), disabled: !canEdit },
+        { label: `Find and Replace (${MOD}+H)`, onClick: () => setFind((f) => ({ q: '', rep: '', i: -1, ...(f || {}), replace: true })) },
+    ] },
+    { label: 'Insert', items: [
+        { label: 'Chart', icon: BarChart3, onClick: insertChart, disabled: !canEdit },
+        { label: 'Pivot Table', icon: Table2, onClick: () => setPivotEdit('new'), disabled: !canEdit },
+        { label: 'Note', icon: StickyNote, onClick: openNote, disabled: !canEdit },
+        { label: 'Link', icon: Link2, onClick: askLink, disabled: !canEdit },
+        { label: 'Checkbox', icon: CheckSquare, onClick: () => saveRule('dv')(null, { range: selA1, kind: 'checkbox' }), disabled: !canEdit },
+        { label: 'Dropdown', onClick: () => setPanel('dv'), disabled: !canEdit },
+        '-',
+        { label: `${many(n('rows'), 'Row')} Above`, onClick: () => lines('rows', 'before'), disabled: !canEdit },
+        { label: `${many(n('rows'), 'Row')} Below`, onClick: () => lines('rows', 'after'), disabled: !canEdit },
+        { label: `${many(n('cols'), 'Column')} Left`, onClick: () => lines('cols', 'before'), disabled: !canEdit },
+        { label: `${many(n('cols'), 'Column')} Right`, onClick: () => lines('cols', 'after'), disabled: !canEdit },
+        { label: 'Tab', onClick: () => { newTab(); }, disabled: !canEdit },
+    ] },
+    { label: 'Format', items: [
+        { label: `Format Cells (${MOD}+1)`, onClick: () => setPanel('format'), disabled: !canEdit },
+        { label: 'Conditional Formatting', onClick: () => setPanel('cf'), disabled: !canEdit },
+        '-',
+        { label: 'Rotate: None', active: !s0.rot, onClick: () => applyStyle({ rot: null }), disabled: !canEdit },
+        { label: 'Rotate: Tilt Up', active: s0.rot === 45, onClick: () => applyStyle({ rot: 45 }), disabled: !canEdit },
+        { label: 'Rotate: Tilt Down', active: s0.rot === -45, onClick: () => applyStyle({ rot: -45 }), disabled: !canEdit },
+        { label: 'Rotate: Stack Vertically', active: s0.rot === 'v', onClick: () => applyStyle({ rot: 'v' }), disabled: !canEdit },
+        { label: 'Rotate: Up', active: s0.rot === 90, onClick: () => applyStyle({ rot: 90 }), disabled: !canEdit },
+        { label: 'Rotate: Down', active: s0.rot === -90, onClick: () => applyStyle({ rot: -90 }), disabled: !canEdit },
+        '-',
+        { label: 'Merge All', onClick: () => mergeCells('all'), disabled: !canEdit },
+        { label: 'Merge Horizontally', onClick: () => mergeCells('rows'), disabled: !canEdit },
+        { label: 'Unmerge', onClick: () => mergeCells('unmerge'), disabled: !canEdit },
+        '-',
+        { label: 'Clear Formatting', onClick: () => applyStyle({ b: null, i: null, u: null, st: null, fc: null, bg: null, ha: null, va: null, wrap: null, nf: null, d: null, ff: null, fs: null, bt: null, bb: null, bl: null, br: null }), disabled: !canEdit },
+    ] },
+    { label: 'Data', items: [
+        { label: 'Sort Range', onClick: () => setPanel('sort'), disabled: !canEdit },
+        { label: filt ? 'Remove Filter' : 'Create a Filter', icon: Filter, onClick: toggleFilter, disabled: !canEdit },
+        { label: 'Data Validation', onClick: () => setPanel('dv'), disabled: !canEdit },
+        { label: 'Named Ranges', onClick: () => setPanel('names') },
+        '-',
+        { label: 'Remove Duplicates', onClick: () => setPanel('dedupe'), disabled: !canEdit },
+        { label: 'Split Text to Columns', onClick: () => setPanel('split'), disabled: !canEdit },
+        { label: 'Trim Whitespace', onClick: trimWhitespace, disabled: !canEdit },
+        '-',
+        { label: 'Group Rows (Alt+Shift+Right)', onClick: () => groupLines(true, 'rows'), disabled: !canEdit },
+        { label: 'Ungroup Rows (Alt+Shift+Left)', onClick: () => groupLines(false, 'rows'), disabled: !canEdit },
+        { label: 'Group Columns', onClick: () => groupLines(true, 'cols'), disabled: !canEdit },
+        { label: 'Ungroup Columns', onClick: () => groupLines(false, 'cols'), disabled: !canEdit },
+        { label: 'Collapse All Groups', onClick: () => { collapseAll('rows', true); collapseAll('cols', true); }, disabled: !canEdit || !tab.groups?.size },
+        { label: 'Expand All Groups', onClick: () => { collapseAll('rows', false); collapseAll('cols', false); }, disabled: !canEdit || !tab.groups?.size },
+    ] },
+    { label: 'View', items: [
+        ...freezeItems('rows'), '-', ...freezeItems('cols'), '-',
+        { label: tab.grid ? 'Hide Gridlines' : 'Show Gridlines', onClick: () => canEdit && setTabMeta(doc, tab.id, { grid: !tab.grid }), disabled: !canEdit },
+        { label: showFormulas ? `Hide Formulas (${MOD}+\`)` : `Show Formulas (${MOD}+\`)`, onClick: () => setShowFormulas((v) => !v) },
+        '-',
+        ...ZOOMS.map((zz) => ({ label: `Zoom ${zz}%`, active: zoom === zz, onClick: () => setZoom(zz) })),
+    ] },
+    { label: 'Help', items: [{ label: `Keyboard Shortcuts (${MOD}+/)`, icon: Keyboard, onClick: () => setPanel('shortcuts') }] },
+  ];
+
   return (
-    <div className="nx-sheet">
+    <div className={`nx-sheet${phone ? ' is-phone' : ''}${phone && canEdit ? ' has-phone-bar' : ''}`}>
+      {!phone && (
       <div className="doc-toolbar doc-ribbon nxs-toolbar" role="toolbar" aria-label="Sheet tools">
         <SmallBtn icon={Undo2} title={`Undo (${MOD}+Z)`} onClick={undo} disabled={!canEdit || !stacks.undo} />
         <SmallBtn icon={Redo2} title={`Redo (${MOD}+Y)`} onClick={redo} disabled={!canEdit || !stacks.redo} />
         <span className="doc-toolbar-sep" />
-        <Menu label="File" title="File" items={[
-          { label: 'Import and Replace', icon: FileUp, onClick: () => askImport(true), disabled: !canEdit },
-          { label: 'Import as New Tabs', icon: FileUp, onClick: () => askImport(false), disabled: !canEdit },
-          '-',
-          { label: 'Download as .xlsx', icon: FileDown, onClick: () => download('xlsx') },
-          { label: 'Download This Tab as .csv', icon: FileDown, onClick: () => download('csv') },
-          { label: pdfBusy === 'download' ? 'Preparing the PDF...' : 'Download as PDF', icon: FileDown, onClick: () => makePdf('download'), disabled: !!pdfBusy },
-          '-',
-          { label: 'Print...', icon: Printer, onClick: () => setPanel('print') },
-          ...(onSendForSignature ? [{ label: 'Send For Signature...', icon: Send, onClick: () => setPanel('print-sign') }] : []),
-        ]} />
-        <Menu label="Edit" title="Edit" items={[
-          { label: `Undo (${MOD}+Z)`, onClick: undo, disabled: !canEdit || !stacks.undo },
-          { label: `Redo (${MOD}+Y)`, onClick: redo, disabled: !canEdit || !stacks.redo },
-          '-',
-          { label: 'Paste Values Only', onClick: () => pasteSpecial('values'), disabled: !canEdit },
-          { label: 'Paste Formatting Only', onClick: () => pasteSpecial('formats'), disabled: !canEdit },
-          { label: 'Paste Formulas Only', onClick: () => pasteSpecial('formulas'), disabled: !canEdit },
-          { label: 'Paste Transposed', onClick: () => pasteSpecial('transpose'), disabled: !canEdit },
-          '-',
-          { label: `Fill Down (${MOD}+D)`, onClick: () => fillFromEdge('down'), disabled: !canEdit },
-          { label: `Fill Right (${MOD}+R)`, onClick: () => fillFromEdge('right'), disabled: !canEdit },
-          { label: `Find and Replace (${MOD}+H)`, onClick: () => setFind((f) => ({ q: '', rep: '', i: -1, ...(f || {}), replace: true })) },
-        ]} />
-        <Menu label="Insert" title="Insert" items={[
-          { label: 'Chart', icon: BarChart3, onClick: insertChart, disabled: !canEdit },
-          { label: 'Pivot Table', icon: Table2, onClick: () => setPivotEdit('new'), disabled: !canEdit },
-          { label: 'Note', icon: StickyNote, onClick: openNote, disabled: !canEdit },
-          { label: 'Link', icon: Link2, onClick: askLink, disabled: !canEdit },
-          { label: 'Checkbox', icon: CheckSquare, onClick: () => saveRule('dv')(null, { range: selA1, kind: 'checkbox' }), disabled: !canEdit },
-          { label: 'Dropdown', onClick: () => setPanel('dv'), disabled: !canEdit },
-          '-',
-          { label: `${many(n('rows'), 'Row')} Above`, onClick: () => lines('rows', 'before'), disabled: !canEdit },
-          { label: `${many(n('rows'), 'Row')} Below`, onClick: () => lines('rows', 'after'), disabled: !canEdit },
-          { label: `${many(n('cols'), 'Column')} Left`, onClick: () => lines('cols', 'before'), disabled: !canEdit },
-          { label: `${many(n('cols'), 'Column')} Right`, onClick: () => lines('cols', 'after'), disabled: !canEdit },
-          { label: 'Tab', onClick: () => { newTab(); }, disabled: !canEdit },
-        ]} />
-        <Menu label="Format" title="Format" items={[
-          { label: `Format Cells (${MOD}+1)`, onClick: () => setPanel('format'), disabled: !canEdit },
-          { label: 'Conditional Formatting', onClick: () => setPanel('cf'), disabled: !canEdit },
-          '-',
-          { label: 'Rotate: None', active: !s0.rot, onClick: () => applyStyle({ rot: null }), disabled: !canEdit },
-          { label: 'Rotate: Tilt Up', active: s0.rot === 45, onClick: () => applyStyle({ rot: 45 }), disabled: !canEdit },
-          { label: 'Rotate: Tilt Down', active: s0.rot === -45, onClick: () => applyStyle({ rot: -45 }), disabled: !canEdit },
-          { label: 'Rotate: Stack Vertically', active: s0.rot === 'v', onClick: () => applyStyle({ rot: 'v' }), disabled: !canEdit },
-          { label: 'Rotate: Up', active: s0.rot === 90, onClick: () => applyStyle({ rot: 90 }), disabled: !canEdit },
-          { label: 'Rotate: Down', active: s0.rot === -90, onClick: () => applyStyle({ rot: -90 }), disabled: !canEdit },
-          '-',
-          { label: 'Merge All', onClick: () => mergeCells('all'), disabled: !canEdit },
-          { label: 'Merge Horizontally', onClick: () => mergeCells('rows'), disabled: !canEdit },
-          { label: 'Unmerge', onClick: () => mergeCells('unmerge'), disabled: !canEdit },
-          '-',
-          { label: 'Clear Formatting', onClick: () => applyStyle({ b: null, i: null, u: null, st: null, fc: null, bg: null, ha: null, va: null, wrap: null, nf: null, d: null, ff: null, fs: null, bt: null, bb: null, bl: null, br: null }), disabled: !canEdit },
-        ]} />
-        <Menu label="Data" title="Data" items={[
-          { label: 'Sort Range', onClick: () => setPanel('sort'), disabled: !canEdit },
-          { label: filt ? 'Remove Filter' : 'Create a Filter', icon: Filter, onClick: toggleFilter, disabled: !canEdit },
-          { label: 'Data Validation', onClick: () => setPanel('dv'), disabled: !canEdit },
-          { label: 'Named Ranges', onClick: () => setPanel('names') },
-          '-',
-          { label: 'Remove Duplicates', onClick: () => setPanel('dedupe'), disabled: !canEdit },
-          { label: 'Split Text to Columns', onClick: () => setPanel('split'), disabled: !canEdit },
-          { label: 'Trim Whitespace', onClick: trimWhitespace, disabled: !canEdit },
-          '-',
-          { label: 'Group Rows (Alt+Shift+Right)', onClick: () => groupLines(true, 'rows'), disabled: !canEdit },
-          { label: 'Ungroup Rows (Alt+Shift+Left)', onClick: () => groupLines(false, 'rows'), disabled: !canEdit },
-          { label: 'Group Columns', onClick: () => groupLines(true, 'cols'), disabled: !canEdit },
-          { label: 'Ungroup Columns', onClick: () => groupLines(false, 'cols'), disabled: !canEdit },
-          { label: 'Collapse All Groups', onClick: () => { collapseAll('rows', true); collapseAll('cols', true); }, disabled: !canEdit || !tab.groups?.size },
-          { label: 'Expand All Groups', onClick: () => { collapseAll('rows', false); collapseAll('cols', false); }, disabled: !canEdit || !tab.groups?.size },
-        ]} />
-        <Menu label="View" title="View" items={[
-          ...freezeItems('rows'), '-', ...freezeItems('cols'), '-',
-          { label: tab.grid ? 'Hide Gridlines' : 'Show Gridlines', onClick: () => canEdit && setTabMeta(doc, tab.id, { grid: !tab.grid }), disabled: !canEdit },
-          { label: showFormulas ? `Hide Formulas (${MOD}+\`)` : `Show Formulas (${MOD}+\`)`, onClick: () => setShowFormulas((v) => !v) },
-          '-',
-          ...ZOOMS.map((zz) => ({ label: `Zoom ${zz}%`, active: zoom === zz, onClick: () => setZoom(zz) })),
-        ]} />
-        <Menu label="Help" title="Help" items={[{ label: `Keyboard Shortcuts (${MOD}+/)`, icon: Keyboard, onClick: () => setPanel('shortcuts') }]} />
+        {menus.map((m) => <Menu key={m.label} label={m.label} title={m.label} items={m.items} />)}
         <span className="doc-toolbar-sep" />
         <select className="nxs-select" aria-label="Number Format" value={s0.nf || ''} disabled={!canEdit}
           onChange={(e) => numberFormat(e.target.value)}>
@@ -1742,6 +1756,7 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
         {(fr > 0 || fc > 0) && <span className="nxs-frozen" title="Rows or columns are frozen (View menu)"><Snowflake size={13} /></span>}
         {!canEdit && <span className="nxs-readonly">View Only</span>}
       </div>
+      )}
 
       <div className="nxs-bar">
         <input className="nxs-namebox" aria-label="Name Box" value={nameBox} spellCheck={false}
@@ -1932,6 +1947,16 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
         <PrintPanel mode={panel === 'print-sign' ? 'sign' : 'print'} setup={readPrintSetup()} tabName={tab.name} manyTabs={ctx.tabs.length > 1}
           busy={pdfBusy} onRun={runPrint} onPreview={previewPdf} onClose={() => setPanel(null)} />
       )}
+      {phone && canEdit && (
+        <SheetPhoneBar canEdit={canEdit} canUndo={!!stacks.undo} canRedo={!!stacks.redo} s={s0} colors={STANDARD_COLORS}
+          run={{
+            undo, redo, toggle, numberFormat, style: applyStyle, decimals,
+            sum: () => startEdit(autoSum(eng, tab, sel.r, sel.c), 'edit'),
+            row: () => lines('rows', 'after'), column: () => lines('cols', 'after'),
+            format: () => setPanel('format'), blur: () => document.activeElement?.blur?.(),
+          }} />
+      )}
+      {phone && phoneMenuOpen && <PhoneMenuSheet menus={phoneMenus([...phoneMenuExtra, ...menus])} onClose={onPhoneMenuClose} />}
       {pivotEdit === 'new' && <PivotCreatePanel srcA1={a1Of(tab, dataRect())} onClose={() => setPivotEdit(null)} onCreate={createPivot} />}
       {pivotEdit && pivotEdit !== 'new' && (() => {
         const ptab = ctx.tabById(pivotEdit.tab);

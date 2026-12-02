@@ -286,3 +286,20 @@ textarea.nxs-cell-input { resize: none; padding-top: 3px; white-space: pre; over
 .nxs-tag { animation: nxs-tag-fade 3s ease-out forwards; }
 .nxs-cell:hover .nxs-tag { animation: none; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .nxs-tag { animation-timing-function: steps(1, end); } }
+
+/* On a phone the computer's toolbar is gone (PhoneBar.jsx rides on the
+   keyboard instead); the sheet keeps room for that bar under its tabs. */
+.nx-sheet.has-phone-bar { padding-bottom: calc(52px + env(safe-area-inset-bottom)); }
+.nxs-pb .nxs-dec { font-size: 13px; font-weight: 600; }
+/* A sheet or question opened over the grid (the Menu, Format Cells, Print,
+   Share) owns the screen: the bar steps aside so it never covers a Save row. */
+body:has([role="dialog"][aria-modal="true"]) .nxs-pb { display: none; }
+/* Format Cells' color swatches: the ribbon sizes its swatches inside the
+   toolbar only, so in this panel they were 4px dots - too small for a mouse,
+   impossible for a thumb. */
+.nxs-panel .doc-ribbon-color-row { flex-wrap: wrap; gap: 6px; }
+.nxs-panel button.doc-ribbon-swatch-btn { width: 24px; height: 24px; border-radius: 5px; border: 1px solid rgba(0, 0, 0, 0.15); padding: 0; flex: none; }
+.nxs-panel button.doc-ribbon-swatch-btn.is-active { outline: 2px solid hsl(var(--color-blue)); outline-offset: 1px; }
+@media (max-width: 640px) {
+  .nxs-panel button.doc-ribbon-swatch-btn { width: 28px; height: 28px; }
+}
