@@ -3,6 +3,7 @@
 // Nothing here touches React or writes the document; SheetEditor does that.
 import { formatValue, parseNumber, parseDateText } from './format.js';
 import { isErr, compare } from './formula/eval.js';
+import { hooks } from './formula/values.js';
 import { tokenize, decodeFormula, shiftFormula, refA1, a1 } from './formula/parse.js';
 import { labelKey } from './model.js';
 
@@ -96,6 +97,12 @@ export const shownText = (eng, ctx, tab, r, c) => {
 /** Row indexes hidden: by hand, in a collapsed group, or because the filter leaves them out. */
 export function hiddenRows(ctx, eng, tab) {
   const out = filteredOut(ctx, eng, tab);
+  for (const i of hiddenByHand(ctx, tab)) out.add(i);
+  return out;
+}
+/** Row indexes hidden by hand or in a collapsed group - never by the filter. */
+export function hiddenByHand(ctx, tab) {
+  const out = new Set();
   tab.hidden?.forEach((_, id) => { const i = ctx.rowIndex(tab, id); if (i >= 0) out.add(i); });
   for (const g of groupsOf(ctx, tab, 'rows')) if (g.collapsed) for (let i = g.s; i <= g.e; i += 1) out.add(i);
   return out;
@@ -141,8 +148,12 @@ export function groupProblem(list, s, e) {
   if (outside + 1 + deepest > GROUP_DEPTH) return `Groups go ${GROUP_DEPTH} levels deep at most.`;
   return '';
 }
-/** Only the rows the filter leaves out - the ones Delete, fill, paste and formats skip (Excel). */
-export function filteredOut(ctx, eng, tab) {
+/**
+ * Only the rows the filter leaves out - the ones Delete, fill, paste and formats skip (Excel).
+ * `from` / `to` keep the look to those rows: SUBTOTAL asks about its own range
+ * only, so the total row under a filtered list never reads itself.
+ */
+export function filteredOut(ctx, eng, tab, from = -Infinity, to = Infinity) {
   const out = new Set();
   const f = filterRect(ctx, tab);
   if (!f) return out;
@@ -158,9 +169,11 @@ export function filteredOut(ctx, eng, tab) {
     });
   }
   if (!tests.length) return out;
-  for (let r = f.r + 1; r <= f.last; r += 1) if (!tests.every((t) => t(r))) out.add(r);
+  for (let r = Math.max(f.r + 1, from); r <= Math.min(f.last, to); r += 1) if (!tests.every((t) => t(r))) out.add(r);
   return out;
 }
+hooks.filteredOut = filteredOut;
+hooks.hiddenByHand = hiddenByHand;
 export function hiddenCols(ctx, tab) {
   const out = new Set();
   tab.hidden?.forEach((_, id) => { const i = ctx.colIndex(tab, id); if (i >= 0) out.add(i); });

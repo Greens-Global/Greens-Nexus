@@ -140,6 +140,19 @@ export function parseDateText(text) {
   return null;
 }
 
+// A formula that opens with a money function (=PMT, =NPV ...) or a rate
+// function (=IRR, =RATE ...) takes that format by itself when the cell has
+// none of its own, as Excel does - a payment reads $15,832.07, not 15832.06508.
+const MONEY_FN = new Set(['PMT', 'IPMT', 'PPMT', 'CUMIPMT', 'CUMPRINC', 'FV', 'PV', 'NPV', 'XNPV', 'SLN']);
+const RATE_FN = new Set(['IRR', 'XIRR', 'MIRR', 'RATE', 'EFFECT', 'NOMINAL']);
+export function formulaFormat(text) {
+  const m = /^=\s*[-+]?\s*([A-Za-z][A-Za-z0-9.]*)\s*\(/.exec(String(text ?? ''));
+  const name = m ? m[1].toUpperCase() : '';
+  if (MONEY_FN.has(name)) return { nf: 'currency', d: 2 };
+  if (RATE_FN.has(name)) return { nf: 'percent', d: 2 };
+  return null;
+}
+
 /**
  * What a person typed -> { v } | { f } plus nf / d when the typing itself
  * said the format ($, %, a date). `nf` is the cell's current number format.
@@ -148,7 +161,7 @@ export function parseInput(raw, nf = '') {
   const text = String(raw ?? '');
   if (text === '') return { v: null };
   if (text[0] === "'") return { v: text.slice(1) };
-  if (text[0] === '=' && text.length > 1) return { f: text };
+  if (text[0] === '=' && text.length > 1) return { f: text, ...formulaFormat(text) };
   if (nf === 'text') return { v: text };
   const t = text.trim();
   if (/^(true|false)$/i.test(t)) return { v: t.toLowerCase() === 'true' };
