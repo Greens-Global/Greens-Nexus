@@ -1786,6 +1786,10 @@ class HrWorkSite(Base):
     # (older sites). map_link keeps the pasted link as the record of it.
     location_source = Column(String, default="")
     map_link        = Column(String, default="")
+    # The office's own internet address(es), comma-separated IPs or CIDRs: a
+    # punch from a computer with no GPS (rough or no fix) made on this network
+    # is at this site (Pranshu, 12/01/2026 - timeclock._site_by_ip).
+    office_ips      = Column(String, default="")
 
 
 class HrCompanyWorkSite(Base):

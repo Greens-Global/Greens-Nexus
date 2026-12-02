@@ -115,8 +115,8 @@ def fire(db, row) -> bool:
     if (last and last.kind != "out" and (last.at or "") < at
             and (tc._parse_iso(at) - tc._parse_iso(last.at)) <= timedelta(minutes=tc._MAX_SHIFT_MIN)):
         lat, lng, acc = m.get("lat", ""), m.get("lng", ""), int(m.get("accuracy_m") or 0)
-        geo = (tc._geofence(db, lat, lng, acc, email=email) if tc._has_coords(lat, lng)
-               else dict(tc._LOCATION_OFF if m.get("location_off") else tc._NO_LOCATION))
+        geo = (dict(tc._LOCATION_OFF) if m.get("location_off") and not tc._has_coords(lat, lng)
+               else tc._geofence(db, lat, lng, acc, email=email, ip=m.get("ip", "")))
         punch = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind="out", at=at,
                           local_date=tc._local_date(at, tz), tz_offset_min=tz,
                           lat=lat, lng=lng, accuracy_m=acc, note="",

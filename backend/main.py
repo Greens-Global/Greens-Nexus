@@ -1681,6 +1681,7 @@ def _run_migrations():
             "ALTER TABLE nexus_employees ADD COLUMN time_tracking_exempt INTEGER DEFAULT 0",
             # The yearly owner access review on a login (Neil, 12/01/2026) - see the Postgres list.
             "ALTER TABLE vault_credentials ADD COLUMN access_reviewed_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_work_sites ADD COLUMN office_ips VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4048,6 +4049,8 @@ def _run_migrations():
         # Once a year each login's owner says who can open it is still right
         # (Neil, 12/01/2026, vault_review.py): when they last did.
         "ALTER TABLE vault_credentials ADD COLUMN IF NOT EXISTS access_reviewed_at VARCHAR DEFAULT ''",
+        # A site's own internet address: a rough-location punch from it is at the site (Pranshu, 12/01/2026).
+        "ALTER TABLE hr_work_sites ADD COLUMN IF NOT EXISTS office_ips TEXT DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
