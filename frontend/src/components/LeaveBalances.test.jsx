@@ -64,10 +64,49 @@ describe('leave balances', () => {
     const { container, rerender } = render(<LeaveBalanceCard balance={{ live: false }} />);
     expect(container.textContent).toBe('');
     rerender(<LeaveBalanceCard balance={BAL} />);
-    expect(screen.getByText('My Paid Time Off')).toBeTruthy();
-    expect(screen.getByText('12h 46m')).toBeTruthy();
-    // No hint line under the numbers (Neil, 11/02/2026: remove the tooltips).
-    expect(screen.queryByText(/Use by 12\/31\/2026/)).toBeNull();
+    // Neil, 12/01/2026: one row per balance - the name, what is left to take
+    // (the balance less approved time not yet taken: 12.77 - 8) and one line.
+    expect(screen.getByText('Time Off')).toBeTruthy();
+    expect(screen.queryByText('My Paid Time Off')).toBeNull();
+    const vac = screen.getByRole('group', { name: 'Vacation' });
+    expect(vac.textContent).toContain('4h 46m');
+    expect(vac.textContent).toContain('8h 00m already booked');
+    const sick = screen.getByRole('group', { name: 'Sick' });
+    expect(sick.textContent).toContain('16h 00m');
+    expect(sick.textContent).toContain('4h 00m waiting for approval');
+    expect(sick.textContent).toContain('Use by 12/31/2026');
+    // No earning-rate hint (Neil, 11/02/2026: remove the tooltips), no tiles.
+    expect(screen.queryByText(/for every hour you work/)).toBeNull();
+    expect(screen.queryByText('Sick / Personal')).toBeNull();
+  });
+
+  it('names the booked day from the requests and keeps History folded', () => {
+    const today = new Date();
+    const later = new Date(today.getFullYear() + 1, 0, 12);
+    const iso = `${later.getFullYear()}-01-12`;
+    const bal = { ...BAL, entries: [
+      { id: 'e1', bucket: 'vacation', hours: 2.5, kind: 'accrual', date: '2026-11-28' },
+      { id: 'e2', bucket: 'sick', hours: -8, kind: 'used', date: '2026-10-14' },
+    ] };
+    render(<LeaveBalanceCard balance={bal} history
+      requests={[{ type: 'Vacation', status: 'approved', startDate: iso, endDate: iso }]} />);
+    expect(screen.getByRole('group', { name: 'Vacation' }).textContent).toContain('8h 00m already booked for 01/12/');
+    expect(screen.queryByRole('table', { name: 'Balance history' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    const t = screen.getByRole('table', { name: 'Balance history' });
+    expect(t.textContent).toContain('Vacation earned');
+    expect(t.textContent).toContain('+2h 30m');
+    expect(t.textContent).toContain('Sick taken');
+    expect(t.textContent).toContain('-8h 00m');
+  });
+
+  it('puts Request beside the title when asked and hides for benefit-exempt staff', () => {
+    const onRequest = vi.fn();
+    const { container, rerender } = render(<LeaveBalanceCard balance={BAL} onRequest={onRequest} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Request' }));
+    expect(onRequest).toHaveBeenCalled();
+    rerender(<LeaveBalanceCard balance={{ ...BAL, benefitExempt: true }} onRequest={onRequest} />);
+    expect(container.textContent).toBe('');
   });
 
   it('renders extra leave types alongside vacation and sick (Phase 1C)', () => {
