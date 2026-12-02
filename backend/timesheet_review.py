@@ -1459,10 +1459,19 @@ def accept_unsigned_corrections(db: Session, now_utc: datetime | None = None) ->
 # ── The document and the envelope ────────────────────────────────────────────
 
 # What the employee attests to by signing, printed just above their signature
-# line (Charmi, Oct 1 - the paper time sheet; Pranshu, Oct 20 - "in this pay
-# period"). US staff read BREAK_STATEMENT right after it, as one paragraph.
+# line as one paragraph (Charmi, Oct 1 - the paper time sheet; Pranshu, Oct 20
+# - "in this pay period"). California staff (needs_break_attestation) read
+# BREAK_STATEMENT and INJURY_STATEMENT after it (Neil, 12/01/2026: "It should
+# be California only"); everyone else reads EMPLOYEE_ATTESTATION alone.
 EMPLOYEE_ATTESTATION = ("By execution and signature of this time sheet, I agree I have reviewed this "
                         "time sheet, and agree in this pay period that the hours stated are accurate and correct.")
+INJURY_STATEMENT = ("I did not suffer any work-related injury or illness during this pay period that I "
+                    "have not already reported to my supervisor.")
+
+
+def attestation_text(ca: bool) -> str:
+    """The whole statement above the employee's signature line."""
+    return " ".join([EMPLOYEE_ATTESTATION, BREAK_STATEMENT, INJURY_STATEMENT] if ca else [EMPLOYEE_ATTESTATION])
 
 
 def _sig_fields(spot: dict) -> list:
@@ -1605,7 +1614,7 @@ def build_pdf(db: Session, r: TimesheetReview, card: dict | None = None, paper_b
         # rest break statement is boxed with the attestation just above the
         # signature, so signing confirms it (on_progress records it). A missed
         # break is reported instead of signing (claim_breaks).
-        "attestation": [f"{EMPLOYEE_ATTESTATION} {BREAK_STATEMENT}" if ca else EMPLOYEE_ATTESTATION],
+        "attestation": [attestation_text(ca)],
         "sign_note": ["A missed meal or rest break is reported instead of signing: the time sheet goes back "
                       "to the manager, who adds the premium pay."] if ca and can_report_breaks(db, r) else [],
         # Every step with who and when (Oct 16, Neil: "manager Sahil approved
@@ -1806,10 +1815,23 @@ def egnyte_folder(db: Session, req) -> str:
         # file": logged, so timesheet_filing's retry pass picks it up (Oct 20).
         try:
             from routers.esign import _log
-            _log(db, req.id, "archive_failed", f"Egnyte folder not ready: {type(e).__name__}")
+            why = f"Egnyte {e.status}" if getattr(e, "status", None) else type(e).__name__
+            _log(db, req.id, "archive_failed", f"Egnyte folder not ready: {why}: {str(e)[:160]}")
         except Exception:
             pass
         return ""
+
+
+def egnyte_filing(db: Session, r) -> str:
+    """'filed', 'trying' (a failed filing is retried), or '' when Nexus never
+    tried (no envelope, Egnyte off)."""
+    if not r.sign_request_id:
+        return ""
+    from models import HrSignEvent
+    kinds = {t for (t,) in db.query(HrSignEvent.type).filter(
+        HrSignEvent.request_id == r.sign_request_id,
+        HrSignEvent.type.in_(("archived", "archive_failed"))).all()}
+    return "filed" if "archived" in kinds else "trying" if kinds else ""
 
 
 def egnyte_filename(db: Session, req) -> str:
@@ -2106,6 +2128,9 @@ def state_for(db: Session, email: str, start: str, viewer: str, viewer_team: boo
         "canApprove": manager_side and r.status == "with_manager",
         "canEmployeeApprove": is_self and r.status == "approved",
         "isHr": hr_view,
+        # Where the signed copy stands in Egnyte - the screen said "filed"
+        # whether or not it was (Charmi, 12/01/2026).
+        "egnyteFiling": egnyte_filing(db, r) if r.status == "completed" else "",
         "approvalLog": (approval_log(db, r, _offset(db, email))
                         if r.status in ("approved", "signing", "completed", CORRECTING) else []),
         # HR's correction of a finalized period (Oct 22).
@@ -2153,12 +2178,19 @@ BREAK_STATEMENT = "I was provided every meal and rest break California law requi
 
 
 def needs_break_attestation(db: Session, r: TimesheetReview) -> bool:
-    """The meal and rest break statement prints and is confirmed by signing
-    for everyone whose Country or Region is the US - hourly and salaried
-    alike (Pranshu, Oct 20). The person's own country, else their company's;
-    neither set = not the US. Everyone else signs the attestation alone."""
+    """The meal and rest break statement (and the injury sentence with it)
+    prints and is confirmed by signing for CALIFORNIA staff only - hourly and
+    salaried alike (Neil, 12/01/2026: "It should be California only";
+    before, everyone whose Country or Region was the US). California is
+    ca_breaks.reminder_scope, the meal reminder's rule: a USD pay rate,
+    hourly or fixed, on the California overtime rule, working in the US and
+    not known to work outside California. Everyone else signs the hours
+    sentence alone."""
     import ca_breaks
-    return ca_breaks.country_of(db, r.employee_email) in ("US", "USA")
+    em = (r.employee_email or "").strip().lower()
+    from models import PayrollRate
+    rate = db.query(PayrollRate).filter(PayrollRate.employee_email == em).first()
+    return ca_breaks.reminder_scope(db, em, rate_row=rate)
 
 
 def can_report_breaks(db: Session, r: TimesheetReview) -> bool:

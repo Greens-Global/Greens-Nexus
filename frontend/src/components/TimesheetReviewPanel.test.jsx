@@ -221,9 +221,15 @@ describe('TimesheetReviewPanel', () => {
     expect(screen.queryByText('Open Signed Copy')).toBeNull();          // no envelope, no button
   });
 
+  it('says when the signed copy is not in Egnyte yet (Charmi, 12/01/2026)', () => {
+    render(<TimesheetReviewPanel {...props} review={{ ...base, status: 'completed', parties: [], signRequestId: 'env-1', egnyteFiling: 'trying' }} />);
+    expect(screen.getByText('Not in Egnyte yet - Nexus keeps trying.')).toBeInTheDocument();
+    expect(screen.queryByText(/filed to the employee's HR folder/)).toBeNull();
+  });
+
   it('the approving manager opens the signed copy from the Time Sheet (Neil, Oct 20)', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
-    render(<TimesheetReviewPanel {...props} self={false} review={{ ...base, status: 'completed', parties: [], signRequestId: 'env-1' }} />);
+    render(<TimesheetReviewPanel {...props} self={false} review={{ ...base, status: 'completed', parties: [], signRequestId: 'env-1', egnyteFiling: 'filed' }} />);
     expect(screen.getByText(/filed to the employee's HR folder/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Open Signed Copy'));
     await waitFor(() => expect(downloadSign).toHaveBeenCalledWith('env-1'));

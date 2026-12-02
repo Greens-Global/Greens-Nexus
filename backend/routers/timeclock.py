@@ -1721,6 +1721,14 @@ def my_timesheet(start: str = "", end: str = "",
 
 # ── Manager / HR endpoints ────────────────────────────────────────────────────
 
+def _not_here_yet(emp, end: str) -> bool:
+    """Someone who has left and only started after `end`: not a row on a pay
+    period from before their time (SwipeClock history, 12/01/2026 - past
+    people from 2015 on would otherwise stand on every period back to 2015)."""
+    start = (emp.start_date or "")[:10]
+    return (emp.status or "active") in ("inactive", "offboarded") and bool(start and end) and start > end
+
+
 def _left_before(emp, start: str) -> bool:
     """An inactive / offboarded person whose leaving took effect before `start`
     - off the payroll roster for that period (Neil, Oct 22). One who left
@@ -1808,7 +1816,8 @@ def _team_rows(db: Session, start: str, end: str, only_emails=None, include_fixe
         return kind in payroll_staff.INTERNAL or (kind == "guest" and (e.work_email or "").strip().lower() in _paid)
 
     roster = {(e.work_email or "").lower() for e in db.query(NexusEmployee).all()
-              if e.work_email and _staff(e) and _in_roster((e.work_email or "").lower()) and not _left_before(e, start)}
+              if e.work_email and _staff(e) and _in_roster((e.work_email or "").lower()) and not _left_before(e, start)
+              and not _not_here_yet(e, end)}
     if only_emails is not None:
         roster &= set(only_emails)
 
@@ -2986,6 +2995,79 @@ def adjust_punch(punch_id: str, body: PunchAdjust,
     return _serialize(row)
 
 
+class SplitLeaveIn(BaseModel):
+    first: str          # Sick | Vacation | Personal
+    first_min: int
+    second: str
+
+
+def _clear_of_out(at: str, others: list) -> str:
+    """A clock-in at the very second a clock-out sits goes one second after
+    it. Punches are ordered by time alone, so with the same time the in could
+    be read before the out: the day lost its hours, or the fix was refused
+    (Charmi, 12/01/2026 - Sick 9-11 then Vacation 11-5). Seconds never reach
+    the hours shown or paid."""
+    t = _parse_iso((at or "")[:19])
+    taken = {(a or "")[:19] for k, a in others if k == "out"}
+    if t is None or t.strftime("%Y-%m-%dT%H:%M:%S") not in taken:
+        return at
+    return (t + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _punches_near(db: Session, email: str, local_date: str) -> list:
+    d = date.fromisoformat(local_date[:10])
+    return [(p.kind, p.at) for p in _live_punches(db, email, (d - timedelta(days=1)).isoformat(),
+                                                  (d + timedelta(days=1)).isoformat())]
+
+
+@router.post("/punches/{punch_id}/split-leave")
+def split_leave(punch_id: str, body: SplitLeaveIn,
+                user: dict = Depends(require_team_write), db: Session = Depends(get_db)):
+    """One paid-leave block into two kinds of leave - Sick for what is left of
+    it, Vacation for the rest (Charmi, 12/01/2026). Both or neither."""
+    row = db.query(TimePunch).filter(TimePunch.id == punch_id, TimePunch.voided == 0).with_for_update().first()
+    if not row or row.kind != "in":
+        raise HTTPException(404, "Punch not found")
+    scope = _visible_emails(db, user)
+    if scope is not None and row.employee_email not in scope:
+        raise HTTPException(403, "You can only adjust your own team's punches.")
+    _refuse_own_time(user, row.employee_email, _OWN_EDIT)
+    first, second = (body.first or "").strip(), (body.second or "").strip()
+    if not all(x in ("Sick", "Vacation", "Personal") for x in (first, second)) or first == second:
+        raise HTTPException(400, "Pick two different types: Sick, Vacation or Personal.")
+    if not _leave_class(row.category):
+        raise HTTPException(400, "Only Sick, Vacation or Personal time can be split this way.")
+    _, nxt = _punch_neighbors(db, row.employee_email, row.at)
+    if nxt is None or nxt.kind != "out":
+        raise HTTPException(400, "This time has no clock-out right after it, so it can't be split.")
+    t0, t1 = _parse_iso(row.at[:19]), _parse_iso(nxt.at[:19])
+    total = (t1 - t0).total_seconds() / 60
+    if not 0 < body.first_min < total:
+        raise HTTPException(400, "The first part has to be shorter than the whole time.")
+    cut = t0 + timedelta(minutes=body.first_min)
+    _guard_not_finalized(db, row.employee_email, row.local_date)
+    _guard_review(db, row.employee_email, row.local_date, user["email"])
+    now, was = _now_iso(), row.category
+    cut_at = cut.strftime("%Y-%m-%dT%H:%M:%S")
+    said = f"Split by {_display_name(db, user['email'])}: {was} into {first} and {second}."
+    row.category = first
+    row.adjusted_by, row.adjusted_at = user["email"], now
+    row.adjust_note = (f"{row.adjust_note} {said}" if row.adjust_note else said)[:300]
+    for kind, at, cat in (("out", cut_at, ""), ("in", _clear_of_out(cut_at, [("out", cut_at)]), second)):
+        db.add(TimePunch(id=str(uuid.uuid4()), employee_email=row.employee_email, kind=kind, at=at,
+                         local_date=_local_date(at, row.tz_offset_min or 0), tz_offset_min=row.tz_offset_min or 0,
+                         geo_status="no_location", source="manual", category=cat, adjust_note=said,
+                         created_by=user["email"], created_at=now))
+    _tell_employee_timecard(db, row.employee_email, row.local_date,
+                            f"Your {was} time on {_us_day(row.local_date)} was split into {first} and {second}.")
+    _notify_timecard_change(
+        db, employee_email=row.employee_email, actor_email=user["email"], local_date=row.local_date,
+        body=f"{_display_name(db, user['email'])} split {_display_name(db, row.employee_email)}'s {was} time on "
+             f"{_us_day(row.local_date)} into {first} and {second}.", ref_id=row.id)
+    db.commit()
+    return _serialize(row)
+
+
 class ManagerPunchIn(BaseModel):
     employee_email: str
     kind: str
@@ -3012,6 +3094,9 @@ def manager_add_punch(body: ManagerPunchIn, user: dict = Depends(require_team_wr
     # and a 5 PM clock-out added at 10 AM did the same from here (Oct 26).
     if (_at if _at.tzinfo else _at.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise HTTPException(400, "A punch can't be in the future.")
+    if body.kind == "in":
+        _em = body.employee_email.strip().lower()
+        body.at = _clear_of_out(body.at, _punches_near(db, _em, _local_date(body.at, body.tz_offset_min or 0)))
     _guard_not_finalized(db, body.employee_email.strip().lower(),
                          _local_date(body.at, body.tz_offset_min or 0))
     _guard_review(db, body.employee_email.strip().lower(),
@@ -4154,6 +4239,8 @@ def create_punch_request(body: PunchRequestIn, user: dict = Depends(get_current_
                    for r in db.query(PunchRequest).filter(PunchRequest.employee_email == email,
                                                           PunchRequest.status == "pending",
                                                           PunchRequest.action == "add").all()]
+        if body.punch_kind == "in":
+            at_utc = _clear_of_out(at_utc, _punches_near(db, email, local_date) + [(p.kind, p.at) for p in pending])
         _guard_punch_order(db, email, kind=body.punch_kind or "in", at=at_utc, local_date=local_date,
                            extra=pending)
         # AM / PM guard (Charmi, Oct 21): more than 11 hours from the shift's
@@ -13347,14 +13434,19 @@ class _TimeoffPrivacy:
     own. Filing on someone's behalf or copying a schedule does NOT make you a
     viewer - that would leak it to every scheduler who copies a week."""
 
-    def __init__(self, db: Session, viewer_email: str):
+    def __init__(self, db: Session, viewer_email: str, user: dict | None = None):
         self.db = db
         self.viewer = (viewer_email or "").strip().lower()
+        # The request's user, given by the Time Off LIST only: there canDecide
+        # also needs the decision routes' gate (may_write). The decision
+        # routes are gated by their own dependency and pass none.
+        self._user = user
         self._emps = None
         self._approvers = {}
         self._stand_ins = {}
         self._any_deleg = None
         self._hr = {}
+        self._write = None
         self._recommend_memo = None
 
     def recommend_memo(self):
@@ -13452,8 +13544,25 @@ class _TimeoffPrivacy:
             # person who approved the first level.
             return (self.is_hr_for(em)
                     and self.viewer != (getattr(r, "first_approver", "") or "").strip().lower())
+        if not self.may_write():
+            # Seeing a request is not deciding it (Neil, 12/02/2026: an HR
+            # Viewer grant showed Approve on people the server then refused).
+            return False
         return (not _is_confidential(r) or self.viewer in self.approvers(em)
                 or self.viewer in self.stand_ins(em))
+
+    def may_write(self) -> bool:
+        """The decision routes' own gate (require_approval_write: the
+        request's level at Manager and up, or an HR Editor grant), read once
+        per request. Without the request's user it is not asked here."""
+        if self._user is None:
+            return True
+        if self._write is None:
+            from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level
+            self._write = bool(self.viewer) and (
+                int(self._user.get("level") or 0) >= _LEVELS["manager"]
+                or _module_level(self.viewer, "hr", self.db) >= _MODULE_LEVEL_RANK["editor"])
+        return self._write
 
     def reviewer_names(self, r) -> str:
         """Who decides it, for the "only X can decide this" line."""
@@ -13775,7 +13884,7 @@ def list_timeoff(status: str = "", from_: str = Query("", alias="from"), to: str
     rows = q.order_by(TimeOffRequest.start_date.desc(), TimeOffRequest.created_at.desc()).limit(cap).all()
     names = {e.work_email: f"{e.first_name} {e.last_name}".strip()
              for e in db.query(NexusEmployee).all() if e.work_email}
-    priv = _TimeoffPrivacy(db, user["email"])
+    priv = _TimeoffPrivacy(db, user["email"], user=user)
     return _mark_for(db, user, _with_holidays(db, rows, [_ser_timeoff(r, names, priv) for r in rows]), "email")
 
 

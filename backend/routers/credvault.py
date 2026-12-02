@@ -96,6 +96,10 @@ _ON_AZURE = bool(os.getenv("WEBSITE_SITE_NAME"))
 _VAULT_KEY = ""
 _fernet = None
 _HASH_KEY = b""
+# How many keys _fernet holds. Kept here because MultiFernet has no public
+# count, and cryptography 51 (Rust MultiFernet) dropped the private
+# `_fernets` list the rotate pass used to read (12/02/2026).
+_KEY_COUNT = 0
 
 
 def load_keys() -> None:
@@ -106,10 +110,11 @@ def load_keys() -> None:
     NEXUS_VAULT_KEY alone still works (one key, as before). The reuse hash is
     keyed with the primary key; rehash_secret_hashes() notices a new primary
     through the fingerprint it stores."""
-    global _VAULT_KEY, _fernet, _HASH_KEY
+    global _VAULT_KEY, _fernet, _HASH_KEY, _KEY_COUNT
     keys = [k.strip() for k in os.getenv("NEXUS_VAULT_KEYS", "").split(",") if k.strip()] or \
         ([os.getenv("NEXUS_VAULT_KEY", "").strip()] if os.getenv("NEXUS_VAULT_KEY", "").strip() else [])
     _VAULT_KEY = keys[0] if keys else ""
+    _KEY_COUNT = len(keys)
     if keys:
         _fernet = MultiFernet([Fernet(k.encode()) for k in keys])
     elif _ON_AZURE:
@@ -120,6 +125,7 @@ def load_keys() -> None:
         _fernet = MultiFernet([Fernet(base64.urlsafe_b64encode(
             hashlib.sha256(b"nexus-credvault-DEV-ONLY-key-set-NEXUS_VAULT_KEY").digest()
         ))])
+        _KEY_COUNT = 1
         print("[credvault] WARNING: NEXUS_VAULT_KEY not set - using dev-only fallback key")
     _HASH_KEY = (_VAULT_KEY or "nexus-credvault-DEV-ONLY-hash-key").encode()
 
@@ -192,7 +198,7 @@ def rotate_vault_keys(db: Session) -> int:
     """Rewrite every secret that is not under the primary key (MultiFernet
     .rotate re-encrypts with the first key, reading with any). Startup, one
     process per deploy; a no-op with one key. Returns how many fields moved."""
-    if _fernet is None or len(_fernet._fernets) < 2:    # noqa: SLF001 - MultiFernet keeps no public count
+    if _fernet is None or _KEY_COUNT < 2:
         return 0
     n = 0
 
@@ -2148,14 +2154,126 @@ def import_template(user: dict = Depends(get_current_user), db: Session = Depend
 # tried online, and the lock routes sit on the tight per-IP limit
 # (middleware_hardening SENSITIVE_PREFIXES) - an existing shorter one keeps working.
 PERSONAL_MIN_LEN = 12
+
+# Encrypted in the browser (Neil, 12/01/2026: "Yes, with a recovery key").
+# The browser makes a random AES-GCM vault key and wraps it twice - by a key
+# derived from the Personal Vault password and by one derived from a one-time
+# recovery key (credvault/personalCrypto.js). The server keeps only salts, the
+# iteration count, the wrapped keys and HASHES of two verifiers (a separate
+# derivation of the password / recovery key, never the bits that unwrap), and
+# each entry as one AES-GCM blob. Nobody here can read a converted entry, and
+# there is no server-side decrypt path for one - never add one. An entry still
+# under the old server key (no blob) is "legacy": the first unlock after the
+# release hands it to the browser once (GET /personal/convert) and the browser
+# sends back every one of them sealed (POST /personal/convert, all or nothing).
+PERSONAL_MIN_ITER = 600_000
+_B64 = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+KEYS_GARBLED = "Your Personal Vault keys did not arrive whole - try again."
+
+
 class PersonalAuthIn(BaseModel):
-    password: str = ""
+    password: str = ""      # a vault not yet encrypted in the browser: the old check, once, then it converts
+    verifier: str = ""      # an encrypted vault: the password's verifier - never the password
 
 
-class PersonalResetIn(BaseModel):
+class VaultKeysIn(BaseModel):
+    v: int = 1
+    iter: int = 0
+    pwSalt: str = ""
+    pwWrapped: str = ""
+    rkSalt: str = ""
+    rkWrapped: str = ""
+
+
+class PersonalVaultIn(BaseModel):
+    """A new vault made in the browser - setup, conversion, start over."""
+    verifier: str = ""
+    recoveryVerifier: str = ""
+    keys: VaultKeysIn | None = None
+
+
+class PersonalResetIn(PersonalVaultIn):
     challengeId: str = ""
     code: str = ""
-    newPassword: str = ""
+    newPassword: str = ""   # a vault not yet encrypted: the old reset; an encrypted one starts over (the fields above)
+
+
+class PersonalRecoverIn(BaseModel):
+    recoveryVerifier: str = ""
+    verifier: str = ""      # with pwSalt / pwWrapped: the new password's wrap of the same vault key
+    pwSalt: str = ""
+    pwWrapped: str = ""
+
+
+class SealedEntry(BaseModel):
+    id: str = ""
+    blob: str = ""
+
+
+class PersonalConvertIn(PersonalVaultIn):
+    entries: list[SealedEntry] = []
+
+
+def _b64(v: str, lo: int = 16, hi: int = 512) -> str:
+    v = (v or "").strip()
+    if not (lo <= len(v) <= hi) or not _B64.match(v):
+        raise HTTPException(400, KEYS_GARBLED)
+    return v
+
+
+def _blob(v: str) -> str:
+    return _b64(v, 24, 64_000)
+
+
+def _encrypted(auth) -> bool:
+    return bool(auth and auth.vault_keys)
+
+
+def _new_vault(body: PersonalVaultIn) -> dict:
+    """Checks a new vault's material and returns the columns it sets. Raises
+    before anything is written."""
+    k = body.keys
+    if not k or k.v != 1 or k.iter < PERSONAL_MIN_ITER:
+        raise HTTPException(400, KEYS_GARBLED)
+    return {
+        "vault_keys": {"v": 1, "iter": k.iter, "pwSalt": _b64(k.pwSalt), "pwWrapped": _b64(k.pwWrapped),
+                       "rkSalt": _b64(k.rkSalt), "rkWrapped": _b64(k.rkWrapped)},
+        "password_hash": _hash_password(_b64(body.verifier, 40, 64)),
+        "recovery_hash": _hash_password(_b64(body.recoveryVerifier, 40, 64)),
+    }
+
+
+def _set(row, cols: dict) -> None:
+    for k, v in cols.items():
+        setattr(row, k, v)
+    row.updated_at = _now()
+
+
+def _legacy(db: Session, email: str) -> list:
+    """The person's entries still under the server key, waiting to convert."""
+    return (db.query(models.VaultPersonalCredential)
+            .filter(models.VaultPersonalCredential.owner_email == email,
+                    func.coalesce(models.VaultPersonalCredential.blob, "") == "").all())
+
+
+def _seal_row(row, blob: str) -> None:
+    """A row becomes one blob; every readable column is cleared."""
+    row.blob = blob
+    row.name = row.username = row.type = row.note = row.url = row.secret_enc = row.strength = ""
+
+
+def _sealed_body(body) -> str:
+    """An encrypted vault takes a blob and nothing readable beside it."""
+    if body.name or body.username or body.secret or body.note or body.url:
+        raise HTTPException(400, "Your Personal Vault is encrypted in this browser - reload the page and try again.")
+    return _blob(body.blob)
+
+
+def _unlocked(db: Session, email: str, auth) -> dict:
+    """The answer every unlock gives: the window, whether the vault is
+    encrypted, and how many entries still wait to convert."""
+    ttl = _open_personal_unlock(db, email)
+    return {"ok": True, "expiresInSec": ttl, "encrypted": _encrypted(auth), "convert": len(_legacy(db, email))}
 
 
 def _open_personal_unlock(db: Session, email: str) -> int:
@@ -2171,28 +2289,33 @@ def _open_personal_unlock(db: Session, email: str) -> int:
 
 @router.get("/personal/lock/status")
 def personal_lock_status(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Salts and the iteration count are not secret; the wrapped key is handed
+    out only after the verifier matches (verify), so a stolen Nexus session
+    cannot take it away to guess the password offline."""
     row = db.get(models.VaultPersonalAuth, user["email"])
-    return {"hasPassword": bool(row and row.password_hash)}
+    out = {"hasPassword": bool(row and row.password_hash), "encrypted": _encrypted(row)}
+    if out["encrypted"]:
+        k = row.vault_keys
+        out.update(iter=k["iter"], pwSalt=k["pwSalt"], rkSalt=k["rkSalt"])
+    return out
 
 
 @router.post("/personal/lock/setup")
-def personal_lock_setup(body: PersonalAuthIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """First-time setup only - no OTP needed, the user is already signed into
-    Nexus. Resetting a forgotten password goes through /personal/lock/reset
-    instead (OTP-verified)."""
-    if len((body.password or "").strip()) < PERSONAL_MIN_LEN:
-        raise HTTPException(400, f"Password must be at least {PERSONAL_MIN_LEN} characters")
+def personal_lock_setup(body: PersonalVaultIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """First-time setup only, made in the browser - no OTP needed, the user is
+    already signed into Nexus. A forgotten password goes through the recovery
+    key or /personal/lock/reset."""
     row = db.get(models.VaultPersonalAuth, user["email"])
     if row and row.password_hash:
         raise HTTPException(400, "A Personal Vault password is already set - use Forgot Password to reset it.")
+    cols = _new_vault(body)
     if not row:
         row = models.VaultPersonalAuth(email=user["email"])
         db.add(row)
-    row.password_hash = _hash_password(body.password.strip())
-    row.updated_at = _now()
-    ttl = _open_personal_unlock(db, user["email"])
+    _set(row, cols)
+    out = _unlocked(db, user["email"], row)
     db.commit()
-    return {"ok": True, "expiresInSec": ttl}
+    return out
 
 
 @router.post("/personal/lock/verify")
@@ -2200,12 +2323,35 @@ def personal_lock_verify(body: PersonalAuthIn, user: dict = Depends(get_current_
     row = db.get(models.VaultPersonalAuth, user["email"])
     if not row or not row.password_hash:
         raise HTTPException(400, "No Personal Vault password set yet")
-    if not _verify_password(body.password or "", row.password_hash):
+    enc = _encrypted(row)
+    if not _verify_password((body.verifier if enc else body.password) or "", row.password_hash):
         # 400, never 401: the app reads a 401 as a dead sign-in (11/26/2026).
         raise HTTPException(400, "Incorrect password")
-    ttl = _open_personal_unlock(db, user["email"])
+    out = _unlocked(db, user["email"], row)
+    if enc:
+        out["pwWrapped"] = row.vault_keys["pwWrapped"]
     db.commit()
-    return {"ok": True, "expiresInSec": ttl}
+    return out
+
+
+@router.post("/personal/lock/recover")
+def personal_lock_recover(body: PersonalRecoverIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Forgot the password, has the recovery key: the recovery verifier gets
+    the vault key wrapped by the recovery key; the browser unwraps it and
+    sends it back wrapped under a new password (verifier + pwSalt + pwWrapped,
+    the recovery verifier again). The entries are untouched."""
+    row = db.get(models.VaultPersonalAuth, user["email"])
+    if not _encrypted(row) or not row.recovery_hash:
+        raise HTTPException(400, "Your Personal Vault has no recovery key yet.")
+    if not _verify_password(body.recoveryVerifier or "", row.recovery_hash):
+        raise HTTPException(400, "That recovery key does not match.")
+    if not body.verifier:
+        return {"rkWrapped": row.vault_keys["rkWrapped"]}
+    keys = {**row.vault_keys, "pwSalt": _b64(body.pwSalt), "pwWrapped": _b64(body.pwWrapped)}
+    _set(row, {"vault_keys": keys, "password_hash": _hash_password(_b64(body.verifier, 40, 64))})
+    out = _unlocked(db, user["email"], row)
+    db.commit()
+    return out
 
 
 @router.post("/personal/lock/forgot")
@@ -2219,18 +2365,32 @@ def personal_lock_forgot(body: OtpRequestIn, user: dict = Depends(get_current_us
 
 @router.post("/personal/lock/reset")
 def personal_lock_reset(body: PersonalResetIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    if len((body.newPassword or "").strip()) < PERSONAL_MIN_LEN:
-        raise HTTPException(400, f"Password must be at least {PERSONAL_MIN_LEN} characters")
-    _consume_otp_challenge(db, body.challengeId, user["email"], "personal_reset", body.code)
+    """After the SMS / email code. A vault not yet encrypted in the browser
+    gets a new password as before (the server can still read it). An
+    encrypted one can only START OVER: nobody can open its entries without
+    the password or the recovery key, so every one of them is deleted and the
+    new vault the browser made takes its place."""
     row = db.get(models.VaultPersonalAuth, user["email"])
+    if _encrypted(row):
+        cols = _new_vault(body)
+    elif len((body.newPassword or "").strip()) < PERSONAL_MIN_LEN:
+        raise HTTPException(400, f"Password must be at least {PERSONAL_MIN_LEN} characters")
+    else:
+        cols = {"password_hash": _hash_password(body.newPassword.strip())}
+    _consume_otp_challenge(db, body.challengeId, user["email"], "personal_reset", body.code)
     if not row:
         row = models.VaultPersonalAuth(email=user["email"])
         db.add(row)
-    row.password_hash = _hash_password(body.newPassword.strip())
-    row.updated_at = _now()
-    ttl = _open_personal_unlock(db, user["email"])
+    if _encrypted(row):
+        gone = (db.query(models.VaultPersonalCredential)
+                .filter(models.VaultPersonalCredential.owner_email == user["email"])
+                .delete(synchronize_session=False))
+        _log(db, user, "Removed", f"Personal Vault started over - {gone} login{'' if gone == 1 else 's'} deleted",
+             PERSONAL_DEPT, loc=PERSONAL_LOG_MARK)
+    _set(row, cols)
+    out = _unlocked(db, user["email"], row)
     db.commit()
-    return {"ok": True, "expiresInSec": ttl}
+    return out
 
 
 class PersonalIn(BaseModel):
@@ -2240,6 +2400,7 @@ class PersonalIn(BaseModel):
     type: str = "Password"
     note: str = ""
     url: str = ""
+    blob: str = ""          # an encrypted vault: the whole entry, sealed in the browser - and nothing else
 
 
 # Every personal route is behind the unlock (12/01/2026): the list carried
@@ -2251,15 +2412,54 @@ def list_personal(user: dict = Depends(get_current_user), _pu: dict = Depends(re
             .filter(models.VaultPersonalCredential.owner_email == user["email"])
             .order_by(models.VaultPersonalCredential.created_at.desc())
             .all())
-    return [{
+    return [{"id": r.id, "blob": r.blob, "createdAt": _ms(r.created_at)} if r.blob else {
         "id": r.id, "name": r.name, "username": r.username or "-",
         "type": r.type or "Password", "note": r.note or "", "url": r.url or "",
         "strength": r.strength or "strong", "createdAt": _ms(r.created_at),
     } for r in rows]
 
 
+@router.get("/personal/convert")
+def personal_convert_source(user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
+    """The entries still under the server key, read ONE last time so the
+    browser can seal them. Empty once they are converted."""
+    return [{"id": r.id, "name": r.name, "username": "" if r.username == "-" else r.username or "",
+             "type": r.type or "Password", "note": r.note or "", "url": r.url or "",
+             "secret": _dec(r.secret_enc) if r.secret_enc else ""} for r in _legacy(db, user["email"])]
+
+
+@router.post("/personal/convert")
+def personal_convert(body: PersonalConvertIn, user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
+    """Every waiting entry, sealed, in ONE request - all or nothing. A vault
+    not yet encrypted also brings its new keys. The old rows are rewritten
+    in place (ids kept, so a Personal Link still points at its login) only
+    once every blob has been checked."""
+    auth = db.get(models.VaultPersonalAuth, user["email"])
+    if not auth:
+        raise HTTPException(400, "No Personal Vault password set yet")
+    cols = None if _encrypted(auth) else _new_vault(body)
+    legacy = {r.id: r for r in _legacy(db, user["email"])}
+    sealed = {e.id: _blob(e.blob) for e in body.entries}
+    if len(sealed) != len(body.entries) or set(sealed) != set(legacy):
+        raise HTTPException(409, "Your Personal Vault changed while it was being moved - lock it and unlock again.")
+    for pid, r in legacy.items():
+        _seal_row(r, sealed[pid])
+    if cols:
+        _set(auth, cols)
+    db.commit()
+    return {"ok": True, "converted": len(sealed)}
+
+
 @router.post("/personal")
 def create_personal(body: PersonalIn, user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
+    if _encrypted(db.get(models.VaultPersonalAuth, user["email"])):
+        row = models.VaultPersonalCredential(id=str(uuid.uuid4()), owner_email=user["email"], created_at=_now())
+        _seal_row(row, _sealed_body(body))
+        db.add(row)
+        db.commit()
+        return {"id": row.id, "ok": True}
+    if body.blob:
+        raise HTTPException(400, "Unlock your Personal Vault again to finish encrypting it, then save.")
     if not body.name.strip() or not body.secret:
         raise HTTPException(400, "Name and password are required")
     row = models.VaultPersonalCredential(
@@ -2281,10 +2481,17 @@ def create_personal(body: PersonalIn, user: dict = Depends(get_current_user), _p
 
 @router.patch("/personal/{pid}")
 def update_personal(pid: str, body: PersonalIn, user: dict = Depends(get_current_user), _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
-    """Owner-only edit; an empty secret keeps the current one."""
+    """Owner-only edit; an empty secret keeps the current one (an encrypted
+    vault sends the whole entry again, sealed)."""
     row = db.get(models.VaultPersonalCredential, pid)
     if not row or row.owner_email != user["email"]:
         raise HTTPException(404, "Not found")
+    if _encrypted(db.get(models.VaultPersonalAuth, user["email"])):
+        _seal_row(row, _sealed_body(body))
+        db.commit()
+        return {"ok": True}
+    if body.blob or row.blob:
+        raise HTTPException(400, "Unlock your Personal Vault again to finish encrypting it, then save.")
     if not body.name.strip():
         raise HTTPException(400, "Name is required")
     row.name = body.name.strip()
@@ -2312,13 +2519,15 @@ def delete_personal(pid: str, user: dict = Depends(get_current_user), _pu: dict 
 @router.post("/personal/{pid}/reveal")
 def reveal_personal(pid: str, user: dict = Depends(get_current_user),
                     _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
+    """A legacy entry answers its secret; an encrypted one answers its blob,
+    which only the browser holding the vault key can open. Logged either way,
+    shown to its actor only - an encrypted entry's name is not known here."""
     row = db.get(models.VaultPersonalCredential, pid)
     if not row or row.owner_email != user["email"]:
         raise HTTPException(404, "Not found")
-    # Audited like company reveals, but list_logs shows the row to its actor only.
-    _log(db, user, "Revealed", row.name, PERSONAL_DEPT, pid, loc=PERSONAL_LOG_MARK)
+    _log(db, user, "Revealed", row.name or "Personal login", PERSONAL_DEPT, pid, loc=PERSONAL_LOG_MARK)
     db.commit()
-    return {"secret": _dec(row.secret_enc)}
+    return {"blob": row.blob} if row.blob else {"secret": _dec(row.secret_enc)}
 
 
 # ── Daily rotation / expiry reminders (reminders.reminders_loop) ──────────────

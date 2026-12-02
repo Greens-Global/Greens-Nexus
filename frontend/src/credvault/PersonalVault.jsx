@@ -7,6 +7,9 @@
 // seconds after the last one was shown, and at once when the tab is hidden
 // (useAutoHide, 12/01/2026). The list's search narrows it once it is open; "+ New >
 // Personal Login" (`addSignal`) unlocks first when it has to.
+// Encrypted in the browser (Neil, 12/01/2026, personalCrypto.js): the rows
+// arrive as blobs and are opened with the vault key the unlock left in
+// memory; locking forgets it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, Eye, EyeOff, Copy, Check, Pencil, ShieldCheck, ExternalLink } from "lucide-react";
 import { api } from "../api";
@@ -14,6 +17,7 @@ import HoldButton from "../ui/HoldButton";
 import { formatTime } from "../lib/datetime";
 import { Modal } from "../tasks/components";
 import { PersonalLockGate, Field, PasswordField, TYPES, typeLabel } from "./vaultShared";
+import { readRow, revealPersonal, sealEntry, openEntry, heldVaultKey, forgetVaultKey } from "./personalCrypto";
 import { Monogram } from "./vaultCards";
 import { useAutoHide } from "./useAutoHide";
 
@@ -40,7 +44,7 @@ function PersonalForm({ row, onClose, onSave }) {
         <PasswordField value={form.secret} onChange={(v) => set("secret", v)} required={!editing} label={editing ? "New Password" : "Password"} placeholder={editing ? "Unchanged if left blank" : "Enter or generate a password"} />
         <Field label="Link"><input value={form.url} onChange={(e) => set("url", e.target.value)} className="cv-ipt" placeholder="https://… (Open signs you in from the list)" /></Field>
         <Field label="Note"><input value={form.note} onChange={(e) => set("note", e.target.value)} className="cv-ipt" placeholder="Security question, recovery hint…" /></Field>
-        <p className="cv-hint"><ShieldCheck size={12} style={{ verticalAlign: -2 }} /> Encrypted and private - not visible to any admin or team member.</p>
+        <p className="cv-hint"><ShieldCheck size={12} style={{ verticalAlign: -2 }} /> Encrypted in this browser before it is saved - nobody else, a Super Administrator included, can read it.</p>
       </div>
     </Modal>
   );
@@ -51,6 +55,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   const [loaded, setLoaded] = useState(false);
   const [hasPassword, setHasPassword] = useState(null);         // null = not known yet
   const [unlockedUntil, setUnlockedUntil] = useState(0);       // ms; 0 = locked
+  const [encrypted, setEncrypted] = useState(false);           // the unlock said: encrypted in the browser
   const [gate, setGate] = useState(false);
   const [form, setForm] = useState(null);                      // null | { row }
   const [open, setOpen] = useState({});                        // id -> secret
@@ -64,11 +69,14 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   // The list itself is behind the unlock (12/01/2026): it is read only while
   // the vault is open and dropped when it locks. Locked, the fold knows only
   // whether a Personal Vault password exists.
-  const load = useCallback(() => api.cvPersonal().then((r) => { setRows(r || []); setLoaded(true); }).catch(() => setLoaded(true)), []);
+  // An encrypted row is opened here with the key in memory; none in memory reads as locked.
+  const load = useCallback(() => api.cvPersonal().then((r) => Promise.all((r || []).map(readRow)))
+    .then((r) => { setRows(r); setLoaded(true); })
+    .catch((e) => { setLoaded(true); if (e?.status === 403) { forgetVaultKey(); setUnlockedUntil(0); setRows([]); setGate(true); } }), []);
   useEffect(() => { api.cvPersonalLockStatus().then((s) => setHasPassword(!!s?.hasPassword)).catch(() => {}); }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   useEffect(() => {
-    if (unlockedUntil && unlockedUntil <= now) { setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
+    if (unlockedUntil && unlockedUntil <= now) { forgetVaultKey(); setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
   }, [now, unlockedUntil, flash]);
   // "+ New > Personal Login": the form when it is open, the unlock first when it is not.
   const seenAdd = useRef(addSignal);
@@ -86,18 +94,20 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
     if (!(unlockedUntil > Date.now())) setGate(true);
   }, [openSignal, unlockedUntil]);
 
-  function lock() { setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
+  function lock() { forgetVaultKey(); setOpen({}); setRows([]); setLoaded(false); setUnlockedUntil(0); flash("Personal Vault locked.", "info"); }
   function onUnlocked(res) {
     setGate(false);
     setHasPassword(true);
+    setEncrypted(!!res?.encrypted && !res?.convertFailed);
     load();
     setUnlockedUntil(Date.now() + ((res?.expiresInSec || 600) * 1000));
-    flash("Personal Vault unlocked.");
+    // A conversion that failed lost nothing: the vault opens as it was and tries again next time.
+    flash(res?.convertFailed ? `Personal Vault unlocked - it could not be encrypted in this browser yet (${res.convertFailed}). Nothing was lost; it tries again next time you unlock.` : "Personal Vault unlocked.", res?.convertFailed ? "info" : undefined);
     if (wantAdd.current) { wantAdd.current = false; setForm({ row: null }); }
   }
-  const relock = (e) => { if (e?.status === 403) { setUnlockedUntil(0); setRows([]); setLoaded(false); setGate(true); return true; } return false; };
+  const relock = (e) => { if (e?.status === 403) { forgetVaultKey(); setUnlockedUntil(0); setRows([]); setLoaded(false); setGate(true); return true; } return false; };
   async function reveal(r) {
-    try { const res = await api.cvPersonalReveal(r.id); setOpen((o) => ({ ...o, [r.id]: res.secret })); }
+    try { const secret = await revealPersonal(r.id); setOpen((o) => ({ ...o, [r.id]: secret })); }
     catch (e) { if (!relock(e)) flash(e?.message || "Could not reveal.", "info"); }
   }
   // Through the screen's clip(): wiped from the clipboard after 30 seconds like a company password.
@@ -109,7 +119,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   async function copyPassword(r) {
     let secret = open[r.id];
     if (!secret) {
-      try { secret = (await api.cvPersonalReveal(r.id)).secret; }
+      try { secret = await revealPersonal(r.id); }
       catch (e) { if (!relock(e)) flash(e?.message || "Could not copy.", "info"); return; }
     }
     copy(secret, r.id);
@@ -119,7 +129,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   async function openSite(r) {
     let secret = open[r.id];
     if (!secret) {
-      try { secret = (await api.cvPersonalReveal(r.id)).secret; }
+      try { secret = await revealPersonal(r.id); }
       catch (e) { if (!relock(e)) flash(e?.message || "Could not open.", "info"); return; }
     }
     copy(secret, r.id);
@@ -128,11 +138,23 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   }
   async function save(f) {
     try {
-      if (form?.row) await api.cvPersonalUpdate(form.row.id, f); else await api.cvPersonalCreate(f);
+      const body = encrypted ? await sealed(f, form?.row) : f;
+      if (form?.row) await api.cvPersonalUpdate(form.row.id, body); else await api.cvPersonalCreate(body);
     } catch (e) { if (relock(e)) { setForm(null); return; } throw e; }
     setForm(null); setOpen((o) => { const n = { ...o }; if (form?.row) delete n[form.row.id]; return n; });
     await load();
     flash(form?.row ? "Personal login updated." : "Saved to your Personal Vault.");
+  }
+  // An encrypted vault sends the whole entry as one blob, sealed here; a blank
+  // password keeps the current one. The link rule is the server's _clean_url.
+  async function sealed(f, row) {
+    const url = (f.url || "").trim();
+    if (url && !/^https?:\/\//i.test(url)) throw new Error("The link must start with http:// or https://");
+    const key = heldVaultKey();
+    // Never a plaintext fallback for an encrypted vault: no key in memory = unlock again.
+    if (!key) throw Object.assign(new Error("Unlock your Personal Vault to continue."), { status: 403 });
+    const secret = f.secret || (row ? (row.blob ? (await openEntry(key, row.blob)).secret : await revealPersonal(row.id)) : "");
+    return { blob: await sealEntry(key, { name: f.name.trim(), username: (f.username || "").trim(), type: f.type, note: (f.note || "").trim(), url, secret }) };
   }
   // Held on the row (Neil, Oct 30 2026 - hold to confirm): one record, no
   // dialog. A refusal throws so the button rewinds with the reason.
@@ -201,7 +223,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
           </div>
         );
       })}
-      <p className="cv-hint cv-personal-foot"><ShieldCheck size={12} style={{ verticalAlign: -2 }} /> Bound to {myEmail} via Microsoft Entra ID - encrypted at rest - readable by this account only.</p>
+      <p className="cv-hint cv-personal-foot"><ShieldCheck size={12} style={{ verticalAlign: -2 }} /> Bound to {myEmail} via Microsoft Entra ID - encrypted in this browser with your Personal Vault password - nobody else can read or recover it.</p>
       {form && <PersonalForm row={form.row} onClose={() => setForm(null)} onSave={save} />}
       {gateEl}
     </section>

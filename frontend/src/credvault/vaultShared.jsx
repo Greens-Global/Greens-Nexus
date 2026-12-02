@@ -15,6 +15,9 @@ import {
 import { api } from "../api";
 import { generate, START } from "./generator";
 import { GeneratorOptions, StrengthLine } from "./GeneratorOptions";
+import { dialog } from "../ui/dialog";
+import { newVault, passwordKeys, recoveryKeys, unwrapVaultKey, rewrapForPassword, holdVaultKey, convertLegacy } from "./personalCrypto";
+import { RecoveryKeyStep, RecoverStep, StartOverNote } from "./PersonalKeySteps";
 
 // The Microsoft four-square mark - the Personal Vault is bound to the signed-in
 // Entra account, and the lock gate says so with it.
@@ -278,8 +281,8 @@ const MASK_BY_CSS = typeof CSS !== "undefined" && !!CSS.supports?.("-webkit-text
 // The Personal Vault's own password follows the same rule (12/01/2026: Chrome
 // offered to save it to the person's Google account), and is 12 characters
 // at least, as the server asks (credvault.PERSONAL_MIN_LEN).
-const PERSONAL_MIN = 12;
-const UNLOCK_BOX = {
+export const PERSONAL_MIN = 12;
+export const UNLOCK_BOX = {
   type: MASK_BY_CSS ? "text" : "password", style: MASK_BY_CSS ? { WebkitTextSecurity: "disc" } : undefined,
   autoComplete: "off", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "",
 };
@@ -324,10 +327,12 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState("");
   const [resendIn, setResendIn] = useState(0);
+  const [status, setStatus] = useState(null);    // the lock status: encrypted in the browser, its salts
+  const [pending, setPending] = useState(null);  // { vault, mode: setup | convert | startover, res } until the recovery key is saved
 
   useEffect(() => {
     api.cvPersonalLockStatus()
-      .then((s) => setStep(s.hasPassword ? "enter" : "setup"))
+      .then((s) => { setStatus(s); setStep(s.hasPassword ? "enter" : "setup"); })
       .catch((e) => { setStep("enter"); setError(e.message || "Could not load Personal Vault status."); });
   }, []);
   useEffect(() => {
@@ -347,11 +352,26 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
     </p>
   );
 
+  // Encrypted in the browser (Neil, 12/01/2026, personalCrypto.js). The vault
+  // key goes into memory for the server's window, then the caller hears;
+  // entries still under the old server key are sealed on the way.
+  async function finish(res, key) {
+    holdVaultKey(key, res?.expiresInSec);
+    if (key && res?.convert) { try { await convertLegacy(key); } catch { /* they stay readable as before */ } }
+    onUnlocked(res);
+  }
+  // A new vault made here waits, with its recovery key on screen, until the
+  // person says they saved the key - nothing is sent before that.
+  async function prepare(mode, res = null) {
+    setPending({ vault: await newVault(password), mode, res });
+    setStep("recovery-key");
+  }
+
   async function doSetup() {
     if (password.trim().length < PERSONAL_MIN) { setError(`Password must be at least ${PERSONAL_MIN} characters.`); return; }
     if (password !== password2) { setError("Passwords don't match."); return; }
     setBusy(true); setError("");
-    try { const res = await api.cvPersonalLockSetup(password); onUnlocked(res); }
+    try { await prepare("setup"); }
     catch (e) { setError(e.message || "Could not set the password."); }
     setBusy(false);
   }
@@ -359,8 +379,49 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   async function doVerify() {
     if (!password) return;
     setBusy(true); setError("");
-    try { const res = await api.cvPersonalLockVerify(password); onUnlocked(res); }
-    catch (e) { setError(e.message || "Incorrect password."); }
+    try {
+      if (status?.encrypted) {
+        const pk = await passwordKeys(password, status.pwSalt, status.iter);
+        const res = await api.cvPersonalLockVerify({ verifier: pk.verifier });
+        await finish(res, await unwrapVaultKey(pk.wrapKey, res.pwWrapped));
+      } else {
+        // Not encrypted yet: the server checks the old password ONE last time,
+        // then this browser makes the vault key and converts every entry.
+        await prepare("convert", await api.cvPersonalLockVerify({ password }));
+      }
+    } catch (e) { setError(e.message || "Incorrect password."); }
+    setBusy(false);
+  }
+
+  async function finishPending() {
+    const { vault, mode, res } = pending;
+    setBusy(true); setError("");
+    try {
+      if (mode === "setup") await finish(await api.cvPersonalLockSetup(vault.payload), vault.vaultKey);
+      else if (mode === "startover") {
+        let got = null;
+        const ok = await dialog.confirm("Every login in your Personal Vault is deleted for good. Nobody - a Super Administrator included - can bring them back. Your new password and recovery key take their place.",
+          { title: "Start Over?", hold: true, confirmText: "Delete Everything", doneText: "Deleted",
+            onConfirm: async () => { got = await api.cvPersonalLockReset(challenge.challengeId, code, "", vault.payload); } });
+        if (ok && got) await finish(got, vault.vaultKey);
+      } else {
+        try { await convertLegacy(vault.vaultKey, vault); }
+        catch (e) { onUnlocked({ ...res, convertFailed: e.message || "try again" }); return; }   // nothing lost: it opens as it was
+        await finish({ ...res, encrypted: true, convert: 0 }, vault.vaultKey);
+      }
+    } catch (e) { setError(e.message || "Could not save your Personal Vault."); }
+    setBusy(false);
+  }
+
+  async function doRecover(key, newPassword) {
+    setBusy(true); setError("");
+    try {
+      const rk = await recoveryKeys(key, status.rkSalt, status.iter);
+      const { rkWrapped } = await api.cvPersonalLockRecover({ recoveryVerifier: rk.verifier });
+      const nw = await rewrapForPassword(rk.wrapKey, rkWrapped, newPassword);
+      const res = await api.cvPersonalLockRecover({ recoveryVerifier: rk.verifier, verifier: nw.verifier, pwSalt: nw.pwSalt, pwWrapped: nw.pwWrapped });
+      await finish(res, nw.vaultKey);
+    } catch (e) { setError(e.message || "That recovery key did not open your Personal Vault."); }
     setBusy(false);
   }
 
@@ -378,10 +439,21 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
     if (password.trim().length < PERSONAL_MIN) { setError(`Password must be at least ${PERSONAL_MIN} characters.`); return; }
     if (password !== password2) { setError("Passwords don't match."); return; }
     setBusy(true); setError("");
-    try { const res = await api.cvPersonalLockReset(challenge.challengeId, code, password); onUnlocked(res); }
-    catch (e) { setError(e.message || "Could not reset the password - the code may be wrong or expired."); }
+    try {
+      // Encrypted: without the recovery key the only way back is to start over.
+      if (status?.encrypted) await prepare("startover");
+      else await prepare("convert", await api.cvPersonalLockReset(challenge.challengeId, code, password));
+    } catch (e) { setError(e.message || "Could not reset the password - the code may be wrong or expired."); }
     setBusy(false);
   }
+
+  if (step === "recovery-key") return (
+    <RecoveryKeyStep recoveryKey={pending.vault.recoveryKey} userEmail={userEmail} busy={busy} error={error} onClose={onClose} onContinue={finishPending}
+      confirmLabel={pending.mode === "startover" ? "Start Over" : "Continue"}
+      intro={pending.mode === "convert" ? "Your Personal Vault now locks in this browser: your logins are encrypted here with your password before they are saved, and nobody else - a Super Administrator included - can read them." : ""} />
+  );
+
+  if (step === "recover") return <RecoverStep busy={busy} error={error} onBack={() => { setStep("forgot-choose"); setError(""); }} onClose={onClose} onRecover={doRecover} />;
 
   if (step === "loading") return (
     <Modal center onClose={onClose} label="Personal Vault">
@@ -396,7 +468,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       {msaTag}
       <p style={{ display: "flex", alignItems: "flex-start", gap: 6, margin: "0 0 16px", fontSize: 12, color: "var(--cv-amber)" }}>
         <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-        <span>Your Personal Vault will be bound to <strong>{userEmail}</strong>. No one else - including a Super Administrator - can access it. Don't forget this password: you'll need SMS or Email to reset it.</span>
+        <span>Your Personal Vault will be bound to <strong>{userEmail}</strong> and encrypted in this browser with this password. No one else - a Super Administrator included - can read it or recover it. Next you get a one-time recovery key:</span>
       </p>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <Field label="New Password" required>
@@ -439,6 +511,10 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   if (step === "forgot-choose") return (
     <Modal center onClose={onClose} label="Reset Personal Vault Password">
       <ModalHeader icon={<KeyRound size={17} />} title="Reset Personal Vault Password" subtitle="Verify it's you via SMS or Email, then choose a new password." />
+      {status?.encrypted && (<>
+        <button type="button" onClick={() => { setStep("recover"); setError(""); }} className="cv-btn-dark cv-btn-indigo" style={{ marginBottom: 12 }}><KeyRound size={15} /> Use My Recovery Key</button>
+        <StartOverNote>No recovery key? Verify it's you below to start over - every login in your Personal Vault is deleted, and nobody can bring them back.</StartOverNote>
+      </>)}
       <ChannelPicker targets={targets} busy={busy} error={error} onGetCode={sendForgotCode} emailFallback={userEmail} />
       <div style={rowBetween}>
         <button type="button" onClick={() => { setStep("enter"); setError(""); }} className="cv-btn">← Back</button>
@@ -470,6 +546,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   return (
     <Modal center onClose={onClose} label="Choose a New Password">
       <ModalHeader icon={<Lock size={17} />} title="Choose a New Password" subtitle="Verified - set a new Personal Vault password." />
+      {status?.encrypted && <StartOverNote>Starting over deletes every login in your Personal Vault - without the recovery key nobody can open them.</StartOverNote>}
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <Field label="New Password" required>
           <input value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder={`At least ${PERSONAL_MIN} characters`} autoFocus {...UNLOCK_BOX} />
@@ -482,7 +559,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       {error && <div style={{ fontSize: 12, color: "var(--cv-rose)", marginTop: 10 }}>{error}</div>}
       <div style={rowBetween}>
         <button type="button" onClick={() => setStep("forgot-verify")} className="cv-btn">← Back</button>
-        <button type="button" onClick={submitReset} disabled={busy} className="cv-btn-dark cv-btn-indigo">{busy ? "Saving…" : "Reset Password & Unlock"}</button>
+        <button type="button" onClick={submitReset} disabled={busy} className="cv-btn-dark cv-btn-indigo">{busy ? "Saving…" : status?.encrypted ? "Continue" : "Reset Password & Unlock"}</button>
       </div>
     </Modal>
   );

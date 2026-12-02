@@ -47,14 +47,17 @@ export function Segmented({ value, onChange, options, label }) {
 export function NumberTiles({ metrics }) {
   const shown = (metrics || []).filter(m => m.available);
   if (!shown.length) return <div style={{ ...muted, padding: '4px 2px' }}>No numbers yet - they fill in as Nexus records shifts, time sheets, tasks, tickets and training.</div>;
+  // Rows, not boxed tiles (UI pass, 12/02/2026 - the no-rectangle rule): the
+  // name and what it counts on the left, the figure on the right, hairlines
+  // between; two columns when there is room for them.
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', columnGap: 40, maxWidth: 1000 }}>
       {shown.map(m => (
         <div key={m.key} title={m.description} data-metric={m.key}
-          style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '10px 12px', minWidth: 0 }}>
-          <div style={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 }}>{m.display}</div>
-          <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{m.label}</div>
-          {m.detail && <div style={{ ...muted, fontSize: 12, marginTop: 2 }}>{m.detail}</div>}
+          style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 16, alignItems: 'baseline', padding: '10px 0', borderTop: '1px solid var(--line)', minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>{m.label}</div>
+          <div style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', textAlign: 'right' }}>{m.display}</div>
+          {m.detail && <div style={{ ...muted, fontSize: 13, gridColumn: '1 / -1', marginTop: 1 }}>{m.detail}</div>}
         </div>
       ))}
     </div>
