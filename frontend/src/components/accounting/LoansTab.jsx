@@ -660,10 +660,10 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans tbody.loan > tr.loan-row { cursor: pointer; }
         .acct-loans tbody.loan > tr.loan-row.closed > td { color: var(--text-muted); }
         .acct-loans tbody.loan > tr.loan-row > td { padding-top: var(--loan-py, 5px); padding-bottom: var(--loan-py, 5px); vertical-align: middle; line-height: 1.35; }
-        .acct-loans .acct-drill, .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
+        .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
         .acct-loans .acct-term { text-decoration-style: dotted; }
         .acct-loans .acct-term-add { color: var(--wk-brand, #2b45e1); text-decoration: none; font-weight: 600; }
-        .acct-loans .acct-drill:hover, .acct-loans .acct-term:hover { color: var(--wk-brand, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
+        .acct-loans .acct-term:hover { color: var(--wk-brand, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
         .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }
         .acct-loan-totals td { padding-top: 6px; padding-bottom: 6px; vertical-align: middle; }${FILTER_CSS}
       `}</style>
