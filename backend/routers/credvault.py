@@ -96,6 +96,10 @@ _ON_AZURE = bool(os.getenv("WEBSITE_SITE_NAME"))
 _VAULT_KEY = ""
 _fernet = None
 _HASH_KEY = b""
+# How many keys _fernet holds. Kept here because MultiFernet has no public
+# count, and cryptography 51 (Rust MultiFernet) dropped the private
+# `_fernets` list the rotate pass used to read (12/02/2026).
+_KEY_COUNT = 0
 
 
 def load_keys() -> None:
@@ -106,10 +110,11 @@ def load_keys() -> None:
     NEXUS_VAULT_KEY alone still works (one key, as before). The reuse hash is
     keyed with the primary key; rehash_secret_hashes() notices a new primary
     through the fingerprint it stores."""
-    global _VAULT_KEY, _fernet, _HASH_KEY
+    global _VAULT_KEY, _fernet, _HASH_KEY, _KEY_COUNT
     keys = [k.strip() for k in os.getenv("NEXUS_VAULT_KEYS", "").split(",") if k.strip()] or \
         ([os.getenv("NEXUS_VAULT_KEY", "").strip()] if os.getenv("NEXUS_VAULT_KEY", "").strip() else [])
     _VAULT_KEY = keys[0] if keys else ""
+    _KEY_COUNT = len(keys)
     if keys:
         _fernet = MultiFernet([Fernet(k.encode()) for k in keys])
     elif _ON_AZURE:
@@ -120,6 +125,7 @@ def load_keys() -> None:
         _fernet = MultiFernet([Fernet(base64.urlsafe_b64encode(
             hashlib.sha256(b"nexus-credvault-DEV-ONLY-key-set-NEXUS_VAULT_KEY").digest()
         ))])
+        _KEY_COUNT = 1
         print("[credvault] WARNING: NEXUS_VAULT_KEY not set - using dev-only fallback key")
     _HASH_KEY = (_VAULT_KEY or "nexus-credvault-DEV-ONLY-hash-key").encode()
 
@@ -192,7 +198,7 @@ def rotate_vault_keys(db: Session) -> int:
     """Rewrite every secret that is not under the primary key (MultiFernet
     .rotate re-encrypts with the first key, reading with any). Startup, one
     process per deploy; a no-op with one key. Returns how many fields moved."""
-    if _fernet is None or len(_fernet._fernets) < 2:    # noqa: SLF001 - MultiFernet keeps no public count
+    if _fernet is None or _KEY_COUNT < 2:
         return 0
     n = 0
 
