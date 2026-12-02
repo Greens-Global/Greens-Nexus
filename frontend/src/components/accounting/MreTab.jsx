@@ -158,9 +158,40 @@ const PERIOD_HINT = {
 export function monthTitle(cell, statusLabel) {
   const base = `${monthLabel(cell.month)} - ${statusLabel}.`;
   const p = cell.period;
-  if (!p) return `${base} Expected ${formatAmount(cell.expected)}, paid ${formatAmount(cell.paid)}.`;
+  if (!p) return `${base} Expected ${formatAmount(cell.expected)}, paid ${formatAmount(cell.paid)}.${catchUpText(cell)}`;
   const span = p.from === p.to ? monthLabel(p.from) : `${monthLabel(p.from)} - ${monthLabel(p.to)}`;
   return `${base} One charge any month ${span} settles it: expected ${formatAmount(p.expected)}, paid ${formatAmount(p.paid)} in the period${cell.paid ? ` (${formatAmount(cell.paid)} this month)` : ''}.`;
+}
+
+// 12/01/2026 (the production pass): a bill that posted late, or two in one
+// month, no longer reads Missed and Over. The API settles the open month from
+// the month that carried the extra (accounting_mre.apply_credits, MRI's rule)
+// and each month says where its money went or came from.
+const monthList = (keys = []) => keys.map(monthLabel).join(', ');
+function catchUpText(cell) {
+  const out = [];
+  if (cell.covered && cell.coveredBy?.length) {
+    const full = cell.status === 'covered' || cell.prepaid;
+    out.push(` ${full ? 'Settled' : `${formatAmount(cell.covered)} settled`} by the payment in ${monthList(cell.coveredBy)}${cell.prepaid ? ' (paid ahead)' : ''}.`);
+  }
+  if (cell.applied && cell.appliedTo?.length) out.push(` ${formatAmount(cell.applied)} of it settles ${monthList(cell.appliedTo)}.`);
+  return out.join('');
+}
+
+/** "Posting 120.00 since Sep 2026" - the row's note when the last three
+ *  months all posted one amount outside the line's variance (the API's
+ *  amount_drift). Empty when there is nothing to say. */
+export function driftText(drift) {
+  if (!drift || !(Number(drift.amount) > 0)) return '';
+  return `Posting ${formatAmount(drift.amount)} since ${monthLabel(drift.from)}`;
+}
+/** The line as the editor should open it to accept a drift: the same line with
+ *  the posted amount added as an amount change from the month it began.
+ *  Nothing is saved until the person presses Save. */
+export function withDrift(line, drift) {
+  const from = `${drift.from}-01`;
+  const kept = (line.amountChanges || []).filter((c) => (c.from || '').slice(0, 10) !== from);
+  return { ...line, amountChanges: [...kept, { from, amount: Number(drift.amount) }] };
 }
 
 /** Vendor number on the LEFT of the name (Oct 14, item 7): "V-SDGE - San Diego Gas & Electric". */
@@ -198,6 +229,7 @@ const optionalValue = (line, key) => (key === 'variancePct' ? `${Number(line.var
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const STATUS = {
   paid: { label: 'Paid', fg: 'var(--ok-fg, #15803d)', bg: 'rgba(21,128,61,0.10)' },
+  covered: { label: 'Covered', fg: 'var(--ok-fg, #15803d)', bg: 'rgba(21,128,61,0.04)' },
   short: { label: 'Short', fg: 'var(--warn-fg)', bg: 'var(--warn-bg)' },
   over: { label: 'Over', fg: 'var(--info-fg)', bg: 'var(--info-bg)' },
   missed: { label: 'Missed', fg: 'var(--bad-fg, #dc2626)', bg: 'rgba(220,38,38,0.10)' },
@@ -232,7 +264,9 @@ export function visibleRows(rows, { q = '', category = '', showEnded = false, sh
 // The legend as a filter (10/27 call, item 07 - Charmi: "if you can just make
 // this clickable, then whichever is missed, then we click on missed and all
 // the missed transactions will show up"), MRI's StateFilter for MRE.
-export const LEGEND = ['paid', 'short', 'over', 'missed', 'upcoming'];
+export const LEGEND = ['paid', 'covered', 'short', 'over', 'missed', 'upcoming'];
+// The months counted in Expected / Paid To Date and Balance (the API's JUDGED).
+export const JUDGED = ['paid', 'short', 'over', 'missed', 'covered'];
 /** Whether a line has a month in one of the picked states within the months shown (nothing picked: every line). */
 export function rowInStates(row, picked = [], [from, to] = [0, 11]) {
   if (!picked.length) return true;
@@ -262,7 +296,7 @@ export function spanFigures(row, [from, to]) {
   const r2 = (n) => Math.round(n * 100) / 100;
   return {
     paid: r2(cells.reduce((s, c) => s + (Number(c.paid) || 0), 0)),
-    balance: r2(cells.reduce((s, c) => s + (['paid', 'short', 'over', 'missed'].includes(c.status) ? (Number(c.expected) || 0) - (Number(c.paid) || 0) : 0), 0)),
+    balance: r2(cells.reduce((s, c) => s + (JUDGED.includes(c.status) ? (Number(c.expected) || 0) - (Number(c.paid) || 0) : 0), 0)),
   };
 }
 
@@ -327,7 +361,7 @@ function mreSummary(rows, [from, to]) {
       missed: rows.filter((r) => r.monthsMissed).length,
     };
   }
-  const cells = (r) => r.months.slice(from, to + 1).filter((c) => ['paid', 'short', 'over', 'missed'].includes(c.status));
+  const cells = (r) => r.months.slice(from, to + 1).filter((c) => JUDGED.includes(c.status));
   return {
     expectedToDate: r2(rows.reduce((s, r) => s + cells(r).reduce((t, c) => t + (Number(c.expected) || 0), 0), 0)),
     paidToDate: r2(rows.reduce((s, r) => s + cells(r).reduce((t, c) => t + (Number(c.paid) || 0), 0), 0)),
@@ -778,6 +812,14 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                         {r.vendorInactive && <Chip text="Inactive" />}
                         <PossiblyEndedChip flag={r.line.possiblyEnded} kind="mre" />
                       </span>
+                      {driftText(r.drift) && (
+                        <span className="mre-sub" data-testid="amount-drift" title={`The last ${r.drift.months} months each posted ${formatAmount(r.drift.amount)}; the line expects ${formatAmount(r.drift.expected)}.`}
+                          style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--warn-fg)' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{driftText(r.drift)}</span>
+                          {canEdit && <button type="button" onClick={() => onEdit(withDrift(r.line, r.drift))} aria-label={`Update the amount for ${r.line.vendorName}`}
+                            style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', flexShrink: 0 }}>Update Amount</button>}
+                        </span>
+                      )}
                     </td>
                   ),
                   entity: (
@@ -868,11 +910,12 @@ function MonthCell({ cell, width, onOpen = null }) {
     );
   }
   const title = monthTitle(cell, st.label);
-  const shown = cell.status === 'missed' ? 'Missed' : cell.status === 'upcoming' && !cell.paid ? <Amount value={cell.expected} zero="dash" /> : <Amount value={cell.paid} zero="dash" />;
+  const nothingPosted = cell.status === 'missed' || (cell.status === 'covered' && !(Math.abs(Number(cell.paid) || 0) > 0.005));
+  const shown = cell.status === 'missed' ? 'Missed' : nothingPosted ? 'Covered' : cell.status === 'upcoming' && !cell.paid ? <Amount value={cell.expected} zero="dash" /> : <Amount value={cell.paid} zero="dash" />;
   return (
     <td className="acct-num mre-m" title={title} aria-label={title} data-status={cell.status}
       style={cellStyle(width, { background: st.bg, color: st.fg, fontWeight: cell.status === 'paid' ? 500 : 600, borderLeft: '1px solid var(--bg-card)', ...(cell.status === 'upcoming' ? { fontStyle: 'italic' } : {}) })}>
-      {onOpen && cell.status !== 'missed'
+      {onOpen && !nothingPosted
         ? <button type="button" className="acct-drill" onClick={onOpen} aria-label={`Ledger lines for ${monthLabel(cell.month)}`} style={{ color: 'inherit', fontWeight: 'inherit' }}>{shown}</button>
         : shown}
     </td>

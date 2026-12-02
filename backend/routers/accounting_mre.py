@@ -328,11 +328,16 @@ def period_cells(line: dict, paid: list[float], year: int, this_month: str) -> l
     return out
 
 
+def _tolerance(expected: float, variance_pct: float = 0) -> float:
+    """How far from expected a month may post and still read Paid: the line's
+    Variance % (at least 1%), never less than 50 cents."""
+    return max(0.5, abs(expected) * max(1.0, float(variance_pct or 0)) / 100)
+
+
 def month_status(due: bool, expected: float, paid: float, key: str, this_month: str, variance_pct: float = 0) -> str:
     """paid | short | over | missed | upcoming | none. A month paid within the
     line's Variance % of expected (at least 1%, at least 50 cents) is Paid."""
-    pct = max(1.0, float(variance_pct or 0)) / 100
-    tol = max(0.5, abs(expected) * pct)
+    tol = _tolerance(expected, variance_pct)
     if not due:
         return "over" if paid > _POSTED else "none"
     if abs(paid - expected) <= tol:
@@ -344,6 +349,161 @@ def month_status(due: bool, expected: float, paid: float, key: str, this_month: 
     return "short" if paid > _POSTED else "missed"
 
 
+# ── Status accuracy (12/01/2026, Neil: "give it a full pass ... use production
+# data") ─────────────────────────────────────────────────────────────────────
+# Read against the 2026 ledger, 68 of 238 lines looked wrong on the sheet for
+# three reasons that were the sheet's, not the vendor's:
+#   1. A bill that posted a month late (or two in one month) read Missed in
+#      one month and Over in the other (one $3,800 line: nine Missed months
+#      with 98% of the year posted). `apply_credits` is MRI's rule
+#      (leasing.apply_credits, Charmi 10/22: "It was paid for 2 months").
+#   2. Two lines for the same vendor on the same entity that share an expense
+#      account each counted the vendor's whole posting. `shared_paid` gives
+#      each line its own part.
+#   3. A price that moved left a line Short or Over every month until someone
+#      noticed. `amount_drift` says so on the row; a person decides.
+# Nothing here changes a stored line, an expected amount or what the ledger
+# posted: expected less paid is the same sum either way.
+JUDGED = ("paid", "short", "over", "missed", "covered")    # the months counted in Expected / Paid To Date
+_OPEN = ("short", "missed")
+_CATCH_UP = 0.5       # a month paid at least this share of its amount OVER expected carries a catch-up payment
+_SPLIT_MAX = 6        # lines sharing one account past this are split by their amounts, no fitting
+_DRIFT_MONTHS = 3     # months in a row at a new amount before the row says so
+_DRIFT_SAME = 0.02    # those months sit within 2% (at least a dollar) of each other
+
+
+def split_amount(amount: float, lines: list[dict], year: int, month: int) -> list[float]:
+    """One month's posting to an account that several lines of the same vendor
+    and entity share, as each line's part (same order as `lines`; the parts
+    add up to `amount`). The lines in force that month take it. When the
+    posting fits some of them (their amounts, within their variances) those
+    lines are paid and the others get nothing - a bill that did not come is
+    still Missed; otherwise it is split by the lines' amounts."""
+    if len(lines) == 1:
+        return [_r2(amount)]
+    live = [k for k, l in enumerate(lines) if in_force(l, year, month) and not tenant_pays(l, year, month)] or list(range(len(lines)))
+    want = {k: amount_in(lines[k], year, month)[0] for k in live}
+    best: Optional[tuple] = None
+    if len(live) <= _SPLIT_MAX:
+        for mask in range(1, 1 << len(live)):
+            picked = [live[b] for b in range(len(live)) if mask >> b & 1]
+            gap = abs(amount - sum(want[k] for k in picked))
+            if gap <= sum(_tolerance(want[k], lines[k].get("variancePct") or 0) for k in picked) and (best is None or (gap, -len(picked)) < (best[0], -len(best[1]))):
+                best = (gap, picked)
+    takers = best[1] if best else live
+    total = sum(want[k] for k in takers)
+    parts, rest = [0.0] * len(lines), _r2(amount)
+    for k in takers[:-1]:
+        parts[k] = _r2(amount * (want[k] / total if total else 1 / len(takers)))
+        rest = _r2(rest - parts[k])
+    parts[takers[-1]] = rest
+    return parts
+
+
+def shared_paid(lines: list[dict], payments: dict, year: int) -> dict[int, list[float]]:
+    """{index in `lines`: paid in each of the 12 months} for the lines that
+    share an expense account with another line of the same vendor and entity.
+    A line that shares nothing is not in it (the grid reads it as before)."""
+    by_pair: dict[tuple, list[int]] = defaultdict(list)
+    for i, l in enumerate(lines):
+        by_pair[(l["entityCode"], l["vendorId"])].append(i)
+    out: dict[int, list[float]] = {}
+    for pair, idxs in by_pair.items():
+        if len(idxs) < 2:
+            continue
+        owners: dict[str, list[int]] = defaultdict(list)
+        for i in idxs:
+            for gl in sorted(set(lines[i].get("expenseAccounts") or [])):
+                owners[gl].append(i)
+        if not any(len(v) > 1 for v in owners.values()):
+            continue
+        posted = payments.get(pair, {})
+        paid = {i: [0.0] * 12 for i in idxs}
+        for m in range(1, 13):
+            for gl, amount in sorted(posted.get(f"{year}-{m:02d}", {}).items()):
+                claim = owners.get(gl)
+                if not claim:
+                    continue
+                for i, part in zip(claim, split_amount(amount, [lines[i] for i in claim], year, m)):
+                    paid[i][m - 1] = _r2(paid[i][m - 1] + part)
+        out.update(paid)
+    return out
+
+
+def apply_credits(cells: list[dict], variance_pct: float = 0) -> None:
+    """A payment that covers more than one month, on a MONTHLY line (the grid
+    calls it for no other frequency). A month paid well over its
+    amount (`_CATCH_UP`; a month that expected nothing counts whatever it
+    posted) carries a catch-up payment: what it posted above expected settles
+    the OLDEST open month first (Short or Missed), then the months ahead
+    (prepaid). A month settled in full reads 'covered' (`coveredBy` names the
+    months whose payment settled it; `covered` is how much); a month only part
+    settled keeps its status. A month whose extra all went to other months
+    reads Paid (`applied`, `appliedTo`). A price that crept up a few percent
+    is not a catch-up payment and never hides a Missed month. Each month's
+    expected and paid, and so every total and Balance, are untouched."""
+    def tol(c: dict) -> float:
+        return _tolerance(c["expected"], variance_pct)
+    sources = [[c, _r2(c["paid"] - c["expected"])] for c in cells
+               if c["status"] == "over" and c["paid"] - c["expected"] > _POSTED and c["paid"] - c["expected"] >= _CATCH_UP * c["expected"]]
+    if not sources:
+        return
+    past = [c for c in cells if c["due"] and c["status"] in _OPEN]
+    ahead = [c for c in cells if c["due"] and c["status"] == "upcoming" and c["expected"] - c["paid"] > tol(c)]
+    for c in past + ahead:
+        need, got, by = _r2(c["expected"] - c["paid"]), 0.0, []
+        for src in sources:
+            if need - got <= 0.005:
+                break
+            if src[1] <= 0.005:
+                continue
+            t = _r2(min(src[1], need - got))
+            src[1] = _r2(src[1] - t)
+            got = _r2(got + t)
+            by.append(src[0]["month"])
+            src[0]["appliedTo"] = [*src[0].get("appliedTo", []), c["month"]]
+            src[0]["applied"] = _r2(src[0].get("applied", 0) + t)
+        if not got:
+            break
+        c["covered"], c["coveredBy"] = got, by
+        if got >= need - tol(c):
+            if c["status"] == "upcoming":
+                c["prepaid"] = True
+            else:
+                c["status"] = "covered"
+    for c, left in sources:
+        if c["due"] and c.get("applied") and left <= tol(c):
+            c["status"] = "paid"
+
+
+def amount_drift(line: dict, cells: list[dict], this_month: str, variance_pct: float = 0) -> Optional[dict]:
+    """{"amount", "from" (YYYY-MM), "months", "expected"} when an active
+    monthly line's last three finished months all posted the same amount (2%)
+    and every one of them is outside the line's variance - the price moved and
+    the line did not. None otherwise (a bill that swings, a late payment, a
+    month with nothing posted). The row suggests the change; nothing is saved."""
+    if periodic(line) or step_months(line) != 1 or (line.get("status") or "active") != "active":
+        return None
+    past = [c for c in cells if c["due"] and c["month"] < this_month]
+    last = past[-_DRIFT_MONTHS:]
+    if len(last) < _DRIFT_MONTHS or any(c["paid"] <= _POSTED for c in last):
+        return None
+    if any(abs(c["paid"] - c["expected"]) <= _tolerance(c["expected"], variance_pct) for c in last):
+        return None
+    amounts = [c["paid"] for c in last]
+
+    def same(v: float) -> bool:
+        return abs(v - amounts[-1]) <= max(1.0, _DRIFT_SAME * amounts[-1])
+    if not all(same(v) for v in amounts):
+        return None
+    first, months = last[0]["month"], _DRIFT_MONTHS
+    for c in reversed(past[:-_DRIFT_MONTHS]):
+        if not same(c["paid"]):
+            break
+        first, months = c["month"], months + 1
+    return {"amount": typical_amount({c["month"]: c["paid"] for c in last}), "from": first, "months": months, "expected": last[-1]["expected"]}
+
+
 def grid(lines: list[dict], payments: dict, year: int, today: date, unread: Optional[set] = None) -> dict:
     """The year, line by line and month by month. `payments` is
     {(entity, vendor): {'YYYY-MM': {gl: debit - credit}}}; `unread` holds the
@@ -352,12 +512,13 @@ def grid(lines: list[dict], payments: dict, year: int, today: date, unread: Opti
     this_month = today.isoformat()[:7]
     rows = []
     totals = [{"month": f"{year}-{m:02d}", "expected": 0.0, "paid": 0.0} for m in range(1, 13)]
-    for line in lines:
+    shared = shared_paid(lines, payments, year)
+    for i, line in enumerate(lines):
         pair = (line["entityCode"], line["vendorId"])
         posted = payments.get(pair, {})
         accounts = set(line["expenseAccounts"])
         cells, expected_to_date, paid_to_date, paid_year, missed = [], 0.0, 0.0, 0.0, 0
-        paid_by = [_r2(sum(v for gl, v in posted.get(f"{year}-{m:02d}", {}).items() if gl in accounts)) for m in range(1, 13)]
+        paid_by = shared.get(i) or [_r2(sum(v for gl, v in posted.get(f"{year}-{m:02d}", {}).items() if gl in accounts)) for m in range(1, 13)]
         plan = period_cells(line, paid_by, year, this_month) if periodic(line) and pair not in unread else None
         for m in range(1, 13):
             key = f"{year}-{m:02d}"
@@ -377,17 +538,25 @@ def grid(lines: list[dict], payments: dict, year: int, today: date, unread: Opti
             if in_force(line, year, m) and tenant_pays(line, year, m):
                 extra["tenantPays"] = True      # 11/18/2026: kept on the sheet, never expected, never Missed
             cells.append({"month": key, "due": due, "expected": expected, "paid": paid, "status": status, **extra})
-            paid_year = _r2(paid_year + paid)
-            totals[m - 1]["expected"] = _r2(totals[m - 1]["expected"] + expected)
-            totals[m - 1]["paid"] = _r2(totals[m - 1]["paid"] + paid)
-            if status in ("paid", "short", "over", "missed"):
-                expected_to_date = _r2(expected_to_date + expected)
-                paid_to_date = _r2(paid_to_date + paid)
-            if status == "missed":
+        drift = None
+        if not plan and pair not in unread:
+            # 12/01/2026: monthly lines only. A quarterly / semi-annual / annual line already
+            # settles anywhere in its period, and Custom keeps its due months (10/27).
+            drift = amount_drift(line, cells, this_month, line.get("variancePct") or 0)
+            if step_months(line) == 1:
+                apply_credits(cells, line.get("variancePct") or 0)
+        for m, c in enumerate(cells, start=1):
+            paid_year = _r2(paid_year + c["paid"])
+            totals[m - 1]["expected"] = _r2(totals[m - 1]["expected"] + c["expected"])
+            totals[m - 1]["paid"] = _r2(totals[m - 1]["paid"] + c["paid"])
+            if c["status"] in JUDGED:
+                expected_to_date = _r2(expected_to_date + c["expected"])
+                paid_to_date = _r2(paid_to_date + c["paid"])
+            if c["status"] == "missed":
                 missed += 1
         rows.append({"line": line, "months": cells, "paidTotal": paid_year, "expectedYear": _r2(sum(c["expected"] for c in cells)),
                      "expectedToDate": expected_to_date, "paidToDate": paid_to_date, "balance": _r2(expected_to_date - paid_to_date),
-                     "monthsMissed": missed, "unread": pair in unread})
+                     "monthsMissed": missed, "unread": pair in unread, **({"drift": drift} if drift else {})})
     return {"year": year, "asOf": today.isoformat(), "rows": rows, "totals": totals,
             "summary": {"lines": len([r for r in rows if r["line"]["status"] == "active"]),
                         "expectedToDate": _r2(sum(r["expectedToDate"] for r in rows)),
