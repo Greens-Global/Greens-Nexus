@@ -34,15 +34,9 @@ if db.query(models.PurchaseRequest).count() == 0:
 # rule on fake reviews). Real reviews come only from a connected Google
 # Business Profile (routers/marketing_gbp.py).
 
-if db.query(models.MarketingCampaign).count() == 0:
-    campaigns = [
-        models.MarketingCampaign(name='Harbor View - Search Ads', property='Harbor View', platform='Google Search', impressions=45230, clicks=1420, conversions=68, abandoned_carts=112, spend=1250, cost_per_conv=18.38, status='Active'),
-        models.MarketingCampaign(name='Downtown Complex - Display', property='Downtown Complex', platform='Google Display', impressions=38150, clicks=980, conversions=42, abandoned_carts=89, spend=890, cost_per_conv=21.19, status='Active'),
-        models.MarketingCampaign(name='Residential Towers - Remarketing', property='Residential Towers', platform='Remarketing', impressions=21420, clicks=865, conversions=51, abandoned_carts=78, spend=1180, cost_per_conv=23.14, status='Active'),
-        models.MarketingCampaign(name='Commercial Spaces - Shopping', property='Commercial Spaces', platform='Google Shopping', impressions=12580, clicks=542, conversions=18, abandoned_carts=45, spend=680, cost_per_conv=37.78, status='Active'),
-        models.MarketingCampaign(name='Luxury Condos - YouTube', property='Luxury Condos', platform='YouTube Ads', impressions=7203, clicks=231, conversions=8, abandoned_carts=18, spend=250, cost_per_conv=31.25, status='Paused'),
-    ]
-    db.add_all(campaigns)
+# No sample ad campaigns (12/03/2026): the old /marketing-campaigns stub is
+# gone; Google Ads figures come only from a connected account
+# (routers/marketing_ads.py). The table and model stay as a record.
 
 if db.query(models.SopUpdate).count() == 0:
     sops = [

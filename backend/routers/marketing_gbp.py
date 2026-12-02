@@ -69,7 +69,7 @@ def status(db: Session = Depends(get_db)):
 
 @router.get("/summary", dependencies=[Depends(can_view)])
 def summary(db: Session = Depends(get_db)):
-    """Real review figures for Marketing's alerts bell and AI Analyst."""
+    """Real review figures for Marketing's alerts bell and Marketing Analyst."""
     return gbp.summary(db)
 
 

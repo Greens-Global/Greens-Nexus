@@ -1,57 +1,29 @@
 import { Sparkles } from 'lucide-react'
 import InsightCard from './InsightCard'
-import { C, card } from '../theme'
+import { FS } from '../../lib/typeScale'
+import { C } from '../theme'
 
-const CHIP_STYLE = {
-  High: { color: C.red700, background: C.red50, border: '1px solid ' + C.red100 },
-  Medium: { color: C.amber700, background: C.amber50, border: '1px solid ' + C.amber100 },
-  Low: { color: C.blue700, background: C.blue50, border: '1px solid ' + C.blue100 },
-}
-
+// The Analyst's findings as a list: a heading, one quiet line of counts, then
+// one row per finding with hairlines between - no card, no chips, no colored
+// bars (Neil, 11/17/2026). The rules behind them are insightEngine.js.
 export default function InsightsPanel({ insights, onNavigate, onViewMetric }) {
-  const counts = insights.reduce(
-    (acc, i) => {
-      acc[i.severity]++
-      return acc
-    },
-    { High: 0, Medium: 0, Low: 0 },
-  )
-  const [hero, ...rest] = insights
+  const counts = insights.reduce((acc, i) => ({ ...acc, [i.severity]: (acc[i.severity] || 0) + 1 }), {})
+  const parts = ['High', 'Medium', 'Low'].filter((s) => counts[s]).map((s) => `${counts[s]} ${s.toLowerCase()}`)
 
   return (
-    <div style={{ ...card, padding: 16, marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Sparkles size={15} style={{ color: C.purple500 }} />
-          <h2 style={{ fontSize: 14, fontWeight: 600, color: C.gray900 }}>AI Marketing Analyst</h2>
-        </div>
-        {insights.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {(['High', 'Medium', 'Low']).map(
-              (s) =>
-                counts[s] > 0 && (
-                  <span key={s} style={{ padding: '2px 8px', borderRadius: 9999, fontSize: 11, fontWeight: 600, ...CHIP_STYLE[s] }}>
-                    {counts[s]} {s}
-                  </span>
-                ),
-            )}
-            <span style={{ fontSize: 11, color: C.gray400, marginLeft: 2 }}>{insights.length} total</span>
-          </div>
-        )}
-      </div>
-
-      {insights.length === 0 ? (
-        <div style={{ textAlign: 'center', color: C.gray400, fontSize: 13, padding: '32px 0' }}>
-          No notable changes this period - performance is holding steady across all monitored channels.
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <InsightCard insight={hero} onNavigate={onNavigate} onViewMetric={onViewMetric} hero />
-          {rest.map((insight) => (
-            <InsightCard key={insight.id} insight={insight} onNavigate={onNavigate} onViewMetric={onViewMetric} />
-          ))}
-        </div>
-      )}
-    </div>
+    <section aria-label="Marketing Analyst" style={{ marginBottom: 16 }}>
+      <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: FS.section, fontWeight: 600, color: C.gray900, margin: '0 0 4px' }}>
+        <Sparkles size={16} style={{ color: C.purple500 }} aria-hidden="true" />
+        Marketing Analyst
+      </h2>
+      <p style={{ fontSize: FS.body, color: C.gray500, margin: '0 0 8px' }}>
+        {insights.length === 0
+          ? 'No notable changes this period - performance is holding steady across every connected source.'
+          : `${insights.length} ${insights.length === 1 ? 'finding' : 'findings'} - ${parts.join(', ')}`}
+      </p>
+      {insights.map((insight) => (
+        <InsightCard key={insight.id} insight={insight} onNavigate={onNavigate} onViewMetric={onViewMetric} />
+      ))}
+    </section>
   )
 }

@@ -5,6 +5,7 @@ import BusinessProfilePage from './reputation/BusinessProfilePage';
 import InsightsPage from './insights/InsightsPage';
 import SeoPage from './seo/SeoPage';
 import LeadsPage from './leads/LeadsPage';
+import ReviewBonusPage from './bonus/ReviewBonusPage';
 import { ALL_PROPERTIES } from './shared/facilities';
 import { useProperties } from './shared/useProperties';
 import { lastNDays, thisMonth, todayISO } from './shared/utils';
@@ -29,6 +30,7 @@ import { api } from '../api';
 const TAB_TO_SUB = {
   'google-ads': 'marketing-ads', reputation: 'marketing-reputation', insights: 'marketing-insights',
   seo: 'marketing-seo', listings: 'marketing-listings', leads: 'marketing-leads',
+  'review-bonus': 'marketing-review-bonus',
 };
 const SUB_TO_TAB = Object.fromEntries(Object.entries(TAB_TO_SUB).map(([tab, sub]) => [sub, tab]));
 
@@ -46,11 +48,11 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   const [property, setProperty] = useState(ALL_PROPERTIES);
   const [action, setAction] = useState(null);
   const [savedBudgets, setSavedBudgets] = useState(null);   // null = nobody has set one
-  const [leadGoalByProperty, setLeadGoalByProperty] = useState(leadGoalByPropertyDefault);
+  const [leadGoalByProperty] = useState(leadGoalByPropertyDefault);
   const [dismissedAlertIds, setDismissedAlertIds] = useState(() => new Set());
   // Real Google review figures once Google Business Profile is connected
   // (null until then, or without the Marketing grant) - the alerts bell and
-  // the AI Analyst use them instead of the sample reviews.
+  // the Marketing Analyst use them instead of the sample reviews.
   const gbpSummary = useGbpSummary();
   // Real Google Ads spend once Google Ads is connected (null until then).
   const adsSummary = useAdsSummary();
@@ -99,7 +101,6 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
         setSavedBudgets(prev => ({ ...prev, ...saved }));
       }
     : undefined;
-  const changeLeadGoal = (facility, value) => setLeadGoalByProperty(prev => ({ ...prev, [facility]: value }));
   const clearAlert = (id) => setDismissedAlertIds(prev => new Set(prev).add(id));
 
   const sharedProps = {
@@ -120,13 +121,13 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
 
   let page;
   if (tab === 'reputation') page = <ReputationPage {...sharedProps} />;
+  else if (tab === 'review-bonus') page = <ReviewBonusPage onNavigate={sharedProps.onNavigate} alerts={alerts} insights={insights} onClearAlert={clearAlert} />;
   else if (tab === 'listings') page = <BusinessProfilePage {...sharedProps} />;
   else if (tab === 'insights') page = (
     <InsightsPage
       {...sharedProps}
-      leadGoalByProperty={leadGoalByProperty}
-      onChangeLeadGoal={changeLeadGoal}
-      monthlyBudgetByProperty={monthlyBudgetByProperty}
+      liveRange={liveRange}
+      onLiveRangeChange={setLiveRange}
     />
   );
   else if (tab === 'seo') page = <SeoPage onNavigate={sharedProps.onNavigate} alerts={alerts} insights={insights} onClearAlert={clearAlert} />;
@@ -210,7 +211,7 @@ const MKTG_STYLES = `
   .mktg-grid12 > * { grid-column: 1 / -1; }
 }
 
-/* Tab bar: the tabs swipe (.scroll-tabs) instead of pushing AI Analyst /
+/* Tab bar: the tabs swipe (.scroll-tabs) instead of pushing Marketing Analyst /
    Manage / Alerts off-screen; on phones the actions take their own row. */
 .mktg-tabbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
 .mktg-tabbar-tabs { flex: 1 1 0; min-width: 0; }

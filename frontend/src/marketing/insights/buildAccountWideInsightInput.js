@@ -14,7 +14,7 @@ import { ANCHOR_DATE, monthCoverageFraction, thisMonth, lastMonth, todayISO } fr
 
 // A self-contained, account-wide "this month vs. last month" snapshot -
 // mirrors shared/alerts.ts's pattern exactly (always the current calendar
-// month, always all properties) so the AI Analyst button in the tab bar can
+// month, always all properties) so the Marketing Analyst button in the tab bar can
 // show something meaningful from anywhere in the app, independent of
 // whatever range/property filter the interactive Insights page happens to
 // have selected. Feeds the same generateInsights() rules used there.

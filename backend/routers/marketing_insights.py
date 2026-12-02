@@ -1,0 +1,21 @@
+"""Marketing > Insights (marketing_insights.py): leads and move-ins from Cubby,
+spend from Google Ads, calls and directions from Google Business Profile.
+Read-only; the Marketing grant (viewer) sees it."""
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+import marketing_insights
+from auth import get_current_user, require_module_grant
+from database import get_db
+from gbp_client import GbpError
+
+router = APIRouter(prefix="/marketing/insights", tags=["Marketing - Insights"],
+                   dependencies=[Depends(get_current_user), Depends(require_module_grant("marketing", "viewer"))])
+
+
+@router.get("")
+def insights(start: str, end: str, facility: str = "", db: Session = Depends(get_db)):
+    try:
+        return marketing_insights.report(db, start, end, facility)
+    except GbpError as e:
+        raise HTTPException(422 if e.status == 422 else 400, str(e))

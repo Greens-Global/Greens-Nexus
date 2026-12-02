@@ -166,7 +166,7 @@ _TABLE_PREFIXES: list[tuple[str, str]] = [
     ("time_", "time"), ("shift_", "time"), ("shifts", "time"),
     ("task_ticket", "tickets"), ("ticket_", "tickets"), ("task_", "tasks"), ("qa_", "tasks"),
     ("kb_", "knowledge"), ("pfs_", "pfs"), ("vault_", "vault"), ("ir_", "investors"),
-    ("accounting_", "accounting"), ("marketing_", "marketing"), ("ops_", "operations"),
+    ("accounting_", "accounting"), ("marketing_", "marketing"), ("review_bonus_", "marketing"), ("ops_", "operations"),
     ("cubby_", "operations"), ("weather_", "operations"), ("construction_", "operations"),
     ("third_party_", "assets"), ("changelog_", "settings"), ("egnyte_", "documents"),
     ("nexus_", "settings"), ("asana_", "tasks"), ("item_", "inventory"),

@@ -2413,6 +2413,17 @@ export const api = {
   syncLeasingFromLedger:  () => req('/accounting/leasing/sync', { method: 'POST' }),
   // Marketing > Google Business Profile (backend/routers/marketing_gbp.py).
   // A location is addressed by its Google number (the 123 of locations/123).
+  getReviewBonus: (month) => req(`/marketing/review-bonus?month=${month}`),
+  getReviewBonusLocations: () => req('/marketing/review-bonus/locations'),
+  decideReviewBonus: (d) => req('/marketing/review-bonus/decisions', { method: 'POST', body: JSON.stringify(d) }),
+  addReviewBonusYelp: (d) => req('/marketing/review-bonus/yelp', { method: 'POST', body: JSON.stringify(d) }),
+  deleteReviewBonusYelp: (id) => req(`/marketing/review-bonus/yelp/${id}`, { method: 'DELETE' }),
+  getReviewBonusSettings: () => req('/marketing/review-bonus/settings'),
+  saveReviewBonusSettings: (d) => req('/marketing/review-bonus/settings', { method: 'PUT', body: JSON.stringify(d) }),
+  exportReviewBonus: (month) => reqBlob(`/marketing/review-bonus/export?month=${month}`),
+  closeReviewBonus: (month) => req('/marketing/review-bonus/close', { method: 'POST', body: JSON.stringify({ month }), timeoutMs: 120_000 }),
+  sendReviewBonus: (month) => req('/marketing/review-bonus/send', { method: 'POST', body: JSON.stringify({ month }), timeoutMs: 120_000 }),
+  sendMeReviewBonus: (month) => req('/marketing/review-bonus/send-me', { method: 'POST', body: JSON.stringify({ month }) }),
   getGbpStatus: () => req('/marketing/gbp/status'),
   startGbpConnect: () => req('/marketing/gbp/oauth/start', { method: 'POST' }),
   disconnectGbp: () => req('/marketing/gbp/connection', { method: 'DELETE' }),
@@ -2485,6 +2496,7 @@ export const api = {
   getAdsCampaigns: () => req('/marketing/ads/campaigns'),
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
   getMarketingProperties: () => req('/marketing/ads/properties'),
+  getMarketingInsights: (start, end, facility = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility })}`),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).

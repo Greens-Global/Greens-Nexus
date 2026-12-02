@@ -202,7 +202,7 @@ const pinned = [
     date: '2025-06-29T18:48:00Z',
     sentiment: 'Negative',
     status: 'Awaiting Reply',
-    aiReply: "We're sorry for the trouble with gate access, Sarah. That's not the experience we want for our customers. Please reach out to us at (916) 555-1234 so we can make this right.",
+    aiReply: "We're sorry for the trouble with gate access, Sarah. That's not the experience we want for our customers. Please call the office so we can make this right.",
     draftIndex: 0,
     responseHours: null,
     wasEdited: false,

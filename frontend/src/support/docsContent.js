@@ -2112,7 +2112,7 @@ export const DOCS = [
     features: [
       { name: 'Ad Performance', desc: 'Google Ads campaigns: spend, clicks, CTR, conversions and cost per lead, with budgets.' },
       { name: 'Reputation', desc: 'All reviews in a live feed, rating trend, NPS and replies.' },
-      { name: 'Insights', desc: 'Website sessions, conversion funnel, lead sources and an AI Marketing Analyst.' },
+      { name: 'Insights', desc: 'Leads and move-ins from Cubby, lead sources, Google Ads and Business Profile results by property, and the Marketing Analyst.' },
       { name: 'SEO', desc: 'Rank tracker, keyword explorer, local pack rankings, backlinks and competitors.' },
       { name: 'Business Profile', desc: 'Google Business listings: posts, photos, Q&A and listing alerts.' },
       { name: 'Leads', desc: 'Every lead with source, stage and owner, against monthly lead goals.' },

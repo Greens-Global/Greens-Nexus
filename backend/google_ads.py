@@ -478,7 +478,7 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
 
 
 def summary(db: Session) -> dict:
-    """Real spend for Marketing's alerts bell and AI Analyst: this month so
+    """Real spend for Marketing's alerts bell and Marketing Analyst: this month so
     far, all of last month, and the campaigns this month."""
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
@@ -536,6 +536,15 @@ def map_campaigns(db: Session, changes: list, actor: str) -> list:
     return campaigns_for_mapping(db)
 
 
+def site_name(cubby_name: str) -> str:
+    """A Cubby site's name as Marketing files it: "Greens Storage Murrieta"
+    -> "Greens Murrieta" ('' for a blank name)."""
+    short = " ".join((cubby_name or "").replace("Greens Storage", "").strip(" -,").split())
+    if not short:
+        return ""
+    return short if short.lower().startswith("greens ") else f"Greens {short}"
+
+
 def properties(db: Session) -> list:
     """The properties Marketing files figures under: every live Cubby site,
     "Greens Storage Murrieta" as "Greens Murrieta" (the names the mappings and
@@ -543,9 +552,9 @@ def properties(db: Session) -> list:
     or budget stays visible and can be moved. Empty until Cubby has synced."""
     sites = []
     for (name,) in db.query(models.CubbyFacility.name).filter(models.CubbyFacility.enabled.is_(True)):
-        short = " ".join((name or "").replace("Greens Storage", "").strip(" -,").split())
+        short = site_name(name)
         if short:
-            sites.append(short if short.lower().startswith("greens ") else f"Greens {short}")
+            sites.append(short)
     sites = sorted(set(sites))
     if not sites:
         return []
