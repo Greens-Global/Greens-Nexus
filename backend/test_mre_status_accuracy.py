@@ -82,6 +82,18 @@ class CatchUpPayments(unittest.TestCase):
         mar = row["months"][2]
         self.assertEqual((mar["status"], mar.get("prepaid"), mar["coveredBy"]), ("upcoming", True, ["2026-02"]))
 
+    def test_a_price_that_jumped_is_not_a_payment_for_next_month(self):
+        amounts = {**{m: 255 for m in range(1, 7)}, **{m: 450 for m in range(7, 12)}}
+        row = mre.grid([line(expectedAmount=255.0, variancePct=15)], posted(amounts), 2026, date(2026, 12, 1))["rows"][0]
+        self.assertEqual(statuses(row)[6:12], ["over"] * 5 + ["upcoming"])
+        self.assertFalse(any("applied" in c or "prepaid" in c for c in row["months"]))
+        self.assertEqual(row["drift"]["amount"], 450.0)
+
+    def test_extras_from_several_months_never_add_up_to_a_prepaid_month(self):
+        row = mre.grid([line()], posted({1: 160, 2: 100, 3: 160}), 2026, date(2026, 4, 10))["rows"][0]
+        self.assertEqual(statuses(row)[:4], ["over", "paid", "over", "upcoming"])
+        self.assertNotIn("prepaid", row["months"][3])
+
     def test_a_custom_line_keeps_its_due_months(self):
         every_two = line(frequency="custom", frequencyMonths=2)
         row = mre.grid([every_two], posted({2: 100}), 2026, date(2026, 3, 10))["rows"][0]

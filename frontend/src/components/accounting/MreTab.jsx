@@ -11,6 +11,7 @@ import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './ta
 import { useTableSync } from './tableSync';
 import { cellStyle, headStyle } from './columnStyles';
 import LinesPanel from './LinesPanel';
+import UntrackedRecurring from './UntrackedRecurring';
 import { downloadBlob, iso } from './reportModel';
 import { ColumnFilterRow, ColumnFiltersEmpty, columnFiltersActive, filterRowsByColumns, useColumnFilters } from './columnFilters';
 import { linesFile } from './linesExport';
@@ -670,6 +671,9 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
           </div>
         )}
 
+        <UntrackedRecurring kind="mre" load={api.getMreCoverage} reloadKey={(data?.rows || []).length} canEdit={canEdit}
+          onAdd={(r) => setEditing(untrackedLine(r, entities))} />
+
         {loading && !data?.rows?.length ? <SkeletonBlocks count={4} /> : !rows.length && !filtering && !view.count ? (
           <div style={{ ...card, padding: '18px 16px', fontSize: 14, color: 'var(--text-secondary)', display: 'grid', gap: 6 }}>
             <strong style={{ color: 'var(--text-primary)' }}>{(data?.rows || []).length ? 'Nothing matches these filters.' : 'No recurring expenses yet.'}</strong>
@@ -813,11 +817,11 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                         <PossiblyEndedChip flag={r.line.possiblyEnded} kind="mre" />
                       </span>
                       {driftText(r.drift) && (
-                        <span className="mre-sub" data-testid="amount-drift" title={`The last ${r.drift.months} months each posted ${formatAmount(r.drift.amount)}; the line expects ${formatAmount(r.drift.expected)}.`}
-                          style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--warn-fg)' }}>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{driftText(r.drift)}</span>
-                          {canEdit && <button type="button" onClick={() => onEdit(withDrift(r.line, r.drift))} aria-label={`Update the amount for ${r.line.vendorName}`}
-                            style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', flexShrink: 0 }}>Update Amount</button>}
+                        <span data-testid="amount-drift" title={`The last ${r.drift.months} months each posted ${formatAmount(r.drift.amount)}; the line expects ${formatAmount(r.drift.expected)}.`}
+                          style={{ display: 'block', fontSize: 11, fontWeight: 500, lineHeight: 1.35, color: 'var(--warn-fg)', whiteSpace: 'normal' }}>
+                          {driftText(r.drift)}
+                          {canEdit && <>{' '}<button type="button" onClick={() => onEdit(withDrift(r.line, r.drift))} aria-label={`Update the amount for ${r.line.vendorName}`}
+                            style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Update Amount</button></>}
                         </span>
                       )}
                     </td>
@@ -1007,6 +1011,14 @@ function VendorName({ id, name }) {
       </PopoverPanel>
     </span>
   );
+}
+
+/** A new line for an Untracked Recurring row, as the editor opens it: the
+ *  vendor, entity and accounts the ledger shows, the typical month as the
+ *  expected amount, from the first month it posted. Nothing is saved yet. */
+export function untrackedLine(row, entities = []) {
+  return { ...blankLine(row.entityCode, entities), entityName: row.entityName || '', vendorId: row.partyId, vendorName: row.partyName,
+    expenseAccounts: (row.accounts || []).map((a) => a.accountNo), category: 'other', expectedAmount: Number(row.typical) || 0, startDate: `${row.firstMonth}-01` };
 }
 
 function blankLine(entityCode, entities) {

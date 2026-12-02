@@ -36,6 +36,8 @@ const PfsTab = screen(() => import('../components/accounting/PfsTab'));
 const MriTab = screen(() => import('../components/accounting/MriTab'));
 const LoansTab = screen(() => import('../components/accounting/LoansTab'));
 const MreTab = screen(() => import('../components/accounting/MreTab'));
+// 12/01/2026: MRI and MRE on one page.
+const RecurringOverview = screen(() => import('../components/accounting/RecurringOverview'));
 const ImportHub = screen(() => import('../components/accounting/ImportHub'));
 const OverviewTab = screen(() => import('../components/accounting/dashboard/OverviewTab'));
 const CashTab = screen(() => import('../components/accounting/dashboard/CashTab'));
@@ -198,6 +200,8 @@ const BASE_TABS = [
     // Oct 6: Monthly Recurring Expenses, beside MRI.
     { key: 'mri', label: 'Monthly Recurring Income', Icon: KeyRound },
     { key: 'mre', label: 'Monthly Recurring Expenses', Icon: Receipt },
+    // 12/01/2026: the two above as one picture, with one list of what needs a person.
+    { key: 'recurring', label: 'Recurring Overview', Icon: ListChecks },
     // Oct 15 (Neil: "AMA means Ask My Accountant"): questions on ledger lines
     // and the lines parked on the Ask My Accountant account.
     { key: 'ama', label: 'Ask My Accountant', Icon: MessageCircleQuestion },
@@ -261,7 +265,7 @@ function placeItems(items, placement = REPORT_MENU_PLACEMENT) {
 }
 const TABS = placeItems(BASE_TABS);
 // Every `rpt-` key (a statement or a quick view) is Reports, open to a limited person too.
-const LIMITED_TABS = ['reports', 'report-builder', 'packages', 'mri', 'mre', 'loans', 'budget', 'partners', 'customers', 'imports', 'ama', 'mgmt-fees', 'profitability', 'gl-accounts', 'entities', 'manual-je'];
+const LIMITED_TABS = ['reports', 'report-builder', 'packages', 'mri', 'mre', 'loans', 'budget', 'partners', 'customers', 'imports', 'ama', 'mgmt-fees', 'profitability', 'gl-accounts', 'entities', 'manual-je', 'recurring'];
 // Links made before a rename still land; a group's own key opens its first item.
 const ALIAS = { leasing: 'mri', financing: 'loans' };
 const leafKeys = (items) => items.flatMap((t) => (t.items ? leafKeys(t.items) : [t.key]));
@@ -328,7 +332,7 @@ const SCREEN_OF = {
   intercompany: DataTab, investments: DataTab, access: AccessTab, budget: BudgetTab, partners: PartnersTab,
   customers: PartnersTab, allocations: AllocationsTab, mre: MreTab, imports: ImportHub, ama: AskAccountantTab,
   'mgmt-fees': ManagementFeesTab, profitability: ProfitabilityReport, compensation: CompensationReport,
-  'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries,
+  'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, recurring: RecurringOverview,
 };
 const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : SCREEN_OF[key]);
 
@@ -541,6 +545,7 @@ export default function Accounting({ activeSub, onSubChange }) {
             {partnersTab}
             {records}
             {sub === 'mre' && <MreTab canEdit={canEdit} canDelete={canManage} />}
+            {sub === 'recurring' && <RecurringOverview />}
             {sub === 'imports' && <ImportHub />}
             {sub === 'ama' && <AskAccountantTab canEdit={canEdit} limited />}
             {sub === 'mgmt-fees' && <ManagementFeesTab canEdit={canEdit} />}
@@ -570,6 +575,7 @@ export default function Accounting({ activeSub, onSubChange }) {
                 {records}
                 {sub === 'allocations' && <AllocationsTab canEdit={canManage} />}
                 {sub === 'mre' && <MreTab canEdit={canEdit} canDelete={canManage} />}
+                {sub === 'recurring' && <RecurringOverview />}
                 {sub === 'imports' && <ImportHub />}
                 {sub === 'ama' && <AskAccountantTab canEdit={canEdit} />}
                 {sub === 'mgmt-fees' && <ManagementFeesTab canEdit={canEdit} />}

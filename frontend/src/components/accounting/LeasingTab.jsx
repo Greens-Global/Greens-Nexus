@@ -14,6 +14,7 @@ import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
 import SendReportDialog from './SendReportDialog';
 import AddMenu from './AddMenu';
+import UntrackedRecurring from './UntrackedRecurring';
 import EntryDetail from './EntryDetail';
 import { EgnyteField } from './LoanDialogs';
 import { DateField } from '../../tasks/components';
@@ -179,6 +180,19 @@ const monthName = (key) => `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0
 // and nothing before it).
 const firstOfMonth = () => `${iso(new Date()).slice(0, 7)}-01`;
 const blank = (incomeType = 'lease') => ({ incomeType, frequency: 'monthly', frequencyMonths: 0, propertyName: '', region: '', tenancy: 'external', landlord: '', entityCode: '', incomeAccounts: leaseLike(incomeType) ? ['41101'] : [], customerId: '', tenantName: '', contactName: '', phone: '', email: '', mailingAddress: '', leaseStart: firstOfMonth(), leaseEnd: '', securityDeposit: 0, leaseTerms: '', termType: '', termMonths: null, lateFee: 0, dueDay: 1, graceDays: 5, status: 'active', notes: '', rates: [{ startDate: firstOfMonth(), rent: 0, cam: 0, other: 0, note: '' }] });
+/** A new income source for an Untracked Recurring row, as the editor opens
+ *  it: the payer, entity and income accounts the ledger shows, the typical
+ *  month as the amount, from the first month it posted. Rent accounts open as
+ *  a lease, interest and loan accounts as that, anything else as Other.
+ *  Nothing is saved yet. */
+export function untrackedSource(row) {
+  const titles = (row.accounts || []).map((a) => a.title || '').join(' ').toLowerCase();
+  const type = /\brent|\blease/.test(titles) ? 'lease' : /interest|\bloan/.test(titles) ? 'interest' : 'other';
+  const start = `${row.firstMonth}-01`;
+  return { ...blank(type), entityCode: row.entityCode, propertyName: row.entityName || '', customerId: row.partyId, tenantName: row.partyName,
+    incomeAccounts: (row.accounts || []).map((a) => a.accountNo), leaseStart: start, rates: [{ startDate: start, rent: Number(row.typical) || 0, cam: 0, other: 0, note: '' }] };
+}
+
 // Oct 15 (Charmi + Neil): the lease term is a pick - Annual, Month to Month or
 // Custom with a whole number of months - never free text a typo can break.
 const TERM_OPTIONS = [['annual', 'Annual'], ['month_to_month', 'Month to Month'], ['custom', 'Custom']];
@@ -679,6 +693,9 @@ export default function LeasingTab({ canEdit = false, canDelete = false }) {
             <button type="button" onClick={() => setSent(null)} aria-label="Dismiss" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', padding: 2 }}><X size={14} /></button>
           </div>
         )}
+
+        <UntrackedRecurring kind="mri" load={api.getLeasingCoverage} reloadKey={(roll?.rows || []).length} canEdit={canEdit}
+          onAdd={(r) => setEditing({ lease: untrackedSource(r) })} />
 
         {loading ? <SkeletonBlocks count={4} /> : (
           <div>

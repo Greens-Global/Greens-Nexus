@@ -43,6 +43,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import models
+import recurring_coverage
 from auth import require_module_grant
 from database import SessionLocal
 from routers import accounting, accounting_partners, acct_scan
@@ -440,7 +441,8 @@ def apply_credits(cells: list[dict], variance_pct: float = 0) -> None:
     months whose payment settled it; `covered` is how much); a month only part
     settled keeps its status. A month whose extra all went to other months
     reads Paid (`applied`, `appliedTo`). A price that crept up a few percent
-    is not a catch-up payment and never hides a Missed month. Each month's
+    is not a catch-up payment and never hides a Missed month, and a line whose
+    price has moved (amount_drift) is left alone. Each month's
     expected and paid, and so every total and Balance, are untouched."""
     def tol(c: dict) -> float:
         return _tolerance(c["expected"], variance_pct)
@@ -452,7 +454,13 @@ def apply_credits(cells: list[dict], variance_pct: float = 0) -> None:
     ahead = [c for c in cells if c["due"] and c["status"] == "upcoming" and c["expected"] - c["paid"] > tol(c)]
     for c in past + ahead:
         need, got, by = _r2(c["expected"] - c["paid"]), 0.0, []
+        # A month still ahead is prepaid only by ONE payment that covers it whole (a real
+        # double payment), never by extras added up from several months.
+        if c["status"] == "upcoming" and not any(src[1] >= need - tol(c) for src in sources):
+            continue
         for src in sources:
+            if c["status"] == "upcoming" and src[1] < need - tol(c):
+                continue
             if need - got <= 0.005:
                 break
             if src[1] <= 0.005:
@@ -543,7 +551,7 @@ def grid(lines: list[dict], payments: dict, year: int, today: date, unread: Opti
             # 12/01/2026: monthly lines only. A quarterly / semi-annual / annual line already
             # settles anywhere in its period, and Custom keeps its due months (10/27).
             drift = amount_drift(line, cells, this_month, line.get("variancePct") or 0)
-            if step_months(line) == 1:
+            if step_months(line) == 1 and not drift:      # a price that moved is not a payment for another month
                 apply_credits(cells, line.get("variancePct") or 0)
         for m, c in enumerate(cells, start=1):
             paid_year = _r2(paid_year + c["paid"])
@@ -1004,6 +1012,49 @@ async def get_grid(year: Optional[int] = None, entities: Optional[str] = None, i
         out["warning"] = (f"Payments could not be read from the ledger for {len(unread)} of {len(pairs)} "
                           f"{'line' if len(pairs) == 1 else 'lines'} ({notes[0].split(': ', 1)[-1]}). Expected amounts are shown; paid is not.")
     return out
+
+
+def coverage_months() -> list[str]:
+    """The last twelve COMPLETE months, oldest first (this month is still posting)."""
+    this = date.today().isoformat()[:7]
+    return [shift_month(this, back) for back in range(12, 0, -1)]
+
+
+@router.get("/coverage")
+async def coverage(scope: dict = Depends(entity_scope)):
+    """Untracked Recurring (12/01/2026): the vendors that posted to an entity's
+    expense accounts in nine or more of the last twelve complete months and
+    have no active line here, largest first - recurring_coverage.untracked.
+    Debt service and depreciation are left out, as everywhere on MRE. ONE
+    grouped ledger read for every entity (the read `_grid_payments` makes),
+    kept ten minutes for each reach; rows of entities the caller may not read
+    never leave the server. The screen's line is a convenience: a ledger that
+    does not answer gives `available: false`, never an error."""
+    try:
+        entities = [e for e in await _entities(scope) if not is_historical(e)]
+        codes = sorted(e["code"] for e in entities)
+        if not codes or not acct_scan.aggregate_available():
+            return {"available": False}
+        await _limit(scope, None, ",".join(codes))
+        months = coverage_months()
+        key = ("mre", months[0], None if scope["allowed"] is None else tuple(codes))
+        rows = recurring_coverage.cached(key)
+        if rows is None:
+            async with _sem():
+                rows = await acct_scan.party_months([], month_bounds(months[0])[0], month_bounds(months[-1])[1], "vendor", sections=list(_COSTS))
+            if rows is None:
+                return {"available": False}
+            recurring_coverage.keep(key, rows)
+        lines = await asyncio.to_thread(_load_all)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 - the accounting service is down or slow: no line on the screen
+        print(f"[mre] coverage: not read ({type(e).__name__})", flush=True)
+        return {"available": False}
+    covered = {(l["entityCode"], l["vendorId"]) for l in lines if l["status"] == "active"}
+    out = recurring_coverage.untracked(rows, entities, covered, amount=_spent, months=months,
+                                       account_ok=lambda r: bool(expense_accounts([{"section": r.get("section") or "", "title": r.get("title") or ""}])))
+    return {"available": True, **out}
 
 
 @router.get("/vendors/{vendor_id}")
