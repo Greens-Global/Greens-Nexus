@@ -2,6 +2,7 @@
 // worked out (a range stays a Rng) - and returns a value or an Err.
 import { isErr, err, Rng, Arr, toNum, toStr, toBool, compare, maxOf, minOf } from './values.js';
 import { serialFromYMD, ymdFromSerial, hmsFromSerial, serialFromDate, textFormat, parseDateText, parseNumber } from '../format.js';
+import { financeFns } from './finance.js';
 
 const NA = () => err('#N/A');
 const VALUE = () => err('#VALUE!');
@@ -696,3 +697,8 @@ Object.assign(SIGS, {
   YEARFRAC: 'YEARFRAC(start, end, [basis])', TIME: 'TIME(hour, minute, second)', TIMEVALUE: 'TIMEVALUE(text)', DATEVALUE: 'DATEVALUE(text)',
   SECOND: 'SECOND(time)', HYPERLINK: 'HYPERLINK(url, [label])',
 });
+
+// ── real estate math: IRR, NPV, a payment's interest and principal, SUBTOTAL ──
+const finance = financeFns({ FN, num, int, opt, pmt, fvOf });
+Object.assign(FN, finance.fns);
+Object.assign(SIGS, finance.sigs);

@@ -1642,6 +1642,11 @@ export const api = {
   getSignUploadUrl:   (rid, uid)  => req(`/esign/requests/${rid}/uploads/${uid}`),
   correctSignParty:   (rid, pid, data) => req(`/esign/requests/${rid}/parties/${pid}`, { method: 'PATCH', body: JSON.stringify(data) }),
   getSignPartyLink:   (rid, pid)  => req(`/esign/requests/${rid}/parties/${pid}/link`),
+  // The envelope panel (12/01/2026): the document with every field marked, a
+  // second send of the same document and fields, a new last day.
+  getSignRequestDocument: (rid)   => req(`/esign/requests/${rid}/document`),
+  getSignAgain:       (rid)       => req(`/esign/requests/${rid}/again`),
+  changeSignExpiration: (rid, expiresOn) => req(`/esign/requests/${rid}/expiration`, { method: 'PATCH', body: JSON.stringify({ expires_on: expiresOn || '' }) }),
 
   // ── Time clock (punch in/out with geofencing) ──────────────────────────────
   timeStatus:        ()          => req(`/timeclock/status?tz_offset_min=${new Date().getTimezoneOffset()}`),
@@ -4010,3 +4015,7 @@ api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/invest
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
 api.nexusMcpTokenCreate = (label) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label }) });
 api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+// Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
+api.employeeHandbook = () => req('/hr/employee-handbook');
+api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
+api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile

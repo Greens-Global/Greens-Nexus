@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { generateJSON, generateHTML } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -7,7 +7,7 @@ import CollaborationCaret from '@tiptap/extension-collaboration-caret';
 import {
   X, Eye, EyeOff, Bold, Italic, Underline, List, ListOrdered,
   Table as TableIcon, ImagePlus, SeparatorHorizontal, Undo, Redo, Check, AlertCircle, Award,
-  Users, FileDown, Printer, Send, History, RotateCcw,
+  Users, FileDown, Printer, Send, History, RotateCcw, ChevronDown,
   AlignLeft, AlignCenter, AlignRight, AlignJustify, Link2, Link2Off, FileSearch,
   Shapes, Square, Circle, Minus, Triangle, ArrowRight, Type, Upload, Cloud, Sparkles, FileStack, ZoomIn, ZoomOut,
   Indent, Outdent, RotateCw, Rows, Columns, Combine, SquareSplitHorizontal, Trash2, Plus,
@@ -69,6 +69,11 @@ import DefineMergeFieldModal from './DefineMergeFieldModal';
 import TemplateFieldsPanel from './TemplateFieldsPanel';
 import VariableLibrary from './VariableLibrary';
 import AnchoredMenu from './AnchoredMenu';
+import { printPdf } from '../lib/printPdf';
+
+// Preview's pages: the page drawer Nexus Sign uses, loaded when Preview opens
+// (it brings pdf.js with it, which the editor itself never needs).
+const PreviewPages = lazy(() => import('./esign/PdfDoc'));
 import { Spinner, LoadingState } from './AsyncState';
 import { PersonSelect, usePeople } from '../tasks/components';
 import { formatPacificDateTime } from '../lib/datetime';
@@ -559,6 +564,13 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
   const [linkUrlDraft, setLinkUrlDraft] = useState('');
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [pdfPreviewLoading, setPdfPreviewLoading] = useState(false);
+  // Preview draws its own pages (Neil, 12/01/2026): the PDF itself is kept for
+  // the page drawer and for Print, with the zoom and the page in view.
+  const [pdfPreviewFile, setPdfPreviewFile] = useState(null);
+  const [previewZoom, setPreviewZoom] = useState(1);
+  const [previewPage, setPreviewPage] = useState({ page: 1, pages: 0 });
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuBtn = useRef(null);
 
   // ── Preview fills the window ────────────────────────────────────────────
   // Sagar, Sep 17: "make the preview window larger and expand the height of
@@ -1677,14 +1689,15 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
       .finally(() => setExporting(''));
   };
 
-  // In-app PDF Preview - renders the exported PDF in an iframe (browsers have
-  // a native PDF viewer for that) rather than hand-rolling pdfjs-dist canvas
-  // rendering like PdfEditor.jsx does for field placement, a different problem.
+  // In-app PDF Preview - the exported PDF, drawn by the page drawer Nexus Sign
+  // uses (12/01/2026). It was an iframe on the browser's own PDF viewer, which
+  // brought a second, dark toolbar with it and looked different in every
+  // browser; the pages now look the same everywhere and as they will in Sign.
   const openPdfPreview = () => {
     setPdfPreviewLoading(true);
     flushPendingSave()
       .then(() => api.exportDocumentPdf(docId))
-      .then(({ blob }) => setPdfPreviewUrl(URL.createObjectURL(blob)))
+      .then(({ blob }) => { setPdfPreviewFile(blob); setPreviewPage({ page: 1, pages: 0 }); setPdfPreviewUrl(URL.createObjectURL(blob)); })
       .catch(e => toastErr?.(e.message || 'Failed to prepare preview'))
       .finally(() => setPdfPreviewLoading(false));
   };
@@ -1692,7 +1705,11 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
   const closePdfPreview = () => {
     if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
     setPdfPreviewUrl('');
+    setPdfPreviewFile(null);
+    setExportMenuOpen(false);
   };
+  // Print in Preview prints the PDF on screen, not the screen.
+  const printPreview = () => { if (pdfPreviewFile) printPdf(pdfPreviewFile); else window.print(); };
 
   const applyLink = () => {
     const url = linkUrlDraft.trim();
@@ -2336,6 +2353,14 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
       window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'documents', sub: 'documents-esign' } }));
     }).catch(e => toastErr?.(e.message || 'Failed to prepare document for signature')).finally(() => setExporting(''));
   };
+
+  // The row's last button on a computer; on a phone it sits with Export.
+  const sendForSignatureBtn = (
+    <button onClick={doSendForSignature} disabled={!!exporting} title="Send for Signature"
+      className="primary-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, opacity: exporting ? 0.6 : 1 }}>
+      <Send size={14} /> {exporting === 'send' ? 'Preparing…' : 'Send for Signature'}
+    </button>
+  );
 
   // Save as Template - copies this document's current content (its
   // mergeField chips included: Document.content always keeps the raw
@@ -3340,6 +3365,15 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
             <MessageSquare size={14} /> Comments
           </button>
         )}
+        {/* Preview is ONE row (Neil, 12/01/2026): the way back, Share, Print,
+            one Export menu, history and full screen, ending in Send for
+            Signature - it was ten buttons on two rows. */}
+        {kind === 'document' && preview && (
+          <button onClick={() => { setPreview(false); closePdfPreview(); }} title="Back to Edit"
+            className="nx-docb-hbtn">
+            <EyeOff size={14} /> Back to Edit
+          </button>
+        )}
         {kind === 'document' && doc?.access && !isMobile && (
           <button type="button" className="nx-docb-hbtn nx-docb-compact" title="Share" onClick={() => setShareOpen(true)}>
             <Users size={14} /> Share
@@ -3387,37 +3421,26 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
         {kind === 'document' && preview && (
           <>
             {!isMobile && (
-            <button onClick={() => window.print()} title="Print"
+            <button onClick={printPreview} title="Print" disabled={pdfPreviewLoading}
               className="nx-docb-hbtn">
               <Printer size={14} /> Print
             </button>
             )}
-            <button onClick={saveAsTemplate} disabled={savingTemplate} title="Save as Template"
-              className="nx-docb-hbtn" style={{ opacity: savingTemplate ? 0.6 : 1 }}>
-              {savingTemplate ? <Spinner size={14} /> : <FileStack size={14} />} Save as Template
+            <button ref={exportMenuBtn} type="button" onClick={() => setExportMenuOpen(o => !o)} disabled={!!exporting && exporting !== 'send'}
+              aria-haspopup="menu" aria-expanded={exportMenuOpen} title="Export"
+              className="nx-docb-hbtn" style={{ opacity: exporting && exporting !== 'send' ? 0.6 : 1 }}>
+              <FileDown size={14} /> {exporting === 'pdf' || exporting === 'docx' ? 'Exporting…' : exporting === 'word' ? 'Opening…' : 'Export'} <ChevronDown size={13} />
             </button>
-            <button onClick={() => doExport('pdf')} disabled={!!exporting} title="Export PDF"
-              className="nx-docb-hbtn" style={{ opacity: exporting ? 0.6 : 1 }}>
-              <FileDown size={14} /> {exporting === 'pdf' ? 'Exporting…' : 'Export PDF'}
-            </button>
-            <button onClick={() => doExport('docx')} disabled={!!exporting} title="Export DOCX"
-              className="nx-docb-hbtn" style={{ opacity: exporting ? 0.6 : 1 }}>
-              <FileDown size={14} /> {exporting === 'docx' ? 'Exporting…' : 'Export DOCX'}
-            </button>
-            {!isMobile && (
-            <button onClick={openInWord} disabled={!!exporting} title="Open in Word on this computer to keep editing"
-              className="nx-docb-hbtn" style={{ opacity: exporting ? 0.6 : 1 }}>
-              <PageIcon size={14} /> {exporting === 'word' ? 'Opening…' : 'Open in Word'}
-            </button>
-            )}
-            <button onClick={doSendForSignature} disabled={!!exporting} title="Send for Signature"
-              className="primary-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, opacity: exporting ? 0.6 : 1 }}>
-              <Send size={14} /> {exporting === 'send' ? 'Preparing…' : 'Send for Signature'}
-            </button>
-            <button onClick={() => { setPreview(false); closePdfPreview(); }} title="Back to Edit"
-              className="nx-docb-hbtn">
-              <EyeOff size={14} /> Back to Edit
-            </button>
+            <AnchoredMenu anchorRef={exportMenuBtn} open={exportMenuOpen} onClose={() => setExportMenuOpen(false)} align="end" minWidth={210}
+              aria-label="Export"
+              style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--shadow-lg)', padding: 5 }}>
+              <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); doExport('pdf'); }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 13, color: 'var(--ink)', fontFamily: 'inherit' }}><FileDown size={14} /> Export PDF</button>
+              <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); doExport('docx'); }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 13, color: 'var(--ink)', fontFamily: 'inherit' }}><FileDown size={14} /> Export DOCX</button>
+              {!isMobile && <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); openInWord(); }} title="Open in Word on this computer to keep editing" style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 13, color: 'var(--ink)', fontFamily: 'inherit' }}><PageIcon size={14} /> Open in Word</button>}
+              <div style={{ borderTop: '1px solid var(--line)', margin: '4px 0' }} />
+              <button type="button" role="menuitem" disabled={savingTemplate} onClick={() => { setExportMenuOpen(false); saveAsTemplate(); }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 13, color: 'var(--ink)', fontFamily: 'inherit' }}><FileStack size={14} /> Save as Template</button>
+            </AnchoredMenu>
+            {isMobile && sendForSignatureBtn}
           </>
         )}
         {kind !== 'document' && (
@@ -3439,6 +3462,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
           <History size={16} />
         </button>
         <FullScreenButton on={full} onToggle={toggleFull} className="nx-docb-hbtn nx-docb-compact" />
+        {kind === 'document' && preview && sendForSignatureBtn}
         </>)}
       </div>
 
@@ -3454,8 +3478,23 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
           style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 340, ...(previewFill || {}) }}>
           {pdfPreviewLoading ? (
             <LoadingState />
-          ) : pdfPreviewUrl ? (
-            <iframe title="Document Preview" src={pdfPreviewUrl} style={{ flex: 1, border: '1px solid var(--line)', borderRadius: 8, width: '100%', minHeight: 0 }} />
+          ) : pdfPreviewFile ? (
+            <div className="nx-docb-preview" role="region" aria-label="Document Preview">
+              <div className="nx-docb-preview-bar">
+                <span aria-live="polite">{previewPage.pages ? `Page ${previewPage.page} of ${previewPage.pages}` : 'Drawing the pages...'}</span>
+                <button type="button" className="nx-docb-qbtn" aria-label="Zoom Out" title="Zoom Out" disabled={previewZoom <= 0.5}
+                  onClick={() => setPreviewZoom(z => Math.max(0.5, +(z - 0.1).toFixed(2)))}><ZoomOut size={14} /></button>
+                <span className="nx-docb-preview-zoom">{Math.round(previewZoom * 100)}%</span>
+                <button type="button" className="nx-docb-qbtn" aria-label="Zoom In" title="Zoom In" disabled={previewZoom >= 2}
+                  onClick={() => setPreviewZoom(z => Math.min(2, +(z + 0.1).toFixed(2)))}><ZoomIn size={14} /></button>
+              </div>
+              <div className="nx-docb-preview-pages">
+                <Suspense fallback={<LoadingState />}>
+                  <PreviewPages file={pdfPreviewFile} zoom={previewZoom} labels={false} maxWidth={Math.round(816 * previewZoom)}
+                    onPageInView={(i, n) => setPreviewPage(v => (v.page === i + 1 && v.pages === n ? v : { page: i + 1, pages: n }))} />
+                </Suspense>
+              </div>
+            </div>
           ) : null}
         </div>
       ) : (
