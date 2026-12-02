@@ -5328,8 +5328,9 @@ def payroll_fields(db: Session, emp: NexusEmployee) -> dict:
     shows it: the OT rule in force, full-day hours and the exemption flag.
     The time-tracking exemption is read from the person's role (Settings >
     Access, Visesh Oct 2) - shown read-only here with the role that sets it."""
-    from routers.timeclock import time_tracking_exempt_via
+    from routers.timeclock import is_time_tracking_exempt, time_tracking_exempt_via
     _via = time_tracking_exempt_via(db, emp.work_email) if emp is not None and emp.work_email else ""
+    _exempt = is_time_tracking_exempt(db, emp.work_email) if emp is not None and emp.work_email else False
     row = (db.query(PayrollRate).filter(PayrollRate.employee_email == (emp.work_email or "").lower()).first()
            if emp is not None and emp.work_email else None)
     return {
@@ -5340,7 +5341,7 @@ def payroll_fields(db: Session, emp: NexusEmployee) -> dict:
         # Where they work and how we know (Oct 20 2026) - shown beside the rule.
         "workState": _work_state_out(db, emp),
         "fullDayHours": float(getattr(row, "full_day_hours", 8) or 8) if row else 8.0,
-        "timeTrackingExempt": bool(_via),
+        "timeTrackingExempt": _exempt,
         "timeTrackingExemptVia": _via,
         "hourlyRate": float(getattr(row, "hourly_rate", 0) or 0) if row else 0.0,
         "monthlySalary": float(getattr(row, "monthly_salary", 0) or 0) if row else 0.0,
@@ -5507,19 +5508,17 @@ def append_rate_history(db: Session, emp: NexusEmployee, effective_date: str, by
                               created_by=by, created_at=datetime.now(timezone.utc).isoformat(), **vals))
 
 
-def rate_history_out(db: Session, emp: NexusEmployee) -> list:
-    """The History table on Pay & Benefits: newest first. With no rows yet,
-    the current PayrollRate is shown as the "since always" entry."""
-    if not emp or not emp.work_email:
-        return []
-    rows = _rate_history_rows(db, emp.work_email)
+def rate_history_list(rows: list, rate=None) -> list:
+    """rate_history_out's rule without its reads, so a report over everyone
+    (Accounting > Compensation, 12/01/2026) prices no query per person:
+    `rows` = one person's PayrollRateHistory oldest first, `rate` = their
+    PayrollRate (read only when there are no rows). Newest first. Pure."""
     out = [{"id": r.id, "effectiveDate": r.effective_date or "", "payType": r.pay_type or "hourly",
             "base": float(r.monthly_salary or 0) if (r.pay_type or "hourly") == "fixed" else float(r.hourly_rate or 0),
             "payBasis": "salary" if (r.pay_type or "hourly") == "fixed" else "hourly",
             "currency": r.currency or "USD", "overtimeRule": r.overtime_rule or "ca",
-            "changedBy": r.created_by or "", "changedAt": r.created_at or ""} for r in rows]
+            "changedBy": r.created_by or "", "changedAt": r.created_at or ""} for r in rows or []]
     if not out:
-        rate = db.query(PayrollRate).filter(PayrollRate.employee_email == emp.work_email.lower()).first()
         if rate and (float(rate.hourly_rate or 0) or float(rate.monthly_salary or 0)):
             fixed = (rate.pay_type or "hourly") == "fixed"
             out = [{"id": "", "effectiveDate": "", "payType": rate.pay_type or "hourly",
@@ -5528,6 +5527,16 @@ def rate_history_out(db: Session, emp: NexusEmployee) -> list:
                     "overtimeRule": rate.overtime_rule or "ca", "changedBy": rate.updated_by or "",
                     "changedAt": rate.updated_at or ""}]
     return list(reversed(out))
+
+
+def rate_history_out(db: Session, emp: NexusEmployee) -> list:
+    """The History table on Pay & Benefits: newest first. With no rows yet,
+    the current PayrollRate is shown as the "since always" entry."""
+    if not emp or not emp.work_email:
+        return []
+    rows = _rate_history_rows(db, emp.work_email)
+    rate = None if rows else db.query(PayrollRate).filter(PayrollRate.employee_email == emp.work_email.lower()).first()
+    return rate_history_list(rows, rate)
 
 
 @router.put("/employees/{eid}/compensation")
@@ -5795,9 +5804,24 @@ def employee_bod_log(eid: str, start: str = "", end: str = "",
 _WORK_MODES = {"onsite": 0, "remote": 1, "hybrid": 2}
 
 
-def _geofence_payload(emp: NexusEmployee) -> dict:
+# People > Time & Scheduling's Time Clock switches -> the nexus_employees column.
+_EXEMPT_FIELDS = {"monitoring": "monitoring_exempt", "bod": "bod_exempt", "timeTracking": "time_tracking_exempt"}
+
+
+def _exemptions(db: Session, emp: NexusEmployee) -> dict:
+    """Each Time Clock exemption: the person's own switch, and the role / group
+    that already turns it on for them ("" = none) - that one is changed in
+    Settings > Access, never here."""
+    from routers.timeclock import exempt_via
+    em = (emp.work_email or "").strip().lower()
+    return {key: {"own": bool(getattr(emp, col, 0)), "via": exempt_via(db, em, col) if em else ""}
+            for key, col in _EXEMPT_FIELDS.items()}
+
+
+def _geofence_payload(emp: NexusEmployee, db: Session) -> dict:
     code = int(emp.work_remote or 0)
     return {
+        "exemptions": _exemptions(db, emp),
         "mode": {1: "remote", 2: "hybrid"}.get(code, "onsite"),
         "remote": bool(code),   # builds older than Hybrid read only this
         # Allowed work sites (Sep 29): [] = any company site. workSiteId is
@@ -5849,7 +5873,7 @@ def get_geofence(eid: str, user: dict = Depends(require_hr_read), db: Session = 
         pool += db.query(HrWorkSite).filter(HrWorkSite.id.in_(pinned)).all()
     sites = [{"id": s.id, "name": s.name or "", "radiusM": int(s.radius_m or 150)}
              for s in pool if (s.latitude or "") and (s.longitude or "")]
-    return {"geofence": _geofence_payload(emp), "lastPunchLocation": last_loc, "workSites": sites}
+    return {"geofence": _geofence_payload(emp, db), "lastPunchLocation": last_loc, "workSites": sites}
 
 
 class GeofenceIn(BaseModel):
@@ -5867,6 +5891,10 @@ class GeofenceIn(BaseModel):
     radius_m: Optional[int] = None
     label:    Optional[str] = None
     source:   Optional[str] = None
+    # The person's own Time Clock exemptions (12/01/2026). Omitted = unchanged.
+    monitoring_exempt:    Optional[bool] = None
+    bod_exempt:           Optional[bool] = None
+    time_tracking_exempt: Optional[bool] = None
 
 
 @router.put("/employees/{eid}/geofence")
@@ -5878,7 +5906,16 @@ def set_geofence(eid: str, body: GeofenceIn, user: dict = Depends(require_hr_wri
     _assert_scope(emp, hr_scope(user, db))
     if body.mode is not None and body.mode not in _WORK_MODES:
         raise HTTPException(400, "Work mode must be On-Site, Remote or Hybrid.")
-    if body.mode is None and body.remote is None and body.work_site_id is None and body.work_site_ids is None:
+    exempts = {col: getattr(body, col) for col in _EXEMPT_FIELDS.values() if getattr(body, col) is not None}
+    for col, on in exempts.items():
+        setattr(emp, col, 1 if on else 0)
+    placing = not (body.mode is None and body.remote is None and body.work_site_id is None and body.work_site_ids is None)
+    if not placing and exempts:
+        # Only the exemptions changed: "Last changed by" stays about the work mode.
+        emp.updated_at = datetime.now(timezone.utc).isoformat()
+        db.commit(); db.refresh(emp)
+        return _geofence_payload(emp, db)
+    if not placing:
         raise HTTPException(400, "Personal work locations were retired - mark the person remote, "
                                  "or leave them on-site to punch from any company location.")
     if body.mode is not None:
@@ -5896,7 +5933,7 @@ def set_geofence(eid: str, body: GeofenceIn, user: dict = Depends(require_hr_wri
     emp.geofence_set_at = datetime.now(timezone.utc).isoformat()
     emp.updated_at = emp.geofence_set_at
     db.commit(); db.refresh(emp)
-    return _geofence_payload(emp)
+    return _geofence_payload(emp, db)
 
 
 # ---------------------------------------------------------------------------
@@ -6101,12 +6138,13 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
                 entry["taskHandover"] = handover
         # Credential Vault (Oct 14 2026): the company credentials they own go to
         # the same person their tasks went to, they stop being a backup owner,
-        # and the shared access they held ends now. Their Personal Vault is not
+        # and the shared access they held ends now; every login they could open
+        # is due for a new password (12/01/2026). Their Personal Vault is not
         # touched - nobody else may read it. See credvault.handover_person.
         try:
             from routers.credvault import handover_person as vault_handover
             vault = vault_handover(db, row.work_email, to_email, actor=actor)
-            if entry is not None and any(vault[k] for k in ("credentials", "backups", "grants", "requests")):
+            if entry is not None and any(vault[k] for k in ("credentials", "backups", "grants", "requests", "toChange", "outside")):
                 entry["vaultHandover"] = vault
         except Exception as e:   # noqa: BLE001 - the vault is the least of the three handovers
             print(f"[hr] credential vault handover skipped for {row.work_email}: {e}")

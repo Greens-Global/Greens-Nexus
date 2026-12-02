@@ -9,9 +9,6 @@ export const ACCESS_LABEL = {
   department: "Your Department", company: "Your Company", group: "Your Group", person: "Shared With You",
   view: "View Only", request: "Request Access",
 };
-export const ACCESS_TONE = { admin: "info", owner: "info", backup: "info", head: "info", shared: "ok", department: "ok", company: "ok", group: "ok", person: "ok", view: "muted", request: "muted" };
-// Who may open a credential (vault_access.py): the form's rows and the drawer's list.
-export const AUDIENCE_LEVELS = [["open", "Can open the password"], ["view", "View only - sees the login, never the password"]];
 export const audienceKey = (a) => `${a.kind}:${(a.value || "").toLowerCase()}`;
 
 export const DURATIONS = [
@@ -69,21 +66,21 @@ export function rotationDueDate(c) {
 export const live = (creds) => creds.filter((c) => !c.deletedAt);
 export const trashed = (creds) => creds.filter((c) => c.deletedAt);
 
-/** Which collection a row belongs to - the sentence's phrases and the Trash. */
-export function inCollection(c, key, { favorites = new Set(), myEmail = "" } = {}) {
+/** Which collection a row belongs to - the sentence's phrases and the Trash
+ *  ("shared" is listLogins' own sharedWithMe). Emails are matched case-blind:
+ *  the stored owner and the signed-in address do not always agree. */
+export function inCollection(c, key, { myEmail = "" } = {}) {
   if (key === "trash") return !!c.deletedAt;
   if (c.deletedAt) return false;
   if (key === "all") return true;
-  if (key === "mine") return c.owner === myEmail || c.backupOwner === myEmail;
-  if (key === "shared") return c.access === "shared";
-  if (key === "favorites") return favorites.has(c.id);
+  const me = (myEmail || "").toLowerCase();
+  if (key === "mine") return !!me && ((c.owner || "").toLowerCase() === me || (c.backupOwner || "").toLowerCase() === me);
   if (key === "attention") return c.canReveal && healthFlags(c).length > 0;
   if (key === "nobackup") return c.canEdit && !c.backupOwner;
-  if (key.startsWith("dept:")) return (c.dept || "") === key.slice(5);
   return true;
 }
 
-export function sortCredentials(rows, sort = { col: "name", dir: "asc" }) {
+export function sortCredentials(rows, col = "name") {
   const rank = { bad: 0, warn: 1, ok: 2 };
   const cmp = {
     name: (a, b) => (a.name || "").localeCompare(b.name || ""),
@@ -91,9 +88,8 @@ export function sortCredentials(rows, sort = { col: "name", dir: "asc" }) {
     owner: (a, b) => (a.owner || "").localeCompare(b.owner || ""),
     rotated: (a, b) => (b.rotatedDays || 0) - (a.rotatedDays || 0),
     health: (a, b) => rank[healthTone(a)] - rank[healthTone(b)],
-  }[sort.col] || (() => 0);
-  const out = [...rows].sort(cmp);
-  return sort.dir === "desc" ? out.reverse() : out;
+  }[col] || (() => 0);
+  return [...rows].sort(cmp);
 }
 
 /** A deep link: "approvals" | "personal" | "activity" | "trash" | "cred-<id>" | a collection key. */
@@ -251,7 +247,7 @@ export function sentenceCounts(rows, myEmail = "") {
  *  open; they follow the search and show only on the whole list. */
 export function listLogins(rows, { view = "all", query = "", favorites = new Set(), recents = [], sort = "name", myEmail = "", nameOf } = {}) {
   const hit = (c) => matchesQuery(c, query, nameOf);
-  const by = (list, col) => sortCredentials(list, { col, dir: "asc" });
+  const by = sortCredentials;
   if (view === "trash") return { sections: [{ key: "trash", title: "", rows: by(trashed(rows).filter(hit), sort) }], locked: [], flat: true };
   const liveRows = live(rows).filter(hit);
   const locked = view === "all" ? by(liveRows.filter((c) => !c.canReveal), "name") : [];

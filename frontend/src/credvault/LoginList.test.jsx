@@ -59,47 +59,25 @@ describe('LoginList', () => {
     expect(p.onSort).toHaveBeenLastCalledWith('name');
   });
 
-  // The views on the left (11/26/2026): the sentence's phrases as a standing list, then the departments.
-  it('the rail lists the views and the departments; a department narrows the list and a view takes its place', () => {
+  // Neil, 11/18/2026 (kept 12/01/2026): the sentence is the menu on every width; no
+  // rail of views or departments, no Personal button - Personal is a section of the list.
+  it('the sentence is the menu; Personal sits in the list itself, no rail and no Personal button', () => {
     const p = props();
     render(<LoginList {...p}><button type="button">Personal Section</button></LoginList>);
-    const rail = within(document.querySelector('[data-rail]'));
-    const login = (id) => document.querySelector(`[data-login="${id}"]`);
-    expect(rail.getAllByRole('button').map((b) => b.textContent)).toEqual(
-      ['All Logins3', 'Mine0', 'Shared With Me1', 'Needs Attention1', 'No Backup Owner0', 'Accounting1', 'IT2']);
-    expect(rail.getByRole('button', { name: /All Logins/ }).getAttribute('aria-current')).toBe('true');
-    expect(document.querySelector('[data-title]').textContent).toBe('All Logins - 3 logins');
-    expect(screen.getByRole('button', { name: 'Personal Section' })).toBeTruthy();
-    fireEvent.click(rail.getByRole('button', { name: /Accounting/ }));
-    expect(login('c1')).toBeNull();
-    expect(login('c3')).toBeTruthy();
-    expect(document.querySelector('[data-title]').textContent).toBe('Accounting - 1 login');
-    expect(rail.getByRole('button', { name: /Accounting/ }).getAttribute('aria-current')).toBe('true');
-    expect(rail.getByRole('button', { name: /All Logins/ }).getAttribute('aria-current')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Personal Section' })).toBeNull();   // a narrowed list is company logins only
-    fireEvent.click(rail.getByRole('button', { name: /Needs Attention/ }));          // a view takes the department's place
+    expect(document.querySelector('[data-rail], .cv-rail, .cv-personal-btn')).toBeNull();
+    const sentence = within(document.querySelector('[data-sentence]'));
+    expect(sentence.getAllByRole('button').map((b) => b.textContent)).toEqual(['3 you can open', '1 shared with you', '1 needs attention']);   // a phrase at zero is not shown
+    fireEvent.click(sentence.getByRole('button', { name: '1 needs attention' }));
     expect(p.onView).toHaveBeenCalledWith('attention');
-    expect(login('c1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Personal Section' })).toBeTruthy();
   });
 
-  // Personal is a button beside the title on a computer (11/26/2026): it shows that section alone.
-  it('the Personal button shows the Personal section alone, and a view brings the company logins back', () => {
-    const p = { ...props(), onPersonal: vi.fn() };
-    render(<LoginList {...p}><button type="button">Personal Section</button></LoginList>);
-    const off = () => [...document.querySelectorAll('.cv-company')].every((el) => el.className.includes('is-off'));
-    const btn = screen.getByRole('button', { name: 'Personal' });
-    expect(btn.getAttribute('aria-pressed')).toBe('false');
-    expect(off()).toBe(false);
-    fireEvent.click(btn);
-    expect(p.onPersonal).toHaveBeenCalledTimes(1);                                   // the section unlocks first when it has to
-    expect(btn.getAttribute('aria-pressed')).toBe('true');
-    expect(off()).toBe(true);
-    expect(document.querySelector('.cv-personal-slot').className).toContain('is-on');
-    expect(document.querySelector('[data-title]').textContent).toBe('Personal - private to you');
-    expect(document.querySelector('[data-rail] [aria-current]')).toBeNull();
-    fireEvent.click(within(document.querySelector('[data-rail]')).getByRole('button', { name: /All Logins/ }));
-    expect(off()).toBe(false);
-    expect(btn.getAttribute('aria-pressed')).toBe('false');
+  it('a site logo comes through our own cached copy first, never straight from an outside service', () => {
+    render(<LoginList {...props()} />);
+    const img = document.querySelector('[data-login="c2"] img.cv-site-icon');
+    expect(img.getAttribute('src')).toMatch(/\/external-links\/icon\?d=dcc\.godaddy\.com$/);
+    fireEvent.error(img);
+    expect(document.querySelector('[data-login="c2"] img.cv-site-icon').getAttribute('src')).toMatch(/^https:\/\/icon\.horse\//);
   });
 
   it('reads Favorites, Recently Used, All; one leading button a row; the rest on the row too', () => {

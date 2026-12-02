@@ -1049,6 +1049,12 @@ class NexusEmployee(Base):
     time_zone                = Column(String, default="")
     work_start               = Column(String, default="")
     work_end                 = Column(String, default="")
+    # Time Clock exemptions for this one person (Pranshu, 12/01/2026), set in
+    # People > Time & Scheduling. Each ADDS to the role / group flag of the same
+    # name on nexus_groups: exempt when the person's own flag or any group says so.
+    monitoring_exempt        = Column(Integer, default=0)
+    bod_exempt               = Column(Integer, default=0)
+    time_tracking_exempt     = Column(Integer, default=0)
 
 
 class HrRemovedIdentity(Base):
@@ -4439,6 +4445,7 @@ class VaultCredential(Base):
     totp_enc           = Column(String, default="")           # authenticator key, Fernet (vault_totp.py, Oct 29 2026)
     company_id         = Column(String, default="")           # home company (HrEntity id, Oct 29 2026) - grouping and the Overview filter; the wall follows the owner
     site_id            = Column(String, default="")           # the work site (HrWorkSite id) a site-specific login belongs to, "" = none (11/13/2026)
+    access_reviewed_at = Column(String, default="")           # ISO - the owner last said "Still Right" to who can open it (vault_review.py, 12/01/2026)
 
 
 class VaultPersonalCredential(Base):
@@ -4455,6 +4462,10 @@ class VaultPersonalCredential(Base):
     strength    = Column(String, default="strong")
     url         = Column(String, default="")           # the sign-in page (Oct 29 2026) - Open from My Logins
     created_at  = Column(String, default="")
+    # Browser-encrypted (Neil, 12/01/2026): the whole entry as ONE AES-GCM blob
+    # under the person's vault key, made in the browser. A row with a blob has
+    # empty name / username / note / url / secret_enc - the server cannot read it.
+    blob        = Column(String, default="")
 
 
 class VaultShareRequest(Base):
@@ -4544,6 +4555,14 @@ class VaultPersonalAuth(Base):
     email         = Column(String, primary_key=True)
     password_hash = Column(String, default="")
     updated_at    = Column(String, default="")
+    # Browser encryption (Neil, 12/01/2026). Set = this person's Personal Vault
+    # is encrypted in the browser: {v, iter, pwSalt, pwWrapped, rkSalt, rkWrapped}
+    # - salts, the iteration count and the vault key wrapped by the password and
+    # by the recovery key. password_hash then holds a hash of the VERIFIER (a
+    # separate derivation of the password), never bits that unwrap the key;
+    # recovery_hash the same for the recovery key.
+    vault_keys    = Column(JSON, nullable=True)
+    recovery_hash = Column(String, default="")
 
 
 class VaultPersonalUnlockSession(Base):

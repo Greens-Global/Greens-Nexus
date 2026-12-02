@@ -575,6 +575,36 @@ keep the diff minimal.
   captures nothing on the tab (`dev_notes._blocked`, `BuildModeApp`). People
   see "Passwords" for the place and "login" for one entry - never
   "Credentials" or "vault" in new copy (the Personal Vault keeps its name).
+  Security rules from the 12/01/2026 pass (Neil): Passwords refuses Act As
+  (`credvault._not_acting`, and the Approvals source lists nothing under it) -
+  a person's logins are their own; every Personal route, the list included,
+  is behind the unlock; Approve asks for the same code and step-up as Share;
+  the words for a request's length come from the server (`duration_label`),
+  never the requester; every code we send is counted atomically per try and
+  capped at 10 an hour; a code never rides in a bell (bells are phone
+  pushes); a guest from outside the company lists only the logins open to
+  them; every copied secret goes through the screen's `clip()` (wiped after
+  30 seconds, retried when Nexus gets the focus back).
+  **The Personal Vault is encrypted in the browser** (Neil, 12/01/2026: "Yes,
+  with a recovery key"; `credvault/personalCrypto.js`, WebCrypto only): a
+  random AES-GCM vault key per person, wrapped by the Personal Vault password
+  and by a one-time recovery key (PBKDF2-SHA256, 600,000 rounds, each split by
+  HKDF into the wrapping key and a separate VERIFIER - the server checks only
+  the verifier, stored hashed, and hands out the password-wrapped key after
+  it matches). Each entry is ONE blob of the whole entry; the server stores
+  salts, wrapped keys and blobs (`vault_personal_auth.vault_keys` /
+  `recovery_hash`, `vault_personal_credentials.blob`) and can read none of it.
+  The recovery key is shown once and nothing saves until "I saved my recovery
+  key" is ticked. Forgot the password: the recovery key re-wraps the same key
+  under a new password; without it, after the SMS / email code, the person can
+  only START OVER (hold to confirm) - every entry deleted. Nobody, a Super
+  Administrator included, can read or recover it. An entry still under the old
+  server key converts on the person's first unlock (`GET` / `POST
+  /credvault/personal/convert`, all or nothing, ids kept). The key lives in
+  memory only (never local / session storage or IndexedDB) and is forgotten
+  on lock. Never add a server-side decrypt path for a converted entry, never
+  send the password or the wrapping key to the server, never log a blob, key,
+  salt or verifier.
 - **Full Screen (Neil, 10/31/2026):** a working surface that needs room
   (the workflow builder, Operations) takes `components/FullScreenButton.jsx`
   - `useFullScreen('<module>')` folds the left navigation away and trims the
@@ -1542,6 +1572,32 @@ keep the diff minimal.
   library also holds the site itself (the fence, the gate, the buildings,
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
+
+- **Employee Compensation (Neil, 12/01/2026, `routers/accounting_compensation.py`,
+  `components/accounting/CompensationReport.jsx`):** what a person COST is the
+  Intacct ledger's (the lines carrying the employee); what they are PAID is
+  the pay setup in People, read by `GET /accounting/compensation/pay` through
+  Pay & Benefits' own history rule (`hr.rate_history_list`) - never a second
+  history rule, never the ledger for a rate. Neil's calls: whoever opens the
+  report (Accounting at Full, the identity check, no entity limit) also sees
+  pay and pay history - no new grant; Annualized Base is the hourly rate x
+  2,080 hours or the monthly salary x 12 (`COMP_ANNUAL_HOURS`), and a currency
+  is never converted or added to another. A rate is compared only with the
+  same kind of pay in the same currency (else the row says what changed).
+  Pay never lands on a ledger row whose People code names somebody else
+  (`withPay`). A person working here with a pay rate and nothing on the
+  ledger is a row that says so. Cost Per Hour Worked, Burden %, Overtime %
+  and Change From Prior Year % are worked out, so they do not drill down -
+  and Cost Per Hour shows only when Time Clock has hours for every month of
+  the person's in the range (`hourParts`). What is missing is said in plain
+  lines above the table - no tiles. **Import Earlier Pay History** (Pay
+  Changes; also needs `hr_comp` at Editor) writes `payroll_rate_history`, the
+  table every Time Sheet is priced from, under ONE rule: every imported day
+  is before the first day Nexus has for the person and the last imported
+  rate is the one Nexus already has from then, so no priced day changes
+  (`plan_pay_history`; `test_accounting_compensation_pay_import.py` walks
+  the punch days). Never loosen that rule - a change from a day Nexus
+  prices goes through People > Pay & Benefits.
 
 ## Asana — removed (Sep 2026)
 

@@ -1662,9 +1662,14 @@ export const api = {
   // Geofence Punch view (Sep 25): one person's located In/Out punches + fence circles for a period.
   timeGeofencePunches: (email, start, end) => req(`/timeclock/geofence-punches?email=${encodeURIComponent(email || '')}&start=${start || ''}&end=${end || ''}`),
   timeAdjustPunch:   (id, data)  => req(`/timeclock/punches/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  timeHistoryLoad:   (data)      => req('/timeclock/history/load', { method: 'POST', body: JSON.stringify(data) }),
+  timeHistoryUndo:   (email)     => req('/timeclock/history/undo', { method: 'POST', body: JSON.stringify({ email }) }),
+  timeSplitLeave:    (id, data)  => req(`/timeclock/punches/${id}/split-leave`, { method: 'POST', body: JSON.stringify(data) }),
   timeAddPunch:      (data)      => req('/timeclock/punches', { method: 'POST', body: JSON.stringify(data) }),
   // HR / Global Admin: the period's time sheet as a PDF to sign on paper (Neil, Oct 23).
   printTimeSheet:    (email, start) => reqBlob(`/timesheet-review/print?email=${encodeURIComponent(email || '')}&start=${encodeURIComponent(start || '')}`),
+  // Time Sheet exports (12/02/2026): who = one | active | all, no dates = all time. Two minutes: all time is a big file.
+  timeExport:        (p) => reqBlob(`/timeclock/export-time.csv?${new URLSearchParams(p).toString()}`, { timeoutMs: 180_000 }),
   timeExportCsv:     (start, end, mode) => reqBlob(`/timeclock/export.csv?start=${start || ''}&end=${end || ''}&mode=${mode || 'summary'}`),
   // QuickBooks Desktop time import (IIF TIMEACT rows) - Charmi imports this
   // instead of keying hours per employee by hand (Aug 21).
@@ -1881,7 +1886,7 @@ export const api = {
   cvRequests:       ()           => req('/credvault/requests'),
   cvApproveRequest: (id)         => req(`/credvault/requests/${id}/approve`, { method: 'POST' }),
   cvDenyRequest:    (id)         => req(`/credvault/requests/${id}/deny`, { method: 'POST' }),
-  cvLogs:           ()           => req('/credvault/logs'),
+  cvLogs:           (credId)     => req(`/credvault/logs${credId ? `?credId=${encodeURIComponent(credId)}` : ''}`),
   cvPersonal:       ()           => req('/credvault/personal'),
   cvPersonalCreate: (body)       => req('/credvault/personal', { method: 'POST', body: JSON.stringify(body) }),
   cvPersonalDelete: (id)         => req(`/credvault/personal/${id}`, { method: 'DELETE' }),
@@ -1891,10 +1896,10 @@ export const api = {
   cvOtpRequest:     (channel)    => req('/credvault/otp/request', { method: 'POST', body: JSON.stringify({ channel }) }),
   cvOtpVerify:      (challengeId, code) => req('/credvault/otp/verify', { method: 'POST', body: JSON.stringify({ challengeId, code }) }),
   cvPersonalLockStatus: ()       => req('/credvault/personal/lock/status'),
-  cvPersonalLockSetup:  (password) => req('/credvault/personal/lock/setup', { method: 'POST', body: JSON.stringify({ password }) }),
-  cvPersonalLockVerify: (password) => req('/credvault/personal/lock/verify', { method: 'POST', body: JSON.stringify({ password }) }),
+  cvPersonalLockSetup:  (vault) => req('/credvault/personal/lock/setup', { method: 'POST', body: JSON.stringify(vault) }),
+  cvPersonalLockVerify: (body)  => req('/credvault/personal/lock/verify', { method: 'POST', body: JSON.stringify(body) }),   // { verifier } - or { password } once, for a vault not yet encrypted
   cvPersonalLockForgot: (channel)  => req('/credvault/personal/lock/forgot', { method: 'POST', body: JSON.stringify({ channel }) }),
-  cvPersonalLockReset:  (challengeId, code, newPassword) => req('/credvault/personal/lock/reset', { method: 'POST', body: JSON.stringify({ challengeId, code, newPassword }) }),
+  cvPersonalLockReset:  (challengeId, code, newPassword, vault) => req('/credvault/personal/lock/reset', { method: 'POST', body: JSON.stringify({ challengeId, code, newPassword, ...vault }) }),
   cvTransfer:       (id, ownerEmail) => req(`/credvault/credentials/${id}/transfer`, { method: 'POST', body: JSON.stringify({ ownerEmail }) }),
   // Oct 14 2026 rebuild: ask for access, who has it, end a grant early,
   // the identity-check window, edit a personal credential.
@@ -1905,11 +1910,17 @@ export const api = {
   cvRevokeGrant:    (grantId)    => req(`/credvault/grants/${grantId}`, { method: 'DELETE' }),
   cvOtpStatus:      ()           => req('/credvault/otp/status'),
   cvPersonalUpdate: (id, body)   => req(`/credvault/personal/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  // The Personal Vault encrypted in the browser (12/01/2026, credvault/personalCrypto.js).
+  cvPersonalLockRecover:   (body) => req('/credvault/personal/lock/recover', { method: 'POST', body: JSON.stringify(body) }),
+  cvPersonalConvertSource: ()     => req('/credvault/personal/convert'),
+  cvPersonalConvert:       (body) => req('/credvault/personal/convert', { method: 'POST', body: JSON.stringify(body) }),
   // The department head's code for a change (11/13/2026, vault_head.py) and the import template.
   cvHeadCodeRequest: (body)      => req('/credvault/head-code/request', { method: 'POST', body: JSON.stringify(body) }),
   cvHeadCodeVerify:  (body)      => req('/credvault/head-code/verify', { method: 'POST', body: JSON.stringify(body) }),
   cvImportTemplate:  ()          => reqBlob('/credvault/import-template'),
   cvEndExternal:     (id)        => req(`/credvault/external-shares/${id}/end`, { method: 'POST' }),
+  // The yearly "who can open it - still right?" check (12/01/2026, vault_review.py).
+  cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──
   getDocFolders:      ()             => req('/documents/folders'),
@@ -2466,6 +2477,7 @@ export const api = {
   getAdsReport: ({ start, end, facility = '' }) => req(`/marketing/ads/report?${new URLSearchParams({ start, end, facility })}`),
   getAdsCampaigns: () => req('/marketing/ads/campaigns'),
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
+  getMarketingProperties: () => req('/marketing/ads/properties'),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).
@@ -2686,6 +2698,10 @@ export const api = {
   // 10/27 call (items 11-17): the report from the Intacct ledger, and the ledger lines behind one figure
   // (`accounts` = account numbers, "61903:d" / ":c" for one side only).
   getCompensationReport: (from, to) => req(`/accounting/compensation/report?from=${from}&to=${to}`, { timeoutMs: 120_000 }),
+  // 12/01/2026: hire date, tenure, the pay in force today and every pay change, per person in People.
+  getCompensationPay: () => req('/accounting/compensation/pay', { timeoutMs: 60_000 }),
+  // Pay history from before Nexus: checked (dryRun) or imported. Never retried - a second send would be a second import.
+  importCompensationPayHistory: (rows, dryRun = true) => req('/accounting/compensation/pay-history/import', { method: 'POST', body: JSON.stringify({ rows, dryRun }), timeoutMs: 120_000, noRetry: true }),
   getCompensationLines: ({ from, to, employees = [], accounts = [] }) => req(`/accounting/compensation/lines?from=${from}&to=${to}&employees=${encodeURIComponent(employees.join(','))}&accounts=${encodeURIComponent(accounts.join(','))}`, { timeoutMs: 120_000 }),
   // Flux Analysis review (Charmi, Oct 15): close (sign off) or reopen one
   // account's review - { entity, period, accountNo, closed }.

@@ -388,9 +388,15 @@ def _approver(db: Session, user: dict, ctx: dict) -> dict:
     team-read gate, plus a live approval delegation's people. Raises the
     gate's HTTPException for someone who approves nothing there."""
     if "approver" not in ctx:
-        from routers.timeclock import require_approval_read, require_team_read
+        # The WRITE gate, the one every decision route takes
+        # (require_approval_write: Manager and up, or an HR Editor grant).
+        # Neil, 12/02/2026: a Supervisor whose job role carries an HR Viewer
+        # grant saw another manager's team's requests in Approvals, with
+        # Approve buttons the server then refused - a row here is one the
+        # caller can decide.
+        from routers.timeclock import require_approval_read, require_team_write
         try:
-            ctx["approver"] = require_approval_read(user=require_team_read(user={**user}, db=db), db=db)
+            ctx["approver"] = require_approval_read(user=require_team_write(user={**user}, db=db), db=db)
         except HTTPException as e:
             ctx["approver"] = e
     if isinstance(ctx["approver"], HTTPException):
@@ -1566,10 +1572,12 @@ def _credvault_requests(db: Session, user: dict, ctx: dict) -> list:
     behind the vault's own grant. Decided HERE since 11/18/2026 (Neil): the
     vault's own Approvals tab is gone. Approve runs in place - the screen
     asks for the vault's code first (lib/approvalActions.js PREFLIGHT) and
-    the vault's approve route still checks it; Deny runs in place too. The
+    the vault's approve route checks it too (require_vault_otp); Deny runs in place too. The
     row's link opens the login itself."""
     from auth import require_module_grant
     from routers.credvault import list_requests
+    if user.get("acting_as"):            # Passwords refuses Act As (credvault._not_acting)
+        return []
     u = require_module_grant("credvault")(user={**user}, db=db)
     me = _me(user)
     out = []

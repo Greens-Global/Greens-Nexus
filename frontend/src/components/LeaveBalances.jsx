@@ -128,67 +128,145 @@ export function useMyLeaveBalance() {
   return [bal, load];
 }
 
-export function LeaveBalanceCard({ balance }) {
+// An employee's own balances (Neil, 12/01/2026: "shown very poorly ...
+// simplify it further"): ONE look on Workday's Overview and its Time Off
+// tab - a row per balance, the name, the figure and at most one quiet line,
+// hairlines between. No tiles, no eyebrows, no policy name, no hint lines
+// (Neil, 11/02/2026). The figure is what the person can still TAKE: the
+// balance less approved time off not yet taken - the same number
+// RequestBalanceHint checks a request against. `requests` (the person's own
+// time-off requests) names the booked days; `history` adds the folded
+// ledger (Time Off tab only); `onRequest` puts Request beside the title.
+const BAL_ROW = { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 16, padding: '12px 0', borderTop: '1px solid var(--line)' };
+const ROW_NAME = { fontSize: 14, fontWeight: 600, color: 'var(--ink)' };
+const ROW_FIG = { fontSize: 18, fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const ROW_LINE = { gridColumn: '1 / -1', fontSize: 13, color: 'var(--muted)', marginTop: 2 };
+const SHORT = { vacation: 'Vacation', sick: 'Sick' };
+
+// "8h 00m already booked for 12/22/2026" - the dates from the person's own
+// approved requests that draw from this bucket and have not ended.
+function bookedLine(hours, bucket, balance, requests, policy) {
+  if (!(hours > 0)) return '';
+  const today = new Date().toISOString().slice(0, 10);
+  const dates = (requests || [])
+    .filter(r => r && r.status === 'approved' && bucketOf(r.type, balance) === bucket
+      && String(r.endDate ?? r.end_date ?? r.startDate ?? r.start_date ?? '').slice(0, 10) >= today)
+    .map(r => String(r.startDate ?? r.start_date ?? '').slice(0, 10))
+    .filter(Boolean).sort();
+  const when = dates.length === 1 ? ` for ${day(dates[0])}`
+    : dates.length > 1 ? ` for ${day(dates[0])} and ${dates.length - 1} more` : '';
+  return `${fmtLeave(hours, policy)} already booked${when}`;
+}
+
+// "Use by 12/31/2026" - only when unused time expires at the year end.
+function expiryLine(balance, bucket) {
+  const y = balance?.yearEnd?.[bucket];
+  if (y) return !y.exempt && y.effectiveMode === 'reset' && y.nextClosing ? `Use by ${day(y.nextClosing)}` : '';
+  return bucket === 'sick' && balance?.sick?.expiresOn ? `Use by ${day(balance.sick.expiresOn)}` : '';
+}
+
+function BalanceRow({ name, figure, line, first }) {
+  return (
+    <div role="group" aria-label={name} style={{ ...BAL_ROW, ...(first ? { borderTop: 'none', paddingTop: 2 } : null) }}>
+      <span style={ROW_NAME}>{name}</span>
+      <span style={ROW_FIG}>{figure}</span>
+      {line && <span style={ROW_LINE}>{line}</span>}
+    </div>
+  );
+}
+
+// The folded ledger: "12/05/2026  Vacation earned  +2h 40m", newest first.
+const HIST_WORD = { opening: 'starting balance', accrual: 'earned', used: 'taken', adjust: 'adjusted',
+  expire: 'expired at year end', carryover: 'carried over' };
+function BalanceHistory({ balance }) {
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const names = { ...SHORT, ...Object.fromEntries((balance?.extraTypes || []).map(t => [t.id, t.name])) };
+  const rows = (balance?.entries || []).filter(e => e && Number(e.hours));
+  if (!rows.length) return null;
+  const shown = all ? rows : rows.slice(0, 10);
+  return (
+    <div style={{ marginTop: 6 }}>
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', background: 'none', padding: '4px 0', cursor: 'pointer', font: 'inherit', fontSize: 13, fontWeight: 600, color: 'hsl(var(--color-green))' }}>
+        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} History
+      </button>
+      {open && (
+        <div role="table" aria-label="Balance history" style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+          {shown.map(e => {
+            const h = Number(e.hours) || 0;
+            return (
+              <div role="row" key={e.id} style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) auto', columnGap: 14, padding: '7px 0', borderTop: '1px solid var(--line)' }}>
+                <span role="cell" style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>{day(e.date)}</span>
+                <span role="cell" style={{ color: 'var(--ink)' }}>{names[e.bucket] || e.bucket} {HIST_WORD[e.kind] || 'changed'}</span>
+                <span role="cell" style={{ whiteSpace: 'nowrap', textAlign: 'right', color: h > 0 ? 'hsl(var(--color-green))' : 'var(--ink)' }}>
+                  {h > 0 ? '+' : '-'}{fmtLeave(Math.abs(h), balance.policy)}
+                </span>
+              </div>
+            );
+          })}
+          {rows.length > shown.length && (
+            <button type="button" onClick={() => setAll(true)}
+              style={{ border: 'none', background: 'none', padding: '8px 0 0', cursor: 'pointer', font: 'inherit', fontSize: 13, color: 'var(--muted)' }}>
+              Show All {rows.length}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function LeaveBalanceCard({ balance, requests = null, history = false, onRequest = null, className = '', style = null }) {
+  const frame = className ? { ...style } : { ...CARD, ...style };
   if (balance === null) {
-    return <div style={CARD}><SkeletonBlocks count={1} height={54} /></div>;
+    return <div className={className} style={frame}><SkeletonBlocks count={2} height={22} /></div>;
   }
   if (!balance?.live) return null;      // HR hasn't set balances up yet
   // US-based contractors are benefit exempt (Visesh, Teams 11/02/2026) -
-  // no paid-leave card at all, instead of zeros they can never earn.
+  // no paid-leave balances at all, instead of zeros they can never earn.
   if (balance.benefitExempt) return null;
   const pol = balance.policy;
+  const rows = [];
+  for (const k of ['vacation', 'sick']) {
+    const x = balance[k];
+    if (!x || x.method === 'none') continue;
+    const upcoming = Number(x.upcoming) || 0;
+    const line = [bookedLine(upcoming, k, balance, requests, pol),
+      x.pending > 0 ? `${fmtLeave(x.pending, pol)} waiting for approval` : '',
+      expiryLine(balance, k)].filter(Boolean).join(' · ');
+    rows.push({ key: k, name: SHORT[k], figure: fmtLeave((Number(x.available) || 0) - upcoming, pol), line });
+  }
+  // Extra leave types (bereavement, floating holiday, jury duty, ...): the
+  // same rows, shown exactly when they were before (Phase 1C) - a
+  // tracked-only type always ("As taken", so the person knows the day is
+  // covered), the rest once they hold time, a grant, or time booked.
+  for (const t of balance.extraTypes || []) {
+    if (!t || t.method === 'none') continue;
+    const tracked = t.method === 'tracked_only';
+    if (!(tracked || (t.available || 0) > 0 || (t.upcoming || 0) > 0 || (t.pending || 0) > 0
+          || t.grant || t.eligible)) continue;
+    const upcoming = Number(t.upcoming) || 0;
+    const line = [tracked ? '' : bookedLine(upcoming, t.id, balance, requests, pol),
+      t.pending > 0 ? `${fmtLeave(t.pending, pol)} waiting for approval` : ''].filter(Boolean).join(' · ');
+    rows.push({ key: t.id, name: `${t.name}${t.paid === false ? ' (Unpaid)' : ''}`,
+      figure: tracked ? 'As taken' : fmtLeave((Number(t.available) || 0) - upcoming, pol), line });
+  }
+  if (!rows.length) return null;
   return (
-    <div style={CARD}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 12, flexWrap: 'wrap' }}>
-        <span className="wkc-chip"><CalendarClock size={14} /></span>
-        <span style={HD}>My Paid Time Off</span>
-        <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{pol?.name}</span>
+    <section className={className} style={frame} aria-label="Time Off">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <span style={{ flex: 1, fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>Time Off</span>
+        {onRequest && (
+          <button type="button" className="secondary-btn" onClick={onRequest} style={{ fontSize: 12, padding: '5px 12px' }}>Request</button>
+        )}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-        {['vacation', 'sick'].map(k => {
-          const x = balance[k] || {};
-          return (
-            <div key={k} style={{ border: '1px solid var(--wk-line2)', borderRadius: 12, padding: '11px 13px', background: 'var(--mist)' }}>
-              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: 'var(--muted)' }}>{LABEL[k]}</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--ink)', margin: '2px 0' }}>{fmtLeave(x.available, pol)}</div>
-              {/* No hint line here - the card shows the numbers only (Neil, 11/02/2026: remove the tooltips). */}
-              {(x.upcoming > 0 || x.pending > 0) && (
-                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
-                  {x.upcoming > 0 && <>{fmtLeave(x.upcoming, pol)} approved and coming up. </>}
-                  {x.pending > 0 && <>{fmtLeave(x.pending, pol)} waiting for approval.</>}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {/* Phase 1C: extra leave types the policy carries (bereavement,
-            floating holiday, jury duty, ...). Tracked-only types (jury
-            duty) always render so the person knows the day is covered.
-            Lump / per_hour / anniversary types render once they have a
-            balance, grant, or upcoming / pending time. */}
-        {(balance.extraTypes || []).filter(t => (
-          t && (t.method === 'tracked_only'
-                || (t.available || 0) > 0 || (t.upcoming || 0) > 0 || (t.pending || 0) > 0
-                || t.grant || t.eligible)
-        )).map(t => (
-          <div key={t.id} style={{ border: '1px solid var(--wk-line2)', borderRadius: 12, padding: '11px 13px', background: 'var(--mist)' }}>
-            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: 'var(--muted)' }}>
-              {t.name}{!t.paid && ' (unpaid)'}
-            </div>
-            <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--ink)', margin: '2px 0' }}>
-              {t.method === 'tracked_only' ? 'As taken' : fmtLeave(t.available, pol)}
-            </div>
-            {(t.upcoming > 0 || t.pending > 0) && (
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
-                {t.upcoming > 0 && <>{fmtLeave(t.upcoming, pol)} approved and coming up. </>}
-                {t.pending > 0 && <>{fmtLeave(t.pending, pol)} waiting for approval.</>}
-              </div>
-            )}
-          </div>
-        ))}
+      {/* A reading width, so a figure never sits a screen away from its name. */}
+      <div style={{ maxWidth: 640 }}>
+        {rows.map((r, i) => <BalanceRow key={r.key} name={r.name} figure={r.figure} line={r.line} first={i === 0} />)}
+        {history && <BalanceHistory balance={balance} />}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -216,7 +294,7 @@ export function RequestBalanceHint({ balance, type, hours }) {
   const over = hours > 0 && hours > have + 0.001;
   return (
     <div style={{ fontSize: 12, color: over ? '#b45309' : 'var(--muted)' }}>
-      {extra ? extra.name : LABEL[bucket]} balance: {fmtLeave(have, balance.policy)} available.
+      {extra ? extra.name : SHORT[bucket]} balance: {fmtLeave(have, balance.policy)} available.
       {over && <> This request is {fmtLeave(hours, balance.policy)} - the part over your balance would be unpaid.</>}
     </div>
   );
@@ -628,7 +706,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
         {pol.name} - started {b.startDate ? day(b.startDate) : 'date not on file'}, {(EMP_TYPES.find(([v]) => v === b.employmentType) || ['', b.employmentType || 'type not set'])[1]}.
         {' '}Vacation: {bucketHint(b, 'vacation', pol)} Sick: {bucketHint(b, 'sick', pol)}
         {b.vacation?.method === 'per_hour' && b.vacation.hoursPerYear > 0 && (
-          <> Earns {rateLine(b.vacation, pol)}, on {b.vacation.basis === 'paid' ? 'every paid hour' : 'hours worked'}.</>
+          <> Earns {rateLine(b.vacation, pol)}, on {b.vacation.basis === 'paid' ? 'every paid hour' : 'hours worked'}. From 11/29/2026: regular hours worked only - no sick, vacation or overtime hours.</>
         )}
       </div>
       {(b.openPeriods || []).map(op => (
@@ -762,7 +840,7 @@ function PoliciesEditor({ policies, builtIn, onSaved, toastOk, toastErr }) {
             {p.vacation?.method === 'per_hour' && (
               <label style={FIELD}><span style={LBL}>Earned On</span>
                 <select className="form-input" value={p.vacation.basis || 'worked'} onChange={e => upd(i, x => ({ ...x, vacation: { ...x.vacation, basis: e.target.value } }))} style={{ fontSize: 12 }}>
-                  <option value="worked">Hours Worked</option><option value="paid">Every Paid Hour (Sick and Vacation Too)</option>
+                  <option value="worked">Hours Worked</option><option value="paid">Every Paid Hour (Days Before 11/29/2026 Only)</option>
                 </select></label>
             )}
           </div>

@@ -314,3 +314,9 @@ AMA_PUSH_STALE_MINUTES = 15
 # CR-13: how many journal entries one "other side" read may ask for (the
 # screen asks for the page it shows).
 AMA_OFFSET_BATCH_MAX = 100
+
+# Neil, 12/01/2026 (plan approved with "Go"): Compensation's Annualized Base
+# is the hourly rate x 2,080 hours (40 hours x 52 weeks) or the monthly salary
+# x 12. It is the pay SETUP carried over a year, not what was paid - the
+# ledger columns say that. A currency is never converted or added to another.
+COMP_ANNUAL_HOURS = _env_int("NEXUS_COMP_ANNUAL_HOURS", 2080)

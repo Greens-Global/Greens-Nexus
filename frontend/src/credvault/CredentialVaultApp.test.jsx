@@ -12,7 +12,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 const calls = {
   cvCredentials: vi.fn(), cvRequests: vi.fn(), cvLogs: vi.fn(), cvOtpStatus: vi.fn(), cvAccess: vi.fn(),
   cvReveal: vi.fn(), cvRequest: vi.fn(), cvApproveRequest: vi.fn(), cvDenyRequest: vi.fn(), cvCopied: vi.fn(),
-  getProjectDepartments: vi.fn(), getPeopleDirectory: vi.fn(), cvPersonal: vi.fn(),
+  getProjectDepartments: vi.fn(), getPeopleDirectory: vi.fn(), cvPersonal: vi.fn(), cvPersonalLockStatus: vi.fn(() => Promise.resolve({ hasPassword: true })),
 };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => (...a) => (calls[k] ? calls[k](...a) : Promise.resolve({})) }) }));
 vi.mock('../contexts/RoleContext', () => ({
@@ -45,6 +45,7 @@ beforeEach(() => {
   calls.getProjectDepartments.mockResolvedValue([{ name: 'Accounting' }, { name: 'IT' }]);
   calls.getPeopleDirectory.mockResolvedValue([{ email: 'olive@x.com', name: 'Olive Owner' }, { email: 'ben@x.com', name: 'Ben Builder' }]);
   calls.cvPersonal.mockResolvedValue([]);
+  calls.cvPersonalLockStatus.mockResolvedValue({ hasPassword: true });
   try { localStorage.clear(); } catch { /* none */ }
 });
 
@@ -65,7 +66,7 @@ describe('Passwords', () => {
     // Olive owns Stripe (no backup owner); Ben asks for it; Jira is not hers to open.
     expect(sentence().textContent).toBe('1 you can open - 1 yours - 1 has no backup owner - 1 request waiting');
     expect(screen.getByText(/Verified until/)).toBeTruthy();
-    expect(document.querySelector('.cv-main [data-personal="locked"] button')).toBeTruthy();   // folded and locked, in the same list
+    expect(screen.getByRole('button', { name: /Personal/ })).toBeTruthy();               // folded and locked, in the same list
   });
 
   it('copies from the row, never shows the password, and opens the login as a sheet', async () => {
@@ -146,7 +147,7 @@ describe('Passwords', () => {
     fireEvent.click(screen.getByRole('button', { name: '1 needs attention' }));
     expect(row('c1')).toBeNull();
     expect(row('c4')).toBeTruthy();
-    expect(document.querySelector('.cv-personal-slot').hidden).toBe(true);            // a filtered list is company logins only
+    expect(screen.queryByRole('button', { name: /Personal/ })).toBeNull();            // a filtered list is company logins only
     fireEvent.click(screen.getByRole('button', { name: '1 needs attention' }));
     expect(row('c1')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '1 yours' }));

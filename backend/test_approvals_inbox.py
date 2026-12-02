@@ -602,6 +602,37 @@ class InboxCase(unittest.TestCase):
     def _rows(self, who, kind):
         return [r for r in self._inbox(who)["rows"] if r["kind"] == kind]
 
+    def test_an_hr_viewer_sees_requests_but_decides_none(self):
+        """Neil, 12/02/2026: a Supervisor with HR Viewer through their job
+        role had Approve on another manager's team's requests - a click the
+        server refuses. Approvals lists only what the caller can decide, and
+        the Time Off list says it cannot be decided; an HR Editor still can."""
+        viewer = "rex.ai@greensglobal.com"
+        self.db.add(models.NexusEmployee(id="id-Rex", work_email=viewer, first_name="Rex", last_name="Test",
+                                         status="active", company=ENTITY))
+        self.db.add(models.NexusRole(email=viewer, role="supervisor", assigned_by="test"))
+        self._time_off("to-v", EMP)
+        self.db.commit()
+        auth._role_cache.clear()
+        self._grant("g-ai-hrview", viewer, "hr:viewer")
+        self.assertEqual(self._rows(viewer, "time_off"), [])
+        listed = {t["id"]: t for t in self.client.get("/timeclock/timeoff").json()}
+        self.assertIn("to-v", listed)                       # still reads it
+        self.assertFalse(listed["to-v"]["canDecide"])       # no Approve
+        self._as(viewer)
+        self.assertEqual(self.client.patch("/timeclock/timeoff/to-v", json={"status": "approved"}).status_code, 401)
+        self.assertEqual(self.db.query(models.TimeOffRequest).filter_by(id="to-v").one().status, "pending")
+        # The manager still decides, and an HR Editor grant still decides.
+        self.assertEqual([r["key"] for r in self._rows(MGR, "time_off")], ["time_off:to-v"])
+        self.db.query(models.NexusGroup).filter_by(id="g-ai-hrview").update({"allowed_modules": "hr:editor"})
+        self.db.commit()
+        import cache
+        cache.module_grants.invalidate()
+        self.assertEqual([r["key"] for r in self._rows(viewer, "time_off")], ["time_off:to-v"])
+        listed = {t["id"]: t for t in self.client.get("/timeclock/timeoff").json()}
+        self.assertTrue(listed["to-v"]["canDecide"])
+
+
     def test_task_approvals_wait_on_the_assignee(self):
         for tid, who, deleted in (("t1", MGR, ""), ("t2", MGR2, ""), ("t3", MGR, "2026-10-20"), ("t4", MATE, "")):
             self.db.add(models.Task(id=tid, code=tid, title="Approve the Q4 budget", type="approval",

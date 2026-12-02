@@ -5,7 +5,8 @@ import BusinessProfilePage from './reputation/BusinessProfilePage';
 import InsightsPage from './insights/InsightsPage';
 import SeoPage from './seo/SeoPage';
 import LeadsPage from './leads/LeadsPage';
-import { ALL_PROPERTIES, FACILITIES } from './shared/facilities';
+import { ALL_PROPERTIES } from './shared/facilities';
+import { useProperties } from './shared/useProperties';
 import { lastNDays, thisMonth, todayISO } from './shared/utils';
 import { MarketingLive } from './shared/liveContext';
 import { SHOW_SAMPLES, tabAvailable } from './shared/samples';
@@ -62,7 +63,7 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
     api.getAdBudgets()
       .then((saved) => {
         if (live && saved && Object.keys(saved).length) {
-          setSavedBudgets({ ...Object.fromEntries(FACILITIES.map((f) => [f, 0])), ...saved });
+          setSavedBudgets(saved);
         }
       })
       .catch(() => {});
@@ -114,7 +115,8 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
     onClearAction: () => setAction(null),
   };
 
-  const isLive = useMemo(() => ({ gbp: !!gbpSummary }), [gbpSummary]);
+  const properties = useProperties();
+  const isLive = useMemo(() => ({ gbp: !!gbpSummary, properties }), [gbpSummary, properties]);
 
   let page;
   if (tab === 'reputation') page = <ReputationPage {...sharedProps} />;

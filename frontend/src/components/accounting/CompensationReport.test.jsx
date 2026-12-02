@@ -35,6 +35,8 @@ vi.mock('../../api', () => ({
     getCompensationReport: vi.fn(async () => report),
     getCompensationPeople: vi.fn(async () => hours),
     getCompensationLines: vi.fn(async () => ledgerLines),
+    // 12/01/2026: the pay setup from People; nobody in it unless a test says so.
+    getCompensationPay: vi.fn(async () => ({ asOf: '2026-12-01', annualHours: 2080, historyFrom: '', people: [], gaps: { noStartDate: [], noRate: [] } })),
     getPeopleDirectory: vi.fn(async () => []),
   },
   withFreshReads: (fn) => fn(),
@@ -82,8 +84,8 @@ describe('CompensationReport', () => {
     expect(mainCard().parentElement).toBe(stack);
     expect(screen.queryByText('Payroll Expense on the Ledger')).toBeNull();
     expect(stack.querySelectorAll('.acct-stack-card')).toHaveLength(1);
-    // By Employee / By Company / By Department stay at the top.
-    expect(within(screen.getByRole('group', { name: 'View' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['By Employee', 'By Company', 'By Department']);
+    // By Employee / By Company / By Department stay at the top; Pay Changes joined them (12/01/2026).
+    expect(within(screen.getByRole('group', { name: 'View' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['By Employee', 'By Company', 'By Department', 'Pay Changes']);
     const css = fs.readFileSync(path.join(__dirname, '..', '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
     expect(css).toContain('.acct-sticky-head.acct-sticky-head thead { position: sticky; top: 0; z-index: 3; }');
     expect(mainCard().querySelector('table').classList.contains('acct-sticky-head')).toBe(true);

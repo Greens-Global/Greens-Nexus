@@ -148,6 +148,25 @@ class ScopeTests(_Case):
             self.assertTrue(google_ads.status(self.db)["needsReconnect"])
 
 
+class PropertyTests(_Case):
+    def setUp(self):
+        super().setUp()
+        for m in (models.CubbyFacility, models.MarketingGbpLocation, models.MarketingAdBudget):
+            self.db.query(m).delete()
+        self.db.commit()
+
+    def test_the_cubby_sites_then_any_name_still_in_use(self):
+        self.assertEqual(google_ads.properties(self.db), [])        # Cubby has not synced
+        for i, (name, on) in enumerate((("Greens Storage Murrieta", True), ("Greens Storage Valley Center", True),
+                                        ("Greens Storage Old", False), ("Greens Storage", True))):
+            self.db.add(models.CubbyFacility(facility_id=f"f{i}", name=name, enabled=on))
+        self.db.add(models.MarketingAdBudget(facility_name="Greens Georgetown", monthly_budget=50))
+        self.db.add(models.MarketingAdBudget(facility_name="Greens Nowhere", monthly_budget=0))
+        self.db.add(models.MarketingGbpLocation(id="locations/1", title="x", facility_name="Greens Murrieta"))
+        self.db.commit()
+        self.assertEqual(google_ads.properties(self.db), ["Greens Murrieta", "Greens Valley Center", "Greens Georgetown"])
+
+
 class StateTests(_Case):
     def test_ads_state_round_trips_and_a_business_profile_state_is_refused(self):
         self.assertEqual(google_ads.consume_state(google_ads.issue_state("Admin@GreensGlobal.com")), ADMIN)

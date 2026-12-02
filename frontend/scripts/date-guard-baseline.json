@@ -97,12 +97,6 @@
   "components/TypedFieldInput.jsx": {
     "type=\"date\"": 1
   },
-  "credvault/CredentialForm.jsx": {
-    "type=\"date\"": 1
-  },
-  "credvault/CredentialVaultApp.jsx": {
-    "type=\"date\"": 2
-  },
   "dashboard/essentials/Announcements.jsx": {
     "type=\"date\"": 1
   },

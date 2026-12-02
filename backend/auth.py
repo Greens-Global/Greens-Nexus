@@ -351,6 +351,15 @@ _EXTERNAL_BASE_PREFIXES = (
     # own party (party.email == caller, else 404 - esign._my_party). The rest
     # of /esign (sending, templates, every envelope) still needs Documents.
     "/esign/mine",
+    # A guest on payroll reads their OWN paid time off and weather calls
+    # (Charmi, 12/02/2026: employees who sign in as guests saw no sick or
+    # vacation hours on Workday; the balance call was refused here and the
+    # card read it as "not set up"). Each route
+    # answers only the signed-in person: /leave-balances/me reads the caller's
+    # own email, /weather-call/mine and /my-prefs the caller's own rows. The
+    # rest of /leave-balances (HR's tables, corrections) stays closed.
+    "/leave-balances/me",
+    "/weather-call/mine", "/weather-call/my-prefs",
 )
 
 # Module id -> the API prefixes that module's grant opens for an EXTERNAL

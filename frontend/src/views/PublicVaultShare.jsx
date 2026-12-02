@@ -135,7 +135,7 @@ export default function PublicVaultShare({ token }) {
           <p style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, color: muted, margin: 0 }}><Clock size={14} /> Available for {leftText} more - then this page clears.</p>
           <Field label="Username" value={shown.username} />
           <Field label="Password" value={shown.secret} secret />
-          {shown.totp && <Field label="Authenticator Code (changes every 30 seconds)" value={shown.totp.code} />}
+          {shown.totp && <Field label={`Authenticator Code (changes every ${shown.totp.period || 30} seconds)`} value={shown.totp.code} />}
           <Field label="Link" value={shown.url} href={shown.url} />
           <p style={{ fontSize: 12, color: muted, marginTop: 16 }}>Do not save this password anywhere else. Every view is recorded.</p>
         </>)}

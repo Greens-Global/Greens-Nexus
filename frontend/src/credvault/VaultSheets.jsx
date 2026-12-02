@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { X, Search, CheckCircle2, XCircle, ChevronRight } from "lucide-react";
 import { useDialogFocus, trapTab } from "../lib/useDialogFocus";
 import { formatDateTime } from "../lib/datetime";
-import { DateField } from "../tasks/components";
+import { DateField, useEscapeLayer } from "../tasks/components";
 import { agoLabel, actionTone, Pager } from "./vaultShared";
 import { logMatches } from "./vaultModel";
 import { Monogram } from "./vaultCards";
@@ -21,11 +21,7 @@ const LOG_PAGE = 20;           // Activity rows per page (Pranshu, Oct 29 2026)
 function Sheet({ title, meta, onClose, children }) {
   const panel = useRef(null);
   useDialogFocus(panel);
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".cv-modal-overlay, .nx-overlay")) onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeLayer(() => onClose());   // only when nothing is open on top of it
   return (
     <>
       <div className="cv-drawer-overlay" onMouseDown={onClose} />

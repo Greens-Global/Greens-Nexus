@@ -61,9 +61,9 @@ function buildPostsForFacility(facility, rng) {
 
 const CATEGORIES = ['EXTERIOR', 'INTERIOR', 'TEAM']
 
-// Fairfield and Georgetown are our smallest, least-staffed properties - a
+// In the sample, Fairfield and Murrieta play the least-staffed properties - a
 // realistic candidate for a stale, unmaintained photo gallery.
-const STALE_FACILITIES = new Set(['Greens Fairfield', 'Greens Georgetown'])
+const STALE_FACILITIES = new Set(['Greens Fairfield', 'Greens Murrieta'])
 
 function buildPhotosForFacility(facility, rng) {
   const count = 8 + Math.floor(rng() * 5)

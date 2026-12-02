@@ -446,7 +446,8 @@ def _get_my_vault_credentials(user: dict, db: Session, **_args) -> dict:
             {"cred_name": cred_names.get(g.cred_id), "granted_by": g.granted_by, "expires_at": g.expires_at}
             for g in shared
         ],
-        "personal": [{"name": p.name, "type": p.type} for p in personal],
+        # An entry encrypted in the browser (12/01/2026) has no readable name here.
+        "personal": [{"name": p.name, "type": p.type} for p in personal if not p.blob],
     }
 
 

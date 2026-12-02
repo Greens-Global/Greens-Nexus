@@ -536,6 +536,25 @@ def map_campaigns(db: Session, changes: list, actor: str) -> list:
     return campaigns_for_mapping(db)
 
 
+def properties(db: Session) -> list:
+    """The properties Marketing files figures under: every live Cubby site,
+    "Greens Storage Murrieta" as "Greens Murrieta" (the names the mappings and
+    budgets already use), then any other name still in use, so an old mapping
+    or budget stays visible and can be moved. Empty until Cubby has synced."""
+    sites = []
+    for (name,) in db.query(models.CubbyFacility.name).filter(models.CubbyFacility.enabled.is_(True)):
+        short = " ".join((name or "").replace("Greens Storage", "").strip(" -,").split())
+        if short:
+            sites.append(short if short.lower().startswith("greens ") else f"Greens {short}")
+    sites = sorted(set(sites))
+    if not sites:
+        return []
+    used = {c.facility_name for c in db.query(models.MarketingAdsCampaign).filter(models.MarketingAdsCampaign.status != "REMOVED")}
+    used |= {x.facility_name for x in db.query(models.MarketingGbpLocation).all()}
+    used |= {b.facility_name for b in db.query(models.MarketingAdBudget).all() if b.monthly_budget}
+    return sites + sorted(n for n in used if n and n not in sites)
+
+
 def get_budgets(db: Session) -> dict:
     return {b.facility_name: b.monthly_budget or 0 for b in db.query(models.MarketingAdBudget).all()}
 

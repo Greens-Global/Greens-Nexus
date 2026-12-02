@@ -5,7 +5,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 // Permanently in the drawer, and Delete on a Personal Vault row, are row
 // holds of HOLD_RECORD_MS - no dialog in front of them any more.
 const api = vi.hoisted(() => ({
-  cvAccess: vi.fn(), cvRevokeGrant: vi.fn(), cvPersonal: vi.fn(), cvPersonalDelete: vi.fn(), cvTotp: vi.fn(),
+  cvAccess: vi.fn(), cvRevokeGrant: vi.fn(), cvPersonal: vi.fn(), cvPersonalDelete: vi.fn(), cvTotp: vi.fn(), cvPersonalLockStatus: vi.fn(() => Promise.resolve({ hasPassword: true })),
 }));
 vi.mock('../api', () => ({ api }));
 vi.mock('./vaultShared', async (importOriginal) => ({
@@ -34,6 +34,7 @@ const press = (el) => fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   api.cvAccess.mockResolvedValue({ grants: [{ id: 'g1', name: 'Ben Builder', expiresAt: Date.now() + 3600000 }], pending: [], heads: [] });
+  api.cvPersonalLockStatus.mockResolvedValue({ hasPassword: true });
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -114,6 +115,7 @@ describe('Personal Vault delete', () => {
     const flash = vi.fn();
     render(<><DialogHost /><PersonalVault myEmail="olive@x.com" flash={flash} /></>);
     fireEvent.click(await screen.findByRole('button', { name: /Unlock/ }));
+    expect(api.cvPersonal).not.toHaveBeenCalled();             // locked: the list is not even asked for (12/01/2026)
     fireEvent.click(screen.getByRole('button', { name: 'Mock Unlock' }));
     const btn = await screen.findByRole('button', { name: 'Delete Home Wi-Fi, press and hold' });
     await act(async () => { fireEvent.click(btn); });

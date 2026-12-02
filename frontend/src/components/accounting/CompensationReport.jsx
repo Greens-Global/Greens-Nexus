@@ -13,14 +13,16 @@ import { linesFile } from './linesExport';
 import { formatDate } from '../../lib/datetime';
 import { isStepUpRequired, StepUpNeeded } from '../../stepup/StepUp';
 import {
-  buildingHint, combine, drillSpec, emptyReason, groupRows, HOUR_COLUMNS, hoursOf, hoursRange, lineLabel, LINES, loadErrorMessage,
-  monthsBetween, payTypeLabel, periodLabel, rateLabel, statementRows, statementTable, visibleRows, VIEWS, withHours,
+  annualBaseTotals, buildingHint, changeText, combine, drillSpec, employmentLabel, emptyReason, gapNotes, groupRows, HOUR_COLUMNS, hoursOf,
+  hoursRange, insight, INSIGHT_COLUMNS, lineLabel, LINES, loadErrorMessage, monthsBetween, payChangeRows, payFacts, payMoney, payTypeLabel,
+  payUnit, pctText, periodLabel, rowKey, statementRows, statementTable, tenureText, visibleRows, VIEWS, withHours, withPay, withRange,
 } from './compensationModel';
 import { COMP_REQUEST_TIMEOUT_MS } from './assumptions';
 import { ColumnFilterRow, ColumnFiltersEmpty, useColumnFilters } from './columnFilters';
 import { filterCellOf, filterColumnsOf } from './viewFilterColumns';
 import SidePanel from './SidePanel';
 import LinesPanel from './LinesPanel';
+import PayHistoryImport from './PayHistoryImport';
 import { parkDrillReturn, requestReportDrill, takeDrillReturn } from './drill';
 import { Avatar, DateField } from '../../tasks/components';
 import { formatHM, formatHoursHM } from '../../lib/hoursText';
@@ -39,6 +41,20 @@ import { WarnMark } from './warnMark';
 // ledger lines behind it (item 17). Wages for everyone are payroll figures:
 // the screen is only offered at the Full level on Accounting, and the backend
 // also asks for a fresh identity check (step-up).
+//
+// Neil, 12/01/2026 ("pull in employee rate history and tenure with the company
+// as well as current salary or pay details / make it robust and effective and
+// helpful"): beside the ledger's figures each person now carries their hire
+// date and tenure, the pay in force today with its Annualized Base and their
+// last pay change (People's pay setup, read under this report's own gate);
+// their report opens with those and the whole pay history; Pay Changes lists
+// every change that took effect in the months asked; four worked-out columns
+// (Cost Per Hour Worked, Burden %, Overtime %, Change From Prior Year %) read
+// the figures already on the row; people working here with a pay rate and
+// nothing on the ledger are rows that say so; and one quiet block says what
+// People or the ledger is missing. The worked-out columns and the pay setup
+// are not posted amounts, so they do not drill down (the house rule's
+// exception) - every ledger amount still does.
 
 const MAX_MONTHS = 12;
 const RETURN = 'compensation';
@@ -70,6 +86,8 @@ const pct = (n) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits:
 // one set per grouping. Hours compare as numbers, every line of the report as
 // an amount; the detail lines start hidden (Columns shows them).
 function compColumns(grouping) {
+  if (grouping === 'changes') return CHANGE_COLUMNS;
+  const worked = INSIGHT_COLUMNS.map((c) => ({ key: c.key, label: c.label, type: c.type, off: !c.shown, value: (r) => insight(r)[c.key] ?? '', text: (r) => insightText(c, insight(r)[c.key]) }));
   const hours = HOUR_COLUMNS.map((c) => ({ key: c.key, label: c.label, type: 'number', total: true, value: (r) => hoursOf(r[c.key]), text: (r) => (r[c.key] ? hrs(r[c.key]) : '') }));
   const money = LINES.map((l) => ({ key: l.key, label: l.label, type: 'amount', total: true, off: !l.shown, value: (r) => Number(r.cur?.[l.key]) || 0, text: (r) => formatAmount(r.cur?.[l.key] || 0) }));
   if (grouping === 'people') {
@@ -78,18 +96,51 @@ function compColumns(grouping) {
       { key: 'company', label: 'Company', text: (r) => r.companyName || '' },
       { key: 'department', label: 'Department', text: (r) => r.department || '' },
       { key: 'title', label: 'Title', off: true, text: (r) => r.title || '' },
-      { key: 'payType', label: 'Pay Type (Time Clock)', off: true, text: (r) => payTypeLabel(r.payType) },
-      { key: 'rate', label: 'Rate (Time Clock)', off: true, type: 'amount', value: (r) => Number(r.rate) || 0, text: (r) => (r.rate ? formatAmount(r.rate) : '') },
-      ...hours, ...money,
+      // 12/01/2026: the pay setup and tenure from People. Pay Type and the rate keep their
+      // keys (saved views name them); the rate is now the one in force today, shown by default.
+      { key: 'startDate', label: 'Hire Date', type: 'date', value: (r) => r.pay?.startDate || '', text: (r) => (r.pay?.startDate ? formatDate(r.pay.startDate) : '') },
+      { key: 'tenure', label: 'Tenure', type: 'number', value: (r) => r.pay?.tenureMonths ?? '', text: (r) => tenureText(r.pay?.tenureMonths),
+        exportAs: [{ label: 'Tenure', width: 130, get: (r) => tenureText(r.pay?.tenureMonths) }, { label: 'Tenure (Months)', num: true, width: 90, get: (r) => r.pay?.tenureMonths ?? '' }] },
+      { key: 'employmentType', label: 'Employment Type', off: true, text: (r) => employmentLabel(r.pay?.employmentType) },
+      { key: 'payType', label: 'Pay Type', off: true, text: (r) => payTypeLabel(payOf(r).payType) },
+      { key: 'rate', label: 'Current Rate', type: 'amount', value: (r) => Number(payOf(r).rate) || '', text: (r) => (payOf(r).rate ? formatAmount(payOf(r).rate) : ''),
+        exportAs: [{ label: 'Current Rate', num: true, width: 100, get: (r) => Number(payOf(r).rate) || '' }, { label: 'Rate Is', width: 80, get: (r) => payUnit(payOf(r).payType) },
+          { label: 'Currency', width: 70, get: (r) => (payOf(r).rate ? payOf(r).currency || 'USD' : '') }, { label: 'Rate Effective', width: 100, get: (r) => (r.pay?.rateEffective ? formatDate(r.pay.rateEffective) : '') }] },
+      { key: 'annualBase', label: 'Annualized Base', type: 'amount', value: (r) => Number(r.pay?.annualBase) || '', text: (r) => (r.pay?.annualBase ? formatAmount(r.pay.annualBase) : '') },
+      { key: 'lastChange', label: 'Last Pay Change', type: 'date', value: (r) => r.pay?.lastChange?.effectiveDate || '', text: (r) => (r.pay?.lastChange?.effectiveDate ? formatDate(r.pay.lastChange.effectiveDate) : ''),
+        exportAs: [{ label: 'Last Pay Change', width: 100, get: (r) => (r.pay?.lastChange?.effectiveDate ? formatDate(r.pay.lastChange.effectiveDate) : '') },
+          { label: 'Last Change Amount', num: true, width: 100, get: (r) => r.pay?.lastChange?.change ?? '' }, { label: 'Last Change %', num: true, width: 90, get: (r) => r.pay?.lastChange?.pct ?? '' }] },
+      { key: 'monthsSinceChange', label: 'Months Since Pay Change', type: 'number', off: true, value: (r) => r.pay?.monthsSinceChange ?? '', text: (r) => (r.pay?.monthsSinceChange == null ? '' : String(r.pay.monthsSinceChange)) },
+      ...hours, ...money, ...worked,
     ];
   }
   const head = grouping === 'company' ? 'Company' : 'Department';
   return [
     { key: 'label', label: head, fixed: true, text: (r) => r.label || '' },
     { key: 'people', label: 'Employees', type: 'number', total: true, value: (r) => Number(r.people) || 0, text: (r) => String(r.people ?? '') },
-    ...hours, ...money,
+    ...hours, ...money, ...worked,
   ];
 }
+// The pay setup on a row: People's, else Time Clock's for the period (a ledger row with no People match has neither).
+const payOf = (r) => (r.pay && Number(r.pay.rate) > 0 ? r.pay : { payType: r.payType, rate: r.rate, currency: r.currency });
+const insightText = (c, v) => (v == null ? '' : c.type === 'amount' ? formatAmount(v) : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`);
+// Pay Changes (12/01/2026): one row per change that took effect in the months asked.
+const CHANGE_COLUMNS = [
+  { key: 'name', label: 'Employee', fixed: true, text: (r) => r.name || '', exportAs: [{ label: 'Employee', width: 160, get: (r) => r.name }, { label: 'Employee ID', width: 80, get: (r) => r.code }] },
+  { key: 'company', label: 'Company', text: (r) => r.companyName || '' },
+  { key: 'department', label: 'Department', text: (r) => r.department || '' },
+  { key: 'title', label: 'Title', off: true, text: (r) => r.title || '' },
+  { key: 'effectiveDate', label: 'Effective Date', type: 'date', value: (r) => r.effectiveDate, text: (r) => formatDate(r.effectiveDate) },
+  { key: 'kind', label: 'What Changed', text: (r) => r.kind },
+  { key: 'payType', label: 'Pay Type', text: (r) => payTypeLabel(r.payType) },
+  { key: 'previous', label: 'From', type: 'amount', value: (r) => r.previous ?? '', text: (r) => (r.previous == null ? '' : formatAmount(r.previous)) },
+  { key: 'rate', label: 'To', type: 'amount', value: (r) => r.rate, text: (r) => formatAmount(r.rate) },
+  { key: 'change', label: 'Change', type: 'amount', value: (r) => r.change ?? '', text: (r) => (r.change == null ? '' : formatAmount(r.change)) },
+  { key: 'pct', label: 'Change %', type: 'number', value: (r) => r.pct ?? '', text: (r) => pctText(r.pct) },
+  { key: 'currency', label: 'Currency', off: true, text: (r) => r.currency || 'USD' },
+  { key: 'changedBy', label: 'Entered By', text: (r) => r.changedBy || '' },
+  { key: 'changedAt', label: 'Entered On', type: 'date', off: true, value: (r) => String(r.changedAt || '').slice(0, 10), text: (r) => (r.changedAt ? formatDate(r.changedAt) : '') },
+];
 
 // 10/27: the boxes under the headings (columnFilters.jsx, as on MRE). The
 // Employee box also finds the employee ID shown under the name.
@@ -100,6 +151,8 @@ const compFilterColumns = (columns) => filterColumnsOf(columns, { instead: { nam
 // scroll UNDER the pinned name rather than through it.
 const PINNED = new Set(['name', 'label']);
 const pin = { position: 'sticky', left: 0, zIndex: 1 };
+// 12/01/2026: with the pay columns beside it the name was squeezed to one word a line; it keeps room for a name and its note.
+const NAME_MIN = 210;
 const filterCell = (col) => filterCellOf(PINNED.has(col.key) ? col.key : '')(col);
 
 /** Item 18: "just like dot dot dot that is loading" - never the pale blocks, never a blank screen. */
@@ -134,6 +187,9 @@ export default function CompensationReport() {
   const [state, setState] = useState({ loading: true, error: '', stepUp: false });
   const [hours, setHours] = useState(null);
   const [hoursState, setHoursState] = useState({ loading: true, error: '' });
+  // People's pay setup and tenure (12/01/2026): as of today, so it is read once and again on Sync.
+  const [pay, setPay] = useState(null);
+  const [payError, setPayError] = useState('');
   const [panel, setPanel] = useState(null);
   const [busy, setBusy] = useState('');
   // Item 05 (fix 10/24): the screen is as tall as the window; the table scrolls in its own card (style.css .acct-fit-stack).
@@ -166,10 +222,15 @@ export default function CompensationReport() {
       .then((d) => { setHours(d); setHoursState({ loading: false, error: '' }); })
       .catch((e) => setHoursState({ loading: false, error: isStepUpRequired(e) ? '' : loadErrorMessage(e, monthsBetween(hr[0], hr[1])) }));
   }, []);
+  // A failed read never blanks the ledger's figures: the pay columns stay empty and a line says why.
+  const loadPay = useCallback(() => api.getCompensationPay()
+    .then((d) => { setPay(d); setPayError(''); })
+    .catch((e) => setPayError(isStepUpRequired(e) ? '' : (e?.message || 'Could not read pay and tenure from People.'))), []);
   useEffect(() => { loadReport(asked); loadHours(asked); }, [asked, loadReport, loadHours]);
-  // Sync reads the ledger fresh (a correction made in Intacct shows, item 11) and the hours again.
-  const sync = useTableSync(useCallback(() => Promise.all([loadReport(asked, true), loadHours(asked, true)]), [asked, loadReport, loadHours]));
-  const reloadAll = () => { loadReport(asked); loadHours(asked); };
+  useEffect(() => { loadPay(); }, [loadPay]);
+  // Sync reads the ledger fresh (a correction made in Intacct shows, item 11), the hours and the pay setup again.
+  const sync = useTableSync(useCallback(() => Promise.all([loadReport(asked, true), loadHours(asked, true), loadPay()]), [asked, loadReport, loadHours, loadPay]));
+  const reloadAll = () => { loadReport(asked); loadHours(asked); loadPay(); };
 
   // 10/30 (Neil: "What does this RUN REPORT do? If nothing then please take
   // it out"): no button - a valid range runs itself after a beat, so picking
@@ -186,10 +247,19 @@ export default function CompensationReport() {
   // Customize > Show Inactive Employees is on (off by default, kept per person).
   const [prefs, setPrefs] = useAccountingPrefs();
   const showInactive = !!prefs.compShowInactive;
-  const merged = useMemo(() => withHours(report?.people, hours), [report, hours]);
+  const paid = useMemo(() => withPay(report?.people, pay, { to: report?.to }), [report, pay]);
+  const merged = useMemo(() => {
+    const m = withHours(paid.rows, hours);
+    return { ...m, rows: withRange(m.rows, hoursRange(asked)) };
+  }, [paid, hours, asked]);
   const kept = useMemo(() => (showInactive ? merged.rows : merged.rows.filter((r) => r.active !== false)), [merged, showInactive]);
   const hiddenInactive = merged.rows.length - kept.length;
-  const all = useMemo(() => (view === 'people' ? kept : groupRows(kept, view)), [kept, view]);
+  const changes = useMemo(() => (report ? payChangeRows(pay, { from: report.from, to: report.to, showInactive }) : []), [pay, report, showInactive]);
+  const all = useMemo(() => (view === 'people' ? kept : view === 'changes' ? changes : groupRows(kept, view)), [kept, view, changes]);
+  const onChanges = view === 'changes';
+  const offLedger = useMemo(() => kept.filter((r) => r.offLedger).length, [kept]);
+  const baseTotals = useMemo(() => annualBaseTotals(kept), [kept]);
+  const gaps = useMemo(() => gapNotes({ pay, rows: kept, notInPeople: report?.notInPeople || 0 }), [pay, kept, report]);
   // Item 01: the standard view over the rows of the grouping picked (each grouping keeps its own); the totals follow it.
   const columns = useMemo(() => compColumns(view), [view]);
   const boxes = useMemo(() => compFilterColumns(columns), [columns]);
@@ -216,11 +286,19 @@ export default function CompensationReport() {
   // Exactly what the view leaves (no Personal Hours anywhere, item 15).
   const tableExport = () => viewTable(rows, tv.columns, {
     title: `Compensation - ${VIEWS.find((v) => v.key === view)?.label || ''}`,
-    subtitle: `${curLabel}  ·  From the Intacct ledger; hours from Time Clock`, period: curLabel.replace(/\//g, '-'),
+    subtitle: onChanges ? `${curLabel}  ·  Pay changes that took effect in these months, from People`
+      : `${curLabel}  ·  From the Intacct ledger; hours from Time Clock; pay and tenure from People`,
+    period: curLabel.replace(/\//g, '-'), ...(onChanges ? { totals: false } : null),
   });
 
   const nameOf = (r) => r.name || r.label || 'Total';
   const openStatement = (r, name = nameOf(r)) => setPanel({ kind: 'statement', subject: r, name, code: r.code || '' });
+  // From Pay Changes: the person's own report - their row here, or their pay alone when the ledger has nothing for them.
+  const openPerson = (c) => {
+    const row = merged.rows.find((r) => (c.email && r.email === c.email) || (!c.email && c.code && r.code === c.code));
+    const p = (pay?.people || []).find((x) => (c.email ? x.email === c.email : x.code === c.code));
+    openStatement(row || { ...combine([]), code: c.code, codes: [c.code].filter(Boolean), name: c.name, companyName: c.companyName, department: c.department, title: c.title, pay: p, offLedger: true }, c.name);
+  };
   const openLines = (subject, name, key, period, account = null, back = null) => setPanel({ kind: 'lines', subject, name, key, period, account, back });
   // A drill all the way to Reports' ledger lines; Back there returns here as it is (drill.js).
   const openInReports = ({ account, accountName, subject, name, period }) => {
@@ -246,6 +324,66 @@ export default function CompensationReport() {
         : hrs(r[c.key])}
     </td>
   )]));
+
+  // Worked out, not posted: plain figures with what they are in the title (no ledger lines behind them).
+  const insightCells = (r, strong = false) => {
+    const v = insight(r);
+    return Object.fromEntries(INSIGHT_COLUMNS.map((c) => [c.key, (
+      <td style={{ ...tdNum, ...(strong ? { fontWeight: 700 } : null) }} title={c.hint}>{v[c.key] == null ? <span style={muted}>-</span> : insightText(c, v[c.key])}</td>
+    )]));
+  };
+  const dash = <span style={muted}>-</span>;
+  const payCells = (r) => {
+    const p = r.pay;
+    const now = payOf(r);
+    const lc = p?.lastChange;
+    return {
+      startDate: <td style={{ ...td, whiteSpace: 'nowrap' }}>{p?.startDate ? formatDate(p.startDate) : dash}</td>,
+      tenure: <td style={{ ...td, whiteSpace: 'nowrap' }}>{tenureText(p?.tenureMonths) || dash}</td>,
+      employmentType: <td style={td}>{employmentLabel(p?.employmentType) || dash}</td>,
+      payType: <td style={td}>{payTypeLabel(now.payType) || dash}</td>,
+      rate: (
+        <td style={tdNum} title={p?.rateEffective ? `In force since ${formatDate(p.rateEffective)} (People > Pay & Benefits)` : p && Number(p.rate) > 0 ? 'The pay setup in People > Pay & Benefits' : now.rate ? "Time Clock's rate for these months; nobody in People matches this row" : undefined}>
+          <Amount value={now.rate} zero="dash" />{now.rate && now.currency && now.currency !== 'USD' ? ` ${now.currency}` : ''}
+          {!!now.rate && <div style={muted}>{payUnit(now.payType)}</div>}
+        </td>
+      ),
+      annualBase: (
+        <td style={tdNum} title={p?.annualBase ? (p.payType === 'salary' ? 'The monthly salary x 12' : `The hourly rate x ${Number(pay?.annualHours || 2080).toLocaleString('en-US')} hours`) : undefined}>
+          <Amount value={p?.annualBase} zero="dash" />{p?.annualBase && p.currency && p.currency !== 'USD' ? ` ${p.currency}` : ''}
+        </td>
+      ),
+      lastChange: (
+        <td style={{ ...td, whiteSpace: 'nowrap' }}>
+          {lc ? <>{formatDate(lc.effectiveDate)}<div style={muted}>{changeText(lc)}</div></> : p && Number(p.rate) > 0 ? <span style={muted}>None on record</span> : dash}
+        </td>
+      ),
+      monthsSinceChange: <td style={tdNum}>{p?.monthsSinceChange == null ? dash : p.monthsSinceChange}</td>,
+    };
+  };
+  const changeCells = (c) => ({
+    name: (
+      <td style={{ ...td, ...pin }}>
+        <button type="button" style={{ ...plainBtn, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => openPerson(c)} title={`Open ${c.name}'s compensation report`}>
+          <Avatar email={c.email} name={c.name} size={26} card={false} />
+          <span><strong>{c.name}</strong><div style={muted}>{c.code}</div></span>
+        </button>
+      </td>
+    ),
+    company: <td style={td}>{c.companyName || <span style={muted}>No Company</span>}</td>,
+    department: <td style={td}>{c.department || dash}</td>,
+    title: <td style={td}>{c.title || dash}</td>,
+    effectiveDate: <td style={{ ...td, whiteSpace: 'nowrap' }}>{formatDate(c.effectiveDate)}</td>,
+    kind: <td style={{ ...td, ...(c.kind === 'Decrease' ? { color: 'var(--warn-fg)' } : null) }}>{c.kind}</td>,
+    payType: <td style={td}>{payTypeLabel(c.payType)}<div style={muted}>{payUnit(c.payType)}</div></td>,
+    previous: <td style={tdNum}>{c.previous == null ? dash : <Amount value={c.previous} />}</td>,
+    rate: <td style={tdNum}><Amount value={c.rate} />{c.currency && c.currency !== 'USD' ? ` ${c.currency}` : ''}</td>,
+    change: <td style={tdNum}>{c.change == null ? dash : <Amount value={c.change} />}</td>,
+    pct: <td style={tdNum}>{pctText(c.pct) || dash}</td>,
+    currency: <td style={td}>{c.currency || 'USD'}</td>,
+    changedBy: <td style={td}>{c.changedBy || dash}</td>,
+    changedAt: <td style={{ ...td, whiteSpace: 'nowrap' }}>{c.changedAt ? formatDate(c.changedAt) : dash}</td>,
+  });
 
   return (
     <>
@@ -287,15 +425,40 @@ export default function CompensationReport() {
         <LoadingDots hint={buildingHint(monthsBetween(asked[0], asked[1]))} />
       ) : state.error ? (
         <ErrorBanner message={state.error} onRetry={reloadAll} />
-      ) : report && !report.people?.length ? (
+      ) : report && !merged.rows.length && !changes.length ? (
         <div style={{ ...card, padding: 24, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 14 }}>{emptyReason(report)}</div>
       ) : report && (
         <div className="acct-stack-card acct-stack-main" style={card}>
           <div style={{ padding: '10px 12px 4px', display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'baseline' }}>
             <h3 style={{ margin: 0, fontSize: 15 }}>Compensation</h3>
-            <span style={muted}>{curLabel} · {kept.length} {kept.length === 1 ? 'employee' : 'employees'}{hiddenInactive ? ` (${hiddenInactive} inactive hidden)` : ''}{narrowed ? ` · ${rows.length} of ${all.length} rows pass the filters` : ''}</span>
-            {hoursPending && <span role="status" style={muted}>Loading Time Clock hours... {buildingHint(monthsBetween(asked[0], asked[1]))}</span>}
+            <span style={muted}>
+              {onChanges
+                ? `${curLabel} · ${changes.length} pay ${changes.length === 1 ? 'change' : 'changes'} took effect in these months`
+                : `${curLabel} · ${kept.length} ${kept.length === 1 ? 'employee' : 'employees'}${offLedger ? ` · ${offLedger} with nothing on the ledger` : ''}${hiddenInactive ? ` (${hiddenInactive} inactive hidden)` : ''}`}
+              {narrowed ? ` · ${rows.length} of ${all.length} rows pass the filters` : ''}
+            </span>
+            {hoursPending && !onChanges && <span role="status" style={muted}>Loading Time Clock hours... {buildingHint(monthsBetween(asked[0], asked[1]))}</span>}
           </div>
+          {/* 12/01/2026: what the pay setup adds up to and what is missing, as plain lines - no tiles, no boxes. */}
+          {!onChanges && baseTotals.length > 0 && (
+            <div data-testid="comp-base-line" style={{ padding: '0 12px 4px', fontSize: 13, color: 'var(--text-secondary)' }}>
+              Annualized base pay today: {baseTotals.map((t, i) => (
+                <span key={t.currency}>{i ? ' and ' : ''}<strong style={{ color: 'var(--text-primary)' }}>{payMoney(t.amount, t.currency)}</strong> for {t.people} {t.people === 1 ? 'person' : 'people'}{baseTotals.length > 1 ? ` paid in ${t.currency}` : ''}</span>
+              ))}. <span style={muted}>The pay setup in People carried over a year - not what was paid.</span>
+            </div>
+          )}
+          {payError && (
+            <div role="alert" style={{ margin: '0 12px 6px', fontSize: 12, color: 'var(--warn-fg)' }}>
+              <WarnMark />
+              Pay and tenure could not be read from People: {payError}{' '}
+              <button type="button" style={linkBtn} onClick={loadPay}>Try Again</button>
+            </div>
+          )}
+          {!onChanges && gaps.length > 0 && (
+            <ul data-testid="comp-gaps" aria-label="Missing From This Report" style={{ margin: '0 12px 6px', padding: 0, listStyle: 'none', fontSize: 12, color: 'var(--warn-fg)', display: 'grid', gap: 2 }}>
+              {gaps.map((g) => <li key={g}><WarnMark />{g}</li>)}
+            </ul>
+          )}
           {hoursState.error && (
             <div role="alert" style={{ margin: '0 12px 6px', fontSize: 12, color: 'var(--warn-fg)' }}>
               <WarnMark />
@@ -323,16 +486,23 @@ export default function CompensationReport() {
               <ColumnFilterRow columns={tv.columns} filterColumns={boxes} typed={filters.typed} onChange={filters.setFilter} cellProps={filterCell} />
             </thead>
             <tbody>
-              {!rows.length && <ColumnFiltersEmpty colSpan={tv.columns.length} onClear={filters.clear} />}
+              {!rows.length && (onChanges && !narrowed
+                ? (
+                  <tr><td colSpan={tv.columns.length} style={{ ...td, padding: 24, textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    No pay change took effect in these months.{pay?.historyFrom ? ` Nexus holds pay changes from ${formatDate(pay.historyFrom)} on.` : ''}
+                  </td></tr>
+                )
+                : <ColumnFiltersEmpty colSpan={tv.columns.length} onClear={filters.clear} />)}
               {rows.map((r) => (
-                <tr key={view === 'people' ? r.code : r.key || 'none'}>
-                  {viewCells(tv, {
+                <tr key={view === 'people' ? rowKey(r) : r.key || 'none'}>
+                  {viewCells(tv, onChanges ? changeCells(r) : {
                     name: (
-                      <td style={{ ...td, ...pin }}>
+                      <td style={{ ...td, ...pin, minWidth: NAME_MIN }}>
                         <button type="button" style={{ ...plainBtn, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => openStatement(r)} title={`Open ${r.name}'s compensation report`}>
                           <Avatar email={r.email} name={r.name} size={26} card={false} />
                           <span><strong>{r.name}</strong><div style={muted}>{r.code}</div>
                             {r.nameMismatch && <div style={{ ...muted, color: 'var(--warn-fg)' }} title={`In People, ${r.code} is on ${r.nameMismatch}'s record. Fix the employee code on People > Job.`}><WarnMark />People has {r.code} on {r.nameMismatch}</div>}
+                            {r.offLedger && <div style={{ ...muted, color: 'var(--warn-fg)' }} title="This person works here today and has a pay rate in People, but no ledger line in these months carries them as the Employee in Intacct.">Nothing on the ledger in these months</div>}
                           </span>
                         </button>
                       </td>
@@ -340,22 +510,17 @@ export default function CompensationReport() {
                     company: <td style={td}>{r.companyName || <span style={muted}>No Company</span>}</td>,
                     department: <td style={td}>{r.department || <span style={muted}>-</span>}</td>,
                     title: <td style={td}>{r.title || <span style={muted}>-</span>}</td>,
-                    payType: <td style={td}>{payTypeLabel(r.payType) || <span style={muted}>-</span>}</td>,
-                    rate: (
-                      <td style={tdNum} title={r.rateChanged ? 'The rate changed in these months; the latest is shown.' : rateLabel(r)}>
-                        <Amount value={r.rate} zero="dash" />{r.currency && r.currency !== 'USD' ? ` ${r.currency}` : ''}{r.rateChanged ? ' *' : ''}
-                        <div style={muted}>{rateLabel(r)}</div>
-                      </td>
-                    ),
+                    ...(view === 'people' ? payCells(r) : null),
                     label: <td style={{ ...td, ...pin }}><button type="button" style={{ ...plainBtn, fontWeight: 700 }} onClick={() => openStatement(r)} title={`Open the compensation report for ${r.label}`}>{r.label}</button></td>,
                     people: <td style={tdNum}>{r.people}</td>,
                     ...hourCells(r),
                     ...moneyCells(r, nameOf(r)),
+                    ...insightCells(r),
                   })}
                 </tr>
               ))}
             </tbody>
-            {!!rows.length && (
+            {!!rows.length && !onChanges && (
               <tfoot>
                 <tr>
                   {viewCells(tv, {
@@ -365,19 +530,32 @@ export default function CompensationReport() {
                     ...Object.fromEntries(LINES.map((l) => [l.key, (
                       <td style={{ ...tdNum, fontWeight: 700 }}><DrillAmount value={total.cur?.[l.key]} label={`${l.label}, total`} onOpen={() => openLines(total, 'Total', l.key, 'cur')} /></td>
                     )])),
+                    ...insightCells(total, true),
                   }, () => <td style={td} />)}
                 </tr>
               </tfoot>
             )}
           </table>
+          {onChanges ? (
+            <p style={note}>
+              Every pay change in People &gt; Pay &amp; Benefits that took effect in the months asked, newest first. A change shows from the day it was first recorded in Nexus
+              {pay?.historyFrom ? ` - the earliest on record took effect ${formatDate(pay.historyFrom)}` : ''}; a rate that has only ever been set once is not a change.
+              An hourly rate is never compared with a salary, or one currency with another - those rows say what changed instead. Click a name for the person&apos;s full report.
+              {' '}Pay from before it was recorded in Nexus can be loaded once from payroll records:{' '}
+              <button type="button" style={linkBtn} onClick={() => setPanel({ kind: 'import' })}>Import Earlier Pay History</button>
+            </p>
+          ) : (
           <p style={note}>
             Payroll, benefits and taxes are the Intacct ledger&apos;s lines that carry the employee; Sync reads them again, so a correction made in Intacct shows here.
             Every other expense line with the employee on it counts under Other Benefits, by account. Deductions and taxes withheld are taken out of pay, so they show as negatives.
             Workers&apos; Comp is the rate on the person&apos;s pay setup (People &gt; Pay, Benefits &amp; Bank) times Bonus plus Salaried / Hourly Payroll, year by year.
             Hours are Time Clock&apos;s payroll cards. Click a name for the full report with last year beside it; click any amount for the ledger lines behind it.
-            {report.notInPeople ? ` ${report.notInPeople} ${report.notInPeople === 1 ? 'employee on the ledger has' : 'employees on the ledger have'} no matching employee ID in People, so they show the ledger's name and no company or department.` : ''}
             {merged.timeClockOnly.length ? ` Time Clock hours but nothing on the ledger: ${merged.timeClockOnly.join(', ')}.` : ''}
+            {' '}Hire Date, Tenure, Current Rate and Last Pay Change are the pay setup in People as of today{pay?.asOf ? ` (${formatDate(pay.asOf)})` : ''}, not the ledger;
+            Annualized Base is the hourly rate x {Number(pay?.annualHours || 2080).toLocaleString('en-US')} hours or the monthly salary x 12, in the pay&apos;s own currency.
+            Cost Per Hour Worked, Burden %, Overtime % and Change From Prior Year % are worked out from the figures on the row, so they have no ledger lines of their own.
           </p>
+          )}
         </div>
       )}
     </div>
@@ -387,7 +565,10 @@ export default function CompensationReport() {
     {panel?.kind === 'statement' && report && (
       <StatementPanel key={`s-${panel.name}`} panel={panel} curLabel={curLabel} priorLabel={priorLabel} onClose={() => setPanel(null)}
         onLines={(key, period, account) => openLines(panel.subject, panel.name, key, period, account, panel)}
-        exportItems={(build) => exportItems('statement', build, false)} />
+        exportItems={(build) => exportItems('statement', build, false)} payMeta={pay} />
+    )}
+    {panel?.kind === 'import' && (
+      <PayHistoryImport pay={pay} onClose={() => setPanel(null)} onImported={loadPay} />
     )}
     {panel?.kind === 'hours' && (
       <HoursPanel key={`h-${panel.subject.email}-${panel.key}`} panel={panel} range={hoursRange(asked)} onClose={() => setPanel(null)} />
@@ -435,7 +616,7 @@ const FOLDING = new Set(['section', 'heading']);
  * each group folding like Intacct's triangles with its own total; Print and
  * Excel as on Intacct's bar (Email is left out until Charmi asks).
  */
-function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, exportItems }) {
+function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, exportItems, payMeta = null }) {
   useEscape(onClose);
   const { subject, name, code } = panel;
   const rows = useMemo(() => statementRows(subject), [subject]);
@@ -448,7 +629,7 @@ function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, exportI
   const anyFolded = folded.size > 0;
   const shown = visibleRows(rows, folded);
   const heading = `${name}${code ? ` (${code})` : ''}`;
-  const table = () => statementTable(subject, { name: heading, curLabel, priorLabel });
+  const table = () => statementTable(subject, { name: heading, curLabel, priorLabel, annualHours: payMeta?.annualHours || 2080 });
   const print = async () => {
     setPrinting(true);
     setPrintError('');
@@ -491,7 +672,7 @@ function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, exportI
   return (
     <SidePanel label="Employee Compensation Report" title={heading} caption={caption || 'Employee Compensation Report'} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ ...muted, flex: 1, minWidth: 220 }}>From the Intacct ledger; hours and rates from Time Clock. Click an amount for its ledger lines.</span>
+        <span style={{ ...muted, flex: 1, minWidth: 220 }}>From the Intacct ledger; hours and rates from Time Clock; pay and tenure from People. Click an amount for its ledger lines.</span>
         <button type="button" style={{ ...control, cursor: 'pointer' }} onClick={() => setFolded(anyFolded ? new Set() : new Set(allIds))}>{anyFolded ? 'Expand All' : 'Collapse All'}</button>
         <button type="button" style={{ ...control, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={print} disabled={printing} aria-busy={printing}>
           <Printer size={14} aria-hidden="true" />Print
@@ -499,6 +680,7 @@ function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, exportI
         <ExportMenu items={exportItems(table)} />
       </div>
       {printError && <ErrorBanner message={printError} />}
+      <PayAndTenure pay={subject.pay} meta={payMeta} offLedger={!!subject.offLedger} />
       <div style={{ ...card, overflowX: 'auto' }}>
         <table aria-label={`Employee Compensation Report - ${name}`} style={{ borderCollapse: 'collapse', width: '100%' }}>
           <thead>
@@ -518,6 +700,56 @@ function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, exportI
       </div>
       <WorkersCompNote subject={subject} />
     </SidePanel>
+  );
+}
+
+/**
+ * One person's pay and tenure, then every pay change on record (12/01/2026) -
+ * plain rows with hairlines, no box. Nothing for a group or for a ledger row
+ * nobody in People matches.
+ */
+function PayAndTenure({ pay, meta, offLedger }) {
+  if (!pay) return null;
+  const facts = payFacts(pay, { annualHours: meta?.annualHours || 2080 });
+  const history = pay.history || [];
+  const line = { padding: '5px 0', borderBottom: '1px solid var(--border-color)', fontSize: 13, verticalAlign: 'top' };
+  return (
+    <section aria-label="Pay and Tenure" data-testid="comp-pay-tenure" style={{ display: 'grid', gap: 10 }}>
+      <div>
+        <h4 style={{ margin: '0 0 2px', fontSize: 13 }}>Pay and Tenure</h4>
+        <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <tbody>
+            {facts.map(([k, v]) => (
+              <tr key={k}><th scope="row" style={{ ...line, textAlign: 'left', fontWeight: 400, color: 'var(--text-secondary)', width: 150 }}>{k}</th><td style={line}>{v}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        {offLedger && <p style={{ ...muted, margin: '6px 0 0', color: 'var(--warn-fg)' }}>Nothing on the ledger carries this person in these months, so every amount below is zero.</p>}
+      </div>
+      <div>
+        <h4 style={{ margin: '0 0 2px', fontSize: 13 }}>Pay History</h4>
+        {history.length ? (
+          <table aria-label="Pay History" style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <thead>
+              <tr><th style={th}>Effective</th><th style={thNum}>Rate</th><th style={th}>Change</th><th style={th}>Entered By</th></tr>
+            </thead>
+            <tbody>
+              {history.map((e, i) => (
+                <tr key={`${e.effectiveDate}-${i}`}>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>{e.effectiveDate ? formatDate(e.effectiveDate) : 'Since always'}</td>
+                  <td style={tdNum}>{payMoney(e.rate, e.currency)}<div style={muted}>{payUnit(e.payType)}</div></td>
+                  <td style={{ ...td, ...(Number(e.change) < 0 ? { color: 'var(--warn-fg)' } : null) }}>{changeText(e) || <span style={muted}>-</span>}</td>
+                  <td style={td}>{e.changedBy || <span style={muted}>-</span>}{e.changedAt ? <div style={muted}>{formatDate(e.changedAt)}</div> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p style={{ ...muted, margin: 0 }}>No pay rate is set for this person in People &gt; Pay &amp; Benefits.</p>}
+        <p style={{ ...muted, margin: '6px 0 0' }}>
+          A change shows from the day it was first recorded in Nexus{meta?.historyFrom ? ` - across the company the earliest took effect ${formatDate(meta.historyFrom)}` : ''}; pay before that is not here.
+        </p>
+      </div>
+    </section>
   );
 }
 

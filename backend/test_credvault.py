@@ -17,11 +17,13 @@ What the vault promises and this file holds it to:
 
     cd backend && .venv/bin/python -m pytest test_credvault.py -q
 """
+import base64
 import hashlib
 import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -258,13 +260,14 @@ class VaultHardeningTests(unittest.TestCase):
         self.assertEqual(self._as(PEER).get("/credvault/requests").json(), [])
         rid = self._as(OWNER).get("/credvault/requests").json()[0]["id"]
         self.assertEqual(self._as(PEER).post(f"/credvault/requests/{rid}/approve").status_code, 403)
+        # Approving gives the password away like Share: it asks for the code (12/01/2026).
+        r = self._as(OWNER).post(f"/credvault/requests/{rid}/approve")
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()["detail"]["code"], "vault_otp_required")
+        self._otp(OWNER)
         self.assertEqual(self._as(OWNER).post(f"/credvault/requests/{rid}/approve").status_code, 200)
-        # The requester now reads it through the grant - and through the credential itself.
-        grants = self._as(OTHER).get("/credvault/grants").json()
-        self.assertEqual(len(grants), 1)
+        # The requester now reads it through the credential itself.
         self._otp(OTHER)
-        self.assertEqual(self._as(OTHER).post(f"/credvault/grants/{grants[0]['id']}/reveal").json()["secret"],
-                         "Corr3ct-Horse-Battery!")
         self.assertEqual(self._as(OTHER).post(f"/credvault/credentials/{cid}/reveal").json()["secret"],
                          "Corr3ct-Horse-Battery!")
 
@@ -334,13 +337,134 @@ class VaultHardeningTests(unittest.TestCase):
         self.assertIsNotNone(db.get(models.VaultPersonalCredential, "p9"))     # personal vault untouched
         db.close()
 
-    def test_offboarding_with_nobody_to_inherit_still_ends_access(self):
-        cid = self._create()
+    def test_offboarding_with_nobody_to_inherit_goes_to_the_head_else_a_super_admin(self):
+        # 12/01/2026: never left ownerless.
+        SUPER = "sam.super" + D
+        acct = self._create(name="Bank")                               # Accounting: Pia heads it
+        ops = self._create(name="Fleet", dept="Operations")            # no head: a Super Administrator
+        it = self._create(name="Domain", dept="IT")                    # the leaver heads IT: past them
         db = database.SessionLocal()
+        db.query(models.HrDepartment).delete()
+        db.add(models.HrDepartment(id="dA", company_id=CO_A, name="Accounting", lead_email=PEER, backup_email=""))
+        db.add(models.HrDepartment(id="dI", company_id=CO_A, name="IT", lead_email=OWNER, backup_email=""))
+        db.add(models.NexusRole(email=SUPER, role="owner", display_name="Sam Super"))
+        db.commit()
         out = CV.handover_person(db, OWNER, "", actor=ADMIN)
         db.commit()
-        self.assertEqual(out["credentials"], 0)
-        self.assertEqual(db.get(models.VaultCredential, cid).owner_email, OWNER)   # admins can transfer it later
+        self.assertEqual(out["credentials"], 3)
+        self.assertEqual([db.get(models.VaultCredential, c).owner_email for c in (acct, ops, it)], [PEER, SUPER, SUPER])
+        db.query(models.HrDepartment).delete()
+        db.commit()
+        db.close()
+
+    def test_offboarding_puts_every_login_they_could_open_up_for_a_new_password(self):
+        today = _iso()[:10]
+        mine = self._create(name="Stripe")                                                    # owned
+        dept = self._create(who=PEER, name="Payroll", backupOwner="")                         # their department opens it
+        granted = self._create(who=OTHER, name="Fleet", dept="Operations", backupOwner="")    # a live grant
+        closed = self._create(who=OTHER, name="Yard", dept="Operations", backupOwner="")      # nothing of theirs
+        view = self._create(who=OTHER, name="Gate", dept="Operations", backupOwner="",
+                            audiences=[{"kind": "person", "value": OWNER, "level": "view"}])  # sees it, cannot open it
+        db = database.SessionLocal()
+        db.add(models.VaultAccessGrant(id="g-off", cred_id=granted, granted_to=OWNER, granted_by=OTHER,
+                                       granted_at=_iso(), expires_at=_iso(3600)))
+        db.add(models.VaultExternalShare(id="x-off", cred_id=mine, email="vendor@example.com", token_hash="h-off",
+                                         shared_by=OWNER, created_at=_iso(), expires_at=_iso(3600)))
+        db.commit()
+        out = CV.handover_person(db, OWNER, OTHER, actor=ADMIN)
+        db.commit()
+        self.assertEqual((out["toChange"], out["outside"], out["grants"]), (3, 1, 1))
+        exp = {c: db.get(models.VaultCredential, c).expires_at for c in (mine, dept, granted, closed, view)}
+        self.assertEqual(exp, {mine: today, dept: today, granted: today, closed: "", view: ""})
+        self.assertNotEqual(db.get(models.VaultExternalShare, "x-off").ended_at, "")       # their outside share ended
+        # ONE bell per person who looks after them, with the count - never the leaver.
+        bells = db.query(models.NexusNotification).filter(models.NexusNotification.type == "vault_offboard").all()
+        self.assertEqual(sorted(b.recipient for b in bells), sorted([OTHER, BACKUP, PEER]))
+        by = {b.recipient: b for b in bells}
+        self.assertIn("could open 2 logins", by[OTHER].body)                               # Stripe (now theirs) and Fleet
+        self.assertIn("could open 1 login ", by[PEER].body)
+        self.assertEqual(json.loads(by[BACKUP].action), {"view": "credvault", "sub": "attention"})
+        # The daily alerts take it from there, and a new password ends them.
+        self.assertGreaterEqual(CV.rotation_reminders(db), 3)
+        self.assertTrue(db.query(models.NexusNotification).filter(models.NexusNotification.type == "vault_expiry",
+                                                                  models.NexusNotification.ref_id == mine).first())
+        r = self._as(OTHER).patch(f"/credvault/credentials/{mine}", json={"name": "Stripe", "dept": "Accounting", "secret": "N3w-After-Leaving!"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._cred(mine).expires_at, "")
+        db.query(models.VaultExternalShare).delete()
+        db.commit()
+        db.close()
+
+    # ── the yearly owner access review (Neil, 12/01/2026) ─────────────────
+    def _age(self, cid, days, reviewed=None):
+        db = database.SessionLocal()
+        c = db.get(models.VaultCredential, cid)
+        c.created_at = _iso(-days * 86400)
+        if reviewed is not None:
+            c.access_reviewed_at = _iso(-reviewed * 86400) if reviewed else ""
+        db.commit()
+        db.close()
+
+    def _row(self, who, cid):
+        return next(c for c in self._as(who).get("/credvault/credentials").json() if c["id"] == cid)
+
+    def _my_work(self, who):
+        import my_work_sources
+        db = database.SessionLocal()
+        try:
+            return my_work_sources._passwords(db, {"email": who, "level": 1}, who, {"today": _iso()[:10]})
+        finally:
+            db.close()
+
+    def test_a_login_is_due_for_its_access_check_a_year_after_the_last_one(self):
+        cid = self._create()
+        self.assertFalse(self._row(OWNER, cid)["accessReviewDue"])
+        self._age(cid, 366)
+        self.assertTrue(self._row(OWNER, cid)["accessReviewDue"])
+        rows = self._my_work(OWNER)
+        self.assertEqual([(r["kind"], r["id"], r["title"]) for r in rows], [("vault", cid, "Who can open Stripe - still right?")])
+        self.assertEqual(rows[0]["link"], {"view": "credvault", "sub": f"cred-{cid}"})
+        self.assertEqual(self._my_work(BACKUP), [])                    # the owner is asked, not the backup owner
+        self.assertEqual(self._as(PEER).post(f"/credvault/credentials/{cid}/access-reviewed").status_code, 403)
+        r = self._as(BACKUP).post(f"/credvault/credentials/{cid}/access-reviewed")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(self._row(OWNER, cid)["accessReviewDue"])
+        self.assertEqual(self._my_work(OWNER), [])
+        self.assertTrue(any(e["action"] == "Reviewed Access" and e["credId"] == cid for e in self._logs(OWNER)))
+        self._age(cid, 800, reviewed=364)                              # reviewed under a year ago: not due
+        self.assertEqual(self._my_work(OWNER), [])
+        # No owner: the backup owner is asked.
+        db = database.SessionLocal()
+        db.get(models.VaultCredential, cid).owner_email = ""
+        db.commit()
+        db.close()
+        self._age(cid, 800, reviewed=0)
+        self.assertEqual([r["id"] for r in self._my_work(BACKUP)], [cid])
+
+    def test_one_bell_per_owner_rolls_up_what_is_due_and_closes_when_done(self):
+        import vault_review
+        a, b = self._create(name="Stripe"), self._create(name="Bank")
+        self._age(a, 400)
+        self._age(b, 400)
+        db = database.SessionLocal()
+        self.assertEqual(vault_review.bell_pass(db), 1)
+        db.commit()
+        self.assertEqual(vault_review.bell_pass(db), 0)                # same list, same day: left alone
+        bells = db.query(models.NexusNotification).filter(models.NexusNotification.type == vault_review.NTYPE).all()
+        self.assertEqual([(x.recipient, x.title) for x in bells], [(OWNER, "Passwords - 2 Logins to Check")])
+        first = bells[0].id
+        db.close()
+        self._as(OWNER).post(f"/credvault/credentials/{a}/access-reviewed")
+        db = database.SessionLocal()
+        bells = db.query(models.NexusNotification).filter(models.NexusNotification.type == vault_review.NTYPE).all()
+        self.assertEqual([(x.id, x.title, json.loads(x.action)) for x in bells],
+                         [(first, "Passwords - 1 Login to Check", {"view": "credvault", "sub": f"cred-{b}"})])
+        db.close()
+        self._as(OWNER).post(f"/credvault/credentials/{b}/access-reviewed")
+        db = database.SessionLocal()
+        bell = db.get(models.NexusNotification, first)
+        self.assertTrue(bell.actioned)
+        self.assertEqual(vault_review.bell_pass(db), 0)
         db.close()
 
     # ── department scope (Neil, Oct 14 2026) ────────────────────────────────
@@ -441,11 +565,164 @@ class VaultHardeningTests(unittest.TestCase):
         db.commit()
         db.close()
         body = {"name": "Bank (joint)", "username": "me", "secret": "", "type": "Password", "note": "with Sam"}
+        # Locked: every personal route answers "unlock first" (12/01/2026 - the list
+        # used to hand out names, usernames and notes without the password).
+        for r in (self._as(OWNER).get("/credvault/personal"), self._as(OWNER).patch("/credvault/personal/p2", json=body),
+                  self._as(OWNER).post("/credvault/personal", json=body), self._as(OWNER).delete("/credvault/personal/p2")):
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(r.json()["detail"]["code"], "personal_vault_locked")
+        db = database.SessionLocal()
+        db.add(models.VaultPersonalUnlockSession(id="u1", email=OWNER, expires_at=_iso(600), created_at=_iso()))
+        db.commit()
+        db.close()
         self.assertEqual(self._as(OWNER).patch("/credvault/personal/p2", json=body).status_code, 404)
         self.assertEqual(self._as(OTHER).patch("/credvault/personal/p2", json=body).status_code, 200)
         self.assertEqual(self._as(OTHER).post("/credvault/personal/p2/reveal").json()["secret"], "old")   # blank keeps it
         rows = self._as(OTHER).get("/credvault/personal").json()
         self.assertEqual((rows[0]["name"], rows[0]["note"]), ("Bank (joint)", "with Sam"))
+
+    # ── Personal Vault encrypted in the browser (Neil, 12/01/2026) ─────────
+    @staticmethod
+    def _b(n):
+        """n random bytes as base64 - the shape the browser sends."""
+        return base64.b64encode(os.urandom(n)).decode()
+
+    def _vault(self):
+        return {"verifier": self._b(32), "recoveryVerifier": self._b(32),
+                "keys": {"v": 1, "iter": 600000, "pwSalt": self._b(16), "pwWrapped": self._b(60),
+                         "rkSalt": self._b(16), "rkWrapped": self._b(60)}}
+
+    def _lock(self, who):
+        db = database.SessionLocal()
+        db.query(models.VaultPersonalUnlockSession).filter_by(email=who).delete()
+        db.commit()
+        db.close()
+
+    def _personal_rows(self, who):
+        db = database.SessionLocal()
+        rows = db.query(models.VaultPersonalCredential).filter_by(owner_email=who).all()
+        db.close()
+        return rows
+
+    def test_an_encrypted_entry_is_never_taken_or_read_without_the_unlock(self):
+        v = self._vault()
+        r = self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        self.assertEqual((r.status_code, r.json()["encrypted"]), (200, True), r.text)
+        # The verifiers are stored hashed - never as sent, never the bits that unwrap.
+        db = database.SessionLocal()
+        a = db.get(models.VaultPersonalAuth, OTHER)
+        db.close()
+        for sent, stored in ((v["verifier"], a.password_hash), (v["recoveryVerifier"], a.recovery_hash)):
+            self.assertNotIn(sent, stored)
+            self.assertTrue(CV._verify_password(sent, stored))
+        # Locked, the status gives the salts but never a wrapped key.
+        st = self._as(OTHER).get("/credvault/personal/lock/status").json()
+        self.assertEqual((st["encrypted"], st["pwSalt"], st["iter"]), (True, v["keys"]["pwSalt"], 600000))
+        self.assertNotIn("pwWrapped", json.dumps(st))
+        blob = self._b(90)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal", json={"blob": blob}).status_code, 200)
+        pid = self._personal_rows(OTHER)[0].id
+        # Plaintext beside the blob, or instead of it, is refused.
+        self.assertEqual(self._as(OTHER).post("/credvault/personal", json={"name": "Bank", "secret": "x", "blob": blob}).status_code, 400)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal", json={"name": "Bank", "secret": "x"}).status_code, 400)
+        self._lock(OTHER)
+        for r in (self._as(OTHER).get("/credvault/personal"), self._as(OTHER).post("/credvault/personal", json={"blob": blob}),
+                  self._as(OTHER).patch(f"/credvault/personal/{pid}", json={"blob": blob}),
+                  self._as(OTHER).post(f"/credvault/personal/{pid}/reveal"), self._as(OTHER).get("/credvault/personal/convert")):
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(r.json()["detail"]["code"], "personal_vault_locked")
+        self.assertEqual(len(self._personal_rows(OTHER)), 1)
+        wrong = self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": self._b(32)})
+        self.assertEqual((wrong.status_code, wrong.json()["detail"]), (400, "Incorrect password"))
+        ok = self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).json()
+        self.assertEqual(ok["pwWrapped"], v["keys"]["pwWrapped"])
+        self.assertEqual(self._as(OTHER).get("/credvault/personal").json(), [{"id": pid, "blob": blob, "createdAt": unittest.mock.ANY}])
+        self.assertEqual(self._as(OTHER).post(f"/credvault/personal/{pid}/reveal").json(), {"blob": blob})
+        self.assertEqual(self._as(OWNER).post(f"/credvault/personal/{pid}/reveal").status_code, 403)   # not unlocked, not theirs
+        row = self._personal_rows(OTHER)[0]
+        self.assertEqual((row.name, row.username, row.secret_enc, row.note, row.url), ("", "", "", "", ""))
+
+    def _legacy_vault(self, who, password="old-password-123"):
+        db = database.SessionLocal()
+        db.add(models.VaultPersonalAuth(email=who, password_hash=CV._hash_password(password)))
+        for pid, name, secret in (("p1", "Bank", "b4nk-Secret"), ("p2", "Home Wi-Fi", "w1fi-Secret")):
+            db.add(models.VaultPersonalCredential(id=f"{pid}-{who}", owner_email=who, name=name, username="me",
+                                                  secret_enc=CV._enc(secret), created_at=_iso()))
+        db.commit()
+        db.close()
+
+    def test_conversion_is_all_or_nothing(self):
+        self._legacy_vault(OTHER)
+        p1, p2 = f"p1-{OTHER}", f"p2-{OTHER}"
+        r = self._as(OTHER).post("/credvault/personal/lock/verify", json={"password": "old-password-123"}).json()
+        self.assertEqual((r["encrypted"], r["convert"]), (False, 2))
+        src = {e["id"]: e for e in self._as(OTHER).get("/credvault/personal/convert").json()}
+        self.assertEqual((src[p1]["name"], src[p1]["secret"]), ("Bank", "b4nk-Secret"))
+        v = self._vault()
+        good = {p1: self._b(80), p2: self._b(80)}
+        for entries, code in (([{"id": p1, "blob": good[p1]}, {"id": p2, "blob": "not base64!"}], 400),
+                              ([{"id": p1, "blob": good[p1]}], 409),
+                              ([{"id": p1, "blob": good[p1]}, {"id": p2, "blob": good[p2]}, {"id": "p3", "blob": good[p2]}], 409)):
+            self.assertEqual(self._as(OTHER).post("/credvault/personal/convert", json={**v, "entries": entries}).status_code, code)
+            # Nothing moved: the old rows and the old password stand.
+            self.assertTrue(all(r.secret_enc and r.name and not r.blob for r in self._personal_rows(OTHER)))
+            self.assertEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["encrypted"], False)
+        entries = [{"id": k, "blob": b} for k, b in good.items()]
+        r = self._as(OTHER).post("/credvault/personal/convert", json={**v, "entries": entries})
+        self.assertEqual(r.json(), {"ok": True, "converted": 2})
+        self.assertEqual({r.id: (r.blob, r.name, r.secret_enc) for r in self._personal_rows(OTHER)},
+                         {p1: (good[p1], "", ""), p2: (good[p2], "", "")})
+        self.assertEqual(self._as(OTHER).get("/credvault/personal/convert").json(), [])
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/convert", json={**v, "entries": entries}).status_code, 409)
+        # From now on the old password opens nothing; the verifier does.
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"password": "old-password-123"}).status_code, 400)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).status_code, 200)
+
+    def _reset_code(self, who):
+        db = database.SessionLocal()
+        cid = str(uuid.uuid4())
+        db.add(models.VaultOtpChallenge(id=cid, email=who, purpose="personal_reset", channel="email",
+                                        code_hash=CV._hash_otp_code(cid, "123456"), expires_at=_iso(600), created_at=_iso()))
+        db.commit()
+        db.close()
+        return cid
+
+    def test_starting_over_deletes_only_that_persons_entries(self):
+        self._legacy_vault(OWNER)                                   # someone else's Personal Vault
+        v = self._vault()
+        self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        for _ in range(2):
+            self._as(OTHER).post("/credvault/personal", json={"blob": self._b(80)})
+        self._lock(OTHER)
+        cid = self._reset_code(OTHER)
+        # No new vault with it: refused, and the code is not used up.
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/reset", json={"challengeId": cid, "code": "123456",
+                                                                                       "newPassword": "a-new-password-1"}).status_code, 400)
+        self.assertEqual(len(self._personal_rows(OTHER)), 2)
+        fresh = self._vault()
+        r = self._as(OTHER).post("/credvault/personal/lock/reset", json={"challengeId": cid, "code": "123456", **fresh})
+        self.assertEqual((r.status_code, r.json()["encrypted"]), (200, True), r.text)
+        self.assertEqual(self._personal_rows(OTHER), [])
+        self.assertEqual(len(self._personal_rows(OWNER)), 2)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).status_code, 400)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": fresh["verifier"]}).status_code, 200)
+
+    def test_the_recovery_key_sets_a_new_password_and_keeps_every_entry(self):
+        v = self._vault()
+        self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        self._as(OTHER).post("/credvault/personal", json={"blob": self._b(80)})
+        self._lock(OTHER)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": self._b(32)}).status_code, 400)
+        got = self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": v["recoveryVerifier"]}).json()
+        self.assertEqual(got, {"rkWrapped": v["keys"]["rkWrapped"]})
+        self.assertEqual(self._as(OTHER).get("/credvault/personal").status_code, 403)   # asking does not unlock
+        new = {"verifier": self._b(32), "pwSalt": self._b(16), "pwWrapped": self._b(60)}
+        r = self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": v["recoveryVerifier"], **new})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(self._as(OTHER).get("/credvault/personal").json()), 1)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]}).status_code, 400)
+        ok = self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": new["verifier"]}).json()
+        self.assertEqual(ok["pwWrapped"], new["pwWrapped"])
 
     # ── daily reminders ────────────────────────────────────────────────────
     def test_expiry_alerts_3_1_0_days_before_then_weekly_to_owner_backup_and_head(self):
@@ -516,6 +793,8 @@ class VaultHardeningTests(unittest.TestCase):
         self._as(OTHER).post(f"/credvault/credentials/{cid}/request", json={})
         reqs = self._as(BACKUP).get("/credvault/requests").json()
         self.assertEqual(len(reqs), 1)
+        self._otp(PEER)
+        self._otp(BACKUP)
         self.assertEqual(self._as(PEER).post(f"/credvault/requests/{reqs[0]['id']}/approve").status_code, 403)
         self.assertEqual(self._as(BACKUP).post(f"/credvault/requests/{reqs[0]['id']}/approve").status_code, 200)
 
@@ -549,6 +828,8 @@ class VaultHardeningTests(unittest.TestCase):
         self._arm_walls()
         self.assertEqual(self._as(ADMIN).get("/credvault/requests").json(), [])
         rid = self._as(FAR).get("/credvault/requests").json()[0]["id"]
+        self._otp(ADMIN)
+        self._otp(FAR)
         self.assertEqual(self._as(ADMIN).post(f"/credvault/requests/{rid}/approve").status_code, 404)
         self.assertEqual(self._as(ADMIN).post(f"/credvault/requests/{rid}/deny").status_code, 404)
         self.assertEqual(self._as(FAR).post(f"/credvault/requests/{rid}/approve").status_code, 200)
@@ -664,6 +945,121 @@ class VaultHardeningTests(unittest.TestCase):
 
     def test_no_grant_no_vault(self):
         self.assertEqual(self._as(NOGRANT).get("/credvault/credentials").status_code, 403)
+
+    # ── the 12/01/2026 pass ────────────────────────────────────────────────
+    def test_act_as_is_refused_everywhere_in_passwords(self):
+        from fastapi import HTTPException
+        import approvals_inbox
+        with self.assertRaises(HTTPException) as e:
+            CV._not_acting({"email": OTHER, "level": 1, "acting_as": OTHER, "real_email": ADMIN})
+        self.assertEqual(e.exception.status_code, 403)
+        CV._not_acting({"email": OTHER, "level": 1})                       # an ordinary session passes
+        cid = self._create(tier="Critical")
+        self._as(OTHER).post(f"/credvault/credentials/{cid}/request", json={})
+        db = database.SessionLocal()
+        try:
+            acting = {"email": OWNER, "level": 1, "role": "employee", "acting_as": OWNER, "real_email": ADMIN}
+            self.assertEqual(approvals_inbox._credvault_requests(db, acting, {}), [])
+        finally:
+            db.close()
+
+    def test_the_request_length_is_worded_by_the_server(self):
+        cid = self._create(tier="Critical")
+        self._as(OTHER).post(f"/credvault/credentials/{cid}/request",
+                             json={"durationMs": 180 * 86400000, "durationLabel": "1 Hour"})
+        req = self._as(OWNER).get("/credvault/requests").json()[0]
+        self.assertEqual(req["duration"], "180 Days")
+        self.assertEqual(CV.duration_label(3600000), "1 Hour")
+        self.assertEqual(CV.duration_label(30 * 3600000), "1 Day 6 Hours")
+        self.assertTrue(all("1 Hour" not in b.body for b in self._bells(OWNER)))
+
+    def test_approve_refuses_a_login_in_the_trash(self):
+        cid = self._create(tier="Critical")
+        self._as(OTHER).post(f"/credvault/credentials/{cid}/request", json={})
+        rid = self._as(OWNER).get("/credvault/requests").json()[0]["id"]
+        self.assertEqual(self._as(OWNER).delete(f"/credvault/credentials/{cid}").status_code, 200)
+        self._otp(OWNER)
+        self.assertEqual(self._as(OWNER).post(f"/credvault/requests/{rid}/approve").status_code, 400)
+
+    def test_a_code_gets_five_tries_counting_the_right_one(self):
+        db = database.SessionLocal()
+        db.add(models.VaultOtpChallenge(id="ch1", email=OTHER, purpose="reveal_share", channel="email", target=OTHER,
+                                        code_hash=CV._hash_otp_code("ch1", "123456"), attempts=0, consumed_at="",
+                                        expires_at=_iso(600), created_at=_iso()))
+        db.commit()
+        db.close()
+        for _ in range(5):
+            r = self._as(OTHER).post("/credvault/otp/verify", json={"challengeId": "ch1", "code": "000000"})
+            self.assertEqual(r.status_code, 400)
+        r = self._as(OTHER).post("/credvault/otp/verify", json={"challengeId": "ch1", "code": "123456"})
+        self.assertEqual(r.status_code, 429)                 # the right code after five misses is still refused
+
+    def test_codes_are_capped_at_ten_an_hour(self):
+        db = database.SessionLocal()
+        for i in range(10):
+            db.add(models.VaultOtpChallenge(id=f"cap{i}", email=OTHER, purpose="reveal_share", channel="email", target=OTHER,
+                                            code_hash="x", attempts=0, consumed_at="u",
+                                            expires_at=_iso(600), created_at=_iso(-120 - i)))
+        db.commit()
+        db.close()
+        self.assertEqual(self._as(OTHER).post("/credvault/otp/request", json={"channel": "email"}).status_code, 429)
+
+    def test_copied_is_logged_only_by_someone_who_can_open_it(self):
+        cid = self._create(tier="Critical")
+        self.assertEqual(self._as(OTHER).post(f"/credvault/credentials/{cid}/copied").status_code, 403)
+        self.assertEqual(self._as(OWNER).post(f"/credvault/credentials/{cid}/copied").status_code, 200)
+
+    def test_a_guest_sees_only_the_logins_open_to_them(self):
+        cid = self._create(tier="Critical")
+        db = database.SessionLocal()
+        try:
+            staff = CV.list_credentials(user={"email": OTHER, "level": 1}, db=db)
+            guest = CV.list_credentials(user={"email": OTHER, "level": 1, "external": True}, db=db)
+        finally:
+            db.close()
+        self.assertEqual([c["id"] for c in staff], [cid])            # staff still see it to ask for it
+        self.assertEqual(guest, [])
+
+    def test_purge_ends_what_hung_off_the_login(self):
+        cid = self._create(tier="Critical")
+        self._as(OTHER).post(f"/credvault/credentials/{cid}/request", json={})
+        self._as(OWNER).delete(f"/credvault/credentials/{cid}")
+        self.assertEqual(self._as(BACKUP).delete(f"/credvault/credentials/{cid}/permanent").status_code, 200)
+        self.assertEqual(self._as(OWNER).get("/credvault/requests").json(), [])
+        db = database.SessionLocal()
+        try:
+            self.assertEqual(db.query(models.VaultCredentialAudience).filter_by(cred_id=cid).count(), 0)
+        finally:
+            db.close()
+
+    def test_every_edit_is_logged_and_each_bulk_removal_too(self):
+        cid = self._create(url="https://a.example.com", note="old hint")
+        body = {"name": "Stripe", "dept": "Accounting", "type": "Password", "username": "pay@x.com", "secret": "",
+                "tier": "Standard", "backupOwner": BACKUP, "url": "https://b.example.com", "note": "new hint",
+                "rotationMax": 180, "expiresAt": "2027-03-01"}
+        self.assertEqual(self._as(OWNER).patch(f"/credvault/credentials/{cid}", json=body).status_code, 200)
+        logs = self._as(OWNER).get(f"/credvault/logs?credId={cid}").json()
+        edit = next(e for e in logs if e["action"] == "Edited")
+        fields = {d["field"]: d for d in edit["detail"]}
+        self.assertEqual(fields["Link"]["to"], "https://b.example.com")
+        self.assertEqual(fields["Notes"], {"field": "Notes", "from": "", "to": "Changed"})   # never the words
+        self.assertEqual(fields["Rotate Every"]["to"], "180 Days")
+        self.assertEqual(fields["Expires"]["to"], "03/01/2027")
+        other = self._create(name="Bank")
+        self.assertEqual(self._as(OWNER).post("/credvault/credentials/bulk-delete", json={"ids": [cid, other]}).json(), {"deleted": 2})
+        for x in (cid, other):
+            self.assertTrue(any(e["action"] == "Removed" for e in self._as(OWNER).get(f"/credvault/logs?credId={x}").json()))
+
+    def test_backup_owner_must_be_in_nexus_people(self):
+        r = self._as(OWNER).post("/credvault/credentials", json={"name": "X", "dept": "Accounting", "secret": "Corr3ct-Horse-Battery!",
+                                                                  "backupOwner": "stranger@example.com"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_login_notes_never_reach_the_audit_log_and_share_links_stay_out_of_the_trip_log(self):
+        import audit_capture
+        from middleware_hardening import RequestRateLimit
+        self.assertTrue(audit_capture._redact_reason("vault_credentials", "note"))
+        self.assertEqual(RequestRateLimit._log_path("/vault-share/abcdef123"), "/vault-share/<token>")
 
 
 if __name__ == "__main__":

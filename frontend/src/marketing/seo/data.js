@@ -54,7 +54,7 @@ const KEYWORD_SEED = [
   { keyword: 'wine storage units', volume: 1_300, difficulty: 31, cpc: 3.8, intent: 'Commercial' },
   { keyword: 'diy storage tips', volume: 1_000, difficulty: 15, cpc: 0.9, intent: 'Informational' },
 
-  // San Diego Area - region-level head terms + facility-specific long-tail (Valley Center, Escondido, Temecula).
+  // San Diego Area - region-level head terms + facility-specific long-tail (Valley Center, Escondido, Temecula, Murrieta).
   { keyword: 'storage units san diego', volume: 9_900, difficulty: 56, cpc: 4.6, intent: 'Transactional', region: SAN_DIEGO },
   { keyword: 'self storage san diego', volume: 6_600, difficulty: 60, cpc: 4.9, intent: 'Commercial', region: SAN_DIEGO },
   { keyword: 'boat storage near me', volume: 4_400, difficulty: 35, cpc: 4.6, intent: 'Transactional', region: SAN_DIEGO },
@@ -86,7 +86,7 @@ const KEYWORD_SEED = [
     facility: 'Greens Temecula',
   },
 
-  // Sacramento / Bay Area - region-level head terms + facility-specific long-tail (Fairfield, Georgetown).
+  // Sacramento / Bay Area - region-level head terms + facility-specific long-tail (Fairfield).
   { keyword: 'storage units sacramento', volume: 4_400, difficulty: 48, cpc: 4.55, intent: 'Commercial', region: SACRAMENTO_BAY },
   { keyword: 'public storage sacramento', volume: 3_600, difficulty: 55, cpc: 4.4, intent: 'Navigational', region: SACRAMENTO_BAY },
   { keyword: 'self storage sacramento', volume: 2_900, difficulty: 50, cpc: 4.3, intent: 'Commercial', region: SACRAMENTO_BAY },
@@ -100,13 +100,13 @@ const KEYWORD_SEED = [
     facility: 'Greens Fairfield',
   },
   {
-    keyword: 'storage units georgetown',
+    keyword: 'storage units murrieta',
     volume: 320,
     difficulty: 20,
     cpc: 3.9,
     intent: 'Navigational',
-    region: SACRAMENTO_BAY,
-    facility: 'Greens Georgetown',
+    region: SAN_DIEGO,
+    facility: 'Greens Murrieta',
   },
 ]
 
@@ -178,8 +178,8 @@ const TRACKED_SEED = [
   { keyword: 'rv storage near me', facility: 'Greens Temecula', priority: 'Medium', startPosition: 10, drift: -1 },
   { keyword: 'storage units fairfield ca', facility: 'Greens Fairfield', priority: 'Medium', startPosition: 6, drift: -3 },
   { keyword: 'boat storage near me', facility: 'Greens Fairfield', priority: 'Low', startPosition: 12, drift: 2 },
-  { keyword: 'storage units georgetown', facility: 'Greens Georgetown', priority: 'Low', startPosition: 7, drift: -2 },
-  { keyword: 'best storage units near me', facility: 'Greens Georgetown', priority: 'Low', startPosition: 15, drift: 3 },
+  { keyword: 'storage units murrieta', facility: 'Greens Murrieta', priority: 'Low', startPosition: 7, drift: -2 },
+  { keyword: 'best storage units near me', facility: 'Greens Murrieta', priority: 'Low', startPosition: 15, drift: 3 },
   { keyword: 'cheap storage units', facility: 'Greens Valley Center', priority: 'Medium', startPosition: 13, drift: -1 },
   { keyword: 'business storage units', facility: 'Greens Escondido', priority: 'Low', startPosition: 16, drift: 0 },
 ]

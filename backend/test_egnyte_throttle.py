@@ -42,6 +42,36 @@ class TestRaiseMapping(unittest.TestCase):
         self.assertEqual(self._status_of(_resp(500, "boom")), 502)
 
 
+class TestPatient(unittest.TestCase):
+    """12/01/2026: filing waits out a busy Egnyte; nothing else does."""
+
+    def _run(self, answers, patient=None):
+        seq = list(answers)
+        with mock.patch.object(svc, "_send_once", lambda *a, **k: seq.pop(0)), mock.patch("time.sleep") as slept:
+            if patient is None:
+                return svc._send("GET", "https://x.test/"), slept.call_count
+            with svc.patient(patient):
+                return svc._send("GET", "https://x.test/"), slept.call_count
+
+    def test_waits_and_sends_again(self):
+        r, n = self._run([_resp(429), _resp(403, "Developer Over Qps"), _resp(200)], patient=30)
+        self.assertEqual((r.status_code, n), (200, 2))
+
+    def test_a_screen_never_waits(self):
+        r, n = self._run([_resp(429), _resp(200)])
+        self.assertEqual((r.status_code, n), (429, 0))
+
+    def test_stops_when_the_time_is_used_up(self):
+        r, n = self._run([_resp(429), _resp(200)], patient=0.5)
+        self.assertEqual((r.status_code, n), (429, 0))
+
+    def test_a_throttled_create_is_not_already_there(self):
+        with mock.patch.object(svc, "_send_once", lambda *a, **k: _resp(403, "Developer Over Qps")), \
+                self.assertRaises(svc.EgnyteError) as cm:
+            svc.create_folder("/Shared/x")
+        self.assertEqual(cm.exception.status, 429)
+
+
 class TestFilingRetry(unittest.TestCase):
     def test_throttled_call_is_retried_then_succeeds(self):
         from routers import filing
