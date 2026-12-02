@@ -154,6 +154,43 @@ describe('Workday Overview with the Time Clock', () => {
     expect(screen.queryByText("Today's Shift")).toBeNull();
   }, SLOW);
 
+  // UI pass, 12/02/2026: the week is a list of days (the day, its shifts in
+  // full beside it), the actions are one quiet strip, and Start Break is a
+  // secondary button.
+  it('reads My Schedule as a list of seven days, with No Shift on an empty one', async () => {
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    globalThis.__answers.timeMySchedule = { scheduled: [{ id: 's1', date: today, start: '09:00', end: '17:30', label: 'Front Desk' }] };
+    await renderWorkday('overview');
+    await screen.findByText('Front Desk');
+    const list = document.querySelector('[data-week-list]');
+    expect(list).toBeTruthy();
+    const rows = [...list.querySelectorAll('[data-day]')];
+    expect(rows).toHaveLength(7);
+    const mine = rows.find((r) => r.getAttribute('data-day') === today);
+    expect(mine.textContent).toContain('Front Desk');
+    expect(mine.style.border).toBe('');                       // a row, not a bordered card
+    expect(rows.filter((r) => r.textContent.includes('No shift'))).toHaveLength(6);
+    expect(screen.queryByText("Your shifts this week, and your group's")).toBeNull();
+    expect(screen.queryByText('Active')).toBeNull();          // the profile's Active pill is gone
+  }, SLOW);
+
+  it('folds requests that have passed under Earlier on the Time Off tab, what is coming first', async () => {
+    globalThis.__answers.timeOffMine = [
+      { id: 'old', type: 'Vacation', startDate: '2020-02-03', endDate: '2020-02-03', status: 'approved' },
+      { id: 'far', type: 'Vacation', startDate: '2099-06-10', endDate: '2099-06-10', status: 'approved' },
+      { id: 'near', type: 'Personal', startDate: '2099-03-02', endDate: '2099-03-02', status: 'pending' },
+    ];
+    await renderWorkday('timeoff');
+    expect(await screen.findByText('03/02/2099')).toBeTruthy();
+    const body = document.body.textContent;
+    expect(body.indexOf('03/02/2099')).toBeLessThan(body.indexOf('06/10/2099'));   // soonest on top
+    expect(screen.queryByText('02/03/2020')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier (1)' }));
+    expect(await screen.findByText('02/03/2020')).toBeTruthy();
+    expect(screen.getByText('1 pending')).toBeTruthy();       // words, not a pill
+  }, SLOW);
+
   it("draws today's shift as a live track while clocked in, and none without a shift (Neil, 11/02/2026)", async () => {
     const now = Date.now(), iso = (ms) => new Date(ms).toISOString();
     const inAt = iso(now - 2 * 3600000).slice(0, 19);

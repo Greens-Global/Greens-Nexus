@@ -2,8 +2,8 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import { useIsMobile } from '../lib/useIsMobile';
 import {
   LogIn, LogOut, Coffee, Play, MapPin, MapPinOff, AlertTriangle,
-  CheckCircle, Plus, X, CalendarDays, Monitor, Lock,
-  ChevronDown, Check, ArrowRight,
+  CheckCircle, Plus, X, Monitor, Lock,
+  ChevronDown, ChevronRight, Check, ArrowRight,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -65,7 +65,8 @@ const TeamLeaveCalendar = lazy(() => import('../components/TeamLeaveCalendar'));
 const KIND_META = {
   in:          { label: 'Punch In',   Icon: LogIn,  bg: 'var(--wk-brand)', fg: '#fff' },
   out:         { label: 'Punch Out',  Icon: LogOut, bg: '#b91c1c',         fg: '#fff' },
-  break_start: { label: 'Start Break', Icon: Coffee, bg: '#b45309',        fg: '#fff' },
+  // A secondary button (UI pass, 12/02/2026): orange is never a button (Live accent), and one loud button a card.
+  break_start: { label: 'Start Break', Icon: Coffee, bg: 'var(--card)',    fg: 'var(--ink)', line: true },
   break_end:   { label: 'End Break',  Icon: Play,   bg: 'var(--wk-brand)', fg: '#fff' },
 };
 const KIND_LABEL = { in: 'In', out: 'Out', break_start: 'Break Start', break_end: 'Break End' };
@@ -122,8 +123,6 @@ const formOf = (sub) => (String(sub || '').match(/^form:(.+)$/) || [])[1] || '';
 // card's own background so it reads over the dimmed page.
 const MSG_OVER_PROMPT = { position: 'fixed', top: 14, left: '50%', transform: 'translateX(-50%)', zIndex: 1460, margin: 0,
   width: 'max-content', maxWidth: 'calc(100vw - 28px)', background: 'var(--card)', boxShadow: 'var(--wk-shadow)' };
-// Work OS card-header title (sentence case, no uppercase tracking).
-const HD = { fontSize: 13, fontWeight: 600, color: 'var(--ink)' };
 
 // Timesheet motion (module-scoped, CSS keyframes - reliable regardless of tab focus).
 if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
@@ -142,8 +141,11 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
        band, then the punch panel left and today/this week right. Brand-
        derived tints only, so a company's accent color carries through. */
     .wd-clock { background: var(--card); border: 1px solid var(--wk-line2); border-radius: 18px; box-shadow: var(--wk-shadow); overflow: hidden; }
+    .wd-timeoff { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+    .wd-timeoff > div { min-width: 0; }
+    @media (max-width: 1100px) { .wd-timeoff { grid-template-columns: minmax(0, 1fr); gap: 0; } }
     .wd-clock-body { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-    .wd-clock-main { padding: 18px 26px; display: grid; grid-template-columns: auto 250px; grid-template-rows: auto auto; align-items: center; column-gap: 22px; row-gap: 12px; min-width: 0; }
+    .wd-clock-main { padding: 18px 26px; display: grid; grid-template-columns: auto 300px; grid-template-rows: auto auto; align-items: center; column-gap: 22px; row-gap: 12px; min-width: 0; }
     .wd-clock-main > :first-child { grid-row: 1 / span 2; }
     .wd-clock-info { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
     .wd-punch-row { display: flex; gap: 10px; flex-wrap: wrap; min-width: 0; }
@@ -238,6 +240,18 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     /* 1440, not 1200: at a 1280 laptop the pill crushed the tile to "Ask / HR / D.." (Oct 17). */
     @media (max-width: 1440px) { .wd-askhr-cta { display: none; } }
     .dk-stat.wd-stat { flex-direction: row; align-items: center; gap: 12px; padding: 12px 14px; }
+    /* The Workday actions, quiet (UI pass, 12/02/2026): ONE strip with
+       hairlines between the actions - no tinted tile, gradient badge or
+       shadow per action (the no-rectangle rule, Neil 11/17/2026). */
+    .wd-overview .wd-actions { gap: 1px; background: var(--card); border-radius: 14px; overflow: hidden; box-shadow: var(--wk-shadow); border: 1px solid var(--wk-line2); }
+    .wd-overview .wd-actions > .dk-stat.wd-stat.wd-askhr { border: none; border-radius: 0; background: var(--card); padding: 12px 16px; transform: none;
+      box-shadow: 1px 0 0 0 var(--line), 0 1px 0 0 var(--line); }
+    .wd-overview .wd-actions > .dk-stat.wd-stat.wd-askhr::after { display: none; }
+    .wd-overview .wd-actions > .dk-stat.wd-stat.wd-askhr:hover { background: var(--wk-hover); transform: none; box-shadow: 1px 0 0 0 var(--line), 0 1px 0 0 var(--line); }
+    .wd-overview .wd-actions .wd-askhr-badge { width: 20px; height: 20px; border-radius: 0; background: none; box-shadow: none; color: var(--muted); }
+    .wd-overview .wd-actions .wd-askhr-badge svg { width: 18px; height: 18px; }
+    .wd-overview .wd-actions .wd-askhr-title { font-weight: 600; }
+    [data-theme="dark"] .wd-overview .wd-actions > .dk-stat.wd-stat.wd-askhr { background: var(--card); }
     .wd-stat-text { flex: 1; min-width: 0; }
     @media (max-width: 900px) { .wd-clock-body { grid-template-columns: 1fr; } .wd-clock-main { justify-content: center; } .wd-clock-side { border-left: none; border-top: 1px solid var(--line); } }
     /* Phone (Oct 13): the dial beside the status, the punch button the full
@@ -257,9 +271,15 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
       .wd-hp-total { font-size: 24px; }
       .wd-hp-facts { gap: 16px; }
       .wd-bars-plot { height: 76px; }
-      .wd-overview { display: flex; flex-direction: column; }
-      .wd-overview > .wd-clock-wrap { order: -1; margin-bottom: 12px; }
-      .wd-overview > .wd-actions { margin-bottom: 12px; }
+      .wd-overview { display: flex; flex-direction: column; gap: 12px; }
+      .wd-overview > .wd-clock-wrap { order: -3; margin-bottom: 0; }
+      .wd-overview > .wd-actions { margin-bottom: 0; }
+      /* Phone order (UI pass, 12/02/2026): the punch, then this week's
+         shifts and the time off left, then the requests and the profile. */
+      .wd-overview .myhr-grid, .wd-overview .myhr-main { display: contents; }
+      .wd-overview .myhr-grid > div { display: contents !important; }   /* the rail's own inline flex */
+      .wd-overview #myhr-schedule { order: -2; }
+      .wd-overview section[aria-label="Time Off"] { order: -1; }
       .wd-overview .myhr-grid, .wd-overview .myhr-grid > div, .wd-overview .myhr-main { gap: 12px; }
       .wd-overview .dash-card { padding: 16px; }
       .wd-overview .dash-card-head { margin-bottom: 10px; }
@@ -304,7 +324,7 @@ function SessionRing({ seconds, pct, color, label, sub, size = 128 }) {
           style={{ transition: 'stroke-dashoffset .8s cubic-bezier(.22,1,.36,1), stroke .3s ease' }} />
       </svg>
       <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-        <TimerDigits seconds={seconds} color={color} size={21} />
+        <TimerDigits seconds={seconds} color={color} size={Math.round(size / 6.1)} />
         <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>{label}</span>
         {sub && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{sub}</span>}
       </div>
@@ -403,7 +423,18 @@ const hm12 = (v) => {
 // A partial-day request's window, for list rows: ' · 9:00 AM - 11:00 AM'
 const toWindow = (r) => r?.startTime && r?.endTime ? ` · ${hm12(r.startTime)} - ${hm12(r.endTime)}` : '';
 const TO_STATUS = { pending: '#b45309', approved: 'hsl(var(--color-green))', rejected: '#b91c1c', cancelled: 'var(--muted)' };
-const TO_TINT = { pending: 'rgba(180,83,9,0.1)', approved: 'hsla(var(--color-green),0.1)', rejected: 'rgba(185,28,28,0.08)', cancelled: 'var(--mist)' };
+// My Requests in reading order (UI pass, 12/02/2026): what is still ahead
+// first, soonest on top, then what has passed, newest first.
+// What has passed folds under one "Earlier" line, so the list opens on what
+// is still coming (real lists run to dozens of old rows).
+function requestsInOrder(list, showPast) {
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const end = (r) => String(r.endDate || r.startDate || '');
+  const ahead = (list || []).filter(r => end(r) >= today).sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
+  const past = (list || []).filter(r => end(r) < today).sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
+  return [...ahead, ...(past.length ? [{ id: '_earlier', earlier: past.length, none: !ahead.length }] : []), ...(showPast ? past : [])];
+}
 const TO_STATUS_LABEL = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
 // Field label on the request form.
 const TO_LBL = { fontSize: 12, fontWeight: 600, color: 'var(--ink)' };
@@ -768,6 +799,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   const toToday = (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; })();
   const [toBusy, setToBusy] = useState(false);
   const [toCancelling, setToCancelling] = useState(null);
+  const [toShowPast, setToShowPast] = useState(false);   // My Requests: the Earlier rows, folded by default
   // A failed load is its own state (11/17/2026): it used to become an empty
   // list, which read "No time-off requests yet." to someone with approved leave.
   const [toLoadFailed, setToLoadFailed] = useState(false);
@@ -1394,7 +1426,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                           }
                           doPunch(kind);
                         }} disabled={!!busy}
-                        style={{ background: M.bg, color: M.fg, opacity: busy && busy !== kind ? 0.55 : 1, cursor: busy ? 'default' : 'pointer' }}>
+                        style={{ background: M.bg, color: M.fg, border: M.line ? '1px solid var(--wk-line2)' : 'none', opacity: busy && busy !== kind ? 0.55 : 1, cursor: busy ? 'default' : 'pointer' }}>
                         {busy === kind ? <Spinner size="inline" /> : <M.Icon size={17} />}
                         {busy === kind ? 'Getting location…' : M.label}
                       </button>
@@ -1629,11 +1661,16 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       {/* Time off */}
 
       {tab === 'timeoff' && (<>
+      {/* Two columns on a wide window (UI pass, 12/02/2026): what you have
+          and the form to ask for it on the left, what you asked for and who
+          else is out on the right - nothing stretched across the screen.
+          One column, in the same order, under 1100px. */}
+      <div className="wd-timeoff">
+      <div>
       <LeaveBalanceCard balance={leaveBal} requests={Array.isArray(timeoff) ? timeoff : null} history />
       <div style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, padding: '16px 18px', marginBottom: 12, boxShadow: 'var(--wk-shadow)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 14 }}>
-          <span className="wkc-chip"><CalendarDays size={14} /></span>
-          <span style={HD}>Request Time Off</span>
+          <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>Request Time Off</span>
         </div>
         {/* Labeled fields that wrap on their own (Oct 2): Reason (the type,
             Neil Oct 1 - "the first thing that says Vacation was supposed to
@@ -1750,15 +1787,17 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       {/* Shift Requests (Charmi, 09/30): swaps, offers and open-shift requests
           live here with the time-off form, not in the Shifts module. */}
       <WorkdayShiftRequests toast={toast} />
+      </div>
+      <div>
       {/* My requests, full width. The year-at-a-glance panel is gone (Neil,
           Oct 1: "old and useless") - the year's approved total is a tile on
           Overview. */}
       <div style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, overflow: 'hidden', marginBottom: 24, boxShadow: 'var(--wk-shadow)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px 9px', padding: '13px 16px', borderBottom: '1px solid var(--line)', flexWrap: 'wrap' }}>
-          <span style={{ ...HD, whiteSpace: 'nowrap' }}>My Requests</span>
+          <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)', whiteSpace: 'nowrap' }}>My Requests</span>
           {(timeoff || []).some(r => r.status === 'pending') && (
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: TO_TINT.pending, color: TO_STATUS.pending }}>
-              {(timeoff || []).filter(r => r.status === 'pending').length} Pending
+            <span style={{ fontSize: 12, fontWeight: 600, color: TO_STATUS.pending }}>
+              {(timeoff || []).filter(r => r.status === 'pending').length} pending
             </span>
           )}
           <span style={{ flex: 1 }} />
@@ -1776,15 +1815,25 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
             No time-off requests yet.
           </div>
         )}
-        {(timeoff || []).map(r => {
+        {requestsInOrder(timeoff, toShowPast).map(r => {
+          if (r.earlier) {
+            return (
+              <div key={r.id} style={{ borderBottom: toShowPast ? '1px solid var(--line)' : 'none' }}>
+                {r.none && <div style={{ padding: '14px 16px 2px', fontSize: 13, color: 'var(--muted)' }}>Nothing coming up.</div>}
+                <button type="button" onClick={() => setToShowPast(v => !v)} aria-expanded={toShowPast}
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, width: '100%', padding: '11px 16px', border: 'none', background: 'none', cursor: 'pointer',
+                    fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--muted)', textAlign: 'left' }}>
+                  {toShowPast ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Earlier ({r.earlier})
+                </button>
+              </div>
+            );
+          }
           const label = timeOffLabel(r.type);
           const { Icon: TIcon, color } = reasonLook(r.type, label);
           const days = r.startDate === r.endDate ? toDay(r.startDate) : `${toDay(r.startDate)} - ${toDay(r.endDate)}`;
           return (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 16px', borderBottom: '1px solid var(--line)', flexWrap: 'wrap' }}>
-              <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--mist)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <TIcon size={15} color={color} />
-              </span>
+              <TIcon size={16} color={color} style={{ flexShrink: 0 }} />
               <div style={{ minWidth: 160, flex: '0 1 240px' }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 7 }}>
                   {label}{r.confidential && <ConfidentialBadge />}
@@ -1803,17 +1852,16 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                 <button onClick={() => cancelTimeoff(r)} disabled={toCancelling === r.id}
                   title="Cancel this request"
                   style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, background: 'none', border: 'none',
-                    cursor: toCancelling === r.id ? 'default' : 'pointer', fontSize: phone ? 12 : 11, fontWeight: 700, color: '#b91c1c',
+                    cursor: toCancelling === r.id ? 'default' : 'pointer', fontSize: 12, fontWeight: 600, color: 'var(--muted)',
                     // A thumb-sized target on a phone (44px), the small link on a computer.
                     padding: phone ? '0 12px' : '2px 6px', minHeight: phone ? 44 : undefined, minWidth: phone ? 44 : undefined,
                     opacity: toCancelling === r.id ? 0.5 : 1 }}>
-                  {toCancelling === r.id ? <Spinner size={11} /> : <X size={11} />} Cancel
+                  {toCancelling === r.id ? <Spinner size={11} /> : null} Cancel
                 </button>
               )}
               {/* Second Approval By HR (Oct 27 2026): approved by the manager,
                   still pending until HR approves. */}
-              <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 10px', borderRadius: 999, minWidth: 74, textAlign: 'center',
-                background: TO_TINT[r.status] || 'var(--mist)', color: TO_STATUS[r.status] || 'var(--muted)' }}
+              <span style={{ fontSize: 12, fontWeight: 600, minWidth: 74, textAlign: 'right', color: TO_STATUS[r.status] || 'var(--muted)' }}
                 title={r.awaitingHr ? 'Your manager approved it - HR approves next' : undefined}>
                 {r.awaitingHr ? 'Awaiting HR Approval' : (TO_STATUS_LABEL[r.status] || r.status)}
               </span>
@@ -1825,6 +1873,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       <Suspense fallback={<SkeletonBlocks count={1} height={220} />}>
         <TeamLeaveCalendar />
       </Suspense>
+      </div>
+      </div>
       {/* Delegate My Approvals (Neil, Oct 20): here on Time Off, collapsed -
           it opens up for the days you are off. Renders nothing for someone
           with nothing to approve. */}
