@@ -74,8 +74,8 @@ export function accentVars(cfg) {
 // wash is not a color and keeps orange). The presets never collide (green,
 // blue); only a custom hex can. Contrast for these values is in style.css.
 export const LIVE_COBALT = {
-  light: { live: '#2b45e1', ink: '#2b45e1', tint: '#e8ecfd', line: '#b4bff5', on: '#ffffff' },
-  dark:  { live: '#7086ff', ink: '#9aabff', tint: 'rgba(112,134,255,.16)', line: 'rgba(112,134,255,.45)', on: '#161b27' },
+  light: { live: '#2b45e1', ink: '#2b45e1', tint: '#e8ecfd', line: '#b4bff5', on: '#ffffff', bar: '#2338c4' },
+  dark:  { live: '#7086ff', ink: '#9aabff', tint: 'rgba(112,134,255,.16)', line: 'rgba(112,134,255,.45)', on: '#161b27', bar: '#2338c4' },
 };
 
 // true when this hex brand color would read as the same family as the live accent
@@ -92,7 +92,7 @@ export function liveCollides(cfg) {
 }
 
 const liveDecl = (v) =>
-  `--wk-live:${v.live};--wk-live-ink:${v.ink};--wk-live-tint:${v.tint};--wk-live-line:${v.line};--wk-live-on:${v.on};`;
+  `--wk-live:${v.live};--wk-live-ink:${v.ink};--wk-live-tint:${v.tint};--wk-live-line:${v.line};--wk-live-on:${v.on};--wk-live-bar:${v.bar};`;
 
 const STYLE_ID = 'nexus-brand-accent';
 

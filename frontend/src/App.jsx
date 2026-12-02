@@ -24,6 +24,7 @@ import { StepUpOverlay } from "./stepup/StepUp";
 import GlobalSearch from "./components/GlobalSearch";
 import PullToRefresh from "./components/PullToRefresh";
 import FeatureBanner from "./components/FeatureBanner";
+import ActAsBar from "./components/ActAsBar";
 import AssistantWidget from "./components/AssistantWidget";
 import { WhatsNewHint } from "./tasks/changelogExtras";   // "New on this screen" (What's New, Oct 16 2026)
 import BuildMode from "./devnotes/BuildMode";   // Build Mode shell (Oct 24 2026) - lazy-loads the module only for people who have it
@@ -1031,6 +1032,10 @@ function MainApp() {
                 header: the weekly "New in Nexus" news, or "a new version is
                 ready, Reload" (components/FeatureBanner.jsx). */}
             <WidgetBoundary name="offline-bar" resetKey={widgetKey}><OfflineBar /></WidgetBoundary>
+            {/* Act As (Neil, 12/02/2026): the orange bar across the very top of
+                the window while acting as someone - above the news bar, on
+                every screen, PDF Tools included (components/ActAsBar.jsx). */}
+            <WidgetBoundary name="act-as-bar" resetKey={widgetKey}><ActAsBar /></WidgetBoundary>
             <WidgetBoundary name="feature-banner" resetKey={widgetKey}><FeatureBanner activeView={activeView} onNavigate={navigate} /></WidgetBoundary>
             {/* PDF Editor is a full-bleed workspace with its own toolbar — hide
                 the Nexus top header so it gets the whole viewport height. */}
