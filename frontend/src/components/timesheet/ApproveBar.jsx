@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle, Undo2, ChevronRight } from 'lucide-react';
 import { approveCallFor } from '../TimesheetReviewPanel';
+import { approveDueShort, DUE_INK } from '../../lib/approveDue';
 
 export default function ApproveBar({ review, anchor, empName, next, panelRef, onChanged, toastOk, toastErr }) {
   const [hidden, setHidden] = useState(true);
@@ -22,6 +23,8 @@ export default function ApproveBar({ review, anchor, empName, next, panelRef, on
   const can = r && (r.canApprove || r.canAgree);
   if (!can || hidden) return null;
   const blocked = r.agreeBlocker || '';
+  // The approval deadline (12/02/2026), after the bar's sentence.
+  const due = approveDueShort(r.approveDue);
   const approve = async (thenNext) => {
     setBusy(true);
     try {
@@ -41,6 +44,9 @@ export default function ApproveBar({ review, anchor, empName, next, panelRef, on
     <div className="ts-approve-bar" role="region" aria-label="Review and approve">
       <span className={`ts-ab-text${blocked ? ' is-blocked' : ''}`}>
         {blocked || `Hours look right? Approve them and ${empName || 'the employee'} is asked to sign.`}
+        {!blocked && due && (
+          <span data-approve-due={due.tone} style={{ color: DUE_INK[due.tone], fontWeight: due.tone === 'ahead' ? undefined : 600 }}> {due.text}.</span>
+        )}
       </span>
       {r.canSendBack && (
         <button type="button" className="secondary-btn" onClick={toPanel} disabled={busy}

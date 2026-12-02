@@ -78,6 +78,9 @@ const TYPE_META = {
   // The rest of the Knowledge Base's bells (WP 1.7, Oct 29 2026; Visesh agreed).
   kb_sign_required:     { icon: PenLine,     label: 'Policy To Sign',         color: 'var(--color-orange)' },
   kb_training_reminder: { icon: Clock,       label: 'Training Reminder',      color: 'var(--color-orange)' },
+  // A Time Sheet due / overdue for the approver's decision (12/02/2026, timesheet_approve_due.py).
+  timesheet_approve_due:     { icon: Clock,       label: 'Approval Due',     color: 'var(--color-blue)' },
+  timesheet_approve_overdue: { icon: AlertCircle, label: 'Approval Overdue', color: 'var(--color-red)'  },
   kb_team_training:     { icon: Users,       label: 'Team Training Behind',   color: 'var(--color-orange)' },
   kb_course_complete:   { icon: Award,       label: 'Course Completed',       color: 'var(--color-green)'  },
   kb_plan_assigned:     { icon: BookOpen,    label: 'Training Plan Assigned', color: 'var(--color-blue)'   },

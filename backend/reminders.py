@@ -647,6 +647,18 @@ def run_daily_scan() -> int:
         sent += run_esign_chase(db)
         sent += run_esign_expiry(db)
 
+        # 9a. Time sheets due for their approver's decision (Neil, 12/02/2026 -
+        # timesheet_approve_due.py): one bell per approver per pay period the
+        # last scan before the deadline, one more once it is overdue.
+        import timesheet_approve_due
+        sp = db.begin_nested()
+        try:
+            sent += timesheet_approve_due.run(db)
+            sp.commit()
+        except Exception as ex:   # noqa: BLE001 - never stops the rest of the scan
+            sp.rollback()
+            print(f"[reminders] approval-due bells failed: {ex}")
+
         # 9b. Nightly audit-chain verification across every envelope.
         run_chain_verification(db)
 
