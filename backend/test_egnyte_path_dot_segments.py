@@ -17,10 +17,13 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
 import egnyte_wiring as wiring  # noqa: E402
+import employee_handbook  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 from routers import myhr  # noqa: E402
 from services import egnyte as svc  # noqa: E402
 
 MINE = "/Shared/Human Resources/Employees/Ana Lopez"
+HANDBOOK = "/Shared/Human Resources/Employee Handbook"
 
 
 class DotSegments(unittest.TestCase):
@@ -54,16 +57,24 @@ class DotSegments(unittest.TestCase):
         send.assert_not_called()
 
     def test_my_documents_cannot_reach_another_folder(self):
+        # The route also reads the Employee Handbook's folder (12/02/2026), so
+        # it is tried with no handbook for this person and with one: neither
+        # door lets a '..' through.
         me = mock.Mock()
-        with mock.patch.object(svc, "configured", return_value=True), \
-                mock.patch.object(myhr, "_me", return_value=me), \
-                mock.patch.object(wiring, "resolve_person_folder", return_value={"folder": MINE}), \
-                mock.patch.object(svc, "_send") as send:
-            for bad in (f"{MINE}/../Bo Chen/Offer.pdf", f"{MINE}/Offer/../Confidential/Review.pdf"):
-                with self.assertRaises(svc.EgnyteError) as e:
-                    myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock())
-                self.assertEqual(e.exception.status, 403)
-        send.assert_not_called()
+        bad_paths = (f"{MINE}/../Bo Chen/Offer.pdf", f"{MINE}/Offer/../Confidential/Review.pdf",
+                     f"{HANDBOOK}/../Bo Chen/Offer.pdf")
+        for handbook in ("", HANDBOOK):
+            with mock.patch.object(svc, "configured", return_value=True), \
+                    mock.patch.object(myhr, "_me", return_value=me), \
+                    mock.patch.object(employee_handbook, "folder_for", return_value=handbook), \
+                    mock.patch.object(wiring, "resolve_person_folder", return_value={"folder": MINE}), \
+                    mock.patch.object(svc, "_send") as send:
+                for bad in bad_paths:
+                    with self.assertRaises((svc.EgnyteError, HTTPException)) as e:
+                        myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock())
+                    status = getattr(e.exception, "status", None) or e.exception.status_code
+                    self.assertEqual(status, 403, (handbook, bad))
+            send.assert_not_called()
 
 
 if __name__ == "__main__":
