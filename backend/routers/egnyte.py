@@ -570,6 +570,8 @@ def person_folder_point(email: str, body: PersonFolderIn,
     row.updated_by = user["email"]
     row.updated_at = wiring.now_iso()
     db.commit()
+    import egnyte_docs_cache
+    egnyte_docs_cache.forget(email)      # My Documents reads the new folder now
     return _person_payload(email, emp, db)
 
 
@@ -583,7 +585,9 @@ def person_folder_provision(email: str, user: dict = Depends(_require_hr_edit),
     emp = _emp_or_404(email, db)
     _assert_person_scope(emp, user, db)
     try:
-        wiring.provision_person_folder(emp, db)
+        wiring.provision_person_folder(emp, db, subfolders=True)
+        import egnyte_docs_cache
+        egnyte_docs_cache.forget(email)  # a kept "no folder yet" ends here
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except svc.EgnyteError as exc:

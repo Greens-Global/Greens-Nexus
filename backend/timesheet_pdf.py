@@ -308,7 +308,7 @@ def hourly_rows(card: dict, ctx: dict) -> Table:
             if d.get("isHoliday"):
                 # An hourly holiday is an unpaid day off (Neil, 11/04/2026).
                 g.line(_p(f"{_holiday_words(d)} - " + (f"not worked, paid {money(d.get('holidayPay'), cur)}."
-                                                       if d.get("holidayPay") else "office closed, not paid."),
+                                                       if d.get("holidayPay") else "office closed."),
                           _LEFT, color=BLUE, bold=True),
                        BAND if band else None)
             continue
@@ -388,7 +388,7 @@ def hourly_rows(card: dict, ctx: dict) -> Table:
             words = (f"worked the half day, plus {money(d['holidayPay'], cur)} credited for the other half."
                      if d.get("holidayPay") else
                      "worked. Only the hours worked are paid; no holiday pay." if d.get("holidayWorked", True) else
-                     "office closed, not paid.")
+                     "office closed.")
             g.line(_p(f"{_holiday_words(d)} - {words}", _LEFT, color=BLUE, bold=True), BAND if band else None)
         if d.get("diffMin") or d.get("callBackMin"):
             bits = [f"{x.get('name')}: {hm(x.get('min'))} worked in the window - {money(x.get('pay'), cur)}"
@@ -450,8 +450,8 @@ def hourly_summary(card: dict, full: bool = False) -> list:
     elif t.get("holidayDays"):
         # An hourly holiday is an unpaid day off (Neil, 11/04/2026): counted, never priced.
         n = int(t["holidayDays"])
-        rows.append((f"Company holiday{'' if n == 1 else 's'} ({n} day{'' if n == 1 else 's'}) - office closed, "
-                     "not paid", "-", "-"))
+        rows.append((f"Company holiday{'' if n == 1 else 's'} ({n} day{'' if n == 1 else 's'}) - office closed",
+                     "-", "-"))
     if t.get("mealPremiumMin"):
         rows.append((f"Meal Premium ({int(t['mealPremiumMin']) // 60} x 1 hour of pay)", "-",
                      money(t.get("mealPremiumPay"), cur)))

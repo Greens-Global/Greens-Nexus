@@ -21,6 +21,8 @@ from sqlalchemy import text
 import models
 from database import engine, DATABASE_URL
 from routers import timeclock
+from routers import time_history as time_history_router
+from routers import time_export as time_export_router
 from routers import tasks, purchases, reviews, marketing, accounting, operations, unifi, dashboard, requisitions, roles, notifications, audit, groups, items as items_router, hr, property_assets, esign, dashboards as dashboards_router, myhr, hr_interviews, outlook_addin, accounting_dashboard, accounting_saved, pfs, leasing
 # NOTE: `inventory_requests` router retired Jul 2026 (P2-1) - legacy inventory stack removed.
 from routers import task_projects, task_config  # Task Module (Jul 2026)
@@ -1421,6 +1423,10 @@ def _run_migrations():
             "ALTER TABLE shift_group_members ADD COLUMN source VARCHAR DEFAULT ''",
             # Credentials (Oct 29 2026): a link on a Personal Vault row. models.VaultPersonalCredential.
             "ALTER TABLE vault_personal_credentials ADD COLUMN url VARCHAR DEFAULT ''",
+            # Personal Vault encrypted in the browser (12/01/2026) - see the Postgres list.
+            "ALTER TABLE vault_personal_credentials ADD COLUMN blob VARCHAR DEFAULT ''",
+            "ALTER TABLE vault_personal_auth ADD COLUMN vault_keys JSON",
+            "ALTER TABLE vault_personal_auth ADD COLUMN recovery_hash VARCHAR DEFAULT ''",
             # Credentials security pass (Oct 29 2026): authenticator key, where a reveal came from.
             "ALTER TABLE vault_credentials ADD COLUMN totp_enc VARCHAR DEFAULT ''",
             "ALTER TABLE vault_access_logs ADD COLUMN ip VARCHAR DEFAULT ''",
@@ -3577,6 +3583,12 @@ def _run_migrations():
         # Credentials (Oct 29 2026): the sign-in link on a Personal Vault row, so
         # My Logins can open it. models.VaultPersonalCredential.
         "ALTER TABLE vault_personal_credentials ADD COLUMN IF NOT EXISTS url VARCHAR DEFAULT ''",
+        # Personal Vault encrypted in the browser (Neil, 12/01/2026): the entry's
+        # AES-GCM blob, the wrapped vault key + salts, the recovery verifier's hash.
+        # models.VaultPersonalCredential / VaultPersonalAuth.
+        "ALTER TABLE vault_personal_credentials ADD COLUMN IF NOT EXISTS blob VARCHAR DEFAULT ''",
+        "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS vault_keys JSON",
+        "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS recovery_hash VARCHAR DEFAULT ''",
         # Credentials security pass (Oct 29 2026): the authenticator key a shared
         # login carries (vault_totp.py) and where a reveal came from.
         # models.VaultCredential / VaultAccessLog.
@@ -5954,6 +5966,8 @@ app.include_router(documents_router.router)
 app.include_router(doc_comments_router.router)   # comments on a Documents editor page (Nov 2026)
 app.include_router(doc_word_link_router.router)   # a signed link Word on the computer opens (Nov 2026)
 app.include_router(timeclock.router)
+app.include_router(time_history_router.router)   # SwipeClock history load, Super Administrators (12/01/2026)
+app.include_router(time_export_router.router)   # Time Sheet exports: a person, active, everyone (12/02/2026)
 app.include_router(myhr.router)
 app.include_router(directory_router.router)   # Contact Directory - every internal user, contact fields only
 app.include_router(outlook_addin.router)
