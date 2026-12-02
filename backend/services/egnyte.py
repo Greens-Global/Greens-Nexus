@@ -37,11 +37,12 @@ from __future__ import annotations
 
 import contextvars
 import os
+import re
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -802,6 +803,46 @@ def find_property_folder(site: str) -> tuple[str | None, str]:
 
 _WEB_PATH_MARK = "#storage/files/1"
 
+# The ONE reader of an Egnyte web address (Neil, 12/02/2026: "when we copy the
+# url from egnyte web it's not working. Make it work with the standard Egnyte
+# web url (it has "%") in the URLs"). The address bar form is
+# .../app/index.do#storage/files/1/Shared/%23Entities/31850%20Paseo%20Navarra;
+# a link that travelled through Teams or Outlook arrives with the "#" before
+# "storage" written %23 as well. The folder's own "#", spaces and the rest are
+# percent codes and are decoded once. frontend/src/egnyte/lib.js readEgnytePaste
+# is the same rule for the folder boxes - change both together.
+_WEB_LINK = re.compile(r"(?:#|%23)storage/files/1(/[^?]*)", re.I)
+_NAVIGATE = re.compile(r"/navigate/(folder|file)/([0-9a-f-]{36})", re.I)
+
+
+def link_path(value: str) -> str | None:
+    """The folder path inside an Egnyte web address, decoded - None when the
+    value is not one (a plain path, or Egnyte's folder-number link, which only
+    Egnyte can turn into a path: folder_by_id)."""
+    m = _WEB_LINK.search(value or "")
+    return unquote(m.group(1)) if m else None
+
+
+def link_id(value: str) -> tuple[str, str] | None:
+    """('folder' | 'file', id) for Egnyte's /navigate/... link, else None."""
+    m = _NAVIGATE.search(value or "")
+    return (m.group(1).lower(), m.group(2).lower()) if m else None
+
+
+def folder_by_id(folder_id: str, token: str | None = None) -> dict[str, Any]:
+    """A folder by Egnyte's own id (the /navigate/folder/<id> link): its path
+    and name. Read as the caller, so nobody learns a folder they cannot open."""
+    fid = (folder_id or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f-]{36}", fid):
+        raise EgnyteError("That is not an Egnyte folder link.", 400)
+    resp = _send("GET", f"{base_url()}{_FS}/ids/folder/{fid}", token, params={"list_content": "false"}, timeout=TIMEOUT_META)
+    _raise(resp, "Could not look that folder up in Egnyte")
+    data = resp.json()
+    path = norm(data.get("path") or "")
+    if path == "/":
+        raise EgnyteError("Egnyte did not say where that folder is.", 404)
+    return {"path": path, "name": data.get("name", "")}
+
 
 def pin_roots() -> list[str]:
     """Where a pinned property folder may live: the property roots, plus the
@@ -824,15 +865,14 @@ def normalize_pinned_folder(path: str) -> str:
     not a folder inside one of `pin_roots()`, or carries '..' / '.' segments
     or control characters. Makes no Egnyte call - the field saves whether or
     not Egnyte is set up; whether the folder EXISTS is the filer's question."""
-    from urllib.parse import unquote
     raw = (path or "").strip()
     if not raw:
         return ""
     if raw.lower().startswith(("http://", "https://")):
-        at = raw.find(_WEB_PATH_MARK)
-        if at < 0:
+        linked = link_path(raw)
+        if linked is None:
             raise ValueError("Paste the folder's path (it starts with /Shared) or its Egnyte folder link")
-        raw = unquote(raw[at + len(_WEB_PATH_MARK):])
+        raw = linked
     if any(ord(c) < 32 or ord(c) == 127 for c in raw):
         raise ValueError("The Egnyte folder path has a character a folder name cannot hold")
     segs = [s.strip() for s in raw.replace("\\", "/").split("/")]

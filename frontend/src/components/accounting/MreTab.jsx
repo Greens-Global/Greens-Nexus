@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, FolderOpen, FolderSearch, FolderUp, Mail, MapPin, Pencil, Phone, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Check, ChevronDown, FolderOpen, FolderSearch, FolderUp, Mail, MapPin, Pencil, Phone, X } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
 import Amount, { AmountInput, formatAmount } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
@@ -22,6 +22,7 @@ import AnchoredMenu from '../AnchoredMenu';
 import { EgnyteField } from './LoanDialogs';
 import { CUSTOM_MAX_MONTHS, FREQUENCY, LeaveConfirm, PeriodPicker, PossiblyEndedChip, RecheckStatus, RecurringSettingsButton, StillNeeded, frequencyLabel, periodMonths, periodText, stepMonths, useStaleRecheck } from './recurringShared';
 import { CompletenessButton, CompletenessPanel, gapCount, mreGaps, useJumpToRow } from './completeness';
+import { usePopupNudge } from '../../lib/usePopupNudge';
 import { DateField } from '../../tasks/components';
 import HoldButton from '../../ui/HoldButton';
 import { isBypassing } from '../../lib/dialogGuard';
@@ -155,10 +156,20 @@ const PERIOD_HINT = {
   quarterly: 'One charge in each quarter settles it. Missed only after a quarter ends with nothing posted.',
 };
 
+// "Over by 50.00" / "Short by 12.40" (Neil, 12/02/2026): what the month's own
+// money came to against what was expected - a part that settles another month
+// (applied) is not this month's, a part settled from another month (covered) is.
+function offBy(cell, period) {
+  if (cell.status !== 'over' && cell.status !== 'short') return '';
+  const paid = period ? Number(period.paid) || 0 : (Number(cell.paid) || 0) - (Number(cell.applied) || 0) + (Number(cell.covered) || 0);
+  const gap = Math.abs(paid - (Number(period ? period.expected : cell.expected) || 0));
+  return gap > 0.005 ? ` by ${formatAmount(gap)}` : '';
+}
+
 /** A month's tooltip: what it reads, and for a periodic line what its period expects and got. */
 export function monthTitle(cell, statusLabel) {
-  const base = `${monthLabel(cell.month)} - ${statusLabel}.`;
   const p = cell.period;
+  const base = `${monthLabel(cell.month)} - ${statusLabel}${offBy(cell, p)}.`;
   if (!p) return `${base} Expected ${formatAmount(cell.expected)}, paid ${formatAmount(cell.paid)}.${catchUpText(cell)}`;
   const span = p.from === p.to ? monthLabel(p.from) : `${monthLabel(p.from)} - ${monthLabel(p.to)}`;
   return `${base} One charge any month ${span} settles it: expected ${formatAmount(p.expected)}, paid ${formatAmount(p.paid)} in the period${cell.paid ? ` (${formatAmount(cell.paid)} this month)` : ''}.`;
@@ -232,7 +243,9 @@ const STATUS = {
   paid: { label: 'Paid', fg: 'var(--ok-fg, #15803d)', bg: 'rgba(21,128,61,0.10)' },
   covered: { label: 'Covered', fg: 'var(--ok-fg, #15803d)', bg: 'rgba(21,128,61,0.04)' },
   short: { label: 'Short', fg: 'var(--warn-fg)', bg: 'var(--warn-bg)' },
-  over: { label: 'Over', fg: 'var(--info-fg)', bg: 'var(--info-bg)' },
+  // Neil, 12/02/2026: "make things that are Over in a more obvious red ... so that we can see that this
+  // is wrong". Red, bold, an up arrow before the figure (MonthCell) - never the blue it was.
+  over: { label: 'Over', fg: 'var(--bad-fg, #dc2626)', bg: 'rgba(220,38,38,0.17)' },
   missed: { label: 'Missed', fg: 'var(--bad-fg, #dc2626)', bg: 'rgba(220,38,38,0.10)' },
   upcoming: { label: 'Upcoming', fg: 'var(--text-muted)', bg: 'transparent' },
   unknown: { label: 'Not Read', fg: 'var(--text-muted)', bg: 'var(--bg-secondary)' },
@@ -245,8 +258,8 @@ const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace
 const monthLabel = (m) => (m ? `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : '');
 const notAvailable = (e) => e?.status === 503 || /not configured|not available/i.test(e?.message || '');
 
-/** The rows the toolbar leaves on screen. `states`: the legend's picks (rowInStates). */
-export function visibleRows(rows, { q = '', category = '', showEnded = false, showInactive = false, showZero = false, states = [], span = [0, 11] } = {}) {
+/** The rows the toolbar leaves on screen. `states`: the legend's picks (rowInStates); `possiblyEnded`: only the flagged lines. */
+export function visibleRows(rows, { q = '', category = '', showEnded = false, showInactive = false, showZero = false, states = [], span = [0, 11], possiblyEnded = false } = {}) {
   const s = q.trim().toLowerCase();
   return (rows || []).filter((r) => {
     const l = r.line;
@@ -258,6 +271,7 @@ export function visibleRows(rows, { q = '', category = '', showEnded = false, sh
     if (category && l.category !== category) return false;
     if (!showZero && !r.paidTotal && !r.expectedYear && !(showEnded && l.status === 'ended')) return false;
     if (!rowInStates(r, states, span)) return false;
+    if (possiblyEnded && !l.possiblyEnded) return false;
     return !s || [l.vendorName, l.vendorId, l.entityName, l.entityCode, l.notes].some((v) => (v || '').toLowerCase().includes(s));
   });
 }
@@ -465,6 +479,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   const [category, setCategory] = useState('');
   const [showZero, setShowZero] = useState(false);
   const [states, setStates] = useState([]);           // the legend's picks ([] = every line)
+  const [endedOnly, setEndedOnly] = useState(false);  // the Possibly Ended count, clicked
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -504,8 +519,8 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   const span = periodMonths(period, year, custom);
   const [spanFrom, spanTo] = span;
   const statesKey = states.join(',');
-  const visible = useMemo(() => visibleRows(data?.rows, { q, category, showEnded, showInactive, showZero, states, span: [spanFrom, spanTo] }),
-    [data, q, category, showEnded, showInactive, showZero, statesKey, spanFrom, spanTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = useMemo(() => visibleRows(data?.rows, { q, category, showEnded, showInactive, showZero, states, span: [spanFrom, spanTo], possiblyEnded: endedOnly }),
+    [data, q, category, showEnded, showInactive, showZero, statesKey, spanFrom, spanTo, endedOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   const extraKey = extra.join(',');
   const filterColumns = useMemo(() => mreFilterColumns(extra, span), [extraKey, spanFrom, spanTo]); // eslint-disable-line react-hooks/exhaustive-deps
   // The filter boxes under the headings (columnFilters.jsx, shared with AMA).
@@ -521,7 +536,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   // The figures over the months shown; the full year is the server's summary
   // as it always was - until the view or the legend filters, then they follow
   // it (item 01; 10/27 call, item 07: "totals follow").
-  const sum = view.count || states.length ? mreSummary(rows, [spanFrom, spanTo]) : fullYear ? data?.summary || {} : mreSummary(data?.rows || [], [spanFrom, spanTo]);
+  const sum = view.count || states.length || endedOnly ? mreSummary(rows, [spanFrom, spanTo]) : fullYear ? data?.summary || {} : mreSummary(data?.rows || [], [spanFrom, spanTo]);
   const periodLabel = periodText(period, year, span);
   // Oct 22 (Urmi: "adding a manual expense is very slow"): a save updates its
   // own row - the line from the save at once, then its months from one ledger
@@ -567,6 +582,11 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   };
   const hidden = (data?.rows || []).length - rows.length;
   const possiblyEnded = rows.filter((r) => r.line.possiblyEnded).length;
+  // The counts in the summary line, each from the lines on screen so a click
+  // on one shows exactly that many (the server's full-year count also took in
+  // lines the toolbar hides, such as an inactive vendor's).
+  const overLines = rows.filter((r) => rowInStates(r, ['over'], [spanFrom, spanTo])).length;
+  const missedLines = rows.filter((r) => rowInStates(r, ['missed'], [spanFrom, spanTo])).length;
   // 10/27 (Neil, item 07): the completeness check - gaps for the entities and
   // the period picked (not the search or the column filters); a click on one
   // shows its line, clearing the quick filters that hide it.
@@ -581,6 +601,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
       setQ('');
       setCategory('');
       setStates([]);
+      setEndedOnly(false);
       clearTyped();
       if (!r.paidTotal && !r.expectedYear) setShowZero(true);
       if (r.vendorInactive && !showInactive) setPrefs({ mreShowInactive: true });
@@ -652,8 +673,8 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
           <span>Expected to Date <strong><Amount value={sum.expectedToDate} /></strong></span>
           <span>Paid to Date <strong><Amount value={sum.paidToDate} /></strong></span>
           <span>Balance <strong style={{ color: sum.balance > 0.5 ? 'var(--bad-fg, #dc2626)' : undefined }}><Amount value={sum.balance} /></strong></span>
-          <span>{sum.missed || 0} {sum.missed === 1 ? 'line' : 'lines'} with a missed month</span>
-          {possiblyEnded > 0 && <span data-testid="possibly-ended-count">{possiblyEnded} Possibly Ended</span>}
+          <CountFilters over={overLines} missed={missedLines} ended={possiblyEnded} states={states} endedOnly={endedOnly}
+            onStates={setStates} onEnded={setEndedOnly} />
           <RecheckStatus recheck={recheck} />
           <Legend value={states} onChange={setStates} />
         </div>
@@ -679,7 +700,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
             <strong style={{ color: 'var(--text-primary)' }}>{(data?.rows || []).length ? 'Nothing matches these filters.' : 'No recurring expenses yet.'}</strong>
             <span>
               {(data?.rows || []).length
-                ? `${hidden} ${hidden === 1 ? 'line is' : 'lines are'} hidden by the search, the category, the legend${states.length ? ` (${states.map((k) => STATUS[k].label).join(', ')})` : ''} or Customize (ended lines, inactive vendors, lines with nothing this year).`
+                ? `${hidden} ${hidden === 1 ? 'line is' : 'lines are'} hidden by the search, the category, the legend${states.length ? ` (${states.map((k) => STATUS[k].label).join(', ')})` : ''}${endedOnly ? ', Possibly Ended' : ''} or Customize (ended lines, inactive vendors, lines with nothing this year).`
                 : canEdit ? 'Use + Add > Manual to add one: the vendor, the expense accounts it posts to and the amount expected.' : 'Someone with edit access to Accounting adds them.'}
             </span>
           </div>
@@ -716,6 +737,40 @@ function Toggle({ checked, onChange, title, hint }) {
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: 2 }} />
       <span>{title}<span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{hint}</span></span>
     </label>
+  );
+}
+
+// The counts in the summary line are filters (Neil, 12/02/2026: "76 lines with
+// a missed month ... 5 possibly ended these are not clickable or filter able
+// needs to be easier and functional"). A click shows only those lines, a second
+// click or Show All brings every line back. Over and Missed are the legend's
+// own filter (one filter, two ways in - the chips follow); Possibly Ended is a
+// flag on the line. A count at zero is not shown unless it is the one picked.
+const countLink = (on, color) => ({ border: 'none', background: 'none', padding: 0, font: 'inherit', cursor: 'pointer', color: color || 'inherit',
+  textDecoration: 'underline', textUnderlineOffset: 3, fontWeight: on ? 700 : 400 });
+function CountFilters({ over, missed, ended, states, endedOnly, onStates, onEnded }) {
+  const only = (k) => states.length === 1 && states[0] === k && !endedOnly;
+  const pick = (k) => { onEnded(false); onStates(only(k) ? [] : [k]); };
+  const lines = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'line' : 'lines'}`;
+  const endedOn = endedOnly && !states.length;
+  return (
+    <>
+      {(over > 0 || only('over')) && (
+        <button type="button" data-testid="over-count" aria-pressed={only('over')} onClick={() => pick('over')} style={countLink(only('over'), 'var(--bad-fg, #dc2626)')}
+          title={only('over') ? 'Showing the lines with a month over - click to show every line again' : 'Show only the lines with a month over'}>{lines(over)} with a month over</button>
+      )}
+      {(missed > 0 || only('missed')) && (
+        <button type="button" data-testid="missed-count" aria-pressed={only('missed')} onClick={() => pick('missed')} style={countLink(only('missed'))}
+          title={only('missed') ? 'Showing the lines with a missed month - click to show every line again' : 'Show only the lines with a missed month'}>{lines(missed)} with a missed month</button>
+      )}
+      {(ended > 0 || endedOn) && (
+        <button type="button" data-testid="possibly-ended-count" aria-pressed={endedOn} onClick={() => { onStates([]); onEnded(!endedOn); }} style={countLink(endedOn)}
+          title={endedOn ? 'Showing the lines flagged Possibly Ended - click to show every line again' : 'Show only the lines flagged Possibly Ended'}>{ended.toLocaleString('en-US')} Possibly Ended</button>
+      )}
+      {(states.length > 0 || endedOnly) && (
+        <button type="button" onClick={() => { onStates([]); onEnded(false); }} style={{ ...countLink(false, 'var(--text-muted)') }}>Show All</button>
+      )}
+    </>
   );
 }
 
@@ -915,10 +970,13 @@ function MonthCell({ cell, width, onOpen = null }) {
   }
   const title = monthTitle(cell, st.label);
   const nothingPosted = cell.status === 'missed' || (cell.status === 'covered' && !(Math.abs(Number(cell.paid) || 0) > 0.005));
-  const shown = cell.status === 'missed' ? 'Missed' : nothingPosted ? 'Covered' : cell.status === 'upcoming' && !cell.paid ? <Amount value={cell.expected} zero="dash" /> : <Amount value={cell.paid} zero="dash" />;
+  const over = cell.status === 'over';
+  const shown = cell.status === 'missed' ? 'Missed' : nothingPosted ? 'Covered' : cell.status === 'upcoming' && !cell.paid ? <Amount value={cell.expected} zero="dash" />
+    : over ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}><ArrowUp size={11} strokeWidth={2.75} aria-hidden="true" /><Amount value={cell.paid} zero="dash" /></span>
+      : <Amount value={cell.paid} zero="dash" />;
   return (
     <td className="acct-num mre-m" title={title} aria-label={title} data-status={cell.status}
-      style={cellStyle(width, { background: st.bg, color: st.fg, fontWeight: cell.status === 'paid' ? 500 : 600, borderLeft: '1px solid var(--bg-card)', ...(cell.status === 'upcoming' ? { fontStyle: 'italic' } : {}) })}>
+      style={cellStyle(width, { background: st.bg, color: st.fg, fontWeight: cell.status === 'paid' ? 500 : over ? 700 : 600, borderLeft: '1px solid var(--bg-card)', ...(cell.status === 'upcoming' ? { fontStyle: 'italic' } : {}) })}>
       {onOpen && !nothingPosted
         ? <button type="button" className="acct-drill" onClick={onOpen} aria-label={`Ledger lines for ${monthLabel(cell.month)}`} style={{ color: 'inherit', fontWeight: 'inherit' }}>{shown}</button>
         : shown}
@@ -1131,8 +1189,12 @@ function LineEditor({ line, entities, canDelete, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (p) => setL((x) => ({ ...x, ...p }));
-  // The MRI editors' rule (Neil, 10/14): a click off or Escape with unsaved
+  // The MRI editors' rule (Neil, 10/14): Close or Escape with unsaved
   // changes asks Keep Editing / Discard Edits instead of losing the form.
+  // Neil, 12/02/2026 ("if we click off the screen the window disappears I
+  // don't want that happening"): a click outside never closes it - the window
+  // nudges and its close button lights up (lib/usePopupNudge.js).
+  const { nudge, popupClass, closeClass } = usePopupNudge();
   const dirty = JSON.stringify(l) !== initial;
   const [leaving, setLeaving] = useState(false);
   const live = useRef({ unsaved: false, leaving: false });
@@ -1191,11 +1253,11 @@ function LineEditor({ line, entities, canDelete, onClose, onSaved }) {
   const thisYear = Number((l.startDate || '').slice(0, 4)) > new Date().getFullYear() ? Number(l.startDate.slice(0, 4)) : new Date().getFullYear();
   const dueMonths = MONTHS.filter((_m, i) => dueInMonth({ ...l, status: 'active' }, thisYear, i + 1));
   return (
-    <div className="modal-overlay" onClick={tryClose} role="presentation">
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={l.id ? 'Edit recurring expense' : 'Add recurring expense'} onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column' }}>
+    <div className="modal-overlay" onClick={nudge} role="presentation">
+      <div className={`modal-content nx-popup ${popupClass}`} role="dialog" aria-modal="true" aria-label={l.id ? 'Edit recurring expense' : 'Add recurring expense'} onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <h3 style={{ margin: 0 }}>{l.id ? 'Edit Recurring Expense' : 'Add Recurring Expense'}</h3>
-          <button type="button" onClick={tryClose} aria-label="Close" style={icon}><X size={18} /></button>
+          <button type="button" className={closeClass} onClick={tryClose} aria-label="Close" style={icon}><X size={18} /></button>
         </div>
         <div className="nx-fill" style={{ padding: '14px 24px 6px', display: 'grid', gap: 12, alignContent: 'start', overflowY: 'auto' }}>
           {error && <div style={bad}>{error}</div>}
@@ -1364,6 +1426,7 @@ export function MreFromLedger({ entities = [], entityLabel = 'All Entities', onC
   const [categories, setCategories] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const { nudge, popupClass, closeClass } = usePopupNudge();   // Neil, 12/02/2026: a click outside never closes it
   const shown = error || scan.error;
   const rows = data?.proposals || [];
   const cw = useColumnWidths('mre-from-ledger', {}, { min: 50 });
@@ -1382,8 +1445,8 @@ export function MreFromLedger({ entities = [], entityLabel = 'All Entities', onC
       .catch((e) => { setError(e); setBusy(false); });
   };
   return (
-    <div className="modal-overlay" onClick={onClose} role="presentation">
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Add recurring expenses from the ledger" onClick={(e) => e.stopPropagation()} style={{ width: 'max(60vw, min(100%, 1080px))', display: 'flex', flexDirection: 'column' }}>
+    <div className="modal-overlay" onClick={nudge} role="presentation">
+      <div className={`modal-content nx-popup ${popupClass}`} role="dialog" aria-modal="true" aria-label="Add recurring expenses from the ledger" onClick={(e) => e.stopPropagation()} style={{ width: 'max(60vw, min(100%, 1080px))', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Add From the Ledger</h3>
@@ -1391,7 +1454,7 @@ export function MreFromLedger({ entities = [], entityLabel = 'All Entities', onC
               Vendors who posted to an expense account at a stable amount in at least {min} of the last twelve months{data?.from ? ` (${monthLabel(data.from)} to ${monthLabel(data.to)})` : ''}, {entityLabel.toLowerCase().startsWith('all') ? 'every active entity you may read' : entityLabel}. The expected amount is the most common of the last three postings; debt service is left to Loans &amp; Financing.
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" style={icon}><X size={18} /></button>
+          <button type="button" className={closeClass} onClick={onClose} aria-label="Close" style={icon}><X size={18} /></button>
         </div>
         <div className="nx-fill" style={{ padding: '14px 24px 6px', display: 'grid', gap: 12, alignContent: 'start', overflowY: 'auto' }}>
           {!done && (

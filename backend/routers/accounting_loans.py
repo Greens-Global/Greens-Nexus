@@ -94,7 +94,7 @@ import uuid
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -819,16 +819,23 @@ def egnyte_folder(value: Optional[str]) -> str:
     s = (value or "").strip()
     if not s:
         return ""
+    # 12/02/2026 (Neil: the address copied from Egnyte's web did not work): the
+    # one reader in services/egnyte.py (link_path) - "%23storage" for a link
+    # that travelled through Teams or Outlook, and an address copied without
+    # its "https://" is still an address, never a path that "does not start
+    # with /Shared".
+    if re.match(r"^[\w.-]+\.egnyte\.com(/|$)", s, re.I):
+        s = f"https://{s}"
     if re.match(r"^https?://", s, re.I):
         host = (urlparse(s).hostname or "").lower()
         domain = os.getenv("EGNYTE_DOMAIN", "").strip()
         own = (urlparse(egnyte_svc.base_url()).hostname or "").lower() if domain else ""
         if not own or host != own:
             raise HTTPException(status_code=400, detail=f"Paste a link to the company Egnyte{f' ({own})' if own else ''}, or the folder's path.")
-        m = re.search(r"#storage/files/1(/[^?]*)", s)
-        if not m:
-            raise HTTPException(status_code=400, detail="That Egnyte link is not a folder - open the folder in Egnyte and copy the address.")
-        s = unquote(m.group(1))
+        linked = egnyte_svc.link_path(s)
+        if linked is None:
+            raise HTTPException(status_code=400, detail="That Egnyte link is not a folder - open the folder in Egnyte and copy the address from the address bar.")
+        s = linked
     p = egnyte_svc.norm(s)
     if not re.match(r"^/(shared|private)(/|$)", p, re.I):
         raise HTTPException(status_code=400, detail="An Egnyte folder starts with /Shared or /Private.")

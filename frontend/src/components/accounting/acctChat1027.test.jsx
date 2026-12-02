@@ -215,7 +215,7 @@ describe('Possibly Ended re-check on save (02)', () => {
 describe('periodic months (11)', () => {
   it('an annual month says one charge any month of the year settles it', () => {
     const t = monthTitle({ month: `${Y}-08`, expected: 1825, paid: 1905, status: 'over', period: { from: `${Y}-01`, to: `${Y}-12`, expected: 1825, paid: 1905 } }, 'Over');
-    expect(t).toBe(`Aug ${Y} - Over. One charge any month Jan ${Y} - Dec ${Y} settles it: expected 1,825.00, paid 1,905.00 in the period (1,905.00 this month).`);
+    expect(t).toBe(`Aug ${Y} - Over by 80.00. One charge any month Jan ${Y} - Dec ${Y} settles it: expected 1,825.00, paid 1,905.00 in the period (1,905.00 this month).`);
     expect(monthTitle({ month: `${Y}-01`, expected: 410, paid: 0, status: 'missed' }, 'Missed')).toBe(`Jan ${Y} - Missed. Expected 410.00, paid 0.00.`);
   });
 });
