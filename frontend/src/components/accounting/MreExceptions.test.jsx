@@ -207,6 +207,18 @@ describe('MRE, 12/02/2026: Exceptions', () => {
     expect(within(row).getByText('Jul 2026 over by 60.00 (160.00 against 100.00)')).toBeTruthy();
   });
 
+  it('Export to Excel hands over a workbook of the list as it stands', async () => {
+    const { downloadBlob } = await import('./reportModel');
+    render(<MreTab canEdit />);
+    const panel = await openExceptions();
+    fireEvent.click(within(panel).getByRole('button', { name: /Export to Excel/ }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalled(), { timeout: 15000 });
+    const [name, file] = downloadBlob.mock.calls[0];
+    expect(name).toMatch(/Exceptions.*\.xlsx$/i);
+    expect(file.size).toBeGreaterThan(1000);
+    expect(within(panel).queryByRole('alert')).toBeNull();
+  }, 20000);
+
   it('someone who can only read sees the list and no buttons that change anything', async () => {
     render(<MreTab />);
     const panel = await openExceptions();
