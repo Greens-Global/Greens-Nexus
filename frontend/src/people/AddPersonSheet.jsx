@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react';
 import { UserPlus, RefreshCw, UserRound, Briefcase, Building2, Globe, Check, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { Spinner } from '../components/AsyncState';
+import StateSelect from '../components/StateSelect';
 import { Modal, DateField, PersonSelect } from '../tasks/components';
 import { SwitchRow, SettingCard } from '../components/settings/SettingsUI';
 import { useExternalInviteForm } from '../views/ExternalUsersPanel';
@@ -381,16 +382,21 @@ export default function AddPersonSheet({
                     {input('Office Phone', 'office_phone', { type: 'tel' })}
                     <div style={{ gridColumn: '1 / -1' }}>{input('Street Address', 'street_address', { placeholder: 'Work address - shown in Outlook and Teams' })}</div>
                     {input('City', 'city')}
-                    {input('State or Province', 'state')}
-                    {input('ZIP or Postal Code', 'postal_code')}
+                    {/* Country before State (12/02/2026): the states listed are
+                        the picked country's, and a new country starts with no state. */}
                     <div>
                       <label style={FL} htmlFor="ap-country">Country or Region</label>
-                      <select id="ap-country" className="form-input" style={{ width: '100%' }} value={f.country} onChange={(e) => set('country', e.target.value)}>
+                      <select id="ap-country" className="form-input" style={{ width: '100%' }} value={f.country} onChange={(e) => setF((p) => ({ ...p, country: e.target.value, state: '' }))}>
                         <option value="">Not set</option>
                         {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name} ({c.code})</option>)}
                       </select>
                       <div style={HINT}>Where this person actually is - also drives their email signature&apos;s phone country code.</div>
                     </div>
+                    <div>
+                      <label style={FL} htmlFor="ap-state">State or Province</label>
+                      <StateSelect id="ap-state" country={f.country} value={f.state} onChange={(v) => set('state', v)} />
+                    </div>
+                    {input('ZIP or Postal Code', 'postal_code')}
                   </div>
                 )}
                 <label style={FL} htmlFor="ap-notes">Notes</label>
