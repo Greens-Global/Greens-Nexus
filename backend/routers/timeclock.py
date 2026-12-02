@@ -13331,9 +13331,13 @@ class _TimeoffPrivacy:
     own. Filing on someone's behalf or copying a schedule does NOT make you a
     viewer - that would leak it to every scheduler who copies a week."""
 
-    def __init__(self, db: Session, viewer_email: str):
+    def __init__(self, db: Session, viewer_email: str, user: dict | None = None):
         self.db = db
         self.viewer = (viewer_email or "").strip().lower()
+        # The request's user, given by the Time Off LIST only: there canDecide
+        # also needs the decision routes' gate (may_write). The decision
+        # routes are gated by their own dependency and pass none.
+        self._user = user
         self._emps = None
         self._approvers = {}
         self._stand_ins = {}
@@ -13445,12 +13449,15 @@ class _TimeoffPrivacy:
                 or self.viewer in self.stand_ins(em))
 
     def may_write(self) -> bool:
-        """The decision routes' own gate (require_approval_write: Manager and
-        up, or an HR Editor grant), read once per request."""
+        """The decision routes' own gate (require_approval_write: the
+        request's level at Manager and up, or an HR Editor grant), read once
+        per request. Without the request's user it is not asked here."""
+        if self._user is None:
+            return True
         if self._write is None:
-            from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, level_for
+            from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level
             self._write = bool(self.viewer) and (
-                level_for(self.viewer, self.db) >= _LEVELS["manager"]
+                int(self._user.get("level") or 0) >= _LEVELS["manager"]
                 or _module_level(self.viewer, "hr", self.db) >= _MODULE_LEVEL_RANK["editor"])
         return self._write
 
@@ -13774,7 +13781,7 @@ def list_timeoff(status: str = "", from_: str = Query("", alias="from"), to: str
     rows = q.order_by(TimeOffRequest.start_date.desc(), TimeOffRequest.created_at.desc()).limit(cap).all()
     names = {e.work_email: f"{e.first_name} {e.last_name}".strip()
              for e in db.query(NexusEmployee).all() if e.work_email}
-    priv = _TimeoffPrivacy(db, user["email"])
+    priv = _TimeoffPrivacy(db, user["email"], user=user)
     return _mark_for(db, user, _with_holidays(db, rows, [_ser_timeoff(r, names, priv) for r in rows]), "email")
 
 
