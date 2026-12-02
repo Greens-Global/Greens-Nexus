@@ -26,6 +26,8 @@ import { VEHICLE_FIELDS, EQUIPMENT_FIELDS, ASSET_SCHEMAS, inferAssetKind, buildA
 import { nexusCsvEsc, nexusCsvParse } from '../../lib/csvExport.js';
 import { readImportRows, COMPANY_COLUMN } from '../../lib/assetImport.js';
 import { splitAddress } from '../../lib/dataNormalization.js';
+import { AssetMapLinkField } from './AssetMapLinkField.jsx';
+import { api } from '../../../api.js';
 
 // Full ASSET_SCHEMAS lookup including the property wizard schema - vehicleFields.js's
 // ASSET_SCHEMAS only covers vehicle/equipment since property has no single "the" schema outside
@@ -43,10 +45,16 @@ const PROPERTY_TYPES = ASSET_TYPE_OPTIONS.filter((t) => t !== 'Vehicle' && t !==
 
 // The fields asked on the one screen, per class. The address is ONE field here
 // ("Street, City, ST ZIP"); splitAddress peels the tail into city / state / zip.
+// Google Maps comes first (Neil, 12/02/2026: "google maps should be the main
+// driver here"): the link places the asset and fills the address / home base,
+// which can still be typed instead. A property needs one or the other.
+const MAP_LINK = { k: 'mapUrl', label: 'Google Maps Link', type: 'maplink', full: true };
+const FROM_LINK = 'Filled in from the Google Maps link, or type it';
 const CREATE_FIELDS = {
   property: [
     { k: 'name', label: 'Name', req: true, full: true },
-    { k: 'address', label: 'Address', req: true, full: true, placeholder: 'Street, City, ST ZIP' },
+    MAP_LINK,
+    { k: 'address', label: 'Address', req: true, full: true, placeholder: `${FROM_LINK} - Street, City, ST ZIP` },
     { k: 'assetType', label: 'Asset Type', type: 'select', options: PROPERTY_TYPES },
     { k: 'devStage', label: 'Development Stage', type: 'select', options: DEV_STAGE_OPTIONS },
   ],
@@ -54,13 +62,15 @@ const CREATE_FIELDS = {
     { k: 'name', label: 'Asset Name / Unit #', req: true, full: true },
     { k: 'make', label: 'Make' },
     { k: 'model', label: 'Model' },
-    { k: 'address', label: 'Home Base / Location', full: true },
+    MAP_LINK,
+    { k: 'address', label: 'Home Base / Location', full: true, placeholder: FROM_LINK },
   ],
   equipment: [
     { k: 'name', label: 'Asset Name / Unit #', req: true, full: true },
     { k: 'make', label: 'Make' },
     { k: 'model', label: 'Model' },
-    { k: 'address', label: 'Home Base / Location', full: true },
+    MAP_LINK,
+    { k: 'address', label: 'Home Base / Location', full: true, placeholder: FROM_LINK },
   ],
 };
 
@@ -87,11 +97,6 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
   const assignable = (companies || []).filter((c) => c.assignable);
   const companyField = { k: 'companyId', label: 'Company', type: 'select', req: assignable.length > 0,
     options: assignable.map((c) => ({ v: c.id, l: c.name })) };
-  const createFields = [...(CREATE_FIELDS[kind] || CREATE_FIELDS.property), companyField];
-  const otherProperties = (properties || []).filter((p) => inferAssetKind(p) === 'property');
-
-  // Form values across every schema's keys at once so switching the class before
-  // saving does not drop what was typed under another class.
   const [values, setValues] = useState(() => {
     const initial = { image: draft?.image || '', companyId: draft?.companyId || '' };
     PROPERTY_WIZARD_FIELDS.concat(VEHICLE_FIELDS, EQUIPMENT_FIELDS).forEach((f) => {
@@ -99,6 +104,13 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
     });
     return initial;
   });
+  // A property's address is required only while no Google Maps link places it.
+  const createFields = [...(CREATE_FIELDS[kind] || CREATE_FIELDS.property), companyField]
+    .map((f) => (f.k === 'address' && f.req ? { ...f, req: !String(values.mapUrl || '').trim() } : f));
+  const otherProperties = (properties || []).filter((p) => inferAssetKind(p) === 'property');
+
+  // (The form values - across every schema's keys at once, so switching the class
+  // before saving does not drop what was typed under another class - are above.)
   const [initialValues] = useState(values);
   const [errors, setErrors] = useState({});
   const [advanced, setAdvanced] = useState(!!draft?.parentId);
@@ -118,6 +130,7 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
 
   const save = () => {
     const next = requiredErrors(createFields, { ...values, companyId: companyValue });
+    if (next.address) next.address = 'Paste the Google Maps link above, or type the address.';
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -142,6 +155,29 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
   // checks its company.
 
   const [preview, setPreview] = useState(null);
+
+  // Each row's Google Maps link is read through the same route as the form,
+  // one at a time, before anything is imported: the full link is what is kept
+  // (the server reads it again on the save), an empty address takes the one
+  // the link names, and a link that cannot be read is that row's problem.
+  const [linkChecks, setLinkChecks] = useState({});
+  const checkRun = useRef(0);
+  const checkLinks = async (items) => {
+    const run = ++checkRun.current;
+    const withLink = items.filter((it) => String(it.values.mapUrl || '').trim());
+    setLinkChecks(Object.fromEntries(withLink.map((it) => [it.line, { state: 'checking' }])));
+    for (const it of withLink) {
+      let result;
+      try {
+        const r = await api.resolveAssetLink(String(it.values.mapUrl).trim());
+        result = { state: 'ok', url: r.url || String(it.values.mapUrl).trim(), address: r.address || '' };
+      } catch (err) {
+        result = { state: 'bad', why: err?.message || 'Could not read that link.' };
+      }
+      if (run !== checkRun.current) return;           // another file was picked meanwhile
+      setLinkChecks((c) => ({ ...c, [it.line]: result }));
+    }
+  };
 
   const downloadTemplate = () => {
     const fields = schema.filter((f) => !f.sec);
@@ -172,6 +208,7 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
           return;
         }
         setPreview({ fileName: file.name, kind, rows });
+        checkLinks(readImportRows(rows, schema.filter((f) => !f.sec), companies).items);
       } catch {
         pushToast?.('Could not read that file. Use the downloaded template and keep the header row.', 'bad');
       }
@@ -182,10 +219,21 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
   // Matched at render time, not when the file was read, so a company list that
   // finished loading after the file was picked still names its rows.
   const previewFields = preview ? (WIZARD_SCHEMAS[preview.kind] || PROPERTY_WIZARD_FIELDS) : null;
-  const previewItems = preview ? readImportRows(preview.rows, previewFields.filter((f) => !f.sec), companies).items : [];
+  const previewItems = (preview ? readImportRows(preview.rows, previewFields.filter((f) => !f.sec), companies).items : [])
+    .map((it) => {
+      const check = linkChecks[it.line];
+      if (check?.state === 'bad') return { ...it, problems: [...it.problems, { label: 'Google Maps Link', hint: check.why }] };
+      if (check?.state === 'ok') {
+        const values = { ...it.values, mapUrl: check.url };
+        if (!String(values.address || '').trim() && check.address) values.address = check.address;
+        return { ...it, values };
+      }
+      return { ...it, checking: check?.state === 'checking' };
+    });
+  const checkingLinks = previewItems.some((it) => it.checking);
 
   const importPreview = () => {
-    if (!preview) return;
+    if (!preview || checkingLinks) return;
     const ready = previewItems.filter((it) => !it.problems.length);
     ready.forEach((it) => {
       const payload = { image: '', ...it.values, kind: preview.kind };
@@ -248,8 +296,8 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
         footer={
           <>
             <button className="secondary-btn" onClick={() => setPreview(null)}>Choose Another File</button>
-            <button className="primary-btn" onClick={importPreview} disabled={!ready}>
-              {`Import ${ready} Asset${ready === 1 ? '' : 's'}`}
+            <button className="primary-btn" onClick={importPreview} disabled={!ready || checkingLinks}>
+              {checkingLinks ? 'Checking Google Maps Links' : `Import ${ready} Asset${ready === 1 ? '' : 's'}`}
             </button>
           </>
         }
@@ -283,7 +331,8 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
                         <div style={{ fontWeight: 700, color: 'hsl(var(--color-red))' }}>{pr.label}</div>
                         <div style={{ color: 'var(--text-secondary)' }}>{pr.hint}</div>
                       </div>
-                    )) : <span style={{ fontWeight: 600, color: 'var(--pine)' }}>Ready</span>}
+                    )) : it.checking ? <span style={{ color: 'var(--text-secondary)' }}>Checking the Google Maps link</span>
+                      : <span style={{ fontWeight: 600, color: 'var(--pine)' }}>Ready</span>}
                   </td>
                 </tr>
               ))}
@@ -303,7 +352,7 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
       >
         {classPicker}
         <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 14 }}>
-          Download the template for this asset class, fill one row per asset, then import it. The Company column takes a company's name or id; leave it blank to set it later. You see every row before anything is saved.
+          Download the template for this asset class, fill one row per asset, then import it. The Company column takes a company's name or id; leave it blank to set it later. The Google Maps Link column places each asset exactly and fills a blank address - every link is checked. You see every row before anything is saved.
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="secondary-btn" onClick={downloadTemplate}>Download CSV Template</button>
@@ -330,9 +379,22 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
       {classPicker}
 
       <div className="form-grid">
-        {createFields.map((f) => (
+        {createFields.map((f) => (f.type === 'maplink' ? (
+          <div key={f.k} className="form-group form-group-full">
+            <label>{f.label}</label>
+            <AssetMapLinkField link={values.mapUrl} searchFor={values.address} what={isNonPropertyAsset ? 'home base' : 'property'}
+              currentAddress={values.address}
+              onLink={(link, point) => {
+                setField('mapUrl', link);
+                if (!String(values.name || '').trim() && point.placeName) setField('name', point.placeName);
+                if (errors.address) setErrors((e) => { const n = { ...e }; delete n.address; return n; });
+              }}
+              onUseAddress={(address) => setField('address', address)}
+              onClear={() => setField('mapUrl', '')} />
+          </div>
+        ) : (
           <FieldInput key={f.k} f={f} value={f.k === 'companyId' ? companyValue : values[f.k]} error={errors[f.k]} onChange={setField} />
-        ))}
+        )))}
       </div>
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 10, lineHeight: 1.5 }}>
         Everything else - ownership, size, financials, insurance, photos - is filled on the asset. Its Overview lists what is still empty.

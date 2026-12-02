@@ -1776,6 +1776,16 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
 - **Map points come from the server**: `asset_geocode.py` looks each address
   up once (Nominatim, paced, never a private asset) and keeps `geo` on the
   asset; the browser never geocodes.
+- **Google Maps is the main way in** (Neil, 12/02/2026): a property's
+  address and a vehicle's / machine's home base come first from the Google
+  Maps link (`AssetMapLinkField.jsx` over the shared `WorkSiteLinkPanel`,
+  `POST /property-assets/resolve-link` = the work-site reader); a typed
+  address stays the other way, with "Find It in Google Maps". The link's
+  point is the SERVER's (`asset_geocode.place_from_link` on the row save,
+  the geocode loop for short / older links; `geo.source = 'link'`) - never
+  taken from a tab. A changed link that cannot be read refuses the row; an
+  older one never blocks a save (`badLink`, the address places it). No
+  paid Google API (Neil's call).
 - The strip is Overview / Maintenance / Records / Timeline; the seven record
   collections live under Records as a segmented control; `view` still holds
   the collection key, so deep links from bells, Critical Items and the
