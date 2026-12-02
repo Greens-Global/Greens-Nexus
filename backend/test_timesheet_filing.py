@@ -113,10 +113,10 @@ class FilingRetryTests(ReviewCase):
         tf._production = lambda: True
         n = len(self.pushes)
         # Event times are the real clock: the give-up was "now".
-        self.assertEqual(tf.refile_stuck(self.db, _later(300)), "")      # six hours after give-up
-        self.assertEqual(tf.refile_stuck(self.db, _later(400)), "failed")
+        self.assertEqual(tf.refile_stuck(self.db, _later(30)), "")       # within the hour after give-up
+        self.assertEqual(tf.refile_stuck(self.db, _later(90)), "failed")  # hourly (12/02/2026)
         self.assertEqual(self._events(rid)[-1], ("archive_failed", "Refile: Egnyte copy failed (ReadTimeout)"))
-        self.assertEqual(tf.refile_stuck(self.db, _later(300)), "")      # paced
+        self.assertEqual(tf.refile_stuck(self.db, _later(50)), "")       # paced: event times are the real clock
         self.ok = True
         self.assertEqual(tsr.egnyte_filing(self.db, self._r()), "trying")
         tf.process_due(_later(400), self.db)

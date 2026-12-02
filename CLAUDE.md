@@ -492,13 +492,19 @@ keep the diff minimal.
   shows ONE scroll bar: while it is open the page's own bar and html's
   stable gutter are taken off and the body is padded by the same width, so
   nothing behind it moves.
-  The phone menu (`MobileMenu.jsx`) opens on ONE row - the web's own time
-  clock (`SidebarClock`, the same component as the computer's sidebar, never
-  a phone copy or the old chip; Neil, 11/13/2026) and the close button - then
-  the modules: no N tile or wordmark, no photo, name, job title or tier mark
-  (Neil, 11/13/2026: "Not adding any value just adding bloat"; the phone
-  header already says NEXUS beside it); the header's photo is the way to the
-  profile.
+  The phone menu (`MobileMenu.jsx`) opens on ONE row - the Nexus N and
+  "Nexus" (tap = Dashboard) on the left and the close button on the right
+  (Neil, 12/02/2026: "isn't showing Nexus at the top or the logo", reversing
+  his 11/13/2026 "no N tile or wordmark") - then the web's own time clock
+  under it (`SidebarClock`, the same component as the computer's sidebar,
+  never a phone copy or the old chip; Neil, 11/13/2026), then the modules: no
+  photo, name, job title or tier mark (Neil, 11/13/2026: "Not adding any
+  value just adding bloat"); the header's photo is the way to the profile.
+  The N is sized to the icons under it, never larger (Neil, 12/02/2026:
+  "shrink the size of the icon ... more symmetrically appropriate"): 24px on
+  the rail and 26px in the phone menu, so its drawn width is the module
+  icons' width, centered on their column, with "Nexus" starting where the
+  module names start (`.sidebar .dk-mark`, `.mobile-menu-brand` in style.css).
 - **Quick Actions is the bolt (Neil, 11/12/2026, mock
   https://claude.ai/artifact/KKVpfc4ZqEjyaTUF3DDoDj):** the green bolt in
   the top header (where the "+" Create menu was, Oct 29 2026) starts things
@@ -1046,6 +1052,20 @@ keep the diff minimal.
   printed, never signed); End opens the existing Offboard flow - never a
   second separation path. Confirm ticks ON-33 via the `probation_confirmed`
   signal. The reminder (once per end date) runs in `reminders_loop`.
+- **Employee Handbook (Neil, 12/02/2026, `employee_handbook.py`):** Workday >
+  My Documents shows ONE link, the handbook's FOLDER (never a file - a file
+  link keeps opening the old handbook), to California EMPLOYEES only: "Only
+  California, only employees." Never a contractor wherever they are, never an
+  employee in another state or country; hourly, salaried and time-tracking
+  exempt alike ("this has nothing to do with time"). Where a person works is
+  the State on their People record when one is picked, else
+  `work_state.resolve`; unknown = not shown. The folder is Settings > Hiring &
+  Onboarding > Employee Handbook, never in code: its Egnyte PATH lists the
+  files in My Documents, opened through `/myhr/egnyte-documents/file` like
+  every other document there (`employee_handbook.may_read`; Pranshu,
+  12/02/2026 - no new tab, no line under the name); a share link is the
+  fallback and opens Egnyte in a new tab. Never widen who sees it without
+  Neil.
 - Accounting dashboard (Sep 22): the Accounting view's Overview / Cash /
   Performance / Close / Data tabs are the Nexus face of the finance dashboard
   in Nexus Accounting. Figures come ONLY through `backend/routers/
@@ -1372,8 +1392,24 @@ keep the diff minimal.
   "Working together", `frontend/src/sheets/`, `frontend/src/docLive/`).** A
   spreadsheet is a Document of kind `sheet` (content = the workbook snapshot,
   `type: 'nexus-sheet'`) - folders, tags, the library, archive and versions
-  are a document's; no templates, merge fields, PDF / Word export or signing
-  (it downloads as .xlsx / .csv in the browser). The engine is ours
+  are a document's; no templates, merge fields or Word export (it downloads
+  as .xlsx / .csv in the browser). **A sheet prints, downloads as a PDF and
+  goes to Nexus Sign** (Neil, 12/01/2026: "Sheets can be exported to pdf and
+  signed", reversing the 11/05 "no PDF export or signing"): the PDF is made
+  IN THE BROWSER, where the formula engine lives (`sheets/pdf.js`, pdf-lib,
+  no server route) - letter paper, the used columns fitted to the page
+  width, hidden and filtered rows left out, frozen rows repeated on every
+  page, the sheet's name, tab, date and "Page 2 of 5" on each; charts are
+  not drawn and the screen says so. File > Download as PDF uses the person's
+  last setup (This Tab / Every Tab, Landscape / Portrait, gridlines - the
+  Print panel, kept in this browser; the panel shows the first page as it
+  will go out, drawn by `notes/board/pdfPage`, and its choices are
+  `data-nx-noguard` - never unsaved work); File > Send For Signature and the
+  library panel's Send For Signature (`docLive/sheetOut.js`, the saved copy,
+  every tab) hand the PDF to the Send wizard through PDF Tools' own note
+  (`ESIGN_PREFILL_PENDING`) with NO `sourceDocumentId`: the envelope is a
+  snapshot and the sheet stays an editable draft - never mark a sheet final
+  because a copy of it was sent. The engine is ours
   (`sheets/`, own formula engine, no new dependency); rows and columns have
   stable ids and formulas are stored by those ids, so concurrent inserts and
   deletes keep every formula pointing at the right cell. The owner (or an
@@ -1391,6 +1427,23 @@ keep the diff minimal.
   document, a template or a failed session gets the builder as it was;
   `VITE_DOCS_LIVE=off` + a redeploy turns live Docs off. Never add a second
   live channel, a second sheet engine or a sheet store outside `documents`.
+
+- **Sheets on a phone (Neil, 12/01/2026, `sheets/PhoneBar.jsx`,
+  `docLive/SheetWorkspace.jsx`):** the same shape as the Document Builder's
+  phone editor - ONE header row (Back, the name, the save state, Share and
+  the Sheet Menu), the grid, and `SheetPhoneBar` on the keyboard (the Notes
+  phone bar's look: undo, redo, bold, currency, percent, fill, sum, a row
+  below; Aa opens italic, underline, alignment, wrap, decimals, a column and
+  Format Cells). The computer's toolbar is not drawn. The menus are DATA
+  (`menus` in `SheetEditor.jsx`): the computer's menu bar and the phone's
+  Menu sheet (`PhoneMenuSheet` over `sheets/phoneMenus.js`) draw that ONE list - a new
+  command goes in the list, never in a phone copy; the phone leaves out only
+  the keyboard hints and Help. Variables and Version History sit in the
+  menu's Sheet row; Full Screen is a computer's. Every bar button runs the
+  editor's own command (`run`), so the bar owns no behavior. A second tap on
+  the selected cell opens it for typing (a phone has no double-click). The
+  bar steps aside under any dialog, the Files tab bar and the "Files" trail
+  line while a sheet is open. A viewer gets the grid and no bar.
 
 - **PDF Tools (Neil, 11/02/2026, `frontend/public/pdf-editor-app/`,
   `views/PdfEditorModule.jsx`, `views/pdfTools/`, `routers/pdf_tools.py`).** A
@@ -1417,6 +1470,68 @@ keep the diff minimal.
   second popstate listener, because Chrome runs a window's listeners in the
   order they were added, capture or not, and jsdom does not. Engine tests are
   `e2e/tests/pdf-tools.spec.mjs` (their own CI job, real browser, real files).
+
+- **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
+  https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,
+  `components/esign/`).** A document that arrives attached (from the Document
+  Builder, the library, PDF Tools) opens the Send wizard on Recipients &
+  Fields - Document stays one click back - and after Send the screen lands on
+  Sent Requests with the new envelope open. The envelope panel shows the
+  paper beside the trail (`esign/EnvelopeDocument.jsx` over
+  `GET /esign/requests/{id}/document`): the SOURCE pages with each field's
+  place, signer and signed / waiting - never a value written in a field and
+  never the sealed copy, which keeps its own gates and its `downloaded` row.
+  Send Again (`GET .../again`) starts a NEW envelope in the wizard from the
+  same PDF, fields and people, each still open to change, for an envelope
+  Nexus Sign itself sent; no access code is carried over, and an envelope
+  another module sent (`link_kind`) or one made from a template is sent again
+  from there. Change Expiration (`PATCH .../expiration`) is a sender's, on an
+  envelope still out, today the earliest day, one `expiration_changed` row on
+  the trail, nobody emailed; it never brings back an expired envelope. The
+  panel's state is words in its own color, never a pill. `esign/PdfDoc.jsx`
+  is the ONE page drawer - the wizard, the signing screen, the envelope panel
+  and the Document Builder's Preview - never an iframe on the browser's PDF
+  viewer. Preview is one toolbar row ending in Send for Signature, with one
+  Export menu (PDF, DOCX, Open in Word, Save as Template), and its Print
+  prints the PDF itself (`lib/printPdf.js`). The trail is never rewritten: an
+  old "1 parties" row is read as "1 party" on screen only.
+
+- **Nexus Sign: faster sending and tracking (Neil, 12/01/2026, the same
+  plan, `components/esign/`).** SUGGESTED FIELDS (`suggestFields.js`): a PDF
+  that arrives with no fields is read for its own Signature, By, Date, Name
+  and Initials lines - plain text matching in the browser, NO AI, nothing
+  uploaded - and a field is placed on each; one signature line is one
+  signer's block, the first for the first signer, the next for the next
+  signer added; one sentence says what was placed, with Undo. Only a label
+  followed by a colon or an underline counts - never a word in a paragraph.
+  SEND TO MANY (`sendMany.js`, `SendManyPanel.jsx`) is a switch on
+  Recipients & Fields, not a second wizard: a list of people (typed, or
+  pasted from a spreadsheet, 100 at most), the fields placed once for Each
+  Person, ONE ENVELOPE A PERSON through the ordinary `POST
+  /esign/requests/pdf` - each its own record and trail, so never a batch
+  route that skips that route's checks. A person who could not be sent stays
+  on the list with the reason; those sent leave it, so Try Again never sends
+  twice. A row's note (a unit, an account) goes after the envelope's name.
+  SENT REQUESTS (`sentRequests.js`): each row's own line says whose turn it
+  is and for how long ("Waiting on Jordan Avery, 4 days" - from the last
+  signature before them, else the send), Longest Waiting is the default
+  order (kept in this browser), what is still out can be ticked and reminded
+  together through the ordinary Remind, and Download CSV writes the rows on
+  screen. Rows are parted by hairlines with the state as words - no card, no
+  colored bar, no pill; the filter buttons stay as they are.
+
+- **Nexus Sign follows the 11/17 design rule (Neil, 12/01/2026: "Restyle
+  nexus sign to the 11/17 rule is ok").** The Send wizard, Inbox, Sent
+  Requests, Drafts and the envelope panel carry no uppercase eyebrow, no
+  pill around a state, no colored bar down a row or a recipient, no card
+  around each template, signer or field type: labels are weight (`FL`), rows
+  are parted by hairlines, a state is words on the row's own line ("Your
+  turn to sign", "expires in 2 days"), the field types are an icon and a
+  word. A signer's color stays where it does a job - the numbered dot and
+  that person's fields on the page - and nowhere else. The step pills, the
+  filter buttons and the upload box are controls and stay. Looks only: no
+  step, legal wording or record changed. `ESign.restyle.test.jsx` fails an
+  uppercase eyebrow or a colored side bar coming back into Nexus Sign.
 
 - **Cubby tasks in Nexus Tasks (Neil, Oct 30 2026, `backend/cubby_tasks.py`,
   Settings > Operations > Cubby Tasks).** After each 15-minute Cubby sync
@@ -1572,6 +1687,32 @@ keep the diff minimal.
   library also holds the site itself (the fence, the gate, the buildings,
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
+
+- **Employee Compensation (Neil, 12/01/2026, `routers/accounting_compensation.py`,
+  `components/accounting/CompensationReport.jsx`):** what a person COST is the
+  Intacct ledger's (the lines carrying the employee); what they are PAID is
+  the pay setup in People, read by `GET /accounting/compensation/pay` through
+  Pay & Benefits' own history rule (`hr.rate_history_list`) - never a second
+  history rule, never the ledger for a rate. Neil's calls: whoever opens the
+  report (Accounting at Full, the identity check, no entity limit) also sees
+  pay and pay history - no new grant; Annualized Base is the hourly rate x
+  2,080 hours or the monthly salary x 12 (`COMP_ANNUAL_HOURS`), and a currency
+  is never converted or added to another. A rate is compared only with the
+  same kind of pay in the same currency (else the row says what changed).
+  Pay never lands on a ledger row whose People code names somebody else
+  (`withPay`). A person working here with a pay rate and nothing on the
+  ledger is a row that says so. Cost Per Hour Worked, Burden %, Overtime %
+  and Change From Prior Year % are worked out, so they do not drill down -
+  and Cost Per Hour shows only when Time Clock has hours for every month of
+  the person's in the range (`hourParts`). What is missing is said in plain
+  lines above the table - no tiles. **Import Earlier Pay History** (Pay
+  Changes; also needs `hr_comp` at Editor) writes `payroll_rate_history`, the
+  table every Time Sheet is priced from, under ONE rule: every imported day
+  is before the first day Nexus has for the person and the last imported
+  rate is the one Nexus already has from then, so no priced day changes
+  (`plan_pay_history`; `test_accounting_compensation_pay_import.py` walks
+  the punch days). Never loosen that rule - a change from a day Nexus
+  prices goes through People > Pay & Benefits.
 
 ## Asana — removed (Sep 2026)
 

@@ -1809,6 +1809,31 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     const q = railQ.trim().toLowerCase();
     return !q || (p.name || '').toLowerCase().includes(q) || (p.email || '').toLowerCase().includes(q);
   };
+  // People who left (Charmi, 12/02/2026): the list holds someone only for a
+  // period they worked in, so a search also looks through everyone who left
+  // (SwipeClock history included) and picking one opens the period of their
+  // last day. Loaded once, the first time a search is typed.
+  const [former, setFormer] = useState(null);
+  const searching = railQ.trim().length >= 2;
+  useEffect(() => {
+    if (self || !searching || former) return;
+    api.timeTeamFormer().then(r => setFormer(r.rows || [])).catch(() => setFormer([]));
+  }, [self, searching, former]);
+  const formerHits = searching && former
+    ? former.filter(p => railMatch(p) && !people.some(x => x.email.toLowerCase() === p.email.toLowerCase())).slice(0, 25)
+    : [];
+  const openFormer = (p) => {
+    const [y, m, d] = String(p.lastDay || '').split('-').map(Number);
+    if (!y) return;
+    const day = new Date(y, m - 1, d);
+    focusRef.current = day;
+    fixedSnapped.current = false;   // a salaried card snaps to the month of that day
+    if (p.email !== email) seeded.current = true;   // keep this period when the person changes
+    setCustom(null);
+    setPStart(periodStartFor(day));
+    setEmail(p.email);
+    setRailQ('');
+  };
   const pickable = people.filter(p => inFilter(p.email) && (showRail || !onlyMissing || (exByEmail[p.email]?.missing || 0) > 0));
   // Everyone on the period's team list (salaried people too - the exception
   // counts only cover hourly ones), with their counts; most to fix first
@@ -1905,7 +1930,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       </div>
       <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
       <div style={{ position: 'absolute', inset: 0, overflowY: 'auto', borderRadius: '0 0 14px 14px' }}>
-      {!sidebar.length && <div style={{ padding: '12px', fontSize: 12, color: 'var(--muted)' }}>{railQ.trim() ? `Nobody matches "${railQ.trim()}".` : 'Nobody matches this filter.'}</div>}
+      {!sidebar.length && !formerHits.length && <div style={{ padding: '12px', fontSize: 12, color: 'var(--muted)' }}>{railQ.trim() ? `Nobody matches "${railQ.trim()}".` : 'Nobody matches this filter.'}</div>}
       {sidebar.map(p => {
         const sel = p.email === email;
         return (
@@ -1919,6 +1944,22 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
           </button>
         );
       })}
+      {formerHits.length > 0 && (
+        <div aria-label="People Who Left">
+          <div style={{ padding: '10px 12px 4px', fontSize: 12, fontWeight: 600, color: 'var(--wk-dim)', borderTop: '1px solid var(--line)' }}>People Who Left</div>
+          {formerHits.map(p => (
+            <button key={p.email} onClick={() => openFormer(p)}
+              title={`Opens the pay period of ${formatDate(p.lastDay)}, the last day ${p.name} punched`}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left', padding: '8px 12px', border: 'none', borderTop: '1px solid var(--line)', cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: 13, background: 'transparent', fontWeight: 500, color: 'var(--ink)' }}>
+              <SideAvatar name={p.name} email={p.email} photos={photos} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)' }}>Last worked {formatDate(p.lastDay)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
     </div>
     </div>

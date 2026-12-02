@@ -21,12 +21,14 @@ import base64
 import csv
 import hashlib
 import io
+import ipaddress
 import json
 import math
 import os
 import secrets
 import re
 import uuid
+from time import monotonic as _monotonic
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional
@@ -560,6 +562,97 @@ def _has_coords(lat, lng) -> bool:
         return False
 
 
+# A fix rougher than this is a computer's network guess, not GPS: a phone or a
+# laptop with GPS reads 4-50 m; a desktop's Wi-Fi / IP estimate 150 m or worse
+# (Miranda at GS Murrieta, Nov 2026: 176-239 m, always ~400 m from the store).
+ROUGH_FIX_M = 100
+
+
+def _ip_in(ip: str, spec: str) -> bool:
+    """The address is one of a site's office addresses (IPs or CIDRs,
+    separated by commas or spaces). An IPv4 address seen as IPv6
+    (::ffff:a.b.c.d) still matches."""
+    try:
+        addr = ipaddress.ip_address((ip or "").strip())
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    for part in re.split(r"[,\s]+", spec or ""):
+        try:
+            if part and addr in ipaddress.ip_network(part, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+# Nexus learns each location's office network by itself (Pranshu, 12/01/2026:
+# "it is not feasible for admins ... to save the internet address for all
+# locations"): an address is a location's when PRECISE GPS punches from it put
+# people inside that location's fence - at least LEARN_MIN_PEOPLE different
+# people or LEARN_MIN_DAYS different days in the last LEARN_WINDOW_DAYS - and
+# no precise punch from it ever landed outside a fence. A phone carrier's
+# shared address (one person, one day, seen all over a region) never
+# qualifies; a rough punch never teaches, so the rule cannot feed itself.
+# Prod, 12/01/2026: every store's address qualifies (Temecula 5 people / 29
+# days, Escondido 3 / 35, Murrieta 2 / 2); carrier addresses are 1 / 1.
+LEARN_WINDOW_DAYS = 60
+LEARN_MIN_PEOPLE = 2
+LEARN_MIN_DAYS = 3
+_LEARN_TTL_SEC = 600
+_learned_cache: dict = {}   # ip -> (expires, frozenset of site ids); per worker
+
+
+def _learned_site_ids(db: Session, ip: str) -> frozenset:
+    """The sites this address has been learned for (see LEARN_*)."""
+    now = _monotonic()
+    hit = _learned_cache.get(ip)
+    if hit and hit[0] > now:
+        return hit[1]
+    since = (datetime.now(timezone.utc) - timedelta(days=LEARN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    rows = (db.query(TimePunch.work_site_id, TimePunch.geo_status, TimePunch.employee_email, TimePunch.local_date)
+            .filter(TimePunch.ip == ip, TimePunch.voided == 0, TimePunch.at >= since,
+                    TimePunch.lat != "", TimePunch.accuracy_m > 0, TimePunch.accuracy_m <= ROUGH_FIX_M)
+            .all())
+    seen: dict = {}
+    shared = False
+    for site_id, status, email, day in rows:
+        if status in ("out_of_fence", "no_site"):
+            shared = True          # precise GPS put someone elsewhere on this address
+            break
+        if status == "in_fence" and site_id:
+            people, days = seen.setdefault(site_id, (set(), set()))
+            people.add((email or "").lower())
+            days.add(day)
+    ids = frozenset() if shared else frozenset(
+        sid for sid, (people, days) in seen.items()
+        if len(people) >= LEARN_MIN_PEOPLE or len(days) >= LEARN_MIN_DAYS)
+    if len(_learned_cache) > 5000:
+        _learned_cache.clear()
+    _learned_cache[ip] = (now + _LEARN_TTL_SEC, ids)
+    return ids
+
+
+def _site_by_ip(ctx: dict, ip: str):
+    """The site whose office network this punch came from - learned from its
+    punches, or typed as its Office Internet Address - or None. Only the
+    person's company sites count; among several, one of their own wins."""
+    learned = ctx["learn"](ip) if ctx.get("learn") else frozenset()
+    mine = ctx.get("mine") or set()
+    hits = [s for s in ctx.get("all_sites") or []
+            if s.id in learned or _ip_in(ip, getattr(s, "office_ips", "") or "")]
+    hits.sort(key=lambda s: (s.id not in mine, s.name or ""))
+    return hits[0] if hits else None
+
+
+def _on_office_network(site, plat=None, plng=None) -> dict:
+    d = 0
+    if plat is not None and _has_fence(site):
+        d = int(round(_haversine_m(plat, plng, float(site.latitude), float(site.longitude))))
+    return {"geo_status": "in_fence", "work_site_id": site.id, "work_site_name": site.name or "", "distance_m": d}
+
+
 def _location_trail_on(db: Session, email: str) -> bool:
     """Location Trail While Clocked In is on for this person's company
     (routers/location_trail.py stores the web pings)."""
@@ -597,12 +690,13 @@ def _geo_context(db: Session, email: str = "") -> dict:
         if missing:
             sites += db.query(HrWorkSite).filter(HrWorkSite.id.in_(missing)).all()
     return {"sites": [s for s in sites if _has_fence(s)], "mine": mine,
+            "all_sites": sites, "learn": lambda ip: _learned_site_ids(db, ip),
             "remote": bool(emp and (emp.work_remote or 0)),
             # Hybrid (work_remote 2): remote allowed, but at a site the BOD/EOD tag names it.
             "hybrid": bool(emp and int(emp.work_remote or 0) == 2)}
 
 
-def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
+def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict, ip: str = "") -> dict:
     """Where ONE punch was, judged on its own coordinates.
 
     - Inside any company site's fence -> in_fence AT THAT SITE. Where fences
@@ -618,10 +712,17 @@ def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
     than 500 m is too rough to put the punch AT a site (low_accuracy) - unless
     even the whole error circle misses every fence, which is a certain Out of
     Location (a laptop 70 km away with a +/-2 km IP fix is not "approximately"
-    at the office)."""
+    at the office).
+    A ROUGH fix (worse than ROUGH_FIX_M - a computer with no GPS) made from
+    a site's office internet address is at that site (Pranshu, 12/01/2026).
+    A precise fix is never overruled by the network: GPS decides."""
     remote = ctx.get("remote")
     mine = ctx.get("mine") or set()
     acc = max(0, int(accuracy_m or 0))
+    if acc > ROUGH_FIX_M and ip:
+        office = _site_by_ip(ctx, ip)
+        if office is not None:
+            return _on_office_network(office, plat, plng)
     nearest = None      # (distance, site)
     inside = None       # (not mine, distance, site)
     maybe_inside = False
@@ -648,14 +749,20 @@ def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
             "work_site_id": s.id, "work_site_name": s.name or "", "distance_m": int(round(d))}
 
 
-def _geofence(db: Session, lat, lng, accuracy_m: int, email: str = "", ctx: dict = None) -> dict:
+def _geofence(db: Session, lat, lng, accuracy_m: int, email: str = "", ctx: dict = None, ip: str = "") -> dict:
     """Soft-gate verdict for a punch (see _judge). Pass `ctx` (_geo_context)
-    when judging many punches for one person."""
-    try:
-        plat, plng = float(lat), float(lng)
-    except (TypeError, ValueError):
+    when judging many punches for one person, and the punch's `ip` so a
+    computer with no GPS on a site's office network reads as at the site.
+    No coordinates: that site when the address matches, else no_location -
+    the CALLER keeps "Location Off" for a browser with location blocked
+    (never overruled by the network: Pranshu, 12/01/2026)."""
+    if not _has_coords(lat, lng):
+        if ip:
+            office = _site_by_ip(ctx if ctx is not None else _geo_context(db, email), ip)
+            if office is not None:
+                return _on_office_network(office)
         return dict(_NO_LOCATION)
-    return _judge(plat, plng, accuracy_m, ctx if ctx is not None else _geo_context(db, email))
+    return _judge(float(lat), float(lng), accuracy_m, ctx if ctx is not None else _geo_context(db, email), ip=ip)
 
 
 def _manager_set_site(p) -> bool:
@@ -685,7 +792,7 @@ def _live_geo(db: Session, email: str, punches: list) -> dict:
     ctx = _geo_context(db, email)
     out = {}
     for p in todo:
-        g = _geofence(db, p.lat, p.lng, int(p.accuracy_m or 0), ctx=ctx)
+        g = _geofence(db, p.lat, p.lng, int(p.accuracy_m or 0), ctx=ctx, ip=p.ip or "")
         if g["geo_status"] != "no_location":
             out[p.id] = g
     return out
@@ -1445,10 +1552,9 @@ def punch(body: PunchIn, request: Request,
         prev = _parse_iso(last.at)
         if prev and (datetime.now(timezone.utc) - prev).total_seconds() < 60:
             raise HTTPException(409, "Duplicate punch - you just did that.")
-    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
-    if not _has_coords(body.lat, body.lng):
-        geo = dict(_LOCATION_OFF if body.location_off else _NO_LOCATION)
     ip, ua = _client_meta(request)
+    geo = (dict(_LOCATION_OFF) if body.location_off and not _has_coords(body.lat, body.lng)
+           else _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=ip))
     row = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind=body.kind, at=at,
                     local_date=_local_date(at, body.tz_offset_min or 0),
                     tz_offset_min=body.tz_offset_min or 0,
@@ -1547,7 +1653,7 @@ def punch_location(body: PunchLocationIn, user: dict = Depends(get_current_user)
     row = _unlocated_clock_in(db, email, LOCATION_FIX_WINDOW)
     if row is None:
         return {"updated": False}
-    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
+    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=row.ip or "")
     row.lat, row.lng = body.lat.strip()[:24], body.lng.strip()[:24]
     row.accuracy_m = max(0, int(body.accuracy_m or 0))
     for k, v in geo.items():
@@ -1909,6 +2015,41 @@ def team_timesheet(start: str = "", end: str = "",
         r["review"] = review_of.get(r["email"]) or {"status": "not_submitted", "agreedAt": ""}
         r["finalized"] = r["email"] in final_of
     return _no_pay(db, user, {"rows": rows})
+
+
+@router.get("/team/former")
+def team_former(user: dict = Depends(require_team_read), db: Session = Depends(get_db)):
+    """People who left (inactive / offboarded) and have punches - SwipeClock
+    history included - inside the caller's team scope, each with the first
+    and last day they punched (Charmi, 12/02/2026: "we should be able to see
+    time cards for the inactive ones too"). The Payroll list lists someone
+    only for a period they worked in (_left_before), so the screen finds a
+    leaver here and opens the period of their last day. Names and days only."""
+    from sqlalchemy import func
+    vis = _visible_emails(db, user)
+    gone = {(e.work_email or "").lower(): e for e in db.query(NexusEmployee).all()
+            if e.work_email and (e.status or "active") in ("inactive", "offboarded")}
+    if vis is not None:
+        vis = {(v or "").lower() for v in vis}
+        gone = {em: e for em, e in gone.items() if em in vis}
+    if not gone:
+        return {"rows": []}
+    low = func.lower(TimePunch.employee_email)
+    span = (db.query(low, func.min(TimePunch.local_date), func.max(TimePunch.local_date))
+            .filter(TimePunch.voided == 0, low.in_(list(gone)))
+            .group_by(low).all())
+    rates = {(r.employee_email or "").lower(): (getattr(r, "pay_type", None) or "hourly")
+             for r in db.query(PayrollRate).all()}
+    rows = []
+    for em, first, last in span:
+        e = gone.get(em)
+        if e is None:
+            continue
+        rows.append({"email": e.work_email, "name": f"{e.first_name or ''} {e.last_name or ''}".strip() or em,
+                     "firstDay": first or "", "lastDay": last or "",
+                     "payType": rates.get(em, "hourly")})
+    rows.sort(key=lambda r: r["name"].lower())
+    return {"rows": rows}
 
 
 def _team_review_status(db: Session, emails: list, start: str, end: str) -> tuple[dict, set]:
@@ -6515,9 +6656,7 @@ def track_clock(body: TrackClockIn, request: Request, dev: AgentDevice = Depends
     if body.kind not in _allowed_kinds(_effective_last_kind(last)):
         raise HTTPException(409, f"Can't clock '{body.kind}' right now.")
     now = _now_iso()
-    geo = (_geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
-           if (body.lat or "").strip() else
-           {"geo_status": "no_location", "work_site_id": "", "work_site_name": "", "distance_m": 0})
+    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=_client_meta(request)[0])
     _row = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind=body.kind, at=now,
                      local_date=_local_date(now, body.tz_offset_min or 0),
                      tz_offset_min=body.tz_offset_min or 0,
@@ -12902,15 +13041,17 @@ def _where_label(geo: dict, ctx: dict) -> str:
 
 
 @router.get("/where")
-def where_label(lat: str = "", lng: str = "", accuracy_m: int = 0, location_off: bool = False,
+def where_label(lat: str = "", lng: str = "", accuracy_m: int = 0, location_off: bool = False, request: Request = None,
                 user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The BOD/EOD composer's location tag for the caller's current position.
     No position (Oct 20): "Location Off" when the browser blocks location,
     else "No Location" - the same words as the Time Sheet, never a blank."""
     ctx = _geo_context(db, user["email"])
-    if not ctx.get("remote") and not _has_coords(lat, lng):
-        return {"label": _OFF_SITE_LABEL["location_off" if location_off else "no_location"]}
-    return {"label": _where_label(_geofence(db, lat, lng, accuracy_m, ctx=ctx), ctx)}
+    geo = (dict(_LOCATION_OFF) if location_off and not _has_coords(lat, lng)
+           else _geofence(db, lat, lng, accuracy_m, ctx=ctx, ip=_client_meta(request)[0]))
+    if not ctx.get("remote") and geo["geo_status"] in ("location_off", "no_location"):
+        return {"label": _OFF_SITE_LABEL[geo["geo_status"]]}
+    return {"label": _where_label(geo, ctx)}
 
 
 def _day_report(db: Session, row, tz: int) -> None:
@@ -13434,14 +13575,19 @@ class _TimeoffPrivacy:
     own. Filing on someone's behalf or copying a schedule does NOT make you a
     viewer - that would leak it to every scheduler who copies a week."""
 
-    def __init__(self, db: Session, viewer_email: str):
+    def __init__(self, db: Session, viewer_email: str, user: dict | None = None):
         self.db = db
         self.viewer = (viewer_email or "").strip().lower()
+        # The request's user, given by the Time Off LIST only: there canDecide
+        # also needs the decision routes' gate (may_write). The decision
+        # routes are gated by their own dependency and pass none.
+        self._user = user
         self._emps = None
         self._approvers = {}
         self._stand_ins = {}
         self._any_deleg = None
         self._hr = {}
+        self._write = None
         self._recommend_memo = None
 
     def recommend_memo(self):
@@ -13539,8 +13685,25 @@ class _TimeoffPrivacy:
             # person who approved the first level.
             return (self.is_hr_for(em)
                     and self.viewer != (getattr(r, "first_approver", "") or "").strip().lower())
+        if not self.may_write():
+            # Seeing a request is not deciding it (Neil, 12/02/2026: an HR
+            # Viewer grant showed Approve on people the server then refused).
+            return False
         return (not _is_confidential(r) or self.viewer in self.approvers(em)
                 or self.viewer in self.stand_ins(em))
+
+    def may_write(self) -> bool:
+        """The decision routes' own gate (require_approval_write: the
+        request's level at Manager and up, or an HR Editor grant), read once
+        per request. Without the request's user it is not asked here."""
+        if self._user is None:
+            return True
+        if self._write is None:
+            from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level
+            self._write = bool(self.viewer) and (
+                int(self._user.get("level") or 0) >= _LEVELS["manager"]
+                or _module_level(self.viewer, "hr", self.db) >= _MODULE_LEVEL_RANK["editor"])
+        return self._write
 
     def reviewer_names(self, r) -> str:
         """Who decides it, for the "only X can decide this" line."""
@@ -13862,7 +14025,7 @@ def list_timeoff(status: str = "", from_: str = Query("", alias="from"), to: str
     rows = q.order_by(TimeOffRequest.start_date.desc(), TimeOffRequest.created_at.desc()).limit(cap).all()
     names = {e.work_email: f"{e.first_name} {e.last_name}".strip()
              for e in db.query(NexusEmployee).all() if e.work_email}
-    priv = _TimeoffPrivacy(db, user["email"])
+    priv = _TimeoffPrivacy(db, user["email"], user=user)
     return _mark_for(db, user, _with_holidays(db, rows, [_ser_timeoff(r, names, priv) for r in rows]), "email")
 
 

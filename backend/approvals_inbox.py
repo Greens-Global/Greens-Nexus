@@ -388,9 +388,15 @@ def _approver(db: Session, user: dict, ctx: dict) -> dict:
     team-read gate, plus a live approval delegation's people. Raises the
     gate's HTTPException for someone who approves nothing there."""
     if "approver" not in ctx:
-        from routers.timeclock import require_approval_read, require_team_read
+        # The WRITE gate, the one every decision route takes
+        # (require_approval_write: Manager and up, or an HR Editor grant).
+        # Neil, 12/02/2026: a Supervisor whose job role carries an HR Viewer
+        # grant saw another manager's team's requests in Approvals, with
+        # Approve buttons the server then refused - a row here is one the
+        # caller can decide.
+        from routers.timeclock import require_approval_read, require_team_write
         try:
-            ctx["approver"] = require_approval_read(user=require_team_read(user={**user}, db=db), db=db)
+            ctx["approver"] = require_approval_read(user=require_team_write(user={**user}, db=db), db=db)
         except HTTPException as e:
             ctx["approver"] = e
     if isinstance(ctx["approver"], HTTPException):

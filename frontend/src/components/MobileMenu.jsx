@@ -282,20 +282,28 @@ export default function MobileMenu({ open, onClose, onNavigate, activeView, them
         backdrop darker) - a tap there closes the menu like the X does. */}
     <div className={`mobile-menu-scrim${closing ? ' closing' : ''}`} onClick={requestClose} aria-hidden="true" />
     <div ref={menuRef} className={`mobile-menu${closing ? ' closing' : ''}`} role="dialog" aria-modal="true" aria-label="Menu">
-      {/* No brand, no photo, name or title (Neil, 11/13/2026: "Not adding
-          any value just adding bloat"): the menu opens on the time clock
-          and the close button, then the modules. The header's own photo
-          is still the way to your profile. */}
+      {/* The Nexus mark and name lead the menu again (Neil, 12/02/2026: "isn't
+          showing Nexus at the top or the logo"), reversing 11/13/2026: ONE row,
+          the brand on the left - the N on the same column as the module icons
+          below it, tap = Dashboard, as on the computer - and the close button
+          on the right. Still no photo, name or title: the header's own photo
+          is the way to your profile. */}
       <div className="mobile-menu-head">
+        <div className="mobile-menu-top">
+          <button type="button" className="mobile-menu-brand" onClick={() => go('dashboard')} aria-label="Nexus - go to Dashboard">
+            <img className="dk-mark" src="/brand/nexus-n.png" alt="" aria-hidden="true" />
+            <span className="company-name">Nexus</span>
+          </button>
+          <button className="mobile-menu-close" onClick={requestClose} aria-label="Close menu"><X size={22} /></button>
+        </div>
         {/* The web's own clock (Neil, 11/13/2026: "use a similar time clock
             style as the web app with the icons"): the sidebar's ClockChip -
             the state, the live ring and times, Punch In / Break / Punch Out as
-            icons - the same component, never a phone copy. Nothing for an
-            exempt person. */}
+            icons - the same component, never a phone copy. Under the brand
+            row; nothing for an exempt person. */}
         <div className="mobile-menu-clock">
           <SidebarClock />
         </div>
-        <button className="mobile-menu-close" onClick={requestClose} aria-label="Close menu"><X size={22} /></button>
       </div>
       <div className="mobile-menu-rows">
         {shownGroups.map(renderGroup)}

@@ -2632,9 +2632,18 @@ html { overflow-x: hidden; }
    rail's groups in order, and no chevron on a row that simply goes
    somewhere (only a row that opens a list keeps one). Someone with no time
    clock gets the close button alone at the right. */
-.mobile-menu-head { display: flex; align-items: flex-start; gap: 6px; padding: 12px 6px 6px 16px; border-bottom: 1px solid var(--line); }
+.mobile-menu-head { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 12px 6px 6px 16px; border-bottom: 1px solid var(--line); }
+/* The brand row (Neil, 12/02/2026): the N (26px; its ink 19px wide, the
+   module icons' width) centered on the icons' column, "Nexus" level with the
+   module names, the close button on the right, all on one center line. */
+.mobile-menu-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.mobile-menu-brand { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 6px 8px 6px 4px; background: none; border: 0; border-radius: 10px; color: inherit; cursor: pointer; font: inherit; }
+.mobile-menu-brand .dk-mark { width: 26px; height: 26px; }
+.mobile-menu-brand .company-name { font-weight: 800; font-size: 18px; letter-spacing: -.01em; color: var(--ink); line-height: 1; }
+.mobile-menu-brand:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.mobile-menu-top .mobile-menu-close { margin: 0; display: flex; align-items: center; justify-content: center; }
 .mm-kicker { font-family: var(--wk-font); font-size: 12px; font-weight: 500; color: var(--wk-dim); padding: 12px 20px 2px; }
-.mobile-menu-clock { flex: 1; min-width: 0; padding: 0 0 6px; }
+.mobile-menu-clock { flex: 1; min-width: 0; padding: 4px 10px 6px 0; }
 .mobile-menu-clock:empty { padding: 0; }
 /* The sidebar's clock, as it is on the web, without the sidebar's own edge. */
 .mobile-menu-clock .sidebar-foot { padding: 0; border-top: 0; }
@@ -3235,6 +3244,13 @@ html { overflow-x: hidden; }
 .acct-scroll-box:not(.acct-lines-wrap):not(.acct-report-wrap) { max-height: var(--acct-box-h, max(300px, calc(100vh - 340px))); }
 .acct-report-wrap.acct-scroll-box.acct-fit { max-height: var(--acct-box-h, max(300px, calc(100vh - 340px))); }
 .acct-scroll-box > table > thead th { position: sticky; top: 0; z-index: 3; background: var(--bg-secondary); }
+/* Column edges (ColumnResizer, 12/01/2026). Where every heading is its own
+   layer (a sticky th with a z-index), the next heading covers the half of the
+   edge handle that reaches past the line. The heading under the pointer steps
+   back one layer, and so does the one after a handle in hand - without that,
+   hovering the handle un-hovers the heading and it covers the handle again. */
+:is(.acct-scroll-box > table > thead, .acct-report, .acct-lines thead tr:first-child) th:not(.acct-head, :has(> .acct-col-resizer:hover, > .acct-col-resizer.is-on)):is(:hover, :has(> .acct-col-resizer:hover, > .acct-col-resizer.is-on) + th) { z-index: 2; }
+:is(.acct-fit-stack > .acct-stack-card table > thead, .acct-partners thead) th:not(:has(> .acct-col-resizer:hover, > .acct-col-resizer.is-on)):is(:hover, :has(> .acct-col-resizer:hover, > .acct-col-resizer.is-on) + th) { z-index: 1; }
 /* Fix 10/24 (item 05; review: Allocations and Compensation still grew the
    page): a screen with several tables is one column as tall as the rest of
    the window (useFitHeight sets --acct-box-h). The control bar keeps its
@@ -4679,6 +4695,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
   width: 34px; height: 34px; display: block; object-fit: contain;
   flex-shrink: 0;
 }
+/* The rail's N (Neil, 12/02/2026: "shrink the size of the icon ... make it
+   more symmetrically appropriate"): 24px - the N's own ink is then 17px wide,
+   the width of the module icons below it - centered on their column (x 28),
+   and "Nexus" starts where the module names start (x 46). The folded rail
+   centers it as before. */
+.sidebar .sidebar-header { padding-left: 16px; }
+.sidebar .dk-mark { width: 24px; height: 24px; }
+.sidebar:not(.collapsed) .sidebar-brand { gap: 6px; }
+.sidebar.collapsed .sidebar-header { padding-left: 0; }
 .sidebar .company-name {
   font-family: var(--wk-font); font-weight: 800; font-size: 18px;
   letter-spacing: -.01em; color: var(--ink); line-height: 1;
@@ -8035,7 +8060,12 @@ body:has(.nx-finish-bar) { overflow-x: clip; }
 /* Accounting: the standard table view (10/23 meeting, item 01) - a heading's
    name opens its menu, the funnel its value list (shown on hover, or always
    while that column is filtered); the "Unsaved" mark beside the View. */
-.acct-vh { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; vertical-align: middle; }
+.acct-vh { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; vertical-align: middle; user-select: none; }
+/* The column edge (ColumnResizer, every Accounting table): a hairline at each
+   edge while the header row is hovered, the brand line on the one in hand. */
+.acct-col-resizer::after { content: ''; position: absolute; top: 20%; bottom: 20%; left: 50%; width: 1px; transform: translateX(-50%); background: var(--border-color); opacity: 0; transition: opacity .12s ease-out; }
+tr:hover > * > .acct-col-resizer::after { opacity: 1; }
+.acct-col-resizer.is-on::after { top: 0; bottom: 0; width: 2px; background: var(--wk-brand, #2b45e1); opacity: 1; }
 .acct-vh-label { display: inline-flex; align-items: center; gap: 3px; min-width: 0; border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; font-weight: inherit; letter-spacing: inherit; text-transform: inherit; text-align: inherit; cursor: pointer; }
 .acct-vh-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acct-vh-label:hover .acct-vh-text { text-decoration: underline; text-underline-offset: 2px; }
@@ -10835,6 +10865,13 @@ button.nx-docb-qbtn { display: inline-flex; align-items: center; justify-content
 button.nx-docb-qbtn:hover:not(:disabled) { background: var(--mist); }
 button.nx-docb-qbtn:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
 button.nx-docb-qbtn:focus-visible { outline: 2px solid hsl(var(--color-blue)); outline-offset: 1px; }
+/* Preview (Neil, 12/01/2026): the PDF drawn by Nexus on a quiet desk, one
+   small line over it for the page in view and the zoom. */
+.nx-docb-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--mist); overflow: hidden; }
+.nx-docb-preview-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; border-bottom: 1px solid var(--line); background: var(--card); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nx-docb-preview-bar > span:first-child { margin-right: 10px; }
+.nx-docb-preview-zoom { min-width: 40px; text-align: center; font-weight: 600; color: var(--ink); }
+.nx-docb-preview-pages { flex: 1; min-height: 0; overflow: auto; padding: 22px 16px 32px; }
 button.nx-docb-hbtn.is-on { background: var(--mist); border-color: var(--ink); }
 
 /* Ribbon Display Options at the right end of the tab row. */

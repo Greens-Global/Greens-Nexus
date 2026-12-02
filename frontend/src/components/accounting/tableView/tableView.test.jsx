@@ -164,6 +164,23 @@ describe('a heading', () => {
   });
 });
 
+describe('the Columns list', () => {
+  // Neil, 12/01/2026: drag a row to reorder; the grip's Up / Down keys do the same.
+  it('reorders by dragging a row onto another, and by the arrow keys on its grip', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show or Hide Columns' }));
+    const list = await screen.findByRole('dialog', { name: 'Columns' });
+    const dt = { setData: () => {}, effectAllowed: '', dropEffect: '' };
+    fireEvent.dragStart(within(list).getByTestId('col-row-credit'), { dataTransfer: dt });
+    fireEvent.dragOver(within(list).getByTestId('col-row-date'), { dataTransfer: dt });
+    fireEvent.drop(within(list).getByTestId('col-row-date'), { dataTransfer: dt });
+    expect(headings()).toEqual(['Credit', 'Date', 'Customer']);
+    fireEvent.keyDown(within(list).getByRole('button', { name: /^Move Credit/ }), { key: 'ArrowDown' });
+    expect(headings()).toEqual(['Date', 'Credit', 'Customer']);
+    expect(within(list).queryByRole('button', { name: /left$/ })).toBeNull();
+  });
+});
+
 describe('saved views', () => {
   // MRE in production showed Unsaved and Update on a fresh open: a press on a
   // heading's edge that never moved it wrote the width the column already had.

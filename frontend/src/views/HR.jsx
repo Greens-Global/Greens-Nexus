@@ -3089,9 +3089,9 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
 // addr_manual: the address is being typed by hand (the link had none, or HR
 // chose to); link_address: the address the last pasted link gave. Library
 // forms also carry company_ids (Oct 1); a company's own tab does not.
-const SITE_BLANK = { name: '', address: '', latitude: '', longitude: '', radius_m: 150, notes: '', address_verified: false, verifiedAt: '', verifiedBy: '',
+const SITE_BLANK = { name: '', address: '', latitude: '', longitude: '', radius_m: 150, office_ips: '', notes: '', address_verified: false, verifiedAt: '', verifiedBy: '',
   location_source: '', map_link: '', link_point: null, loc_changed: false, addr_manual: false, link_address: '' };
-const siteForm = s => ({ name: s.name, address: s.address || '', latitude: s.latitude || '', longitude: s.longitude || '', radius_m: s.radiusM ?? 150, notes: s.notes || '', address_verified: false,
+const siteForm = s => ({ name: s.name, address: s.address || '', latitude: s.latitude || '', longitude: s.longitude || '', radius_m: s.radiusM ?? 150, office_ips: s.officeIps || '', notes: s.notes || '', address_verified: false,
   verifiedAt: s.addressVerifiedAt || '', verifiedBy: s.addressVerifiedBy || '',
   location_source: s.locationSource || '', map_link: s.mapLink || '', link_point: null, loc_changed: false,
   addr_manual: false, link_address: '',
@@ -3387,6 +3387,16 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
             {r > 0 && r < 100
               ? <><AlertTriangle size={12} style={{ flexShrink: 0, marginTop: 2 }} /> Under 330 ft, normal phone GPS drift will mark people who are on-site as Out of Location.</>
               : 'Most locations work well at 330-1,000 ft. For a large property, put the pin in the middle of it and widen the circle to cover where people work.'}
+          </p>
+        </div>
+        {/* A desk computer has no GPS and can guess its place hundreds of feet off;
+            on this network a rough fix counts as here (Pranshu, 12/01/2026). */}
+        <div style={{ marginTop: 14 }}>
+          <label style={FL} htmlFor="site-office-ips">OFFICE INTERNET ADDRESS</label>
+          <input id="site-office-ips" className="form-input" value={f.office_ips || ''} placeholder="Learned automatically"
+            onChange={e => set('office_ips', e.target.value)} style={{ width: '100%' }} />
+          <p style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--muted)' }}>
+            Usually left blank: Nexus learns this location's network by itself from phone punches made here. A computer without GPS that punches from it counts as here; a phone's GPS still decides, and Location Off stays Location Off. Type an address only for a brand-new location nobody has punched at by phone yet. Separate several with commas.
           </p>
         </div>
       </div>

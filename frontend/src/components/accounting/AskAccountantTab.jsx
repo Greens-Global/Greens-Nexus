@@ -46,6 +46,8 @@ import { isBypassing } from '../../lib/dialogGuard';
 //     typed in the grid, and a GL Reclass per line that only a bookkeeper
 //     approves and pushes.
 
+// No boxed strips (Neil, 11/17/2026): an empty state or a note is one quiet line.
+const quietLine = { padding: '6px 2px', fontSize: 14, color: 'var(--text-secondary)' };
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
 const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
 const muted = { color: 'var(--text-muted)' };
@@ -198,7 +200,7 @@ export function SplitCharges({ row, canMove, busy, onMove }) {
   const charges = row.splitInto || [];
   if (!row.needsRelink || !charges.length) return null;
   return (
-    <div role="note" aria-label="Card charges" style={{ ...card, padding: '8px 10px', fontSize: 13, boxShadow: 'none', display: 'grid', gap: 6 }}>
+    <div role="note" aria-label="Card charges" style={{ fontSize: 13, display: 'grid', gap: 6 }}>
       <span>
         This question was asked on Intacct&apos;s batch summary line ({amountText(row)}), which is these {charges.length} card charges.
         {canMove ? ' Move it to the charge it is about - the question and its replies stay.' : ' The person who asked, the accountant or an Accounting editor can move it to the right charge.'}
@@ -302,7 +304,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
           {isThread && <SplitCharges row={row} canMove={canClose} busy={busy}
             onMove={(c) => act(`relink:${c.lineId}`, () => api.relinkAskThread(t.id, c))} />}
           {t.reclassed && t.status !== 'Resolved' && (
-            <div role="note" style={{ ...card, padding: '8px 10px', fontSize: 13, display: 'flex', gap: 8, alignItems: 'center', boxShadow: 'none' }}>
+            <div role="note" style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}>
               <span style={{ flex: 1 }}>This line is no longer on the Ask My Accountant account in the ledger - it was reclassed in Intacct.</span>
               {isThread && canClose && (
                 <button type="button" className="primary-btn" disabled={!!busy} onClick={() => resolve('')} style={{ fontSize: 12, height: 28, padding: '0 10px' }}>Resolve</button>
@@ -528,9 +530,9 @@ const GRID_CSS = `.acct-ask tbody > tr > td { padding-top: var(--ask-py, 5px); p
 .acct-ask .acct-filter-row input, .acct-ask .acct-filter-row select { width: 100%; min-width: 0; box-sizing: border-box; height: 24px; padding: 0 6px; border: 1px solid var(--border-color); border-radius: 6px; font: inherit; font-size: 12px; background: var(--bg-card); color: var(--text-primary); }
 .acct-ask .acct-filter-row input::placeholder { color: var(--text-muted); opacity: .7; }
 .acct-ask .acct-filter-row input:not(:placeholder-shown) { border-color: var(--wk-brand, #2b45e1); background: var(--wk-brand-tint, #e8ecfd); }
-.acct-ask .acct-op-filter { display: flex; gap: 3px; align-items: center; min-width: 150px; }
-.acct-ask .acct-op-filter select { width: auto; flex: 0 0 auto; padding: 0 2px; }
-.acct-ask .acct-op-filter input { flex: 1 1 auto; min-width: 48px; text-align: right; }`;
+.acct-ask .acct-op-filter { display: flex; gap: 3px; align-items: center; min-width: 0; }
+.acct-ask .acct-op-filter select { width: 40px; flex: 0 0 40px; padding: 0 2px; }
+.acct-ask .acct-op-filter input { flex: 1 1 auto; min-width: 24px; text-align: right; }`;
 
 export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const custom = useCustomizePrefs(['density', 'pageSize', 'historicalEntities']);
@@ -759,7 +761,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
       )}
 
       {error && (notAvailable(error) ? (
-        <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)' }}>
+        <div style={quietLine}>
           <strong style={{ color: 'var(--text-primary)' }}>Ask My Accountant is not available here.</strong> The accounting service is not connected on this environment.
         </div>
       ) : (
@@ -777,7 +779,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
       )}
 
       {!error && !loading && !all.length && (
-        <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)' }}>
+        <div style={quietLine}>
           Nothing to ask about in this period. Use the question mark on any line in Ledger Search or a journal entry to ask your accountant.
         </div>
       )}

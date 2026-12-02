@@ -3,3 +3,4 @@
 export { default as SheetEditor } from './SheetEditor.jsx';
 export { seedSheetDoc, snapshotOf, validateSheetDoc, newSheetContent, LOCAL } from './model.js';
 export { importSheetFile, exportSheetFile } from './io.js';
+export { sheetPdf, printPdf, readPrintSetup, savePrintSetup } from './pdf.js';

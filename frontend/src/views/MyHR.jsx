@@ -1,17 +1,18 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { crisisCheck } from '../lib/crisisSupport';
 import {
-  User, Phone, Mail, Heart, CalendarDays, Network, BadgeCheck,
+  User, Phone, Mail, Heart, CalendarDays, Network,
   FileText, Download, Pencil, Check, X,
   Banknote, MessageSquarePlus, Package, ArrowRight,
   HardDrive, Folder, FolderOpen, ChevronRight, ChevronLeft, Eye,
   FileSignature, CircleHelp, MessageSquare, UserPen, Award,
 } from 'lucide-react';
 import { api } from '../api';
+import EmployeeHandbookRow from '../components/EmployeeHandbookRow';
 import { SkeletonBlocks, Spinner, CountSkeleton } from '../components/AsyncState';
 import { formatDate, formatDateLong } from '../lib/datetime';
 import { approvedLeaveDays, fmtDays } from '../lib/workdayStats';
-import { fmtLeave } from '../components/LeaveBalances';
+import { LeaveBalanceCard } from '../components/LeaveBalances';
 import EgnytePreview from '../egnyte/EgnytePreview';
 import { canPreview } from '../egnyte/lib';
 import MyShifts from '../components/MyShifts';
@@ -158,6 +159,15 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   // (people.my-documents-excluded-subfolder-names, e.g. Confidential). null =
   // not available (no wiring / no folder / Egnyte off) - the card hides.
   const [egnyteDocs, setEgnyteDocs] = useState(null);
+  const [handbook, setHandbook] = useState(null);   // null = none | { files } | { failed: true }
+  useEffect(() => {
+    if (!profile?.handbookFolder) return undefined;
+    let on = true;
+    api.myHrHandbook()
+      .then(d => { if (on) setHandbook(d?.available ? { files: d.files || [] } : { failed: true }); })
+      .catch(() => { if (on) setHandbook({ failed: true }); });
+    return () => { on = false; };
+  }, [profile?.handbookFolder]);
   const [assetFilter, setAssetFilter] = useState('all');
   const [askFilter, setAskFilter] = useState('all');
   const [askOpen, setAskOpen] = useState(false);
@@ -323,13 +333,19 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
     busyKey: 'stub' + s.id, onDownload: () => downloadStub(s.id),
   })).sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || '')), [stubs]);
 
+  // The Employee Handbook's folder (Neil, 12/02/2026): California employees
+  // only - the server lists it for nobody else. Its files open like every
+  // other document here (View / Download), through the same file route.
+  const handbookRows = useMemo(() => (handbook?.files || []).map(egnyteFileRow), [handbook]);
+
   const docSections = useMemo(() => {
     const sections = [];
+    if (handbookRows.length) sections.push({ key: 'handbook', name: 'Employee Handbook', rows: handbookRows });
     if (esignRows.length) sections.push({ key: 'esign', name: 'Signed Documents', rows: esignRows });
     if (stubRows.length) sections.push({ key: 'stubs', name: 'Paystubs', rows: stubRows });
     sections.push(...egnyteSections);
     return sections;
-  }, [esignRows, stubRows, egnyteSections]);
+  }, [handbookRows, esignRows, stubRows, egnyteSections]);
   const totalDocCount = docSections.reduce((n, s) => n + s.rows.length, 0);
 
   const DOCS_PAGE_SIZE = 10;
@@ -440,17 +456,10 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   // requests; ticket rows use StatusLabel).
   const chip = (s) => { const m = STATUS_META[s] || STATUS_META.pending; return <span style={{ padding: '2px 10px', borderRadius: 14, fontSize: 11, fontWeight: 700, background: m.bg, color: m.fg, flexShrink: 0 }}>{m.label}</span>; };
   const pendingCount = Array.isArray(leave) ? leave.filter(r => r.status === 'pending').length : 0;
-  // The paid-leave balance once HR has balances on (the Time Off tab's
-  // payload, handed in by TimeClock so both surfaces read the same numbers).
-  // A bucket outside the policy stays out.
-  const balBits = leaveBalance?.live
-    ? ['vacation', 'sick']
-        .filter(k => leaveBalance[k] && leaveBalance[k].method !== 'none')
-        .map(k => `${fmtLeave(leaveBalance[k].available, leaveBalance.policy)} ${k === 'sick' ? 'sick' : 'vacation'}`)
-    : [];
   // The year's time off rides My Schedule's week line (Neil, 11/08/2026 - the
   // Time Off This Year tile went): the figure opens the Time Off tab, the
-  // balance and the pending count follow it.
+  // pending count follows it. The balances are their own section (Neil,
+  // 12/01/2026), under My Profile.
   const timeOffTrail = (
     <>
       Time off this year:{' '}
@@ -458,7 +467,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
         title={`Approved time off in ${yr}, counted in working days (Mon-Fri). A partial day counts as its share of an 8-hour day. Opens Time Off.`}>
         {leaveLabel}
       </button>
-      {balBits.length ? ` · ${balBits.join(' · ')} left` : ''}{pendingCount ? ` · ${pendingCount} pending` : ''}
+      {pendingCount ? ` · ${pendingCount} pending` : ''}
     </>
   );
   const clockParts = typeof clock === 'function' ? clock() : null;
@@ -533,6 +542,15 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
             {/* ── Left rail: contact, equipment, documents ── (minWidth 0: a long line
                 must wrap, not widen the column past a phone) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+              {/* Time Off (Neil, 12/01/2026): what vacation and sick time is
+                  left to take - the Time Off tab's own rows (LeaveBalanceCard,
+                  the same payload TimeClock hands both tabs). Nothing until
+                  HR turns balances on. It leads the column (UI pass,
+                  12/02/2026): the balance is what people come to check, the
+                  profile below it is what they already know. */}
+              <LeaveBalanceCard balance={leaveBalance} requests={Array.isArray(leave) ? leave : null}
+                onRequest={onOpenTimeOff} className="dash-card" />
+
               {/* My Profile, compact (Neil, 11/08/2026, after seeing the
                   cleanup): the header row, Reports to and Start date, then
                   Contact & Emergency as the old card had it - the one thing
@@ -546,11 +564,6 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                     <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>{profile.firstName} {profile.lastName}</div>
                     <div style={{ fontSize: 13, color: 'var(--muted)' }}>{[profile.jobTitle, profile.department].filter(Boolean).join(' · ')}</div>
                   </div>
-                  {profile.status === 'active' && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 14, fontSize: 11, fontWeight: 700, background: 'hsla(var(--color-green),0.12)', color: 'hsl(var(--color-green))' }}>
-                      <BadgeCheck size={12} /> Active
-                    </span>
-                  )}
                 </div>
                 {/* No employee code here (Neil, Oct 1): it is only used for
                     Intacct reporting, so it stays in People for HR and
@@ -663,7 +676,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
               {/* My Documents (Neil, 11/08/2026): under My Equipment in this
                   column, so My Schedule stands alone on the right. One line
                   while there is no document. */}
-              {totalDocCount === 0 ? (
+              {totalDocCount === 0 && !profile?.handbookUrl && !handbook?.failed ? (
                 <div className="dash-card wd-oneline">
                   <span className="dash-card-title">My Documents</span>
                   <span className="wd-oneline-text">No documents yet.</span>
@@ -676,7 +689,14 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                     <input className="form-input" placeholder="Search…" aria-label="Search my documents" value={docQuery} onChange={e => setDocQuery(e.target.value)}
                       style={{ fontSize: 12, padding: '5px 10px', height: 'auto', width: 130 }} />
                   ) : <FileText size={15} style={{ color: 'var(--muted)' }} />)}
-                {(() => {
+                {/* California employees only - the server sends no link to anyone else (Neil, 12/02/2026). */}
+                <EmployeeHandbookRow url={profile?.handbookUrl} />
+                {handbook?.failed && (
+                  <div style={{ fontSize: 12, color: 'var(--muted)', padding: '9px 0', borderBottom: '1px solid var(--line)' }}>
+                    Couldn&apos;t load the Employee Handbook. Try again in a moment.
+                  </div>
+                )}
+                {totalDocCount > 0 && (() => {
                   const q = docQuery.trim().toLowerCase();
                   const searching = !!q;
                   const filtered = docSections
@@ -692,7 +712,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   // gets ONE labeled, collapsible section rather than being
                   // silently flattened (Pranshu, Sep 11: dev's test tenant has 5
                   // subfolders, prod's real one had 1).
-                  if (egnyteSections.length === 0 && filtered.length === 1) {
+                  if (egnyteSections.length === 0 && filtered.length === 1 && filtered[0].key !== 'handbook') {
                     const { page, totalPages, rows } = docPageFor(filtered[0]);
                     return (
                       <>
@@ -746,7 +766,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   week, swap/offer requests and availability. Beside (never
                   above) your details column, so the clock stays where it is. */}
               <div className="dash-card myhr-span2" id="myhr-schedule" style={{ scrollMarginTop: 80 }}>
-                {cardHead('My Schedule', 'Your shifts this week, and your group\'s')}
+                {cardHead('My Schedule')}
                 <MyShifts embedded focusConfirm={focusConfirm} trail={timeOffTrail} />
               </div>
 

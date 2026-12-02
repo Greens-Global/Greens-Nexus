@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Eye, EyeOff, Funnel, MoveHorizontal, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Eye, EyeOff, Funnel, GripVertical, MoveHorizontal, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import AnchoredMenu from '../../AnchoredMenu';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
 import { DateField } from '../../../tasks/components';
@@ -305,24 +305,43 @@ function ColumnMenu({ view, col, onKind, anchor, ...menu }) {
 function ColumnsChooser({ view, ...menu }) {
   const cols = view.arranged;
   const custom = view.state.order.length > 0 || Object.keys(view.state.vis).length > 0 || Object.keys(view.state.widths).length > 0;
+  // Neil, 12/01/2026: drag a row to reorder; the grip's Up / Down keys do the same.
+  const [drag, setDrag] = useState('');
+  const [over, setOver] = useState('');
+  const at = (k) => cols.findIndex((c) => c.key === k);
+  const line = '2px solid var(--wk-brand, #2b45e1)';
   return (
     <AnchoredMenu {...menu} role="dialog" aria-label="Columns" align="end" style={{ ...panel(300), display: 'grid', gap: 8 }}>
       <div style={head}>Columns</div>
       <div style={{ maxHeight: 'min(420px, calc(100vh - 240px))', overflowY: 'auto', display: 'grid', gap: 1 }}>
-        {cols.map((c) => (
-          <div key={c.key} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <label style={{ ...item(), flex: 1, cursor: c.fixed ? 'default' : 'pointer' }} title={c.fixed ? 'This column always shows' : undefined}>
-              <input type="checkbox" checked={!c.hidden} disabled={!!c.fixed} onChange={(e) => view.show(c.key, e.target.checked)} />
-              <span style={{ flex: 1 }}>{c.label}</span>
-            </label>
-            {!c.fixed && !c.hidden && (
-              <>
-                <button type="button" style={iconBtn} disabled={!view.canMove(c.key, -1)} onClick={() => view.move(c.key, -1)} aria-label={`Move ${c.label} left`} title="Move left"><ArrowLeft size={13} /></button>
-                <button type="button" style={iconBtn} disabled={!view.canMove(c.key, 1)} onClick={() => view.move(c.key, 1)} aria-label={`Move ${c.label} right`} title="Move right"><ArrowRight size={13} /></button>
-              </>
-            )}
-          </div>
-        ))}
+        {cols.map((c) => {
+          const target = drag && over === c.key && drag !== c.key;
+          return (
+            <div key={c.key} data-testid={`col-row-${c.key}`} draggable={!c.fixed || undefined}
+              onDragStart={c.fixed ? undefined : (e) => { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', c.key); } catch { /* some browsers refuse */ } setDrag(c.key); }}
+              onDragEnd={() => { setDrag(''); setOver(''); }}
+              onDragOver={drag && !c.fixed ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== c.key) setOver(c.key); } : undefined}
+              onDrop={drag && !c.fixed ? (e) => { e.preventDefault(); view.place(drag, c.key); setDrag(''); setOver(''); } : undefined}
+              style={{ display: 'flex', alignItems: 'center', gap: 2, opacity: drag === c.key ? 0.4 : 1,
+                borderTop: target && at(drag) > at(c.key) ? line : '2px solid transparent', borderBottom: target && at(drag) < at(c.key) ? line : '2px solid transparent' }}>
+              {c.fixed ? <span style={{ width: 23, flexShrink: 0 }} /> : (
+                <button type="button" style={{ ...iconBtn, cursor: 'grab', padding: '5px 5px' }} aria-label={`Move ${c.label} - drag, or press the up or down arrow`} title="Drag to reorder"
+                  onKeyDown={(e) => {
+                    const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+                    if (!dir) return;
+                    e.preventDefault();
+                    view.move(c.key, dir);
+                  }}>
+                  <GripVertical size={13} />
+                </button>
+              )}
+              <label style={{ ...item(), flex: 1, padding: '6px 4px', cursor: c.fixed ? 'default' : 'pointer' }} title={c.fixed ? 'This column always shows' : undefined}>
+                <input type="checkbox" checked={!c.hidden} disabled={!!c.fixed} onChange={(e) => view.show(c.key, e.target.checked)} />
+                <span style={{ flex: 1, color: c.hidden ? 'var(--text-muted)' : undefined }}>{c.label}</span>
+              </label>
+            </div>
+          );
+        })}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <button type="button" style={{ ...link, opacity: custom ? 1 : 0.5, cursor: custom ? 'pointer' : 'default' }} disabled={!custom} onClick={view.resetColumns}>Reset Columns</button>

@@ -1681,6 +1681,7 @@ def _run_migrations():
             "ALTER TABLE nexus_employees ADD COLUMN time_tracking_exempt INTEGER DEFAULT 0",
             # The yearly owner access review on a login (Neil, 12/01/2026) - see the Postgres list.
             "ALTER TABLE vault_credentials ADD COLUMN access_reviewed_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_work_sites ADD COLUMN office_ips VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4048,6 +4049,8 @@ def _run_migrations():
         # Once a year each login's owner says who can open it is still right
         # (Neil, 12/01/2026, vault_review.py): when they last did.
         "ALTER TABLE vault_credentials ADD COLUMN IF NOT EXISTS access_reviewed_at VARCHAR DEFAULT ''",
+        # A site's own internet address: a rough-location punch from it is at the site (Pranshu, 12/01/2026).
+        "ALTER TABLE hr_work_sites ADD COLUMN IF NOT EXISTS office_ips TEXT DEFAULT ''",
         # Marketing > Review Bonus (12/02/2026, review_bonus.py): new tables.
         "ALTER TABLE review_bonus_mentions ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE review_bonus_yelp ENABLE ROW LEVEL SECURITY",
@@ -6277,3 +6280,5 @@ app.include_router(accounting_entities_router.router)  # Accounting > Entities: 
 app.include_router(accounting_entities_router.ir_router)  # Investor Relations: a deal's Legal line and an investor that is one of our entities (11/17/2026)
 from routers import nexus_mcp as nexus_mcp_router  # noqa: E402 - new table nexus_mcp_tokens: create_all + _enable_rls_everywhere
 app.include_router(nexus_mcp_router.router)  # Nexus MCP: a person's own AI assistant reads Nexus as them; read only, off until NEXUS_MCP=true (11/30/2026)
+from routers import hr_handbook as hr_handbook_router  # noqa: E402 - no new table: one nexus_settings row
+app.include_router(hr_handbook_router.router)  # Settings > Hiring & Onboarding > Employee Handbook: the link California employees open from My Documents (Neil, 12/02/2026)

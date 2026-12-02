@@ -16,12 +16,12 @@ The ledger records what happened. Some questions need what is expected too: whic
   "title": "MRI and MRE",
   "columns": [
     { "name": "MRI", "note": "Monthly Recurring Income", "facts": ["Every lease, interest and loan payment coming in", "Actual = what posted to its income accounts for that customer", "A month with nothing posted shows itself"] },
-    { "name": "MRE", "note": "Monthly Recurring Expenses", "facts": ["One vendor one entity pays on a schedule", "Actual = what posted for that vendor", "Each month: Paid, Short, Over, Missed or Upcoming"] }
+    { "name": "MRE", "note": "Monthly Recurring Expenses", "facts": ["One vendor one entity pays on a schedule", "Actual = what posted for that vendor", "Each month: Paid, Covered, Short, Over, Missed or Upcoming"] }
   ]
 }
 ```
 
-Both are under **Trackers**.
+Both are under **Trackers**, with **Recurring Overview** beside them: the two on one page, by entity, and one list of what needs a person. Each screen also says how many recurring vendors or payers post to the ledger most months and have no line yet.
 
 ## MRI: Monthly Recurring Income
 
@@ -34,6 +34,7 @@ A tenant who leaves a lease is **ended**, never overwritten, so the history stan
 **MRE** is the expense side: one vendor, one entity, paid on a schedule (a gate service contract, pest control, software). Each month is marked against what was expected:
 
 - **Paid**: the amount arrived, within the line's Variance %.
+- **Covered**: nothing (or too little) posted that month, and a payment in another month settled it. A bill paid a month late reads Covered, not Missed.
 - **Short** or **Over**: something posted, but less or more than expected.
 - **Missed**: nothing posted when something should have.
 - **Upcoming**: not due yet.

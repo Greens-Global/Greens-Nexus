@@ -766,12 +766,16 @@ export function ColumnResizer({ label = 'Resize the column', onStart, onDrag, on
     Array.from(table.rows).forEach((r) => { const c = r.cells[idx]; if (c && c.colSpan === 1) widest = Math.max(widest, c.scrollWidth); });
     onFit(Math.ceil(widest) + 4);
   };
+  // Neil, 12/01/2026 ("Description was not" resizable): the old 6px strip sat
+  // inside the cell's edge, unmarked, so a near miss selected text. It now
+  // straddles the line, 12px wide, and the line shows while the header is
+  // hovered (.acct-col-resizer in style.css).
   return (
     <span role="separator" aria-orientation="vertical" aria-label={label} title="Drag to resize · double-click to fit"
+      className={`acct-col-resizer${hover || dragging ? ' is-on' : ''}`}
       onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onClick={(e) => e.stopPropagation()}
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      style={{ position: 'absolute', top: 0, right: 0, width: 6, height: '100%', cursor: 'col-resize', touchAction: 'none', zIndex: 2,
-        background: hover || dragging ? 'var(--wk-brand, #2b45e1)' : 'transparent', opacity: hover || dragging ? 0.35 : 1 }} />
+      style={{ position: 'absolute', top: 0, right: -6, width: 12, height: '100%', cursor: 'col-resize', touchAction: 'none', zIndex: 2 }} />
   );
 }
 

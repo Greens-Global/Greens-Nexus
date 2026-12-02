@@ -156,7 +156,9 @@ function DocumentRowPanel({ row, folders = [], onClose, onEdit, onOrganize, onCh
   const [busy, setBusy] = useState('');
   const [shareDoc, setShareDoc] = useState(null);   // the full document while Share is open
   const isDoc = row.kind === 'document';
-  // A sheet (Neil, 11/05/2026) has no PDF: it downloads as .xlsx / .csv from inside the sheet.
+  // A sheet (Neil, 11/05/2026) has no server PDF and no page preview. Since
+  // 12/01/2026 (Neil) it downloads from here as .xlsx and goes to Nexus Sign as
+  // a PDF made in the browser (docLive/sheetOut.js, loaded when asked for).
   const isSheet = isDoc && row.docKind === 'sheet';
   const isHr = row.kind === 'hr';
   const completed = row.signStatus === 'completed';
@@ -196,6 +198,7 @@ function DocumentRowPanel({ row, folders = [], onClose, onEdit, onOrganize, onCh
     : (completed ? !!row.partyId || (isDoc && !row.canManageEnvelope) : isDoc && !isSheet);
 
   const download = () => run('download', async () => {
+    if (isSheet) return (await import('../docLive/sheetOut')).downloadSavedSheet(row.id);
     if (isHr) {
       if (row.signed && row.signRequestId) return openSealed();
       return saveBlob(await api.packetDocumentPdf(row.eventId, row.documentId), row.title);
@@ -206,6 +209,11 @@ function DocumentRowPanel({ row, folders = [], onClose, onEdit, onOrganize, onCh
   });
 
   const send = () => run('send', async () => {
+    if (isSheet) {
+      const charts = await (await import('../docLive/sheetOut')).sendSavedSheetToSign(row.id);
+      if (charts) toastErr?.(`${charts === 1 ? 'A chart is' : `${charts} charts are`} not in the PDF - charts stay on the sheet.`);
+      return;
+    }
     const out = await api.documentSigningPdf(row.id);
     window.__esignPrefill = { title: row.title, source: 'pdf', sourceDocumentId: row.id, parties: [], signing: out };
     go('documents-esign');
@@ -223,7 +231,7 @@ function DocumentRowPanel({ row, folders = [], onClose, onEdit, onOrganize, onCh
 
   const openTemplate = () => { setPendingOpen('doc-template', row.templateId); go('documents-templates'); };
 
-  const canDownload = isHr ? !row.locked : ((isDoc && !isSheet) || (completed && (row.partyId || row.canManageEnvelope)));
+  const canDownload = isHr ? !row.locked : (isDoc || (completed && (row.partyId || row.canManageEnvelope)));
   const openShare = () => run('share', async () => setShareDoc(await api.getDocument(row.id)));
 
   return (
@@ -255,7 +263,7 @@ function DocumentRowPanel({ row, folders = [], onClose, onEdit, onOrganize, onCh
         {isDoc && (row.canManage || row.shareCan === 'edit') && (
           <button type="button" className="secondary-btn" disabled={busy === 'share'} onClick={openShare}>Share</button>
         )}
-        {isDoc && !isSheet && row.canManage && !live && row.status !== 'archived' && (
+        {isDoc && row.canManage && !live && row.status !== 'archived' && (
           <button type="button" className="secondary-btn" disabled={busy === 'send'} onClick={send}>
             {busy === 'send' ? 'Preparing...' : 'Send For Signature'}
           </button>

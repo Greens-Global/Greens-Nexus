@@ -5,10 +5,11 @@
 // always works in the live session - alone it is just the save path; a viewer
 // sees the saved copy and follows saves (GET /head every 10 s).
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Users, Braces, History } from 'lucide-react';
+import { ArrowLeft, Users, Braces, History, MoreVertical } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { usePeople } from '../tasks/components';
+import { useIsMobile } from '../lib/useIsMobile';
 import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
 import FullScreenButton, { useFullScreen } from '../components/FullScreenButton';
 import { SheetEditor, seedSheetDoc, snapshotOf, validateSheetDoc } from '../sheets';
@@ -20,6 +21,7 @@ import { caretColor } from '../notes/useNoteCollab';
 import { reportError } from '../lib/errorReporter';
 import { dialog } from '../ui/dialog';
 import { isUntitled, askForName, UNTITLED_SHEET } from '../lib/untitled';
+import { sendPdfToSign } from './sheetOut';
 import './docLive.css';
 
 const SAVE_MS = 1200;
@@ -57,6 +59,12 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
   const [shareOpen, setShareOpen] = useState(false);
   const [varsOpen, setVarsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // On a phone (Neil, 12/01/2026) the sheet is ONE header row - Back, the name,
+  // the save state, Share and the Menu - then the grid and the bar on the
+  // keyboard (sheets/PhoneBar.jsx). Variables and Version History move into
+  // the Menu; Full Screen is a computer's.
+  const isPhone = useIsMobile();
+  const [menuOpen, setMenuOpen] = useState(false);
   const vars = useSheetVariables(docId);
   const [full, toggleFull] = useFullScreen('documents-sheet');
 
@@ -153,6 +161,13 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
     onClose?.();
   };
 
+  // File > Send For Signature: what was typed is saved first, then the PDF
+  // goes to the Send wizard. The sheet itself stays a draft (sheetOut.js).
+  const sendForSignature = async (pdf) => {
+    try { await flush(); } catch { /* the toast said so */ }
+    sendPdfToSign(pdf);
+  };
+
   const saveTitle = async () => {
     const t = title.trim();
     const shown = isUntitled(row?.title) ? '' : row?.title || '';
@@ -165,10 +180,15 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
   if (!row) return <SkeletonBlocks count={8} height={36} />;
 
   const doc = canEdit && live.status !== 'failed' ? live.doc : readDoc;
+  const closeMenu = () => setMenuOpen(false);
+  const phoneExtra = [{ label: 'Sheet', items: [
+    { label: 'Variables', icon: Braces, onClick: () => setVarsOpen(true) },
+    { label: 'Version History', icon: History, onClick: () => setHistoryOpen(true) },
+  ] }];
   const word = !canEdit ? (row.access === 'view' ? 'View Only' : 'Read Only') : SAVE_WORD[saveState] || '';
 
   return (
-    <div className="dl-sheet-page">
+    <div className={`dl-sheet-page${isPhone ? ' is-phone' : ''}`}>
       <div className="dl-sheet-head">
         <button type="button" className="dl-icon-btn" aria-label="Back to Documents" title="Back to Documents" onClick={close}><ArrowLeft size={18} /></button>
         <input className="dl-sheet-title" value={title} disabled={!canEdit} aria-label="Sheet name" maxLength={200} placeholder={UNTITLED_SHEET}
@@ -176,14 +196,23 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitle(isUntitled(row.title) ? '' : row.title); e.currentTarget.blur(); } }} />
         <span className="dl-sheet-save" aria-live="polite">{word}</span>
         {canEdit && <LivePeople peers={live.peers} status={live.status} />}
-        <button type="button" className="secondary-btn" onClick={() => setVarsOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <Braces size={14} /> Variables
-        </button>
-        <button type="button" className="secondary-btn" onClick={() => setShareOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <Users size={14} /> Share
-        </button>
-        <button type="button" className="dl-icon-btn" aria-label="Version History" title="Version History" onClick={() => setHistoryOpen(true)}><History size={17} /></button>
-        <FullScreenButton on={full} onToggle={toggleFull} className="dl-icon-btn" />
+        {isPhone ? (
+          <>
+            <button type="button" className="dl-icon-btn" aria-label="Share" title="Share" onClick={() => setShareOpen(true)}><Users size={19} /></button>
+            <button type="button" className="dl-icon-btn" aria-label="Sheet Menu" title="Sheet Menu" aria-haspopup="menu" onClick={() => setMenuOpen(true)}><MoreVertical size={19} /></button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="secondary-btn" onClick={() => setVarsOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Braces size={14} /> Variables
+            </button>
+            <button type="button" className="secondary-btn" onClick={() => setShareOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Users size={14} /> Share
+            </button>
+            <button type="button" className="dl-icon-btn" aria-label="Version History" title="Version History" onClick={() => setHistoryOpen(true)}><History size={17} /></button>
+            <FullScreenButton on={full} onToggle={toggleFull} className="dl-icon-btn" />
+          </>
+        )}
       </div>
       {canEdit && live.status === 'failed' && (
         <div className="dl-sheet-note" role="status">
@@ -195,7 +224,8 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
         {doc
           ? <SheetBoundary key={doc.guid} onHistory={() => setHistoryOpen(true)} onReload={reloadFromSaved}><SheetEditor key={doc.guid} doc={doc} awareness={canEdit ? live.awareness : null} canEdit={canEdit && !!live.doc}
               me={{ email: me, name: myName, color: caretColor(me) }} title={row.title} onChange={onChange} toastErr={toastErr}
-              variables={vars.variables} variableValues={vars.values} /></SheetBoundary>
+              variables={vars.variables} variableValues={vars.values} onSendForSignature={sendForSignature}
+              phone={isPhone} phoneMenuOpen={menuOpen} onPhoneMenuClose={closeMenu} phoneMenuExtra={phoneExtra} /></SheetBoundary>
           : read.unreadable
             ? (
               <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>

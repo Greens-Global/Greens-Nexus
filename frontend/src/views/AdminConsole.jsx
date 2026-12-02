@@ -140,6 +140,8 @@ const ChecklistLibrary = lazy(() => import('../components/HrChecklists').then(m 
 const EmployeeCustomFieldsSettings = lazy(() => import('../components/EmployeeCustomFieldsSettings'));
 // Probation (Oct 27 2026): the length, the reminder and the letters - a default, and each company's own.
 const ProbationSettings = lazy(() => import('../components/HrProbation').then(m => ({ default: m.ProbationSettings })));
+// Employee Handbook (Neil, 12/02/2026): the link California employees open from Workday > My Documents.
+const EmployeeHandbookSettings = lazy(() => import('../components/EmployeeHandbookSettings'));
 // Headcount Requests: off per company until turned on (Neil, Oct 30 2026).
 const HeadcountSwitch = lazy(() => import('../components/hiring/HeadcountSwitch'));
 // Federal Forms (Neil, 11/02/2026): the edition of each form built into Nexus, read-only.
@@ -548,6 +550,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'How long new hires are on probation, when the manager and the HR contact are reminded before it ends, and the confirmation and extension letters the employee signs.',
     keywords: 'probation length months reminder confirmation extension letter end employment new hire trial period' },
+  { id: 'employee-handbook', subject: 'hiring', face: 'org', scope: 'org', icon: FileText, title: 'Employee Handbook', flush: true,
+    needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
+    sub: 'The handbook link California employees open from Workday > My Documents. Contractors, and employees in any other state or country, never see it.',
+    keywords: 'employee handbook california link folder my documents workday policy manual egnyte' },
   { id: 'company-checklists', subject: 'hiring', face: 'company', scope: 'company', icon: ListChecks, title: 'Checklists',
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'This company\'s baseline steps, which departments own steps, and the steps its onboarding, promotion, offboarding and leave checklists add, role by role.',
@@ -2158,6 +2164,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'india-contractor-policy': return <LazyPanelSection key={key} id={id} Panel={IndiaContractorPolicySettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'interview-questionnaires': return <HiringSetupSection key={key} id={id} Modal={QuestionnairesModal} label="Open Questionnaires" chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'checklist-library':    return <LazyPanelSection key={key} id={id} Panel={ChecklistLibrary} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
+      case 'employee-handbook':    return <LazyPanelSection key={key} id={id} Panel={EmployeeHandbookSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'probation':            return <LazyPanelSection key={key} id={id} Panel={ProbationSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-types':          return <LazyPanelSection key={key} id={id} Panel={ShiftTypesPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-groups':         return <LazyPanelSection key={key} id={id} Panel={ShiftGroupsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;

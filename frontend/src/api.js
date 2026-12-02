@@ -1642,6 +1642,11 @@ export const api = {
   getSignUploadUrl:   (rid, uid)  => req(`/esign/requests/${rid}/uploads/${uid}`),
   correctSignParty:   (rid, pid, data) => req(`/esign/requests/${rid}/parties/${pid}`, { method: 'PATCH', body: JSON.stringify(data) }),
   getSignPartyLink:   (rid, pid)  => req(`/esign/requests/${rid}/parties/${pid}/link`),
+  // The envelope panel (12/01/2026): the document with every field marked, a
+  // second send of the same document and fields, a new last day.
+  getSignRequestDocument: (rid)   => req(`/esign/requests/${rid}/document`),
+  getSignAgain:       (rid)       => req(`/esign/requests/${rid}/again`),
+  changeSignExpiration: (rid, expiresOn) => req(`/esign/requests/${rid}/expiration`, { method: 'PATCH', body: JSON.stringify({ expires_on: expiresOn || '' }) }),
 
   // ── Time clock (punch in/out with geofencing) ──────────────────────────────
   timeStatus:        ()          => req(`/timeclock/status?tz_offset_min=${new Date().getTimezoneOffset()}`),
@@ -1659,6 +1664,8 @@ export const api = {
   timeSelfPunch:     (data)      => req('/timeclock/punch/manual', { method: 'POST', body: JSON.stringify(data) }),
   timeMy:            (start, end) => req(`/timeclock/me?start=${start || ''}&end=${end || ''}`),
   timeTeam:          (start, end) => req(`/timeclock/team?start=${start || ''}&end=${end || ''}`),
+  // People who left, with the first / last day they punched (12/02/2026) - Payroll's search finds them.
+  timeTeamFormer:    () => req('/timeclock/team/former'),
   // Geofence Punch view (Sep 25): one person's located In/Out punches + fence circles for a period.
   timeGeofencePunches: (email, start, end) => req(`/timeclock/geofence-punches?email=${encodeURIComponent(email || '')}&start=${start || ''}&end=${end || ''}`),
   timeAdjustPunch:   (id, data)  => req(`/timeclock/punches/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
@@ -2710,6 +2717,10 @@ export const api = {
   // 10/27 call (items 11-17): the report from the Intacct ledger, and the ledger lines behind one figure
   // (`accounts` = account numbers, "61903:d" / ":c" for one side only).
   getCompensationReport: (from, to) => req(`/accounting/compensation/report?from=${from}&to=${to}`, { timeoutMs: 120_000 }),
+  // 12/01/2026: hire date, tenure, the pay in force today and every pay change, per person in People.
+  getCompensationPay: () => req('/accounting/compensation/pay', { timeoutMs: 60_000 }),
+  // Pay history from before Nexus: checked (dryRun) or imported. Never retried - a second send would be a second import.
+  importCompensationPayHistory: (rows, dryRun = true) => req('/accounting/compensation/pay-history/import', { method: 'POST', body: JSON.stringify({ rows, dryRun }), timeoutMs: 120_000, noRetry: true }),
   getCompensationLines: ({ from, to, employees = [], accounts = [] }) => req(`/accounting/compensation/lines?from=${from}&to=${to}&employees=${encodeURIComponent(employees.join(','))}&accounts=${encodeURIComponent(accounts.join(','))}`, { timeoutMs: 120_000 }),
   // Flux Analysis review (Charmi, Oct 15): close (sign off) or reopen one
   // account's review - { entity, period, accountNo, closed }.
@@ -3508,6 +3519,9 @@ export const api = {
   getDiagramAiSettings: () => req("/notes/diagram/settings"),
   setDiagramAiSettings: (diagramAiEnabled) => req("/notes/diagram/settings", { method: "PUT", body: JSON.stringify({ diagramAiEnabled }) }),
   diagramFromSentence: (sentence) => req("/notes/diagram/from-sentence", { method: "POST", body: JSON.stringify({ sentence }), timeoutMs: 90_000 }),
+  // MRI / MRE > Untracked Recurring (12/01/2026): what posts most months and has no line.
+  getMreCoverage:      () => req('/accounting/mre/coverage', { timeoutMs: 60_000 }),
+  getLeasingCoverage:  () => req('/accounting/leasing/coverage', { timeoutMs: 60_000 }),
 };
 
 // Workflows' query strings (Oct 28 2026): "" for nothing, "?a=1&b=2" with
@@ -4013,3 +4027,7 @@ api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/invest
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
 api.nexusMcpTokenCreate = (label) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label }) });
 api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+// Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
+api.employeeHandbook = () => req('/hr/employee-handbook');
+api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
+api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile

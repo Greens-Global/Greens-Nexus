@@ -9,6 +9,13 @@ export class Err {
 export const isErr = (x) => x instanceof Err;
 export const err = (code, note) => new Err(code, note);
 
+/**
+ * What the grid knows and a formula may ask (SUBTOTAL: which rows are hidden).
+ * features.js fills these in when it loads; the engine by itself, with no
+ * grid, leaves them empty and nothing is treated as hidden.
+ */
+export const hooks = { filteredOut: null, hiddenByHand: null };
+
 export class Rng {
   constructor(eng, tab, r1, c1, r2, c2) {
     Object.assign(this, { eng, tab, r1, c1, r2, c2 });
