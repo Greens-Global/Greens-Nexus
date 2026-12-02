@@ -13442,6 +13442,7 @@ class _TimeoffPrivacy:
         self._stand_ins = {}
         self._any_deleg = None
         self._hr = {}
+        self._write = None
         self._recommend_memo = None
 
     def recommend_memo(self):
@@ -13539,8 +13540,22 @@ class _TimeoffPrivacy:
             # person who approved the first level.
             return (self.is_hr_for(em)
                     and self.viewer != (getattr(r, "first_approver", "") or "").strip().lower())
+        if not self.may_write():
+            # Seeing a request is not deciding it (Neil, 12/02/2026: an HR
+            # Viewer grant showed Approve on people the server then refused).
+            return False
         return (not _is_confidential(r) or self.viewer in self.approvers(em)
                 or self.viewer in self.stand_ins(em))
+
+    def may_write(self) -> bool:
+        """The decision routes' own gate (require_approval_write: Manager and
+        up, or an HR Editor grant), read once per request."""
+        if self._write is None:
+            from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, level_for
+            self._write = bool(self.viewer) and (
+                level_for(self.viewer, self.db) >= _LEVELS["manager"]
+                or _module_level(self.viewer, "hr", self.db) >= _MODULE_LEVEL_RANK["editor"])
+        return self._write
 
     def reviewer_names(self, r) -> str:
         """Who decides it, for the "only X can decide this" line."""
