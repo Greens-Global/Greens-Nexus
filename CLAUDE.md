@@ -1033,9 +1033,13 @@ keep the diff minimal.
   employee in another state or country; hourly, salaried and time-tracking
   exempt alike ("this has nothing to do with time"). Where a person works is
   the State on their People record when one is picked, else
-  `work_state.resolve`; unknown = not shown. The link is Settings > Hiring &
-  Onboarding > Employee Handbook, never in code. Never widen who sees it
-  without Neil.
+  `work_state.resolve`; unknown = not shown. The folder is Settings > Hiring &
+  Onboarding > Employee Handbook, never in code: its Egnyte PATH lists the
+  files in My Documents, opened through `/myhr/egnyte-documents/file` like
+  every other document there (`employee_handbook.may_read`; Pranshu,
+  12/02/2026 - no new tab, no line under the name); a share link is the
+  fallback and opens Egnyte in a new tab. Never widen who sees it without
+  Neil.
 - Accounting dashboard (Sep 22): the Accounting view's Overview / Cash /
   Performance / Close / Data tabs are the Nexus face of the finance dashboard
   in Nexus Accounting. Figures come ONLY through `backend/routers/

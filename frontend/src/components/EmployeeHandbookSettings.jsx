@@ -6,9 +6,10 @@ import { SettingRow } from './settings/SettingsUI';
 import SaveRow from './SaveRow';
 
 // Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the
-// one link California employees open from Workday > My Documents. The FOLDER's
-// link, never a file's - a file link keeps opening the old handbook after a
-// new one is issued. Who sees it is the server's rule (employee_handbook.py).
+// handbook's FOLDER, never a file - a file keeps being the old handbook after a
+// new one is issued. Its Egnyte path lists the files inside My Documents; a
+// share link opens Egnyte in a new tab. Who sees it, and whether Nexus can
+// open the folder, are the server's rules (employee_handbook.py).
 export default function EmployeeHandbookSettings({ toastOk, toastErr }) {
   const [saved, setSaved] = useState(null);   // { url, canEdit }
   const [url, setUrl] = useState('');
@@ -31,8 +32,8 @@ export default function EmployeeHandbookSettings({ toastOk, toastErr }) {
       const d = await api.employeeHandbookSave(url.trim());
       setSaved(d);
       setUrl(d?.url || '');
-      toastOk?.(d?.url ? 'Employee Handbook link saved.' : 'Employee Handbook link removed.');
-    } catch (e) { toastErr?.(e?.message || 'Could not save the Employee Handbook link.'); }
+      toastOk?.(d?.url ? 'Employee Handbook folder saved.' : 'Employee Handbook removed.');
+    } catch (e) { toastErr?.(e?.message || 'Could not save the Employee Handbook folder.'); }
     setBusy(false);
   };
 
@@ -47,9 +48,9 @@ export default function EmployeeHandbookSettings({ toastOk, toastErr }) {
   if (!saved) return <SkeletonBlocks count={1} height={56} borderRadius={10} />;
   return (
     <div data-testid="employee-handbook-settings">
-      <SettingRow htmlFor="employee-handbook-url" title="Handbook Link"
-        desc="The link to the handbook's folder, not to one file, so a new handbook shows up by itself. California employees see it as Employee Handbook in Workday > My Documents; contractors, and employees in any other state or country, do not. Leave it empty to show nothing.">
-        <input id="employee-handbook-url" className="form-input" type="url" inputMode="url" placeholder="https://" style={{ width: '100%' }}
+      <SettingRow htmlFor="employee-handbook-url" title="Handbook Folder"
+        desc="The handbook's folder in Egnyte, not one file, so a new handbook shows up by itself. Paste the folder's Egnyte path (it starts with /Shared) or its address from the Egnyte web app, and its files are listed in Workday > My Documents and open inside Nexus. A share link (https://) works too, but opens Egnyte in a new tab. Only California employees see it; contractors, and employees in any other state or country, do not. Leave it empty to show nothing.">
+        <input id="employee-handbook-url" className="form-input" type="text" placeholder="/Shared/..." style={{ width: '100%' }}
           value={url} disabled={busy || !saved.canEdit} onChange={(e) => setUrl(e.target.value)} />
         {!saved.canEdit && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>HR for every company changes this link.</div>}
       </SettingRow>

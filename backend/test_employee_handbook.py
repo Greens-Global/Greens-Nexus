@@ -7,6 +7,7 @@ Runs against its own throwaway SQLite database:
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -16,11 +17,14 @@ os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 from fastapi import HTTPException  # noqa: E402
 
 import database  # noqa: E402
+import egnyte_wiring as wiring  # noqa: E402
 import employee_handbook as eh  # noqa: E402
 import models  # noqa: E402
 from routers import hr_handbook, myhr  # noqa: E402
+from services import egnyte as svc  # noqa: E402
 
 LINK = "https://files.example.com/fl/handbook-folder"
+FOLDER = "/Shared/Human Resources/Employee Handbook"
 ADMIN = {"email": "admin.ehb@greensglobal.com", "role": "owner", "level": 5}
 STAFF = {"email": "ca.ehb@greensglobal.com", "role": "employee", "level": 1}
 
@@ -116,6 +120,73 @@ class EmployeeHandbook(unittest.TestCase):
         with self.assertRaises(HTTPException) as no:
             hr_handbook.put_handbook(hr_handbook.HandbookIn(url=LINK), user=STAFF, db=self.db)
         self.assertEqual(no.exception.status_code, 403)
+
+    # ── The folder form: its files are listed and opened inside Nexus ─────────
+
+    def use_folder(self, value=FOLDER):
+        with mock.patch.object(svc, "configured", return_value=True), mock.patch.object(svc, "list_folder", return_value={}):
+            return eh.save(self.db, value, ADMIN["email"])
+
+    def test_a_folder_path_is_kept_once_nexus_can_open_it(self):
+        self.assertEqual(self.use_folder("/Shared/Human Resources//Employee Handbook/"), FOLDER)
+        p = self.person(country="US", state="CA", work_email=STAFF["email"])
+        self.assertEqual((eh.folder_for(self.db, p), eh.link_for(self.db, p)), (FOLDER, ""))
+        prof = myhr.my_profile(user=STAFF, db=self.db)
+        self.assertEqual((prof["handbookFolder"], prof["handbookUrl"]), (True, ""))
+
+    def test_the_folders_address_from_the_egnyte_web_app_is_read_as_its_path(self):
+        pasted = "https://greens.egnyte.com/app/index.do#storage/files/1/Shared/Human%20Resources/Employee%20Handbook"
+        self.assertEqual(self.use_folder(pasted), FOLDER)
+
+    def test_a_folder_nexus_cannot_open_is_refused(self):
+        with mock.patch.object(svc, "configured", return_value=False):
+            with self.assertRaises(eh.HandbookError):
+                eh.save(self.db, FOLDER, ADMIN["email"])
+        with mock.patch.object(svc, "configured", return_value=True), \
+                mock.patch.object(svc, "list_folder", side_effect=svc.EgnyteError("no such folder", 404)):
+            with self.assertRaises(eh.HandbookError):
+                eh.save(self.db, FOLDER, ADMIN["email"])
+        with self.assertRaises(eh.HandbookError):
+            self.use_folder("/Shared/Human Resources/../Finance")
+        self.assertEqual(eh.url(self.db), LINK)
+
+    def test_the_files_are_listed_for_a_california_employee_only(self):
+        self.use_folder()
+        groups = {"rootFiles": [{"name": "Employee Handbook.pdf", "path": FOLDER + "/Employee Handbook.pdf", "size": 2048}],
+                  "folders": [{"name": "Forms", "files": [{"name": "Acknowledgment.pdf", "path": FOLDER + "/Forms/Acknowledgment.pdf"}]}]}
+        self.person(country="US", state="CA", work_email=STAFF["email"])
+        texan = self.person(country="US", state="TX")
+        contractor = self.person(country="US", state="CA", employment_type="contractor")
+        with mock.patch.object(wiring, "list_person_document_groups", return_value=groups) as listed:
+            out = myhr.my_handbook(user=STAFF, db=self.db)
+            self.assertEqual([f["name"] for f in out["files"]], ["Employee Handbook.pdf", "Acknowledgment.pdf"])
+            self.assertTrue(out["available"])
+            listed.assert_called_once_with(FOLDER)
+            self.assertEqual(eh.files_for(self.db, texan), [])
+            self.assertEqual(eh.files_for(self.db, contractor), [])
+            listed.assert_called_once()                      # nobody else's visit reaches Egnyte
+        with mock.patch.object(wiring, "list_person_document_groups", return_value=None):
+            self.assertEqual(myhr.my_handbook(user=STAFF, db=self.db), {"available": False, "files": []})
+
+    def test_only_a_file_inside_the_folder_opens_and_only_for_them(self):
+        self.use_folder()
+        inside = FOLDER + "/Employee Handbook.pdf"
+        ca = self.person(country="US", state="CA", work_email=STAFF["email"])
+        texan = self.person(country="US", state="TX", work_email="tx.ehb@greensglobal.com")
+        self.assertTrue(eh.may_read(self.db, ca, inside))
+        for outside in ("/Shared/Human Resources/Employees/Bo Chen/Offer.pdf", FOLDER + "/../Employees/Bo Chen/Offer.pdf",
+                        FOLDER, FOLDER + " Old/Handbook.pdf"):
+            self.assertFalse(eh.may_read(self.db, ca, outside), outside)
+        self.assertFalse(eh.may_read(self.db, texan, inside))
+        with mock.patch.object(svc, "configured", return_value=True), \
+                mock.patch.object(svc, "read_file", return_value=b"%PDF-1.4") as read, \
+                mock.patch.object(wiring, "resolve_person_folder", return_value={"folder": ""}):
+            got = myhr.my_egnyte_document_file(path=inside, inline=True, user=STAFF, db=self.db)
+            self.assertEqual((got.body, got.media_type), (b"%PDF-1.4", "application/pdf"))
+            with self.assertRaises(HTTPException) as no:
+                myhr.my_egnyte_document_file(path=inside, inline=True, user={"email": "tx.ehb@greensglobal.com"}, db=self.db)
+            self.assertEqual(no.exception.status_code, 403)
+            read.assert_called_once()
 
 
 if __name__ == "__main__":

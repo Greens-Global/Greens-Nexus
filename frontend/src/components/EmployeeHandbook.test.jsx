@@ -20,6 +20,8 @@ describe('Employee Handbook', () => {
     expect(a.getAttribute('href')).toBe(LINK);
     expect(a.getAttribute('target')).toBe('_blank');
     expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    // No line under the name (Pranshu, 12/02/2026).
+    expect(a.textContent.replace(/\s+/g, ' ').trim()).toBe('Employee Handbook Open');
   });
 
   it('shows no row without a link, or with one that is not https', () => {
@@ -34,18 +36,18 @@ describe('Employee Handbook', () => {
     calls.save.mockResolvedValue({ url: LINK, canEdit: true });
     const toastOk = vi.fn();
     render(<EmployeeHandbookSettings toastOk={toastOk} />);
-    const box = await screen.findByLabelText(/Handbook Link/);
+    const box = await screen.findByLabelText(/Handbook Folder/);
     expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true);
     fireEvent.change(box, { target: { value: ` ${LINK} ` } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.save).toHaveBeenCalledWith(LINK));
-    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Employee Handbook link saved.'));
+    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Employee Handbook folder saved.'));
   });
 
   it('Settings is read only for someone who may not change it, and says a failed load', async () => {
     calls.get.mockResolvedValueOnce({ url: LINK, canEdit: false });
     const { unmount } = render(<EmployeeHandbookSettings />);
-    expect((await screen.findByLabelText(/Handbook Link/)).disabled).toBe(true);
+    expect((await screen.findByLabelText(/Handbook Folder/)).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     unmount();
     calls.get.mockRejectedValueOnce(new Error('Server said no'));

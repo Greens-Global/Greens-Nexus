@@ -159,6 +159,15 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   // (people.my-documents-excluded-subfolder-names, e.g. Confidential). null =
   // not available (no wiring / no folder / Egnyte off) - the card hides.
   const [egnyteDocs, setEgnyteDocs] = useState(null);
+  const [handbook, setHandbook] = useState(null);   // null = none | { files } | { failed: true }
+  useEffect(() => {
+    if (!profile?.handbookFolder) return undefined;
+    let on = true;
+    api.myHrHandbook()
+      .then(d => { if (on) setHandbook(d?.available ? { files: d.files || [] } : { failed: true }); })
+      .catch(() => { if (on) setHandbook({ failed: true }); });
+    return () => { on = false; };
+  }, [profile?.handbookFolder]);
   const [assetFilter, setAssetFilter] = useState('all');
   const [askFilter, setAskFilter] = useState('all');
   const [askOpen, setAskOpen] = useState(false);
@@ -324,13 +333,19 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
     busyKey: 'stub' + s.id, onDownload: () => downloadStub(s.id),
   })).sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || '')), [stubs]);
 
+  // The Employee Handbook's folder (Neil, 12/02/2026): California employees
+  // only - the server lists it for nobody else. Its files open like every
+  // other document here (View / Download), through the same file route.
+  const handbookRows = useMemo(() => (handbook?.files || []).map(egnyteFileRow), [handbook]);
+
   const docSections = useMemo(() => {
     const sections = [];
+    if (handbookRows.length) sections.push({ key: 'handbook', name: 'Employee Handbook', rows: handbookRows });
     if (esignRows.length) sections.push({ key: 'esign', name: 'Signed Documents', rows: esignRows });
     if (stubRows.length) sections.push({ key: 'stubs', name: 'Paystubs', rows: stubRows });
     sections.push(...egnyteSections);
     return sections;
-  }, [esignRows, stubRows, egnyteSections]);
+  }, [handbookRows, esignRows, stubRows, egnyteSections]);
   const totalDocCount = docSections.reduce((n, s) => n + s.rows.length, 0);
 
   const DOCS_PAGE_SIZE = 10;
@@ -664,7 +679,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
               {/* My Documents (Neil, 11/08/2026): under My Equipment in this
                   column, so My Schedule stands alone on the right. One line
                   while there is no document. */}
-              {totalDocCount === 0 && !profile?.handbookUrl ? (
+              {totalDocCount === 0 && !profile?.handbookUrl && !handbook?.failed ? (
                 <div className="dash-card wd-oneline">
                   <span className="dash-card-title">My Documents</span>
                   <span className="wd-oneline-text">No documents yet.</span>
@@ -679,6 +694,11 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   ) : <FileText size={15} style={{ color: 'var(--muted)' }} />)}
                 {/* California employees only - the server sends no link to anyone else (Neil, 12/02/2026). */}
                 <EmployeeHandbookRow url={profile?.handbookUrl} />
+                {handbook?.failed && (
+                  <div style={{ fontSize: 12, color: 'var(--muted)', padding: '9px 0', borderBottom: '1px solid var(--line)' }}>
+                    Couldn&apos;t load the Employee Handbook. Try again in a moment.
+                  </div>
+                )}
                 {totalDocCount > 0 && (() => {
                   const q = docQuery.trim().toLowerCase();
                   const searching = !!q;
@@ -695,7 +715,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   // gets ONE labeled, collapsible section rather than being
                   // silently flattened (Pranshu, Sep 11: dev's test tenant has 5
                   // subfolders, prod's real one had 1).
-                  if (egnyteSections.length === 0 && filtered.length === 1) {
+                  if (egnyteSections.length === 0 && filtered.length === 1 && filtered[0].key !== 'handbook') {
                     const { page, totalPages, rows } = docPageFor(filtered[0]);
                     return (
                       <>
