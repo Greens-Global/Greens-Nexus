@@ -22,6 +22,7 @@ import { ColumnFilterRow, ColumnFiltersEmpty, useColumnFilters } from './columnF
 import { filterCellOf, filterColumnsOf } from './viewFilterColumns';
 import SidePanel from './SidePanel';
 import LinesPanel from './LinesPanel';
+import PayHistoryImport from './PayHistoryImport';
 import { parkDrillReturn, requestReportDrill, takeDrillReturn } from './drill';
 import { Avatar, DateField } from '../../tasks/components';
 import { formatHM, formatHoursHM } from '../../lib/hoursText';
@@ -540,6 +541,8 @@ export default function CompensationReport() {
               Every pay change in People &gt; Pay &amp; Benefits that took effect in the months asked, newest first. A change shows from the day it was first recorded in Nexus
               {pay?.historyFrom ? ` - the earliest on record took effect ${formatDate(pay.historyFrom)}` : ''}; a rate that has only ever been set once is not a change.
               An hourly rate is never compared with a salary, or one currency with another - those rows say what changed instead. Click a name for the person&apos;s full report.
+              {' '}Pay from before it was recorded in Nexus can be loaded once from payroll records:{' '}
+              <button type="button" style={linkBtn} onClick={() => setPanel({ kind: 'import' })}>Import Earlier Pay History</button>
             </p>
           ) : (
           <p style={note}>
@@ -563,6 +566,9 @@ export default function CompensationReport() {
       <StatementPanel key={`s-${panel.name}`} panel={panel} curLabel={curLabel} priorLabel={priorLabel} onClose={() => setPanel(null)}
         onLines={(key, period, account) => openLines(panel.subject, panel.name, key, period, account, panel)}
         exportItems={(build) => exportItems('statement', build, false)} payMeta={pay} />
+    )}
+    {panel?.kind === 'import' && (
+      <PayHistoryImport pay={pay} onClose={() => setPanel(null)} onImported={loadPay} />
     )}
     {panel?.kind === 'hours' && (
       <HoursPanel key={`h-${panel.subject.email}-${panel.key}`} panel={panel} range={hoursRange(asked)} onClose={() => setPanel(null)} />

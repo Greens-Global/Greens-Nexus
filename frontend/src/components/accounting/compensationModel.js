@@ -8,6 +8,7 @@ import { COMP_REQUEST_TIMEOUT_MS } from './assumptions';
 import { formatDate } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { moneyPrefix } from '../../asset/lib/currency';
+import { parseCsv } from './statementImport';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -385,6 +386,8 @@ const up = (v) => String(v || '').toUpperCase();
  * The pay setup beside each row of the ledger report, and a row for every
  * person working here today with a pay rate and NOTHING on the ledger in the
  * months asked (`offLedger`) - until now they were not on the report at all.
+ * How a person signs in does not matter (production, 12/01/2026: three people
+ * with guest sign-ins are paid hourly) - a pay rate in People is what counts.
  * `to` = the period's last day: someone who starts after it is not expected
  * on its ledger. A row whose People code names somebody else (`nameMismatch`)
  * gets no pay - it would be the wrong person's.
@@ -405,7 +408,7 @@ export function withPay(people, pay, { to = '' } = {}) {
     used.add(p);
     return { ...r, pay: p };
   });
-  const extra = pay ? list.filter((p) => p.active && p.internal !== false && Number(p.rate) > 0 && !used.has(p) && (!p.startDate || !to || p.startDate <= to))
+  const extra = pay ? list.filter((p) => p.active && Number(p.rate) > 0 && !used.has(p) && (!p.startDate || !to || p.startDate <= to))
     .map((p) => ({
       code: p.code || '', name: p.name || p.email, email: p.email || '', company: p.company || '', companyName: p.companyName || '',
       department: p.department || '', title: p.title || '', inPeople: true, active: true, nameMismatch: '', offLedger: true,
@@ -561,4 +564,44 @@ function payExportRows(p, annualHours) {
     p.history.forEach((e) => rows.push([`    ${e.effectiveDate ? formatDate(e.effectiveDate) : 'Since always'}: ${payMoney(e.rate, e.currency)} ${payUnit(e.payType)}${changeText(e) ? ` - ${changeText(e)}` : ''}`, '', '']));
   }
   return rows;
+}
+
+
+// ── Pay history from before Nexus: the one-time import (Neil, 12/01/2026) ───
+// The server decides everything (routers/accounting_compensation.py
+// plan_pay_history); here only the template is written and the file is read.
+export const PAY_HISTORY_HEADERS = ['Employee ID', 'Employee', 'Effective Date', 'Pay Type', 'Rate', 'What Nexus Has (Leave As Is)'];
+const csvCell = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
+
+/**
+ * The template as CSV text: one row per person working here with a pay rate,
+ * carrying the OLDEST rate Nexus has for them - the rate their last row must
+ * end at. The person filling it gives that row its date and adds the earlier
+ * rates above it.
+ */
+export function payHistoryTemplate(pay) {
+  const rows = (pay?.people || []).filter((p) => p.active && Number(p.rate) > 0 && (p.history || []).length)
+    .map((p) => {
+      const oldest = p.history[p.history.length - 1];
+      const has = `${formatAmount(oldest.rate)} ${payUnit(oldest.payType)} ${oldest.effectiveDate ? `from ${formatDate(oldest.effectiveDate)}` : 'since always'}`;
+      return [p.code || p.email, p.name, '', payTypeLabel(oldest.payType), oldest.rate, has];
+    });
+  return [PAY_HISTORY_HEADERS, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+}
+
+/**
+ * A filled file as the rows the import takes. Columns are found by their
+ * heading (any order, any case); a blank line is skipped. `error` says what
+ * is wrong with the file as a whole.
+ */
+export function readPayHistoryFile(text) {
+  const table = parseCsv(text).filter((r) => r.some((c) => c !== ''));
+  if (!table.length) return { rows: [], error: 'The file is empty.' };
+  const head = table[0].map((h) => h.toLowerCase());
+  const at = (...names) => head.findIndex((h) => names.includes(h));
+  const col = { employee: at('employee id', 'work email', 'email'), day: at('effective date'), type: at('pay type'), rate: at('rate') };
+  const missing = [['Employee ID', col.employee], ['Effective Date', col.day], ['Pay Type', col.type], ['Rate', col.rate]].filter(([, i]) => i < 0).map(([n]) => n);
+  if (missing.length) return { rows: [], error: `The file has no ${missing.join(', ')} column. Start from the template.` };
+  const rows = table.slice(1).map((r) => ({ employee: r[col.employee] || '', effectiveDate: r[col.day] || '', payType: r[col.type] || '', rate: r[col.rate] || '' }));
+  return rows.length ? { rows, error: '' } : { rows: [], error: 'The file has headings and no rows.' };
 }

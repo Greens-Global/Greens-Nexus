@@ -86,7 +86,7 @@ accounts never count.
 import asyncio
 import re
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -846,3 +846,201 @@ def compensation_pay(_su: dict = Depends(require_stepup), db: Session = Depends(
     per person in People. A sync route: FastAPI runs it in the threadpool."""
     import hr_analytics
     return _pay_sync(db, hr_analytics.today_in(hr_analytics.DEFAULT_TZ).isoformat())
+
+
+# ── Pay history from before Nexus: a one-time import (Neil, 12/01/2026) ──────
+# Nexus holds a pay change only from the day it was first recorded here, so a
+# person hired in 2019 shows one rate "since always". Neil chose (plan of
+# 12/01/2026, decision 1) a one-time import the Controller fills from payroll
+# records. It writes PayrollRateHistory - the table every Time Sheet is priced
+# from - so it is held to ONE rule that keeps payroll exactly as it is:
+#
+#   every imported day is BEFORE the first day Nexus has anything for the
+#   person (their first punch, their first dated pay change, the day their
+#   record was made), and where days after that are still priced at the "since
+#   always" rate, the LAST imported rate must BE that rate.
+#
+# So no day Nexus prices today reads a different rate after the import
+# (test_accounting_compensation_pay_import walks every punch day to prove it).
+# A change from a day Nexus already prices is made in People > Pay & Benefits,
+# as always. The "since always" row becomes the earliest imported entry - it
+# is the same fact, now dated - and the rest are added. Who may do it: this
+# report's own gate AND Pay & Benefits' own write permission (the hr_comp
+# grant at Editor, hr.require_hr_comp_write), inside the caller's People
+# company scope, never their own pay. Nothing is deleted.
+from pydantic import BaseModel  # noqa: E402
+
+require_pay_write = require_module_grant("hr_comp", "editor", bypass_level="owner")   # = hr.require_hr_comp_write
+MAX_IMPORT_ROWS = 2000
+_PAY_TYPES = {"hourly": "hourly", "hour": "hourly", "salary": "fixed", "salaried": "fixed", "fixed": "fixed", "monthly": "fixed"}
+
+
+class PayHistoryRow(BaseModel):
+    employee: Optional[str] = ""        # the employee ID (E-0084) or the work email
+    effectiveDate: Optional[str] = ""   # MM/DD/YYYY (or YYYY-MM-DD)
+    payType: Optional[str] = ""         # Hourly | Salary
+    rate: Optional[str] = ""            # the hourly rate, or the salary PER MONTH
+
+
+class PayHistoryIn(BaseModel):
+    rows: list[PayHistoryRow]
+    dryRun: bool = True
+
+
+def _import_day(value: str) -> str:
+    v = str(value or "").strip()
+    for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(v, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return ""
+
+
+def _import_rate(value) -> Optional[float]:
+    try:
+        v = float(str(value or "").replace("$", "").replace(",", "").strip())
+    except ValueError:
+        return None
+    return round(v, 4) if v > 0 else None
+
+
+def _us(day: str) -> str:
+    return f"{day[5:7]}/{day[8:10]}/{day[:4]}" if _DAY.match(day or "") else day
+
+
+def _pay_words(pay_type: str, rate: float) -> str:
+    return f"{float(rate):,.2f} {'per month' if pay_type == 'fixed' else 'per hour'}"
+
+
+def plan_pay_history(db: Session, rows: list, user: dict, today: str) -> dict:
+    """Check every row and say what an import would do, changing nothing.
+    Returns {"rows": [one answer per row, in order], "ops": {email: plan}} -
+    `ops` holds only people whose every row passed (a person's history goes in
+    whole or not at all)."""
+    import own_pay
+    from routers import hr, timeclock
+    everyone = db.query(models.NexusEmployee).execution_options(include_deleted=True).all()
+    by_code, by_email = {}, {}
+    for e in sorted(everyone, key=lambda e: (e.status == "active" and not (e.deleted_at or ""))):
+        if e.employee_code:
+            by_code[e.employee_code.strip().upper()] = e
+        if e.work_email:
+            by_email[e.work_email.strip().lower()] = e
+    scope = hr.hr_scope(user, db)
+    out, groups = [], {}
+    for n, r in enumerate(rows, start=1):
+        key = str(r.employee or "").strip()
+        emp = by_code.get(key.upper()) or by_email.get(key.lower())
+        day, kind, rate = _import_day(r.effectiveDate), _PAY_TYPES.get(str(r.payType or "").strip().lower()), _import_rate(r.rate)
+        ans = {"row": n, "employee": key, "name": "", "effectiveDate": day, "payType": "salary" if kind == "fixed" else (kind or ""), "rate": rate, "ok": False, "reason": ""}
+        out.append(ans)
+        if not key:
+            ans["reason"] = "No employee. Give the employee ID (E-0084) or the work email."
+        elif emp is None:
+            ans["reason"] = f"Nobody in People has the employee ID or work email {key}."
+        elif not day:
+            ans["reason"] = "Effective Date must be a date, e.g. 03/15/2023."
+        elif kind is None:
+            ans["reason"] = "Pay Type must be Hourly or Salary."
+        elif rate is None:
+            ans["reason"] = "Rate must be a number above zero - the hourly rate, or the salary per month."
+        if emp is not None:
+            ans["name"] = (emp.display_name or f"{emp.first_name or ''} {emp.last_name or ''}").strip()
+            groups.setdefault(emp.id, {"emp": emp, "rows": []})["rows"].append((ans, day, kind, rate))
+    ops = {}
+    for g in groups.values():
+        emp, items = g["emp"], g["rows"]
+        name = (emp.display_name or f"{emp.first_name or ''} {emp.last_name or ''}").strip()
+        em = (emp.work_email or "").strip().lower()
+
+        def refuse(reason, only=None, items=items):
+            for ans, *_ in items:
+                if not ans["reason"] and (only is None or ans in only):
+                    ans["reason"] = reason
+        if any(a["reason"] for a, *_ in items):
+            refuse(f"Not imported: another row for {name} has to be fixed first.")
+            continue
+        try:
+            hr._assert_scope(emp, scope)
+        except HTTPException:
+            refuse(f"{name} is outside the companies you may set pay for.")
+            continue
+        if not em:
+            refuse(f"{name} has no work email in People; pay is kept by it.")
+            continue
+        if own_pay.own_pay_locked(db, user, em, min_level=5, module_id="hr_comp"):
+            refuse(own_pay.OWN_PAY)
+            continue
+        rate_row = db.query(models.PayrollRate).filter(models.PayrollRate.employee_email == em).first()
+        hist = timeclock._rate_history(db, em)
+        if not hist and not (rate_row and (float(rate_row.hourly_rate or 0) or float(rate_row.monthly_salary or 0))):
+            refuse(f"{name} has no pay rate in People yet. Set today's pay on People > Pay & Benefits first.")
+            continue
+        days = [d for _a, d, _k, _r in items]
+        dup = {d for d in days if days.count(d) > 1}
+        if dup:
+            refuse(f"Two rows for {name} have the same Effective Date.", only=[a for a, d, *_ in items if d in dup])
+            refuse(f"Not imported: another row for {name} has to be fixed first.")
+            continue
+        dated = [h.effective_date for h in hist if h.effective_date]
+        first_punch = (db.query(models.TimePunch.local_date).filter(models.TimePunch.employee_email == em, models.TimePunch.local_date != "")
+                       .order_by(models.TimePunch.local_date.asc()).first())
+        floor = min([d for d in (today, _day(emp.created_at), first_punch[0] if first_punch else "", min(dated) if dated else "") if d])
+        late = [a for a, d, *_ in items if d >= floor]
+        if late:
+            refuse(f"Must be before {_us(floor)}, the first day Nexus has on record for {name}. A change from that day on is made in People > Pay & Benefits.", only=late)
+            refuse(f"Not imported: another row for {name} has to be fixed first.")
+            continue
+        now = timeclock._rate_on(db, em, floor, hist=hist, rate_row=rate_row)   # what a day from `floor` is priced at today
+        ordered = sorted(items, key=lambda it: it[1])
+        _a, _d, last_kind, last_rate = ordered[-1]
+        now_rate = now["monthlySalary"] if now["payType"] == "fixed" else now["hourlyRate"]
+        if (not dated or floor < min(dated)) and (last_kind != now["payType"] or round(last_rate, 2) != round(float(now_rate or 0), 2)):
+            refuse(f"The last rate in the file must be the one Nexus has from {_us(floor)}: {_pay_words(now['payType'], now_rate)}. "
+                   f"The file ends at {_pay_words(last_kind, last_rate)}. Add the row for that rate, or fix it.")
+            continue
+        for ans, *_ in items:
+            ans["ok"] = True
+        ops[em] = {"entries": [(d, k, r) for _a, d, k, r in ordered], "currency": now["currency"], "overtimeRule": now["overtimeRule"],
+                   "undated": next((h for h in hist if not h.effective_date), None)}
+    return {"rows": out, "ops": ops}
+
+
+def apply_pay_history(db: Session, ops: dict, by: str) -> int:
+    """Write what plan_pay_history allowed. Returns how many entries went in."""
+    import uuid
+    at, n = datetime.now(timezone.utc).isoformat(), 0
+    for em, op in ops.items():
+        entries = list(op["entries"])
+        if op["undated"] is not None:
+            # "Since always" is the earliest entry, now with its day.
+            d, k, r = entries.pop(0)
+            h = op["undated"]
+            h.effective_date, h.pay_type, h.created_by, h.created_at = d, k, by, at
+            h.hourly_rate, h.monthly_salary = (0.0, r) if k == "fixed" else (r, 0.0)
+            n += 1
+        for d, k, r in entries:
+            db.add(models.PayrollRateHistory(id=str(uuid.uuid4()), employee_email=em, effective_date=d, pay_type=k,
+                                             hourly_rate=0.0 if k == "fixed" else r, monthly_salary=r if k == "fixed" else 0.0,
+                                             currency=op["currency"], overtime_rule=op["overtimeRule"], created_by=by, created_at=at))
+            n += 1
+    db.commit()
+    return n
+
+
+@router.post("/pay-history/import")
+def import_pay_history(body: PayHistoryIn, user: dict = Depends(require_pay_write), _su: dict = Depends(require_stepup),
+                       db: Session = Depends(get_db)):
+    """Check (dryRun, the default) or import pay history from before Nexus. A
+    person's rows go in whole or not at all; the answer says why for each row."""
+    import hr_analytics
+    if not body.rows:
+        raise HTTPException(status_code=400, detail="The file has no rows.")
+    if len(body.rows) > MAX_IMPORT_ROWS:
+        raise HTTPException(status_code=400, detail=f"The file has more than {MAX_IMPORT_ROWS:,} rows. Import it in parts.")
+    plan = plan_pay_history(db, body.rows, user, hr_analytics.today_in(hr_analytics.DEFAULT_TZ).isoformat())
+    ready = sum(1 for r in plan["rows"] if r["ok"])
+    imported = 0 if body.dryRun else apply_pay_history(db, plan["ops"], user["email"])
+    return {"dryRun": body.dryRun, "rows": plan["rows"], "people": len(plan["ops"]), "ready": ready,
+            "refused": len(plan["rows"]) - ready, "imported": imported}

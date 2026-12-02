@@ -2700,6 +2700,8 @@ export const api = {
   getCompensationReport: (from, to) => req(`/accounting/compensation/report?from=${from}&to=${to}`, { timeoutMs: 120_000 }),
   // 12/01/2026: hire date, tenure, the pay in force today and every pay change, per person in People.
   getCompensationPay: () => req('/accounting/compensation/pay', { timeoutMs: 60_000 }),
+  // Pay history from before Nexus: checked (dryRun) or imported. Never retried - a second send would be a second import.
+  importCompensationPayHistory: (rows, dryRun = true) => req('/accounting/compensation/pay-history/import', { method: 'POST', body: JSON.stringify({ rows, dryRun }), timeoutMs: 120_000, noRetry: true }),
   getCompensationLines: ({ from, to, employees = [], accounts = [] }) => req(`/accounting/compensation/lines?from=${from}&to=${to}&employees=${encodeURIComponent(employees.join(','))}&accounts=${encodeURIComponent(accounts.join(','))}`, { timeoutMs: 120_000 }),
   // Flux Analysis review (Charmi, Oct 15): close (sign off) or reopen one
   // account's review - { entity, period, accountNo, closed }.

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  annualBaseTotals, changeKind, changeText, combine, gapNotes, groupRows, hourParts, insight, payChangeRows, payFacts, pctText, rowKey,
-  statementTable, tenureText, withHours, withPay, withRange,
+  annualBaseTotals, changeKind, changeText, combine, gapNotes, groupRows, hourParts, insight, payChangeRows, payFacts, payHistoryTemplate, pctText,
+  readPayHistoryFile, rowKey, statementTable, tenureText, withHours, withPay, withRange,
 } from './compensationModel';
 
 // Employee Compensation, 12/01/2026 (Neil: "pull in employee rate history and
@@ -66,6 +66,9 @@ describe('compensation - pay and tenure beside the ledger', () => {
     expect([extra.name, extra.code, extra.pay.currency, extra.cur.totalEmployer, extra.cur.netPay]).toEqual(['Ravi Monthly', 'GG-014', 'INR', 0, 0]);
     expect(rowKey(extra)).toBe('GG-014');
     expect(got.rows.some((r) => r.name === 'Gone Leaver')).toBe(false);
+    // A guest sign-in with a pay rate is paid like anyone else: a row too.
+    const guest = person({ email: 'guest@x.com', name: 'Gil Guest', internal: false, payType: 'hourly', rate: 20, currency: 'USD', annualBase: 41600 });
+    expect(withPay(rows, { ...pay, people: [...pay.people, guest] }, { to: '2026-12-31' }).rows.filter((r) => r.offLedger).map((r) => r.name)).toEqual(['Ravi Monthly', 'Gil Guest']);
     // A year that ended before Ravi started: he is not expected on its ledger.
     expect(withPay(rows, pay, { to: '2025-12-31' }).offLedger).toBe(0);
     // No pay read yet: the ledger rows alone, untouched.
@@ -172,5 +175,31 @@ describe('compensation - pay changes and what is missing', () => {
     expect(labels).toContain('    Since always: $18.00 per hour');
     // A group's report has no pay block.
     expect(statementTable(combine([ledger({})]), {}).rows[0][0]).toBe('Employee Metrics');
+  });
+});
+
+describe('compensation - the one-time import of pay from before Nexus', () => {
+  it('writes a template with the oldest rate Nexus has for each person working here', () => {
+    const lines = payHistoryTemplate(pay).split('\r\n');
+    expect(lines[0]).toBe('Employee ID,Employee,Effective Date,Pay Type,Rate,What Nexus Has (Leave As Is)');
+    expect(lines[1]).toBe('E-0100,Ana Raised,,Hourly,18,18.00 per hour since always');
+    expect(lines[2]).toBe('GG-014,Ravi Monthly,,Salary,90000,"90,000.00 per month from 10/05/2026"');
+    expect(lines).toHaveLength(3);   // the leaver is not on it
+  });
+
+  it('reads a filled file by its headings, whatever their order or case, and skips blank lines', () => {
+    const text = 'employee,RATE,Pay Type,Employee ID,effective date\r\nAna Raised,"1,500.00",Hourly,E-0100,03/04/2019\r\n,,,,\r\nAna Raised,18,Hourly,E-0100,01/01/2024\r\n';
+    expect(readPayHistoryFile(text)).toEqual({ error: '', rows: [
+      { employee: 'E-0100', effectiveDate: '03/04/2019', payType: 'Hourly', rate: '1,500.00' },
+      { employee: 'E-0100', effectiveDate: '01/01/2024', payType: 'Hourly', rate: '18' },
+    ] });
+    // The template itself reads back: every person, their date still to fill in.
+    expect(readPayHistoryFile(payHistoryTemplate(pay)).rows.map((r) => [r.employee, r.effectiveDate, r.rate])).toEqual([['E-0100', '', '18'], ['GG-014', '', '90000']]);
+  });
+
+  it('says what is wrong with a file it cannot read', () => {
+    expect(readPayHistoryFile('').error).toBe('The file is empty.');
+    expect(readPayHistoryFile('Employee ID,Rate\nE-1,5').error).toBe('The file has no Effective Date, Pay Type column. Start from the template.');
+    expect(readPayHistoryFile('Employee ID,Effective Date,Pay Type,Rate\n').error).toBe('The file has headings and no rows.');
   });
 });

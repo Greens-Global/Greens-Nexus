@@ -41,6 +41,7 @@ vi.mock('../../api', () => ({
     getCompensationPeople: vi.fn(async () => hours),
     getCompensationLines: vi.fn(async () => ({ lines: [], total: 0, truncated: false })),
     getCompensationPay: vi.fn(async () => pay),
+    importCompensationPayHistory: vi.fn(),
     getPeopleDirectory: vi.fn(async () => []),
   },
   withFreshReads: (fn) => fn(),
@@ -52,10 +53,12 @@ vi.mock('../../stepup/StepUp', () => ({
 vi.mock('../../contexts/RoleContext', async (importOriginal) => ({ ...(await importOriginal()), useRole: () => ({ can: () => false, myGrantedModules: new Set() }) }));
 vi.mock('./drill', async (importOriginal) => ({ ...(await importOriginal()), requestReportDrill: vi.fn(), parkDrillReturn: vi.fn() }));
 vi.mock('./reportModel', async (importOriginal) => ({ ...(await importOriginal()), downloadBlob: vi.fn() }));
+vi.mock('../../ui/dialog', () => ({ dialog: { confirm: vi.fn(async () => true) } }));
 
 import CompensationReport from './CompensationReport';
 import { downloadBlob } from './reportModel';
 import { api } from '../../api';
+import { dialog } from '../../ui/dialog';
 import { resetAccountingPrefs } from './prefs';
 
 beforeEach(() => { vi.clearAllMocks(); resetAccountingPrefs(); try { localStorage.clear(); sessionStorage.clear(); } catch { /* private mode */ } });
@@ -195,5 +198,65 @@ describe('CompensationReport - pay and tenure (12/01/2026)', () => {
     for (const head of ['Hire Date', 'Tenure (Months)', 'Current Rate', 'Rate Is', 'Rate Effective', 'Annualized Base', 'Last Change %', 'Burden %']) expect(text).toContain(head);
     const valindaLine = text.split('\n').find((l) => l.includes('Valinda Cranfill'));
     for (const v of ['03/04/2019', '7 Years 8 Months', '92', '5133.33', 'per month', '07/01/2026', '61599.96', '233.33', '4.76', '52123.06']) expect(valindaLine).toContain(v);
+  });
+});
+
+describe('CompensationReport - Import Earlier Pay History (12/01/2026)', () => {
+  const open = async () => {
+    render(<CompensationReport />);
+    await screen.findByText('Nia Newhire');
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Pay Changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import Earlier Pay History' }));
+    return within(screen.getByRole('dialog', { name: 'Import Earlier Pay History' }));
+  };
+  const choose = (p, text) => fireEvent.change(p.getByLabelText('Pay History File'), { target: { files: [new File([text], 'history.csv', { type: 'text/csv' })] } });
+  const FILE = 'Employee ID,Employee,Effective Date,Pay Type,Rate\nE-0084,Valinda Cranfill,03/04/2019,Salary,4200\nE-0084,Valinda Cranfill,01/01/2023,Salary,4900\nE-0000,Nobody,01/01/2020,Hourly,20\n';
+  const answer = (dryRun) => ({ dryRun, people: 1, ready: 2, refused: 1, imported: dryRun ? 0 : 2, rows: [
+    { row: 1, employee: 'E-0084', name: 'Valinda Cranfill', effectiveDate: '2019-03-04', payType: 'salary', rate: 4200, ok: true, reason: '' },
+    { row: 2, employee: 'E-0084', name: 'Valinda Cranfill', effectiveDate: '2023-01-01', payType: 'salary', rate: 4900, ok: true, reason: '' },
+    { row: 3, employee: 'E-0000', name: '', effectiveDate: '2020-01-01', payType: 'hourly', rate: 20, ok: false, reason: 'Nobody in People has the employee ID or work email E-0000.' },
+  ] });
+
+  it('downloads the template, checks the chosen file without changing anything, and names each row it cannot take', async () => {
+    api.importCompensationPayHistory.mockResolvedValueOnce(answer(true));
+    const p = await open();
+    fireEvent.click(p.getByRole('button', { name: 'Download Template' }));
+    expect(downloadBlob.mock.calls[0][0]).toBe('Pay History Before Nexus - Template.csv');
+    choose(p, FILE);
+    await p.findByText(/2 rows are ready for 1 person/);
+    expect(api.importCompensationPayHistory).toHaveBeenCalledWith([
+      { employee: 'E-0084', effectiveDate: '03/04/2019', payType: 'Salary', rate: '4200' },
+      { employee: 'E-0084', effectiveDate: '01/01/2023', payType: 'Salary', rate: '4900' },
+      { employee: 'E-0000', effectiveDate: '01/01/2020', payType: 'Hourly', rate: '20' },
+    ], true);
+    expect(p.getByText(/1 row cannot be imported/)).toBeTruthy();
+    const bad = within(p.getByRole('table', { name: 'Rows That Cannot Be Imported' })).getAllByRole('row')[1].textContent;
+    expect(bad).toContain('4');   // the spreadsheet's row, under its heading
+    expect(bad).toContain('Nobody in People has the employee ID or work email E-0000.');
+    expect(p.getByText(/Nothing has been changed yet/)).toBeTruthy();
+  });
+
+  it('imports only after the hold, then reads the pay again', async () => {
+    api.importCompensationPayHistory.mockResolvedValueOnce(answer(true)).mockResolvedValueOnce(answer(false));
+    const p = await open();
+    choose(p, FILE);
+    fireEvent.click(await p.findByRole('button', { name: 'Import 2 Entries' }));
+    await p.findByText(/2 entries imported for 1 person\./);
+    expect(dialog.confirm).toHaveBeenCalledWith(expect.stringContaining('Import 2 pay history entries for 1 person?'), expect.objectContaining({ hold: true }));
+    expect(api.importCompensationPayHistory).toHaveBeenLastCalledWith(expect.any(Array), false);
+    expect(api.getCompensationPay).toHaveBeenCalledTimes(2);
+  });
+
+  it('a held-back confirm imports nothing, and a file with the wrong columns never reaches the server', async () => {
+    dialog.confirm.mockResolvedValueOnce(false);
+    api.importCompensationPayHistory.mockResolvedValueOnce(answer(true));
+    const p = await open();
+    choose(p, FILE);
+    fireEvent.click(await p.findByRole('button', { name: 'Import 2 Entries' }));
+    await waitFor(() => expect(dialog.confirm).toHaveBeenCalled());
+    expect(api.importCompensationPayHistory).toHaveBeenCalledTimes(1);
+    choose(p, 'Name,Amount\nValinda,5');
+    await p.findByText('The file has no Employee ID, Effective Date, Pay Type, Rate column. Start from the template.');
+    expect(api.importCompensationPayHistory).toHaveBeenCalledTimes(1);
   });
 });
