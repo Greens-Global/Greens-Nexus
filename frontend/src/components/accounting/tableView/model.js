@@ -378,6 +378,19 @@ export function moveColumn(columns, state, key, dir) {
   next.splice(to, 0, key);
   return next;
 }
+/** The order with one column dropped on another (the Columns list's drag):
+ *  it takes the target's place - after it when dragged down, before it when
+ *  dragged up. A fixed column, or a drop on itself, changes nothing. */
+export function placeColumn(columns, state, key, target) {
+  const order = arrange(columns, state).filter((c) => !c.fixed).map((c) => c.key);
+  const at = order.indexOf(key);
+  const to = order.indexOf(target);
+  if (at < 0 || to < 0 || at === to) return order;
+  const next = [...order];
+  next.splice(at, 1);
+  next.splice(to, 0, key);
+  return next;
+}
 /** Whether a column can move left (-1) / right (+1) among the shown ones. */
 export function canMove(columns, state, key, dir) {
   const shown = arrange(columns, state).filter((c) => !c.fixed && !c.hidden).map((c) => c.key);
