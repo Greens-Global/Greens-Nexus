@@ -124,7 +124,7 @@ class DocsCache(unittest.TestCase):
         with svc.watch() as seen:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(svc.run_in_context(lambda s: svc._note(_resp(s))), [200, 503]))
-        self.assertEqual(seen, {"calls": 2, "trouble": True})
+        self.assertEqual(seen, {"calls": 2, "trouble": True, "statuses": [503]})
 
 
 if __name__ == "__main__":
