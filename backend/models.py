@@ -7218,6 +7218,13 @@ class AccountingAmaThread(Base):
     department       = Column(String, default="")
     vendor           = Column(String, default="")
     custom           = Column(String, default="")
+    # Neil, 12/02/2026 ("all the entry fields should be there as columns"):
+    # the rest of the line as the General Ledger lists it.
+    customer         = Column(String, default="")
+    employee         = Column(String, default="")
+    item             = Column(String, default="")
+    project          = Column(String, default="")
+    doc_no           = Column(String, default="")
 
 
 class AccountingAmaMessage(Base):
@@ -7299,6 +7306,16 @@ class AccountingAmaLineReview(Base):
     push_error       = Column(String, default="")
     history          = Column(JSON, default=list)                  # [{at, by, event}]
     updated_at       = Column(String, default="")
+    # Neil, 12/02/2026: the line's MEMO as it should read in Intacct ('' = left
+    # as it is). Pushed on the original entry with the GL change, or by itself,
+    # through the same bookkeeper review. Never reclass_memo: that one was only
+    # ever the new reclass entry's memo, so pending rows may hold notes in it.
+    new_memo         = Column(String, default="")
+    # Neil, 12/02/2026 ("all fields can be edited"): the other fields of the
+    # line to set in Intacct, {kind: {id, name}} for the kinds in
+    # ama_review.LINE_FIELDS (department, vendor, customer, employee, project,
+    # item). {} = none. Same review, preview and push as the GL and the memo.
+    field_changes    = Column(JSON, default=dict)
 
 
 class ShiftNoShowAlert(Base):

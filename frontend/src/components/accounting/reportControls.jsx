@@ -336,6 +336,43 @@ export function EntityPicker({ entities, value = '', onChange, extra = [], group
   );
 }
 
+// One choice from a short list, drawn like every other picker on the bar
+// (Neil, 12/02/2026, AMA: "removing the chips and putting them into a
+// dropdown" - and no native select beside the custom pickers). `options`:
+// [{ value, label, count?, hint? }]; a count shows in the menu and after the
+// picked label. In a control bar it is as wide as its widest label, so a pick
+// never moves the row.
+export function MenuPicker({ options, value, onChange, ariaLabel, Icon = null, align = 'left', active = false, title, style = null }) {
+  const [open, setOpen, ref] = usePopover();
+  const cur = options.find((o) => o.value === value) || options[0];
+  const text = (o) => (o.count !== undefined && o.count !== null && o.count !== '' ? `${o.label} ${o.count}` : o.label);
+  const inBar = !!useContext(BarContext);
+  return (
+    <div ref={ref} style={{ position: 'relative', minWidth: 0 }}>
+      <button type="button" style={{ ...button(active), ...(style || {}) }} onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} title={title || text(cur || { label: '' })}>
+        {Icon && <Icon size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />}
+        {inBar ? <PickText text={text(cur || { label: '' })} base={widest(options.map(text))} fold={false} />
+          : <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{text(cur || { label: '' })}</span>}
+        <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+      </button>
+      <PopoverPanel anchor={ref} open={open} setOpen={setOpen} align={align} role="listbox" aria-label={ariaLabel} style={{ ...panel(220), padding: 6 }}>
+        {options.map((o) => (
+          <button key={o.value} type="button" role="option" aria-selected={o.value === value} onClick={() => { setOpen(false); if (o.value !== value) onChange(o.value); }}
+            style={{ ...row(o.value === value), padding: '7px 8px' }}>
+            <span style={{ width: 14, display: 'inline-flex', flexShrink: 0, color: 'var(--wk-brand, #2b45e1)' }}>{o.value === value && <Check size={14} />}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontWeight: o.value === value ? 600 : 400 }}>{o.label}</span>
+              {o.hint && <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{o.hint}</span>}
+            </span>
+            {o.count !== undefined && o.count !== null && o.count !== '' && <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>{o.count}</span>}
+          </button>
+        ))}
+      </PopoverPanel>
+    </div>
+  );
+}
+
 // ONE GL account, searchable by number or title (Charmi, 10/22 call on the
 // Management Fees dialog: "I should be able to search it. It's not
 // searchable."). The list loads on first open through `load()` (a promise of
@@ -797,9 +834,10 @@ export function ExportMenu({ items, disabled = false, align = 'right' }) {
   };
   return (
     <div ref={ref} style={{ position: 'relative' }}>
-      <button type="button" className="secondary-btn" onClick={() => setOpen((v) => !v)} disabled={disabled} aria-haspopup="menu" aria-expanded={open} title="Export"
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 12px' }}>
-        {busy ? <Loader2 size={14} className="spin" /> : <Download size={14} style={{ color: 'var(--wk-brand, #16a34a)' }} />} <span className="acct-bar-label">Export</span> <ChevronDown size={13} />
+      {/* Green and white, as Export is everywhere else in Nexus (Neil, 12/02/2026; operations/ColumnsMenu.jsx). */}
+      <button type="button" className="primary-btn" onClick={() => setOpen((v) => !v)} disabled={disabled} aria-haspopup="menu" aria-expanded={open} title="Export"
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 12px', boxSizing: 'border-box' }}>
+        {busy ? <Loader2 size={14} className="spin" /> : <Download size={14} />} <span>Export</span> <ChevronDown size={13} />
       </button>
       {error && (
         <div role="alert" style={{ position: 'absolute', top: 'calc(100% + 4px)', right: align === 'right' ? 0 : undefined, left: align === 'right' ? undefined : 0, zIndex: 5, width: 280,
@@ -1101,7 +1139,12 @@ export function BarSearchSlot() {
   return slots ? <span ref={el} className="acct-bar-search" /> : null;
 }
 
-export function ControlBar({ children, className = '', style = null, ...rest }) {
+// `keepWords` (AMA, Neil 12/02/2026: "the buttons look like shit ... it
+// doesn't look finished"): the row keeps every control's words and moves
+// controls into More first; words fold only when nothing is left to move.
+// Without it a wide row brought every More control back and dropped the
+// words of the rest - a row of bare icons beside a few words.
+export function ControlBar({ children, trailing = null, keepWords = false, className = '', style = null, ...rest }) {
   const ref = useRef(null);
   const moreRef = useRef(null);
   const [level, setLevel] = useState(0);       // BarMore groups up to this level are in the More menu
@@ -1143,7 +1186,14 @@ export function ControlBar({ children, className = '', style = null, ...rest }) 
     // and took the words of Sync, Export and the entities - a pick must never
     // trade a control's words for a More control). A narrower row folds its
     // words first (2.), so this never makes it wrap.
-    const folded = barNeed(el, true);
+    const unfoldedNeed = () => {
+      const f = el.dataset.fold;
+      delete el.dataset.fold;
+      const n = barNeed(el, true);
+      if (f) el.dataset.fold = f;
+      return n;
+    };
+    const folded = keepWords ? unfoldedNeed() : barNeed(el, true);
     const failed = blocked.current.get(`${lvl}@${width}`);
     if (lvl > 0 && !(failed !== undefined && folded >= failed - 1)) {
       const more = moreRef.current ? moreRef.current.getBoundingClientRect().width + gapOf(el) : MORE_W;
@@ -1156,6 +1206,25 @@ export function ControlBar({ children, className = '', style = null, ...rest }) 
         to -= 1;
       }
       if (to < lvl) { tried.current = { from: lvl, width, need: folded }; setLvl(to); return; }
+    }
+    // keepWords: with every word shown, move the next levels into More first.
+    if (keepWords) {
+      delete el.dataset.fold;
+      if (!barWraps(el)) return;
+      if (lvl < top) {
+        if (tried.current && tried.current.width === width && tried.current.from > lvl) blocked.current.set(`${tried.current.from}@${width}`, tried.current.need);
+        tried.current = null;
+        let need = barNeed(el, true) + (lvl === 0 ? MORE_W : 0);
+        let to = lvl;
+        while (to < top) {
+          to += 1;
+          groupW.current[to] = groupWidth(el, to);
+          need -= groupW.current[to];
+          if (need <= width) break;
+        }
+        setLvl(to);
+        return;
+      }
     }
     // 2. Fold the words.
     for (const f of FOLDS) {
@@ -1184,7 +1253,7 @@ export function ControlBar({ children, className = '', style = null, ...rest }) 
     // 5. Nothing left to move (a phone): the summary at its shortest, and the
     // row wraps as whole controls.
     barBoxes(el).filter(isSummary).forEach((k) => { k.style.maxWidth = `${SUMMARY_MIN}px`; });
-  }, []);
+  }, [keepWords]);
   // After every render (a picker's label or a new button changes the width
   // the row needs) and whenever the row itself is resized.
   useLayoutEffect(fit);
@@ -1264,6 +1333,8 @@ export function ControlBar({ children, className = '', style = null, ...rest }) 
           </button>
         )}
         <BarSearchSlot />
+        {/* `trailing` stays on the row, past More and the docked search, at the far right (Neil, 12/02/2026: Export on the far right). */}
+        {trailing}
         <div ref={setPanel} className="acct-bar-more-panel" role="group" aria-label="More controls" hidden={!shown} style={{ position: 'absolute' }} />
       </div>
     </BarContext.Provider>

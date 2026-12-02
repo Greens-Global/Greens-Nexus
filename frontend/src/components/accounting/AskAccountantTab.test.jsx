@@ -68,6 +68,24 @@ beforeEach(() => {
 // The standard table view's panels load on first use (10/23 item 01): fetched
 // once up front, so a busy run never waits on them inside a test.
 beforeAll(async () => { await import('./tableView/panels'); }, 30000);
+
+// The status, period and whose pickers are dropdowns on the bar (Neil,
+// 12/02/2026: "removing the chips and putting them into a dropdown").
+const openStatus = () => fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+const counted = (label, n) => {
+  if (!screen.queryByRole('listbox', { name: 'Status' })) openStatus();
+  const opt = within(screen.getByRole('listbox', { name: 'Status' })).getAllByRole('option').find((o) => o.textContent.startsWith(label));
+  expect(opt?.textContent).toBe(`${label}${n}`);
+  openStatus();
+};
+const pickStatus = (label) => {
+  openStatus();
+  fireEvent.click(within(screen.getByRole('listbox', { name: 'Status' })).getAllByRole('option').find((o) => o.textContent.startsWith(label)));
+};
+const pickPeriod = (label) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Period' }));
+  fireEvent.click(within(screen.getByRole('listbox', { name: 'Period' })).getByRole('option', { name: new RegExp(`^${label}`) }));
+};
 describe('AskAccountantTab', () => {
   it('renders the Open lines with the counts per status', async () => {
     render(<AskAccountantTab />);
@@ -84,18 +102,19 @@ describe('AskAccountantTab', () => {
     expect(screen.getByText('Unknown deposit')).toBeTruthy();
     expect(screen.getByText('Not Asked Yet')).toBeTruthy();
     expect(screen.queryByText('Capitalize?')).toBeNull();
-    expect(screen.getByRole('tab', { name: /Open 2/ })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Answered 1/ })).toBeTruthy();
+    counted('Open', 2);
+    counted('Answered', 1);
     expect(screen.getByText(/AMA account: 99999 Ask My Accountant \(found by title\)/)).toBeTruthy();
     // CR-13: Other Side in place of the always-AMA Account column, Notes and GL Reclass.
-    for (const h of ['Date', 'Entity', 'Entry', 'Other Side', 'Description', 'Department', 'Vendor', 'Custom', 'Amount', 'Notes', 'GL Reclass', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
+    // 12/02/2026: every field of the line is a column; Notes is the Nexus Note.
+    for (const h of ['Date', 'Memo', 'Entity', 'Entry', 'Other Side', 'Description', 'Department', 'Vendor', 'Customer', 'Employee', 'Custom', 'Amount', 'Nexus Note', 'Proposed Change', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
       expect(screen.getByRole('columnheader', { name: h })).toBeTruthy();
     }
     expect(screen.queryByRole('columnheader', { name: 'Account' })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: /Answered/ }));
+    pickStatus('Answered');
     expect(await screen.findByText('Capitalize?')).toBeTruthy();
     expect(screen.queryByText('Which property is this for?')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: /All/ }));
+    pickStatus('All Lines');
     expect(screen.getByText('Moved yet?')).toBeTruthy();
     expect(api.getAskItems).toHaveBeenCalledWith(expect.objectContaining({ entity: '' }));
   });
@@ -111,8 +130,8 @@ describe('AskAccountantTab', () => {
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Rule 1 value' }), { target: { value: '0' } });
     expect(screen.queryByText('Which property is this for?')).toBeNull();
     expect(screen.getByText('Unknown deposit')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Open 1/ })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Answered 0/ })).toBeTruthy();
+    counted('Open', 1);
+    counted('Answered', 0);
     // Newest first by default; the Date heading's menu turns it around.
     fireEvent.click(within(panel).getByRole('button', { name: 'Delete rule 1' }));
     const dates = () => screen.getAllByRole('row').map((r) => r.querySelector('td')?.textContent).filter((t) => /\d{2}\/\d{2}\/\d{4}/.test(t || ''));
@@ -172,24 +191,30 @@ describe('AskAccountantTab', () => {
     expect(visibleRows(rows, { status: 'All', text: 'deposit' }).map((r) => r.id)).toEqual(['line:L2']);
     const t = exportTable(rows, { from: '2025-10-15', to: '2026-10-15' });
     // Item 05 (chat triage 10/27): Amount, Question and Asked By right after Date and Description.
-    expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry', 'Other Side', 'Department', 'Vendor', 'Custom', 'Notes', 'GL Reclass', 'Accountant', 'Status', 'Last Reply']);
-    expect(t.rows[0].slice(0, 9)).toEqual(['09/15/2026', 'Home Depot card', 125, 'Which property is this for?', 'Val Viewer', '15000', 'GJ-100', '', '']);
+    // 12/02/2026: Memo (the line's, the one that may go back to Intacct) beside Description, every field of the line after.
+    expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Memo', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry', 'Doc No', 'Other Side', 'Department', 'Vendor', 'Customer',
+      'Employee', 'Item', 'Project-Job', 'Custom', 'Journal', 'Debit', 'Credit', 'Nexus Note', 'Proposed Change', 'Accountant', 'Status', 'Last Reply']);
+    const col = (label) => t.columns.findIndex((c) => c.label === label);
+    expect(['Date', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry'].map((l) => t.rows[0][col(l)])).toEqual(['09/15/2026', 'Home Depot card', 125, 'Which property is this for?', 'Val Viewer', '15000', 'GJ-100']);
     const withSide = { ...rows[0], note: 'Laborers', otherSide: { shown: [], all: [{ accountNo: '11000', accountTitle: 'Chase Checking', amount: -125 }] }, reclass: { toAccount: '61000', status: 'Awaiting Bookkeeper' } };
-    expect(exportTable([withSide], { from: '2025-10-15', to: '2026-10-15' }).rows[0].slice(7, 13))
-      .toEqual(['11000 Chase Checking', '', '', '', 'Laborers', '61000 Awaiting Bookkeeper']);
+    const out = exportTable([withSide], { from: '2025-10-15', to: '2026-10-15' }).rows[0];
+    expect(['Other Side', 'Nexus Note', 'Proposed Change'].map((l) => out[col(l)])).toEqual(['11000 Chase Checking', 'Laborers', '61000 Awaiting Bookkeeper']);
     expect(visibleRows([withSide, rows[1]], { status: 'All', mine: 'awaiting' }).map((r) => r.id)).toEqual(['T1']);
     expect(visibleRows([withSide, rows[1]], { status: 'All', text: 'chase' }).map((r) => r.id)).toEqual(['T1']);
   });
 
   // Oct 22 (Priyanka): the export and the screen read the ledger LINE memo
-  // (what Intacct's AMA report shows), not the batch title, with the
-  // Department, Vendor and Custom columns beside it.
-  it('exports the line memo as Description with Department, Vendor and Custom', () => {
+  // (what Intacct's AMA report shows), with the Department, Vendor and Custom
+  // columns beside it. 12/02/2026: the line memo is its own Memo column and
+  // Description is the entry's.
+  it('exports the line memo with Department, Vendor and Custom', () => {
     const r = thread({ description: 'Credit card transactions(Bank-AMEX Amazon): Batch Summary Entry', memo: 'Charge Card Transaction - GG - Amex - 1009: NEIL KADAKIA 1058 AMAZON MARKETPLACE',
       department: '200 Operations', vendor: 'V00225 Amazon', custom: 'P7 Escondido' });
     expect(lineText(r)).toMatch(/^Charge Card Transaction/);
     const t = exportTable([r], { from: '2026-09-01', to: '2026-09-30' });
-    expect([1, 8, 9, 10, 2].map((i) => t.rows[0][i])).toEqual(['Charge Card Transaction - GG - Amex - 1009: NEIL KADAKIA 1058 AMAZON MARKETPLACE', '200 Operations', 'V00225 Amazon', 'P7 Escondido', 125]);
+    const col = (label) => t.columns.findIndex((c) => c.label === label);
+    expect(['Memo', 'Description', 'Department', 'Vendor', 'Custom', 'Amount'].map((l) => t.rows[0][col(l)])).toEqual(['Charge Card Transaction - GG - Amex - 1009: NEIL KADAKIA 1058 AMAZON MARKETPLACE',
+      'Credit card transactions(Bank-AMEX Amazon): Batch Summary Entry', '200 Operations', 'V00225 Amazon', 'P7 Escondido', 125]);
     expect(lineText({ description: 'Only the entry', memo: '' })).toBe('Only the entry');
   });
 
@@ -218,7 +243,7 @@ describe('AskAccountantTab', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Description' }), { target: { value: 'deposit' } });
     expect(screen.queryByText('Which property is this for?')).toBeNull();
     expect(screen.getByText('Unknown deposit')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Open 1/ })).toBeTruthy();       // the counts follow the filters
+    counted('Open', 1);       // the counts follow the filters
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Amount' }), { target: { value: '41' } });
     expect(screen.getByText(/Nothing here matches/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear Column Filters' }));
@@ -284,13 +309,12 @@ describe('AskAccountantTab', () => {
     const { unmount } = render(<AskAccountantTab />);
     await screen.findByText('Which property is this for?');
     expect(api.getAskItems).toHaveBeenLastCalledWith(expect.objectContaining({ from: prev.from, to: prev.to }));
-    const pick = screen.getByRole('combobox', { name: 'Period' });
-    expect(pick.value).toBe('previous');
-    fireEvent.change(pick, { target: { value: 'current' } });
+    expect(screen.getByRole('button', { name: 'Period' }).textContent).toMatch(/Previous Month/);
+    pickPeriod('Current Month');
     const cur = periodRange({ key: 'current' });
     await waitFor(() => expect(api.getAskItems).toHaveBeenLastCalledWith(expect.objectContaining({ from: cur.from, to: cur.to })));
     // Custom: MM/DD/YYYY boxes on every computer, starting from the range on screen.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Period' }), { target: { value: 'custom' } });
+    pickPeriod('Custom');
     expect(screen.getByTitle('Lines dated from').textContent).toContain(`${cur.from.slice(5, 7)}/01/${cur.from.slice(0, 4)}`);
     expect(screen.getByTitle('Lines dated to')).toBeTruthy();
     expect(document.querySelector('input[type="date"]')).toBeNull();
@@ -300,7 +324,7 @@ describe('AskAccountantTab', () => {
     resetAccountingPrefs();
     render(<AskAccountantTab />);
     await screen.findByText('Which property is this for?');
-    expect(screen.getByRole('combobox', { name: 'Period' }).value).toBe('custom');
+    expect(screen.getByRole('button', { name: 'Period' }).textContent).toMatch(/Custom/);
   });
 
   // Item 05 (Urmi): Amount, Question and Asked By next to Date and
@@ -311,7 +335,7 @@ describe('AskAccountantTab', () => {
     const { unmount } = render(<AskAccountantTab />);
     await screen.findByText('Which property is this for?');
     const heads = screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label') || h.textContent);
-    expect(heads.slice(0, 5)).toEqual(['Date', 'Description', 'Amount', 'Question', 'Asked By']);
+    expect(heads.slice(0, 6)).toEqual(['Date', 'Memo', 'Description', 'Amount', 'Question', 'Asked By']);
     const btn = screen.getByRole('button', { name: /Full Screen/ });
     expect(btn.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(btn);

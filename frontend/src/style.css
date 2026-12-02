@@ -3091,6 +3091,13 @@ html { overflow-x: hidden; }
 /* An account number is the muted tone before the name on every accounting
    screen - statements, lines, entries, packages, PFS, MRI (Charmi, 10/02). */
 .acct-code { color: var(--text-muted); margin-right: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Ask My Accountant: the pencil that proposes a change to a field of a line
+   shows on the row's hover or focus (always on a touch screen). */
+.ama-edit { opacity: 0; transition: opacity 120ms var(--ease-out, ease-out); border-radius: 4px; }
+tr:hover .ama-edit, .ama-edit:focus-visible { opacity: 1; }
+.ama-edit:hover { color: var(--wk-brand, #2b45e1) !important; }
+@media (hover: none) { .ama-edit { opacity: 1; } }
+.ama-pick-option:hover { background: var(--bg-hover, rgba(15, 23, 42, 0.05)); }
 .acct-report .acct-code { color: var(--text-muted); margin-right: 8px; }
 .acct-report .acct-section td { background: var(--bg-secondary); font-weight: 700; cursor: pointer; }
 .acct-report .acct-section td.acct-label { padding-left: 6px; }
@@ -3224,6 +3231,16 @@ html { overflow-x: hidden; }
 .acct-sticky-head.acct-sticky-head thead th,
 .acct-sticky-head.acct-sticky-head thead td { position: relative; top: auto; }
 .acct-sticky-head.acct-sticky-head thead .acct-head { position: sticky; left: 0; z-index: 4; }
+/* Banding and hover on the Accounting lists (Neil, 12/02/2026: Ask My Accountant had neither "as it has
+   across the accounting module") - the ledger lines' look (.acct-lines): the secondary tone plus 5% of the
+   ink on every other row, the whole row in the brand tint under the pointer. Ask My Accountant, Management
+   Fees, Manual Journal Entries and the Records lists; Loans bands per loan on its own (LoansTab.jsx). */
+.req-table.acct-sticky-head:not(.acct-loans) tbody > tr > td { background: var(--bg-card); }
+.req-table.acct-sticky-head:not(.acct-loans) tbody > tr:nth-child(even):not(.acct-section) > td { background: color-mix(in srgb, var(--bg-secondary), var(--text-primary) 5%); }
+.req-table.acct-sticky-head:not(.acct-loans) tbody > tr.acct-section > td { background: var(--bg-secondary); }
+@media (hover: hover) {
+  .req-table.acct-sticky-head:not(.acct-loans) tbody > tr:not(.acct-section):hover > td:not([colspan]) { background: var(--wk-brand-tint, #e8ecfd); }
+}
 /* Item 18 (Viral: "Need Scroll within table in case of general ledgers"):
    ledger lines scroll inside a box sized to the window, so the page header
    and the report controls above it stay where they are. 300px is the floor
@@ -8086,6 +8103,23 @@ th:hover .acct-vh-funnel, td:hover .acct-vh-funnel, .acct-vh-funnel:focus-visibl
 @media (hover: none) { .acct-vh-funnel { opacity: 0.7; } }
 .acct-vh-unsaved { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #92400e; background: rgba(180, 83, 9, 0.12); }
 .acct-vh-unsaved::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+/* A heading dragged across the table moves its column (12/02/2026, tableView/headDrag.js):
+   the column dims where it was, a card with its name and first values follows the pointer,
+   one line marks the gap it lands in, and it glows once where it lands. */
+html.nx-col-dragging, html.nx-col-dragging * { cursor: grabbing !important; user-select: none !important; }
+.nx-col-lifted { opacity: 0.35; }
+.nx-col-drop { position: fixed; left: 0; top: 0; width: 2px; background: var(--wk-brand, #2b45e1); border-radius: 1px; z-index: 10000; pointer-events: none; }
+.nx-col-drop::before, .nx-col-drop::after { content: ''; position: absolute; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--wk-brand, #2b45e1); }
+.nx-col-drop::before { top: -4px; }
+.nx-col-drop::after { bottom: -4px; }
+.nx-col-ghost { position: fixed; left: 0; top: 0; z-index: 10001; pointer-events: none; box-sizing: border-box; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: var(--shadow-lg); overflow: hidden; opacity: 0.96; font-family: inherit; }
+.nx-col-ghost-head { padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--text-primary); border-bottom: 1px solid var(--border-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-col-ghost-cell { padding: 4px 10px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.nx-col-ghost-cell + .nx-col-ghost-cell { border-top: 1px solid var(--border-color); }
+.nx-col-ghost-cell:last-child { opacity: 0.6; }
+@keyframes nx-col-landed { from { box-shadow: inset 0 0 0 999px var(--wk-brand-tint, #e8ecfd); } to { box-shadow: inset 0 0 0 999px transparent; } }
+.nx-col-landed { animation: nx-col-landed 0.9s var(--ease-out, ease-out); }
+@media (prefers-reduced-motion: reduce) { .nx-col-landed { animation: none; } }
 .acct-vh-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--wk-brand, #2b45e1); color: var(--wk-brand, #2b45e1); background: var(--wk-brand-tint, #e8ecfd); }
 /* ── Build Mode (Oct 24 2026, src/devnotes) ──────────────────────────────────
    Pins, markup and the composer on the live app for Claude Code. Layers:
