@@ -1642,6 +1642,11 @@ export const api = {
   getSignUploadUrl:   (rid, uid)  => req(`/esign/requests/${rid}/uploads/${uid}`),
   correctSignParty:   (rid, pid, data) => req(`/esign/requests/${rid}/parties/${pid}`, { method: 'PATCH', body: JSON.stringify(data) }),
   getSignPartyLink:   (rid, pid)  => req(`/esign/requests/${rid}/parties/${pid}/link`),
+  // The envelope panel (12/01/2026): the document with every field marked, a
+  // second send of the same document and fields, a new last day.
+  getSignRequestDocument: (rid)   => req(`/esign/requests/${rid}/document`),
+  getSignAgain:       (rid)       => req(`/esign/requests/${rid}/again`),
+  changeSignExpiration: (rid, expiresOn) => req(`/esign/requests/${rid}/expiration`, { method: 'PATCH', body: JSON.stringify({ expires_on: expiresOn || '' }) }),
 
   // ── Time clock (punch in/out with geofencing) ──────────────────────────────
   timeStatus:        ()          => req(`/timeclock/status?tz_offset_min=${new Date().getTimezoneOffset()}`),

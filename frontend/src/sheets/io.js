@@ -235,3 +235,7 @@ export async function exportSheetFile(doc, title, kind = 'xlsx', tabId = '', { v
   const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
   download(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${fileName(title)}.xlsx`);
 }
+
+// The PDF (pdf.js) reads the same cells, names its file the same way and
+// hands it to the browser the same way as the downloads above.
+export { cellsShown, fileName as sheetFileName, download as downloadBlob };

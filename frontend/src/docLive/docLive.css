@@ -36,3 +36,19 @@ html.nx-fullscreen .dl-sheet-page { height: calc(100vh - 80px); }
   .dl-sheet-page { height: calc(100dvh - 96px); border-radius: 0; border-left: 0; border-right: 0; }
   .dl-sheet-title { font-size: 16px; } /* type-ok: iOS zooms a field under 16px */
 }
+
+/* Sheets on a phone (Neil, 12/01/2026): ONE header row - Back, the name, the
+   save state, Share and the Menu (the computer's menus as one sheet) - then
+   the grid, and the bar on the keyboard (sheets/PhoneBar.jsx). The Files tab
+   bar steps aside while a sheet is open, as it does for a document. */
+.dl-sheet-page.is-phone { height: calc(100dvh - 64px); min-height: 0; border: 0; }
+/* The sheet takes the whole screen under the app's header: the page's own
+   margins and the "Files" trail line go (Back is the arrow on the row). */
+body:has(.dl-sheet-page.is-phone) .main-content { padding-bottom: 0; }
+body:has(.dl-sheet-page.is-phone) .viewport { padding: 0; overflow: hidden; }
+body:has(.dl-sheet-page.is-phone) .page-trail--standalone { display: none; }
+.dl-sheet-page.is-phone .dl-sheet-head { flex-wrap: nowrap; gap: 4px; padding: 6px 6px; }
+.dl-sheet-page.is-phone .dl-sheet-title { flex: 1 1 auto; padding-left: 4px; padding-right: 4px; text-overflow: ellipsis; }
+.dl-sheet-page.is-phone .dl-sheet-save { font-size: 12px; }
+.dl-sheet-page.is-phone .dl-icon-btn { width: 40px; height: 40px; align-items: center; justify-content: center; flex: none; color: var(--text); }
+body:has(.dl-sheet-page.is-phone) .mobile-nav { display: none; }

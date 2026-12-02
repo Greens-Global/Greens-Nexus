@@ -23,9 +23,12 @@ Working together (Neil, 11/05/2026):
                 workbook snapshot ({type: 'nexus-sheet', tabs: [...]},
                 SHEET_MAX characters) the browser's engine (frontend/src/sheets)
                 writes. Folders, tags, the library, archive, Trash and version
-                history are a document's; templates, merge fields, letterheads,
-                exports to PDF / Word and signing are not (a sheet downloads as
-                .xlsx / .csv in the browser).
+                history are a document's; templates, merge fields, letterheads
+                and the server's PDF / Word exports are not (a sheet downloads
+                as .xlsx / .csv in the browser). Since 12/01/2026 (Neil) a sheet
+                also prints, downloads as a PDF and goes to Nexus Sign - all
+                from a PDF the browser makes (frontend/src/sheets/pdf.js), so
+                the export and signing-pdf routes here still refuse a sheet.
   Sharing     - the owner (or an administrator) shares with people in Nexus
                 People: Can Edit or Can View (shared_with). A share opens the
                 document wherever it sits - a Personal folder or another
@@ -2757,7 +2760,7 @@ def _export_prep(db: Session, did: str, user: dict):
     to blocks, and fetch its letterhead (if any) serialized for the renderers."""
     row = _get_readable(db, did, user)
     if row.kind == "sheet":
-        raise HTTPException(400, "A sheet downloads as .xlsx or .csv from the sheet itself")
+        raise HTTPException(400, "A sheet downloads as .xlsx, .csv or a PDF from the sheet itself")
     # The template the document came from, so `template.*` resolves to what the
     # template actually says rather than whatever someone typed months ago.
     source_tpl = (db.query(DocTemplate).filter(DocTemplate.id == row.template_id).first()

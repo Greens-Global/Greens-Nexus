@@ -349,6 +349,86 @@ export function SplitPanel({ onRun, onClose }) {
 
 // ── popovers ────────────────────────────────────────────────────────────
 /** A small box at a point that fits a 375px phone. */
+// ── Print, Download as PDF, Send For Signature (Neil, 12/01/2026) ─────────
+// One setup for all three: what goes on paper, which way the paper turns and
+// whether the gridlines print. It is remembered per person in this browser
+// (pdf.js readPrintSetup), so File > Download as PDF needs no questions. The
+// panel's room goes to the first page as it will print (`onPreview(setup)` ->
+// { bytes, pages }, drawn by the app's own PDF page renderer), so nobody
+// sends or prints a page they have not seen.
+function PrintPreview({ setup, onPreview }) {
+  const [page, setPage] = useState({ url: '', pages: 0, error: '' });
+  const { what, orientation, gridlines } = setup;
+  useEffect(() => {
+    if (!onPreview) return undefined;
+    let live = true, made = '';
+    (async () => {
+      try {
+        const out = await onPreview({ what, orientation, gridlines });
+        const { renderPdfPage } = await import('../notes/board/pdfPage');
+        const first = await renderPdfPage(new Blob([out.bytes], { type: 'application/pdf' }), 1);
+        made = URL.createObjectURL(first.blob);
+        if (live) setPage({ url: made, pages: out.pages, error: '' });
+        else URL.revokeObjectURL(made);
+      } catch (e) {
+        if (live) setPage({ url: '', pages: 0, error: e?.message || 'The preview could not be drawn.' });
+      }
+    })();
+    return () => { live = false; if (made) { try { URL.revokeObjectURL(made); } catch { /* nothing to free */ } } };
+  }, [onPreview, what, orientation, gridlines]);
+  if (!onPreview) return null;
+  return (
+    <div className="nxs-print-page nx-fill" aria-live="polite">
+      {page.error
+        ? <p className="nxs-hint-text" role="alert">{page.error}</p>
+        : page.url
+          ? <img src={page.url} alt="The first page as it will print" className={orientation === 'portrait' ? 'is-tall' : ''} />
+          : <p className="nxs-hint-text">Drawing the first page...</p>}
+      {!!page.pages && !page.error && <p className="nxs-hint-text">{page.pages === 1 ? 'Page 1 of 1' : `Page 1 of ${page.pages} - the first page is shown`}</p>}
+    </div>
+  );
+}
+export function PrintPanel({ mode = 'print', setup, tabName = '', manyTabs = false, busy = '', onRun, onPreview = null, onClose }) {
+  const [what, setWhat] = useState(manyTabs && setup.what === 'all' ? 'all' : 'tab');
+  const [orientation, setOrientation] = useState(setup.orientation === 'portrait' ? 'portrait' : 'landscape');
+  const [gridlines, setGridlines] = useState(setup.gridlines !== false);
+  const now = { what, orientation, gridlines };
+  const sign = mode === 'sign';
+  return (
+    <SidePanel title={sign ? 'Send For Signature' : 'Print'} onClose={onClose}
+      foot={sign
+        ? <button type="button" className="primary-btn" disabled={!!busy} onClick={() => onRun('sign', now)}>{busy === 'sign' ? 'Preparing...' : 'Continue To Nexus Sign'}</button>
+        : (
+          <>
+            <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => onRun('download', now)}>{busy === 'download' ? 'Preparing...' : 'Download PDF'}</button>
+            <button type="button" className="primary-btn" disabled={!!busy} onClick={() => onRun('print', now)}>{busy === 'print' ? 'Preparing...' : 'Print'}</button>
+          </>
+        )}>
+      {/* Paper choices are not unsaved work: they are kept the moment the
+          person prints or sends, so leaving for Nexus Sign asks nothing. */}
+      <div className="nxs-print" data-nx-noguard="">
+        <div className="nxs-print-opts">
+          {sign && <p className="nxs-hint-text">The signers get a PDF of this sheet as it stands now. The sheet stays yours to change, and the signed copy does not change with it.</p>}
+          {manyTabs && (
+            <>
+              <h3 className="nxs-sub">What Goes On Paper</h3>
+              <label className="nxs-check"><input type="radio" name="nxs-print-what" checked={what === 'tab'} onChange={() => setWhat('tab')} /> This Tab{tabName ? ` (${tabName})` : ''}</label>
+              <label className="nxs-check"><input type="radio" name="nxs-print-what" checked={what === 'all'} onChange={() => setWhat('all')} /> Every Tab</label>
+            </>
+          )}
+          <h3 className="nxs-sub">Paper</h3>
+          <label className="nxs-check"><input type="radio" name="nxs-print-turn" checked={orientation === 'landscape'} onChange={() => setOrientation('landscape')} /> Landscape</label>
+          <label className="nxs-check"><input type="radio" name="nxs-print-turn" checked={orientation === 'portrait'} onChange={() => setOrientation('portrait')} /> Portrait</label>
+          <h3 className="nxs-sub">Lines</h3>
+          <label className="nxs-check"><input type="checkbox" checked={gridlines} onChange={(e) => setGridlines(e.target.checked)} /> Show Gridlines</label>
+          <p className="nxs-hint-text">Letter paper. The columns are fitted to the page width, hidden and filtered rows stay out, and frozen rows repeat at the top of every page.</p>
+        </div>
+        <PrintPreview setup={now} onPreview={onPreview} />
+      </div>
+    </SidePanel>
+  );
+}
+
 export function Pop({ at, onClose, children, width = 280, label }) {
   const ref = useRef(null);
   useDismiss(ref, true, onClose);
