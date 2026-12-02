@@ -1226,6 +1226,9 @@ def my_egnyte_documents(user: dict = Depends(get_current_user), db: Session = De
             out = walk()
         if not seen["trouble"]:
             egnyte_docs_cache.put(user["email"], out)
+        else:
+            # Why a listing was not kept (12/02/2026: none were on prod) - status codes only.
+            print(f"[egnyte-docs] not kept: {seen['calls']} calls, Egnyte answered {seen['statuses']}")
         return out
     return cache.myhr_egnyte_docs.get_or_load(user["email"].lower(), load)
 
