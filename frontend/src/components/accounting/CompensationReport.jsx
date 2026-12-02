@@ -150,6 +150,8 @@ const compFilterColumns = (columns) => filterColumnsOf(columns, { instead: { nam
 // scroll UNDER the pinned name rather than through it.
 const PINNED = new Set(['name', 'label']);
 const pin = { position: 'sticky', left: 0, zIndex: 1 };
+// 12/01/2026: with the pay columns beside it the name was squeezed to one word a line; it keeps room for a name and its note.
+const NAME_MIN = 210;
 const filterCell = (col) => filterCellOf(PINNED.has(col.key) ? col.key : '')(col);
 
 /** Item 18: "just like dot dot dot that is loading" - never the pale blocks, never a blank screen. */
@@ -494,7 +496,7 @@ export default function CompensationReport() {
                 <tr key={view === 'people' ? rowKey(r) : r.key || 'none'}>
                   {viewCells(tv, onChanges ? changeCells(r) : {
                     name: (
-                      <td style={{ ...td, ...pin }}>
+                      <td style={{ ...td, ...pin, minWidth: NAME_MIN }}>
                         <button type="button" style={{ ...plainBtn, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => openStatement(r)} title={`Open ${r.name}'s compensation report`}>
                           <Avatar email={r.email} name={r.name} size={26} card={false} />
                           <span><strong>{r.name}</strong><div style={muted}>{r.code}</div>
@@ -545,7 +547,6 @@ export default function CompensationReport() {
             Every other expense line with the employee on it counts under Other Benefits, by account. Deductions and taxes withheld are taken out of pay, so they show as negatives.
             Workers&apos; Comp is the rate on the person&apos;s pay setup (People &gt; Pay, Benefits &amp; Bank) times Bonus plus Salaried / Hourly Payroll, year by year.
             Hours are Time Clock&apos;s payroll cards. Click a name for the full report with last year beside it; click any amount for the ledger lines behind it.
-            {report.notInPeople ? ` ${report.notInPeople} ${report.notInPeople === 1 ? 'employee on the ledger has' : 'employees on the ledger have'} no matching employee ID in People, so they show the ledger's name and no company or department.` : ''}
             {merged.timeClockOnly.length ? ` Time Clock hours but nothing on the ledger: ${merged.timeClockOnly.join(', ')}.` : ''}
             {' '}Hire Date, Tenure, Current Rate and Last Pay Change are the pay setup in People as of today{pay?.asOf ? ` (${formatDate(pay.asOf)})` : ''}, not the ledger;
             Annualized Base is the hourly rate x {Number(pay?.annualHours || 2080).toLocaleString('en-US')} hours or the monthly salary x 12, in the pay&apos;s own currency.
