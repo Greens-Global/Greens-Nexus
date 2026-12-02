@@ -5,6 +5,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 // document and its signers, and its confirm is a hold of HOLD_MAJOR_MS.
 const api = vi.hoisted(() => ({
   getSignRequest: vi.fn(),
+  getSignRequestDocument: vi.fn(async () => ({ source: 'pdf', documents: [], body: [], bodyFields: [] })),
   voidSign: vi.fn(),
 }));
 vi.mock('../api', () => ({ api }));

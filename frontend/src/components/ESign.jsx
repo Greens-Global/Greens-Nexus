@@ -19,12 +19,15 @@ import AccessCodeField from './AccessCodeField';
 import AnchoredMenu from './AnchoredMenu';
 import { useRole } from '../contexts/RoleContext';
 import { Spinner, LoadingState, SkeletonBlocks } from './AsyncState';
-import { MOTION, motionWait, prefersReducedMotion, useReducedMotion } from '../lib/motion';
+import { MOTION, motionWait, prefersReducedMotion } from '../lib/motion';
 import BreakAttestModal, { BreakStatement } from './BreakAttestModal';
-import { PersonSelect, Modal } from '../tasks/components';
+import { PersonSelect, Modal, DateField } from '../tasks/components';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import SignTextField from './esign/SignTextField';
+import { PdfDoc } from './esign/PdfDoc';
+import { rcolor } from './esign/signerColors';
+import EnvelopeDocument from './esign/EnvelopeDocument';
 
 // ── HR Section C - Native E-Sign (DocuSign-style UX) ──────────────────────────
 // Send wizard (Document → Recipients → Fields → Review) with color-coded
@@ -69,16 +72,6 @@ const PARTY_STATUS = {
   declined:     { label: 'Declined',     fg: 'hsl(var(--color-red))' },
 };
 
-// DocuSign-style recipient colors - each signer owns one; their fields inherit it.
-const RCOLORS = [
-  { solid: '#f59e0b', soft: 'rgba(245,158,11,0.16)' },   // amber
-  { solid: '#3b82f6', soft: 'rgba(59,130,246,0.14)' },   // blue
-  { solid: '#10b981', soft: 'rgba(16,185,129,0.14)' },   // emerald
-  { solid: '#ec4899', soft: 'rgba(236,72,153,0.13)' },   // pink
-  { solid: '#8b5cf6', soft: 'rgba(139,92,246,0.14)' },   // violet
-  { solid: '#f97316', soft: 'rgba(249,115,22,0.15)' },   // orange
-];
-const rcolor = (i) => RCOLORS[i % RCOLORS.length];
 const _ord = (n) => n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`;
 
 const FIELD_META = {
@@ -586,82 +579,6 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
           )}
         </div>
     </Modal>
-  );
-}
-
-// ── PDF renderer (pdfjs) - takes a File OR a URL; overlay via render-prop ─────
-// Passing the File's bytes directly (not fetch(blobUrl)) sidesteps CSP blocks
-// on blob: fetches - the "Failed to fetch" bug in v1.
-function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageCount }) {
-  const reduce = useReducedMotion();
-  const [pages, setPages] = useState(null);
-  const [error, setError] = useState('');
-  // Which pages were actually SCROLLED INTO VIEW. The certificate may only say
-  // "all pages viewed before signing" if that really happened, so this watches
-  // the rendered elements rather than assuming a signature implies reading.
-  const seenRef = useRef(new Set());
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        // Legacy build (11/12/2026): the modern one needs browser functions an
-        // older phone lacks, and the signer saw an error instead of the page.
-        // scripts/check-pdfjs-legacy.mjs keeps every import on it.
-        const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-        pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
-        const buf = file ? await file.arrayBuffer() : await (await fetch(url)).arrayBuffer();
-        const pdf = await pdfjs.getDocument({ data: buf }).promise;
-        const out = [];
-        for (let i = 1; i <= pdf.numPages; i++) {
-          const page = await pdf.getPage(i);
-          const vp = page.getViewport({ scale: 1.6 });
-          const canvas = document.createElement('canvas');
-          canvas.width = vp.width; canvas.height = vp.height;
-          await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-          out.push({ dataUrl: canvas.toDataURL() });
-        }
-        if (live) { setPages(out); onPageCount?.(out.length); }
-      } catch (e) { if (live) setError(e?.message || 'Could not render the PDF.'); }
-    })();
-    return () => { live = false; };
-  }, [url, file]);
-
-  if (error) return <div style={{ fontSize: 13, color: 'hsl(var(--color-red))', padding: 16, display: 'flex', gap: 8, alignItems: 'center' }}><AlertTriangle size={15} /> {error}</div>;
-  if (!pages) return (
-    <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
-      <Spinner size="section" />
-      <div style={{ fontSize: 12, marginTop: 10 }}>Rendering document…</div>
-      {/* An indeterminate bar, not a bare spinner: "everything has a loading
-          bar on it, so you're not just looking at an empty screen." */}
-      <div style={{ margin: '12px auto 0', width: 220, height: 3, borderRadius: 2, background: 'var(--line)', overflow: 'hidden' }}>
-        <div style={{ width: '38%', height: '100%', borderRadius: 2, background: 'var(--pine, #166534)',
-          ...(reduce ? { transform: 'translateX(82%)', animation: 'nxl-breathe 2s ease-in-out infinite' } : { animation: 'nexus-sign-slide 1.15s cubic-bezier(.65,0,.35,1) infinite' }) }} />
-      </div>
-      <style>{'@keyframes nexus-sign-slide{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}'}</style>
-    </div>
-  );
-  return (
-    <div style={{ display: 'grid', gap: 26, justifyItems: 'center' }}>
-      {pages.map((p, i) => (
-        <div key={i}
-          ref={el => {
-            if (!el || !onPageSeen || seenRef.current.has(i)) return;
-            const io = new IntersectionObserver(entries => {
-              if (entries.some(e => e.isIntersecting) && !seenRef.current.has(i)) {
-                seenRef.current.add(i);
-                onPageSeen(i, pages.length);
-                io.disconnect();
-              }
-            }, { threshold: 0.35 });
-            io.observe(el);
-          }}
-          style={{ position: 'relative', width: `${Math.round(zoom * 100)}%`, maxWidth: 980, boxShadow: '0 2px 12px rgba(0,0,0,0.14)', borderRadius: 4, background: '#fff' }}>
-          <img src={p.dataUrl} alt={`Page ${i + 1}`} style={{ width: '100%', display: 'block', borderRadius: 4 }} draggable={false} />
-          {renderOverlay?.(i)}
-          <span style={{ position: 'absolute', top: -19, right: 2, fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>Page {i + 1} of {pages.length}</span>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -2574,11 +2491,11 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   // Document class drives the HARD block (the server refuses a class the law
   // does not allow); governing law routes the signer's consent flow.
   const [docClasses, setDocClasses] = useState([]);
-  const [documentClass, setDocumentClass] = useState('');
+  const [documentClass, setDocumentClass] = useState(prefill?.draft?.payload?.documentClass || '');
   // Empty = not tied to one jurisdiction, and that is the default. The
   // certificate then cites ESIGN and UETA generally, which is accurate without
   // anyone choosing; a sender with an actual governing-law clause names it.
-  const [governingLaw, setGoverningLaw] = useState('');
+  const [governingLaw, setGoverningLaw] = useState(prefill?.draft?.payload?.governingLaw || '');
   useEffect(() => { api.getEsignExcludedCategories().then(setExcludedCats).catch(() => setExcludedCats([])); }, []);
   useEffect(() => { api.getEsignDocumentClasses().then(setDocClasses).catch(() => setDocClasses([])); }, []);
   const pickedClass = docClasses.find(c => c.code === documentClass);
@@ -2607,11 +2524,12 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     }
     return rows;
   }, [employees, candidates]);
-  const [entityId, setEntityIdRaw] = useState(() => defaultSendEntityId(entities, employees, myEmail));
+  // A resumed draft or a Send Again keeps the company it was started for.
+  const [entityId, setEntityIdRaw] = useState(() => dr?.entityId || defaultSendEntityId(entities, employees, myEmail));
   // Entities and employees arrive asynchronously (react-query / a separate
   // fetch), so the first render often has neither. Keep applying the default
   // as they land - until the sender picks a company themselves.
-  const entityTouched = useRef(false);
+  const entityTouched = useRef(!!dr?.entityId);
   const setEntityId = (id) => { entityTouched.current = true; setEntityIdRaw(id); };
   useEffect(() => {
     if (entityTouched.current) return;
@@ -2635,7 +2553,11 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   const [labelFor, setLabelFor] = useState(null); // upload field whose label is being edited
   const dragState = useRef(null);   // {fieldId, mode:'move'|'resize', rect, startX, startY, orig}
   const [liftId, setLiftId] = useState(null);   // the field in hand: lifted with a shadow
-  const rkCounter = useRef(0);      // stable per-party field keys - survive removal/reorder
+  // Stable per-party field keys - survive removal/reorder. A resumed draft or a
+  // Send Again arrives with keys already in use (p1, p2...): start past them,
+  // or the next signer added would take p1 and with it the first signer's fields.
+  const rkCounter = useRef((dr?.parties || []).reduce((top, p) => Math.max(top, Number(/^p(\d+)$/.exec(p?._rk || '')?.[1]) || 0), 0));
+  const [pageInView, setPageInView] = useState({ page: 1, pages: 0 });
 
   useEffect(() => { api.getCandidates().then(setCandidates).catch(() => setCandidates([])); }, []);
   // The source PDF of a resumed draft. Fetched, not re-generated: the field
@@ -2866,7 +2788,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   // `placed` (optional): {fields, parties} from a document whose signature
   // blocks already say where everyone signs - kept instead of cleared.
   async function pickFile(fl, placed = null) {
-    if (!fl) return;
+    if (!fl) return false;
     if (isDocx(fl)) {
       // A Word file is converted on the SERVER, by a real Word layout engine,
       // or not at all. The old client-side path (mammoth -> pdf-lib reflow)
@@ -2886,19 +2808,20 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
             + 'signed copy matches your original exactly.'
           : (e?.message || 'Could not convert that Word file - is it a valid .docx?'));
         setConverting(false);
-        return;
+        return false;
       }
       setConverting(false);
-    } else if (fl.type !== 'application/pdf') { toastErr('Choose a PDF or Word (.docx) file.'); return; }
+    } else if (fl.type !== 'application/pdf') { toastErr('Choose a PDF or Word (.docx) file.'); return false; }
     setFile(fl); setSource('pdf'); setTemplateId(''); setFields(placed?.fields || []);
     setTitle(t => t || fl.name.replace(/\.pdf$/i, ''));
-    if (placed?.parties?.length) { setParties(placed.parties); return; }
+    if (placed?.parties?.length) { setParties(placed.parties); return true; }
     // Switching INTO pdf mode: fields belong to people via _rk. Parties carried
     // over from a template pick or candidate prefill have no _rk - without one,
     // placeField no-ops and role_key sends as undefined. Backfill it here.
     setParties(ps => ps.length
       ? ps.map(p => p._rk ? p : { party_role: 'signer', access_code: '', phone: '', ...p, _rk: newRk() })
       : [{ _rk: newRk(), name: '', email: '', kind: 'internal', party_role: 'signer', access_code: '', phone: '' }]);
+    return true;
   }
 
   // Documents module handoff (Phase 5): a Document Builder export lands here
@@ -2913,12 +2836,23 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   // sender had done since, Edit PDF changes included. Releasing it here (after
   // this component's state initializers have already read it) means a remount
   // finds nothing to re-apply.
+  //
+  // A document that arrives attached was already chosen (Neil, 12/01/2026):
+  // the wizard opens on Recipients & Fields, and Document stays one click
+  // back. Only once the file is really in - a Word file that would not
+  // convert leaves the sender on Document, where the reason is.
   useEffect(() => {
-    if (prefill?.signing) {
+    const arrived = (taken) => Promise.resolve(taken).then((ok) => { if (ok) { setStepDir(1); setStep(1); } });
+    if (prefill?.again) {
+      // Send Again: the envelope's own file, with the fields and people the
+      // state above already read from its payload. Set, not picked - picking
+      // clears the fields that were placed on this exact file.
+      if (prefill.again.file) { setFile(prefill.again.file); arrived(true); }
+    } else if (prefill?.signing) {
       // Documents' Send for Signature: the PDF arrives with its fields placed.
       const placed = signingPdfToWizard(prefill.signing, newRk);
-      pickFile(placed.file, placed.fields.length ? placed : null);
-    } else if (prefill?.file) pickFile(prefill.file);
+      arrived(pickFile(placed.file, placed.fields.length ? placed : null));
+    } else if (prefill?.file) arrived(pickFile(prefill.file));
     if (prefill) onPrefillConsumed?.();
   }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -3453,14 +3387,20 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
         {step === 1 && isPdf && (
           <div style={{ display: 'flex', height: '100%', minHeight: 0, alignItems: 'stretch' }}>
             <div style={{ flex: 1, overflowY: 'auto', padding: '30px 20px', minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom: 10, position: 'sticky', top: 0, zIndex: 30 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6, marginBottom: 10, position: 'sticky', top: 0, zIndex: 30 }}>
+                {pageInView.pages > 0 && (
+                  <span aria-live="polite" style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600, marginRight: 8, fontVariantNumeric: 'tabular-nums' }}>
+                    Page {pageInView.page} of {pageInView.pages}
+                  </span>
+                )}
                 <button className="secondary-btn" onClick={() => setPdfEditOpen(true)} title="Edit the PDF itself (placed fields reset afterwards)"
                   style={{ padding: '5px 10px', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}><Pencil size={12} /> Edit PDF</button>
                 <button className="secondary-btn" onClick={() => setZoom(z => Math.max(0.6, +(z - 0.15).toFixed(2)))} style={{ padding: '5px 9px' }}><ZoomOut size={13} /></button>
                 <span style={{ alignSelf: 'center', fontSize: 12, fontWeight: 700, color: 'var(--muted)', width: 42, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
                 <button className="secondary-btn" onClick={() => setZoom(z => Math.min(1.6, +(z + 0.15).toFixed(2)))} style={{ padding: '5px 9px' }}><ZoomIn size={13} /></button>
               </div>
-              <PdfDoc file={file} zoom={zoom} renderOverlay={editorOverlay} />
+              <PdfDoc file={file} zoom={zoom} renderOverlay={editorOverlay} labels={false}
+                onPageInView={(i, n) => setPageInView(v => (v.page === i + 1 && v.pages === n ? v : { page: i + 1, pages: n }))} />
             </div>
             <FieldsPanel width={368}
               recipients={signerParties.map(({ p, i }) => ({ label: p.name || `Recipient ${i + 1}`, sub: p.email || '', color: rcolor(i) }))}
@@ -3768,7 +3708,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
 // Pay & Benefits holders download it or hand out its links (the API 403s).
 const PAY_LOCKED_HINT = 'Needs Pay & Benefits access - this envelope shows pay';
 
-export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toastErr }) {
+export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toastErr, onSendAgain = null }) {
   const [req, setReq] = useState(null);
   const [busy, setBusy] = useState('');
   const [editPid, setEditPid] = useState(null);
@@ -3840,40 +3780,101 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
     const { url } = await api.downloadSign(requestId); window.open(url, '_blank', 'noopener'); return {};
   }, 'Download started.');
 
+  // Change Expiration (12/01/2026): a new last day, or none, for an envelope
+  // that is still out. `exp` is the day in the box while the row is open.
+  const [exp, setExp] = useState(null);
+  async function saveExpiration(day) {
+    if (busy) return; setBusy('expiration');
+    try {
+      const out = await api.changeSignExpiration(requestId, day);
+      toastOk(out.expiresOn ? `Expires ${formatDate(out.expiresOn, out.expiresOn)}.` : 'No expiration date now.');
+      setExp(null); load(); onChanged();
+    } catch (e) { toastErr(e?.message || 'Could not change the expiration date.'); }
+    setBusy('');
+  }
+  // Send Again: the Send wizard, holding this envelope's document, fields and
+  // people. The owner of the wizard takes it from here.
+  async function sendAgain() {
+    if (busy) return; setBusy('again');
+    try { await onSendAgain(req); }
+    catch (e) { toastErr(e?.message || 'Could not start that send.'); }
+    setBusy('');
+  }
+
+  const isMobile = useIsMobile();
   const editingParty = editPid ? (req?.parties || []).find(p => p.id === editPid) : null;
-  const dirty = !!editingParty && (pf.name !== editingParty.name || pf.email !== editingParty.email || pf.access_code.trim() !== '');
+  const expDirty = exp !== null && exp !== (req?.expiresOn || '');
+  const dirty = expDirty || (!!editingParty && (pf.name !== editingParty.name || pf.email !== editingParty.email || pf.access_code.trim() !== ''));
   const sm = req ? (REQ_STATUS[reqStatusKey(req)] || REQ_STATUS.pending) : null;
+  const signers = (req?.parties || []).filter(p => p.partyRole !== 'cc');
+  const signedCount = signers.filter(p => p.status === 'signed').length;
+  const pending = req?.status === 'pending';
+  const H = { fontSize: 15, fontWeight: 700, color: 'var(--ink)', margin: 0 };
+  const actBtn = { fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 };
   return (
     <Modal zIndex={1200} onClose={onClose} isDirty={dirty}
-      // Save Changes on the close question saves the recipient being edited
-      // (dirty is only ever true while one is open).
-      onSave={async () => { if (editingParty) await saveParty(editingParty); onClose(); }}
+      // Save Changes on the close question saves what is open: the recipient
+      // being edited, or the new expiration date.
+      onSave={async () => { if (editingParty) await saveParty(editingParty); else if (expDirty) await saveExpiration(exp); onClose(); }}
       title={(
-        <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <FileSignature size={16} style={{ color: 'var(--pine)', flexShrink: 0 }} />
-          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{req?.title || '…'}</span>
-          {sm && <span style={chip(sm)}>{sm.label}</span>}
+        <span style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <FileSignature size={16} style={{ color: 'var(--pine)', flexShrink: 0 }} />
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{req?.title || '…'}</span>
+          </span>
+          {/* The state as words in its own color - no pill (Neil, 11/17/2026). */}
+          {sm && (
+            <span data-envelope-status style={{ fontSize: 13, fontWeight: 600, color: sm.fg }}>
+              {sm.label}{pending && signers.length ? `, ${signedCount} of ${signers.length} signed` : ''}
+            </span>
+          )}
         </span>
       )}>
         {!req ? (
           <LoadingState />
         ) : (
-          <div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-              {req.status === 'pending' && <button className="secondary-btn" disabled={!!busy} onClick={() => act('remind', () => api.remindSign(requestId), r => `Reminded ${r.reminded}.`)} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Bell size={12} /> Remind</button>}
-              {req.status === 'pending' && <button className="secondary-btn" disabled={!!busy} onClick={voidEnvelope} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, color: 'hsl(var(--color-red))' }}><Ban size={12} /> Void</button>}
-              {req.hasFinalPdf && <button className="secondary-btn" disabled={!!busy || req.payLocked} onClick={download} title={req.payLocked ? PAY_LOCKED_HINT : undefined} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={12} /> Sealed PDF</button>}
+          <div className="nx-fill" style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 24, flex: 1, minHeight: 0 }}>
+            {/* The paper, beside who and when (12/01/2026). */}
+            {!isMobile && (
+              <div style={{ flex: '0 0 44%', minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                <EnvelopeDocument requestId={requestId} parties={req.parties || []} live={pending}
+                  stamp={`${req.status}:${signedCount}`} />
+              </div>
+            )}
+            <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: isMobile ? 'visible' : 'auto' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              {pending && <button className="secondary-btn" disabled={!!busy} onClick={() => act('remind', () => api.remindSign(requestId), r => `Reminded ${r.reminded}.`)} style={actBtn}><Bell size={12} /> Remind</button>}
+              {req.canSendAgain && onSendAgain && <button className="secondary-btn" disabled={!!busy || req.payLocked} onClick={sendAgain} title={req.payLocked ? PAY_LOCKED_HINT : 'Start a new envelope with this document, its fields and these people'} style={actBtn}>{busy === 'again' ? 'Preparing...' : 'Send Again'}</button>}
+              {pending && req.canSend && <button className="secondary-btn" disabled={!!busy} onClick={() => setExp(exp === null ? (req.expiresOn || '') : null)} aria-expanded={exp !== null} style={actBtn}>Change Expiration</button>}
+              {pending && <button className="secondary-btn" disabled={!!busy} onClick={voidEnvelope} style={{ ...actBtn, color: 'hsl(var(--color-red))' }}><Ban size={12} /> Void</button>}
+              {req.hasFinalPdf && <button className="secondary-btn" disabled={!!busy || req.payLocked} onClick={download} title={req.payLocked ? PAY_LOCKED_HINT : undefined} style={actBtn}><Download size={12} /> Sealed PDF</button>}
               {req.hasFinalPdf && <button className="secondary-btn" disabled={!!busy} onClick={() => act('verify', () => api.verifySign(requestId), r => {
                 const doc = r.valid ? 'Document untampered' : '⚠ HASH MISMATCH - document was modified!';
                 const chain = !r.chainAvailable ? 'audit chain unavailable (pre-dates this feature)'
                   : r.chainValid ? `audit chain verified across ${r.eventCount} events` : '⚠ AUDIT CHAIN BROKEN';
                 return `${doc} · ${chain}.`;
-              }, r => !r.valid || (r.chainAvailable && !r.chainValid))} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><ShieldCheck size={12} /> Verify Integrity</button>}
+              }, r => !r.valid || (r.chainAvailable && !r.chainValid))} style={actBtn}><ShieldCheck size={12} /> Verify Integrity</button>}
             </div>
+            <p data-envelope-dates style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 6px' }}>
+              Sent {formatPacificDate(req.createdAt)}
+              {pending && (req.expiresOn ? ` - expires ${formatDate(req.expiresOn, req.expiresOn)}` : ' - no expiration date')}
+            </p>
+            {exp !== null && (
+              <div data-nx-noguard={expDirty ? undefined : ''} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '4px 0 10px' }}>
+                <DateField value={exp} onChange={(d) => setExp(d || '')} noPast placeholder="Pick a Date" title="Expiration date"
+                  style={{ minWidth: 150, height: 30, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--card)', fontSize: 13, boxSizing: 'border-box' }} />
+                <button className="primary-btn" disabled={!!busy || !expDirty || !exp} onClick={() => saveExpiration(exp)} style={{ fontSize: 12, padding: '5px 12px' }}>{busy === 'expiration' ? 'Saving...' : 'Save'}</button>
+                {req.expiresOn && <button className="secondary-btn" disabled={!!busy} onClick={() => saveExpiration('')} style={{ fontSize: 12, padding: '5px 10px' }}>No Expiration</button>}
+                <button className="secondary-btn" disabled={!!busy} onClick={() => setExp(null)} style={{ fontSize: 12, padding: '5px 10px' }}>Cancel</button>
+                <span style={{ fontSize: 12, color: 'var(--muted)', flexBasis: '100%' }}>
+                  The signers can sign through the whole of that day. Nobody is emailed about the change.
+                </span>
+              </div>
+            )}
 
-            <label style={FL}>
-              Recipients{req.routing === 'parallel' ? ' - all at once' : ' - in order'}
-            </label>
+            <h3 style={{ ...H, margin: '12px 0 4px' }}>
+              Recipients{signers.length > 1 || (req.parties || []).length > 1 ? (req.routing === 'parallel' ? ', All at Once' : ', In Order') : ''}
+            </h3>
             {(req.parties || []).map((p, i) => {
               const m = PARTY_STATUS[p.status] || PARTY_STATUS.waiting;
               const cc = p.partyRole === 'cc';
@@ -3884,7 +3885,7 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
                     <span style={{ width: 22, height: 22, borderRadius: '50%', background: cc ? 'var(--mist)' : rcolor(i).solid, color: cc ? 'var(--muted)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{cc ? 'CC' : p.ordinal}</span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>{p.name} <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400 }}>· {p.kind}{cc ? ' · copy only' : ''}{p.hasAccessCode ? ' · 🔒 code' : ''}</span></div>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{p.email}{p.declineReason && ` - "${p.declineReason}"`}</div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)', overflowWrap: 'anywhere' }}>{p.email}{p.declineReason && ` - "${p.declineReason}"`}</div>
                     </div>
                     {fixable && p.kind === 'external' && !cc && (
                       <button className="secondary-btn" disabled={!!busy || req.payLocked} onClick={() => copyLink(p)} title={req.payLocked ? PAY_LOCKED_HINT : 'Copy their signing link'}
@@ -3922,15 +3923,30 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
               </div>
             )}
 
-            <div style={{ margin: '18px 0 8px' }}><label style={FL}>Audit trail</label></div>
+            {/* A phone has no room beside the trail: the paper sits between
+                the recipients and the trail, at a height of its own. */}
+            {isMobile && (
+              <div style={{ margin: '18px 0 0' }}>
+                <h3 style={{ ...H, margin: '0 0 8px' }}>Document</h3>
+                <EnvelopeDocument requestId={requestId} parties={req.parties || []} live={pending}
+                  stamp={`${req.status}:${signedCount}`} stacked />
+              </div>
+            )}
+
+            <h3 style={{ ...H, margin: '22px 0 2px' }}>Audit Trail</h3>
             {(req.events || []).map((e, i) => (
-              <div key={i} style={{ display: 'flex', gap: 10, padding: '5px 0', fontSize: 12, borderBottom: '1px dashed var(--line)' }}>
-                {/* Pacific time, PDT or PST by the date (Oct 23 2026) - was the raw UTC stamp. */}
-                <span style={{ color: 'var(--muted)', width: 172, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{formatPacificDateTime(e.at, '-')}</span>
-                <span style={{ fontWeight: 700, width: 120, flexShrink: 0, textTransform: 'capitalize', overflowWrap: 'anywhere' }}>{String(e.type || '').replace(/_/g, ' ')}</span>
-                <span style={{ color: 'var(--muted)', flex: 1 }}>{e.detail}{e.ip && ` · ${e.ip}`}</span>
+              <div key={i} data-envelope-event style={{ padding: '9px 0', borderBottom: '1px solid var(--line)' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, textTransform: 'capitalize', overflowWrap: 'anywhere' }}>{String(e.type || '').replace(/_/g, ' ')}</span>
+                  {/* Pacific time, PDT or PST by the date (Oct 23 2026) - was the raw UTC stamp. */}
+                  <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatPacificDateTime(e.at, '-')}</span>
+                </div>
+                {/* An envelope sent before 12/01/2026 wrote "1 parties" on its
+                    trail, and the trail is never rewritten: read it right here. */}
+                {(e.detail || e.ip) && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, overflowWrap: 'anywhere' }}>{String(e.detail || '').replace(/\b1 parties\b/, '1 party')}{e.ip && ` · ${e.ip}`}</div>}
               </div>
             ))}
+            </div>
           </div>
         )}
     </Modal>
@@ -3961,6 +3977,29 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
   const [reqFilter, setReqFilter] = useState('all');
   const [drafts, setDrafts] = useState(null);
   const [resumeDraft, setResumeDraft] = useState(null);
+  // Send Again (12/01/2026): the wizard's start, made from an envelope - its
+  // own PDF with the fields and people that were on it, every one still open
+  // to change. Shaped like a draft's payload, which the wizard already reads.
+  const [again, setAgain] = useState(null);
+  async function sendAgain(req) {
+    const a = await api.getSignAgain(req.id);
+    const res = await fetch(a.fileUrl);
+    if (!res.ok) throw new Error('The document for this envelope could not be opened.');
+    const file = new File([await res.blob()], a.fileName || 'document.pdf', { type: 'application/pdf' });
+    setAgain({
+      again: { file, fromId: req.id },
+      draft: { id: '', hasFile: false, payload: {
+        source: 'pdf', title: a.title || '', message: a.message || '', routing: a.routing || 'sequential',
+        entityId: a.entityId || '', subjectId: a.employeeId ? `e:${a.employeeId}` : a.candidateId ? `c:${a.candidateId}` : '',
+        documentClass: a.documentClass || '', governingLaw: a.governingLaw || '', fields: a.fields || [],
+        // No access code and no phone: a code belongs to one envelope.
+        parties: (a.parties || []).map(p => ({ _rk: p.roleKey, name: p.name || '', email: p.email || '', kind: p.kind || 'internal',
+          party_role: p.partyRole || 'signer', access_code: '', phone: '', org: p.org || '', title: p.title || '' })),
+      } },
+    });
+    setDetailId(null);
+    setSendOpen(true);
+  }
 
   const loadInbox = () => api.mySignatures().then(setInbox).catch(() => setInbox([]));
   const loadRequests = () => api.getSignRequests().then(setRequests).catch(() => setRequests([]));
@@ -4068,15 +4107,19 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
   if (sendOpen) return (
     <div ref={viewRef}>
     <SendWizard templates={templates || []} employees={employees} entities={entities}
-      prefill={resumeDraft ? { draft: resumeDraft } : prefill}
+      prefill={resumeDraft ? { draft: resumeDraft } : again || prefill}
       onPrefillConsumed={onPrefillConsumed} toastOk={toastOk} toastErr={toastErr}
-      onClose={() => { setSendOpen(false); setResumeDraft(null); onPrefillConsumed?.(); loadDrafts(); }}
+      onClose={() => { setSendOpen(false); setResumeDraft(null); setAgain(null); onPrefillConsumed?.(); loadDrafts(); }}
       onSent={(sent) => {
         loadRequests(); loadInbox();
         // A draft that was sent is not a draft any more.
         if (resumeDraft?.id) api.deleteSignDraft(resumeDraft.id).catch(() => {});
         setResumeDraft(null);
         onSentRequest?.(sent);
+        // Land on what was just sent (Neil, 12/01/2026): Sent Requests with
+        // the new envelope open - not an Inbox that has nothing to do with it.
+        setSub('requests');
+        if (sent?.id) setDetailId(sent.id);
       }} />
     </div>
   );
@@ -4212,7 +4255,7 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
       </div>
 
       {detailId && <RequestDetailModal requestId={detailId} toastOk={toastOk} toastErr={toastErr}
-        onClose={() => setDetailId(null)} onChanged={loadRequests} />}
+        onClose={() => setDetailId(null)} onChanged={loadRequests} onSendAgain={sendAgain} />}
     </div>
   );
 }

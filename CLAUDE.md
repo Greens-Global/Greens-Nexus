@@ -1424,6 +1424,31 @@ keep the diff minimal.
   order they were added, capture or not, and jsdom does not. Engine tests are
   `e2e/tests/pdf-tools.spec.mjs` (their own CI job, real browser, real files).
 
+- **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
+  https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,
+  `components/esign/`).** A document that arrives attached (from the Document
+  Builder, the library, PDF Tools) opens the Send wizard on Recipients &
+  Fields - Document stays one click back - and after Send the screen lands on
+  Sent Requests with the new envelope open. The envelope panel shows the
+  paper beside the trail (`esign/EnvelopeDocument.jsx` over
+  `GET /esign/requests/{id}/document`): the SOURCE pages with each field's
+  place, signer and signed / waiting - never a value written in a field and
+  never the sealed copy, which keeps its own gates and its `downloaded` row.
+  Send Again (`GET .../again`) starts a NEW envelope in the wizard from the
+  same PDF, fields and people, each still open to change, for an envelope
+  Nexus Sign itself sent; no access code is carried over, and an envelope
+  another module sent (`link_kind`) or one made from a template is sent again
+  from there. Change Expiration (`PATCH .../expiration`) is a sender's, on an
+  envelope still out, today the earliest day, one `expiration_changed` row on
+  the trail, nobody emailed; it never brings back an expired envelope. The
+  panel's state is words in its own color, never a pill. `esign/PdfDoc.jsx`
+  is the ONE page drawer - the wizard, the signing screen, the envelope panel
+  and the Document Builder's Preview - never an iframe on the browser's PDF
+  viewer. Preview is one toolbar row ending in Send for Signature, with one
+  Export menu (PDF, DOCX, Open in Word, Save as Template), and its Print
+  prints the PDF itself (`lib/printPdf.js`). The trail is never rewritten: an
+  old "1 parties" row is read as "1 party" on screen only.
+
 - **Cubby tasks in Nexus Tasks (Neil, Oct 30 2026, `backend/cubby_tasks.py`,
   Settings > Operations > Cubby Tasks).** After each 15-minute Cubby sync
   (`cubby_sync.run_claimed` calls `cubby_tasks.after_sync`), every open

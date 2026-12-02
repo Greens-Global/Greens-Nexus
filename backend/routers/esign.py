@@ -1967,7 +1967,8 @@ def _create_request(db: Session, user: dict, *, title: str, source: str, templat
             _preset_saved(r, rec)
     _record_packet_at_send(db, req)
     _log(db, req.id, "created",
-         f"by {user['email']} - {len(rows)} parties ({routing})", ip=ip, user_agent=user_agent)
+         f"by {user['email']} - {len(rows)} {'party' if len(rows) == 1 else 'parties'} ({routing})",
+         ip=ip, user_agent=user_agent)
     _log(db, req.id, "acknowledged",
          f"{user['email']} confirmed this is not a record excluded from electronic signature "
          f"(15 U.S.C. 7003 / Cal. Civ. Code 1633.3)", ip=ip, user_agent=user_agent)
@@ -2561,7 +2562,157 @@ def get_request(rid: str, user: dict = Depends(require_sender_read), db: Session
     if out["printsPay"]:
         from routers.hr import _has_comp
         out["payLocked"] = not _has_comp(user, db)
+    # What the panel may offer (12/01/2026), decided here for the same reason:
+    # Change Expiration is a sender's, and Send Again is for an envelope Nexus
+    # Sign itself sent - one from a Time Sheet, a packet or a policy is sent
+    # again from there.
+    try:
+        require_sender(user=user, db=db)
+        out["canSend"] = True
+    except HTTPException:
+        out["canSend"] = False
+    out["canSendAgain"] = bool(out["canSend"] and not (req.link_kind or "").strip() and not req.documents
+                               and req.source != "template" and req.pdf_storage_path)
     return out
+
+
+# ── The envelope panel: the document, Send Again, Change Expiration ──────────
+# (Neil, 12/01/2026.) The panel showed who and when, never the document. These
+# three give it the page with every field marked, a second send of the same
+# document and fields, and a new last day for an envelope that is still out.
+
+def _sender_envelope(db: Session, rid: str, user: dict, manage: bool = False) -> HrSignRequest:
+    """The envelope as get_request admits it: a Files Editor only their own
+    (404), a Time Sheet or review by its own rule. `manage` asks the write side."""
+    req = db.query(HrSignRequest).filter(HrSignRequest.id == rid).first()
+    if not req:
+        raise HTTPException(404, "Request not found")
+    if _files_only(user, db) and (req.created_by or "").lower() != user["email"].lower():
+        raise HTTPException(404, "Request not found")
+    (_require_manage if manage else _require_view)(db, req, user)
+    return req
+
+
+def _field_marks(fields: list, by_role: dict) -> list:
+    """Where each box sits and whose it is - never what was written in it. A
+    filled value (an SSN, a bank number, anything) stays on the sealed PDF."""
+    out = []
+    for f in fields or []:
+        if not isinstance(f, dict):
+            continue
+        try:
+            box = {k: float(f.get(k) or 0) for k in ("x", "y", "w", "h")}
+            page = int(f.get("page") or 0)
+        except (TypeError, ValueError):
+            continue
+        p = by_role.get(str(f.get("role") or ""))
+        out.append({"id": str(f.get("id") or ""), "type": str(f.get("type") or ""), "page": page, **box,
+                    "label": str(f.get("label") or "")[:80], "partyId": p.id if p else "",
+                    "state": "signed" if p is not None and p.status == "signed" else "waiting"})
+    return out
+
+
+@router.get("/requests/{rid}/document")
+def request_document(rid: str, user: dict = Depends(require_sender_read), db: Session = Depends(get_db)):
+    """The document an envelope carries, for the envelope panel: the SOURCE
+    pages (a short-lived link) with each field's place, signer and whether that
+    signer has signed. An authored template has no pages until it is sealed, so
+    its frozen wording comes back instead. Never the stamped copy and never a
+    value - the sealed PDF and its own gates are the only way to those."""
+    req = _sender_envelope(db, rid, user)
+    _require_pay_access(db, req, user)
+    by_role = {p.role_key: p for p in _parties(db, rid)}
+
+    def link(path: str) -> str:
+        if not path:
+            return ""
+        resp = _storage_signed_url(_DOC_BUCKET, path)
+        return resp.json().get("url", "") if resp.is_success else ""
+
+    docs, body, body_fields = [], [], []
+    if req.source == "template":
+        body = [str(para) for para in (req.body_snapshot or [])]
+        for f in _fields_in_body(req.body_snapshot or []):
+            p = by_role.get(f["role"])
+            body_fields.append({**f, "partyId": p.id if p else "",
+                                "state": "signed" if p is not None and p.status == "signed" else "waiting"})
+    elif req.pdf_storage_path:
+        docs.append({"name": f"{req.title or 'Document'}.pdf", "url": link(req.pdf_storage_path),
+                     "fields": _field_marks(req.fields, by_role)})
+    for d in (req.documents or []):
+        if isinstance(d, dict):
+            docs.append({"name": d.get("name") or "document.pdf", "url": link(d.get("path", "")),
+                         "fields": _field_marks(d.get("fields"), by_role)})
+    return {"source": req.source or "", "documents": docs, "body": body, "bodyFields": body_fields}
+
+
+@router.get("/requests/{rid}/again")
+def request_again(rid: str, user: dict = Depends(require_sender), db: Session = Depends(get_db)):
+    """Send Again: what the Send wizard needs to start a NEW envelope from this
+    one - the same PDF, fields and recipients, each still open to change.
+    Nothing is sent and this envelope is not touched. Access codes are not
+    carried over (a code belongs to one envelope). An envelope another part of
+    Nexus sent (a Time Sheet, a hiring packet, a policy) is sent again from
+    there, where its record hears about it, and one made from a template
+    starts again from the template, which fills its own wording."""
+    req = _sender_envelope(db, rid, user)
+    _require_pay_access(db, req, user)
+    if (req.link_kind or "").strip():
+        raise HTTPException(409, "This envelope was sent from another part of Nexus - send it again from there")
+    if req.documents or req.source == "template":
+        raise HTTPException(409, "This envelope was made from a template - start it again from the template")
+    resp = _storage_signed_url(_DOC_BUCKET, req.pdf_storage_path) if req.pdf_storage_path else None
+    if resp is None or not resp.is_success:
+        raise HTTPException(409, "The document for this envelope is no longer kept - start a new send with the file")
+    file_url = resp.json().get("url", "")
+    parties = [{"roleKey": p.role_key, "name": p.name or "", "email": p.email or "",
+                "kind": p.kind or "internal", "partyRole": p.party_role or "signer",
+                "org": p.org or "", "title": p.title or "", "ordinal": p.ordinal}
+               for p in sorted(_parties(db, rid), key=lambda x: x.ordinal)]
+    return {"title": req.title or "", "source": "pdf",
+            "employeeId": req.employee_id or "", "candidateId": req.candidate_id or "",
+            "entityId": req.entity_id or "", "message": req.message or "",
+            "routing": req.routing or "sequential", "documentClass": req.document_class or "",
+            "governingLaw": req.governing_law or "", "parties": parties,
+            "fields": [f for f in (req.fields or []) if isinstance(f, dict)],
+            "fileUrl": file_url, "fileName": f"{_safe_filename(req.title or 'document')}.pdf"}
+
+
+class ExpirationIn(BaseModel):
+    expires_on: Optional[str] = ""
+
+
+@router.patch("/requests/{rid}/expiration")
+def change_expiration(rid: str, body: ExpirationIn, request: Request,
+                      user: dict = Depends(require_sender), db: Session = Depends(get_db)):
+    """Give an envelope that is still out a new last day, or none. The day is a
+    calendar day where the company works, as _check_expiry reads it, so today
+    is the earliest one. An envelope already expired, voided or finished is not
+    brought back by this - that is Send Again."""
+    db.query(HrSignRequest).filter(HrSignRequest.id == rid).with_for_update().first()
+    db.expire_all()
+    req = _sender_envelope(db, rid, user, manage=True)
+    _check_expiry(db, req)
+    if req.status != "pending":
+        raise HTTPException(409, f"Request is {req.status}")
+    new = (body.expires_on or "").strip()[:10]
+    if new:
+        try:
+            datetime.strptime(new, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(400, "Pick a date") from None
+        from zoneinfo import ZoneInfo
+        if new < datetime.now(ZoneInfo("America/Los_Angeles")).strftime("%Y-%m-%d"):
+            raise HTTPException(400, "The expiration date cannot be in the past")
+    old = str(req.expires_on or "")[:10]
+    if new != old:
+        req.expires_on = new
+        ip, ua = _client_meta(request)
+        said = (f"expires {_us_date_slash(new)}" if new else "no expiration date") + \
+               (f" (was {_us_date_slash(old)})" if old else " (had none)")
+        _log(db, rid, "expiration_changed", f"{said} - by {user['email']}", ip=ip, user_agent=ua)
+        db.commit()
+    return _ser_request(req, parties=_parties(db, rid))
 
 
 @router.post("/requests/{rid}/remind")
@@ -4183,6 +4334,7 @@ _HISTORY_LABELS = {
     "completed":    "Completed by all parties",
     "voided":       "Envelope voided",
     "expired":      "Envelope expired",
+    "expiration_changed": "Expiration date changed",
     "verified":     "Certificate verified",
 }
 # Our plumbing, not the transaction - these describe what the system did to
