@@ -4469,6 +4469,10 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
      --wk-live-tint  a soft wash: the today column, a live-mode pill
      --wk-live-line  a soft outline around a tint
      --wk-live-on    text on a solid --wk-live-ink fill (the Act As Exit only)
+     --wk-live-bar   the Act As bar's solid fill (components/ActAsBar.jsx),
+                     white text on it in BOTH themes - so it stays deep in dark,
+                     where --wk-live-ink turns pale. #ffffff on #B8480F 5.29,
+                     on Warm's #A8400C 6.07, on the cobalt #2338C4 7.9.
 
    A company whose brand color is itself orange / red (lib/brandAccent.js,
    liveCollides) gets the same family in cobalt, written by the injected brand
@@ -4502,6 +4506,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
   --wk-live-tint: #fdeee5;
   --wk-live-line: #f6c3a6;
   --wk-live-on:   #ffffff;
+  --wk-live-bar:  #b8480f;
 }
 [data-theme="dark"] {
   --wk-live:      #ff7a33;
@@ -4518,6 +4523,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
   --wk-live-ink:  #a8400c;
   --wk-live-tint: #fbe4d5;
   --wk-live-line: #efbe9f;
+  --wk-live-bar:  #a8400c;
   --wk-live-on:   #ffffff;
 }
 
@@ -7473,7 +7479,10 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
    start under it by its measured height (--nx-announce-h, set by
    FeatureBanner on its row), and the full-height views already subtract the
    same height. Above the menu, under every popup. */
-.feature-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 150; }
+.feature-banner { position: fixed; top: var(--nx-actas-h, 0px); left: 0; right: 0; z-index: 150; }
+/* Everything under the top bars follows ONE height: the Act As bar's
+   (--nx-actas-h, ActAsBar.jsx) plus this bar's (--nx-news-h). */
+:root { --nx-announce-h: calc(var(--nx-actas-h, 0px) + var(--nx-news-h, 0px)); }
 .main-content { padding-top: var(--nx-announce-h, 0px); }
 .top-header { top: var(--nx-announce-h, 0px); }
 .sidebar { top: var(--nx-announce-h, 0px); height: calc(100vh - var(--nx-announce-h, 0px)); }
@@ -7629,6 +7638,83 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
   .feature-banner-row::after { display: none; }
   .feature-banner-cta, .feature-banner-cta-arrow { transition: none; }
   .feature-banner-cta:hover, .feature-banner-cta:hover .feature-banner-cta-arrow { transform: none; }
+}
+
+/* ── Act As bar (components/ActAsBar.jsx, Neil, 12/02/2026) ────────────────
+   While acting as someone: fixed across the very top of the window, above
+   the left menu, the header and the New in Nexus bar (which moves down by
+   --nx-actas-h), on every screen. Solid live accent (--wk-live-bar, cobalt
+   for an orange / red brand), white words - every stop of the fill is the
+   token or deeper, so white keeps 5.29:1 and up. The one button is WHITE
+   with the bar's color as its words: orange is never a button. Title Case
+   label, no capitals, no pill, no close button, nothing loops. Under every
+   popup (a sheet's scrim dims it like the rest of the page). */
+.nx-actas-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 151;
+  color: #fff; font-family: var(--wk-font, 'Inter', sans-serif);
+  background:
+    radial-gradient(90% 220% at 0% 0%, rgba(255, 255, 255, .12), transparent 55%),
+    linear-gradient(100deg, color-mix(in srgb, var(--wk-live-bar) 84%, #000) 0%, var(--wk-live-bar) 45%, color-mix(in srgb, var(--wk-live-bar) 92%, #000) 100%);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .18), 0 1px 1px rgba(0, 0, 0, .14), 0 4px 10px -2px rgba(0, 0, 0, .2);
+  animation: nx-actas-in .32s var(--ease-out, cubic-bezier(.16, 1, .3, 1)) both;
+}
+@keyframes nx-actas-in { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: none; } }
+.nx-actas-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 9px max(12px, env(safe-area-inset-right, 0px)) 9px max(18px, env(safe-area-inset-left, 0px));
+  font-size: 14px; line-height: 1.35;
+}
+.nx-actas-avatar {
+  flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; background: #fff; color: var(--wk-live-bar);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+}
+.nx-actas-label { flex-shrink: 0; font-weight: 800; }
+.nx-actas-rule { flex-shrink: 0; width: 1px; height: 20px; background: rgba(255, 255, 255, .4); }
+.nx-actas-text { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .94); }
+.nx-actas-text b { color: #fff; font-weight: 700; }
+.nx-actas-dim { color: rgba(255, 255, 255, .82); }
+.nx-actas-exit {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px;
+  background: #fff; color: var(--wk-live-bar); border: 0; border-radius: 9px;
+  padding: 8px 14px; font: 700 13px var(--wk-font, 'Inter', sans-serif); cursor: pointer; white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .15);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.nx-actas-exit:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 0, 0, .2); }
+.nx-actas-exit:disabled { cursor: progress; opacity: .85; transform: none; }
+.nx-actas-exit:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* Switch Person: the quiet one - a white outline beside the solid Exit. Its
+   panel is the profile menu's Act As finder (.header-user-dropdown), hung
+   under the bar's right end. */
+.nx-actas-switch {
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: transparent; color: #fff; border: 0; border-radius: 9px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .6);
+  padding: 8px 14px; font: 700 13px var(--wk-font, 'Inter', sans-serif); cursor: pointer; white-space: nowrap;
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+.nx-actas-switch:hover, .nx-actas-switch[aria-expanded="true"] { background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85); }
+.nx-actas-switch:disabled { cursor: progress; opacity: .85; }
+.nx-actas-switch:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.nx-actas-pop { right: 12px; top: calc(100% + 6px); width: min(300px, calc(100vw - 24px)); color: var(--ink); font-size: 13px; line-height: 1.4; }
+.nx-actas-short { display: none; }
+@media (max-width: 640px) {
+  .nx-actas-row { padding: 8px max(8px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); gap: 10px; font-size: 13px; }
+  .nx-actas-long { display: none; }
+  .nx-actas-short { display: inline; }
+  .nx-actas-text { white-space: normal; }
+  .nx-actas-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nx-actas-exit { height: 40px; padding: 0 14px; }
+  .nx-actas-switch { width: 40px; height: 40px; padding: 0; }
+  .nx-actas-avatar { display: none; }   /* the room goes to "ends 2:17 PM" beside Switch and Exit */
+  .nx-actas-pop { right: 8px; }
+}
+@media print { .nx-actas-bar { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .nx-actas-bar { animation: none; }
+  .nx-actas-exit, .nx-actas-switch { transition: none; }
+  .nx-actas-exit:hover { transform: none; }
+  .nx-actas-pop { animation: none; }
 }
 
 /* ── Business Intelligence board (Oct 13 2026) ──────────────────────────────

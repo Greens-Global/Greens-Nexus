@@ -214,18 +214,19 @@ export default function FeatureBanner({ activeView, onNavigate }) {
 
   // The full-height views (Tasks, Tickets, What's New, PDF Tools) size
   // themselves to the viewport under the header; --nx-announce-h takes this
-  // bar's height off them too. It is measured on the ROW - its natural
+  // bar's height off them too (style.css adds this bar's --nx-news-h to the
+  // Act As bar's --nx-actas-h above it). It is measured on the ROW - its natural
   // height, which does not animate - so the heavy views relayout once when
   // the bar arrives and once when it goes, not on every frame of the fold.
   useLayoutEffect(() => {
     const root = document.documentElement;
     const el = rowRef.current;
     if (!visible || !el) return undefined;
-    const set = () => root.style.setProperty('--nx-announce-h', `${el.offsetHeight}px`);
+    const set = () => root.style.setProperty('--nx-news-h', `${el.offsetHeight}px`);
     set();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(set);
     ro?.observe(el);
-    return () => { ro?.disconnect(); root.style.removeProperty('--nx-announce-h'); };
+    return () => { ro?.disconnect(); root.style.removeProperty('--nx-news-h'); };
   }, [visible, mode]);
 
   if (!visible) return null;
