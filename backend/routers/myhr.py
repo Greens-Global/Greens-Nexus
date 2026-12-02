@@ -66,7 +66,22 @@ def _profile_dict(e: NexusEmployee, db: Session) -> dict:
         # Directory works out for them until they do.
         "timeZone": person_zone.of(e), "workStart": e.work_start or "", "workEnd": e.work_end or "",
         "detectedTimeZone": _detected_zone(db, e),
+        # My Documents > Employee Handbook (Neil, 12/02/2026): California
+        # employees only (employee_handbook.py). handbookFolder = its files
+        # are listed by GET /myhr/handbook; handbookUrl = a share link that
+        # opens in a new tab. Neither for everyone else.
+        **_handbook(db, e),
     }
+
+
+def _handbook(db: Session, e: NexusEmployee) -> dict:
+    try:
+        import employee_handbook as eh
+        return {"handbookUrl": eh.link_for(db, e), "handbookFolder": bool(eh.folder_for(db, e))}
+    except Exception:   # noqa: BLE001 - one section of My Documents, never a failed profile
+        import logging
+        logging.getLogger(__name__).exception("employee handbook check failed")
+        return {"handbookUrl": "", "handbookFolder": False}
 
 
 def _detected_zone(db: Session, e: NexusEmployee) -> str:
@@ -1230,6 +1245,20 @@ def my_egnyte_documents(user: dict = Depends(get_current_user), db: Session = De
     return cache.myhr_egnyte_docs.get_or_load(user["email"].lower(), load)
 
 
+@router.get("/handbook")
+def my_handbook(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The Employee Handbook folder's files, for a California employee (Neil,
+    12/02/2026). Everyone else gets an empty list - never a 403 that says the
+    handbook exists. Each file opens through /myhr/egnyte-documents/file."""
+    import employee_handbook
+    try:
+        emp = _me(db, user["email"])
+    except HTTPException:
+        return {"available": True, "files": []}
+    files = employee_handbook.files_for(db, emp)
+    return {"available": files is not None, "files": files or []}
+
+
 @router.get("/egnyte-documents/file")
 def my_egnyte_document_file(path: str, inline: bool = False, user: dict = Depends(get_current_user),
                             db: Session = Depends(get_db)):
@@ -1240,11 +1269,15 @@ def my_egnyte_document_file(path: str, inline: bool = False, user: dict = Depend
     if not svc.configured():
         raise HTTPException(503, "Egnyte is not connected")
     emp = _me(db, user["email"])
-    res = wiring.resolve_person_folder("people.person-folder", emp, db)
-    folder = res["folder"]
     want = svc.norm(path)
-    if not folder or not want.startswith(svc.norm(folder) + "/") or wiring.is_excluded_path(folder, want):
-        raise HTTPException(403, "That file is not in your documents folder")
+    # The Employee Handbook's files are read here too (12/02/2026), for the
+    # people who may see the handbook and nobody else (employee_handbook.may_read).
+    import employee_handbook
+    if not employee_handbook.may_read(db, emp, want):
+        res = wiring.resolve_person_folder("people.person-folder", emp, db)
+        folder = res["folder"]
+        if not folder or not want.startswith(svc.norm(folder) + "/") or wiring.is_excluded_path(folder, want):
+            raise HTTPException(403, "That file is not in your documents folder")
     content = svc.read_file(want)
     name = want.rsplit("/", 1)[-1] or "download"
     # inline=true asks to VIEW rather than download - same allowlist as

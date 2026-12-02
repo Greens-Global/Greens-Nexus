@@ -4015,3 +4015,7 @@ api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/invest
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
 api.nexusMcpTokenCreate = (label) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label }) });
 api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+// Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
+api.employeeHandbook = () => req('/hr/employee-handbook');
+api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
+api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
