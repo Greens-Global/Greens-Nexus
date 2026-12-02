@@ -1,5 +1,6 @@
-import { Eye, Globe, Phone, Navigation, ArrowUp, ArrowDown } from 'lucide-react'
-import { formatNumber, pctChange } from '../shared/utils'
+import { Eye, Globe, Phone, Navigation } from 'lucide-react'
+import { comparison, formatNumber } from '../shared/utils'
+import Delta from '../shared/Delta'
 import { C } from '../theme'
 
 function Card({
@@ -16,10 +17,7 @@ function Card({
         <div style={{ width: 28, height: 28, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: color.color, background: color.background }}>
           <Icon size={14} />
         </div>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 11, fontWeight: 600, color: delta >= 0 ? C.emerald600 : C.red500 }}>
-          {delta >= 0 ? <ArrowUp size={11} /> : <ArrowDown size={11} />}
-          {Math.abs(delta).toFixed(1)}%
-        </span>
+        <Delta change={delta} />
       </div>
       <div style={{ fontSize: 12, color: C.gray500, marginBottom: 4, lineHeight: 1.25 }}>{label}</div>
       <div style={{ fontSize: 18, fontWeight: 600, color: C.gray900, lineHeight: 1.25, marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
@@ -37,7 +35,7 @@ export default function ProfileStatCards({ current, previous, platform = 'google
         color={{ color: C.blue600, background: C.blue50 }}
         label="Total Profile Views"
         value={formatNumber(current.totalViews)}
-        delta={pctChange(current.totalViews, previous.totalViews)}
+        delta={comparison(current.totalViews, previous.totalViews)}
         caption={`${formatNumber(current.mapsViews)} ${primaryLabel} · ${formatNumber(current.searchViews)} Search`}
       />
       <Card
@@ -45,7 +43,7 @@ export default function ProfileStatCards({ current, previous, platform = 'google
         color={{ color: C.purple600, background: C.purple50 }}
         label="Website Clicks"
         value={formatNumber(current.websiteClicks)}
-        delta={pctChange(current.websiteClicks, previous.websiteClicks)}
+        delta={comparison(current.websiteClicks, previous.websiteClicks)}
         caption="From your Business Profile"
       />
       <Card
@@ -53,7 +51,7 @@ export default function ProfileStatCards({ current, previous, platform = 'google
         color={{ color: C.emerald600, background: C.emerald50 }}
         label="Calls"
         value={formatNumber(current.callClicks)}
-        delta={pctChange(current.callClicks, previous.callClicks)}
+        delta={comparison(current.callClicks, previous.callClicks)}
         caption="Call button taps"
       />
       <Card
@@ -61,7 +59,7 @@ export default function ProfileStatCards({ current, previous, platform = 'google
         color={{ color: C.amber600, background: C.amber50 }}
         label="Direction Requests"
         value={formatNumber(current.directionRequests)}
-        delta={pctChange(current.directionRequests, previous.directionRequests)}
+        delta={comparison(current.directionRequests, previous.directionRequests)}
         caption="Taps for driving directions"
       />
     </div>

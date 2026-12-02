@@ -21,12 +21,14 @@ import base64
 import csv
 import hashlib
 import io
+import ipaddress
 import json
 import math
 import os
 import secrets
 import re
 import uuid
+from time import monotonic as _monotonic
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional
@@ -77,6 +79,7 @@ import india_contractor_pay
 import workflows
 from shift_day import shift_day as _shift_day, shift_bounds_by_day as _shift_bounds_by_day
 import shift_log
+import scheduled_punch_out
 import shift_group_departments as _sgd
 
 router = APIRouter(prefix="/timeclock", tags=["timeclock"])
@@ -559,6 +562,97 @@ def _has_coords(lat, lng) -> bool:
         return False
 
 
+# A fix rougher than this is a computer's network guess, not GPS: a phone or a
+# laptop with GPS reads 4-50 m; a desktop's Wi-Fi / IP estimate 150 m or worse
+# (Miranda at GS Murrieta, Nov 2026: 176-239 m, always ~400 m from the store).
+ROUGH_FIX_M = 100
+
+
+def _ip_in(ip: str, spec: str) -> bool:
+    """The address is one of a site's office addresses (IPs or CIDRs,
+    separated by commas or spaces). An IPv4 address seen as IPv6
+    (::ffff:a.b.c.d) still matches."""
+    try:
+        addr = ipaddress.ip_address((ip or "").strip())
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    for part in re.split(r"[,\s]+", spec or ""):
+        try:
+            if part and addr in ipaddress.ip_network(part, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+# Nexus learns each location's office network by itself (Pranshu, 12/01/2026:
+# "it is not feasible for admins ... to save the internet address for all
+# locations"): an address is a location's when PRECISE GPS punches from it put
+# people inside that location's fence - at least LEARN_MIN_PEOPLE different
+# people or LEARN_MIN_DAYS different days in the last LEARN_WINDOW_DAYS - and
+# no precise punch from it ever landed outside a fence. A phone carrier's
+# shared address (one person, one day, seen all over a region) never
+# qualifies; a rough punch never teaches, so the rule cannot feed itself.
+# Prod, 12/01/2026: every store's address qualifies (Temecula 5 people / 29
+# days, Escondido 3 / 35, Murrieta 2 / 2); carrier addresses are 1 / 1.
+LEARN_WINDOW_DAYS = 60
+LEARN_MIN_PEOPLE = 2
+LEARN_MIN_DAYS = 3
+_LEARN_TTL_SEC = 600
+_learned_cache: dict = {}   # ip -> (expires, frozenset of site ids); per worker
+
+
+def _learned_site_ids(db: Session, ip: str) -> frozenset:
+    """The sites this address has been learned for (see LEARN_*)."""
+    now = _monotonic()
+    hit = _learned_cache.get(ip)
+    if hit and hit[0] > now:
+        return hit[1]
+    since = (datetime.now(timezone.utc) - timedelta(days=LEARN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    rows = (db.query(TimePunch.work_site_id, TimePunch.geo_status, TimePunch.employee_email, TimePunch.local_date)
+            .filter(TimePunch.ip == ip, TimePunch.voided == 0, TimePunch.at >= since,
+                    TimePunch.lat != "", TimePunch.accuracy_m > 0, TimePunch.accuracy_m <= ROUGH_FIX_M)
+            .all())
+    seen: dict = {}
+    shared = False
+    for site_id, status, email, day in rows:
+        if status in ("out_of_fence", "no_site"):
+            shared = True          # precise GPS put someone elsewhere on this address
+            break
+        if status == "in_fence" and site_id:
+            people, days = seen.setdefault(site_id, (set(), set()))
+            people.add((email or "").lower())
+            days.add(day)
+    ids = frozenset() if shared else frozenset(
+        sid for sid, (people, days) in seen.items()
+        if len(people) >= LEARN_MIN_PEOPLE or len(days) >= LEARN_MIN_DAYS)
+    if len(_learned_cache) > 5000:
+        _learned_cache.clear()
+    _learned_cache[ip] = (now + _LEARN_TTL_SEC, ids)
+    return ids
+
+
+def _site_by_ip(ctx: dict, ip: str):
+    """The site whose office network this punch came from - learned from its
+    punches, or typed as its Office Internet Address - or None. Only the
+    person's company sites count; among several, one of their own wins."""
+    learned = ctx["learn"](ip) if ctx.get("learn") else frozenset()
+    mine = ctx.get("mine") or set()
+    hits = [s for s in ctx.get("all_sites") or []
+            if s.id in learned or _ip_in(ip, getattr(s, "office_ips", "") or "")]
+    hits.sort(key=lambda s: (s.id not in mine, s.name or ""))
+    return hits[0] if hits else None
+
+
+def _on_office_network(site, plat=None, plng=None) -> dict:
+    d = 0
+    if plat is not None and _has_fence(site):
+        d = int(round(_haversine_m(plat, plng, float(site.latitude), float(site.longitude))))
+    return {"geo_status": "in_fence", "work_site_id": site.id, "work_site_name": site.name or "", "distance_m": d}
+
+
 def _location_trail_on(db: Session, email: str) -> bool:
     """Location Trail While Clocked In is on for this person's company
     (routers/location_trail.py stores the web pings)."""
@@ -596,12 +690,13 @@ def _geo_context(db: Session, email: str = "") -> dict:
         if missing:
             sites += db.query(HrWorkSite).filter(HrWorkSite.id.in_(missing)).all()
     return {"sites": [s for s in sites if _has_fence(s)], "mine": mine,
+            "all_sites": sites, "learn": lambda ip: _learned_site_ids(db, ip),
             "remote": bool(emp and (emp.work_remote or 0)),
             # Hybrid (work_remote 2): remote allowed, but at a site the BOD/EOD tag names it.
             "hybrid": bool(emp and int(emp.work_remote or 0) == 2)}
 
 
-def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
+def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict, ip: str = "") -> dict:
     """Where ONE punch was, judged on its own coordinates.
 
     - Inside any company site's fence -> in_fence AT THAT SITE. Where fences
@@ -617,10 +712,17 @@ def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
     than 500 m is too rough to put the punch AT a site (low_accuracy) - unless
     even the whole error circle misses every fence, which is a certain Out of
     Location (a laptop 70 km away with a +/-2 km IP fix is not "approximately"
-    at the office)."""
+    at the office).
+    A ROUGH fix (worse than ROUGH_FIX_M - a computer with no GPS) made from
+    a site's office internet address is at that site (Pranshu, 12/01/2026).
+    A precise fix is never overruled by the network: GPS decides."""
     remote = ctx.get("remote")
     mine = ctx.get("mine") or set()
     acc = max(0, int(accuracy_m or 0))
+    if acc > ROUGH_FIX_M and ip:
+        office = _site_by_ip(ctx, ip)
+        if office is not None:
+            return _on_office_network(office, plat, plng)
     nearest = None      # (distance, site)
     inside = None       # (not mine, distance, site)
     maybe_inside = False
@@ -647,14 +749,20 @@ def _judge(plat: float, plng: float, accuracy_m: int, ctx: dict) -> dict:
             "work_site_id": s.id, "work_site_name": s.name or "", "distance_m": int(round(d))}
 
 
-def _geofence(db: Session, lat, lng, accuracy_m: int, email: str = "", ctx: dict = None) -> dict:
+def _geofence(db: Session, lat, lng, accuracy_m: int, email: str = "", ctx: dict = None, ip: str = "") -> dict:
     """Soft-gate verdict for a punch (see _judge). Pass `ctx` (_geo_context)
-    when judging many punches for one person."""
-    try:
-        plat, plng = float(lat), float(lng)
-    except (TypeError, ValueError):
+    when judging many punches for one person, and the punch's `ip` so a
+    computer with no GPS on a site's office network reads as at the site.
+    No coordinates: that site when the address matches, else no_location -
+    the CALLER keeps "Location Off" for a browser with location blocked
+    (never overruled by the network: Pranshu, 12/01/2026)."""
+    if not _has_coords(lat, lng):
+        if ip:
+            office = _site_by_ip(ctx if ctx is not None else _geo_context(db, email), ip)
+            if office is not None:
+                return _on_office_network(office)
         return dict(_NO_LOCATION)
-    return _judge(plat, plng, accuracy_m, ctx if ctx is not None else _geo_context(db, email))
+    return _judge(float(lat), float(lng), accuracy_m, ctx if ctx is not None else _geo_context(db, email), ip=ip)
 
 
 def _manager_set_site(p) -> bool:
@@ -684,7 +792,7 @@ def _live_geo(db: Session, email: str, punches: list) -> dict:
     ctx = _geo_context(db, email)
     out = {}
     for p in todo:
-        g = _geofence(db, p.lat, p.lng, int(p.accuracy_m or 0), ctx=ctx)
+        g = _geofence(db, p.lat, p.lng, int(p.accuracy_m or 0), ctx=ctx, ip=p.ip or "")
         if g["geo_status"] != "no_location":
             out[p.id] = g
     return out
@@ -1216,6 +1324,18 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
                                      "warnBeforeMin": _thr}
         except Exception as e:   # a hint only - never fail the clock for it
             print(f"[early_punch] status hint skipped for {email}: {e}")
+    # An approved Time Sheet still waiting on this person's signature: the
+    # client asks "Sign it now?" AFTER a clock-in lands - never before, never
+    # a blocked punch (timesheet_due.unsigned; Pranshu, 12/01/2026).
+    sign_wait = None
+    try:
+        import timesheet_due
+        _sw = timesheet_due.sign_waiting(db, email)
+        if _sw:
+            sign_wait = {"label": _sw["label"], "approver": _sw["approver"], "days": _sw["days"],
+                         "start": _sw["start"], "payType": _sw["payType"]}
+    except Exception as e:   # a hint only - never fail the clock for it
+        print(f"[timeclock] sign hint skipped for {email}: {e}")
     return {
         "lastPunch": _serialize(last) if last else None,
         "eodRequired": _open and has_eod is None and not _bod_ex,
@@ -1236,6 +1356,8 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
         # {shiftStartUtc, shiftStart, warnBeforeMin} before the first clock-in
         # of a day with an expected start, else null (see above).
         "earlyWarning": early_warning,
+        # {label, approver, days, start, payType} or null (see above).
+        "signWaiting": sign_wait,
         # Today's expected shift for the clock's shift track (start -> end,
         # orange while clocked in): {start, end (HH:MM in the shift's zone),
         # startUtc, endUtc, source: scheduled | preset, date (its work date)},
@@ -1248,6 +1370,8 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
         # Role-flagged people skip EVERY message prompt (BOD, EOD, break start/
         # end) - punches go straight through (Neil, Aug 25).
         "bodExempt": _bod_ex,
+        # Schedule Punch Out (private): null for everyone but its three people.
+        "scheduledOut": scheduled_punch_out.status_for(db, user),
         # Salaried/exempt people (Charmi, Aug 21): the client hides the punch
         # card and every "hours this week" surface. Set on the person's role in
         # Settings > Access (Visesh, Oct 2).
@@ -1351,6 +1475,14 @@ def punch(body: PunchIn, request: Request,
             # stays for older clients.
             raise HTTPException(409, {"code": "stale_open_shift", "message": _msg, "text": _msg})
         raise HTTPException(409, f"Can't punch '{body.kind}' right now - allowed: {', '.join(allowed)}")
+    if body.kind == "out":
+        # A held punch out (scheduled_punch_out.py) is cancelled first, never raced.
+        _held = scheduled_punch_out.held(db, email)
+        if _held:
+            _t = _parse_iso(_held.scheduled_out) - timedelta(minutes=body.tz_offset_min or 0)
+            _m = (f"Your punch out is scheduled for {_t.strftime('%I:%M %p').lstrip('0')} on "
+                  f"{_t.strftime('%m/%d/%Y')}. Cancel it on the Time Clock page to punch out now.")
+            raise HTTPException(409, {"code": "punch_out_scheduled", "message": _m})
     # Beginning / End-of-day messages are POLICY, enforced here for every
     # surface (Neil, Oct 16: "enforced per policy everywhere based on roles"),
     # not only by whichever screen the person punched from. Roles flagged
@@ -1420,10 +1552,9 @@ def punch(body: PunchIn, request: Request,
         prev = _parse_iso(last.at)
         if prev and (datetime.now(timezone.utc) - prev).total_seconds() < 60:
             raise HTTPException(409, "Duplicate punch - you just did that.")
-    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
-    if not _has_coords(body.lat, body.lng):
-        geo = dict(_LOCATION_OFF if body.location_off else _NO_LOCATION)
     ip, ua = _client_meta(request)
+    geo = (dict(_LOCATION_OFF) if body.location_off and not _has_coords(body.lat, body.lng)
+           else _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=ip))
     row = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind=body.kind, at=at,
                     local_date=_local_date(at, body.tz_offset_min or 0),
                     tz_offset_min=body.tz_offset_min or 0,
@@ -1522,7 +1653,7 @@ def punch_location(body: PunchLocationIn, user: dict = Depends(get_current_user)
     row = _unlocated_clock_in(db, email, LOCATION_FIX_WINDOW)
     if row is None:
         return {"updated": False}
-    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
+    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=row.ip or "")
     row.lat, row.lng = body.lat.strip()[:24], body.lng.strip()[:24]
     row.accuracy_m = max(0, int(body.accuracy_m or 0))
     for k, v in geo.items():
@@ -3664,24 +3795,21 @@ def _policy_dict(p: MonitoringPolicy) -> dict:
     }
 
 
-def _is_monitoring_exempt(db: Session, email: str) -> bool:
-    """True when the person belongs to any group flagged monitoring_exempt - used
-    for leadership, who clock in without sharing a screen and are not captured."""
-    gids = [m.group_id for m in db.query(NexusGroupMember.group_id)
-            .filter(NexusGroupMember.email == email).all()]
-    if not gids:
-        return False
-    return db.query(NexusGroup.id).filter(
-        NexusGroup.id.in_(gids), NexusGroup.monitoring_exempt == 1).first() is not None
+# The three Time Clock exemptions (monitoring_exempt, bod_exempt,
+# time_tracking_exempt) are set on a role / access group in Settings > Access
+# (Visesh, Oct 2) AND, since 12/01/2026 (Pranshu), on one person in People >
+# Time & Scheduling - the same column name on nexus_employees. A person is
+# exempt when their own flag or ANY group they belong to says so.
+def own_exempt(db: Session, email: str, flag: str) -> bool:
+    """True when the person's own record carries `flag` (People > Time & Scheduling)."""
+    em = (email or "").strip().lower()
+    return bool(em) and db.query(NexusEmployee.id).filter(
+        func.lower(NexusEmployee.work_email) == em, getattr(NexusEmployee, flag) == 1).first() is not None
 
 
-def time_tracking_exempt_via(db: Session, email: str) -> str:
-    """The name of the role / access group that makes this person exempt from
-    time tracking, or "" when they are tracked. Exempt = no time clock and no
-    timesheet (salaried leadership). Set per role in Settings > Access beside
-    the screen-share exemption (Visesh, Oct 2) - payroll_rates.time_tracking_exempt
-    is a legacy column and is no longer read. Any group the person belongs to
-    counts; a job role is named in preference to a plain access group."""
+def exempt_via(db: Session, email: str, flag: str) -> str:
+    """The name of the role / access group whose `flag` covers this person, or
+    "". A job role is named in preference to a plain access group."""
     em = (email or "").strip().lower()
     if not em:
         return ""
@@ -3689,38 +3817,50 @@ def time_tracking_exempt_via(db: Session, email: str) -> str:
             .filter(func.lower(NexusGroupMember.email) == em).all()]
     if not gids:
         return ""
-    rows = db.query(NexusGroup).filter(
-        NexusGroup.id.in_(gids), NexusGroup.time_tracking_exempt == 1).all()
+    rows = db.query(NexusGroup).filter(NexusGroup.id.in_(gids), getattr(NexusGroup, flag) == 1).all()
     if not rows:
         return ""
     rows.sort(key=lambda g: (0 if getattr(g, "is_job_role", 0) else 1, (g.name or "").lower()))
     return rows[0].name or "a role"
 
 
+def _is_exempt(db: Session, email: str, flag: str) -> bool:
+    return own_exempt(db, email, flag) or bool(exempt_via(db, email, flag))
+
+
+def _is_monitoring_exempt(db: Session, email: str) -> bool:
+    """Leadership and the like: clock in without sharing a screen, never captured."""
+    return _is_exempt(db, email, "monitoring_exempt")
+
+
+def time_tracking_exempt_via(db: Session, email: str) -> str:
+    """The role / access group that makes this person exempt from time tracking
+    (no time clock, no timesheet), or "" - their own flag is not a group, so
+    "" with is_time_tracking_exempt True means it is set on the person.
+    payroll_rates.time_tracking_exempt is a legacy column and is no longer read."""
+    return exempt_via(db, email, "time_tracking_exempt")
+
+
 def is_time_tracking_exempt(db: Session, email: str) -> bool:
-    """True when any group the person belongs to has time_tracking_exempt=1."""
-    return bool(time_tracking_exempt_via(db, email))
+    """True when the person, or any group they belong to, is time-tracking exempt."""
+    return _is_exempt(db, email, "time_tracking_exempt")
 
 
 def time_tracking_exempt_emails(db: Session) -> set:
-    """Every exempt member's email (lowercase), in two queries - for list views."""
+    """Every exempt person's email (lowercase), in three queries - for list views."""
+    out = {(e.work_email or "").strip().lower() for e in db.query(NexusEmployee.work_email)
+           .filter(NexusEmployee.time_tracking_exempt == 1).all() if e.work_email}
     gids = [g.id for g in db.query(NexusGroup.id).filter(NexusGroup.time_tracking_exempt == 1).all()]
-    if not gids:
-        return set()
-    return {(m.email or "").strip().lower() for m in db.query(NexusGroupMember.email)
-            .filter(NexusGroupMember.group_id.in_(gids)).all() if m.email}
+    if gids:
+        out |= {(m.email or "").strip().lower() for m in db.query(NexusGroupMember.email)
+                .filter(NexusGroupMember.group_id.in_(gids)).all() if m.email}
+    return out
 
 
 def _is_bod_exempt(db: Session, email: str) -> bool:
-    """True when the person belongs to any group/role flagged bod_exempt - they
-    skip the Beginning/End-of-day and break message prompts entirely (Neil,
+    """Skip the Beginning/End-of-day and break message prompts entirely (Neil,
     Aug 25: field workers who cannot type were blocked from clocking in)."""
-    gids = [m.group_id for m in db.query(NexusGroupMember.group_id)
-            .filter(NexusGroupMember.email == email).all()]
-    if not gids:
-        return False
-    return db.query(NexusGroup.id).filter(
-        NexusGroup.id.in_(gids), NexusGroup.bod_exempt == 1).first() is not None
+    return _is_exempt(db, email, "bod_exempt")
 
 
 _AGENT_FRESH_SEC = 180   # heartbeat is 60s; tolerate ~2 missed beats
@@ -6481,9 +6621,7 @@ def track_clock(body: TrackClockIn, request: Request, dev: AgentDevice = Depends
     if body.kind not in _allowed_kinds(_effective_last_kind(last)):
         raise HTTPException(409, f"Can't clock '{body.kind}' right now.")
     now = _now_iso()
-    geo = (_geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email)
-           if (body.lat or "").strip() else
-           {"geo_status": "no_location", "work_site_id": "", "work_site_name": "", "distance_m": 0})
+    geo = _geofence(db, body.lat, body.lng, body.accuracy_m or 0, email=email, ip=_client_meta(request)[0])
     _row = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind=body.kind, at=now,
                      local_date=_local_date(now, body.tz_offset_min or 0),
                      tz_offset_min=body.tz_offset_min or 0,
@@ -6932,6 +7070,7 @@ def update_shift(shift_id: str, body: ShiftIn, user: dict = Depends(require_shif
         s.company_id = new_company
     _check_hhmm(body.start_hhmm, body.end_hhmm)
     _check_span(body.start_hhmm, body.end_hhmm)
+    old = ((s.start_hhmm or "")[:5], (s.end_hhmm or "")[:5], (s.timezone or "").strip() or _team_tz(db))
     s.name = body.name.strip()[:80]
     s.code = (body.code or "").strip()[:12]
     s.start_hhmm = body.start_hhmm[:5]
@@ -6939,22 +7078,49 @@ def update_shift(shift_id: str, body: ShiftIn, user: dict = Depends(require_shif
     s.days = body.days[:40]
     s.grace_min = max(0, int(body.grace_min or 0))
     s.color = (body.color or "#2563eb")[:9]
-    old_tz = (s.timezone or "").strip() or _team_tz(db)
     s.timezone = _valid_tz(body.timezone)
-    if s.timezone != old_tz:
-        # Placements are stamped with the type's zone when made; one still on the
-        # old zone follows the fix (11/12/2026: an India shift placed while the type
-        # said Pacific showed 8 AM - 4 PM). From yesterday on - past days keep theirs.
-        since = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
-        (db.query(ScheduledShift)
-         .filter(ScheduledShift.shift_id == s.id, ScheduledShift.timezone == old_tz,
-                 ScheduledShift.work_date >= since)
-         .update({ScheduledShift.timezone: s.timezone}, synchronize_session=False))
+    moved = _carry_type_to_placements(db, s, old, user["email"])
     s.break_min = _clamp_break(body.break_min)   # new placements only; placed shifts keep theirs
     if body.group_ids is not None:
         s.group_ids = _clean_shift_groups(db, body.group_ids)
     db.commit()
-    return _shift_dict(s)
+    return {**_shift_dict(s), "placementsUpdated": moved}
+
+
+def _carry_type_to_placements(db: Session, s: Shift, old: tuple, actor: str) -> int:
+    """A shift type's new times / zone carry to its placements from today (the
+    type's own day) on (Pranshu, 11/21/2026: "it should change the same in shifts
+    of that day and the future dates"; the zone alone since 11/12/2026). A
+    placement follows a field only while it still has the type's OLD value - a
+    time or zone picked by hand for one day stays, past days keep theirs, a
+    weather call's times stay. Each moved shift is logged and its Outlook event
+    follows. Returns how many moved."""
+    import shift_expect
+    old_start, old_end, old_tz = old
+    times_moved = (old_start, old_end) != (s.start_hhmm, s.end_hhmm)
+    if not times_moved and old_tz == s.timezone:
+        return 0
+    today = datetime.now(timezone.utc).astimezone(shift_expect.zone(s.timezone)).date().isoformat()
+    moved = []
+    for r in (db.query(ScheduledShift)
+              .filter(ScheduledShift.shift_id == s.id, ScheduledShift.work_date >= today).all()):
+        if r.pending_delete or (r.weather_status or ""):
+            continue
+        before = shift_log.snapshot(r)
+        if old_tz != s.timezone and (r.timezone or "").strip() == old_tz:
+            r.timezone = s.timezone
+        if times_moved and (r.start_hhmm, r.end_hhmm) == (old_start, old_end):
+            r.start_hhmm, r.end_hhmm = s.start_hhmm, s.end_hhmm
+        after = shift_log.snapshot(r)
+        if after != before:
+            shift_log.record(db, "edited", r, actor, before=before, after=after,
+                             reason=f"Shift type {s.name} changed in Settings")
+            moved.append(r)
+    published = [r.id for r in moved if r.published and r.employee_email]
+    if published:
+        import shift_calendar
+        shift_calendar.enqueue(db, published)
+    return len(moved)
 
 
 @router.delete("/shifts/{shift_id}")
@@ -9335,7 +9501,11 @@ def copy_schedule(body: CopyScheduleIn, user: dict = Depends(require_schedule_wr
                 activities_json=(json.dumps(src["activities"])
                                  if src.get("activities") and body.include_activities else ""),
                 color=src.get("ownColor") or "",
-                group_id=src.get("groupId") or "", timezone=getattr(row, "timezone", "") or "",
+                # A typed shift lands on the type's CURRENT zone: a past week keeps the zone
+                # it ran on, and copying it forward brought a type's old zone back (11/19/2026).
+                group_id=src.get("groupId") or "",
+                timezone=(((presets[src["shiftId"]].timezone or "").strip() if src["shiftId"] in presets else "")
+                          or getattr(row, "timezone", "") or ""),
                 jobsite=src.get("jobsite") or "",
                 published=0, created_by=user["email"], created_at=now)
             db.add(new_row)
@@ -12804,6 +12974,14 @@ class BodIn(BaseModel):
     # at most once, so the browser can retry a POST whose outcome it never saw
     # (network drop, 5xx) instead of dropping the message - see bodQueue.js.
     id: Optional[str] = ""
+    # Schedule Punch Out (private, scheduled_punch_out.py): an EOD held until
+    # this time, when it punches out and posts. '' = now, as always.
+    schedule_out_at: Optional[str] = ""
+    # Where the person is as they schedule it; the clock-out is stamped with it.
+    lat: Optional[str] = ""
+    lng: Optional[str] = ""
+    accuracy_m: Optional[int] = 0
+    location_off: Optional[bool] = False
 
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -12828,19 +13006,60 @@ def _where_label(geo: dict, ctx: dict) -> str:
 
 
 @router.get("/where")
-def where_label(lat: str = "", lng: str = "", accuracy_m: int = 0, location_off: bool = False,
+def where_label(lat: str = "", lng: str = "", accuracy_m: int = 0, location_off: bool = False, request: Request = None,
                 user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The BOD/EOD composer's location tag for the caller's current position.
     No position (Oct 20): "Location Off" when the browser blocks location,
     else "No Location" - the same words as the Time Sheet, never a blank."""
     ctx = _geo_context(db, user["email"])
-    if not ctx.get("remote") and not _has_coords(lat, lng):
-        return {"label": _OFF_SITE_LABEL["location_off" if location_off else "no_location"]}
-    return {"label": _where_label(_geofence(db, lat, lng, accuracy_m, ctx=ctx), ctx)}
+    geo = (dict(_LOCATION_OFF) if location_off and not _has_coords(lat, lng)
+           else _geofence(db, lat, lng, accuracy_m, ctx=ctx, ip=_client_meta(request)[0]))
+    if not ctx.get("remote") and geo["geo_status"] in ("location_off", "no_location"):
+        return {"label": _OFF_SITE_LABEL[geo["geo_status"]]}
+    return {"label": _where_label(geo, ctx)}
+
+
+def _day_report(db: Session, row, tz: int) -> None:
+    # A real BOD/EOD (not the "already sent elsewhere" skip marker) tells the
+    # manager in ONE day report per person, rewritten as the day goes (Neil,
+    # Oct 14 2026): "Beginning of Day - Amy" with her message when she clocks
+    # in, then the same notice becomes "End of Day - Amy" with both messages
+    # when she clocks out - unread again, back at the top.
+    if row.kind in ("bod", "eod") and row.message != "(sent outside Nexus)":
+        emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == row.employee_email).first()
+        if emp and emp.manager_email:
+            name = f"{emp.first_name} {emp.last_name}".strip() or row.employee_email
+            day = [r for r in (db.query(TimeBod)
+                               .filter(TimeBod.employee_email == row.employee_email,
+                                       TimeBod.local_date == row.local_date,
+                                       TimeBod.kind.in_(("bod", "eod")))
+                               .filter(TimeBod.id != row.id).all())
+                   if (r.message or "") != "(sent outside Nexus)"] + [row]
+
+            def _at(r):
+                t = _parse_iso(r.created_at)
+                return (t - timedelta(minutes=tz)).strftime("%I:%M %p").lstrip("0") if t else ""
+
+            def _line(k, label):
+                r = max((x for x in day if x.kind == k), key=lambda x: x.created_at or "", default=None)
+                if not r:
+                    return ""
+                msg = " ".join((r.message or "").split())
+                msg = msg if len(msg) <= 220 else msg[:217].rstrip() + "..."
+                return f"{label}, {_at(r)}: {msg}" if msg else f"{label}, {_at(r)}"
+
+            lines = [x for x in (_line("bod", "Beginning of Day"), _line("eod", "End of Day")) if x]
+            stage = "End of Day" if any(x.kind == "eod" for x in day) else "Beginning of Day"
+            from notify_rollup import upsert_rollup
+            upsert_rollup(db, recipient=emp.manager_email, key=f"{row.employee_email}:{row.local_date}",
+                          title=f"{stage} - {name}", line="\n".join(lines), replace=True,
+                          action={"view": "hr", "sub": "hr-people"},
+                          company=notification_company(db, emp.manager_email))
 
 
 @router.post("/bod")
-def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def record_bod(body: BodIn, request: Request = None,
+               user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     now = _now_iso()
     kind = body.kind if body.kind in ("bod", "eod", "break", "break_end") else "bod"
     # Idempotent on the client's id: the same message re-sent after an unknown
@@ -12857,6 +13076,9 @@ def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session 
                     "queued": (not dup.sent) and bool(dup.channel_id and dup.html), "duplicate": True}
     else:
         row_id = str(uuid.uuid4())
+    held_for = ""
+    if (body.schedule_out_at or "").strip():
+        held_for = scheduled_punch_out.check(db, user, body.schedule_out_at, kind)
     chan_id = (body.channel_id or "")[:120]
     chan_name = (body.channel_name or "")[:120]
     target_type = "channel" if (body.target_type or "") == "channel" else "chat"
@@ -12890,50 +13112,19 @@ def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session 
                   sent=1 if body.sent else 0,
                   # A stale "no chat" note from the client is wrong once we've resolved one.
                   send_error=("" if chan_id else (body.send_error or "")[:300]),
-                  created_at=now, html=(body.html or "")[:8000], attempts=0, last_try_at="")
+                  created_at=held_for or now, html=(body.html or "")[:8000], attempts=0, last_try_at="",
+                  scheduled_out=held_for,
+                  scheduled_meta=scheduled_punch_out.meta(body, *_client_meta(request)) if held_for else "")
     db.add(row)
-    # A real BOD/EOD (not the "already sent elsewhere" skip marker) tells the
-    # manager in ONE day report per person, rewritten as the day goes (Neil,
-    # Oct 14 2026): "Beginning of Day - Amy" with her message when she clocks
-    # in, then the same notice becomes "End of Day - Amy" with both messages
-    # when she clocks out - unread again, back at the top.
-    if kind in ("bod", "eod") and row.message != "(sent outside Nexus)":
-        emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == user["email"]).first()
-        if emp and emp.manager_email:
-            name = f"{emp.first_name} {emp.last_name}".strip() or user["email"]
-            day = [r for r in (db.query(TimeBod)
-                               .filter(TimeBod.employee_email == user["email"],
-                                       TimeBod.local_date == row.local_date,
-                                       TimeBod.kind.in_(("bod", "eod")))
-                               .filter(TimeBod.id != row.id).all())
-                   if (r.message or "") != "(sent outside Nexus)"] + [row]
-            tz = body.tz_offset_min or 0
-
-            def _at(r):
-                t = _parse_iso(r.created_at)
-                return (t - timedelta(minutes=tz)).strftime("%I:%M %p").lstrip("0") if t else ""
-
-            def _line(k, label):
-                r = max((x for x in day if x.kind == k), key=lambda x: x.created_at or "", default=None)
-                if not r:
-                    return ""
-                msg = " ".join((r.message or "").split())
-                msg = msg if len(msg) <= 220 else msg[:217].rstrip() + "..."
-                return f"{label}, {_at(r)}: {msg}" if msg else f"{label}, {_at(r)}"
-
-            lines = [x for x in (_line("bod", "Beginning of Day"), _line("eod", "End of Day")) if x]
-            stage = "End of Day" if any(x.kind == "eod" for x in day) else "Beginning of Day"
-            from notify_rollup import upsert_rollup
-            upsert_rollup(db, recipient=emp.manager_email, key=f"{user['email']}:{row.local_date}",
-                          title=f"{stage} - {name}", line="\n".join(lines), replace=True,
-                          action={"view": "hr", "sub": "hr-people"},
-                          company=notification_company(db, emp.manager_email))
+    # A held (scheduled) End of Day tells the manager when it is released.
+    if not held_for:
+        _day_report(db, row, body.tz_offset_min or 0)
     db.commit()
     # One inline delivery attempt so the common case lands in Teams before the
     # toast shows. Sync endpoint = FastAPI threadpool, so blocking HTTP is fine
     # here. Anything that fails stays queued - teams_post_loop retries until it
     # delivers; the punch itself committed above regardless.
-    if (not row.sent) and row.channel_id and row.html:
+    if (not row.sent) and row.channel_id and row.html and not held_for:
         try:
             import teams_post
             teams_post.deliver_row(db, row)
@@ -12950,7 +13141,25 @@ def record_bod(body: BodIn, user: dict = Depends(get_current_user), db: Session 
             off_today.maybe_post(db, row)
         except Exception as e:
             print(f"[off-today] skipped for {row.channel_id[:12]}: {e}")
-    return {"ok": True, "id": row.id, "sent": bool(row.sent), "queued": queued}
+    return {"ok": True, "id": row.id, "sent": bool(row.sent), "queued": queued, "scheduledOut": held_for}
+
+
+@router.delete("/scheduled-out")
+def cancel_scheduled_out(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Cancel the caller's held punch out and its End of Day message (private,
+    scheduled_punch_out.py). The conditional delete loses to a release
+    already under way, which then answers 409."""
+    if not scheduled_punch_out.may_use(user):
+        raise HTTPException(404, "Not Found")
+    row = scheduled_punch_out.held(db, user["email"])
+    if not row:
+        raise HTTPException(404, "Nothing is scheduled.")
+    n = (db.query(TimeBod).filter(TimeBod.id == row.id, TimeBod.scheduled_out == row.scheduled_out)
+         .delete(synchronize_session=False))
+    db.commit()
+    if not n:
+        raise HTTPException(409, "It has already gone out.")
+    return {"ok": True}
 
 
 @router.get("/my-chats")

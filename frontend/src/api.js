@@ -2,6 +2,7 @@ import { msalInstance, msalReady } from './msalInstance';
 import { apiTokenRequest, loginRequest } from './authConfig';
 import { BFF_MODE, csrfToken, bffLogin } from './bffAuth';
 import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/storageView';
+import { sessionDead401 } from './lib/session401';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -349,9 +350,13 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
   }
   _emitApiRequest(path, options, res.status, _startedAt, _apiBodyWanted(path, res) ? res.clone() : null);
 
+  // Only the sign-in check's own 401 is a dead sign-in (lib/session401.js). A
+  // route's 401 - "Insufficient permissions", Egnyte refusing its token - is an
+  // ordinary refusal: never sent again, never a trip to sign-in.
+  const dead = await sessionDead401(res);
   // BFF mode: a 401 means the session cookie is dead/absent -> server-side login
   // (the replacement for MSAL's token-refresh + interactive reauth).
-  if (res.status === 401 && BFF_MODE) {
+  if (dead && BFF_MODE) {
     // A 401 is usually TRANSIENT, not a dead session: the server's silent token
     // refresh raced this request, or Microsoft blipped for a moment. Retry once
     // (letting that settle) BEFORE the jarring full-page re-login - so a user
@@ -362,10 +367,10 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
       return req(path, options, attempt, true);
     }
     bffLogin();
-  } else if (res.status === 401 && !tokenRefreshed) {
+  } else if (dead && !tokenRefreshed) {
     // On 401 (expired token), force-refresh MSAL token and retry once
     return req(path, options, attempt, true);
-  } else if (res.status === 401 && tokenRefreshed) {
+  } else if (dead && tokenRefreshed) {
     // Still 401 after a forced refresh: the token is dead and silent renewal can't
     // fix it - recover with a guarded top-level interactive login.
     _maybeReauth();
@@ -451,16 +456,17 @@ async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) 
     }
     throw _networkError(err);
   }
-  if (res.status === 401 && BFF_MODE) {
+  const dead = await sessionDead401(res);   // as in req(): a route's own 401 is not a dead sign-in
+  if (dead && BFF_MODE) {
     // Same as req(): absorb a transient 401 with one retry before a full-page re-login.
     if (!tokenRefreshed) {
       await new Promise(r => setTimeout(r, 700));
       return reqBlob(path, options, attempt, true);
     }
     bffLogin();
-  } else if (res.status === 401 && !tokenRefreshed) {
+  } else if (dead && !tokenRefreshed) {
     return reqBlob(path, options, attempt, true);
-  } else if (res.status === 401 && tokenRefreshed) {
+  } else if (dead && tokenRefreshed) {
     _maybeReauth();
   }
   if (res.status >= 500 && attempt < MAX_5XX_ATTEMPTS && _isRetryable(options)) {
@@ -1373,6 +1379,9 @@ export const api = {
   getOpsPortfolio: (ids, month) => req(`/facility-ops/portfolio?ids=${encodeURIComponent((ids || []).join(","))}${month ? `&month=${encodeURIComponent(month)}` : ""}`),
   // Operations > Pricing Insights (Oct 20): ranked insights + sections from Cubby's pricing and the market. '' = every facility.
   getOpsInsights: (facilityId) => req(`/facility-ops/insights?facility_id=${encodeURIComponent(facilityId || "")}`),
+  // Operations > Pricing Review (Neil, 11/29/2026): read only, and off until its switch is on.
+  getOpsPricingReviewStatus: () => req('/facility-ops/pricing-review/status'),
+  getOpsPricingReview: (facilityId) => req(`/facility-ops/pricing-review?facility_id=${encodeURIComponent(facilityId)}`),
 
   // HR - employee master records
   getEmployees:   ()         => req('/hr/employees'),
@@ -1708,6 +1717,8 @@ export const api = {
   // Team Leave Calendar (Oct 27 2026): one month, scoped by the server.
   timeOffCalendar:   (month, company = '') => req(`/timeclock/timeoff/calendar?month=${month}${company ? `&company=${encodeURIComponent(company)}` : ''}`),
   timeBodRecord:     (data)      => req('/timeclock/bod', { method: 'POST', body: JSON.stringify(data) }),
+  // Schedule Punch Out (private): cancel the held punch out and its End of Day.
+  timeCancelScheduledOut: ()     => req('/timeclock/scheduled-out', { method: 'DELETE' }),
   // BOD/EOD location tag (Remote / site / Off-Site Punch) for a position.
   timeWhere:         (pos, off)  => req(`/timeclock/where?lat=${encodeURIComponent(pos?.lat || '')}&lng=${encodeURIComponent(pos?.lng || '')}&accuracy_m=${pos?.accuracy_m || 0}${off ? '&location_off=true' : ''}`),
   // My Teams chats, listed server-side via the session's Graph token (no MSAL popup).
@@ -1875,7 +1886,7 @@ export const api = {
   cvRequests:       ()           => req('/credvault/requests'),
   cvApproveRequest: (id)         => req(`/credvault/requests/${id}/approve`, { method: 'POST' }),
   cvDenyRequest:    (id)         => req(`/credvault/requests/${id}/deny`, { method: 'POST' }),
-  cvLogs:           ()           => req('/credvault/logs'),
+  cvLogs:           (credId)     => req(`/credvault/logs${credId ? `?credId=${encodeURIComponent(credId)}` : ''}`),
   cvPersonal:       ()           => req('/credvault/personal'),
   cvPersonalCreate: (body)       => req('/credvault/personal', { method: 'POST', body: JSON.stringify(body) }),
   cvPersonalDelete: (id)         => req(`/credvault/personal/${id}`, { method: 'DELETE' }),
@@ -1885,10 +1896,10 @@ export const api = {
   cvOtpRequest:     (channel)    => req('/credvault/otp/request', { method: 'POST', body: JSON.stringify({ channel }) }),
   cvOtpVerify:      (challengeId, code) => req('/credvault/otp/verify', { method: 'POST', body: JSON.stringify({ challengeId, code }) }),
   cvPersonalLockStatus: ()       => req('/credvault/personal/lock/status'),
-  cvPersonalLockSetup:  (password) => req('/credvault/personal/lock/setup', { method: 'POST', body: JSON.stringify({ password }) }),
-  cvPersonalLockVerify: (password) => req('/credvault/personal/lock/verify', { method: 'POST', body: JSON.stringify({ password }) }),
+  cvPersonalLockSetup:  (vault) => req('/credvault/personal/lock/setup', { method: 'POST', body: JSON.stringify(vault) }),
+  cvPersonalLockVerify: (body)  => req('/credvault/personal/lock/verify', { method: 'POST', body: JSON.stringify(body) }),   // { verifier } - or { password } once, for a vault not yet encrypted
   cvPersonalLockForgot: (channel)  => req('/credvault/personal/lock/forgot', { method: 'POST', body: JSON.stringify({ channel }) }),
-  cvPersonalLockReset:  (challengeId, code, newPassword) => req('/credvault/personal/lock/reset', { method: 'POST', body: JSON.stringify({ challengeId, code, newPassword }) }),
+  cvPersonalLockReset:  (challengeId, code, newPassword, vault) => req('/credvault/personal/lock/reset', { method: 'POST', body: JSON.stringify({ challengeId, code, newPassword, ...vault }) }),
   cvTransfer:       (id, ownerEmail) => req(`/credvault/credentials/${id}/transfer`, { method: 'POST', body: JSON.stringify({ ownerEmail }) }),
   // Oct 14 2026 rebuild: ask for access, who has it, end a grant early,
   // the identity-check window, edit a personal credential.
@@ -1899,11 +1910,17 @@ export const api = {
   cvRevokeGrant:    (grantId)    => req(`/credvault/grants/${grantId}`, { method: 'DELETE' }),
   cvOtpStatus:      ()           => req('/credvault/otp/status'),
   cvPersonalUpdate: (id, body)   => req(`/credvault/personal/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  // The Personal Vault encrypted in the browser (12/01/2026, credvault/personalCrypto.js).
+  cvPersonalLockRecover:   (body) => req('/credvault/personal/lock/recover', { method: 'POST', body: JSON.stringify(body) }),
+  cvPersonalConvertSource: ()     => req('/credvault/personal/convert'),
+  cvPersonalConvert:       (body) => req('/credvault/personal/convert', { method: 'POST', body: JSON.stringify(body) }),
   // The department head's code for a change (11/13/2026, vault_head.py) and the import template.
   cvHeadCodeRequest: (body)      => req('/credvault/head-code/request', { method: 'POST', body: JSON.stringify(body) }),
   cvHeadCodeVerify:  (body)      => req('/credvault/head-code/verify', { method: 'POST', body: JSON.stringify(body) }),
   cvImportTemplate:  ()          => reqBlob('/credvault/import-template'),
   cvEndExternal:     (id)        => req(`/credvault/external-shares/${id}/end`, { method: 'POST' }),
+  // The yearly "who can open it - still right?" check (12/01/2026, vault_review.py).
+  cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──
   getDocFolders:      ()             => req('/documents/folders'),
@@ -2395,6 +2412,7 @@ export const api = {
   syncGbp: () => req('/marketing/gbp/sync', { method: 'POST', timeoutMs: 180_000 }),   // may wait on a running sync, then pull performance
   getGbpLocations: () => req('/marketing/gbp/locations'),
   mapGbpLocation: (key, facility) => req(`/marketing/gbp/locations/${key}/facility`, { method: 'PATCH', body: JSON.stringify({ facility }) }),
+  setGbpLocationExcluded: (key, excluded) => req(`/marketing/gbp/locations/${key}/excluded`, { method: 'PATCH', body: JSON.stringify({ excluded }) }),
   updateGbpListing: (key, changes) => req(`/marketing/gbp/locations/${key}/listing`, { method: 'PATCH', body: JSON.stringify(changes) }),
   getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0 } = {}) =>
     req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset) })}`),
@@ -2459,6 +2477,7 @@ export const api = {
   getAdsReport: ({ start, end, facility = '' }) => req(`/marketing/ads/report?${new URLSearchParams({ start, end, facility })}`),
   getAdsCampaigns: () => req('/marketing/ads/campaigns'),
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
+  getMarketingProperties: () => req('/marketing/ads/properties'),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).
@@ -2495,6 +2514,10 @@ export const api = {
   resolvePfsShareMismatches: (id, ids, action) => req(`/pfs/profiles/${encodeURIComponent(id)}/share-mismatches`, { method: 'POST', body: JSON.stringify({ ids, action }) }),
   encryptPfsPdf:          (id, body) => req(`/pfs/profiles/${encodeURIComponent(id)}/pdf/encrypt`, { method: 'POST', body: JSON.stringify(body) }),
   getPfsAccessPeople:     () => req('/pfs-access/people'),
+  // Net worth across the statement files (Neil, 11/28/2026; routers/pfs_net_worth.py): kept statements
+  // only, and a figure only for a file open in this browser session.
+  getPfsNetWorth:         () => req('/pfs/net-worth'),
+  setPfsFamilyTotal:      (ids) => req('/pfs/net-worth/family', { method: 'PUT', body: JSON.stringify({ ids }) }),
   setPfsAccessLevel:      (email, level, files) => req(`/pfs-access/people/${encodeURIComponent(email)}`, { method: 'PUT', body: JSON.stringify(files ? { level, files } : { level }) }),
   // ── Accounting > Reports, Oct 7 (Charmi, item 35): the books a report can
   //    read ({available, books: [{key, label, kind, journals}]}; available
@@ -2675,6 +2698,10 @@ export const api = {
   // 10/27 call (items 11-17): the report from the Intacct ledger, and the ledger lines behind one figure
   // (`accounts` = account numbers, "61903:d" / ":c" for one side only).
   getCompensationReport: (from, to) => req(`/accounting/compensation/report?from=${from}&to=${to}`, { timeoutMs: 120_000 }),
+  // 12/01/2026: hire date, tenure, the pay in force today and every pay change, per person in People.
+  getCompensationPay: () => req('/accounting/compensation/pay', { timeoutMs: 60_000 }),
+  // Pay history from before Nexus: checked (dryRun) or imported. Never retried - a second send would be a second import.
+  importCompensationPayHistory: (rows, dryRun = true) => req('/accounting/compensation/pay-history/import', { method: 'POST', body: JSON.stringify({ rows, dryRun }), timeoutMs: 120_000, noRetry: true }),
   getCompensationLines: ({ from, to, employees = [], accounts = [] }) => req(`/accounting/compensation/lines?from=${from}&to=${to}&employees=${encodeURIComponent(employees.join(','))}&accounts=${encodeURIComponent(accounts.join(','))}`, { timeoutMs: 120_000 }),
   // Flux Analysis review (Charmi, Oct 15): close (sign off) or reopen one
   // account's review - { entity, period, accountNo, closed }.
@@ -3473,6 +3500,9 @@ export const api = {
   getDiagramAiSettings: () => req("/notes/diagram/settings"),
   setDiagramAiSettings: (diagramAiEnabled) => req("/notes/diagram/settings", { method: "PUT", body: JSON.stringify({ diagramAiEnabled }) }),
   diagramFromSentence: (sentence) => req("/notes/diagram/from-sentence", { method: "POST", body: JSON.stringify({ sentence }), timeoutMs: 90_000 }),
+  // MRI / MRE > Untracked Recurring (12/01/2026): what posts most months and has no line.
+  getMreCoverage:      () => req('/accounting/mre/coverage', { timeoutMs: 60_000 }),
+  getLeasingCoverage:  () => req('/accounting/leasing/coverage', { timeoutMs: 60_000 }),
 };
 
 // Workflows' query strings (Oct 28 2026): "" for nothing, "?a=1&b=2" with
@@ -3843,6 +3873,19 @@ api.addCommitment = (jobId, data) => _post(`${_jp(jobId)}/commitments`, data);
 api.updateCommitment = (id, data) => req(`/construction/commitments/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
 api.addCommitmentWaiver = (id, data) => _post(`/construction/commitments/${encodeURIComponent(id)}/waivers`, data);
 api.removeCommitmentWaiver = (id, waiverId) => _post(`/construction/commitments/${encodeURIComponent(id)}/waivers/${encodeURIComponent(waiverId)}/remove`, {});
+// A job's budget, line by line (Neil, 11/28/2026; routers/construction_budget.py): read with the
+// job's Money (getJobMoney -> budgetLines), kept by its managers with Accounting access.
+api.addBudgetLine = (jobId, data) => _post(`${_jp(jobId)}/budget-lines`, data);
+api.addBudgetLines = (jobId, lines) => _post(`${_jp(jobId)}/budget-lines/bulk`, { lines });
+api.updateBudgetLine = (id, data) => req(`/construction/budget-lines/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+// Draws on a job's budget lines (Neil, 11/28/2026; routers/construction_draws.py): proposed from the
+// books, kept by the job's managers with Accounting access. Never cached - a draw is worked on.
+api.getJobDraws = (jobId) => req(`${_jp(jobId)}/draws`);
+api.startJobDraw = (jobId, data) => _post(`${_jp(jobId)}/draws`, data);
+api.getDraw = (id) => req(`/construction/draws/${encodeURIComponent(id)}`, { timeoutMs: 60_000 });
+api.updateDraw = (id, data) => req(`/construction/draws/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+api.proposeDraw = (id) => _post(`/construction/draws/${encodeURIComponent(id)}/propose`, {});
+api.setDrawStatus = (id, data) => _post(`/construction/draws/${encodeURIComponent(id)}/status`, data);
 // The client and cost codes, read from Intacct (Round Three item 2, 11/11/2026;
 // routers/construction_subs.py and construction_money.py).
 api.searchJobCustomers = (jobId, q) => req(`${_jp(jobId)}/customers?q=${encodeURIComponent(q)}`);

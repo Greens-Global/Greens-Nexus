@@ -12,18 +12,26 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { useDialogFocus, trapTab } from "../lib/useDialogFocus";
+import { useEscapeLayer } from "../tasks/components";
 import { formatDate, formatDateTime } from "../lib/datetime";
-import { agoLabel, actionTone, Pager } from "./vaultShared";
+import { agoLabel, actionTone, Pager, typeLabel } from "./vaultShared";
 import PersonActions from "../components/PersonActions";
 import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, timeLeft } from "./vaultModel";
 import { Monogram } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
+import { useAutoHide } from "./useAutoHide";
 
-function CopyButton({ text, onCopied, title = "Copy", disabled = false }) {
+// `clip` (the screen's): a secret copied here is wiped from the clipboard
+// after 30 seconds like one copied from the list (12/01/2026).
+function CopyButton({ text, onCopied, clip, title = "Copy", disabled = false }) {
   const [done, setDone] = useState(false);
+  function copy() {
+    if (clip) clip(text, `sheet:${title}`);
+    else { try { navigator.clipboard?.writeText(text); } catch { /* clipboard blocked */ } }
+    setDone(true); setTimeout(() => setDone(false), 1400); onCopied?.();
+  }
   return (
-    <button type="button" className="cv-iconbtn" title={title} aria-label={title} disabled={disabled || !text}
-      onClick={() => { try { navigator.clipboard?.writeText(text); } catch { /* clipboard blocked */ } setDone(true); setTimeout(() => setDone(false), 1400); onCopied?.(); }}>
+    <button type="button" className="cv-iconbtn" title={title} aria-label={title} disabled={disabled || !text} onClick={copy}>
       {done ? <Check size={14} style={{ color: "var(--cv-ok)" }} /> : <Copy size={14} />}
     </button>
   );
@@ -31,7 +39,7 @@ function CopyButton({ text, onCopied, title = "Copy", disabled = false }) {
 
 // The authenticator code (Oct 29 2026): comes with the reveal, counts down,
 // and fetches the next one when it rolls over while the drawer is open.
-function TotpRow({ credId, first, onCopied }) {
+function TotpRow({ credId, first, onCopied, clip }) {
   const [totp, setTotp] = useState(first);
   const [left, setLeft] = useState(first.left);
   useEffect(() => { setTotp(first); setLeft(first.left); }, [first]);
@@ -39,27 +47,42 @@ function TotpRow({ credId, first, onCopied }) {
     const t = setInterval(() => setLeft((n) => n - 1), 1000);
     return () => clearInterval(t);
   }, []);
+  // The key's own period (a site's otpauth link may say 60 seconds, 12/01/2026).
+  const period = totp.period || 30;
   useEffect(() => {
     if (left > 0) return;
-    api.cvTotp(credId).then((r) => { setTotp(r); setLeft(r.left); }).catch(() => setLeft(30));
-  }, [left, credId]);
+    api.cvTotp(credId).then((r) => { setTotp(r); setLeft(r.left); }).catch(() => setLeft(period));
+  }, [left, credId, period]);
+  const half = Math.ceil(totp.code.length / 2);     // 123 456, or 1234 5678 for an 8-digit key
   return (
     <div className="cv-field" data-totp="">
       <span className="cv-field-label">Code</span>
-      <span className="cv-field-value cv-mono is-open" style={{ letterSpacing: ".18em", fontWeight: 700 }}>{totp.code.slice(0, 3)} {totp.code.slice(3)}</span>
+      <span className="cv-field-value cv-mono is-open" style={{ letterSpacing: ".18em", fontWeight: 700 }}>{totp.code.slice(0, half)} {totp.code.slice(half)}</span>
       <span className="cv-hint" style={{ minWidth: 60, textAlign: "right" }}>{Math.max(0, left)}s</span>
-      <div className="cv-field-actions"><CopyButton text={totp.code} title="Copy Code" onCopied={onCopied} /></div>
+      <div className="cv-field-actions"><CopyButton text={totp.code} title="Copy Code" onCopied={onCopied} clip={clip} /></div>
     </div>
   );
 }
 
 export function CredentialDetail({
   cred, logs, myEmail, nameOf, depts = [], siteName = "", favorite, onToggleFavorite,
-  revealed, onReveal, onHide, onCopiedSecret, onCopyPassword, onCopyCode, done = "",
-  onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged, sheet = false,
+  revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, done = "",
+  onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged,
 }) {
   const [access, setAccess] = useState(null);
   const [showPrev, setShowPrev] = useState(false);
+  // A revealed password (and the previous one) hides itself after 30 seconds,
+  // and at once when the tab is hidden (useAutoHide, 12/01/2026).
+  useAutoHide(revealed ? `${cred.id}:${showPrev}` : "", () => { setShowPrev(false); onHide?.(); });
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  // The yearly access check (vault_review): Still Right stamps it; Change is Edit.
+  async function stillRight() {
+    setReviewing(true); setReviewError("");
+    try { await api.cvAccessReviewed(cred.id); onChanged?.(); }
+    catch (e) { setReviewError(e?.message || "Could not save - try again."); }
+    finally { setReviewing(false); }
+  }
   // The drawer keeps its own second clock for the grant countdowns, so the
   // list behind it is not re-rendered every second.
   const [now, setNow] = useState(() => Date.now());
@@ -105,14 +128,14 @@ export function CredentialDetail({
   const history = allHistory.slice((histPage - 1) * 10, histPage * 10);
 
   return (
-    <div className={`cv-detail${sheet ? " is-sheet" : ""}`} role={sheet ? undefined : "region"} aria-label={sheet ? undefined : cred.name}>
+    <div className="cv-detail">
         <div className="cv-drawer-head">
           <Monogram name={cred.name} dept={cred.dept} depts={depts} size={44} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3>{cred.name}</h3>
             {cred.url && /^https?:\/\//i.test(cred.url) && <a className="cv-link cv-detail-domain" href={cred.url} target="_blank" rel="noopener noreferrer">{cred.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}<ExternalLink size={11} /></a>}
             <p className="cv-detail-words">
-              {[ACCESS_LABEL[cred.access] || cred.access, cred.tier && cred.tier !== "Standard" ? cred.tier : "", cred.dept, siteName, cred.type].filter(Boolean).join(" - ")}
+              {[ACCESS_LABEL[cred.access] || cred.access, cred.tier && cred.tier !== "Standard" ? cred.tier : "", cred.dept, siteName, typeLabel(cred.type)].filter(Boolean).join(" - ")}
               {inTrash && <span className="tone-bad"> - In Trash</span>}
               {flags.map((f) => <span key={f.key} className={`tone-${f.tone}`} title={f.hint || f.label}> - {flagWords(f, cred)}</span>)}
             </p>
@@ -147,7 +170,7 @@ export function CredentialDetail({
                     ? <button type="button" className="cv-iconbtn" title="Hide" aria-label="Hide Password" onClick={onHide}><EyeOff size={14} /></button>
                     : <button type="button" className="cv-iconbtn" title="Reveal" aria-label="Reveal Password" onClick={onReveal}><Eye size={14} /></button>)}
                   {revealed || !onCopyPassword
-                    ? <CopyButton text={revealed?.secret} title="Copy Password" disabled={!revealed} onCopied={onCopiedSecret} />
+                    ? <CopyButton text={revealed?.secret} title="Copy Password" disabled={!revealed} onCopied={onCopiedSecret} clip={onClip} />
                     : !inTrash && (
                       // Not on screen: copied behind the same code step, logged, never shown.
                       <button type="button" className="cv-iconbtn" title="Copy Password" aria-label="Copy Password" onClick={onCopyPassword}>
@@ -156,7 +179,7 @@ export function CredentialDetail({
                     )}
                 </div>
               </div>
-              {revealed?.totp && <TotpRow credId={cred.id} first={revealed.totp} onCopied={onCopiedSecret} />}
+              {revealed?.totp && <TotpRow credId={cred.id} first={revealed.totp} onCopied={onCopiedSecret} clip={onClip} />}
               {!revealed && cred.hasTotp && !inTrash && (
                 <div className="cv-field" data-totp="">
                   <span className="cv-field-label">Code</span>
@@ -177,11 +200,12 @@ export function CredentialDetail({
                   <span className={`cv-field-value cv-mono ${showPrev ? "is-open" : "is-secret"}`}>{showPrev ? revealed.previousSecret : "••••••••••"}</span>
                   <div className="cv-field-actions">
                     <button type="button" className="cv-iconbtn" title={showPrev ? "Hide" : "Show the password before the last rotation"} aria-label="Toggle Previous Password" onClick={() => setShowPrev((v) => !v)}>{showPrev ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-                    <CopyButton text={revealed.previousSecret} title="Copy Previous Password" disabled={!showPrev} />
+                    <CopyButton text={revealed.previousSecret} title="Copy Previous Password" disabled={!showPrev} onCopied={onCopiedSecret} clip={onClip} />
                   </div>
                 </div>
               )}
               {revealed?.previousSecret && revealed.prevRotatedAt && <p className="cv-hint">Previous password kept from the rotation on {formatDate(revealed.prevRotatedAt)}. It goes when the password is rotated again.</p>}
+              {revealed && <p className="cv-hint">It hides again after 30 seconds, or as soon as you leave this tab.</p>}
               {!revealed && !inTrash && <p className="cv-hint">{cred.homeDept ? "Your department's login - it opens without a code. Revealing is logged." : "Revealing is logged. The first reveal asks for a code by text or email."}</p>}
             </>) : (
               <p className="cv-hint" data-not-shared="">
@@ -232,7 +256,7 @@ export function CredentialDetail({
             {/* Who may open it (Oct 29 2026): the audience rows, or the old department rule when there are none. */}
             {(cred.audiences || []).filter((a) => cred.tier !== "Critical" || a.kind === "person").map((a) => (
               <div className="cv-person" key={`${a.kind}:${a.value}`}>
-                <span>{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View only" : a.kind === "person" ? "Can open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
+                <span>{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
                 {a.kind === "person" && <PersonActions email={a.value} name={nameOf(a.value)} myEmail={myEmail} />}
               </div>
             ))}
@@ -258,6 +282,21 @@ export function CredentialDetail({
             {cred.access === "shared" && cred.grantUntil && <div className="cv-person"><span>You <span className="cv-muted">· shared access, {timeLeft(cred.grantUntil - now)} left</span></span></div>}
             {!cred.canReveal && !inTrash && (
               <button type="button" className="cv-btn-dark" style={{ marginTop: 10 }} onClick={onRequest}><Send size={14} /> Request Access</button>
+            )}
+            {cred.canEdit && !inTrash && (
+              <div style={{ marginTop: 10 }} data-access-review={cred.accessReviewDue ? "due" : ""}>
+                <p className="cv-hint">
+                  {cred.accessReviewedAt ? `Access last reviewed ${formatDate(cred.accessReviewedAt)}.` : "Access not reviewed yet."}
+                  {cred.accessReviewDue && <span className="tone-warn"> Due for its yearly check - is everyone above still right?</span>}
+                  {reviewError && <span className="tone-bad"> {reviewError}</span>}
+                </p>
+                {cred.accessReviewDue && (
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <button type="button" className="cv-btn" disabled={reviewing} onClick={stillRight}><Check size={14} /> {reviewing ? "Saving…" : "Still Right"}</button>
+                    <button type="button" className="cv-btn" onClick={onEdit}><Pencil size={14} /> Change</button>
+                  </div>
+                )}
+              </div>
             )}
           </section>
 
@@ -317,16 +356,12 @@ export default function CredentialSheet(props) {
   const panelRef = useRef(null);
   useDialogFocus(panelRef);
   const { onClose, cred } = props;
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".cv-modal-overlay, .modal-overlay, .nx-overlay")) onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeLayer(() => onClose());
   return (
     <>
       <div className="cv-drawer-overlay" onMouseDown={onClose} />
       <aside className="cv-drawer" role="dialog" aria-modal="true" aria-label={cred.name} ref={panelRef} tabIndex={-1} onKeyDown={trapTab}>
-        <CredentialDetail {...props} sheet />
+        <CredentialDetail {...props} />
       </aside>
     </>
   );

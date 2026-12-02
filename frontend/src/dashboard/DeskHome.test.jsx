@@ -15,7 +15,7 @@ vi.mock('../contexts/NotificationContext.jsx', () => ({ useNotifications: () => 
 vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: null, reload: vi.fn() }) }));
 vi.mock('./QuickActionModals.jsx', () => ({ default: () => null }));
 
-import DeskHome from './DeskHome';
+import DeskHome, { AttentionGreeting } from './DeskHome';
 
 const notif = (i) => ({ id: `n${i}`, title: `Review report ${i}`, body: '', read: false, closed: false, action: { view: 'tasks' }, timestamp: new Date().toISOString() });
 
@@ -169,5 +169,16 @@ describe('DeskHome counts that did not load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     expect(await screen.findByRole('button', { name: 'To Sign 1' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+// 12/01/2026 (Neil): on a saved custom view the greeting lost its "items that
+// need your attention" line - the grid views wore the greeting without it.
+// They now say the same sentence from the same count.
+describe('a saved view greeting', () => {
+  it('says how many items need attention, like Home', async () => {
+    apiMock.mySignatures.mockResolvedValue([]);
+    render(<AttentionGreeting notifications={[notif(1), notif(2)]} kpis={{ my_open_tasks: 3 }} />);
+    await waitFor(() => expect(document.querySelector('.dk-head-sub').textContent).toBe('You have 2 items that need your attention today.'));
   });
 });

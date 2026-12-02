@@ -5,12 +5,15 @@ import BusinessProfilePage from './reputation/BusinessProfilePage';
 import InsightsPage from './insights/InsightsPage';
 import SeoPage from './seo/SeoPage';
 import LeadsPage from './leads/LeadsPage';
-import { ALL_PROPERTIES, FACILITIES } from './shared/facilities';
-import { thisMonth } from './shared/utils';
+import { ALL_PROPERTIES } from './shared/facilities';
+import { useProperties } from './shared/useProperties';
+import { lastNDays, thisMonth, todayISO } from './shared/utils';
+import { MarketingLive } from './shared/liveContext';
+import { SHOW_SAMPLES, tabAvailable } from './shared/samples';
 import { computeAlerts } from './shared/alerts';
 import { monthlyBudgetByPropertyDefault } from './googleAds/data';
 import { leadGoalByPropertyDefault } from './insights/data';
-import { generateInsights } from './insights/insightEngine';
+import { generateInsights, realInsights } from './insights/insightEngine';
 import { buildAccountWideInsightInput } from './insights/buildAccountWideInsightInput';
 import { useGbpSummary, useGbpPermissions } from './gbp/useGbp';
 import { useAdsSummary } from './googleAds/useAds';
@@ -23,14 +26,26 @@ import { api } from '../api';
 // and goal targets are lifted to this shell (not owned by the pages) so the
 // alerts bell - shown on every tab - reflects edits immediately.
 // The sidebar / address-bar sub ids (MobileMenu, App.jsx DEFAULT_SUBS) -> tab.
-const SUB_TO_TAB = { 'marketing-ads': 'google-ads', 'marketing-reputation': 'reputation', 'marketing-listings': 'listings' };
+const TAB_TO_SUB = {
+  'google-ads': 'marketing-ads', reputation: 'marketing-reputation', insights: 'marketing-insights',
+  seo: 'marketing-seo', listings: 'marketing-listings', leads: 'marketing-leads',
+};
+const SUB_TO_TAB = Object.fromEntries(Object.entries(TAB_TO_SUB).map(([tab, sub]) => [sub, tab]));
 
-export default function Marketing({ initialSub } = {}) {
-  const [tab, setTab] = useState(() => SUB_TO_TAB[initialSub] || 'google-ads');   // google-ads | reputation | insights | seo | listings | leads
+export function tabForSub(sub, showSamples = SHOW_SAMPLES) {
+  const tab = SUB_TO_TAB[sub] || 'google-ads';
+  return tabAvailable(tab, showSamples) ? tab : 'google-ads';
+}
+
+// The tab IS the address (/marketing/marketing-leads): Back, a shared link, a
+// refresh and a bell all land on the right one.
+export default function Marketing({ activeSub, onSubChange } = {}) {
+  const tab = tabForSub(activeSub);   // google-ads | reputation | insights | seo | listings | leads
+  const [liveRange, setLiveRange] = useState(() => lastNDays(30, todayISO()));   // real Google Ads figures
   const [range, setRange] = useState(thisMonth());
   const [property, setProperty] = useState(ALL_PROPERTIES);
   const [action, setAction] = useState(null);
-  const [monthlyBudgetByProperty, setMonthlyBudgetByProperty] = useState(monthlyBudgetByPropertyDefault);
+  const [savedBudgets, setSavedBudgets] = useState(null);   // null = nobody has set one
   const [leadGoalByProperty, setLeadGoalByProperty] = useState(leadGoalByPropertyDefault);
   const [dismissedAlertIds, setDismissedAlertIds] = useState(() => new Set());
   // Real Google review figures once Google Business Profile is connected
@@ -41,51 +56,47 @@ export default function Marketing({ initialSub } = {}) {
   const adsSummary = useAdsSummary();
   const { canReply: canSaveBudgets } = useGbpPermissions();
 
-  // Budgets saved on the server replace the sample ones; a property with no
-  // saved budget has none. Nothing saved yet (or no access) -> the samples.
+  // Budgets saved on the server. Until someone saves one, real figures have
+  // no budget; only the sample page falls back to the sample budgets.
   useEffect(() => {
     let live = true;
     api.getAdBudgets()
       .then((saved) => {
         if (live && saved && Object.keys(saved).length) {
-          setMonthlyBudgetByProperty({ ...Object.fromEntries(FACILITIES.map((f) => [f, 0])), ...saved });
+          setSavedBudgets(saved);
         }
       })
       .catch(() => {});
     return () => { live = false; };
   }, []);
 
-  // A bell notification (e.g. a new low-star review) opens a specific tab via
-  // nexus:navigate - follow it even when Marketing is already open.
-  useEffect(() => {
-    const onNav = (e) => {
-      const { view, sub } = e.detail || {};
-      if (view === 'marketing' && SUB_TO_TAB[sub]) { setTab(SUB_TO_TAB[sub]); setAction(null); }
-    };
-    window.addEventListener('nexus:navigate', onNav);
-    return () => window.removeEventListener('nexus:navigate', onNav);
-  }, []);
-
+  const sampleBudgets = SHOW_SAMPLES && !adsSummary ? monthlyBudgetByPropertyDefault : null;
+  const monthlyBudgetByProperty = useMemo(() => savedBudgets || sampleBudgets || {}, [savedBudgets, sampleBudgets]);
   const totalMonthlyBudget = useMemo(() => Object.values(monthlyBudgetByProperty).reduce((a, b) => a + b, 0), [monthlyBudgetByProperty]);
   const totalLeadGoal = useMemo(() => Object.values(leadGoalByProperty).reduce((a, b) => a + b, 0), [leadGoalByProperty]);
 
   const allAlerts = useMemo(
-    () => computeAlerts({ monthlyBudget: totalMonthlyBudget, leadGoal: totalLeadGoal, gbp: gbpSummary, ads: adsSummary }),
+    () => computeAlerts({ monthlyBudget: totalMonthlyBudget, leadGoal: totalLeadGoal, gbp: gbpSummary, ads: adsSummary, samples: SHOW_SAMPLES }),
     [totalMonthlyBudget, totalLeadGoal, gbpSummary, adsSummary],
   );
   const alerts = useMemo(() => allAlerts.filter(a => !dismissedAlertIds.has(a.id)), [allAlerts, dismissedAlertIds]);
   const insights = useMemo(
-    () => generateInsights(buildAccountWideInsightInput({ monthlyBudgetByProperty, leadGoalByProperty, gbp: gbpSummary, ads: adsSummary })),
+    () => {
+      const all = generateInsights(buildAccountWideInsightInput({ monthlyBudgetByProperty, leadGoalByProperty, gbp: gbpSummary, ads: adsSummary }));
+      // Once anything real is connected (and always on production) the
+      // Analyst speaks only about the real figures.
+      return SHOW_SAMPLES && !gbpSummary && !adsSummary ? all : realInsights(all, { gbp: gbpSummary, ads: adsSummary });
+    },
     [monthlyBudgetByProperty, leadGoalByProperty, gbpSummary, adsSummary],
   );
 
-  const changeMonthlyBudget = (facility, value) => setMonthlyBudgetByProperty(prev => ({ ...prev, [facility]: value }));
+  const changeMonthlyBudget = (facility, value) => setSavedBudgets(prev => ({ ...(prev || sampleBudgets), [facility]: value }));
   // Set Budget: saved for everyone with the Marketing editor grant, kept on
   // this screen only for the rest (as before).
   const saveBudgets = canSaveBudgets
     ? async (budgets) => {
         const saved = await api.setAdBudgets(budgets);
-        setMonthlyBudgetByProperty(prev => ({ ...prev, ...saved }));
+        setSavedBudgets(prev => ({ ...prev, ...saved }));
       }
     : undefined;
   const changeLeadGoal = (facility, value) => setLeadGoalByProperty(prev => ({ ...prev, [facility]: value }));
@@ -96,13 +107,16 @@ export default function Marketing({ initialSub } = {}) {
     onRangeChange: (r) => setRange(r),
     property,
     onPropertyChange: (p) => setProperty(p),
-    onNavigate: (t, a) => { setTab(t || 'google-ads'); setAction(a ?? null); },
+    onNavigate: (t, a) => { onSubChange?.(TAB_TO_SUB[t] || TAB_TO_SUB['google-ads']); setAction(a ?? null); },
     alerts,
     insights,
     onClearAlert: clearAlert,
     action,
     onClearAction: () => setAction(null),
   };
+
+  const properties = useProperties();
+  const isLive = useMemo(() => ({ gbp: !!gbpSummary, properties }), [gbpSummary, properties]);
 
   let page;
   if (tab === 'reputation') page = <ReputationPage {...sharedProps} />;
@@ -121,6 +135,9 @@ export default function Marketing({ initialSub } = {}) {
     <GoogleAdsPage
       {...sharedProps}
       monthlyBudgetByProperty={monthlyBudgetByProperty}
+      savedBudgets={savedBudgets}
+      liveRange={liveRange}
+      onLiveRangeChange={setLiveRange}
       onChangeMonthlyBudget={changeMonthlyBudget}
       onSaveBudgets={saveBudgets}
     />
@@ -137,7 +154,7 @@ export default function Marketing({ initialSub } = {}) {
     <>
       <style>{MKTG_STYLES}</style>
       <div className="mktg-root" key={tab}>
-        {page}
+        <MarketingLive.Provider value={isLive}>{page}</MarketingLive.Provider>
       </div>
     </>
   );

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Trash2, Plus, Pause } from 'lucide-react';
 import { api } from '../api';
 import { SettingCard, SettingRow, SwitchRow, NumberBox } from '../components/settings/SettingsUI';
-import { Spinner, ErrorBanner } from '../components/AsyncState';
+import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { useRole } from '../contexts/RoleContext';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS } from '../ui/HoldButton';
@@ -118,7 +118,7 @@ export function WorkflowsSettings({ company = '', onOverride, toastOk, toastErr 
   }
 
   if (loadErr) return <ErrorBanner message={loadErr} onRetry={load} />;
-  if (!meta) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="section" /></div>;
+  if (!meta) return <LoadingState />;
 
   const off = !canEdit || busy;
   const secretsSet = new Set(meta.webhookSecretsSet || []);

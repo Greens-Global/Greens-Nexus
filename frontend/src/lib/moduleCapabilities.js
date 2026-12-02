@@ -13,7 +13,7 @@ export const MODULE_CAPABILITIES = {
   accounting: {
     viewer: 'The Accounting screen - Profit & Loss, ledgers, every report and each entity\'s record and structure chart.',
     editor: 'Also record and edit entries, budgets, loans, leases, flux and saved reports, run imports, and edit an entity\'s legal record and owners.',
-    full:   'Also allocations, the compensation sub-ledger, liability reconciliation, the month-end close, saved-report administration, showing an entity\'s whole EIN and marking an entity Dissolved or Sold. Entity access still limits which entities they read.',
+    full:   'Also allocations, the compensation sub-ledger with each person\'s pay rate, tenure and pay history, liability reconciliation, the month-end close, saved-report administration, showing an entity\'s whole EIN and marking an entity Dissolved or Sold. Entity access still limits which entities they read.',
     tiers:  { administrator: 'opens the screen without a grant' },
   },
   'accounting-app': {
@@ -34,7 +34,7 @@ export const MODULE_CAPABILITIES = {
   },
   hr_comp: {
     viewer: 'See salary and bank details.',
-    editor: 'Change them.',
+    editor: 'Change them. With Accounting at Full as well: import pay history from before Nexus (Accounting > Compensation > Pay Changes).',
     full:   'Same as Editor.',
     tiers:  { super: 'the only tier that sees pay without this grant; an Administrator never does' },
   },
@@ -140,7 +140,7 @@ export const MODULE_CAPABILITIES = {
   marketing: {
     viewer: 'See campaigns, ads and reviews.',
     editor: 'Also edit ads and reply to reviews.',
-    full:   'Also map ad accounts and edit the Business Profile listing.',
+    full:   'Also map ad accounts, edit the Business Profile listing and choose which locations count.',
     tiers:  { administrator: 'connecting and disconnecting the Google and ads accounts' },
   },
   'external-links': {

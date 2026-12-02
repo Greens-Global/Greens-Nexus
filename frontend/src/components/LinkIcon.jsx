@@ -40,7 +40,7 @@ export const iconFor = (key) => ICON_MAP[key] || Link2;
 // `fallback_opts` deliberately empty so an unknown domain 404s instead of
 // quietly returning Google's generic globe as though it were a real logo -
 // that 404 is what lets onError reach our own brand-colored lucide icon.
-function logoSources(url, size) {
+export function logoSources(url, size) {
   try {
     const hostname = new URL(url).hostname;
     return [

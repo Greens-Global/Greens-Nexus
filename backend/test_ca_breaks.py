@@ -237,10 +237,11 @@ class SigningTests(CaCase):
 
     def test_non_us_signing_is_unchanged(self):
         self._rate("federal")
-        # In the US on the federal rule: the statement prints (Country or Region,
-        # Oct 20), but no Report a Missed Break - premiums are the CA rule's.
+        # In the US on the federal rule: not California, so no statement
+        # (Neil, 12/01/2026: "It should be California only") and no Report a
+        # Missed Break - premiums are the CA rule's.
         probe = models.TimesheetReview(employee_email=EMP, pay_type="hourly")
-        self.assertTrue(tsr.needs_break_attestation(self.db, probe))
+        self.assertFalse(tsr.needs_break_attestation(self.db, probe))
         self.assertFalse(tsr.can_report_breaks(self.db, probe))
         self.db.query(models.NexusEmployee).filter_by(work_email=EMP).one().country = "IN"
         self.db.commit()

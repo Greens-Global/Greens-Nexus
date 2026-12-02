@@ -111,7 +111,7 @@ def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session
     except GbpError as e:
         # Connected but the first sync was refused (typically: API access not
         # approved yet) - the connection itself is kept; say so.
-        if gbp.status(db)["connected"]:
+        if gbp.status(db)["connected"] and gbp_client.SCOPE_MISSING not in str(e):
             return _back("connected", _http(e).detail)
         return _back("error", _http(e).detail)
     return _back("connected")
@@ -143,6 +143,18 @@ class FacilityIn(BaseModel):
 def map_facility(key: str, body: FacilityIn, db: Session = Depends(get_db)):
     try:
         return gbp.map_facility(db, _loc(key), body.facility)
+    except GbpError as e:
+        raise _http(e)
+
+
+class ExcludedIn(BaseModel):
+    excluded: bool
+
+
+@router.patch("/locations/{key}/excluded")
+def set_excluded(key: str, body: ExcludedIn, user: dict = Depends(can_edit_listing), db: Session = Depends(get_db)):
+    try:
+        return gbp.set_excluded(db, _loc(key), body.excluded, user["email"])
     except GbpError as e:
         raise _http(e)
 

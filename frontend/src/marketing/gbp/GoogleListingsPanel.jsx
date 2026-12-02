@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { MapPin, Pencil, History, Copy, ExternalLink, QrCode, Download, Plus, Trash2, Building2 } from 'lucide-react'
 import { api } from '../../api'
@@ -7,9 +7,9 @@ import { formatDateTime } from '../../lib/datetime'
 import { DateField } from '../../tasks/components'
 import Modal from '../shared/Modal'
 import StarRating from '../shared/StarRating'
-import { FACILITIES } from '../shared/facilities'
+import { MarketingLive } from '../shared/liveContext'
 import { C } from '../theme'
-import { errorText } from './useGbp'
+import { announceGbpChange, errorText } from './useGbp'
 import { DAY_LABEL, formToRegular, formToSpecial, hoursProblem, regularToForm, specialToForm } from './hours'
 import { Notice } from './GbpConnectionBar'
 import GooglePerformanceSection from './GooglePerformanceSection'
@@ -36,6 +36,7 @@ const FIELD_LABEL = {
 // Posts and photos are logged in the same history, as an action not a field.
 const ACTION_LABEL = {
   'post:create': 'published a post', 'post:edit': 'edited a post', 'post:delete': 'deleted a post',
+  'nexus:exclude': 'left this location out of the Marketing figures', 'nexus:include': 'counted this location in the Marketing figures again',
   'photo:add': 'added a photo', 'photo:delete': 'removed a photo',
 }
 const STALE_PHOTO_DAYS = 60
@@ -96,7 +97,7 @@ function ReviewLink({ location }) {
       </div>
       {qr && (
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <img src={qr} alt={`QR code for leaving a Google review of ${location.title}`} width={120} height={120}
+          <img src={qr} alt={`QR code for leaving a Google review of ${location.name || location.title}`} width={120} height={120}
                style={{ borderRadius: 6, border: '1px solid ' + C.gray200, background: '#fff' }} />
           <a href={qr} download={`review-qr-${location.key}.png`} style={{ ...btn, textDecoration: 'none' }}>
             <Download size={12} />Download PNG
@@ -167,7 +168,7 @@ function EditListingModal({ location, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={`Edit Listing - ${location.title}`} onClose={onClose} isDirty={dirty} onSave={save}>
+    <Modal title={`Edit Listing - ${location.name || location.title}`} onClose={onClose} isDirty={dirty} onSave={save}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <Notice kind="info">Changes go to Google as soon as you save. Google may hold some edits for its own review before they show publicly.</Notice>
         <div>
@@ -262,8 +263,10 @@ function stalePhotos(location) {
   return Date.now() - new Date(location.lastPhotoAt).getTime() > STALE_PHOTO_DAYS * 86400000
 }
 
-function LocationCard({ location, canEdit, canPost, onChange }) {
+function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
+  const { properties } = useContext(MarketingLive)
   const [tab, setTab] = useState('listing')
+  useEffect(() => { if (postsKey) setTab('posts') }, [postsKey])   // Manage > Google Posts
   const [editing, setEditing] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [mapErr, setMapErr] = useState('')
@@ -273,19 +276,30 @@ function LocationCard({ location, canEdit, canPost, onChange }) {
     setMapErr('')
     try {
       onChange(await api.mapGbpLocation(location.key, facility))
+      announceGbpChange()   // reviews and alerts name the property
     } catch (e) {
       setMapErr(errorText(e))
     }
   }
 
-  const facilityOptions = [...new Set([...FACILITIES, ...(location.facility ? [location.facility] : [])])]
+  async function setCounted(counted) {
+    setMapErr('')
+    try {
+      onChange(await api.setGbpLocationExcluded(location.key, !counted), true)
+      announceGbpChange()   // the alerts and the review charts count differently now
+    } catch (e) {
+      setMapErr(errorText(e))
+    }
+  }
+
+  const facilityOptions = [...new Set([...properties, ...(location.facility ? [location.facility] : [])])]
 
   return (
     <div style={{ background: C.white, border: '1px solid ' + C.gray200, borderRadius: 12, padding: 16 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 15, fontWeight: 600, color: C.gray900 }}>{location.title}</span>
+            <span style={{ fontSize: 15, fontWeight: 600, color: C.gray900 }}>{location.name || location.title}</span>
             {location.pendingGoogleReview && (
               <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 500, background: C.amber50, color: C.amber700 }}>
                 Pending Google Review
@@ -359,6 +373,12 @@ function LocationCard({ location, canEdit, canPost, onChange }) {
           ) : (
             <div>{location.facility || <span style={{ color: C.gray400 }}>Not mapped</span>}</div>
           )}
+          {canEdit ? (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 13, color: C.gray700, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!location.excluded} onChange={(e) => setCounted(e.target.checked)} />
+              Count in Marketing figures
+            </label>
+          ) : location.excluded && <div style={{ marginTop: 8, color: C.gray500 }}>Not counted in Marketing figures</div>}
           {mapErr && <div role="alert" style={{ fontSize: 12, color: C.red600, marginTop: 4 }}>{mapErr}</div>}
         </div>
       </div>
@@ -390,7 +410,7 @@ function LocationCard({ location, canEdit, canPost, onChange }) {
 // Every Google location the connected account manages: the listing (edit
 // description, phone, website, hours, holiday hours), its review link with a
 // QR code for signs and NFC tags, and the Nexus property it is.
-export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0 }) {
+export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, action, onClearAction }) {
   const [locations, setLocations] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -409,11 +429,27 @@ export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0 })
 
   useEffect(() => { load() }, [load, reloadKey])
 
-  const replace = (next) => setLocations((ls) => ls.map((l) => (l.id === next.id ? next : l)))
+  // Manage > Google Posts: every card on its Posts tab, the cards in view.
+  const [postsKey, setPostsKey] = useState(0)
+  const listRef = useRef(null)
+  useEffect(() => {
+    if (!action) return
+    if (action === 'google-posts') setPostsKey((k) => k + 1)
+    onClearAction?.()
+  }, [action, onClearAction])
+  useEffect(() => {
+    if (postsKey && !loading) listRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }, [postsKey, loading])
+
+  const [figuresKey, setFiguresKey] = useState(0)
+  const replace = (next, figuresChanged = false) => {
+    setLocations((ls) => ls.map((l) => (l.id === next.id ? next : l)))
+    if (figuresChanged) setFiguresKey((k) => k + 1)
+  }
 
   return (
     <>
-    {locations.length > 0 && <GooglePerformanceSection locations={locations} reloadKey={reloadKey} />}
+    {locations.length > 0 && <GooglePerformanceSection locations={locations} reloadKey={`${reloadKey}-${figuresKey}`} />}
     <AsyncSection
       loading={loading}
       error={!!error}
@@ -427,8 +463,8 @@ export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0 })
         </div>
       )}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {locations.map((l) => <LocationCard key={l.id} location={l} canEdit={canEdit} canPost={canPost} onChange={replace} />)}
+      <div ref={listRef} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {locations.map((l) => <LocationCard key={l.id} location={l} canEdit={canEdit} canPost={canPost} onChange={replace} postsKey={postsKey} />)}
       </div>
     </AsyncSection>
     </>

@@ -30,7 +30,7 @@ export default function PersonPerformanceSection({ email, name, toastOk, toastEr
   if (!allowed || !ctx) return null;
   const reportsToMe = (ctx.reports || []).some(r => r.email === (email || '').toLowerCase());
   return (
-    <div style={{ display: 'grid', gap: 10 }} data-testid="profile-performance">
+    <div className="pr-perf" style={{ display: 'grid', gap: 10 }} data-testid="profile-performance">
       <span style={{ ...HD, fontSize: 15 }}>Performance</span>
       <PersonPerformance ctx={ctx} email={email} name={name} reviews={reviews} canAdd={reportsToMe || ctx.isHr}
         toastOk={toastOk} toastErr={toastErr} extra={(ctx.email || '') === (email || '').toLowerCase() ? null : (

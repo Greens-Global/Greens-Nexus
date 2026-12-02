@@ -27,7 +27,8 @@ function isoDay(d) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-// Google publishes a day's figures a few days late, so ranges end yesterday.
+// Asked for up to yesterday; the server slides the range back, whole, past the
+// days Google has not published yet and says which days it is (data.start / end).
 function rangeFor(days) {
   const end = new Date()
   end.setDate(end.getDate() - 1)
@@ -100,12 +101,12 @@ export default function GooglePerformanceSection({ locations, reloadKey = 0 }) {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
           <h2 style={{ fontSize: 14, fontWeight: 600, color: C.gray900 }}>Google Business Profile Performance</h2>
-          {data?.syncedAt && <div style={{ fontSize: 12, color: C.gray400 }}>Updated {formatDateTime(data.syncedAt)} &middot; compared with the {days} days before</div>}
+          {data?.syncedAt && <div style={{ fontSize: 12, color: C.gray400 }}>Updated {formatDateTime(data.syncedAt)} &middot; {data.end && <>{formatDate(`${data.start}T12:00:00`)} - {formatDate(`${data.end}T12:00:00`)}, the last day Google has reported, </>}compared with the {days} days before</div>}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <select value={locationKey} onChange={(e) => setLocationKey(e.target.value)} style={select} aria-label="Location">
             <option value="">All Locations</option>
-            {locations.map((l) => <option key={l.key} value={l.key}>{l.facility || l.title}</option>)}
+            {locations.map((l) => <option key={l.key} value={l.key}>{l.name || l.title}{l.excluded ? ' (not counted)' : ''}</option>)}
           </select>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={select} aria-label="Date range">
             {RANGES.map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}

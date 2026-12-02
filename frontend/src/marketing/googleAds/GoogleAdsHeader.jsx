@@ -21,6 +21,7 @@ export default function GoogleAdsHeader({
   onClearAlert,
   monthlyBudget = 0,
   monthSpend = 0,
+  dates,
 }) {
   const pct = monthlyBudget > 0 ? (monthSpend / monthlyBudget) * 100 : 0
   const isOver = monthlyBudget > 0 && pct >= 100
@@ -42,7 +43,8 @@ export default function GoogleAdsHeader({
           <h2 className="mktg-page-h" style={{ fontSize: 15, fontWeight: 600, color: C.gray900 }}>Google Ads</h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <ScopeBadge label={property === ALL_PROPERTIES ? 'All Properties' : property} />
-            <span
+            {monthlyBudget <= 0 && <span style={{ fontSize: 13, color: C.gray500 }}>No monthly budget set</span>}
+            {monthlyBudget > 0 && <span
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -60,7 +62,7 @@ export default function GoogleAdsHeader({
             >
               {isOver ? <AlertTriangle size={12} /> : <Wallet size={12} />}
               Monthly Budget: {formatCurrency(monthlyBudget)}
-            </span>
+            </span>}
             {isOver && <style>{'@keyframes mktgBudgetPulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }'}</style>}
           </div>
           <p style={{ fontSize: 13, color: C.gray500 }}>
@@ -85,7 +87,7 @@ export default function GoogleAdsHeader({
             <Download size={13} />
             Download Report
           </button>
-          <DateRangePicker range={range} onChange={onRangeChange} />
+          <DateRangePicker range={range} onChange={onRangeChange} {...dates} />
           <PropertyFilter value={property} options={properties} onChange={onPropertyChange} onCompare={onCompare} />
         </div>
       </div>

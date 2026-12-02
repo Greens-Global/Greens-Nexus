@@ -7,7 +7,7 @@
 // see its reason. Company holidays are marked. Desktop: a Sunday-first month
 // grid. Phones: the days that have something, as a list.
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
 import { useIsMobile } from '../lib/useIsMobile';
@@ -102,8 +102,7 @@ export default function TeamLeaveCalendar({ embedded = false }) {
       <style>{TLC_CSS}</style>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
         {!embedded && (<>
-          <span className="wkc-chip"><CalendarDays size={14} /></span>
-          <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>Team Leave Calendar</span>
+          <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>Team Leave Calendar</span>
         </>)}
         <span style={{ flex: 1 }} />
         {companies.length > 0 && (

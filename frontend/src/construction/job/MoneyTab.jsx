@@ -23,9 +23,13 @@ import { formatDate } from '../../lib/datetime';
 import { CARD, TONE } from '../ui';
 import { REQUEST_STAGE, WAIVER_KIND, spendTrack, usd } from '../lib/money';
 import ActualLines from './ActualLines';
+import BudgetLines from './BudgetLines';
+import Draws from './Draws';
 
 // Its own chunk: only a manager adding or opening a commitment loads it.
 const CommitmentSheet = lazy(() => import('./CommitmentSheet'));
+// The same: only a manager adding or opening a budget line loads it (11/28/2026).
+const BudgetLineSheet = lazy(() => import('./BudgetLineSheet'));
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
 const h3 = { fontSize: 15, fontWeight: 700, margin: 0, color: 'var(--text-primary)' };
@@ -124,6 +128,7 @@ export default function MoneyTab({ project, money, onEdit }) {
   const { data: m, error, reload } = money;
   const [lines, setLines] = useState(null);   // { row } - null row = the total
   const [sheet, setSheet] = useState(null);   // null | 'new' | a commitment id
+  const [budgetSheet, setBudgetSheet] = useState(null);   // null | 'new' | 'several' | a budget line id
 
   if (error) return <ErrorBanner message={error} onRetry={reload} />;
   if (!m) return <SkeletonBlocks count={3} height={110} borderRadius={12} />;
@@ -141,7 +146,10 @@ export default function MoneyTab({ project, money, onEdit }) {
   const withCommitted = actual?.by === 'item' && Object.values(byCode).some(Boolean);
   const client = m.client;
   // What is left to bill is worked out: the contract with its approved changes, less what was billed.
-  const contract = m.budget?.amount || 0;
+  // `m.contract` is the client's contract whatever the budget is made of (budget lines, 11/28/2026).
+  const contract = m.contract ?? m.budget?.amount ?? 0;
+  const lineBudget = m.budget?.source === 'lines';
+  const openLine = budgetSheet && budgetSheet !== 'new' && budgetSheet !== 'several' ? (m.budgetLines?.rows || []).find((b) => b.id === budgetSheet) : null;
 
   return (
     <div className="acct-module" data-money-tab={project.id} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -168,7 +176,8 @@ export default function MoneyTab({ project, money, onEdit }) {
         {m.booksError && <ErrorBanner message={m.booksError} onRetry={reload} />}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
           <Figure testId="budget" label="Budget" value={m.budget?.amount || null}
-            hint={m.budget?.amount ? `The job's contract value${m.budget.approvedChanges ? ' plus approved changes' : ''}. Not in the books by Project-Job.` : 'Set a contract value on Edit Job.'} />
+            hint={lineBudget ? `The job's budget lines${m.budget.approvedChanges ? ' plus approved changes' : ''}. Kept in Nexus, line by line below.`
+              : m.budget?.amount ? `The job's contract value${m.budget.approvedChanges ? ' plus approved changes' : ''}. Not in the books by Project-Job.` : 'Set a contract value on Edit Job, or add budget lines below.'} />
           <Figure testId="committed" label="Requested, Not Yet Billed" value={m.committed?.amount ?? 0}
             hint={`Reimbursements on this job their approver approved and HR has not yet${m.committed?.purchaseRequests ? `; ${m.committed.purchaseRequests === 1 ? '1 open purchase request carries' : `${m.committed.purchaseRequests} open purchase requests carry`} no amount` : ''}.`} />
           <Figure testId="commitments" label="Committed" value={commits.total}
@@ -224,6 +233,11 @@ export default function MoneyTab({ project, money, onEdit }) {
           {!project.clientId && <div style={quiet}>No client is set on this job. Pick the Intacct customer on Edit Job.</div>}
         </div>
       )}
+
+      {/* 11/28/2026: the budget line by line, with Committed and Actual beside each line. */}
+      <BudgetLines budget={m.budgetLines} total={m.budget} canEdit={!!m.canMap} onOpen={setBudgetSheet} onDrill={open} />
+      {/* Draws against those lines; read again when the lines change. */}
+      <Draws project={project} refresh={(m.budgetLines?.rows || []).length} />
 
       {actual && (
         <div style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -388,6 +402,11 @@ export default function MoneyTab({ project, money, onEdit }) {
       {(sheet === 'new' || openCommit) && (
         <Suspense fallback={null}>
           <CommitmentSheet project={project} commitment={openCommit} onClose={() => setSheet(null)} onSaved={reload} />
+        </Suspense>
+      )}
+      {(budgetSheet === 'new' || budgetSheet === 'several' || openLine) && (
+        <Suspense fallback={null}>
+          <BudgetLineSheet key={budgetSheet} project={project} line={openLine} several={budgetSheet === 'several'} onClose={() => setBudgetSheet(null)} onSaved={reload} />
         </Suspense>
       )}
     </div>

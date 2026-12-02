@@ -942,6 +942,7 @@ def _run_migrations():
             "ALTER TABLE marketing_integration_tokens ADD COLUMN perf_error VARCHAR DEFAULT ''",
             "ALTER TABLE marketing_gbp_locations ADD COLUMN photo_count INTEGER DEFAULT 0",
             "ALTER TABLE marketing_gbp_locations ADD COLUMN last_photo_at VARCHAR DEFAULT ''",
+            "ALTER TABLE marketing_gbp_locations ADD COLUMN excluded BOOLEAN DEFAULT 0",
             # Property Tickets (Oct 6) - see the Postgres list.
             "ALTER TABLE task_tickets ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
             "ALTER TABLE task_tickets ADD COLUMN property_name VARCHAR DEFAULT ''",
@@ -1422,6 +1423,10 @@ def _run_migrations():
             "ALTER TABLE shift_group_members ADD COLUMN source VARCHAR DEFAULT ''",
             # Credentials (Oct 29 2026): a link on a Personal Vault row. models.VaultPersonalCredential.
             "ALTER TABLE vault_personal_credentials ADD COLUMN url VARCHAR DEFAULT ''",
+            # Personal Vault encrypted in the browser (12/01/2026) - see the Postgres list.
+            "ALTER TABLE vault_personal_credentials ADD COLUMN blob VARCHAR DEFAULT ''",
+            "ALTER TABLE vault_personal_auth ADD COLUMN vault_keys JSON",
+            "ALTER TABLE vault_personal_auth ADD COLUMN recovery_hash VARCHAR DEFAULT ''",
             # Credentials security pass (Oct 29 2026): authenticator key, where a reveal came from.
             "ALTER TABLE vault_credentials ADD COLUMN totp_enc VARCHAR DEFAULT ''",
             "ALTER TABLE vault_access_logs ADD COLUMN ip VARCHAR DEFAULT ''",
@@ -1667,6 +1672,16 @@ def _run_migrations():
             # The guarantee record on a loan (Neil, 11/21/2026) - see the Postgres list.
             "ALTER TABLE accounting_loan_settings ADD COLUMN recourse VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_loan_settings ADD COLUMN guarantors JSON",
+            # Schedule Punch Out (Pranshu, 12/01/2026) - see the Postgres list.
+            "ALTER TABLE time_bod ADD COLUMN scheduled_out VARCHAR DEFAULT ''",
+            "ALTER TABLE time_bod ADD COLUMN scheduled_meta VARCHAR DEFAULT ''",
+            # Time Clock exemptions per person (Pranshu, 12/01/2026) - see the Postgres list.
+            "ALTER TABLE nexus_employees ADD COLUMN monitoring_exempt INTEGER DEFAULT 0",
+            "ALTER TABLE nexus_employees ADD COLUMN bod_exempt INTEGER DEFAULT 0",
+            "ALTER TABLE nexus_employees ADD COLUMN time_tracking_exempt INTEGER DEFAULT 0",
+            # The yearly owner access review on a login (Neil, 12/01/2026) - see the Postgres list.
+            "ALTER TABLE vault_credentials ADD COLUMN access_reviewed_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_work_sites ADD COLUMN office_ips VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -2763,6 +2778,7 @@ def _run_migrations():
         "ALTER TABLE marketing_integration_tokens ADD COLUMN IF NOT EXISTS perf_error VARCHAR DEFAULT ''",
         "ALTER TABLE marketing_gbp_locations ADD COLUMN IF NOT EXISTS photo_count INTEGER DEFAULT 0",
         "ALTER TABLE marketing_gbp_locations ADD COLUMN IF NOT EXISTS last_photo_at VARCHAR DEFAULT ''",
+        "ALTER TABLE marketing_gbp_locations ADD COLUMN IF NOT EXISTS excluded BOOLEAN DEFAULT FALSE",
         # Marketing > Google Business Profile (Oct 2026). New tables - RLS per
         # CLAUDE.md (the token table holds the sealed Google refresh token).
         "ALTER TABLE marketing_integration_tokens ENABLE ROW LEVEL SECURITY",
@@ -3568,6 +3584,12 @@ def _run_migrations():
         # Credentials (Oct 29 2026): the sign-in link on a Personal Vault row, so
         # My Logins can open it. models.VaultPersonalCredential.
         "ALTER TABLE vault_personal_credentials ADD COLUMN IF NOT EXISTS url VARCHAR DEFAULT ''",
+        # Personal Vault encrypted in the browser (Neil, 12/01/2026): the entry's
+        # AES-GCM blob, the wrapped vault key + salts, the recovery verifier's hash.
+        # models.VaultPersonalCredential / VaultPersonalAuth.
+        "ALTER TABLE vault_personal_credentials ADD COLUMN IF NOT EXISTS blob VARCHAR DEFAULT ''",
+        "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS vault_keys JSON",
+        "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS recovery_hash VARCHAR DEFAULT ''",
         # Credentials security pass (Oct 29 2026): the authenticator key a shared
         # login carries (vault_totp.py) and where a reveal came from.
         # models.VaultCredential / VaultAccessLog.
@@ -4008,6 +4030,27 @@ def _run_migrations():
         # loan_guarantees.py.
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS recourse VARCHAR DEFAULT ''",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS guarantors JSON DEFAULT '[]'",
+        # A job's budget, line by line (Neil, 11/28/2026 - the development money
+        # plan): create_all builds the table, with RLS disabled.
+        # models.ConstructionBudgetLine, construction_budget.py.
+        "ALTER TABLE construction_budget_lines ENABLE ROW LEVEL SECURITY",
+        # Draws on a job's budget (Neil, 11/28/2026): models.ConstructionDraw, construction_draws.py.
+        "ALTER TABLE construction_draws ENABLE ROW LEVEL SECURITY",
+        # Schedule Punch Out (Pranshu, 12/01/2026, scheduled_punch_out.py): the
+        # UTC time an End of Day message and its punch out are held for.
+        "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_out TEXT DEFAULT ''",
+        # Where it was scheduled from - the clock-out carries it (Neil, 12/01/2026, via Pranshu).
+        "ALTER TABLE time_bod ADD COLUMN IF NOT EXISTS scheduled_meta TEXT DEFAULT ''",
+        # Time Clock exemptions per person (Pranshu, 12/01/2026), People > Time &
+        # Scheduling: each adds to the role / group flag of the same name.
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS monitoring_exempt INTEGER DEFAULT 0",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS bod_exempt INTEGER DEFAULT 0",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS time_tracking_exempt INTEGER DEFAULT 0",
+        # Once a year each login's owner says who can open it is still right
+        # (Neil, 12/01/2026, vault_review.py): when they last did.
+        "ALTER TABLE vault_credentials ADD COLUMN IF NOT EXISTS access_reviewed_at VARCHAR DEFAULT ''",
+        # A site's own internet address: a rough-location punch from it is at the site (Pranshu, 12/01/2026).
+        "ALTER TABLE hr_work_sites ADD COLUMN IF NOT EXISTS office_ips TEXT DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5077,6 +5120,12 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] teams post queue skipped: {e}")
         try:
+            # Schedule Punch Out (private, 12/01/2026): releases held punch outs.
+            from scheduled_punch_out import scheduled_out_loop
+            _tasks.append(_a.create_task(scheduled_out_loop()))
+        except Exception as e:
+            print(f"[startup] scheduled punch out loop skipped: {e}")
+        try:
             from teams_post import ticket_teams_post_loop
             _tasks.append(_a.create_task(ticket_teams_post_loop()))
         except Exception as e:
@@ -6013,6 +6062,8 @@ app.include_router(accounting_tax_lines.router)    # Accounting > Reports > Sche
 from routers import pfs_access, pfs_affiliates  # noqa: E402
 app.include_router(pfs_access.router)              # Accounting > PFS: one-time code per file, borrower notice, access log (Charmi, 10/04)
 app.include_router(pfs_affiliates.router)          # Accounting > PFS > Affiliated Entities + co-borrower executive profile (Charmi, 10/04)
+from routers import pfs_net_worth as pfs_net_worth_router  # noqa: E402 - no new table (reads pfs_statements; the family marks are a nexus_settings row)
+app.include_router(pfs_net_worth_router.router)    # Accounting > PFS > Net Worth: across the statement files, only for files open in this session (Neil, 11/28/2026)
 from routers import marketing_gbp  # noqa: E402
 app.include_router(marketing_gbp.router)           # Marketing > Google Business Profile: listings, reviews, replies (Oct 2026)
 app.include_router(marketing_gbp.public_router)    # its OAuth callback - Google redirects a browser here, no bearer token
@@ -6107,6 +6158,8 @@ from routers import cubby_tasks as cubby_tasks_router  # noqa: E402
 app.include_router(cubby_tasks_router.router)      # Cubby tasks <-> Nexus Tasks: switches, facility -> project map (Neil, Oct 30 2026)
 from routers import ops_cma as ops_cma_router  # noqa: E402
 app.include_router(ops_cma_router.router)          # Operations > Rate Management CMA: comp set, surveys, history, review & push (Miranda, Oct 21 2026)
+from routers import ops_pricing_review as ops_pricing_review_router  # noqa: E402
+app.include_router(ops_pricing_review_router.router)  # Operations > Pricing Review, read-only; 404 until its switch is on (Neil, 11/29/2026)
 from routers import ops_customer_map as ops_customer_map_router  # noqa: E402
 app.include_router(ops_customer_map_router.router)  # Operations > Customer Map: current customers around each facility, with rings (Neil, Oct 21 2026)
 from routers import contractor_invoices as contractor_invoices_router  # noqa: E402
@@ -6192,6 +6245,10 @@ from routers import construction_drawings as construction_drawings_router  # noq
 app.include_router(construction_drawings_router.router)  # Construction: the drawing register, current set and superseded revisions (Round Two item 9, 11/06/2026)
 from routers import construction_outside as construction_outside_router  # noqa: E402 - construction_outside_links: create_all + explicit RLS line
 app.include_router(construction_outside_router.router)  # Construction: outside links - send, list, revoke (Round Three item 4, 11/11/2026)
+from routers import construction_budget as construction_budget_router  # noqa: E402 - construction_budget_lines: create_all + explicit RLS line
+app.include_router(construction_budget_router.router)  # Construction: a job's budget line by line, kept beside Committed and Actual (Neil, 11/28/2026)
+from routers import construction_draws as construction_draws_router  # noqa: E402 - construction_draws: create_all + explicit RLS line
+app.include_router(construction_draws_router.router)  # Construction: draws on a job's budget lines, proposed from the books (Neil, 11/28/2026)
 app.include_router(construction_outside_router.public_router)  # Construction: an outside link's page - one RFI or one sub's punch list, no login (11/11/2026)
 from routers import notes_diagram as notes_diagram_router  # noqa: E402 - one nexus_settings row, no new table
 app.include_router(notes_diagram_router.router)  # Notes boards: Diagram From a Sentence - OFF unless AI is on for Nexus AND a Super Administrator turns it on (Neil, 11/08/2026)

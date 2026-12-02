@@ -22,13 +22,14 @@ vi.mock('../../contexts/RoleContext', () => ({
 
 import { api } from '../../api'
 import GoogleAdsPage from './GoogleAdsPage'
+import { MarketingLive } from '../shared/liveContext'
 import { suggestFacility } from '../shared/facilities'
 import { computeAlerts } from '../shared/alerts'
 
 const range = { start: '2026-10-01', end: '2026-10-06' }
-const budgets = { 'Greens Valley Center': 1000, 'Greens Escondido': 0, 'Greens Temecula': 0, 'Greens Fairfield': 0, 'Greens Georgetown': 0 }
+const budgets = { 'Greens Valley Center': 1000, 'Greens Escondido': 0, 'Greens Temecula': 0, 'Greens Fairfield': 0, 'Greens Murrieta': 0 }
 const baseProps = {
-  range, onRangeChange: () => {}, property: 'All Properties', onPropertyChange: () => {}, onNavigate: () => {},
+  range, onRangeChange: () => {}, liveRange: range, onLiveRangeChange: () => {}, savedBudgets: budgets, property: 'All Properties', onPropertyChange: () => {}, onNavigate: () => {},
   alerts: [], insights: [], onClearAlert: () => {}, monthlyBudgetByProperty: budgets, onChangeMonthlyBudget: () => {},
   action: null, onClearAction: () => {},
 }
@@ -111,6 +112,48 @@ describe('GoogleAdsPage', () => {
     render(<GoogleAdsPage {...baseProps} action="set-budget" onSaveBudgets={onSaveBudgets} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Save Changes' }))
     await waitFor(() => expect(onSaveBudgets).toHaveBeenCalledWith(budgets))
+  })
+})
+
+describe('Google Ads on the real calendar', () => {
+  beforeEach(() => api.getAdsStatus.mockResolvedValue(connected))
+
+  it('takes a range after the sample data ends, up to today', async () => {
+    const onLiveRangeChange = vi.fn()
+    render(<GoogleAdsPage {...baseProps} onLiveRangeChange={onLiveRangeChange} />)
+    await screen.findByText('Valley Center - Brand')
+    fireEvent.click(screen.getByRole('button', { name: /Filter/ }))
+    const [from, to] = screen.getAllByPlaceholderText('MM/DD/YYYY')
+    fireEvent.change(from, { target: { value: '10/01/2025' } })
+    fireEvent.change(to, { target: { value: '10/31/2025' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(onLiveRangeChange).toHaveBeenCalledWith({ start: '2025-10-01', end: '2025-10-31' })
+  })
+
+  it('shows no budget until one is saved, never the sample one', async () => {
+    render(<GoogleAdsPage {...baseProps} savedBudgets={null} monthlyBudgetByProperty={{ 'Greens Escondido': 18000 }} />)
+    expect(await screen.findByText('No monthly budget set')).toBeTruthy()
+    expect(screen.queryByText(/18,000/)).toBeNull()
+  })
+})
+
+describe('Google Ads properties', () => {
+  it('maps to the real list, and an old name stays visible on its campaign', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    api.getAdsCampaigns.mockResolvedValue([
+      { id: '100|1', name: '25698 Adams Avenue, Murrieta, CA $300', facility: '', status: 'Active', platform: '', account: '' },
+      { id: '100|2', name: 'Old', facility: 'Greens Georgetown', status: 'Active', platform: '', account: '' },
+    ])
+    render(
+      <MarketingLive.Provider value={{ gbp: false, properties: ['Greens Austin', 'Greens Murrieta'] }}>
+        <GoogleAdsPage {...baseProps} />
+      </MarketingLive.Provider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /Map Campaigns/ }))
+    const murrieta = await screen.findByLabelText(/Property for 25698 Adams/)
+    expect(murrieta.value).toBe('Greens Murrieta')
+    expect([...murrieta.options].map((o) => o.textContent)).toEqual(['Unassigned', 'Greens Austin', 'Greens Murrieta'])
+    expect(screen.getByLabelText('Property for Old').value).toBe('Greens Georgetown')
   })
 })
 

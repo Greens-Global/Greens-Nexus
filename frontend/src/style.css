@@ -31,10 +31,13 @@
 @keyframes nxl-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
 .nx-rise { animation: nx-rise .44s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
 @keyframes nx-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.nx-skel { display: block; border-radius: 8px; background: linear-gradient(100deg, var(--skel) 36%, var(--skel-sheen) 50%, var(--skel) 64%); background-size: 320% 100%; animation: nx-sheen 1.7s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 90ms); }
+/* The sheen passes over and back, every bar in step, and rests off the bar
+   between passes: the gradient is 4 bars wide so the light starts and ends a
+   full bar away. */
+.nx-skel { display: block; border-radius: 8px; background: linear-gradient(100deg, var(--skel) 39%, var(--skel-sheen) 50%, var(--skel) 61%); background-size: 400% 100%; animation: nx-sheen .9s ease-in-out infinite alternate; }
 @keyframes nx-sheen { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .nxl svg, .nxl-arc, .nx-skel { animation: none; }
+  .nxl svg, .nxl-arc, .nx-skel, .skel { animation: none; }
   .nxl-arc { stroke-dasharray: 86 126; }
   .nxl-in, .nx-rise { animation: fadeIn .2s ease-out both; }
   .nxl, .nxl.nxl-in { animation: nxl-breathe 2s ease-in-out infinite; }
@@ -116,8 +119,8 @@
 
   /* loader ring and skeleton blocks (see .nxl / .nx-skel above) */
   --loader:     #248f4b;
-  --skel:       #e4eee8;
-  --skel-sheen: #ffffff;
+  --skel:       #dfe7e2;
+  --skel-sheen: #f1f5f2;
   --color-purple: 271,60%,48%;
   --color-red:    350,65%,48%;
   --color-gold:   42,80%,42%;
@@ -2629,9 +2632,18 @@ html { overflow-x: hidden; }
    rail's groups in order, and no chevron on a row that simply goes
    somewhere (only a row that opens a list keeps one). Someone with no time
    clock gets the close button alone at the right. */
-.mobile-menu-head { display: flex; align-items: flex-start; gap: 6px; padding: 12px 6px 6px 16px; border-bottom: 1px solid var(--line); }
+.mobile-menu-head { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 12px 6px 6px 16px; border-bottom: 1px solid var(--line); }
+/* The brand row (Neil, 12/02/2026): the N (26px; its ink 19px wide, the
+   module icons' width) centered on the icons' column, "Nexus" level with the
+   module names, the close button on the right, all on one center line. */
+.mobile-menu-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.mobile-menu-brand { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 6px 8px 6px 4px; background: none; border: 0; border-radius: 10px; color: inherit; cursor: pointer; font: inherit; }
+.mobile-menu-brand .dk-mark { width: 26px; height: 26px; }
+.mobile-menu-brand .company-name { font-weight: 800; font-size: 18px; letter-spacing: -.01em; color: var(--ink); line-height: 1; }
+.mobile-menu-brand:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.mobile-menu-top .mobile-menu-close { margin: 0; display: flex; align-items: center; justify-content: center; }
 .mm-kicker { font-family: var(--wk-font); font-size: 12px; font-weight: 500; color: var(--wk-dim); padding: 12px 20px 2px; }
-.mobile-menu-clock { flex: 1; min-width: 0; padding: 0 0 6px; }
+.mobile-menu-clock { flex: 1; min-width: 0; padding: 4px 10px 6px 0; }
 .mobile-menu-clock:empty { padding: 0; }
 /* The sidebar's clock, as it is on the web, without the sidebar's own edge. */
 .mobile-menu-clock .sidebar-foot { padding: 0; border-top: 0; }
@@ -3656,9 +3668,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .skel {
   display: inline-block;
   border-radius: 7px;
-  background: linear-gradient(100deg, var(--skel) 36%, var(--skel-sheen) 50%, var(--skel) 64%);
-  background-size: 320% 100%;
-  animation: nx-sheen 1.7s ease-in-out infinite;
+  background: linear-gradient(100deg, var(--skel) 39%, var(--skel-sheen) 50%, var(--skel) 61%);
+  background-size: 400% 100%;
+  animation: nx-sheen .9s ease-in-out infinite alternate;
 }
 
 /* ── E-Sign template editor - paper document (WYSIWYG block editing) ────────── */
@@ -4676,6 +4688,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
   width: 34px; height: 34px; display: block; object-fit: contain;
   flex-shrink: 0;
 }
+/* The rail's N (Neil, 12/02/2026: "shrink the size of the icon ... make it
+   more symmetrically appropriate"): 24px - the N's own ink is then 17px wide,
+   the width of the module icons below it - centered on their column (x 28),
+   and "Nexus" starts where the module names start (x 46). The folded rail
+   centers it as before. */
+.sidebar .sidebar-header { padding-left: 16px; }
+.sidebar .dk-mark { width: 24px; height: 24px; }
+.sidebar:not(.collapsed) .sidebar-brand { gap: 6px; }
+.sidebar.collapsed .sidebar-header { padding-left: 0; }
 .sidebar .company-name {
   font-family: var(--wk-font); font-weight: 800; font-size: 18px;
   letter-spacing: -.01em; color: var(--ink); line-height: 1;
@@ -10555,7 +10576,16 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .pr-link:hover { text-decoration-color: var(--muted); }
 .pr-section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; flex-wrap: wrap; }
 .pr-section-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); flex: 1; }
-.pr-section { max-width: 780px; }
+/* Overview uses the record's whole width (11/29/2026): the four sections sit
+   two across where there is room for two (each at least 440px), one under
+   the other where there is not. */
+.pr-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 26px 48px; align-items: start; margin-top: 26px; }
+.pr-cols:first-child { margin-top: 0; }
+.pr-cols > div { min-width: 0; }
+/* The same for the Performance cards on a profile: the numbers across the
+   top, the other cards two across where there is room. */
+.pr-perf > div { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
+.pr-perf > div > :first-child { grid-column: 1 / -1; }
 .pr-body { margin-top: 18px; }
 .pr-body > .pr-main { min-width: 0; }
 .pr-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }

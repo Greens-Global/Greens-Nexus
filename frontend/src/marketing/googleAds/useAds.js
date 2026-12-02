@@ -33,7 +33,7 @@ export const ADS_BAR = {
   syncedText: (out) => out?.errors?.length
     ? `Synced, but ${out.errors.length} account${out.errors.length === 1 ? '' : 's'} could not be read: ${out.errors.join('; ')}`
     : `Synced ${out?.accounts ?? 0} Google Ads account${out?.accounts === 1 ? '' : 's'}.`,
-  disconnectedText: 'Google Ads is disconnected. The synced figures, facility mapping and budgets are kept.',
+  disconnectedText: 'Google Ads is disconnected here. The synced figures, facility mapping and budgets are kept. To end Nexus\'s access for good, remove it in the Google account\'s third-party access.',
   countText: (st) => {
     const n = st.accounts?.length || 0
     return `${n} account${n === 1 ? '' : 's'}, ${st.campaignCount} campaign${st.campaignCount === 1 ? '' : 's'}`

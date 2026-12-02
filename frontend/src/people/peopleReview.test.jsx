@@ -144,6 +144,25 @@ describe('People review fixes', () => {
     expect(radio.getAttribute('aria-checked')).toBe('true');
   });
 
+  it('7. Time Clock: a role-set exemption is on and locked; the person\'s own switch saves', async () => {
+    const { default: TimeTab } = await import('./TimeTab');
+    const ex = (tt) => ({ monitoring: { own: false, via: 'Leadership' }, bod: { own: false, via: '' }, timeTracking: tt });
+    answers.getGeofence = { geofence: { mode: 'remote', exemptions: ex({ own: false, via: '' }) }, lastPunchLocation: null, workSites: [] };
+    answers.timeSchedule = { employees: [], usual: {}, shifts: [], groups: [] };
+    answers.setGeofence = { mode: 'remote', exemptions: ex({ own: true, via: '' }) };
+    render(<TimeTab e={ANA} toastOk={vi.fn()} toastErr={vi.fn()} />);
+    const mon = await screen.findByRole('switch', { name: 'Exempt From Screen-Share Monitoring' });
+    expect(mon.checked).toBe(true);
+    expect(mon.disabled).toBe(true);
+    expect(screen.getByText(/On for everyone in Leadership/)).toBeTruthy();
+    const tt = screen.getByRole('switch', { name: 'Exempt From Time Tracking' });
+    expect(tt.checked).toBe(false);
+    fireEvent.click(tt);
+    await waitFor(() => expect(sent('setGeofence').length).toBe(1));
+    expect(sent('setGeofence')[0][1]).toEqual({ time_tracking_exempt: true });
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Exempt From Time Tracking' }).checked).toBe(true));
+  });
+
   it('6. Overview: fixing the contact name sends only the name, never the old phone', async () => {
     const { default: OverviewTab } = await import('./OverviewTab');
     const ray = { ...ANA, personal: { emergency: { name: 'Ann Old', relationship: 'Sister', phone: '555-0100', email: '' } } };

@@ -18,6 +18,8 @@ vi.mock('../../api', () => ({ api: {
   getConstructionRegister: vi.fn(async () => []),
   // Round Three item 2 (11/11/2026): the client and cost codes.
   searchJobCustomers: vi.fn(), setJobClient: vi.fn(), getJobCostCodes: vi.fn(async () => ({ codes: [] })),
+  // Draws (11/28/2026): nothing to show on a job with no budget lines.
+  getJobDraws: vi.fn(async () => ({ allowed: true, hasBudget: false, draws: [] })),
 } }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ can: (r) => !!role[r], myEmail: 'pat.manager@example.com' }) }));
 vi.mock('../../ui/dialog', () => ({ dialog: { confirm: vi.fn(async () => true), alert: vi.fn() } }));

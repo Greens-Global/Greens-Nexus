@@ -348,13 +348,24 @@ def sync(db, trigger: str = "schedule", by: str = "") -> dict:
             _write_state(db, {**state, "lastStatus": "error", "lastDetail": detail[:300],
                               "lastAttemptAt": _now().isoformat(), "trigger": trigger}, by)
             return {"status": "error", "detail": detail}
+        # Operations pricing (Neil, 11/29/2026): every listing kept beside the
+        # rates above, for the web-against-web market. Only while its switch
+        # is on (OFF by default). The rates are already committed; whatever
+        # goes wrong here, loading the module included, cannot fail this run.
+        try:
+            import ops_competitor_listings
+            listing_counts = ops_competitor_listings.capture(db, rows)
+        except Exception as e:  # noqa: BLE001 - never fail the rates import
+            db.rollback()
+            print(f"[stortrack] listings step skipped ({type(e).__name__})")
+            listing_counts = {"listingsError": type(e).__name__}
         newest = max((_day(r.get("date_collected")) for r in rows), default="")
         detail = (f"Read {counts['rowsRead']} rows; {counts['ratesWritten']} new rates, "
                   f"{counts['competitorsAdded']} competitors added")
         _write_state(db, {"lastStatus": "ok", "lastDetail": detail, "lastSyncedAt": _now().isoformat(),
                           "lastAttemptAt": _now().isoformat(), "trigger": trigger,
                           "lastCollected": max(newest, state.get("lastCollected", "")),
-                          "since": since.isoformat(), **counts}, by)
+                          "since": since.isoformat(), **counts, **listing_counts}, by)
         print(f"[stortrack] {trigger}: {detail}")
         return {"status": "ok", "detail": detail, **counts}
     finally:

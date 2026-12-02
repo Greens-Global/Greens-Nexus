@@ -117,7 +117,8 @@ def jobs() -> list[dict]:
              "15-day reminders for recurring property maintenance, and a ticket for a service that came due with "
              "none opened.", "Daily"),
         _job("credvault_rotation", "Credential Rotation Reminders",
-             "Rotation due, overdue and hard expiry, to the owner and backup owner.", "Daily"),
+             "Rotation due, overdue and hard expiry, to the owner and backup owner, and the yearly check of "
+             "who can open each login, to its owner.", "Daily"),
         _job("links_health", "Link Health Check",
              "Once a week, opens every company link and marks in Manage the ones that have been down two weeks "
              "in a row. Off: nothing is checked or marked.", "Weekly"),

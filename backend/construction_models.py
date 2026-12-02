@@ -859,3 +859,64 @@ class ConstructionOutsideLink(Base):
     revoked_by   = Column(String, default="")
     last_used_at = Column(String, default="")
     uses         = Column(Integer, default=0)
+
+
+class ConstructionBudgetLine(Base):
+    """One line of a job's budget (Neil, 11/28/2026 - the development money
+    plan). A job's budget used to be one figure, its contract value; a
+    development needs it line by line: land, hard costs by trade, soft costs,
+    financing, contingency.
+
+    `cost_code` is the Intacct ITEM the job's cost lines carry (the same code
+    a commitment carries), so Budget sits beside Committed and Actual per
+    code. '' = a line with no code (Contingency) - it has a budget and no
+    actual. One line per cost code on a job.
+
+    `amount` is the current budget; a change to it needs a reason, kept as a
+    `budget_line_changed` activity row with before / after. `original_amount`
+    is what the line was first set to. status: active | void - never deleted.
+    New table - create_all builds it; RLS line in main.py."""
+    __tablename__ = "construction_budget_lines"
+    id              = Column(String, primary_key=True)
+    project_id      = Column(String, nullable=False, index=True)
+    cost_code       = Column(String, default="")
+    label           = Column(String, default="")
+    original_amount = Column(Float, default=0.0)
+    amount          = Column(Float, default=0.0)
+    notes           = Column(Text, default="")
+    sort            = Column(Integer, default=0)
+    status          = Column(String, default="active", index=True)
+    created_by      = Column(String, default="")
+    created_at      = Column(String, default="")
+    modified_at     = Column(String, default="")
+
+
+class ConstructionDraw(Base):
+    """A draw on a job's budget (Neil, 11/28/2026 - the development money
+    plan): the cost since the last draw, asked of the lender or the owners
+    line by line against the budget lines. construction_draws.py holds the
+    rules.
+
+    `lines` (JSON list, the budget's order): {lineId, code, label, amount} -
+    what is asked for on each budget line this time. Proposed from the books
+    when the draw starts, changed only while it is a draft. `number` runs 1,
+    2, 3 on the job and is never reused. `through_on` is the day the cost is
+    counted through. `funded_on` / `funded_amount` are the lender's answer,
+    typed. status: draft | submitted | funded | void - never deleted.
+    New table - create_all builds it; RLS line in main.py."""
+    __tablename__ = "construction_draws"
+    id            = Column(String, primary_key=True)
+    project_id    = Column(String, nullable=False, index=True)
+    number        = Column(Integer, default=0)
+    through_on    = Column(String, default="")           # YYYY-MM-DD
+    status        = Column(String, default="draft", index=True)
+    lines         = Column(JSON, default=list)
+    lender        = Column(String, default="")           # who it is asked of
+    notes         = Column(Text, default="")
+    submitted_at  = Column(String, default="")
+    submitted_by  = Column(String, default="")
+    funded_on     = Column(String, default="")           # YYYY-MM-DD
+    funded_amount = Column(Float, nullable=True)
+    created_by    = Column(String, default="")
+    created_at    = Column(String, default="")
+    modified_at   = Column(String, default="")

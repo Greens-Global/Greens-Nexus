@@ -33,7 +33,7 @@ import threading
 import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -135,7 +135,7 @@ def status(db: Session) -> dict:
         "connectedAt": (conn.connected_at if connected else ""),
         "lastSyncAt": (conn.last_sync_at if connected else ""),
         "lastError": (conn.last_error if connected else ""),
-        "needsReconnect": bool(connected and gbp_client.RECONNECT in (conn.last_error or "")),
+        "needsReconnect": bool(connected and gbp_client.needs_reconnect(conn.last_error)),
         "perfSyncedAt": (conn.perf_synced_at if connected else ""),
         "perfError": (conn.perf_error if connected else ""),
         "locationCount": db.query(models.MarketingGbpLocation).count() if connected else 0,
@@ -151,6 +151,7 @@ def connect(db: Session, code: str, admin_email: str) -> dict:
     if not refresh:
         raise GbpError("Google did not grant offline access. Remove Nexus from the Google account's "
                        "third-party access and connect again.", 400)
+    gbp_client.require_scope(tok, gbp_client.SCOPES)
     access = tok.get("access_token") or gbp_client.access_token(refresh)
     email = gbp_client.account_email(access)
     accounts = gbp_client.list_accounts(access)
@@ -177,13 +178,16 @@ def connect(db: Session, code: str, admin_email: str) -> dict:
 
 
 def disconnect(db: Session) -> None:
-    """Revoke at Google and forget the token. The mirrored locations and
+    """Forget the token; never revoke at Google. A revoke ends the whole grant
+    of this Google account and Cloud project - Business Profile, Google Ads,
+    dev and production at once. Ending it for good is done in the Google
+    account's own third-party access. The mirrored locations and
     reviews stay (they are a record), and so does the reply history."""
     conn = get_connection(db)
     if not conn:
         return
     try:
-        gbp_client.revoke(_refresh_token(conn))
+        gbp_client.forget(_refresh_token(conn))
     except GbpError:
         pass
     conn.refresh_token_enc, conn.last_error = "", ""
@@ -197,6 +201,27 @@ def _address(loc: dict) -> str:
     parts = [*(a.get("addressLines") or []), a.get("locality") or "",
              " ".join(x for x in (a.get("administrativeArea"), a.get("postalCode")) if x)]
     return ", ".join(p for p in parts if p)
+
+
+def place_names(db: Session) -> dict:
+    """{location id: the name to show}. Its Nexus property, else Google's
+    title - and where several share one (five listings are "Greens Storage"),
+    the city is added, then the street when one city holds two."""
+    def parts(loc):
+        a = (loc.listing or {}).get("storefrontAddress") or {}
+        return a.get("locality") or "", next(iter(a.get("addressLines") or []), "")
+
+    locs = db.query(models.MarketingGbpLocation).all()
+    names = {x.id: (x.facility_name or x.title or "") for x in locs}
+    for extra in (0, 1):   # city, then street
+        seen: dict = {}
+        for n in names.values():
+            seen[n.lower()] = seen.get(n.lower(), 0) + 1
+        for x in locs:
+            more = parts(x)[extra]
+            if seen[names[x.id].lower()] > 1 and more:
+                names[x.id] = f"{names[x.id]}{' - ' if extra == 0 else ', '}{more}"
+    return names
 
 
 def _upsert_location(db: Session, account: str, loc: dict) -> models.MarketingGbpLocation:
@@ -227,6 +252,32 @@ def _upsert_review(db: Session, location_id: str, rv: dict):
     row.reply_text, row.reply_updated_at, row.synced_at = new_reply, new_time, now_iso()
     db.add(row)
     return None if existing else row
+
+
+def _all_locations(db: Session, conn, token: str) -> tuple:
+    """([(account, location)], errors) across EVERY account the connected
+    Google login can open - a location shared with it directly and one held by
+    a business group sit under different accounts. Read on each sync, so new
+    access shows up without reconnecting. A location already known keeps its
+    account while that account still lists it: Google names a review under
+    the account, so a switch would file every review a second time."""
+    names = [a.get("name") or "" for a in gbp_client.list_accounts(token)]
+    main = conn.account_name
+    order = [main, *[n for n in names if n and n != main]]
+    known = dict(db.query(models.MarketingGbpLocation.id, models.MarketingGbpLocation.account_name).all())
+    found, errors = {}, []
+    for account in order:
+        try:
+            locs = gbp_client.list_locations(token, account)
+        except GbpError as e:
+            if account == main or e.status not in (403, 404):
+                raise
+            errors.append(f"The locations of one Google account ({account}) could not be read: {e}")
+            continue
+        for loc in locs:
+            if loc["name"] not in found or known.get(loc["name"]) == account:
+                found[loc["name"]] = (account, loc)
+    return list(found.values()), errors
 
 
 def sync(db: Session, *, force: bool = False) -> dict:
@@ -261,25 +312,26 @@ def _sync(db: Session, force: bool) -> dict:
                 "reviews": db.query(models.MarketingReview).count()}
     try:
         conn, token = _token(db)
-        locs = gbp_client.list_locations(token, conn.account_name)
+        locs, errors = _all_locations(db, conn, token)
         reviews, low = 0, []
-        for loc in locs:
+        for account, loc in locs:
             # A location's first sync imports its whole history - none of
             # that is news, so only later syncs ring the bell.
             known = bool(getattr(db.get(models.MarketingGbpLocation, loc["name"]), "synced_at", ""))
-            row = _upsert_location(db, conn.account_name, loc)
-            for rv in gbp_client.list_reviews(token, conn.account_name, row.id):
+            row = _upsert_location(db, account, loc)
+            for rv in gbp_client.list_reviews(token, account, row.id):
                 new = _upsert_review(db, row.id, rv)
                 reviews += 1
-                if new is not None and known and _is_fresh_low(new):
-                    low.append((new, row.facility_name or row.title))
+                if new is not None and known and not row.excluded and _is_fresh_low(new):
+                    low.append((new, row.id))
             db.flush()
             stats = (db.query(func.count(models.MarketingReview.id), func.avg(models.MarketingReview.rating))
                      .filter(models.MarketingReview.location_id == row.id, models.MarketingReview.rating > 0).one())
             row.review_count, row.avg_rating = int(stats[0] or 0), round(float(stats[1] or 0), 2)
-        conn.last_sync_at, conn.last_error = now_iso(), ""
+        conn.last_sync_at, conn.last_error = now_iso(), "; ".join(errors)[:500]
         db.commit()
-        _notify_low_reviews(db, low)
+        names = place_names(db) if low else {}
+        _notify_low_reviews(db, [(new, names.get(lid, "")) for new, lid in low])
         _sync_content(db, conn, token)
         return {"locations": len(locs), "reviews": reviews}
     except IntegrityError:
@@ -348,10 +400,11 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
                  limit: int = 200, offset: int = 0) -> dict:
     """Newest first. replied = "yes" | "no" | "" (all) - the Replied /
     Unreplied split Neil asked for. `search` matches the review, the
-    reviewer and the reply across EVERY review, not just a loaded page."""
-    q = db.query(models.MarketingReview)
-    if location_id:
-        q = q.filter(models.MarketingReview.location_id == location_id)
+    reviewer and the reply across EVERY review, not just a loaded page.
+    An excluded location's reviews are listed only when it is asked for."""
+    skip = _excluded_ids(db)
+    base = _without(db.query(models.MarketingReview), models.MarketingReview.location_id, skip)
+    q = db.query(models.MarketingReview).filter(models.MarketingReview.location_id == location_id) if location_id else base
     search = (search or "").strip()[:100]
     if search:
         like = "%" + search.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -364,12 +417,12 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
         q = q.filter((models.MarketingReview.reply_text == "") | (models.MarketingReview.reply_text.is_(None)))
     total = q.count()
     rows = q.order_by(models.MarketingReview.reviewed_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 500)).all()
-    titles = {loc.id: loc.title for loc in db.query(models.MarketingGbpLocation).all()}
+    titles = place_names(db)
     names = _names(db, {r.replied_by for r in rows})
     counts = {
-        "all": db.query(models.MarketingReview).count(),
-        "unreplied": db.query(models.MarketingReview).filter((models.MarketingReview.reply_text == "")
-                                                       | (models.MarketingReview.reply_text.is_(None))).count(),
+        "all": base.count(),
+        "unreplied": base.filter((models.MarketingReview.reply_text == "")
+                                 | (models.MarketingReview.reply_text.is_(None))).count(),
     }
     counts["replied"] = counts["all"] - counts["unreplied"]
     return {"total": total, "counts": counts, "reviews": [review_dict(r, titles, names) for r in rows]}
@@ -408,8 +461,7 @@ def reply(db: Session, review_id: str, text: str, actor: str) -> dict:
     r.replied_by, r.replied_at = (actor or "").lower(), now_iso()
     _log(db, r.id, action, actor, text, True)
     db.commit()
-    loc = db.get(models.MarketingGbpLocation, r.location_id)
-    return review_dict(r, {r.location_id: loc.title if loc else ""}, _names(db, {r.replied_by}))
+    return review_dict(r, place_names(db), _names(db, {r.replied_by}))
 
 
 def _settle(token: str, review_name: str, err: GbpError, landed):
@@ -456,10 +508,11 @@ def history(db: Session, review_id: str) -> list:
 
 # ── Locations and the listing ────────────────────────────────────────────────
 
-def location_dict(loc: models.MarketingGbpLocation) -> dict:
+def location_dict(loc: models.MarketingGbpLocation, names: dict | None = None) -> dict:
     listing = loc.listing or {}
     return {
-        "id": loc.id, "key": loc.id.split("/")[-1], "title": loc.title, "address": loc.address, "phone": loc.phone, "website": loc.website,
+        "id": loc.id, "key": loc.id.split("/")[-1], "title": loc.title,
+        "name": (names or {}).get(loc.id) or loc.facility_name or loc.title, "address": loc.address, "phone": loc.phone, "website": loc.website,
         "placeId": loc.place_id, "reviewLink": review_link(loc.place_id), "facility": loc.facility_name,
         "reviewCount": loc.review_count, "avgRating": loc.avg_rating, "syncedAt": loc.synced_at,
         "description": (listing.get("profile") or {}).get("description") or "",
@@ -467,11 +520,14 @@ def location_dict(loc: models.MarketingGbpLocation) -> dict:
         # Google holds some edits for its own review before they go live.
         "pendingGoogleReview": bool((listing.get("metadata") or {}).get("hasPendingEdits")),
         "photoCount": loc.photo_count or 0, "lastPhotoAt": loc.last_photo_at or "",
+        "excluded": bool(loc.excluded),
     }
 
 
 def list_locations(db: Session) -> list:
-    return [location_dict(x) for x in db.query(models.MarketingGbpLocation).order_by(models.MarketingGbpLocation.title).all()]
+    names = place_names(db)
+    rows = [location_dict(x, names) for x in db.query(models.MarketingGbpLocation).all()]
+    return sorted(rows, key=lambda x: x["name"].lower())
 
 
 def map_facility(db: Session, location_id: str, facility: str) -> dict:
@@ -480,7 +536,30 @@ def map_facility(db: Session, location_id: str, facility: str) -> dict:
         raise GbpError("That location is no longer here - sync and try again.", 404)
     loc.facility_name = (facility or "").strip()
     db.commit()
-    return location_dict(loc)
+    return location_dict(loc, place_names(db))
+
+
+def _excluded_ids(db: Session) -> list:
+    return [i for (i,) in db.query(models.MarketingGbpLocation.id).filter(models.MarketingGbpLocation.excluded.is_(True))]
+
+
+def _without(q, column, ids: list):
+    return q.filter(column.notin_(ids)) if ids else q
+
+
+def set_excluded(db: Session, location_id: str, excluded: bool, actor: str) -> dict:
+    """Leave a location out of Marketing's figures, or count it again. It
+    still syncs and its own listing, reviews and figures stay readable - it
+    only stops adding to the totals, the alerts and the bell. Kept in the
+    location's history like a listing edit."""
+    loc = db.get(models.MarketingGbpLocation, location_id)
+    if not loc:
+        raise GbpError("That location is no longer here - sync and try again.", 404)
+    if bool(loc.excluded) != bool(excluded):
+        loc.excluded = bool(excluded)
+        _log_listing(db, location_id, actor, ["nexus:exclude" if excluded else "nexus:include"], {}, True)
+        db.commit()
+    return location_dict(loc, place_names(db))
 
 
 def update_listing(db: Session, location_id: str, changes: dict, actor: str) -> dict:
@@ -527,7 +606,7 @@ def update_listing(db: Session, location_id: str, changes: dict, actor: str) -> 
         db.commit()
     except GbpError as e:
         print(f"[gbp] listing {loc.id} read-back failed: {e}")
-    return location_dict(db.get(models.MarketingGbpLocation, loc.id))
+    return location_dict(db.get(models.MarketingGbpLocation, loc.id), place_names(db))
 
 
 def _log_listing(db: Session, location_id: str, actor: str, mask: list, patch: dict, ok: bool, error: str = "") -> None:
@@ -635,7 +714,7 @@ def _sync_content(db: Session, conn, token: str) -> None:
         for loc in db.query(models.MarketingGbpLocation).all():
             _sync_daily(db, token, loc, today)
             _sync_keywords(db, token, loc)
-            _sync_photo_stats(db, token, conn.account_name, loc)
+            _sync_photo_stats(db, token, loc.account_name or conn.account_name, loc)
             db.commit()
         conn.perf_synced_at, conn.perf_error = now_iso(), ""
         db.commit()
@@ -684,10 +763,26 @@ def _sync_photo_stats(db: Session, token: str, account: str, loc) -> None:
     loc.last_photo_at = max((m.get("createTime") or "" for m in items), default="")
 
 
+def _reported_through(db: Session, end: date) -> date:
+    """The newest day up to `end` Google has reported. Google publishes a few
+    days late and returns the missing days as zeros, so a recent day with no
+    figure at ANY location (excluded ones too - they prove Google reported
+    the day) is not reported yet. Past the re-read window a zero is a zero."""
+    if end < date.today() - timedelta(days=PERF_REFRESH_DAYS):
+        return end
+    D = models.MarketingGbpDaily
+    newest = (db.query(func.max(D.date))
+              .filter(D.date <= end.isoformat(), D.date >= (end - timedelta(days=PERF_REFRESH_DAYS)).isoformat(),
+                      or_(*[getattr(D, f) > 0 for f in _DAILY_FIELDS])).scalar())
+    return date.fromisoformat(newest) if newest else end
+
+
 def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     """Daily figures for start..end (YYYY-MM-DD) and the same-length period
-    just before it, summed across locations unless one is given, plus the
-    top search terms for the months the range touches."""
+    just before it, summed across the locations that count unless one is
+    given, plus the top search terms for the months the range touches. A
+    range that ends on days Google has not reported yet slides back, whole,
+    to the last reported day (`start` / `end` say which days it is)."""
     try:
         d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
     except ValueError:
@@ -695,11 +790,16 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     if d1 < d0 or (d1 - d0).days > 731:
         raise GbpError("Pick a range of up to two years.", 422)
     span = (d1 - d0).days + 1
+    d1 = _reported_through(db, d1)
+    d0 = d1 - timedelta(days=span - 1)
+    skip = _excluded_ids(db)
     p0, p1 = d0 - timedelta(days=span), d0 - timedelta(days=1)
     q = db.query(models.MarketingGbpDaily).filter(models.MarketingGbpDaily.date >= p0.isoformat(),
                                                   models.MarketingGbpDaily.date <= d1.isoformat())
     if location_id:
         q = q.filter(models.MarketingGbpDaily.location_id == location_id)
+    else:
+        q = _without(q, models.MarketingGbpDaily.location_id, skip)
     by_day: dict = {}
     for r in q.all():
         acc = by_day.setdefault(r.date, dict.fromkeys(_DAILY_FIELDS, 0))
@@ -720,6 +820,8 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     kq = db.query(models.MarketingGbpKeyword).filter(models.MarketingGbpKeyword.month.in_(months))
     if location_id:
         kq = kq.filter(models.MarketingGbpKeyword.location_id == location_id)
+    else:
+        kq = _without(kq, models.MarketingGbpKeyword.location_id, skip)
     words: dict = {}
     for k in kq.all():
         w = words.setdefault(k.keyword.lower(), {"keyword": k.keyword, "impressions": 0, "belowThreshold": False})
@@ -728,6 +830,7 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     conn = get_connection(db)
     first = db.query(func.min(models.MarketingGbpDaily.date)).scalar() or ""
     return {
+        "start": d0.isoformat(), "end": d1.isoformat(),
         "rows": rows(d0, d1), "prevRows": rows(p0, p1),
         "keywords": sorted(words.values(), key=lambda w: -w["impressions"])[:15],
         "keywordMonths": months, "firstDate": first,
@@ -746,8 +849,9 @@ def summary(db: Session) -> dict:
     now = datetime.now(timezone.utc)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
     overdue_before = (now - timedelta(hours=48)).isoformat()
-    rows = db.query(models.MarketingReview.rating, models.MarketingReview.reviewed_at,
-                    models.MarketingReview.reply_text, models.MarketingReview.text).all()
+    rows = _without(db.query(models.MarketingReview.rating, models.MarketingReview.reviewed_at,
+                             models.MarketingReview.reply_text, models.MarketingReview.text),
+                    models.MarketingReview.location_id, _excluded_ids(db)).all()
 
     def stats(rs):
         rated = [r for r in rs if r.rating]
@@ -763,8 +867,9 @@ def summary(db: Session) -> dict:
     stale = []
     if conn.perf_synced_at:
         cutoff = (now - timedelta(days=STALE_PHOTO_DAYS)).isoformat()
-        stale = [(loc.facility_name or loc.title) for loc in db.query(models.MarketingGbpLocation).all()
-                 if (loc.last_photo_at or "") < cutoff]
+        names = place_names(db)
+        stale = [names[loc.id] for loc in db.query(models.MarketingGbpLocation).all()
+                 if not loc.excluded and (loc.last_photo_at or "") < cutoff]
     return {
         "connected": True,
         "reviewCount": cur["count"],
@@ -793,10 +898,12 @@ def review_feed(db: Session) -> dict:
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
         return {"connected": False, "reviews": []}
-    places = {loc.id: (loc.facility_name or loc.title or "") for loc in db.query(models.MarketingGbpLocation).all()}
+    # A mapped location keeps the bare property name: the property filter matches it.
+    names = place_names(db)
+    places = {loc.id: (loc.facility_name or names[loc.id]) for loc in db.query(models.MarketingGbpLocation).all()}
     R = models.MarketingReview
-    rows = (db.query(R.id, R.location_id, R.reviewer_name, R.rating, R.text, R.reviewed_at,
-                     R.reply_text, R.replied_at, R.reply_updated_at)
+    rows = (_without(db.query(R.id, R.location_id, R.reviewer_name, R.rating, R.text, R.reviewed_at,
+                              R.reply_text, R.replied_at, R.reply_updated_at), R.location_id, _excluded_ids(db))
             .order_by(R.reviewed_at.desc()).limit(FEED_MAX).all())
     return {"connected": True, "reviews": [{
         "id": r.id, "facility": places.get(r.location_id, ""), "reviewer": r.reviewer_name or "",

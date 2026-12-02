@@ -50,7 +50,7 @@ const FACILITY_PROMINENCE = {
   'Greens Escondido': 1800,
   'Greens Temecula': 1500,
   'Greens Fairfield': 1100,
-  'Greens Georgetown': 900,
+  'Greens Murrieta': 900,
 }
 
 function buildMetricSeries(metric, monthlyBase, seed) {
@@ -95,7 +95,7 @@ const CITY_BY_FACILITY = {
   'Greens Escondido': 'escondido',
   'Greens Temecula': 'temecula',
   'Greens Fairfield': 'fairfield',
-  'Greens Georgetown': 'georgetown',
+  'Greens Murrieta': 'murrieta',
 }
 
 function fetchGbpSearchKeywordsReport(facility) {

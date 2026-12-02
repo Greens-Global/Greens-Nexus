@@ -161,6 +161,7 @@ NOISE_TABLES: frozenset[str] = frozenset({
     # caches and data synced in from outside systems (the source system is the record)
     "ops_report_cache", "ticket_ai_summaries", "accounting_trx", "ramp_transactions",
     "m365_sync_runs", "ops_competitor_rates", "ops_competitors", "construction_ai_jobs",
+    "ops_competitor_listings",
     "cubby_daily_snapshots", "weather_outlook", "weather_advisories",
     "marketing_gbp_daily", "marketing_gbp_keywords", "marketing_gbp_locations",
     "marketing_ads_daily", "marketing_ads_keywords", "marketing_ads_campaigns",
@@ -209,7 +210,9 @@ _HR_TABLES = {"nexus_employees", "hr_candidates", "hr_life_events", "hr_self_req
 # one JSON of everything typed on a federal form (an SSN or a bank number
 # under the field's own id, which no _HR_MASK word matches), so the JSON is
 # redacted as one value (11/02/2026).
-_HR_MASK_COLUMNS = {"hr_sign_parties": ("field_values",)}
+_HR_MASK_COLUMNS = {"hr_sign_parties": ("field_values",),
+                    # A login's notes hold recovery codes and hints (Passwords, 12/01/2026).
+                    "vault_credentials": ("note",)}
 # Every value of these tables is a pay figure or a personal financial figure.
 _VALUE_MASKED_TABLES = {"payroll_rates", "payroll_rate_history"}
 _PFS_FIGURE_TABLES_PREFIX = "pfs_"

@@ -11,7 +11,7 @@ import { formatDate } from '../lib/datetime';
 import { useIsMobile } from '../lib/useIsMobile';
 import { TEMPLATE_STATES, templateStatus } from '../lib/documentLibrary';
 import { PanelShell, StatusWord } from '../components/DocumentSidePanel';
-import { Spinner } from '../components/AsyncState';
+import { LoadingState } from '../components/AsyncState';
 import { ColumnResizer } from '../components/accounting/reportControls';
 import { useColumnWidths } from '../components/accounting/tableHooks';
 import HoldButton from '../ui/HoldButton';
@@ -224,7 +224,7 @@ export default function FormsTab({ toastOk, toastErr, activeSub = '' }) {
           </div>
 
           {!templates ? (
-            <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="section" /></div>
+            <LoadingState />
           ) : visible.length === 0 ? (
             <div className="nx-dl-empty">
               <ClipboardList size={32} aria-hidden="true" />

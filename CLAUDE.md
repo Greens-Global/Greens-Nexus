@@ -150,6 +150,14 @@ keep the diff minimal.
   handoff - a single-use code plus a PKCE verifier, Build Mode grant
   checked at both ends, dev API only. Never register preview addresses in
   Entra, never point a preview at production.
+- **A 401 is read by the app as a dead sign-in** (11/26/2026,
+  `frontend/src/lib/session401.js`): only the sign-in check's own answers
+  (`auth.py`, worded as that file expects) and the level gates'
+  "Insufficient permissions" may be a 401. A route's own refusal - a wrong
+  password or code, an outside service rejecting OUR key - answers 400, 403
+  or 424, never 401: a 401 the app does not recognize is sent again with a
+  fresh token and then leaves the page for Microsoft sign-in.
+  `test_session_401.py` pins the wording.
 - Photo URLs from clients must pass `_validate_photo_url` (Supabase storage only).
 - **Evidence buckets are PRIVATE** (Sep 22): `checkout-photos`, `item-photos`,
   `return-photos`, `ticket-evidence`, `qa-evidence`, `task-files`,
@@ -332,6 +340,14 @@ keep the diff minimal.
   a skeleton/loader via `AsyncState.jsx` (`AsyncSection` / `SkeletonBlocks`),
   never nothing. New high-risk views get a render-smoke test (`*.test.jsx`, run
   in CI) so a crash-on-render is caught before merge.
+- **Content on its way is the skeleton (Pranshu, 11/29/2026):** rows of a
+  rounded square and a few lines, hairlines between, every bar carrying the
+  one sheen (`.nx-skel`) in step - `LoadingState` / `ViewLoading` for a
+  screen or section, `SkeletonBlocks` where the caller knows the rows. The
+  ring (`Spinner`) is for something being DONE (a button working, signing in,
+  building a preview); never hand-place a ring for data that is loading. A
+  `label` that says what is being done is drawn as one quiet line; one that
+  only says "Loading ..." is for screen readers.
 - File uploads: use the existing Supabase upload helpers (they set
   `cacheControl: '31536000'`; image paths are unique and cached immutably).
 - Cross-view navigation uses the `nexus:navigate` window event
@@ -476,13 +492,19 @@ keep the diff minimal.
   shows ONE scroll bar: while it is open the page's own bar and html's
   stable gutter are taken off and the body is padded by the same width, so
   nothing behind it moves.
-  The phone menu (`MobileMenu.jsx`) opens on ONE row - the web's own time
-  clock (`SidebarClock`, the same component as the computer's sidebar, never
-  a phone copy or the old chip; Neil, 11/13/2026) and the close button - then
-  the modules: no N tile or wordmark, no photo, name, job title or tier mark
-  (Neil, 11/13/2026: "Not adding any value just adding bloat"; the phone
-  header already says NEXUS beside it); the header's photo is the way to the
-  profile.
+  The phone menu (`MobileMenu.jsx`) opens on ONE row - the Nexus N and
+  "Nexus" (tap = Dashboard) on the left and the close button on the right
+  (Neil, 12/02/2026: "isn't showing Nexus at the top or the logo", reversing
+  his 11/13/2026 "no N tile or wordmark") - then the web's own time clock
+  under it (`SidebarClock`, the same component as the computer's sidebar,
+  never a phone copy or the old chip; Neil, 11/13/2026), then the modules: no
+  photo, name, job title or tier mark (Neil, 11/13/2026: "Not adding any
+  value just adding bloat"); the header's photo is the way to the profile.
+  The N is sized to the icons under it, never larger (Neil, 12/02/2026:
+  "shrink the size of the icon ... more symmetrically appropriate"): 24px on
+  the rail and 26px in the phone menu, so its drawn width is the module
+  icons' width, centered on their column, with "Nexus" starting where the
+  module names start (`.sidebar .dk-mark`, `.mobile-menu-brand` in style.css).
 - **Quick Actions is the bolt (Neil, 11/12/2026, mock
   https://claude.ai/artifact/KKVpfc4ZqEjyaTUF3DDoDj):** the green bolt in
   the top header (where the "+" Create menu was, Oct 29 2026) starts things
@@ -559,6 +581,36 @@ keep the diff minimal.
   captures nothing on the tab (`dev_notes._blocked`, `BuildModeApp`). People
   see "Passwords" for the place and "login" for one entry - never
   "Credentials" or "vault" in new copy (the Personal Vault keeps its name).
+  Security rules from the 12/01/2026 pass (Neil): Passwords refuses Act As
+  (`credvault._not_acting`, and the Approvals source lists nothing under it) -
+  a person's logins are their own; every Personal route, the list included,
+  is behind the unlock; Approve asks for the same code and step-up as Share;
+  the words for a request's length come from the server (`duration_label`),
+  never the requester; every code we send is counted atomically per try and
+  capped at 10 an hour; a code never rides in a bell (bells are phone
+  pushes); a guest from outside the company lists only the logins open to
+  them; every copied secret goes through the screen's `clip()` (wiped after
+  30 seconds, retried when Nexus gets the focus back).
+  **The Personal Vault is encrypted in the browser** (Neil, 12/01/2026: "Yes,
+  with a recovery key"; `credvault/personalCrypto.js`, WebCrypto only): a
+  random AES-GCM vault key per person, wrapped by the Personal Vault password
+  and by a one-time recovery key (PBKDF2-SHA256, 600,000 rounds, each split by
+  HKDF into the wrapping key and a separate VERIFIER - the server checks only
+  the verifier, stored hashed, and hands out the password-wrapped key after
+  it matches). Each entry is ONE blob of the whole entry; the server stores
+  salts, wrapped keys and blobs (`vault_personal_auth.vault_keys` /
+  `recovery_hash`, `vault_personal_credentials.blob`) and can read none of it.
+  The recovery key is shown once and nothing saves until "I saved my recovery
+  key" is ticked. Forgot the password: the recovery key re-wraps the same key
+  under a new password; without it, after the SMS / email code, the person can
+  only START OVER (hold to confirm) - every entry deleted. Nobody, a Super
+  Administrator included, can read or recover it. An entry still under the old
+  server key converts on the person's first unlock (`GET` / `POST
+  /credvault/personal/convert`, all or nothing, ids kept). The key lives in
+  memory only (never local / session storage or IndexedDB) and is forgotten
+  on lock. Never add a server-side decrypt path for a converted entry, never
+  send the password or the wrapping key to the server, never log a blob, key,
+  salt or verifier.
 - **Full Screen (Neil, 10/31/2026):** a working surface that needs room
   (the workflow builder, Operations) takes `components/FullScreenButton.jsx`
   - `useFullScreen('<module>')` folds the left navigation away and trims the
@@ -958,6 +1010,18 @@ keep the diff minimal.
   itself. The Time Sheet table leads Action Required. The bell fires on
   the last day and the day after close; Submit / Approve settle it
   (`settle_bells`). Never add a second reminder rule.
+- **Approved, not signed yet (Pranshu, 12/01/2026; the manager's line is
+  Neil's ask):** an approved Time Sheet is not final, and its signed copy is
+  not filed to Egnyte, until the employee signs. ONE list,
+  `timesheet_due.unsigned`, read by: the employee's "Sign Your Time Sheet"
+  bell, one a day from the day after the approval (`sign_bell_for`; any
+  review round ends it - `_round`); the question right AFTER a clock-in
+  lands (`signWaiting` on `/timeclock/status`, Sign Now / Later - never
+  before the punch, never a blocked punch); the manager's Daily Briefing
+  line per person; and, from `UNSIGNED_WAIT_DAYS` on, the HR contact's, with
+  the button to that Time Sheet. Nothing signs or finalizes by code: HR's
+  Finalize Without Employee Signature stays the one way out. A card HR
+  corrected is not on the list (it is accepted by itself after the wait).
 - HR signing order (Neil, Oct 22 2026): the company NEVER signs before the
   employee - no pre-signed or countersigned document is ever sent out. An
   offer letter is signed by the candidate only (no company signer, no Signs
@@ -1222,8 +1286,10 @@ keep the diff minimal.
   co-type live over an ENCRYPTED Realtime channel (the module docstring has
   the rules). Voice notes, videos and dictation (`lib/voice.js`,
   `notes/noteMedia.jsx`) work on the web and the phone alike: on the web
-  they sit, named, at the top right of the toolbar - the formatting wraps,
-  never scrolls them out of sight - and in the "/" menu; on a phone they ride
+  they sit, named, on the toolbar's SECOND line (Pranshu, 11/29/2026: the
+  formatting is one line above them, its less-used tools under More
+  Formatting when the pane is narrower than the whole line) - never scrolled
+  out of sight - and in the "/" menu; on a phone they ride
   the bar above the keyboard. Dictation is the browser's own speech
   recognition (no AI, no key); a browser without it shows no microphone.
   Make a Task works on the page and in Quick Note. A new editor feature goes
@@ -1512,6 +1578,32 @@ keep the diff minimal.
   library also holds the site itself (the fence, the gate, the buildings,
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
+
+- **Employee Compensation (Neil, 12/01/2026, `routers/accounting_compensation.py`,
+  `components/accounting/CompensationReport.jsx`):** what a person COST is the
+  Intacct ledger's (the lines carrying the employee); what they are PAID is
+  the pay setup in People, read by `GET /accounting/compensation/pay` through
+  Pay & Benefits' own history rule (`hr.rate_history_list`) - never a second
+  history rule, never the ledger for a rate. Neil's calls: whoever opens the
+  report (Accounting at Full, the identity check, no entity limit) also sees
+  pay and pay history - no new grant; Annualized Base is the hourly rate x
+  2,080 hours or the monthly salary x 12 (`COMP_ANNUAL_HOURS`), and a currency
+  is never converted or added to another. A rate is compared only with the
+  same kind of pay in the same currency (else the row says what changed).
+  Pay never lands on a ledger row whose People code names somebody else
+  (`withPay`). A person working here with a pay rate and nothing on the
+  ledger is a row that says so. Cost Per Hour Worked, Burden %, Overtime %
+  and Change From Prior Year % are worked out, so they do not drill down -
+  and Cost Per Hour shows only when Time Clock has hours for every month of
+  the person's in the range (`hourParts`). What is missing is said in plain
+  lines above the table - no tiles. **Import Earlier Pay History** (Pay
+  Changes; also needs `hr_comp` at Editor) writes `payroll_rate_history`, the
+  table every Time Sheet is priced from, under ONE rule: every imported day
+  is before the first day Nexus has for the person and the last imported
+  rate is the one Nexus already has from then, so no priced day changes
+  (`plan_pay_history`; `test_accounting_compensation_pay_import.py` walks
+  the punch days). Never loosen that rule - a change from a day Nexus
+  prices goes through People > Pay & Benefits.
 
 ## Asana — removed (Sep 2026)
 

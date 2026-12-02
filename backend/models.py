@@ -1049,6 +1049,12 @@ class NexusEmployee(Base):
     time_zone                = Column(String, default="")
     work_start               = Column(String, default="")
     work_end                 = Column(String, default="")
+    # Time Clock exemptions for this one person (Pranshu, 12/01/2026), set in
+    # People > Time & Scheduling. Each ADDS to the role / group flag of the same
+    # name on nexus_groups: exempt when the person's own flag or any group says so.
+    monitoring_exempt        = Column(Integer, default=0)
+    bod_exempt               = Column(Integer, default=0)
+    time_tracking_exempt     = Column(Integer, default=0)
 
 
 class HrRemovedIdentity(Base):
@@ -1780,6 +1786,10 @@ class HrWorkSite(Base):
     # (older sites). map_link keeps the pasted link as the record of it.
     location_source = Column(String, default="")
     map_link        = Column(String, default="")
+    # The office's own internet address(es), comma-separated IPs or CIDRs: a
+    # punch from a computer with no GPS (rough or no fix) made on this network
+    # is at this site (Pranshu, 12/01/2026 - timeclock._site_by_ip).
+    office_ips      = Column(String, default="")
 
 
 class HrCompanyWorkSite(Base):
@@ -2571,6 +2581,12 @@ class TimeBod(Base):
     html           = Column(String, default="")
     attempts       = Column(Integer, default=0)
     last_try_at    = Column(String, default="")
+    # Schedule Punch Out (scheduled_punch_out.py): the UTC time this End of Day
+    # message and its punch out are held for; '' = not held (or already done).
+    scheduled_out  = Column(String, default="")
+    # Where the person was when they scheduled it (JSON: lat, lng, accuracy_m,
+    # location_off, ip, ua) - the clock-out is stamped with it (Neil, 12/01/2026, via Pranshu).
+    scheduled_meta = Column(String, default="")
 
 
 class TicketTeamsMessage(Base):
@@ -4429,6 +4445,7 @@ class VaultCredential(Base):
     totp_enc           = Column(String, default="")           # authenticator key, Fernet (vault_totp.py, Oct 29 2026)
     company_id         = Column(String, default="")           # home company (HrEntity id, Oct 29 2026) - grouping and the Overview filter; the wall follows the owner
     site_id            = Column(String, default="")           # the work site (HrWorkSite id) a site-specific login belongs to, "" = none (11/13/2026)
+    access_reviewed_at = Column(String, default="")           # ISO - the owner last said "Still Right" to who can open it (vault_review.py, 12/01/2026)
 
 
 class VaultPersonalCredential(Base):
@@ -4445,6 +4462,10 @@ class VaultPersonalCredential(Base):
     strength    = Column(String, default="strong")
     url         = Column(String, default="")           # the sign-in page (Oct 29 2026) - Open from My Logins
     created_at  = Column(String, default="")
+    # Browser-encrypted (Neil, 12/01/2026): the whole entry as ONE AES-GCM blob
+    # under the person's vault key, made in the browser. A row with a blob has
+    # empty name / username / note / url / secret_enc - the server cannot read it.
+    blob        = Column(String, default="")
 
 
 class VaultShareRequest(Base):
@@ -4534,6 +4555,14 @@ class VaultPersonalAuth(Base):
     email         = Column(String, primary_key=True)
     password_hash = Column(String, default="")
     updated_at    = Column(String, default="")
+    # Browser encryption (Neil, 12/01/2026). Set = this person's Personal Vault
+    # is encrypted in the browser: {v, iter, pwSalt, pwWrapped, rkSalt, rkWrapped}
+    # - salts, the iteration count and the vault key wrapped by the password and
+    # by the recovery key. password_hash then holds a hash of the VERIFIER (a
+    # separate derivation of the password), never bits that unwrap the key;
+    # recovery_hash the same for the recovery key.
+    vault_keys    = Column(JSON, nullable=True)
+    recovery_hash = Column(String, default="")
 
 
 class VaultPersonalUnlockSession(Base):
@@ -4911,6 +4940,8 @@ from construction_models import (  # noqa: E402,F401  (import for side effect: t
     ConstructionDrawing,
     ConstructionCommitment,
     ConstructionOutsideLink,
+    ConstructionBudgetLine,
+    ConstructionDraw,
 )
 
 
@@ -6103,6 +6134,7 @@ class MarketingGbpLocation(Base):
     synced_at     = Column(String, default="")
     photo_count   = Column(Integer, default=0)
     last_photo_at = Column(String, default="")          # newest photo's createTime - the "stale photos" alert
+    excluded      = Column(Boolean, default=False)      # left out of every Marketing figure and alert (a listing that is not a storage site); still synced
 
 
 class MarketingReview(Base):
@@ -10663,6 +10695,34 @@ class OpsTenantComment(Base):
     withdrawn_at  = Column(String, default="")
     withdrawn_by  = Column(String, default="")
 
+
+class OpsCompetitorListing(Base):
+    """Operations pricing (Neil, 11/29/2026): EVERY competitor listing the
+    StorTrack feed carries for a store on a day. Several units of one size at
+    different prices stay several rows - `ops_competitor_rates` keeps one of
+    them by chance, which is why the web-against-web market
+    (ops_market_web.py) reads this table instead. Written only by
+    ops_competitor_listings.py, and only while its switch is on (OFF by
+    default); a store's listings for a day are replaced as a set when the
+    feed corrects that day. `store_key` is `ops_competitors.stortrack_key`.
+    RLS on dev and prod (the startup sweep turns it on)."""
+    __tablename__ = "ops_competitor_listings"
+    id            = Column(String, primary_key=True)             # uuid
+    facility_id   = Column(String, index=True, nullable=False)   # OUR facility that tracks the store
+    store_key     = Column(String, index=True, nullable=False)   # name|street|zip (ops_stortrack.store_key)
+    store_name    = Column(String, default="")
+    day           = Column(String, index=True, nullable=False)   # YYYY-MM-DD, the day StorTrack collected it
+    width         = Column(Float, default=0)                     # feet
+    depth         = Column(Float, default=0)
+    parking       = Column(Boolean, default=False)
+    space_type    = Column(String, default="")
+    climate       = Column(Boolean)                              # None = the feed did not say
+    drive_up      = Column(Boolean)
+    web_cents     = Column(Integer, nullable=False)              # the competitor's web price
+    regular_cents = Column(Integer)                              # its in-store price
+    promo         = Column(String, default="")                   # the special, as advertised
+    weight        = Column(String, default="")                   # HIGH | MODERATE | LOW | NONE, set in Cubby
+    created_at    = Column(String, default="")
 
 # Indexes the hot reads were missing (11/29/2026, Nexus Speed Plan, phase 1).
 # Declared on the models, so a new database gets them from create_all and an

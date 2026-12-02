@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, ArrowRight } from 'lucide-react'
+import { tabAvailable } from './samples'
 import { C, FONT } from '../theme'
 
 const SEVERITY_DOT = {
@@ -149,6 +150,7 @@ export default function AiAnalystButton({ insights, onNavigate }) {
               ))}
             </div>
           )}
+          {tabAvailable('insights') && (
           <button
             onClick={() => {
               onNavigate('insights', 'view-ai-analysis')
@@ -172,6 +174,7 @@ export default function AiAnalystButton({ insights, onNavigate }) {
           >
             View full analysis in Insights →
           </button>
+          )}
         </div>
       )}
     </div>

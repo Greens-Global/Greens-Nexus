@@ -125,6 +125,37 @@ class VaultSecurityTests(unittest.TestCase):
         self.assertEqual(vault_totp.normalize(f"otpauth://totp/Greens:treasury?secret={RFC_KEY_B32}&issuer=Greens"), RFC_KEY_B32)
         self.assertEqual(vault_totp.normalize("not a key 189!"), "")
 
+    def test_algorithm_digits_and_period_from_the_link_are_kept(self):
+        # RFC 6238 appendix B: 8 digits, each algorithm with its own seed.
+        seeds = {"SHA1": RFC_KEY_B32, "SHA256": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA",
+                 "SHA512": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA"}
+        vectors = {59: ("94287082", "46119246", "90693936"), 1111111109: ("07081804", "68084774", "25091201"),
+                   1234567890: ("89005924", "91819424", "93441116"), 20000000000: ("65353130", "77737706", "47863826")}
+        for algo, i in (("SHA1", 0), ("SHA256", 1), ("SHA512", 2)):
+            stored = vault_totp.normalize(f"otpauth://totp/Greens:x?secret={seeds[algo]}&algorithm={algo}&digits=8&issuer=Greens")
+            self.assertEqual(vault_totp.parse(stored), (seeds[algo], algo, 8, 30))
+            for t, codes in vectors.items():
+                self.assertEqual(vault_totp.code_at(stored, t)[0], codes[i], (algo, t))
+        # A 60-second key: the code holds for the whole minute and says so.
+        stored = vault_totp.normalize(f"otpauth://totp/x?secret={RFC_KEY_B32}&period=60")
+        self.assertEqual(vault_totp.code_at(stored, 61), (vault_totp.code_at(stored, 119)[0], 59))
+        self.assertEqual(vault_totp.code_at(stored, 61)[0], vault_totp.code_at(RFC_KEY_B32, 61 // 2)[0])   # counter 1 either way
+        # Defaults stay the bare key, so every key saved before reads the same.
+        self.assertEqual(vault_totp.normalize(f"otpauth://totp/x?secret={RFC_KEY_B32}&algorithm=SHA1&digits=6&period=30"), RFC_KEY_B32)
+        self.assertEqual(vault_totp.parse(RFC_KEY_B32), (RFC_KEY_B32, "SHA1", 6, 30))
+        # What cannot give right codes is refused: a counter key, an unknown algorithm, odd digits.
+        for bad in (f"otpauth://hotp/x?secret={RFC_KEY_B32}&counter=1", f"otpauth://totp/x?secret={RFC_KEY_B32}&algorithm=MD5",
+                    f"otpauth://totp/x?secret={RFC_KEY_B32}&digits=10", f"otpauth://totp/x?secret={RFC_KEY_B32}&period=abc"):
+            self.assertEqual(vault_totp.normalize(bad), "", bad)
+
+    def test_the_code_endpoint_carries_the_period(self):
+        cid = self._create(totpSecret=f"otpauth://totp/x?secret={RFC_KEY_B32}&digits=8&period=60")
+        self._otp(OWNER)
+        r = self._as(OWNER).post(f"/credvault/credentials/{cid}/reveal").json()["totp"]
+        self.assertEqual((len(r["code"]), r["period"]), (8, 60))
+        self.assertTrue(0 < r["left"] <= 60)
+        self.assertEqual(self._as(OWNER).get(f"/credvault/credentials/{cid}/totp").json()["period"], 60)
+
     def test_code_comes_with_the_reveal_and_from_the_refresh_endpoint_for_openers_only(self):
         cid = self._create(totpSecret=f"otpauth://totp/x?secret={RFC_KEY_B32}")
         self.assertTrue(self._row(OWNER, cid)["hasTotp"])

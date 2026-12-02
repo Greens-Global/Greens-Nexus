@@ -14,6 +14,7 @@ own temporary database; Egnyte, mail and storage are local stand-ins.
 
 Run with: python -m unittest test_hr_life_events -v
 """
+import atexit
 import os
 import tempfile
 import unittest
@@ -22,6 +23,16 @@ from datetime import datetime, timezone
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
+
+
+def _remove_tmp_db():
+    try:
+        os.remove(_tmp_db.name)
+    except OSError:
+        pass
+
+
+atexit.register(_remove_tmp_db)
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 os.environ["NEXUS_DEV_EMAIL"] = "hana.hr@greensglobal.com"   # the signed-in HR user for the HTTP calls
 
@@ -91,11 +102,12 @@ class LifeEventCase(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        # Empty the database for the next class, and leave the FILE until the
+        # process ends: deleting it here, with a background thread still
+        # holding it, gave the next class "disk I/O error" now and then (the
+        # full CI run on main, 11/29/2026).
+        models.Base.metadata.drop_all(bind=database.engine)
         database.engine.dispose()
-        try:
-            os.remove(_tmp_db.name)
-        except (FileNotFoundError, PermissionError):
-            pass
 
     def setUp(self):
         self._skip, auth.SKIP_AUTH = auth.SKIP_AUTH, True

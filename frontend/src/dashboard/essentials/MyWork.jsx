@@ -22,7 +22,7 @@
 // single button, and a Complete button cannot sit inside another button.
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckSquare, Ticket as TicketIcon, Check, ArrowRight, Plus, ClipboardCheck, FileSignature, Clock, GraduationCap } from 'lucide-react';
+import { CheckSquare, Ticket as TicketIcon, Check, ArrowRight, Plus, ClipboardCheck, FileSignature, Clock, GraduationCap, KeyRound } from 'lucide-react';
 
 import { api } from '../../api';
 import { ModalLoading } from '../../components/AsyncState';
@@ -68,7 +68,7 @@ const STATUS_TONE = {
 const KIND_MARK = {
   task: <CheckSquare size={14} />, ticket: <TicketIcon size={14} />, todo: <ClipboardCheck size={14} />,
   timesheet: <Clock size={14} />, course: <GraduationCap size={14} />, policy: <FileSignature size={14} />,
-  sign: <FileSignature size={14} />,
+  sign: <FileSignature size={14} />, vault: <KeyRound size={14} />,
 };
 // A Yours To Do row's id is its approvals key ("nexus_sign:<id>"): a document
 // or Time Sheet to sign gets the pen. Anchored - "assignment_accept" has

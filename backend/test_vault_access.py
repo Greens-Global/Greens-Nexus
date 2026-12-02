@@ -15,6 +15,7 @@ vault_access.py + routers/credvault.py).
 
     cd backend && python -m pytest test_vault_access.py -q
 """
+import base64
 import os
 import tempfile
 import unittest
@@ -188,7 +189,7 @@ class VaultAccessTests(unittest.TestCase):
         self.assertEqual(self._row(ACCT, cid)["access"], "company")
         logs = self._as(OWNER).get("/credvault/logs").json()
         edit = next(e for e in logs if e["action"] == "Edited")
-        self.assertEqual(edit["detail"][0]["field"], "Who can open")
+        self.assertEqual(edit["detail"][0]["field"], "Who Can Open")
         self.assertIn("Everyone in IT", edit["detail"][0]["from"])
         self.assertIn("Everyone, every company", edit["detail"][0]["to"])
 
@@ -257,9 +258,19 @@ class VaultAccessTests(unittest.TestCase):
         self.assertEqual(self._bells(OWNER, "Password Changed"), [])
 
     # ── personal vault lock ──────────────────────────────────────
-    def test_personal_vault_password_is_ten_characters_or_more(self):
-        self.assertEqual(self._as(PEER).post("/credvault/personal/lock/setup", json={"password": "short12"}).status_code, 400)
-        self.assertEqual(self._as(PEER).post("/credvault/personal/lock/setup", json={"password": "long-enough-1"}).status_code, 200)
+    def test_personal_vault_setup_takes_a_vault_made_in_the_browser(self):
+        # The password never reaches the server (12/01/2026): its length is the browser's
+        # check (PERSONAL_MIN); the server takes only whole key material.
+        b = lambda n: base64.b64encode(os.urandom(n)).decode()  # noqa: E731
+        vault = {"verifier": b(32), "recoveryVerifier": b(32), "keys": {"v": 1, "iter": 600000, "pwSalt": b(16),
+                 "pwWrapped": b(60), "rkSalt": b(16), "rkWrapped": b(60)}}
+        self.assertEqual(self._as(PEER).post("/credvault/personal/lock/setup", json={"password": "long-enough-1"}).status_code, 400)
+        self.assertEqual(self._as(PEER).post("/credvault/personal/lock/setup", json={**vault, "keys": {**vault["keys"], "iter": 1000}}).status_code, 400)
+        self.assertEqual(self._as(PEER).post("/credvault/personal/lock/setup", json=vault).status_code, 200)
+        # A wrong password is a refusal, never a 401 - the app reads a 401 as a dead sign-in (11/26/2026).
+        wrong = self._as(PEER).post("/credvault/personal/lock/verify", json={"verifier": b(32)})
+        self.assertEqual((wrong.status_code, wrong.json()["detail"]), (400, "Incorrect password"))
+        self.assertEqual(self._as(PEER).post("/credvault/personal/lock/verify", json={"verifier": vault["verifier"]}).status_code, 200)
 
     def test_import_skips_what_the_vault_holds_and_sets_backup_and_audience(self):
         self._create(name="Zoom Admin", username="it@x.com")

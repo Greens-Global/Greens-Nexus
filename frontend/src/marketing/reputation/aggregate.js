@@ -42,6 +42,33 @@ export function computeSentimentBreakdown(reviewsAsOf) {
   }
 }
 
+// The overall rating at the end of each month - every review up to then, the
+// way Google's own rating works - so one 1-star review in a quiet month moves
+// the line by what it weighs. `shown` ({ start, end }) picks the months; the
+// reviews before it still count. `count` / `monthRating` are that month alone.
+export function ratingTrend(reviews, shown = null) {
+  const sorted = [...reviews].sort((a, b) => (a.date < b.date ? -1 : 1))
+  if (!sorted.length) return []
+  const first = sorted[0].date.slice(0, 7)
+  const from = shown && shown.start.slice(0, 7) > first ? shown.start.slice(0, 7) : first
+  const to = shown ? shown.end.slice(0, 7) : sorted[sorted.length - 1].date.slice(0, 7)
+  const round = (n) => Math.round(n * 100) / 100
+  const out = []
+  let i = 0, sum = 0, total = 0
+  let [y, m] = first.split('-').map(Number)
+  for (;;) {
+    const key = `${y}-${String(m).padStart(2, '0')}`
+    if (key > to) return out
+    let monthSum = 0, count = 0
+    while (i < sorted.length && sorted[i].date.slice(0, 7) <= key) { monthSum += sorted[i].rating; count += 1; i += 1 }
+    sum += monthSum
+    total += count
+    if (key >= from) out.push({ month: key, rating: round(sum / total), total, count, monthRating: count ? round(monthSum / count) : null })
+    m += 1
+    if (m > 12) { m = 1; y += 1 }
+  }
+}
+
 const ALL_PLATFORMS = ['Google', 'Facebook', 'Storage Facility Finder', 'Other']
 
 export function computeSourceSummary(currentAsOf, previousAsOf) {
@@ -116,9 +143,11 @@ export function computeWordFrequency(reviews, { limit = Infinity, minLength = 3,
       .split(/\s+/)
       .filter((w) => w.length >= minLength && !STOPWORDS.has(w) && !FACILITY_WORDS.has(w) && !skip.has(w));
 
+    const seen = new Set();
     for (const word of words) {
-      const entry = counts.get(word) || { word, count: 0, positive: 0, negative: 0 };
+      const entry = counts.get(word) || { word, count: 0, reviews: 0, positive: 0, negative: 0 };
       entry.count += 1;
+      if (!seen.has(word)) { seen.add(word); entry.reviews += 1; }   // how many reviews use it
       if (r.sentiment === 'Positive') entry.positive += 1;
       else if (r.sentiment === 'Negative') entry.negative += 1;
       counts.set(word, entry);

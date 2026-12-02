@@ -65,6 +65,11 @@ def report(start: str, end: str, facility: str = "", db: Session = Depends(get_d
         raise _http(e)
 
 
+@router.get("/properties", dependencies=[Depends(can_view)])
+def properties(db: Session = Depends(get_db)):
+    return google_ads.properties(db)
+
+
 @router.post("/oauth/start", dependencies=[Depends(require_administrator)])
 def oauth_start(user: dict = Depends(get_current_user)):
     reason = google_ads_client.not_configured_reason()
@@ -93,7 +98,7 @@ def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session
     except GbpError as e:
         # Connected, but the first sync was refused (typically: the Cloud project
         # still has Test access) - the connection is kept; say so.
-        if google_ads.status(db)["connected"]:
+        if google_ads.status(db)["connected"] and gbp_client.SCOPE_MISSING not in str(e):
             return _back("connected", _http(e).detail)
         return _back("error", _http(e).detail)
     return _back("connected")

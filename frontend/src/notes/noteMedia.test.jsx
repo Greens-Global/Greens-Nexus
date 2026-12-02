@@ -114,6 +114,20 @@ describe('the web toolbar (Neil, Oct 31 2026)', () => {
     expect(capture.contains(screen.getByRole('button', { name: 'Dictate - type what you say' }))).toBe(true);
     expect(screen.getByRole('button', { name: 'Divider' })).toBeTruthy();
   });
+
+  it('More Formatting holds the less-used tools for a narrow pane; Escape closes it (11/29/2026)', () => {
+    const { container } = render(<NoteEditor value="<p>x</p>" onChange={() => {}} />);
+    // The first line keeps the everyday tools; Link stays on it.
+    expect(container.querySelector('.nt-tb-extra').contains(screen.getByRole('button', { name: 'Link (Ctrl+K)' }))).toBe(false);
+    expect(screen.queryByRole('group', { name: 'More formatting' })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'More Formatting' }));
+    const more = screen.getByRole('group', { name: 'More formatting' });
+    for (const name of ['Quote', 'Insert Table', 'Align Center']) {
+      expect([...more.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === name)).toBe(true);
+    }
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'More formatting' })).toBeNull();
+  });
 });
 
 describe('review fixes', () => {

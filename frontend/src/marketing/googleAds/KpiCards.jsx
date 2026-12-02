@@ -1,5 +1,6 @@
-import { DollarSign, Layers, MousePointerClick, Target, Wallet, Percent, CircleDollarSign, ArrowUp, ArrowDown } from 'lucide-react'
-import { formatCurrency, formatNumber, formatPercent, formatRangeLabelMonthYear, pctChange } from './utils'
+import { DollarSign, Layers, MousePointerClick, Target, Wallet, Percent, CircleDollarSign } from 'lucide-react'
+import { formatCurrency, formatNumber, formatPercent, formatRangeLabelMonthYear, comparison } from './utils'
+import Delta from '../shared/Delta'
 import { C } from '../theme'
 
 const cards = [
@@ -19,9 +20,7 @@ export default function KpiCards({ current, previous, previousRange, onSelectMet
     <div className="mktg-kpis">
       {cards.map((c) => {
         const Icon = c.icon
-        const change = pctChange(current[c.key], previous[c.key])
-        const isUp = change >= 0
-        const isGood = c.lowerIsBetter ? change <= 0 : change >= 0
+        const change = comparison(current[c.key], previous[c.key], { kind: c.format === formatNumber ? 'count' : 'rate', lowerIsBetter: c.lowerIsBetter })
         return (
           <button
             key={c.key}
@@ -52,10 +51,7 @@ export default function KpiCards({ current, previous, previousRange, onSelectMet
                 <Icon size={14} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 11, fontWeight: 600, color: isGood ? C.emerald600 : C.red500 }}>
-                  {isUp ? <ArrowUp size={11} /> : <ArrowDown size={11} />}
-                  {Math.abs(change).toFixed(1)}%
-                </span>
+                <Delta change={change} />
                 <span style={{ fontSize: 11, color: C.gray400, whiteSpace: 'nowrap' }}>{prevLabel}</span>
               </div>
             </div>

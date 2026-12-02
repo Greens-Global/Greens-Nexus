@@ -126,6 +126,33 @@ describe('Workday punch - a clock-in backed out of stops the screen share', () =
   }, SLOW);
 });
 
+// 12/01/2026: an approved Time Sheet not signed yet is asked about AFTER the
+// clock-in lands - the question never delays or costs a punch.
+describe('Workday punch - an approved Time Sheet waiting on a signature', () => {
+  const waiting = { label: '11/01/2026 - 11/14/2026', approver: 'Maria Lopez', days: 2, start: '2026-11-01', payType: 'hourly' };
+
+  it('asks to sign once the clock-in has recorded, and Later leaves the punch as it is', async () => {
+    time.status = out({ signWaiting: waiting });
+    punch.punchDurable.mockResolvedValue({ ok: true, punch: { kind: 'in', at: stamp(new Date()) } });
+    confirmAsk.mockImplementation(async () => { expect(punch.punchDurable).toHaveBeenCalledTimes(1); return false; });
+    await mount();
+    fireEvent.click(punchIn());
+    await waitFor(() => expect(confirmAsk).toHaveBeenCalledTimes(1));
+    const [message, opts] = confirmAsk.mock.calls[0];
+    expect(message).toMatch(/Maria Lopez approved your time sheet for 11\/01\/2026 - 11\/14\/2026/);
+    expect(opts).toMatchObject({ title: 'Sign Your Time Sheet', confirmText: 'Sign Now', cancelText: 'Later' });
+    expect(capture.stop).not.toHaveBeenCalled();
+  }, SLOW);
+
+  it('asks nothing when no Time Sheet is waiting', async () => {
+    punch.punchDurable.mockResolvedValue({ ok: true, punch: { kind: 'in', at: stamp(new Date()) } });
+    await mount();
+    fireEvent.click(punchIn());
+    await waitFor(() => expect(punch.punchDurable).toHaveBeenCalledTimes(1));
+    expect(confirmAsk).not.toHaveBeenCalled();
+  }, SLOW);
+});
+
 // The prompt's own complaint used to be drawn in the page, under its scrim.
 describe('Workday punch - a message while a prompt is open', () => {
   it('draws "Add a short reason." over the prompt\'s scrim, and back in the page once it closes', async () => {

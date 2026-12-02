@@ -38,13 +38,20 @@ A review out for the employee's signature ("signing") is the Nexus Sign row
 ("approved") is "Sign Your Updated Time Sheet" (_timesheet_review_rows) -
 not repeated here.
 
+Waiting on the signature (Pranshu, 12/01/2026): `unsigned` is the ONE list of
+approved Time Sheets their employee has not signed - read by the employee's
+daily bell (sign_bell_for) and clock-in question (sign_waiting, on
+/timeclock/status), the manager's Daily Briefing line and, once HR may
+finalize one without the signature, HR's (daily_briefing._unsigned_rows).
+Nothing here signs, finalizes or blocks a punch.
+
 `due_cached` keeps one person's answer for a minute (cache.timesheet_due,
 dropped by every commit to a time sheet table) because My Work reloads often
 and the hours on each row cost a time card computation.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -243,3 +250,84 @@ def settle_bells(db: Session, email: str, start: str) -> int:
     except Exception:   # noqa: BLE001 - a bell must never cost a submission
         sp.rollback()
         return 0
+
+
+# ── Waiting on the employee's signature ──────────────────────────────────────
+# A Time Sheet the manager approved is final only once its employee signs it;
+# unsigned, the signed copy is never made or filed (Pranshu, 12/01/2026).
+
+SIGN_REF = ":sign"          # the daily Sign Your Time Sheet bell: ref_id = <period start>:sign
+
+
+def _days_since(iso: str) -> int:
+    try:
+        at = datetime.fromisoformat((iso or "").replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return max(0, (datetime.now(timezone.utc) - at).days)
+
+
+def unsigned(db: Session, employee: str = "") -> list:
+    """Approved Time Sheets their employee has not signed, longest wait first
+    (everyone's, or one person's). `days` = whole days since it went to them.
+    A card HR corrected is left out: it is accepted by itself after the wait
+    (timesheet_review.accept_unsigned_corrections)."""
+    tsr = _tsr()
+    q = db.query(TimesheetReview).filter(TimesheetReview.status.in_(("signing", "approved")))
+    if employee:
+        q = q.filter(TimesheetReview.employee_email == employee.strip().lower())
+    out = []
+    for r in q.all():
+        if tsr.in_correction(r):
+            continue
+        since = tsr._waiting_since(r)
+        out.append({"reviewId": r.id, "email": (r.employee_email or "").lower(), "start": r.period_start,
+                    "end": r.period_end, "payType": r.pay_type, "since": since, "days": _days_since(since),
+                    "managerEmail": (r.manager_email or "").lower(), "approvedBy": (r.agreed_by or "").lower()})
+    return sorted(out, key=lambda u: u["since"])
+
+
+def sign_waiting(db: Session, email: str) -> dict | None:
+    """The person's own approved Time Sheet waiting on their signature (the
+    longest wait), with the words a screen needs, or None."""
+    email = (email or "").strip().lower()
+    rows = unsigned(db, email) if email else []
+    if not rows:
+        return None
+    tsr, u = _tsr(), rows[0]
+    return {**u, "label": f"{tsr.us_date(u['start'])} - {tsr.us_date(u['end'])}",
+            "approver": tsr.display_name(db, u["approvedBy"]) if u["approvedBy"] else ""}
+
+
+def sign_bell_for(db: Session, email: str) -> dict | None:
+    """The Sign Your Time Sheet bell due for this person today, or None: one a
+    day from the day after it was approved until it is signed (the scan sends
+    a ref_id once a day and ends yesterday's first - end_sign_bells)."""
+    u = sign_waiting(db, email)
+    if not u or u["days"] < 1:
+        return None
+    days = "1 day" if u["days"] == 1 else f"{u['days']} days"
+    return {"ref_id": f"{u['start']}{SIGN_REF}", "start": u["start"],
+            "action": {"view": "timeclock", "sub": "timesheet", "email": u["email"],
+                       "start": u["start"], "payType": u["payType"]},
+            "body": f"{u['approver'] or 'Your manager'} approved your time sheet for {u['label']} {days} ago and it "
+                    "is still waiting for your signature. Sign it so it is final and your signed copy is filed."}
+
+
+def end_sign_bells(db: Session, email: str, start: str) -> int:
+    """The Sign Your Time Sheet bells of one period are done: a newer one is
+    about to go out, or the card moved on (signed, sent back, finalized - every
+    round, timesheet_review._round). No savepoint, so nothing is flushed: a
+    round is recorded mid-change. The caller commits."""
+    n = 0
+    for row in (db.query(NexusNotification)
+                .filter(NexusNotification.type == BELL_TYPE,
+                        NexusNotification.recipient == (email or "").lower(),
+                        NexusNotification.ref_id == f"{start}{SIGN_REF}",
+                        or_(NexusNotification.actioned == False,  # noqa: E712
+                            NexusNotification.actioned.is_(None))).all()):
+        row.actioned = True
+        n += 1
+    return n

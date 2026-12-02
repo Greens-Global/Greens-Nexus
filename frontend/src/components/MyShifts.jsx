@@ -371,6 +371,16 @@ export default function MyShifts({ part: partProp = 'mine', embedded = false, fo
   const openList = cfg.openShifts ? reqs?.openShifts || [] : [];
   const whenText = (x) => (x.d.isToday ? 'today' : x.d.key === isoDate(addDays(parseIso(todayKey), 1)) ? 'tomorrow' : dayShort(x.d.date));
 
+  const calendarRow = (
+    <>
+      {mine && glance && !error && calPrefs && (
+        <CalendarRow prefs={calPrefs} companyOn={calPrefs.companyOutlookCalendar === true} hasMailbox={calPrefs.hasMailbox !== false}
+          onToggle={setShiftCalendar} onFlash={(text, ok = true) => say(text, ok, 'calendar')} />
+      )}
+      {mine && flashLine('calendar', { marginTop: -6, marginBottom: 12 })}
+    </>
+  );
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -467,31 +477,39 @@ export default function MyShifts({ part: partProp = 'mine', embedded = false, fo
       {trail && (
         <div data-trail style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12, lineHeight: 1.5 }}>{trail}</div>
       )}
-      {mine && glance && !error && calPrefs && (
-        <CalendarRow prefs={calPrefs} companyOn={calPrefs.companyOutlookCalendar === true} hasMailbox={calPrefs.hasMailbox !== false}
-          onToggle={setShiftCalendar} onFlash={(text, ok = true) => say(text, ok, 'calendar')} />
-      )}
-      {mine && flashLine('calendar', { marginTop: -6, marginBottom: 12 })}
+      {/* Workday (embedded) keeps the calendar link under the week, so the
+          days come right after the week line (UI pass, 12/02/2026). */}
+      {!embedded && calendarRow}
 
       {error ? (
         <ErrorBanner message="Your shifts could not be loaded right now." onRetry={() => setReload((n) => n + 1)} />
       ) : !data ? (
         <SkeletonBlocks count={7} height={96} gridTemplateColumns="repeat(auto-fill, minmax(150px, 1fr))" />
       ) : !mine ? null : (phone && days.every(quietDay)) ? <QuietWeek days={days} /> : (
-        <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr' : embedded ? 'repeat(7, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(150px, 1fr))', gap: phone ? 6 : 10 }}>
+        /* Workday (embedded) reads the week as a LIST of days - the day on
+           the left, its shifts in full beside it, hairlines between (UI
+           pass, 12/02/2026: seven narrow cards cut "9:00a - 6:00p" and the
+           site's name short). Team > Shifts keeps its day cards. */
+        <div data-week-list={embedded ? '' : undefined} style={embedded ? { display: 'grid' }
+          : { display: 'grid', gridTemplateColumns: phone ? '1fr' : 'repeat(auto-fill, minmax(150px, 1fr))', gap: phone ? 6 : 10 }}>
           {days.map((d, i) => (
-            <div key={d.key} style={{
+            <div key={d.key} data-day={d.key} style={embedded ? {
+              display: 'grid', gridTemplateColumns: '92px minmax(0, 1fr)', columnGap: 14, alignItems: 'start', padding: '10px 0',
+              borderTop: i ? '1px solid var(--line)' : 'none',
+            } : {
               background: 'var(--card)', border: `1px solid ${d.isToday ? 'var(--wk-brand)' : 'var(--wk-line2)'}`, borderRadius: 12, padding: '10px 11px', minHeight: phone ? 0 : anyShift ? 96 : 56,
               boxShadow: d.isToday ? '0 0 0 3px var(--wk-brand-tint)' : 'var(--wk-shadow)', display: 'flex', flexDirection: 'column', gap: 5,
             }}>
-              <DayHead d={d} first={i === 0} />
+              <DayHead d={d} first={i === 0} row={embedded} />
+              <DayBody row={embedded}>
               {d.holiday && <div style={{ fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-blue))', display: 'flex', alignItems: 'center', gap: 5 }}><CalendarDays size={11} /> {d.holiday}</div>}
               {d.note && <div title={d.note} style={{ fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-orange))', display: 'flex', alignItems: 'flex-start', gap: 5 }}><StickyNote size={11} style={{ flexShrink: 0, marginTop: 2 }} /> <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.note}</span></div>}
               {d.timeoff.map((t, i2) => <TimeOffBlock key={t.id || i2} off={t} style={{ marginBottom: 0 }} />)}
               {d.shifts.map((s) => {
                 const askable = canAsk && s.date >= todayKey && !pendingIds.has(s.id);
                 return (
-                  <ShiftBlock key={s.id} shift={s} teamZone={teamZone} style={{ marginBottom: 0 }} actual={actualOf(s, d.shifts.length === 1)} tapActual>
+                  <ShiftBlock key={s.id} shift={s} teamZone={teamZone} actual={actualOf(s, d.shifts.length === 1)} tapActual
+                    style={{ marginBottom: 0, ...(embedded ? { border: 'none', background: 'transparent', padding: 0, borderRadius: 0, maxWidth: 380 } : null) }}>
                     {s.note && <div style={{ fontSize: 11, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.note}</div>}
                     {formsForShift(shiftForms, s, data?.teams).map((f) => (
                       <button key={f.id} type="button" onClick={() => setFillForm({ form: f, shift: s })} aria-label={`Fill ${f.title}`}
@@ -517,6 +535,10 @@ export default function MyShifts({ part: partProp = 'mine', embedded = false, fo
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>{formatHHMM(d.usual.start)} - {formatHHMM(d.usual.end)}</div>
                 </div>
               )}
+              {embedded && !d.shifts.length && !d.holiday && !d.timeoff.length && !d.note && !d.usual && (
+                <span style={{ fontSize: FS.body, color: 'var(--wk-faint, var(--muted))' }}>No shift</span>
+              )}
+              </DayBody>
             </div>
           ))}
         </div>
@@ -556,6 +578,7 @@ export default function MyShifts({ part: partProp = 'mine', embedded = false, fo
         </div>
       ) : null}
 
+      {embedded && <div style={{ marginTop: 14 }}>{calendarRow}</div>}
       {mine && embedded && (
         <button type="button" onClick={() => setAvailOpen((v) => !v)} aria-expanded={availOpen}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 12, padding: 0, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
@@ -591,15 +614,21 @@ export default function MyShifts({ part: partProp = 'mine', embedded = false, fo
 // where the week is), and the row wraps rather than run under its neighbor,
 // so the day, the date and Today are whole at every width. Plain colored
 // text, on the type scale (FS.body for the day, FS.meta for the rest).
-function DayHead({ d, first }) {
+function DayHead({ d, first, row = false }) {
   const month = (first || d.date.getDate() === 1) && !d.isToday;
   return (
     <div data-day-head="" style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 5, rowGap: 0, minWidth: 0 }}>
-      <span style={{ fontSize: FS.body, fontWeight: 800, color: d.isToday ? 'var(--wk-brand)' : 'var(--ink)', whiteSpace: 'nowrap' }}>{dayShort(d.date)}</span>
+      <span style={{ fontSize: FS.body, fontWeight: row ? 600 : 800, color: d.isToday ? 'var(--wk-brand)' : 'var(--ink)', whiteSpace: 'nowrap' }}>{dayShort(d.date)}</span>
       {month && <span style={{ fontSize: FS.meta, fontWeight: 600, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{formatMonthDay(d.date).replace(/ \d+$/, '')}</span>}
-      {d.isToday && <span style={{ fontSize: FS.meta, fontWeight: 700, color: 'var(--wk-brand)', whiteSpace: 'nowrap', marginLeft: 'auto' }}>Today</span>}
+      {d.isToday && <span style={{ fontSize: FS.meta, fontWeight: 700, color: 'var(--wk-brand)', whiteSpace: 'nowrap', marginLeft: row ? 0 : 'auto' }}>Today</span>}
     </div>
   );
+}
+
+// A day's contents: beside the day in Workday's week list, straight into the
+// day card everywhere else.
+function DayBody({ row, children }) {
+  return row ? <div style={{ display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0 }}>{children}</div> : children;
 }
 
 // A week with nothing in it, on a phone (Neil, 11/13/2026: yes to the phone

@@ -49,7 +49,7 @@ function ConnectedReputation({ canReply, reloadKey }) {
 // Reputation and Business Profile both start here. Connected to Google ->
 // the real locations and reviews. Not connected (or no Marketing grant) ->
 // the existing sample page, with the connection bar above it saying so.
-export default function GbpTab({ tab, tabBarProps, renderSample }) {
+export default function GbpTab({ tab, tabBarProps, renderSample, action, onClearAction }) {
   const gbp = useGbpStatus()
   const perms = useGbpPermissions()
   const [reloadKey, setReloadKey] = useState(0)
@@ -75,7 +75,8 @@ export default function GbpTab({ tab, tabBarProps, renderSample }) {
       {bar}
       {tab === 'reputation'
         ? <ConnectedReputation canReply={perms.canReply} reloadKey={reloadKey} />
-        : <GoogleListingsPanel canEdit={perms.canEditListing} canPost={perms.canReply} reloadKey={reloadKey} />}
+        : <GoogleListingsPanel canEdit={perms.canEditListing} canPost={perms.canReply} reloadKey={reloadKey}
+                              action={action} onClearAction={onClearAction} />}
     </div>
   )
 }
