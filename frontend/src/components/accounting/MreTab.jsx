@@ -150,11 +150,31 @@ export function dueInMonth(line, year, month) {
 // 10/27 (Charmi): an Annual / Semi-Annual / Quarterly line is settled by one
 // charge anywhere in its calendar year / half / quarter (the API's
 // period_cells); Missed only once the period is over with nothing posted.
+// 12/02/2026 (Neil): and a payment covers the line's own length from the month
+// it posts - those months read Covered (the API's apply_cover).
+const COVERS = 'those months read Covered, and the next one is due the month after';
 const PERIOD_HINT = {
-  annual: 'One charge in any month of the year (Jan - Dec) settles it. Missed only after December with nothing posted.',
-  semi_annual: 'One charge in each half (Jan - Jun, Jul - Dec) settles it. Missed only after a half ends with nothing posted.',
-  quarterly: 'One charge in each quarter settles it. Missed only after a quarter ends with nothing posted.',
+  annual: `A payment covers 12 months from the month it posts: ${COVERS}. Missed only after December with nothing posted.`,
+  semi_annual: `A payment covers 6 months from the month it posts: ${COVERS}. Missed only after a half (Jan - Jun, Jul - Dec) ends with nothing posted.`,
+  quarterly: `A payment covers 3 months from the month it posts: ${COVERS}. Missed only after a quarter ends with nothing posted.`,
 };
+/** The hint under Frequency for an every-N-months line (2 or more). */
+export const customHint = (n) => `A payment covers ${n} months from the month it posts: ${COVERS}.`;
+
+/** "May 2026 to Apr 2027" - both ends of a covered period, always (Neil: "It should show what period it covers"). */
+export const coverSpan = (c) => (c ? `${monthLabel(c.from)} to ${monthLabel(c.to)}` : '');
+/** The line under the vendor: { text, tone } - "Covered May 2026 to Apr 2027",
+ *  or "Cover Ended May 2026" once it is over with nothing posted since (red
+ *  after a whole month has gone by; the month it falls due in is still open).
+ *  Nothing for a line that has ended. */
+export function coverCaption(row, thisMonth = thisMonthKey()) {
+  const c = row?.cover;
+  if (!c || row.line?.status === 'ended') return null;
+  if (!c.ended) return { text: `Covered ${coverSpan(c)}`, tone: 'ok', title: `The last payment covers ${coverSpan(c)}. The next one is due the month after.` };
+  const idx = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+  const late = idx(thisMonth) - idx(c.to) > 1;
+  return { text: `Cover Ended ${monthLabel(c.to)}`, tone: late ? 'bad' : 'muted', title: `The last payment covered ${coverSpan(c)}. Nothing has posted since.` };
+}
 
 // "Over by 50.00" / "Short by 12.40" (Neil, 12/02/2026): what the month's own
 // money came to against what was expected - a part that settles another month
@@ -169,10 +189,14 @@ function offBy(cell, period) {
 /** A month's tooltip: what it reads, and for a periodic line what its period expects and got. */
 export function monthTitle(cell, statusLabel) {
   const p = cell.period;
+  const cv = cell.cover;
+  // 12/02/2026: a month inside a covered period names the payment and both ends of the period.
+  if (cv && cell.status === 'covered') return `${monthLabel(cell.month)} - Covered. The ${formatAmount(cv.paid)} paid in ${monthLabel(cv.paidIn)} covers ${coverSpan(cv)}.`;
+  const covers = cv ? ` Covers ${coverSpan(cv)}.` : '';
   const base = `${monthLabel(cell.month)} - ${statusLabel}${offBy(cell, p)}.`;
-  if (!p) return `${base} Expected ${formatAmount(cell.expected)}, paid ${formatAmount(cell.paid)}.${catchUpText(cell)}`;
+  if (!p) return `${base} Expected ${formatAmount(cell.expected)}, paid ${formatAmount(cell.paid)}.${catchUpText(cell)}${covers}`;
   const span = p.from === p.to ? monthLabel(p.from) : `${monthLabel(p.from)} - ${monthLabel(p.to)}`;
-  return `${base} One charge any month ${span} settles it: expected ${formatAmount(p.expected)}, paid ${formatAmount(p.paid)} in the period${cell.paid ? ` (${formatAmount(cell.paid)} this month)` : ''}.`;
+  return `${base} One charge any month ${span} settles it: expected ${formatAmount(p.expected)}, paid ${formatAmount(p.paid)} in the period${cell.paid ? ` (${formatAmount(cell.paid)} this month)` : ''}.${covers}`;
 }
 
 // 12/01/2026 (the production pass): a bill that posted late, or two in one
@@ -343,12 +367,13 @@ export const lineStanding = (r) => [r.line.status === 'ended' ? 'Ended' : '', r.
 // the filter columns above, typed for the rules (amounts) and the value lists,
 // the vendor pinned first and sorting by name (Urmi, 10/22), each with what
 // it exports as - the export is the view's rows and columns.
-function mreViewColumns(extra = [], span = [0, 11]) {
+export function mreViewColumns(extra = [], span = [0, 11]) {
   const money = (c) => ({ ...c, type: 'amount', text: (r) => formatAmount(c.value(r)) });
   return mreFilterColumns(extra, span).map((c) => {
     if (c.key === 'vendor') {
       return { ...c, fixed: true, text: (r) => vendorLabel(r.line.vendorId, r.line.vendorName), sortBy: (r) => (r.line.vendorName || r.line.vendorId || '').toLowerCase(),
-        exportAs: [{ label: 'Vendor No.', width: 80, get: (r) => r.line.vendorId }, { label: 'Vendor', width: 200, get: (r) => r.line.vendorName }, { label: 'Status', width: 100, get: lineStanding }] };
+        exportAs: [{ label: 'Vendor No.', width: 80, get: (r) => r.line.vendorId }, { label: 'Vendor', width: 200, get: (r) => r.line.vendorName }, { label: 'Status', width: 100, get: lineStanding },
+          { label: 'Covered', width: 150, get: (r) => (r.cover ? `${r.cover.ended ? 'Ended: ' : ''}${coverSpan(r.cover)}` : '') }] };
     }
     if (c.key === 'entity') return { ...c, text: (r) => `${r.line.entityCode || ''} ${r.line.entityName || ''}`.trim(), exportAs: [{ label: 'Entity', width: 170, get: (r) => `${r.line.entityName} (${r.line.entityCode})` }] };
     if (c.key === 'category') return { ...c, exportAs: [{ label: 'Category', width: 100, get: (r) => CATEGORY[r.line.category] || 'Other' }, { label: 'Frequency', width: 80, get: (r) => frequencyLabel(r.line) }] };
@@ -358,7 +383,9 @@ function mreViewColumns(extra = [], span = [0, 11]) {
     if (c.key === 'notes') return { ...c, exportAs: [{ label: 'Notes', width: 160, get: (r) => r.line.notes || '' }] };
     if (/^m\d+$/.test(c.key)) {
       const i = Number(c.key.slice(1));
-      return { ...money(c), exportAs: [{ label: c.label, num: true, width: 70, total: true, get: (r) => r.months?.[i]?.paid || 0 }] };
+      // A month with nothing posted that a payment covers says so in the file too (12/02/2026); the totals add up the amounts.
+      const covered = (m) => m?.status === 'covered' && !(Math.abs(Number(m.paid) || 0) > 0.005);
+      return { ...money(c), exportAs: [{ label: c.label, num: true, width: 70, total: true, get: (r) => (covered(r.months?.[i]) ? 'Covered' : r.months?.[i]?.paid || 0) }] };
     }
     // The optional columns under Customize.
     return c.num ? { ...money(c), exportAs: [{ label: c.label, width: 120, get: (r) => optionalValue(r.line, c.key) }] } : { ...c, exportAs: [{ label: c.label, width: 120, get: (r) => optionalValue(r.line, c.key) }] };
@@ -871,6 +898,7 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                         {r.vendorInactive && <Chip text="Inactive" />}
                         <PossiblyEndedChip flag={r.line.possiblyEnded} kind="mre" />
                       </span>
+                      <CoverCaption row={r} />
                       {driftText(r.drift) && (
                         <span data-testid="amount-drift" title={`The last ${r.drift.months} months each posted ${formatAmount(r.drift.amount)}; the line expects ${formatAmount(r.drift.expected)}.`}
                           style={{ display: 'block', fontSize: 11, fontWeight: 500, lineHeight: 1.35, color: 'var(--warn-fg)', whiteSpace: 'normal' }}>
@@ -950,6 +978,15 @@ function MreLines({ line, from, to, title, onClose }) {
   );
 }
 
+// "Covered May 2026 to Apr 2027" under the vendor (Neil, 12/02/2026): plain
+// words in the row's own line, never a pill.
+const COVER_TONE = { ok: 'var(--ok-fg, #15803d)', bad: 'var(--bad-fg, #dc2626)', muted: 'var(--text-muted)' };
+function CoverCaption({ row }) {
+  const cap = coverCaption(row);
+  if (!cap) return null;
+  return <span data-testid="cover-caption" title={cap.title} style={{ display: 'block', fontSize: 11, fontWeight: 500, lineHeight: 1.35, color: COVER_TONE[cap.tone], whiteSpace: 'normal' }}>{cap.text}</span>;
+}
+
 function Chip({ text }) {
   return <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--bg-secondary)', borderRadius: 999, padding: '0 6px', flexShrink: 0 }}>{text}</span>;
 }
@@ -970,6 +1007,11 @@ function MonthCell({ cell, width, onOpen = null }) {
   }
   const title = monthTitle(cell, st.label);
   const nothingPosted = cell.status === 'missed' || (cell.status === 'covered' && !(Math.abs(Number(cell.paid) || 0) > 0.005));
+  if (cell.cover && cell.status === 'covered' && nothingPosted) {
+    // Inside a covered period (12/02/2026): one quiet band across the months it
+    // covers - lighter than a paid amount, no line between the months.
+    return <td className="acct-num mre-m" title={title} aria-label={title} data-status="covered" data-cover="true" style={cellStyle(width, { background: 'rgba(21,128,61,0.07)', color: st.fg, fontWeight: 400, fontSize: 12 })}>Covered</td>;
+  }
   const over = cell.status === 'over';
   const shown = cell.status === 'missed' ? 'Missed' : nothingPosted ? 'Covered' : cell.status === 'upcoming' && !cell.paid ? <Amount value={cell.expected} zero="dash" />
     : over ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}><ArrowUp size={11} strokeWidth={2.75} aria-hidden="true" /><Amount value={cell.paid} zero="dash" /></span>
@@ -1305,14 +1347,16 @@ function LineEditor({ line, entities, canDelete, onClose, onSaved }) {
               </select>
               {PERIOD_HINT[l.frequency]
                 ? <span style={hint}>{PERIOD_HINT[l.frequency]}</span>
-                : l.startDate && dueMonths.length > 0 && dueMonths.length < 12 && <span style={hint}>Due in {thisYear}: {dueMonths.join(', ')}.</span>}
+                : l.frequency === 'custom' && customOk && stepMonths(l) >= 2
+                  ? <span style={hint}>{customHint(stepMonths(l))}{l.startDate && dueMonths.length > 0 ? ` Until one posts, due in ${thisYear}: ${dueMonths.join(', ')}.` : ''}</span>
+                  : l.startDate && dueMonths.length > 0 && dueMonths.length < 12 && <span style={hint}>Due in {thisYear}: {dueMonths.join(', ')}.</span>}
             </div>
             {l.frequency === 'custom' && (
               <div>
                 <label style={label} htmlFor="mre-every">Every (Months)</label>
                 <input id="mre-every" type="number" min={1} max={CUSTOM_MAX_MONTHS} step={1} value={l.frequencyMonths || ''} onChange={(e) => set({ frequencyMonths: e.target.value === '' ? '' : Math.floor(Number(e.target.value)) })}
                   style={{ ...control, width: '100%' }} />
-                <span style={{ ...hint, color: customOk ? hint.color : 'var(--bad-fg, #dc2626)' }}>{customOk ? `Falls due every ${stepMonths(l)} ${stepMonths(l) === 1 ? 'month' : 'months'} from the start month.` : `Enter 1 to ${CUSTOM_MAX_MONTHS} months.`}</span>
+                <span style={{ ...hint, color: customOk ? hint.color : 'var(--bad-fg, #dc2626)' }}>{customOk ? `Falls due every ${stepMonths(l)} ${stepMonths(l) === 1 ? 'month' : 'months'}.` : `Enter 1 to ${CUSTOM_MAX_MONTHS} months.`}</span>
               </div>
             )}
           </div>
@@ -1320,7 +1364,7 @@ function LineEditor({ line, entities, canDelete, onClose, onSaved }) {
             <div>
               <label style={label} htmlFor="mre-start">Start</label>
               <span id="mre-start" style={{ ...control, width: '100%', display: 'flex', alignItems: 'center' }}><DateField value={l.startDate} onChange={(picked) => { const v = picked || ''; return set({ startDate: v }); }} placeholder="MM/DD/YYYY" title="Start" style={{ width: '100%' }} /></span>
-              <span style={hint}>A bill that is not monthly falls due from this month.</span>
+              <span style={hint}>A bill that is not monthly is first due this month. After that, each payment sets when the next one is due.</span>
             </div>
             <div>
               <label style={label} htmlFor="mre-end">End</label>
