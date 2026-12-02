@@ -20,6 +20,7 @@ import { caretColor } from '../notes/useNoteCollab';
 import { reportError } from '../lib/errorReporter';
 import { dialog } from '../ui/dialog';
 import { isUntitled, askForName, UNTITLED_SHEET } from '../lib/untitled';
+import { sendPdfToSign } from './sheetOut';
 import './docLive.css';
 
 const SAVE_MS = 1200;
@@ -153,6 +154,13 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
     onClose?.();
   };
 
+  // File > Send For Signature: what was typed is saved first, then the PDF
+  // goes to the Send wizard. The sheet itself stays a draft (sheetOut.js).
+  const sendForSignature = async (pdf) => {
+    try { await flush(); } catch { /* the toast said so */ }
+    sendPdfToSign(pdf);
+  };
+
   const saveTitle = async () => {
     const t = title.trim();
     const shown = isUntitled(row?.title) ? '' : row?.title || '';
@@ -195,7 +203,7 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
         {doc
           ? <SheetBoundary key={doc.guid} onHistory={() => setHistoryOpen(true)} onReload={reloadFromSaved}><SheetEditor key={doc.guid} doc={doc} awareness={canEdit ? live.awareness : null} canEdit={canEdit && !!live.doc}
               me={{ email: me, name: myName, color: caretColor(me) }} title={row.title} onChange={onChange} toastErr={toastErr}
-              variables={vars.variables} variableValues={vars.values} /></SheetBoundary>
+              variables={vars.variables} variableValues={vars.values} onSendForSignature={sendForSignature} /></SheetBoundary>
           : read.unreadable
             ? (
               <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>

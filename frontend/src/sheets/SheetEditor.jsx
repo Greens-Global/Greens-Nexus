@@ -13,7 +13,7 @@ import {
   Undo2, Redo2, Bold, Italic, Underline, Strikethrough, AlignLeft, AlignCenter, AlignRight, WrapText,
   Baseline, PaintBucket, ArrowDownAZ, ArrowUpZA, Search, ChevronUp, ChevronDown, X, Plus, MoreVertical,
   FileUp, FileDown, Snowflake, Filter, Combine, Grid3x3, Link2, Variable, ChevronDown as Caret, CheckSquare, Square,
-  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, BarChart3, StickyNote, Keyboard, Table2,
+  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, BarChart3, StickyNote, Keyboard, Table2, Printer, Send,
 } from 'lucide-react';
 import { Menu, SmallBtn, ColorGrid, THEME_COLORS, STANDARD_COLORS, useDismiss } from '../components/docRibbon/ui';
 import { dialog } from '../ui/dialog';
@@ -28,7 +28,8 @@ import { createEngine, isErr, compare } from './formula/eval.js';
 import { SIGS } from './formula/functions.js';
 import { formatValue, parseInput, editText, NUMBER_FORMATS, DEFAULT_DECIMALS, usDate, usTime, serialFromDate } from './format.js';
 import { parseTSV, toTSV, toHTML, parseHTMLTable } from './clipboard.js';
-import { importSheetFile, exportSheetFile } from './io.js';
+import { importSheetFile, exportSheetFile, downloadBlob } from './io.js';
+import { sheetPdf, printPdf, readPrintSetup, savePrintSetup } from './pdf.js';
 import {
   mergesOf, mergeAt, expandRect, filterRect, hiddenRows, filteredOut, hiddenCols, conditionalStyler, validationAt, listItems, groupsOf, groupProblem,
   validValue, ruleWords, seriesNext, chartData, cycleRef, autoSum, findIn, replaceIn, splitText, fillTokens, shownText,
@@ -37,7 +38,7 @@ import { ChartBox } from './charts.jsx';
 import { PivotPanel, PivotCreatePanel } from './pivotPanel.jsx';
 import { pivotSource, pivotValues, newPivot } from './pivot.js';
 import {
-  ShortcutsPanel, FormatPanel, ConditionalPanel, ValidationPanel, NamesPanel, SortPanel, DedupePanel, SplitPanel,
+  ShortcutsPanel, FormatPanel, ConditionalPanel, ValidationPanel, NamesPanel, SortPanel, DedupePanel, SplitPanel, PrintPanel,
   FilterPop, ListPick, NoteEditor, VariablePicker,
 } from './panels.jsx';
 import { keyId, isMac } from './shortcuts.js';
@@ -138,7 +139,7 @@ export default function SheetEditor(props) {
 
 // `me` is who you are ({email, name, color}): presence comes from the host,
 // notes are signed with it.
-function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '', onChange, toastErr, variables = [], variableValues = {} }) {
+function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '', onChange, toastErr, variables = [], variableValues = {}, onSendForSignature = null }) {
   const scroller = useRef(null);
   const editEl = useRef(null);       // the cell editor or the formula bar, whichever has the caret
   const fileRef = useRef(null);
@@ -193,7 +194,7 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
   const [fillTo, setFillTo] = useState(null);
   const [renaming, setRenaming] = useState('');
   const [resize, setResize] = useState(null);   // { id, px } while a header edge is dragged
-  const [panel, setPanel] = useState(null);     // 'shortcuts' | 'format' | 'cf' | 'dv' | 'dv-check' | 'names' | 'sort' | 'dedupe' | 'split'
+  const [panel, setPanel] = useState(null);     // 'shortcuts' | 'format' | 'cf' | 'dv' | 'dv-check' | 'names' | 'sort' | 'dedupe' | 'split' | 'print' | 'print-sign'
   const [pop, setPop] = useState(null);         // { kind: 'filter' | 'list' | 'note' | 'vars', at, ... }
   const [showFormulas, setShowFormulas] = useState(false);
   const [zoom, setZoom] = useState(100);
@@ -1245,6 +1246,27 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
       if (pivots) toastErr?.('Pivot tables were saved as their values - the file cannot carry a live pivot.');
     })
     .catch((err) => toastErr?.(err?.message || 'The download did not work.'));
+  // The sheet on paper (pdf.js): a file, the printer, or Nexus Sign. `setup`
+  // is the Print panel's; File > Download as PDF uses the last one chosen.
+  const [pdfBusy, setPdfBusy] = useState('');
+  const makePdf = async (how, setup = readPrintSetup()) => {
+    if (pdfBusy) return false;
+    setPdfBusy(how);
+    try {
+      const out = await sheetPdf(doc, title, { ...setup, tabId: tab.id, variables, variableValues });
+      if (how === 'print') printPdf(out.bytes);
+      else if (how === 'sign') await onSendForSignature?.(out);
+      else downloadBlob(new Blob([out.bytes], { type: 'application/pdf' }), out.name);
+      if (out.charts) toastErr?.(`${out.charts === 1 ? 'A chart is' : `${out.charts} charts are`} not in the PDF - charts stay on the sheet.`);
+      return true;
+    } catch (err) {
+      toastErr?.(err?.message || 'The PDF could not be made.');
+      return false;
+    } finally { setPdfBusy(''); }
+  };
+  const runPrint = async (how, setup) => { savePrintSetup(setup); if (await makePdf(how, setup)) setPanel(null); };
+  // The Print panel's page: the same PDF, made for the setup on screen.
+  const previewPdf = useCallback((setup) => sheetPdf(doc, title, { ...setup, tabId: tab.id, variables, variableValues }), [doc, title, tab.id, variables, variableValues]);
 
   // ── data tools ──────────────────────────────────────────────────────
   const blockCols = () => Array.from({ length: b.c2 - b.c1 + 1 }, (_, i) => ({ c: b.c1 + i, letter: colName(b.c1 + i), head: shown(b.r1, b.c1 + i) }));
@@ -1587,6 +1609,10 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
           '-',
           { label: 'Download as .xlsx', icon: FileDown, onClick: () => download('xlsx') },
           { label: 'Download This Tab as .csv', icon: FileDown, onClick: () => download('csv') },
+          { label: pdfBusy === 'download' ? 'Preparing the PDF...' : 'Download as PDF', icon: FileDown, onClick: () => makePdf('download'), disabled: !!pdfBusy },
+          '-',
+          { label: 'Print...', icon: Printer, onClick: () => setPanel('print') },
+          ...(onSendForSignature ? [{ label: 'Send For Signature...', icon: Send, onClick: () => setPanel('print-sign') }] : []),
         ]} />
         <Menu label="Edit" title="Edit" items={[
           { label: `Undo (${MOD}+Z)`, onClick: undo, disabled: !canEdit || !stacks.undo },
@@ -1902,6 +1928,10 @@ function SheetGrid({ doc, awareness = null, canEdit = true, me = null, title = '
       {panel === 'sort' && <SortPanel cols={blockCols()} onClose={() => setPanel(null)} onSort={({ header, keys }) => { const rect = dataRect(); sortRows({ ...rect, r1: header ? rect.r1 + 1 : rect.r1 }, keys); }} />}
       {panel === 'dedupe' && <DedupePanel cols={(() => { const rect = dataRect(); return Array.from({ length: rect.c2 - rect.c1 + 1 }, (_, i) => ({ c: rect.c1 + i, letter: colName(rect.c1 + i), head: shown(rect.r1, rect.c1 + i) })); })()} onClose={() => setPanel(null)} onRun={removeDuplicates} />}
       {panel === 'split' && <SplitPanel onClose={() => setPanel(null)} onRun={splitColumns} />}
+      {(panel === 'print' || panel === 'print-sign') && (
+        <PrintPanel mode={panel === 'print-sign' ? 'sign' : 'print'} setup={readPrintSetup()} tabName={tab.name} manyTabs={ctx.tabs.length > 1}
+          busy={pdfBusy} onRun={runPrint} onPreview={previewPdf} onClose={() => setPanel(null)} />
+      )}
       {pivotEdit === 'new' && <PivotCreatePanel srcA1={a1Of(tab, dataRect())} onClose={() => setPivotEdit(null)} onCreate={createPivot} />}
       {pivotEdit && pivotEdit !== 'new' && (() => {
         const ptab = ctx.tabById(pivotEdit.tab);
