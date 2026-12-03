@@ -96,15 +96,16 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
     sites = {f.facility_id: google_ads.site_name(f.name) for f in db.query(models.CubbyFacility).all()}
     synced = [f.synced_at for f in db.query(models.CubbyFacility).filter(models.CubbyFacility.enabled.is_(True)) if f.synced_at]
     enabled = {f.facility_id for f in db.query(models.CubbyFacility.facility_id).filter(models.CubbyFacility.enabled.is_(True))}
-    q = db.query(models.CubbyLead.facility_id, models.CubbyLead.status, models.CubbyLead.created_at, models.CubbyLead.data)
-    for fid, status, created, data in q.filter(models.CubbyLead.created_at >= lo).filter(models.CubbyLead.created_at < (d1 + timedelta(days=1)).isoformat()):
+    L = models.CubbyLead
+    # The lead's two source fields only, never its whole record.
+    q = db.query(L.facility_id, L.status, L.created_at, L.data["customSource"].as_string(), L.data["source"].as_string())
+    for fid, status, created, custom, source in q.filter(L.created_at >= lo).filter(L.created_at < (d1 + timedelta(days=1)).isoformat()):
         if fid not in enabled or (status or "").upper() == "DUPLICATE":
             continue
         day = str(created or "")[:10]
         add(sites.get(fid, ""), day, "leads", 1)
         if cur0 <= day <= hi and (not facility or sites.get(fid, "") == facility):
-            d = data or {}
-            name = _tidy(d.get("customSource") or d.get("source"))
+            name = _tidy(custom or source)
             sources[name] = sources.get(name, 0) + 1
     q = db.query(models.CubbyRental.facility_id, models.CubbyRental.move_in_date)
     for fid, moved in q.filter(models.CubbyRental.move_in_date >= lo, models.CubbyRental.move_in_date <= hi):

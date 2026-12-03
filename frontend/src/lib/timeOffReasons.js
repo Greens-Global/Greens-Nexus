@@ -22,6 +22,7 @@ const REASON_LOOKS = [
   [/approved/, CalendarCheck, '#15803d'],
   [/medical|doctor|surgery|hospital|health|dental/, Stethoscope, '#0891b2'],
   [/bereave|funeral|condolence/, Flower2, '#64748b'],
+  [/reproductive|miscarriage|stillbirth/, HandHeart, '#64748b'],
   [/jury|court/, Gavel, '#475569'],
   [/training|exam|study|education|course/, GraduationCap, '#4f46e5'],
   [/birthday/, Cake, '#e11d48'],

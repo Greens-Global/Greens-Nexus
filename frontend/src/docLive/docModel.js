@@ -63,7 +63,9 @@ function plain(v, depth = 0) {
   if (typeof v === 'string') return v.length <= 200_000;
   if (depth > 4) return false;
   if (Array.isArray(v)) return v.length <= 1000 && v.every((x) => plain(x, depth + 1));
-  if (typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) return Object.values(v).every((x) => plain(x, depth + 1));
+  // ProseMirror builds mark attrs (font, size, color) with Object.create(null) - plain data too.
+  const proto = typeof v === 'object' ? Object.getPrototypeOf(v) : undefined;
+  if (proto === Object.prototype || proto === null) return Object.values(v).every((x) => plain(x, depth + 1));
   return false;
 }
 function treeOk(node, depth = 0) {

@@ -68,6 +68,9 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 # click). Other gunicorn workers are covered by SYNC_MIN_GAP_SEC and by the
 # unique external_id - a collision there is reported, never half-written.
 _sync_lock = threading.Lock()
+_last_try = 0.0   # monotonic time this process last started a sync, failed ones too
+BUSY = "A sync is already running - try again in a minute."
+FAILED_RECENTLY = "The last sync failed - try again in a minute."
 
 
 def review_link(place_id: str) -> str:
@@ -82,13 +85,15 @@ def issue_state(email: str) -> str:
     """The OAuth `state`: who started the connection and until when, sealed
     with secret_box - the callback is a bare browser redirect with no bearer
     token, so this is both the CSRF check and the identity."""
-    return secret_box.encrypt(json.dumps({"e": (email or "").lower(), "x": int(time.time()) + STATE_TTL}))
+    return secret_box.encrypt(json.dumps({"p": "gbp", "e": (email or "").lower(), "x": int(time.time()) + STATE_TTL}))
 
 
 def consume_state(state: str) -> str:
     try:
         d = json.loads(secret_box.decrypt(state or ""))
     except (ValueError, TypeError):
+        return ""
+    if d.get("p") != "gbp":   # a Google Ads state is never a Business Profile one
         return ""
     return d.get("e", "") if int(d.get("x") or 0) >= time.time() else ""
 
@@ -233,10 +238,13 @@ def _upsert_location(db: Session, account: str, loc: dict) -> models.MarketingGb
     return db.merge(row)   # the session's own copy - later changes must land on it
 
 
-def _upsert_review(db: Session, location_id: str, rv: dict):
-    """Returns the row when the review is new to Nexus, else None."""
-    existing = db.query(models.MarketingReview).filter(models.MarketingReview.external_id == rv["name"]).first()
+def _upsert_review(db: Session, location_id: str, rv: dict, known: dict):
+    """Returns the row when the review is new to Nexus, else None. `known` is
+    the location's reviews by external id, loaded once; a new row joins it, so
+    a review Google lists twice in one sync is updated, never inserted twice."""
+    existing = known.get(rv["name"])
     row = existing or models.MarketingReview(id=gen_id(), external_id=rv["name"])
+    known[rv["name"]] = row
     reviewer = rv.get("reviewer") or {}
     reply = rv.get("reviewReply") or {}
     row.location_id = location_id
@@ -280,14 +288,15 @@ def _all_locations(db: Session, conn, token: str) -> tuple:
     return list(found.values()), errors
 
 
-def sync(db: Session, *, force: bool = False) -> dict:
+def sync(db: Session, *, force: bool = False, wait: bool = True) -> dict:
     """Mirror every location and its reviews, one sync at a time. A sync
     asked for within a minute of the last one returns {"skipped": True}
     unless forced (connecting and the 30-minute loop force one). Errors are
     recorded on the connection (last_error) - the screens show them - and
-    re-raised."""
-    if not _sync_lock.acquire(timeout=120):
-        raise GbpError("A sync is already running - try again in a minute.", 409)
+    re-raised. Sync Now passes wait=False: a sync already running answers 409
+    at once instead of holding the request for minutes."""
+    if not (_sync_lock.acquire(timeout=120) if wait else _sync_lock.acquire(blocking=False)):
+        raise GbpError(BUSY, 409)
     try:
         return _sync(db, force)
     finally:
@@ -305,11 +314,19 @@ def _recent(iso: str, seconds: int = SYNC_MIN_GAP_SEC) -> bool:
 
 
 def _sync(db: Session, force: bool) -> dict:
+    global _last_try
     db.expire_all()   # a sync that waited on the lock must see the one before it
     conn = get_connection(db)
-    if not force and conn and not conn.last_error and _recent(conn.last_sync_at):
+    # A minute between unforced syncs, failed ones too: clicking Sync Now
+    # again while Google refuses must not spend quota each time - and must
+    # not read as "up to date" either.
+    tried = time.monotonic() - _last_try < SYNC_MIN_GAP_SEC
+    if not force and conn and tried and conn.last_error:
+        raise GbpError(FAILED_RECENTLY, 409)
+    if not force and conn and (tried or (not conn.last_error and _recent(conn.last_sync_at))):
         return {"skipped": True, "locations": db.query(models.MarketingGbpLocation).count(),
                 "reviews": db.query(models.MarketingReview).count()}
+    _last_try = time.monotonic()
     try:
         conn, token = _token(db)
         locs, errors = _all_locations(db, conn, token)
@@ -319,15 +336,19 @@ def _sync(db: Session, force: bool) -> dict:
             # that is news, so only later syncs ring the bell.
             known = bool(getattr(db.get(models.MarketingGbpLocation, loc["name"]), "synced_at", ""))
             row = _upsert_location(db, account, loc)
+            have = {r.external_id: r for r in
+                    db.query(models.MarketingReview).filter(models.MarketingReview.location_id == row.id)}
             for rv in gbp_client.list_reviews(token, account, row.id):
-                new = _upsert_review(db, row.id, rv)
+                new = _upsert_review(db, row.id, rv, have)
                 reviews += 1
-                if new is not None and known and not row.excluded and _is_fresh_low(new):
+                # Answered in Google before Nexus first saw it: nothing to ring for.
+                if new is not None and known and not row.excluded and not new.reply_text and _is_fresh_low(new):
                     low.append((new, row.id))
             db.flush()
             stats = (db.query(func.count(models.MarketingReview.id), func.avg(models.MarketingReview.rating))
                      .filter(models.MarketingReview.location_id == row.id, models.MarketingReview.rating > 0).one())
             row.review_count, row.avg_rating = int(stats[0] or 0), round(float(stats[1] or 0), 2)
+        _settle_low_bells(db)   # answered in Google directly
         conn.last_sync_at, conn.last_error = now_iso(), "; ".join(errors)[:500]
         db.commit()
         names = place_names(db) if low else {}
@@ -460,6 +481,7 @@ def reply(db: Session, review_id: str, text: str, actor: str) -> dict:
     r.reply_text, r.reply_updated_at = out.get("comment") or text, out.get("updateTime") or now_iso()
     r.replied_by, r.replied_at = (actor or "").lower(), now_iso()
     _log(db, r.id, action, actor, text, True)
+    _settle_low_bells(db, [r.id])
     db.commit()
     return review_dict(r, place_names(db), _names(db, {r.replied_by}))
 
@@ -476,6 +498,30 @@ def _settle(token: str, review_name: str, err: GbpError, landed):
     except GbpError:
         return None
     return rv if landed(rv) else None
+
+
+CREATED_SLACK_SEC = 120   # Google's clock against ours
+
+
+def _since() -> str:
+    """Now (less the slack) in Google's createTime form, taken before a create."""
+    t = datetime.now(timezone.utc) - timedelta(seconds=CREATED_SLACK_SEC)
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _created(err: GbpError, listing, since: str, matches):
+    """_settle for a create (a post, a photo): when the answer never arrived,
+    list what the location has and return the newest item made since `since`
+    that `matches` - the create landed. None = a real failure. Never retries
+    the create itself (that is how a post goes up twice)."""
+    if not err.transport:
+        return None
+    try:
+        items = listing()
+    except GbpError:
+        return None
+    hits = [x for x in items if (x.get("createTime") or "") >= since and matches(x)]
+    return max(hits, key=lambda x: x.get("createTime") or "") if hits else None
 
 
 def delete_reply(db: Session, review_id: str, actor: str) -> None:
@@ -550,7 +596,7 @@ def _without(q, column, ids: list):
 def set_excluded(db: Session, location_id: str, excluded: bool, actor: str) -> dict:
     """Leave a location out of Marketing's figures, or count it again. It
     still syncs and its own listing, reviews and figures stay readable - it
-    only stops adding to the totals, the alerts and the bell. Kept in the
+    only stops adding to the totals, the Findings and the bell. Kept in the
     location's history like a listing edit."""
     loc = db.get(models.MarketingGbpLocation, location_id)
     if not loc:
@@ -662,6 +708,7 @@ def _notify_low_reviews(db: Session, low: list) -> None:
     try:
         from auth import company_of
         people = marketing_responders(db)
+        companies = {email: company_of(email, db) for email in people}
         action = json.dumps({"view": "marketing", "sub": "marketing-reputation"})
         for r, where in low:
             snippet = (r.text or "").strip()
@@ -672,11 +719,30 @@ def _notify_low_reviews(db: Session, low: list) -> None:
                     id=str(uuid.uuid4()), type="gbp_low_review", recipient=email,
                     title=f"{r.rating}-star Google Review for {where} - Awaiting a Reply",
                     body=body, ref_id=r.id, item_name=where, requested_by="", action=action,
-                    actioned=False, read_by="", company=company_of(email, db), created_at=now_iso()))
+                    actioned=False, read_by="", company=companies[email], created_at=now_iso()))
         db.commit()
     except Exception as e:   # noqa: BLE001 - the reviews are already saved
         db.rollback()
         print(f"[gbp] low-star notification failed: {e}")
+
+
+def _settle_low_bells(db: Session, review_ids: list | None = None) -> None:
+    """A low-star bell is done once its review has a reply - posted from Nexus
+    (`review_ids`) or found by a sync (None: every open bell whose review is
+    now replied). Actioned and read, so it leaves the unread count (the bell
+    files it under Updates, where `actioned` alone changes no count). The
+    caller commits."""
+    N, R = models.NexusNotification, models.MarketingReview
+    q = db.query(N).filter(N.type == "gbp_low_review", N.actioned == False)  # noqa: E712
+    if review_ids is not None:
+        q = q.filter(N.ref_id.in_(review_ids))
+    bells = q.all()
+    if review_ids is None and bells:
+        replied = {i for (i,) in db.query(R.id).filter(R.id.in_({b.ref_id for b in bells}), R.reply_text != "")}
+        bells = [b for b in bells if b.ref_id in replied]
+    for b in bells:
+        b.actioned = True
+        b.read_by = ",".join(sorted(({x for x in (b.read_by or "").split(",")} | {b.recipient or ""}) - {""}))
 
 
 # ── Performance, keywords and photo counts (every 6 hours) ───────────────────
@@ -838,20 +904,23 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     }
 
 
-# ── The summary the alerts bell and Marketing Analyst read ──────────────────────────
+# ── The summary Marketing's review lines and the Findings on Insights read ───
 
 def summary(db: Session) -> dict:
-    """Real review figures for Marketing's alerts and insight rules, in the
-    shape shared/alerts.js and buildAccountWideInsightInput.js already use."""
+    """Real review figures for Marketing's review lines and the Findings
+    rules on Insights, in the shape buildAccountWideInsightInput.js uses. A
+    new low-star review is the server's own main-bell row
+    (_notify_low_reviews), not something the screen works out."""
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
         return {"connected": False}
     now = datetime.now(timezone.utc)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
     overdue_before = (now - timedelta(hours=48)).isoformat()
-    rows = _without(db.query(models.MarketingReview.rating, models.MarketingReview.reviewed_at,
-                             models.MarketingReview.reply_text, models.MarketingReview.text),
-                    models.MarketingReview.location_id, _excluded_ids(db)).all()
+    R, skip = models.MarketingReview, _excluded_ids(db)
+    # Every review's stars and dates, but the words only of this month's.
+    rows = _without(db.query(R.rating, R.reviewed_at, (func.coalesce(R.reply_text, "") != "").label("replied")),
+                    R.location_id, skip).all()
 
     def stats(rs):
         rated = [r for r in rs if r.rating]
@@ -862,8 +931,9 @@ def summary(db: Session) -> dict:
     # ISO-8601 UTC strings compare correctly as text.
     before = [r for r in rows if (r.reviewed_at or "") < month_start]
     cur, prev = stats(rows), stats(before)
-    unreplied = [r for r in rows if not r.reply_text]
-    this_month = [r for r in rows if (r.reviewed_at or "") >= month_start and r.text]
+    unreplied = [r for r in rows if not r.replied]
+    this_month = _without(db.query(R.rating, R.text).filter(R.reviewed_at >= month_start, R.text != ""),
+                          R.location_id, skip).order_by(R.reviewed_at.desc()).all()
     stale = []
     if conn.perf_synced_at:
         cutoff = (now - timedelta(days=STALE_PHOTO_DAYS)).isoformat()
@@ -978,12 +1048,16 @@ def create_post(db: Session, location_id: str, body: dict, actor: str) -> dict:
     payload, _ = _post_body(body)
     payload = {"languageCode": "en-US", "topicType": "STANDARD", **payload}
     _, token = _token(db)
+    since = _since()
     try:
         out = gbp_client.create_post(token, loc.account_name, loc.id, payload)
     except GbpError as e:
-        _log_listing(db, loc.id, actor, ["post:create"], payload, False, str(e))
-        db.commit()
-        raise
+        out = _created(e, lambda: gbp_client.list_posts(token, loc.account_name, loc.id), since,
+                       lambda p: (p.get("summary") or "").strip() == payload["summary"])
+        if out is None:
+            _log_listing(db, loc.id, actor, ["post:create"], payload, False, str(e))
+            db.commit()
+            raise
     _log_listing(db, loc.id, actor, ["post:create"], payload, True)
     db.commit()
     return post_dict(out)
@@ -1054,12 +1128,22 @@ def add_photo(db: Session, location_id: str, data: bytes, content_type: str, cat
         raise GbpError("Pick a photo category from the list.", 422)
     _, token = _token(db)
     note = {"category": category, "bytes": len(data)}
+    since, newest = _since(), loc.last_photo_at or ""
     try:
         out = gbp_client.upload_photo(token, loc.account_name, loc.id, data, content_type, category)
     except GbpError as e:
-        _log_listing(db, loc.id, actor, ["photo:add"], note, False, str(e))
-        db.commit()
-        raise
+        # Only a lost answer to the last step (gbp_client.upload_photo) gets
+        # here as `transport`. shortcut: Google keeps no trace of the bytes on
+        # a photo, so a photo in the same category newer than any this place
+        # had counts as ours; someone else uploading to the same place that
+        # same minute could pass for it - compare dimensions if that happens.
+        out = _created(e, lambda: gbp_client.list_media(token, loc.account_name, loc.id), since,
+                       lambda m: ((m.get("locationAssociation") or {}).get("category") == category
+                                  and (m.get("createTime") or "") > newest))
+        if out is None:
+            _log_listing(db, loc.id, actor, ["photo:add"], note, False, str(e))
+            db.commit()
+            raise
     loc.photo_count = (loc.photo_count or 0) + 1
     loc.last_photo_at = out.get("createTime") or now_iso()
     _log_listing(db, loc.id, actor, ["photo:add"], note, True)

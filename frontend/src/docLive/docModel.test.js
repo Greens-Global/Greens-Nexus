@@ -18,6 +18,14 @@ describe('seedLiveDoc', () => {
     expect(() => validateLiveDoc(doc)).not.toThrow();
   });
 
+  it('goes live with font, size and color on the text (every imported Word file has them)', () => {
+    const styled = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'TITLE',
+      marks: [{ type: 'bold' }, { type: 'textStyle', attrs: { fontFamily: 'Arial', fontSize: '10pt', color: '#000000' } }] }] }] };
+    const doc = seedLiveDoc({ pages: [{ id: 'p1', json: styled }] });
+    expect(() => validateLiveDoc(doc)).not.toThrow();
+    expect(textOf(doc, pageField('p1'))).toContain('10pt');
+  });
+
   it('splits a pre-pages document at its page breaks', () => {
     const pages = pagesOf({ body: { type: 'doc', content: [para('A').content[0], { type: 'pageBreak' }, para('B').content[0]] } });
     expect(pages).toHaveLength(2);

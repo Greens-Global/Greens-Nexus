@@ -1726,6 +1726,9 @@ export const api = {
   // Second Approval By HR (Oct 27 2026): HR's queue and decision door.
   timeOffAwaitingHr: ()          => req('/timeclock/timeoff/awaiting-hr'),
   timeOffHrDecide:   (id, data)  => req(`/timeclock/timeoff/${id}/hr-decision`, { method: 'POST', body: JSON.stringify(data) }),
+  // Bereavement proof (12/03/2026, bereavement.py): HR asks, then records what it saw - never the file.
+  timeOffProofAsk:   (id)        => req(`/timeclock/timeoff/${id}/proof-request`, { method: 'POST' }),
+  timeOffProofSeen:  (id, data)  => req(`/timeclock/timeoff/${id}/proof-seen`, { method: 'POST', body: JSON.stringify(data) }),
   timeOffApprovalGet: (company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
   timeOffApprovalSet: (body, company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   // Team Leave Calendar (Oct 27 2026): one month, scoped by the server.
