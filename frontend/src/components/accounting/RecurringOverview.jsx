@@ -5,14 +5,14 @@ import { SkeletonBlocks } from '../AsyncState';
 import Amount, { formatAmount } from './Amount';
 import { ColumnResizer } from './reportControls';
 import { useColumnWidths } from './tableHooks';
-import { attention, byEntity } from './recurringOverview';
+import { attention, byEntity } from './recurringOverviewModel';
 
 // Accounting > Trackers > Recurring Overview (12/01/2026, Neil: "give it a
 // full pass" - MRI and MRE read as one picture). What should have come in,
 // what should have gone out, what did, by entity, and ONE list of what needs
 // a person across both screens: missed months, a price that moved, a lease
 // behind, ended or about to end. Every figure is added up from the two
-// screens' own answers (recurringOverview.js) - nothing is worked out a
+// screens' own answers (recurringOverviewModel.js) - nothing is worked out a
 // second way. A received or posted figure opens its screen, where each month
 // opens its ledger lines; expected and net figures are worked out, not
 // posted, and stay plain.

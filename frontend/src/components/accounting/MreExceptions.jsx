@@ -7,10 +7,10 @@ import { frequencyLabel } from './recurringShared';
 import { openTaskAnywhere } from '../../tasks/openTask';
 import {
   REASONS, REASON, exceptionsSentence, fixButton, fixText, itemText, kindLabel, money, monthText, monthsText, reasonHeadline, taskText, waitingText,
-} from './mreExceptions';
+} from './mreExceptionsModel';
 
 // MRE > Exceptions, the screen (Neil, 12/02/2026). The rules are
-// mreExceptions.js; this draws them, by the 11/17 design rule: type and
+// mreExceptionsModel.js; this draws them, by the 11/17 design rule: type and
 // hairlines, a state as plain colored words on the row's own line - no boxes
 // around the groups, no pills, no colored bars, no eyebrows.
 //
