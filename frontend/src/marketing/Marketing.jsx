@@ -12,6 +12,7 @@ import { SHOW_SAMPLES } from './shared/samples';
 import { monthlyBudgetByPropertyDefault } from './googleAds/data';
 import { useGbpSummary, useGbpPermissions } from './gbp/useGbp';
 import { useAdsSummary } from './googleAds/useAds';
+import { useLeadSummary } from './shared/useLeadSummary';
 import { api } from '../api';
 
 // Ported from the standalone "Marketing Module Nexus" export; inside Nexus
@@ -45,6 +46,8 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   // pages are live.
   const gbpSummary = useGbpSummary();
   const adsSummary = useAdsSummary();
+  // Cubby's lead figures for Findings (Sagar's summary, this month so far).
+  const leads = useLeadSummary();
   const { canReply: canSaveBudgets } = useGbpPermissions();
 
   // Budgets saved on the server. Until someone saves one, real figures have
@@ -65,7 +68,10 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   const monthlyBudgetByProperty = useMemo(() => savedBudgets || sampleBudgets || {}, [savedBudgets, sampleBudgets]);
   // Findings pace real spend against the SAVED budgets only, never the samples.
   const savedBudgetTotal = useMemo(() => Object.values(savedBudgets || {}).reduce((a, b) => a + (Number(b) || 0), 0), [savedBudgets]);
-  const findingSources = useMemo(() => ({ gbp: gbpSummary, ads: adsSummary, monthlyBudget: savedBudgetTotal }), [gbpSummary, adsSummary, savedBudgetTotal]);
+  const findingSources = useMemo(
+    () => ({ gbp: gbpSummary, ads: adsSummary, monthlyBudget: savedBudgetTotal, leadSummary: leads.summary, leadsLoading: leads.loading, leadsFailed: leads.failed, retryLeads: leads.retry }),
+    [gbpSummary, adsSummary, savedBudgetTotal, leads.summary, leads.loading, leads.failed, leads.retry],
+  );
 
   // Set Budget: only the Marketing editor grant saves (the server's rule);
   // everyone else sees the budgets read-only.

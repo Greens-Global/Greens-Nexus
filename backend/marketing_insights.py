@@ -96,15 +96,16 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
     sites = {f.facility_id: google_ads.site_name(f.name) for f in db.query(models.CubbyFacility).all()}
     synced = [f.synced_at for f in db.query(models.CubbyFacility).filter(models.CubbyFacility.enabled.is_(True)) if f.synced_at]
     enabled = {f.facility_id for f in db.query(models.CubbyFacility.facility_id).filter(models.CubbyFacility.enabled.is_(True))}
-    q = db.query(models.CubbyLead.facility_id, models.CubbyLead.status, models.CubbyLead.created_at, models.CubbyLead.data)
-    for fid, status, created, data in q.filter(models.CubbyLead.created_at >= lo).filter(models.CubbyLead.created_at < (d1 + timedelta(days=1)).isoformat()):
+    L = models.CubbyLead
+    # The lead's two source fields only, never its whole record.
+    q = db.query(L.facility_id, L.status, L.created_at, L.data["customSource"].as_string(), L.data["source"].as_string())
+    for fid, status, created, custom, source in q.filter(L.created_at >= lo).filter(L.created_at < (d1 + timedelta(days=1)).isoformat()):
         if fid not in enabled or (status or "").upper() == "DUPLICATE":
             continue
         day = str(created or "")[:10]
         add(sites.get(fid, ""), day, "leads", 1)
         if cur0 <= day <= hi and (not facility or sites.get(fid, "") == facility):
-            d = data or {}
-            name = _tidy(d.get("customSource") or d.get("source"))
+            name = _tidy(custom or source)
             sources[name] = sources.get(name, 0) + 1
     q = db.query(models.CubbyRental.facility_id, models.CubbyRental.move_in_date)
     for fid, moved in q.filter(models.CubbyRental.move_in_date >= lo, models.CubbyRental.move_in_date <= hi):
@@ -154,4 +155,53 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
             "cubby": bool(enabled), "cubbySyncedAt": max(synced) if synced else "",
             "ads": bool(ads_rows) or bool(camp), "gbp": bool(gbp_rows) or any(not x.excluded for x in locs.values()),
         },
+    }
+
+
+# ── The Marketing Analyst and the alerts bell ─────────────────────────────────
+
+STALE_NEW_DAYS = 3      # a lead still New this long has waited for its first contact
+PROPERTY_DAYS = 90      # the conversion gap between properties needs a long enough window
+
+
+def summary(db: Session, today: date | None = None, now=None) -> dict:
+    """Cubby's lead figures for the Analyst's lead rules and the bell, account
+    wide: this month so far against the same days of last month, leads and
+    move-ins per property over the last 90 days, and the leads still New
+    after STALE_NEW_DAYS. `connected` is False until Cubby has a facility."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    today = today or datetime.now(ZoneInfo("America/Los_Angeles")).date()
+    enabled = {f.facility_id for f in db.query(models.CubbyFacility.facility_id).filter(models.CubbyFacility.enabled.is_(True))}
+    if not enabled:
+        return {"connected": False}
+    m0 = today.replace(day=1)
+    p1 = m0 - timedelta(days=1)
+    p0 = p1.replace(day=1)
+    p_end = min(p0 + timedelta(days=(today - m0).days), p1)   # the same days of last month
+    cur = report(db, m0.isoformat(), today.isoformat())["totals"]
+    prev = report(db, p0.isoformat(), p_end.isoformat())["totals"]
+    props = report(db, (today - timedelta(days=PROPERTY_DAYS - 1)).isoformat(), today.isoformat())["properties"]
+
+    now = now or datetime.now(timezone.utc)
+    ages = []
+    for fid, created in (db.query(models.CubbyLead.facility_id, models.CubbyLead.created_at)
+                         .filter(models.CubbyLead.status == "NEW")):
+        if fid not in enabled:
+            continue
+        try:
+            age = (now - datetime.fromisoformat(str(created or "").replace("Z", "+00:00"))).days
+        except ValueError:
+            continue
+        if age >= STALE_NEW_DAYS:
+            ages.append(age)
+    return {
+        "connected": True, "today": today.isoformat(), "from": m0.isoformat(), "prevFrom": p0.isoformat(), "prevTo": p_end.isoformat(),
+        "leads": {"current": cur["leads"], "previous": prev["leads"]},
+        "moveIns": {"current": cur["moveIns"], "previous": prev["moveIns"]},
+        "spend": {"current": cur["spend"], "previous": prev["spend"]},
+        "propertyDays": PROPERTY_DAYS,
+        "propertyRows": [{"name": p["name"], "leads": p["leads"], "moveIns": p["moveIns"]}
+                         for p in props if p["name"] != google_ads.UNASSIGNED and p["leads"]],
+        "staleNew": {"count": len(ages), "oldestDays": max(ages) if ages else 0, "days": STALE_NEW_DAYS},
     }

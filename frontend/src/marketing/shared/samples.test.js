@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { samplesAllowed } from './samples'
 import { formatMonthLabel } from './utils'
 import { newItems } from './MarketingTabBar'
-import { findingsInput, generateFindings, leadsComparable } from '../insights/insightEngine'
+import { findingsInput, generateFindings } from '../insights/insightEngine'
 import { tabForSub } from '../Marketing'
 
 const gbp = {
@@ -53,12 +53,14 @@ describe('+ New', () => {
 describe('Findings', () => {
   const find = (args) => generateFindings(findingsInput(args))
   const ids = (args) => find(args).map((f) => f.id)
-  const report = {
-    start: '2026-11-01', end: '2026-11-30',
-    status: { cubby: true, ads: false }, properties: [],
-    totals: { ...blank, leads: 40, moveIns: 12 }, prevTotals: { ...blank, leads: 30, moveIns: 10 },
+  // Sagar's lead summary (GET /marketing/insights/summary).
+  const leadSummary = {
+    connected: true, today: '2026-12-03', from: '2026-12-01', prevFrom: '2026-11-01', prevTo: '2026-11-03',
+    leads: { current: 40, previous: 30 }, moveIns: { current: 12, previous: 10 }, spend: { current: 300, previous: 200 },
+    propertyDays: 90, propertyRows: [{ name: 'A', leads: 6, moveIns: 14 }, { name: 'B', leads: 20, moveIns: 2 }],
+    staleNew: { count: 0, oldestDays: 0, days: 3 },
   }
-  const today = '2026-12-02'
+  const withLeads = (current, previous, extra = {}) => ({ ...leadSummary, leads: { current, previous }, ...extra })
 
   it('say nothing with nothing connected', () => {
     expect(ids({})).toEqual([])
@@ -78,9 +80,9 @@ describe('Findings', () => {
     const rating = find({ gbp }).find((f) => f.id === 'review-rating')
     expect(rating.severity).toBe('Low')
     expect(rating.good).toBe(true)
-    const up = find({ report, today })[0]
+    const up = find({ leadSummary })[0]
     expect([up.id, up.severity, up.good]).toEqual(['leads', 'Low', true])
-    const down = find({ report: { ...report, totals: { ...blank, leads: 10 }, prevTotals: { ...blank, leads: 30 } }, today })[0]
+    const down = find({ leadSummary: withLeads(10, 30) })[0]
     expect([down.title, down.severity, !!down.good]).toEqual(['Leads Are Down 67%', 'High', false])
   })
 
@@ -93,34 +95,43 @@ describe('Findings', () => {
     expect(ids({ ads, monthlyBudget: 1000, today: '2026-12-02' })).toEqual([])
   })
 
-  it('read leads from the Cubby report only when Cubby has synced', () => {
-    expect(ids({ report, today })).toEqual(['leads'])
-    expect(ids({ report: { ...report, status: { cubby: false } }, today })).toEqual([])
+  it('read leads from Cubby: this month so far against the same days of last month', () => {
+    const [f] = find({ leadSummary })
+    expect(f.id).toBe('leads')
+    expect(f.whatHappened).toBe('Cubby counted 40 leads this month so far against 30 over the same days of November.')
+    expect(JSON.stringify(f)).not.toMatch(/traffic|visitors/i)
+    expect(ids({ leadSummary: { connected: false } })).toEqual([])
   })
 
   it('never compare against fewer than 10 leads before', () => {
-    expect(ids({ report: { ...report, prevTotals: { ...blank, leads: 0 } }, today })).toEqual([])
-    expect(ids({ report: { ...report, prevTotals: { ...blank, leads: 2 } }, today })).toEqual([])
+    expect(ids({ leadSummary: withLeads(40, 0) })).toEqual([])
+    expect(ids({ leadSummary: withLeads(40, 2) })).toEqual([])
   })
 
-  it('say nothing about spend while Google Ads is not connected', () => {
-    const [f] = find({ report: { ...report, totals: { ...blank, leads: 31 } }, today })
-    expect(f).toBeUndefined()
-    const [down] = find({ report: { ...report, totals: { ...blank, leads: 20 } }, today })
+  it('say nothing about spend, and no cost per lead, while Google Ads is not connected', () => {
+    const [down] = find({ leadSummary: withLeads(20, 30) })
     expect(down.why).not.toMatch(/spend/i)
+    expect(ids({ leadSummary: withLeads(20, 30) })).not.toContain('cost-per-lead')
   })
 
-  it('leave leads out of a short range that ends today (a part day reads as a drop)', () => {
-    const week = { ...report, start: '2026-11-26', end: today, totals: { ...blank, leads: 20 }, prevTotals: { ...blank, leads: 30 } }
-    expect(ids({ report: week, today })).toEqual([])
-    expect(leadsComparable(week, today)).toBe(false)
-    expect(leadsComparable({ ...week, start: '2026-11-03' }, today)).toBe(true)
-    expect(leadsComparable({ ...week, end: '2026-12-01' }, today)).toBe(true)
+  it('cost per lead over the same days once Google Ads is connected', () => {
+    // $300 / 10 leads now against $200 / 20 over the same days (Sagar's case).
+    const ads = { connected: true, monthSpend: 300, prevMonthSpend: 900, campaigns: [] }
+    const cpl = find({ leadSummary: withLeads(10, 20), ads }).find((f) => f.id === 'cost-per-lead')
+    expect(cpl.whatHappened).toBe('Google Ads spend per Cubby lead went from $10.00 to $30.00.')
   })
 
-  it('never claim a lead converted - the property gap rule is gone', () => {
-    const properties = [{ name: 'A', leads: 6, moveIns: 14 }, { name: 'B', leads: 20, moveIns: 2 }]
-    expect(ids({ report: { ...report, properties }, today })).not.toContain('property-gap')
+  it('leads still New in Cubby are a finding, never a bell', () => {
+    const stale = find({ leadSummary: withLeads(20, 20, { staleNew: { count: 2, oldestDays: 9, days: 3 } }) })
+    expect(stale.map((f) => [f.id, f.severity, f.title])).toEqual([['stale-leads', 'High', '2 Leads Still New in Cubby']])
+    expect(stale[0].whatHappened).toBe('2 leads are still marked New in Cubby 3+ days after coming in - the oldest waited 9 days.')
+    expect(stale[0].tab).toBeUndefined()
+    const one = find({ leadSummary: withLeads(20, 20, { staleNew: { count: 1, oldestDays: 4, days: 3 } }) })[0]
+    expect([one.title, one.severity]).toEqual(['1 Lead Still New in Cubby', 'Medium'])
+  })
+
+  it('never claim a lead converted - the property gap rule is gone (move-ins include walk-ins)', () => {
+    expect(ids({ leadSummary })).not.toContain('property-gap')
   })
 
   it('are stamped with the moment they were made, not a sample date', () => {

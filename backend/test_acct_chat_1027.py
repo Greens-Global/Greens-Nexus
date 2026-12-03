@@ -100,9 +100,12 @@ class SemiAnnualAndQuarterly(unittest.TestCase):
         r = row(mline(frequency="semi_annual", expectedAmount=600.0), paid({4: 600.0}))
         self.assertEqual(statuses(r)[3], "paid")
         self.assertEqual(statuses(r)[0], "none")
-        self.assertEqual(statuses(r)[6], "upcoming")          # the second half is still running
+        # 12/02/2026 (Neil, covered periods): April's payment covers Apr - Sep, so the
+        # second half's amount is expected in October, the month after the cover ends.
+        self.assertEqual(statuses(r)[6], "covered")
+        self.assertEqual(statuses(r)[9], "upcoming")          # the second half is still running
         r = row(mline(frequency="semi_annual", expectedAmount=600.0), paid({4: 600.0}, 2025), year=2025)
-        self.assertEqual(statuses(r)[6], "missed")
+        self.assertEqual((statuses(r)[6], statuses(r)[9]), ("covered", "missed"))
         self.assertEqual(r["monthsMissed"], 1)
 
     def test_quarterly_each_quarter(self):
@@ -110,9 +113,12 @@ class SemiAnnualAndQuarterly(unittest.TestCase):
         st = statuses(r)
         self.assertEqual(st[2], "paid")                       # Q1, paid in March (due February)
         self.assertEqual(st[1], "none")
-        self.assertEqual(st[4], "missed")                     # Q2 over, nothing: its due month (May)
+        # 12/02/2026 (Neil, covered periods): March's payment covers Mar - May, so
+        # Q2's amount is expected the month after the cover ends - June, not May.
+        self.assertEqual((st[3], st[4]), ("covered", "covered"))
+        self.assertEqual(st[5], "missed")                     # Q2 over, nothing posted
         self.assertEqual(st[8], "paid")                       # Q3, paid in September
-        self.assertEqual(st[10], "upcoming")                  # Q4 running
+        self.assertEqual((st[10], st[11]), ("covered", "upcoming"))   # Q4 running: September covers Sep - Nov, December is next
         self.assertEqual(r["monthsMissed"], 1)
         self.assertEqual(r["balance"], 300.0)
 
@@ -122,10 +128,18 @@ class OtherFrequenciesUnchanged(unittest.TestCase):
         r = row(mline(frequency="monthly", expectedAmount=100.0), paid({m: 100.0 for m in range(1, 9)}))
         self.assertEqual(statuses(r)[:10], ["paid"] * 8 + ["missed", "upcoming"])
 
-    def test_custom_keeps_its_due_months(self):
+    def test_custom_is_judged_by_its_covered_period(self):
+        # Until 12/02/2026 an every-N-months line kept the due months counted from
+        # its start, so a bill that posted in August read Missed in January and
+        # Over in August. Neil, 12/02/2026: the payment covers its own length from
+        # the month it posted (test_mre_cover.py has the rule).
         r = row(mline(frequency="custom", frequencyMonths=12, expectedAmount=1825.0), paid({8: 1905.0}))
-        self.assertEqual(statuses(r)[0], "missed")
+        self.assertEqual((statuses(r)[0], statuses(r)[7], statuses(r)[8]), ("none", "over", "covered"))
         self.assertNotIn("period", r["months"][7])
+        self.assertEqual(r["monthsMissed"], 0)
+        # Nothing ever posted: the due months counted from the start, as before.
+        r = row(mline(frequency="custom", frequencyMonths=12, expectedAmount=1825.0), paid({}))
+        self.assertEqual(statuses(r)[0], "missed")
 
     def test_unread_ledger_is_as_before(self):
         g = accounting_mre.grid([mline()], {}, 2026, TODAY, {("47000", "V04981")})["rows"][0]

@@ -38,6 +38,7 @@ vi.mock('../../api', () => ({
     getAskItems: vi.fn(),
     getAskOffsets: vi.fn(),
     getAskGlAccounts: vi.fn(async () => ({ accounts: [{ code: '11000', title: 'Chase Checking' }, { code: '61000', title: 'Repairs' }, { code: '40100', title: 'Rental Income' }] })),
+    getAccountingDimensionValues: vi.fn(async (kind) => ({ values: kind === 'department' ? [{ code: '4100', name: 'Storage' }, { code: '5200', name: 'Construction' }] : [] })),
     getAccountingPartners: vi.fn(async (kind) => ({ partners: kind === 'customer' ? [{ id: 'C100', name: 'Client Co', displayName: 'Client Co' }] : [{ id: 'V01812', name: 'Greens Global, Inc.', displayName: 'Greens Global, Inc.' }] })),
     saveAskNote: vi.fn(),
     proposeAskReclass: vi.fn(),
@@ -110,7 +111,7 @@ describe('AMA grid (CR-13)', () => {
   it('saves Notes typed in the grid without opening the row', async () => {
     api.saveAskNote.mockImplementation(async (b) => review({ status: '', note: b.note }));
     render(<AskAccountantTab />);
-    const box = await screen.findByRole('textbox', { name: 'Notes for IA-1294340' });
+    const box = await screen.findByRole('textbox', { name: 'Nexus Note for IA-1294340' });
     fireEvent.click(box);
     fireEvent.change(box, { target: { value: 'Paid the laborers' } });
     fireEvent.blur(box);
@@ -119,31 +120,63 @@ describe('AMA grid (CR-13)', () => {
     expect(await screen.findByDisplayValue('Paid the laborers')).toBeTruthy();
   });
 
+  // Neil, 12/02/2026: "all fields can be edited and a proposed change can be
+  // reviewed by the accountant and then made" - the vendor is a field like any other.
   it('the answerer picks the GL and a vendor; it waits for the bookkeeper, no push', async () => {
-    api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: b.toAccount, partyKind: b.partyKind, partyId: b.partyId }));
+    api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: b.toAccount, fields: b.fields }));
     render(<AskAccountantTab />);
     fireEvent.click(await screen.findByRole('button', { name: 'Pick GL for IA-1294340' }));
-    const dlg = await screen.findByRole('dialog', { name: 'GL Reclass' });
+    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).queryByRole('button', { name: /Approve/ })).toBeNull();
-    fireEvent.change(within(dlg).getByLabelText(/GL Account/), { target: { value: 'repa' } });
+    fireEvent.change(within(dlg).getByLabelText('GL Account'), { target: { value: 'repa' } });
     fireEvent.click(await within(dlg).findByRole('option', { name: /61000/ }));
-    fireEvent.change(within(dlg).getByLabelText('Counterparty'), { target: { value: 'vendor' } });
+    fireEvent.change(within(dlg).getByLabelText('Vendor'), { target: { value: 'gre' } });
     fireEvent.click(await within(dlg).findByRole('option', { name: /V01812/ }));
+    expect(within(dlg).getByRole('button', { name: 'Keep the vendor as it is' })).toBeTruthy();
     fireEvent.click(within(dlg).getByRole('button', { name: 'Send To Bookkeeper' }));
-    await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'L1', toAccount: '61000', partyKind: 'vendor', partyId: 'V01812' })));
-    expect(await within(dlg).findByText(/This reclass is with the bookkeeper/)).toBeTruthy();
+    await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({
+      lineId: 'L1', toAccount: '61000', partyKind: '', fields: { vendor: { id: 'V01812', name: 'Greens Global, Inc.' } } })));
+    expect(await within(dlg).findByText(/This change is with the bookkeeper/)).toBeTruthy();
+    expect(within(dlg).getByText(/V01812 Greens Global, Inc\./)).toBeTruthy();
     expect(within(dlg).queryByRole('button', { name: /Push/ })).toBeNull();
     expect(api.pushAskReclass).not.toHaveBeenCalled();
-    // The row shows it waiting.
+    // The row shows it waiting, the vendor column too.
     expect(screen.getByRole('button', { name: /GL reclass 61000 Awaiting Bookkeeper/ })).toBeTruthy();
+    expect(screen.getAllByText(/V01812 Greens Global, Inc\./).length).toBeGreaterThan(0);
   });
 
   it('offers customers for income lines', async () => {
     render(<ReclassDialog row={line({ amount: -2000 })} side={null} isBookkeeper={false} pushToIntacct={false} onClose={() => {}} />);
-    const dlg = await screen.findByRole('dialog', { name: 'GL Reclass' });
-    fireEvent.change(within(dlg).getByLabelText('Counterparty'), { target: { value: 'customer' } });
+    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
+    fireEvent.focus(within(dlg).getByLabelText('Customer'));
     expect(await within(dlg).findByRole('option', { name: /C100/ })).toBeTruthy();
     expect(api.getAccountingPartners).toHaveBeenLastCalledWith('customer', '');
+  });
+
+  it('a line on any account can have its fields changed, never its GL', async () => {
+    api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: '', fields: b.fields, newMemo: b.newMemo }));
+    render(<ReclassDialog row={line({ accountNo: '61000', accountTitle: 'Repairs', memo: 'Old words' })} side={null} isBookkeeper={false} pushToIntacct={false} canMoveGl={false} onClose={() => {}} />);
+    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
+    expect(within(dlg).queryByLabelText('GL Account')).toBeNull();
+    const send = within(dlg).getByRole('button', { name: 'Send To Bookkeeper' });
+    expect(send.disabled).toBe(true);                         // nothing picked yet
+    fireEvent.change(within(dlg).getByLabelText('Department'), { target: { value: 'constr' } });
+    fireEvent.click(await within(dlg).findByRole('option', { name: /5200/ }));
+    expect(within(dlg).queryByRole('option', { name: /4100/ })).toBeNull();
+    fireEvent.change(within(dlg).getByLabelText('Memo'), { target: { value: 'New words' } });
+    fireEvent.click(send);
+    await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({
+      toAccount: '', newMemo: 'New words', fields: { department: { id: '5200', name: 'Construction' } } })));
+    expect(await within(dlg).findByText(/Department:/)).toBeTruthy();
+  });
+
+  it('a list it may not read still takes a typed id', async () => {
+    api.getAccountingDimensionValues.mockImplementationOnce(async () => { throw new Error('Your accounting access is limited to certain entities.'); });
+    render(<ReclassDialog row={line()} side={null} isBookkeeper={false} pushToIntacct={false} onClose={() => {}} />);
+    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
+    fireEvent.change(within(dlg).getByLabelText('Employee'), { target: { value: 'E042' } });
+    fireEvent.click(await within(dlg).findByRole('button', { name: 'Use E042 As The ID' }));
+    expect(within(dlg).getByRole('button', { name: 'Keep the employee as it is' })).toBeTruthy();
   });
 
   it('new_entry mode (kept behind config): a bookkeeper approves and pushes; the list reloads', async () => {
@@ -151,7 +184,7 @@ describe('AMA grid (CR-13)', () => {
     api.pushAskReclass.mockImplementation(async () => review({ status: 'Pushed', pushMode: 'import', approvedBy: 'book@greensglobal.com', approvedByName: 'Urmi G', approvedAt: '2026-10-23T16:00:00Z' }));
     render(<AskAccountantTab />);
     fireEvent.click(await screen.findByRole('button', { name: /GL reclass 61000 Awaiting Bookkeeper/ }));
-    const dlg = await screen.findByRole('dialog', { name: 'GL Reclass' });
+    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).getByRole('button', { name: 'Send Back' })).toBeTruthy();
     fireEvent.click(within(dlg).getByRole('button', { name: /Approve & Record For Import/ }));
     await waitFor(() => expect(api.pushAskReclass).toHaveBeenCalledWith('R1'));

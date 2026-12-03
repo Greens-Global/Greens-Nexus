@@ -71,7 +71,8 @@ def put(email: str, data: dict) -> None:
         else:
             row.value = value
         db.commit()
-    except Exception:  # noqa: BLE001 - two workers saving the same person; either answer is fine
+    except Exception as e:  # noqa: BLE001 - two workers saving the same person; either answer is fine
+        print(f"[egnyte-docs] could not keep a listing: {type(e).__name__}: {str(e)[:200]}")
         db.rollback()
     finally:
         db.close()

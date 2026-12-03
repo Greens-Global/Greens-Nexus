@@ -3637,7 +3637,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
                 <SmallBtn icon={AlignRight} title="Align Right" active={activeEditor.isActive({ textAlign: 'right' })} onClick={() => activeEditor.chain().focus().setTextAlign('right').run()} />
                 <SmallBtn icon={AlignJustify} title="Justify" active={activeEditor.isActive({ textAlign: 'justify' })} onClick={() => activeEditor.chain().focus().setTextAlign('justify').run()} />
                 <Menu icon={AlignVerticalSpaceAround} title="Line and Paragraph Spacing" items={[
-                  // The editor's multiple is Word's x 1.2 (lib/docxToTiptap.js LINE_NORMAL).
+                  // The editor's multiple is Word's x 1.2 (lib/wordFonts.js lineFactor with no font).
                   { label: '1.0', onClick: () => setLineHeight('1.2'), active: activeEditor.getAttributes(currentBlockType()).lineHeight === '1.2' },
                   { label: '1.15', onClick: () => setLineHeight('1.38'), active: activeEditor.getAttributes(currentBlockType()).lineHeight === '1.38' },
                   { label: '1.5', onClick: () => setLineHeight('1.8'), active: activeEditor.getAttributes(currentBlockType()).lineHeight === '1.8' },

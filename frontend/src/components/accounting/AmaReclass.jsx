@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Send, Undo2, X } from 'lucide-react';
+import { Download, Pencil, Send, Undo2, X } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
@@ -17,7 +17,12 @@ import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../../ui/HoldButton';
 // AMA, change request 13 (Charmi, Oct 22 call):
 //   - Other Side: the account(s) the money came from or went to, read from
 //     the line's journal entry, on the first screen (no two clicks).
-//   - Notes: typed in the grid, saved per line, seen by the bookkeeper.
+//   - Nexus Note: typed in the grid, saved per line, seen by the bookkeeper.
+//     It stays in Nexus - nothing sends it to Intacct.
+//   - Memo (Neil, 12/02/2026: "the memo would be able to go back to
+//     Intacct"): the line's own memo, corrected in the same dialog as the GL
+//     and through the same bookkeeper review, preview and push - with a GL
+//     change or by itself.
 //   - GL Reclass: pick the GL (and a vendor or customer); it waits for the
 //     bookkeeper, who changes it, sends it back, or approves and pushes it.
 //     Nobody else can push (34:42: "Neil should not be able to push").
@@ -122,7 +127,54 @@ export function OtherSideCell({ side }) {
   );
 }
 
-/** Notes, typed in the grid; saved when the box loses focus or on Enter.
+/** A reclass that was only a memo and is already in Intacct: the line still
+ *  sits on the AMA account, so its GL is still to pick. */
+export const memoOnlyDone = (rv) => !!rv && rv.status === 'Pushed' && !rv.toAccount;
+
+/** The line's memo as it reads in Intacct once everything pushed has landed. */
+export const memoNow = (row) => (row.reclass?.status === 'Pushed' && row.reclass.newMemo ? row.reclass.newMemo : (row.memo || ''));
+
+/** What a review sets for one column ('memo' or a LINE_FIELDS kind), as text. */
+function pendingText(rv, kind) {
+  if (!rv) return '';
+  if (kind === 'memo') return rv.newMemo || '';
+  return idName(picksOf(rv)[kind]);
+}
+
+/** A column of a line that can be changed (the memo, the vendor, ...): its
+ *  value, a new one waiting on the bookkeeper in words beside it, and the
+ *  pencil (shown on hover) that opens the change dialog. */
+export function FieldCell({ row, kind, text, onOpen }) {
+  const rv = row.reclass;
+  const next = pendingText(rv, kind);
+  const waiting = next && rv.status !== 'Pushed' ? rv : null;
+  const shownText = waiting || !next ? text : next;
+  const label = kind === 'memo' ? 'memo' : (FIELD_LABEL[kind] || kind).toLowerCase();
+  const tip = waiting ? `In Intacct now: ${text || '(none)'}\nProposed: ${next} - ${reclassLabel(waiting)}` : shownText || undefined;
+  return (
+    <span title={tip} style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+        {waiting ? next : shownText || <span style={{ color: 'var(--text-muted)' }}>-</span>}
+        {waiting && <span style={{ color: waiting.status === 'Sent Back' ? 'var(--bad-fg, #dc2626)' : 'var(--text-secondary)' }}> - {reclassLabel(waiting)}</span>}
+      </span>
+      {onOpen && (
+        <button type="button" className="ama-edit" onClick={(e) => { e.stopPropagation(); onOpen(row); }} onKeyDown={(e) => e.stopPropagation()}
+          aria-label={`Change the ${label} for ${row.entryNo || row.accountNo || 'line'}`} title={`Change the ${label} in Intacct (goes to the bookkeeper)`}
+          style={{ background: 'none', border: 'none', padding: 2, cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', flexShrink: 0 }}>
+          <Pencil size={13} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** The Memo column. */
+export function MemoCell({ row, onOpen }) {
+  return <FieldCell row={row} kind="memo" text={row.memo || ''} onOpen={onOpen} />;
+}
+
+/** The Nexus Note, typed in the grid; saved when the box loses focus or on Enter.
+ *  It stays in Nexus - never sent to Intacct.
  *  Keyed by the row and its saved note, so a reload shows the stored text. */
 export function NoteCell({ row, onSaved }) {
   const [v, setV] = useState(row.note || '');
@@ -138,19 +190,23 @@ export function NoteCell({ row, onSaved }) {
   return (
     <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); setState(''); }} onBlur={save}
       onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
-      aria-label={`Notes for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Note" title={err || v || undefined}
+      aria-label={`Nexus Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Nexus Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
       style={{ ...control, height: 26, width: 180, fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
   );
 }
 
 /** The GL Reclass cell: one click opens the picker. */
-export function ReclassCell({ row, onOpen }) {
-  const rv = row.reclass;
+export function ReclassCell({ row, onOpen, canMoveGl = true }) {
+  // A change pushed without a GL move leaves the GL still to pick.
+  const rv = memoOnlyDone(row.reclass) ? null : row.reclass;
+  const what = rv ? (rv.toAccount || changeSummary(rv)) : '';
   return (
     <button type="button" className="acct-drill" onClick={(e) => { e.stopPropagation(); onOpen(row); }} onKeyDown={(e) => e.stopPropagation()}
-      aria-label={rv ? `GL reclass ${rv.toAccount} ${reclassLabel(rv)}` : `Pick GL for ${row.entryNo || 'line'}`}
+      aria-label={rv ? `GL reclass ${what} ${reclassLabel(rv)}` : canMoveGl ? `Pick GL for ${row.entryNo || 'line'}` : `Change ${row.entryNo || 'line'}`}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap' }}>
-      {rv ? <><span className="acct-code">{rv.toAccount}</span><Chip tone={RECLASS_TONE[rv.status] || 'muted'}>{reclassLabel(rv)}</Chip></> : 'Pick GL'}
+      {rv ? <>{rv.toAccount ? <span className="acct-code">{rv.toAccount}</span> : <span>{what}</span>}
+        <span style={{ color: rv.status === 'Sent Back' || rv.status === CHECK ? 'var(--bad-fg, #dc2626)' : rv.status === 'Pushed' ? 'var(--ok-fg, #15803d)' : 'var(--text-secondary)' }}>{reclassLabel(rv)}</span></>
+        : canMoveGl ? 'Pick GL' : 'Change This Line'}
     </button>
   );
 }
@@ -186,12 +242,6 @@ function usePartners(kind, q) {
   return { ...res, loading: !!kind && res.key !== key };
 }
 
-/** The vendor a line already carries ("V01812 Greens Global, Inc."). */
-const vendorOf = (row) => {
-  const m = /^(\S+)\s+(.*)$/.exec(String(row.vendor || '').trim());
-  return m ? { id: m[1], name: m[2] } : null;
-};
-
 // ── Preview, then push (CR-13 rework, Neil 23 Oct) ─────────────────────────
 // "The push should edit the original ... CAREFUL TO GET THIS RIGHT". The
 // server reads each Intacct entry in full and answers exactly what a push
@@ -207,7 +257,7 @@ export function PreviewTable({ preview }) {
     <div style={{ display: 'grid', gap: 8 }} aria-label="Push preview">
       <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
         {preview.live
-          ? 'Push edits these original entries in Intacct. Only the account (and vendor or customer) of the lines below changes; every amount and every other line stays exactly as it is.'
+          ? 'Push edits these original entries in Intacct. Only the fields shown below change on these lines; every amount, every other field and every other line stays exactly as it is.'
           : 'The Intacct push is switched off on this server: Push runs every check and records what it would send. Nothing changes in Intacct.'}
         {preview.source === 'ledger' ? ' Read from the Nexus ledger copy (Intacct is not set up here).' : ' Read from Intacct just now.'}
       </div>
@@ -225,14 +275,18 @@ export function PreviewTable({ preview }) {
             <div role="alert" style={{ ...bad, border: 'none', borderRadius: 0 }}>{e.problems.map((p) => <div key={p}>{p}</div>)}</div>
           )}
           <table className="acct-lines" style={{ width: '100%', fontSize: 13 }}>
-            <thead><tr><th>Line</th><th>Account</th><th>Vendor</th><th>Customer</th><th className="acct-num">Amount (Unchanged)</th></tr></thead>
+            <thead><tr><th>Line</th><th>Account</th><th>Vendor</th><th>Customer</th><th>Memo</th><th>Other Fields</th><th className="acct-num">Amount (Unchanged)</th></tr></thead>
             <tbody>
               {(e.changes || []).map((c) => (
                 <tr key={c.reviewId}>
                   <td>{c.lineNo}</td>
-                  <td><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle} {'->'} <strong><span className="acct-code">{c.accountAfter}</span>{c.accountAfterTitle}</strong></td>
+                  <td>{c.accountAfter && c.accountAfter !== c.accountBefore
+                    ? <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle} {'->'} <strong><span className="acct-code">{c.accountAfter}</span>{c.accountAfterTitle}</strong></>
+                    : <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle}</>}</td>
                   <td>{party(c.vendorBefore, c.vendorAfter)}</td>
                   <td>{party(c.customerBefore, c.customerAfter)}</td>
+                  <td>{c.memoAfter === undefined || c.memoAfter === c.memoBefore ? (c.memoBefore || '-') : <>{c.memoBefore || '(none)'} {'->'} <strong>{c.memoAfter}</strong></>}</td>
+                  <td>{(c.fields || []).length ? c.fields.map((f) => <div key={f.kind}>{f.label}: {f.before || '(none)'} {'->'} <strong>{f.after}{f.afterName ? ` ${f.afterName}` : ''}</strong></div>) : '-'}</td>
                   <td className="acct-num">{c.amount < 0 ? `(${formatAmount(-c.amount)})` : formatAmount(c.amount)}</td>
                 </tr>
               ))}
@@ -318,7 +372,7 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
                 <span style={{ whiteSpace: 'nowrap' }}>{r.date ? formatDate(r.date) : ''}</span>
                 <span style={{ whiteSpace: 'nowrap' }}>{r.entryNo}</span>
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.memo || r.description}</span>
-                <span><span className="acct-code">{r.accountNo}</span>{'->'} <span className="acct-code">{r.reclass.toAccount}</span></span>
+                <span>{r.reclass.toAccount ? <><span className="acct-code">{r.accountNo}</span>{'->'} </> : null}{changeSummary(r.reclass)}</span>
                 <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatAmount(r.amount)}</span>
               </label>
             ))}
@@ -337,31 +391,149 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
   return typeof document === 'undefined' ? body : createPortal(body, document.body);
 }
 
-// ── The GL reclass dialog ───────────────────────────────────────────────────
-export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassMode = AMA_RECLASS_MODE_DEFAULT, onClose, onSaved }) {
+// ── The change dialog ───────────────────────────────────────────────────────
+// Neil, 12/02/2026: "We are unable to change the vendor ... all fields can be
+// edited and a proposed change can be reviewed by the accountant and then
+// made." Every field of the line is one row - what it is now, and a box to
+// pick what it should be. Nothing typed changes Intacct: it is one proposal,
+// Awaiting Bookkeeper, previewed and pushed like a GL reclass. The amount, the
+// date and the entity are never on the list.
+
+/** The line's fields a proposal can set besides the GL and the memo, as the
+ *  server knows them (ama_review.LINE_FIELDS). */
+export const LINE_FIELDS = [
+  { kind: 'vendor', label: 'Vendor' },
+  { kind: 'customer', label: 'Customer' },
+  { kind: 'department', label: 'Department' },
+  { kind: 'employee', label: 'Employee' },
+  { kind: 'project', label: 'Project-Job' },
+  { kind: 'item', label: 'Item' },
+];
+const FIELD_LABEL = Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, f.label]));
+
+/** {kind: {id, name}} a review sets (its fields, and the older vendor / customer pick). */
+export function picksOf(rv) {
+  if (!rv) return {};
+  const out = {};
+  if ((rv.partyKind === 'vendor' || rv.partyKind === 'customer') && rv.partyId) out[rv.partyKind] = { id: rv.partyId, name: rv.partyName || '' };
+  Object.entries(rv.fields || {}).forEach(([k, v]) => { if (FIELD_LABEL[k] && v?.id) out[k] = { id: v.id, name: v.name || '' }; });
+  return out;
+}
+const pickKey = (picks) => Object.keys(picks).sort().map((k) => `${k}=${picks[k].id}`).join('|');
+const idName = (v) => (v ? `${v.id}${v.name ? ` ${v.name}` : ''}` : '');
+
+/** What a review changes, in words: "61000, Vendor, Memo". */
+export function changeSummary(rv) {
+  if (!rv) return '';
+  const parts = rv.toAccount ? [rv.toAccount] : [];
+  if (rv.newMemo) parts.push('Memo');
+  Object.keys(picksOf(rv)).forEach((k) => parts.push(FIELD_LABEL[k]));
+  return parts.join(', ');
+}
+
+const dimCache = {};
+/** A ledger dimension's values ({code, name}), read once. */
+function useDimension(kind, on) {
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    if (!on || dimCache[kind]) return undefined;
+    let alive = true;
+    api.getAccountingDimensionValues(kind)
+      .then((d) => { dimCache[kind] = { list: (d?.values || []).map((v) => ({ id: String(v.code), name: v.name || '' })), error: '' }; if (alive) setState(dimCache[kind]); })
+      .catch((e) => { if (alive) setState({ list: [], error: e?.message || 'Could not read the list.' }); });
+    return () => { alive = false; };
+  }, [kind, on]);
+  // The cache answers even when this box closed before the list came back.
+  return dimCache[kind] || state;
+}
+
+const plain = (v) => String(v || '').toLowerCase();
+const matches = (o, q) => !q || q.split(/\s+/).filter(Boolean).every((w) => plain(`${o.id} ${o.name}`).includes(w));
+
+/** One field's new value: a search box with its list under it, or what was
+ *  picked with a way back to "keep it as it is". */
+function SearchPick({ id, source, label, value, onChange, placeholder }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const partner = source === 'vendor' || source === 'customer';
+  const partners = usePartners(open && partner ? source : '', q);
+  const gl = useGlAccounts();
+  const dim = useDimension(source, open && !partner && source !== 'gl');
+  const needle = plain(q.trim());
+  const { list, error, loading } = source === 'gl'
+    ? { list: (gl?.accounts || []).map((a) => ({ id: a.code, name: a.title || '' })), error: gl?.error || '', loading: gl === null }
+    : partner
+      ? { list: partners.list.map((p) => ({ id: p.id, name: p.displayName || p.name || '' })), error: partners.error, loading: partners.loading }
+      : { list: dim?.list || [], error: dim?.error || '', loading: dim === null };
+  const shown = useMemo(() => (partner ? list : list.filter((o) => matches(o, needle))).slice(0, AMA_GL_PICKER_LIMIT), [list, needle, partner]);
+  const pick = (o) => { onChange(o); setQ(''); setOpen(false); };
+  if (value) {
+    return (
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 30, fontSize: 13 }}>
+        <strong style={{ fontWeight: 600 }}><span className="acct-code">{value.id}</span>{value.name}</strong>
+        <button type="button" onClick={() => onChange(null)} aria-label={`Keep the ${label} as it is`} title="Keep it as it is"
+          style={{ background: 'none', border: 'none', padding: 2, cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex' }}><X size={14} /></button>
+      </span>
+    );
+  }
+  const typed = q.trim();
+  return (
+    <div style={{ position: 'relative' }}>
+      <input id={id} type="text" value={q} autoComplete="off" onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 120)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } if (e.key === 'Enter' && shown[0]) { e.preventDefault(); pick(shown[0]); } }}
+        placeholder={placeholder} style={{ ...control, width: '100%' }} />
+      {open && (
+        <div role="listbox" aria-label={`${label} choices`} onMouseDown={(e) => e.preventDefault()}
+          style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 5, maxHeight: 220, overflowY: 'auto', background: 'var(--bg-card)',
+            border: '1px solid var(--border-color)', borderRadius: 8, boxShadow: 'var(--shadow-md, 0 8px 24px rgba(15, 23, 42, 0.14))' }}>
+          {loading ? <div className="nx-skel" style={{ height: 30, margin: 8 }} />
+            : error ? (
+              <div style={{ padding: 8, fontSize: 13, display: 'grid', gap: 6 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>{error}</span>
+                {typed && <button type="button" className="secondary-btn" onClick={() => pick({ id: typed, name: '' })} style={{ ...small, justifySelf: 'start' }}>Use {typed} As The ID</button>}
+              </div>
+            ) : !shown.length ? <div style={{ padding: 8, fontSize: 13, color: 'var(--text-muted)' }}>Nothing matches.</div>
+              : shown.map((o) => (
+                <div key={o.id} role="option" aria-selected={false} tabIndex={-1} onClick={() => pick(o)}
+                  style={{ padding: '5px 10px', fontSize: 13, cursor: 'pointer' }} className="ama-pick-option">
+                  <span className="acct-code">{o.id}</span>{o.name}
+                </div>
+              ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const rowGrid = { display: 'grid', gridTemplateColumns: 'minmax(96px, 130px) minmax(0, 1fr) minmax(0, 1.3fr)', gap: 12, alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--border-color)' };
+
+export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassMode = AMA_RECLASS_MODE_DEFAULT, canMoveGl = true, onClose, onSaved }) {
   const [rv, setRv] = useState(row.reclass || null);
   const status = rv?.status || '';
   const editMode = reclassMode !== 'new_entry';
-  const editable = !status || status === 'Sent Back' || (status === AWAITING && isBookkeeper);
+  // A change pushed without a GL move leaves the line where it was: the next
+  // change (the GL, or more fields) starts afresh.
+  const afresh = memoOnlyDone(rv);
+  const editable = !status || afresh || status === 'Sent Back' || (status === AWAITING && isBookkeeper);
   // A push that did not go through answers an error; the line stays with
   // the bookkeeper (the server kept why) - shown here until the next preview.
   const flow = usePushFlow((r, err) => {
     const next = r?.review || (rv && err ? { ...rv, pushError: err } : null);
     if (next) { setRv(next); onSaved?.(next); }
   });
-  const seeded = vendorOf(row);
-  const [to, setTo] = useState(rv ? { code: rv.toAccount, title: rv.toAccountTitle } : null);
-  const [q, setQ] = useState('');
-  const [kind, setKind] = useState(rv ? rv.partyKind : (seeded ? 'vendor' : ''));
-  const [party, setParty] = useState(rv?.partyId ? { id: rv.partyId, name: rv.partyName } : seeded);
-  const [pq, setPq] = useState('');
+  const pending = rv && !afresh && status !== 'Pushed';
+  const [to, setTo] = useState(rv?.toAccount && pending ? { id: rv.toAccount, name: rv.toAccountTitle || '' } : null);
+  const [picks, setPicks] = useState(() => (pending ? picksOf(rv) : {}));
   const [memo, setMemo] = useState(rv?.reclassMemo || '');
+  // The line's memo in Intacct (Neil, 12/02/2026): what it reads now, and the
+  // new words - sent only when they differ.
+  const intacctMemo = memoNow({ ...row, reclass: rv });
+  const [lineMemo, setLineMemo] = useState(pending && rv.newMemo ? rv.newMemo : intacctMemo);
+  const memoTo = editMode && lineMemo.trim() && lineMemo.trim() !== intacctMemo.trim() ? lineMemo.trim() : '';
   const [backNote, setBackNote] = useState('');
   const [sendingBack, setSendingBack] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const gl = useGlAccounts();
-  const partners = usePartners(editable ? kind : '', pq);
   const backdrop = useBackdropClose(onClose);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -369,9 +541,12 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const needle = q.trim().toLowerCase();
-  const shown = useMemo(() => (gl?.accounts || []).filter((a) => !needle || `${a.code} ${a.title}`.toLowerCase().includes(needle)).slice(0, AMA_GL_PICKER_LIMIT), [gl, needle]);
-  const dirty = !rv || !to || to.code !== rv.toAccount || (kind || '') !== (rv.partyKind || '') || (party?.id || '') !== (kind ? rv.partyId : '') || memo.trim() !== (rv.reclassMemo || '');
+  // A server making new reclass entries changes only the GL and a vendor or customer.
+  const fields = editMode ? LINE_FIELDS : LINE_FIELDS.filter((f) => f.kind === 'vendor' || f.kind === 'customer');
+  const changed = !!to || !!memoTo || Object.keys(picks).length > 0;
+  const dirty = !rv || afresh || (to?.id || '') !== (rv.toAccount || '') || memoTo !== (rv.newMemo || '') || memo.trim() !== (rv.reclassMemo || '')
+    || pickKey(picks) !== pickKey(picksOf(rv));
+  const setPick = (kind, v) => setPicks((p) => { const n = { ...p }; if (v) n[kind] = v; else delete n[kind]; return n; });
 
   const run = (key, call) => {
     setBusy(key);
@@ -381,11 +556,18 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
       .finally(() => setBusy(''));
   };
   const save = () => {
-    if (!to) { setError('Pick the GL account.'); return Promise.resolve(null); }
-    if (kind && !party?.id) { setError(`Pick the ${kind}, or set the counterparty to None.`); return Promise.resolve(null); }
+    if (!changed) { setError('Pick what should change: the GL, the memo or another field.'); return Promise.resolve(null); }
+    let party = { partyKind: '', partyId: '', partyName: '' };
+    let sendFields = picks;
+    if (!editMode) {
+      if (picks.vendor && picks.customer) { setError('A new reclass entry takes a vendor or a customer, not both.'); return Promise.resolve(null); }
+      if (!to) { setError('Pick the GL account.'); return Promise.resolve(null); }
+      const k = picks.vendor ? 'vendor' : picks.customer ? 'customer' : '';
+      party = { partyKind: k, partyId: k ? picks[k].id : '', partyName: k ? picks[k].name : '' };
+      sendFields = {};
+    }
     return run('save', () => api.proposeAskReclass({
-      ...lineBody(row), toAccount: to.code, toAccountTitle: to.title || '', partyKind: kind, partyId: kind ? party.id : '',
-      partyName: kind ? (party.name || '') : '', memo: memo.trim(),
+      ...lineBody(row), toAccount: to?.id || '', toAccountTitle: to?.name || '', ...party, fields: sendFields, memo: memo.trim(), newMemo: memoTo,
     }));
   };
   const push = async () => {
@@ -401,35 +583,40 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
     if (editable && dirty) cur = await save();
     if (cur) flow.load([cur.id]);
   };
-  const canPreview = isBookkeeper && editMode && (status === AWAITING || status === CHECK || (editable && !!to));
+  const canPreview = isBookkeeper && editMode && (status === AWAITING || status === CHECK || (editable && changed));
   const download = () => {
     setBusy('file');
     api.exportAskReclasses(rv.id).then((blob) => downloadBlob(`ama-reclass-${rv.reclassRef || rv.id}.csv`, blob))
       .catch((e) => setError(e?.message || 'Could not build the import file.')).finally(() => setBusy(''));
   };
 
+  const current = { vendor: row.vendor, customer: row.customer, department: row.department, employee: row.employee, project: row.project, item: row.item };
+  const now = (v) => (v ? <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} title={v}>{v}</span> : <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>None</span>);
+  const shownPicks = picksOf(rv);
+
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="GL Reclass" style={{ width: 'max(60vw, 420px)', maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Change This Line" style={{ width: 'max(60vw, 420px)', maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <div>
-            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>GL Reclass {status && <Chip tone={RECLASS_TONE[status] || 'muted'}>{reclassLabel(rv)}</Chip>}</h3>
+            <h3 style={{ margin: 0 }}>Change This Line</h3>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               {editMode
-                ? 'Pick where this line belongs. A bookkeeper reviews it, previews the change and moves the line to that account on the original entry in Intacct - amounts never change.'
+                ? 'Pick what this line should say in Intacct. A bookkeeper reviews it, previews the change and makes it on the original entry - the amount, the date and the entity never change. The Nexus Note stays in Nexus.'
                 : 'Pick where this line belongs. A bookkeeper reviews it and pushes a new reclass entry - the original entry is never changed.'}
+              {status && !afresh && <span style={{ color: status === 'Sent Back' || status === CHECK ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)', fontWeight: 600 }}> {reclassLabel(rv)}.</span>}
             </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ padding: '14px 24px 6px', display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {error && <div role="alert" style={bad}>{error}</div>}
-          <div style={{ border: '1px solid var(--border-color)', borderRadius: 8, padding: '8px 10px', background: 'var(--bg-secondary)' }}>
+          <div style={{ paddingBottom: 4 }}>
             <LineFacts line={{ ...row, entityName: row.entityName || '' }} />
             <div style={{ fontSize: 13, marginTop: 4 }}>
               <strong>Other Side: </strong>{side?.all?.length ? side.all.map((o) => `${acct(o)} ${o.amount < 0 ? `(${formatAmount(-o.amount)})` : formatAmount(o.amount)}`).join('; ') : '-'}
             </div>
-            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Notes: </strong>{row.note}</div>}
+            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
           </div>
           {status === 'Sent Back' && rv.reviewNote && <div role="note" style={{ ...bad, color: 'var(--text-primary)' }}>Sent back: {rv.reviewNote}</div>}
           {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert" style={bad}>The last push did not go through: {rv.pushError}</div>}
@@ -438,76 +625,58 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
           {flow.preview && !dirty && <PreviewTable preview={flow.preview} />}
 
           {editable ? (
-            <>
-              <div className="nx-fill" style={{ display: 'flex', flexDirection: 'column', minHeight: 160 }}>
-                <label style={fieldLabel} htmlFor="ama-gl-search">GL Account {to && <span style={{ fontWeight: 400 }}>- picked <span className="acct-code">{to.code}</span>{to.title}</span>}</label>
-                <input id="ama-gl-search" type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search accounts by number or name" style={{ ...control, width: '100%' }} />
-                <div role="listbox" aria-label="GL accounts" style={{ flex: 1, minHeight: 100, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, marginTop: 4 }}>
-                  {gl === null ? <div className="nx-skel" style={{ height: 60, margin: 8 }} />
-                    : gl.error ? <div style={{ padding: 8, fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{gl.error}</div>
-                      : !shown.length ? <div style={{ padding: 8, fontSize: 13, color: 'var(--text-muted)' }}>No account matches.</div>
-                        : shown.map((a) => (
-                          <div key={a.code} role="option" aria-selected={to?.code === a.code} tabIndex={0} onClick={() => setTo(a)} onKeyDown={(e) => { if (e.key === 'Enter') setTo(a); }}
-                            style={{ padding: '4px 10px', fontSize: 13, cursor: 'pointer', background: to?.code === a.code ? 'var(--wk-brand-tint, #e8ecfd)' : undefined }}>
-                            <span className="acct-code">{a.code}</span>{a.title}
-                          </div>
-                        ))}
+            <div role="group" aria-label="The line's fields">
+              <div style={{ ...rowGrid, borderTop: 'none', paddingTop: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                <span>Field</span><span>Now</span><span>Change To</span>
+              </div>
+              {canMoveGl && (
+                <div style={rowGrid}>
+                  <label htmlFor="ama-gl-search" style={{ fontSize: 13, fontWeight: 600 }}>GL Account</label>
+                  {now(`${row.accountNo || ''} ${row.accountTitle || ''}`.trim())}
+                  <SearchPick id="ama-gl-search" source="gl" label="GL account" value={to} onChange={setTo} placeholder="Search GL accounts" />
                 </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 160px) minmax(0, 1fr)', gap: 8, alignItems: 'start' }}>
-                <div>
-                  <label style={fieldLabel} htmlFor="ama-party-kind">Counterparty</label>
-                  <select id="ama-party-kind" value={kind} onChange={(e) => { setKind(e.target.value); setParty(null); setPq(''); }} style={{ ...control, width: '100%' }}>
-                    <option value="">None</option>
-                    <option value="vendor">Vendor</option>
-                    <option value="customer">Customer</option>
-                  </select>
+              )}
+              {editMode && (
+                <div style={rowGrid}>
+                  <label htmlFor="ama-line-memo" style={{ fontSize: 13, fontWeight: 600 }}>Memo</label>
+                  {now(intacctMemo)}
+                  <input id="ama-line-memo" type="text" value={lineMemo} maxLength={1000} onChange={(e) => setLineMemo(e.target.value)} placeholder="The line's memo in Intacct"
+                    style={{ ...control, width: '100%', ...(memoTo ? { borderColor: 'var(--wk-brand, #2b45e1)' } : {}) }} />
                 </div>
-                {kind && (
-                  <div>
-                    <label style={fieldLabel} htmlFor="ama-party-search">{kind === 'vendor' ? 'Vendor' : 'Customer'} {party?.id && <span style={{ fontWeight: 400 }}>- picked <span className="acct-code">{party.id}</span>{party.name}</span>}</label>
-                    <input id="ama-party-search" type="text" value={pq} onChange={(e) => setPq(e.target.value)} placeholder={`Search ${kind}s by number or name`} style={{ ...control, width: '100%' }} />
-                    <div role="listbox" aria-label={kind === 'vendor' ? 'Vendors' : 'Customers'} style={{ maxHeight: 140, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, marginTop: 4 }}>
-                      {partners.loading ? <div className="nx-skel" style={{ height: 30, margin: 6 }} />
-                        : partners.error ? (
-                          <div style={{ padding: 8, fontSize: 13, display: 'grid', gap: 6 }}>
-                            <span style={{ color: 'var(--text-secondary)' }}>{partners.error}</span>
-                            {pq.trim() && <button type="button" className="secondary-btn" onClick={() => setParty({ id: pq.trim(), name: '' })} style={{ ...small, justifySelf: 'start' }}>Use {pq.trim()} As The ID</button>}
-                          </div>
-                        ) : !partners.list.length ? <div style={{ padding: 8, fontSize: 13, color: 'var(--text-muted)' }}>Nothing matches.</div>
-                          : partners.list.map((p) => (
-                            <div key={p.id} role="option" aria-selected={party?.id === p.id} tabIndex={0} onClick={() => setParty({ id: p.id, name: p.displayName || p.name })}
-                              onKeyDown={(e) => { if (e.key === 'Enter') setParty({ id: p.id, name: p.displayName || p.name }); }}
-                              style={{ padding: '4px 10px', fontSize: 13, cursor: 'pointer', background: party?.id === p.id ? 'var(--wk-brand-tint, #e8ecfd)' : undefined }}>
-                              <span className="acct-code">{p.id}</span>{p.displayName || p.name}
-                            </div>
-                          ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div>
-                <label style={fieldLabel} htmlFor="ama-reclass-memo">Memo On The Reclass</label>
-                <input id="ama-reclass-memo" type="text" value={memo} maxLength={1000} onChange={(e) => setMemo(e.target.value)} placeholder="Optional, e.g. Laborers paid in cash" style={{ ...control, width: '100%' }} />
-              </div>
-            </>
+              )}
+              {fields.map((f) => (
+                <div key={f.kind} style={rowGrid}>
+                  <label htmlFor={`ama-field-${f.kind}`} style={{ fontSize: 13, fontWeight: 600 }}>{f.label}</label>
+                  {now(current[f.kind])}
+                  <SearchPick id={`ama-field-${f.kind}`} source={f.kind} label={f.label.toLowerCase()} value={picks[f.kind] || null} onChange={(v) => setPick(f.kind, v)} placeholder={`Search ${f.label === 'Project-Job' ? 'Project-Jobs' : `${f.label.toLowerCase()}s`}`} />
+                </div>
+              ))}
+              {!editMode && (
+                <div style={rowGrid}>
+                  <label htmlFor="ama-reclass-memo" style={{ fontSize: 13, fontWeight: 600 }}>Memo On The Reclass</label>
+                  <span />
+                  <input id="ama-reclass-memo" type="text" value={memo} maxLength={1000} onChange={(e) => setMemo(e.target.value)} placeholder="Optional, e.g. Laborers paid in cash" style={{ ...control, width: '100%' }} />
+                </div>
+              )}
+            </div>
           ) : rv && (
             <div style={{ fontSize: 13, display: 'grid', gap: 4 }}>
-              <div><strong>GL:</strong> <span className="acct-code">{rv.toAccount}</span>{rv.toAccountTitle}</div>
-              {rv.partyKind && <div><strong>{rv.partyKind === 'vendor' ? 'Vendor' : 'Customer'}:</strong> {rv.partyId} {rv.partyName}</div>}
-              {rv.reclassMemo && <div><strong>Memo:</strong> {rv.reclassMemo}</div>}
-              {status === AWAITING && <div style={{ color: 'var(--text-secondary)' }}>This reclass is with the bookkeeper. Only a bookkeeper can change it or push it to Intacct.</div>}
+              {rv.toAccount && <div><strong>GL:</strong> <span className="acct-code">{rv.toAccount}</span>{rv.toAccountTitle}</div>}
+              {rv.newMemo && <div><strong>Memo:</strong> {row.memo && rv.status !== 'Pushed' ? `${row.memo} -> ` : ''}{rv.newMemo}</div>}
+              {Object.entries(shownPicks).map(([k, v]) => <div key={k}><strong>{FIELD_LABEL[k]}:</strong> {current[k] && rv.status !== 'Pushed' ? `${current[k]} -> ` : ''}{idName(v)}</div>)}
+              {rv.reclassMemo && <div><strong>Memo On The Reclass:</strong> {rv.reclassMemo}</div>}
+              {status === AWAITING && <div style={{ color: 'var(--text-secondary)' }}>This change is with the bookkeeper. Only a bookkeeper can change it or push it to Intacct.</div>}
             </div>
           )}
 
-          {rv && (
+          {rv && !afresh && (
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'grid', gap: 2 }}>
               <div>Proposed by <AvatarName email={rv.proposedBy} name={rv.proposedByName || rv.proposedBy} size={18}><strong>{rv.proposedByName || rv.proposedBy}</strong></AvatarName>{rv.proposedAt ? ` · ${formatDateTime(rv.proposedAt)}` : ''} · Reference {rv.reclassRef}</div>
               {status === 'Pushed' && (
                 <div>Approved by <AvatarName email={rv.approvedBy} name={rv.approvedByName || rv.approvedBy} size={18}><strong>{rv.approvedByName || rv.approvedBy}</strong></AvatarName> · {formatDateTime(rv.approvedAt)}{rv.intacctRef ? ` · Intacct record ${rv.intacctRef}` : ''}</div>
               )}
               {(rv.history || []).length > 0 && (
-                <ol aria-label="Reclass history" style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                <ol aria-label="Change history" style={{ margin: '4px 0 0', paddingLeft: 18 }}>
                   {rv.history.map((h, i) => <li key={i}>{formatDateTime(h.at)} - {h.event}</li>)}
                 </ol>
               )}
@@ -525,7 +694,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
           )}
         </div>
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', padding: '10px 24px 16px' }}>
-          {isBookkeeper && status === 'Pushed' && rv.pushMode !== 'edit' && (
+          {isBookkeeper && status === 'Pushed' && !afresh && rv.pushMode !== 'edit' && (
             <button type="button" className="secondary-btn" disabled={!!busy} onClick={download} style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Download size={13} /> {busy === 'file' ? 'Building...' : 'Intacct Import File'}</button>
           )}
           {isBookkeeper && status === AWAITING && !sendingBack && (
@@ -533,7 +702,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
           )}
           <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
           {editable && (
-            <button type="button" className={isBookkeeper ? 'secondary-btn' : 'primary-btn'} disabled={!!busy || !to || (!dirty && status === AWAITING)} onClick={save} style={small}>
+            <button type="button" className={isBookkeeper ? 'secondary-btn' : 'primary-btn'} disabled={!!busy || !changed || (!dirty && status === AWAITING)} onClick={save} style={small}>
               {busy === 'save' ? 'Saving...' : isBookkeeper && status === AWAITING ? 'Save Changes' : 'Send To Bookkeeper'}
             </button>
           )}

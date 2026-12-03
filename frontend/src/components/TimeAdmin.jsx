@@ -432,16 +432,23 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
 
   async function decideTimeoff(id, status) {
     let note = '';
+    const row = timeoff.find(r => r.id === id);
+    // Bereavement / Reproductive Loss (12/03/2026): only HR declines one,
+    // always saying why, through HR's own route.
+    const protectedKind = !!row?.leaveKind;
     if (status === 'rejected') {
-      note = await dialog.prompt('', { title: 'Reject time-off request', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
+      note = await dialog.prompt('', protectedKind
+        ? { title: `Decline ${row.type} Leave`, message: 'Sent to the employee. Say why.', placeholder: 'Reason', confirmText: 'Decline', danger: true }
+        : { title: 'Reject time-off request', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
       if (note === null) return;   // cancelled - do NOT reject (was the cancel-still-rejects bug)
+      if (protectedKind && !note.trim()) { toastErr('Say why - the employee reads it.'); return; }
     }
     try {
-      const row = timeoff.find(r => r.id === id);
-      const out = row?.awaitingHr
+      const out = row?.awaitingHr || (protectedKind && status === 'rejected')
         ? await api.timeOffHrDecide(id, { status, note: note || '' })
         : await api.timeOffDecide(id, { status, note: note || '' });
-      toastOk(out?.awaitingHr ? 'Approved - it now waits for HR approval.' : `Request ${status}.`);
+      toastOk(out?.awaitingHr ? 'Approved - it now waits for HR approval.'
+        : out?.protected && status === 'approved' ? 'Acknowledged.' : `Request ${status}.`);
       loadTimeoff();
     } catch (e) { toastErr(e?.message || 'Could not update the request.'); }
   }

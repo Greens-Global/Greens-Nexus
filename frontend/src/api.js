@@ -1726,6 +1726,9 @@ export const api = {
   // Second Approval By HR (Oct 27 2026): HR's queue and decision door.
   timeOffAwaitingHr: ()          => req('/timeclock/timeoff/awaiting-hr'),
   timeOffHrDecide:   (id, data)  => req(`/timeclock/timeoff/${id}/hr-decision`, { method: 'POST', body: JSON.stringify(data) }),
+  // Bereavement proof (12/03/2026, bereavement.py): HR asks, then records what it saw - never the file.
+  timeOffProofAsk:   (id)        => req(`/timeclock/timeoff/${id}/proof-request`, { method: 'POST' }),
+  timeOffProofSeen:  (id, data)  => req(`/timeclock/timeoff/${id}/proof-seen`, { method: 'POST', body: JSON.stringify(data) }),
   timeOffApprovalGet: (company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
   timeOffApprovalSet: (body, company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   // Team Leave Calendar (Oct 27 2026): one month, scoped by the server.
@@ -1928,6 +1931,10 @@ export const api = {
   cvPersonalLockRecover:   (body) => req('/credvault/personal/lock/recover', { method: 'POST', body: JSON.stringify(body) }),
   cvPersonalConvertSource: ()     => req('/credvault/personal/convert'),
   cvPersonalConvert:       (body) => req('/credvault/personal/convert', { method: 'POST', body: JSON.stringify(body) }),
+  // Passkey unlock (12/03/2026, personalCrypto.js): { id, verifier } -> the unlock + pkWrapped.
+  cvPersonalPasskeyUnlock: (body) => req('/credvault/personal/lock/passkey', { method: 'POST', body: JSON.stringify(body) }),
+  cvPersonalPasskeyAdd:    (body) => req('/credvault/personal/lock/passkeys', { method: 'POST', body: JSON.stringify(body) }),
+  cvPersonalPasskeyRemove: (id)   => req(`/credvault/personal/lock/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // The department head's code for a change (11/13/2026, vault_head.py) and the import template.
   cvHeadCodeRequest: (body)      => req('/credvault/head-code/request', { method: 'POST', body: JSON.stringify(body) }),
   cvHeadCodeVerify:  (body)      => req('/credvault/head-code/verify', { method: 'POST', body: JSON.stringify(body) }),
@@ -2015,6 +2022,7 @@ export const api = {
   egnyteFilePreview: (path)               => reqBlob(`/egnyte/file?path=${encodeURIComponent(path)}&inline=true`),
   egnyteSearch:      (q, folder = '')     => req(`/egnyte/search?q=${encodeURIComponent(q)}&folder=${encodeURIComponent(folder)}`),
   egnyteCreateFolder:(path)               => req('/egnyte/folder', { method: 'POST', body: JSON.stringify({ path }) }),
+  egnyteFolderByLink:(link)               => req(`/egnyte/folder-by-link?link=${encodeURIComponent(link)}`, { timeoutMs: 30_000 }),
   egnyteMove:        (path, destination)  => req('/egnyte/fs/move', { method: 'POST', body: JSON.stringify({ path, destination }) }),
   egnyteCopy:        (path, destination)  => req('/egnyte/fs/copy', { method: 'POST', body: JSON.stringify({ path, destination }) }),
   egnyteDelete:      (path)               => req('/egnyte/fs/delete', { method: 'POST', body: JSON.stringify({ path }) }),
@@ -2504,6 +2512,8 @@ export const api = {
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
   getMarketingProperties: () => req('/marketing/ads/properties'),
   getMarketingInsights: (start, end, facility = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility })}`),
+  getMarketingLeadSummary: () => req('/marketing/insights/summary'),
+  getMarketingLeads: (view = 'open', facility = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility })}`),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).
@@ -4043,3 +4053,12 @@ api.resolveAssetLink = (link) => req('/property-assets/resolve-link', { method: 
 // Settings > Time & Pay > Time Sheet Approval Due (Neil, 12/02/2026): days after the period ends and the time of day, layered per company.
 api.timeApprovalDueGet = (company = '') => req(`/timeclock/payroll/approval-due${company ? `?company=${encodeURIComponent(company)}` : ''}`);
 api.timeApprovalDueSet = (data, company = '') => req(`/timeclock/payroll/approval-due${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(data) });
+// Accounting > MRE: a note on one month, the Exceptions review and its task
+// (Neil, 12/02/2026, routers/accounting_mre_months.py).
+const mreLine = (id) => `/accounting/mre/lines/${encodeURIComponent(id)}`;
+api.getMreMonths = (year, entities = []) => req(`/accounting/mre/months?year=${year}${entities.length ? `&entities=${encodeURIComponent(entities.join(','))}` : ''}`);
+api.saveMreMonthNote = (id, body) => req(`${mreLine(id)}/months`, { method: 'PUT', body: JSON.stringify(body) });
+api.reviewMreMonths = (id, months, reviewed = true) => req(`${mreLine(id)}/months/review`, { method: 'POST', body: JSON.stringify({ months, reviewed }) });
+api.setMreMonthTask = (id, months, taskId) => req(`${mreLine(id)}/months/task`, { method: 'POST', body: JSON.stringify({ months, taskId }) });
+api.getMreAssignees = (id) => req(`${mreLine(id)}/assignees`);
+api.fixMreLine = (id, body) => req(`${mreLine(id)}/fix`, { method: 'POST', body: JSON.stringify(body) });

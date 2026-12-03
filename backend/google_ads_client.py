@@ -149,6 +149,13 @@ def search(token: str, customer: str, query: str, login_customer: str = "") -> l
                  headers=_headers(token, login_customer), json={"query": query})
     out = []
     for batch in data if isinstance(data, list) else [data]:
+        # A stream can answer 200 and still end in an error part: the rows
+        # before it are not the whole answer (google_ads._sync_account would
+        # take a missing campaign as removed), so the read fails.
+        err = (batch or {}).get("error")
+        if err:
+            msg = (err.get("message") if isinstance(err, dict) else str(err)) or "the answer stopped part way"
+            raise GbpError(f"Google Ads said: {msg.strip()[:300]}", 502)
         out += (batch or {}).get("results") or []
     return out
 

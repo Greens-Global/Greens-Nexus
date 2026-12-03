@@ -48,6 +48,71 @@ export function normPath(path) {
   return trimmed ? `/${trimmed}` : '';
 }
 
+// The ONE reader of what a person pastes in a folder box (Neil, 12/02/2026:
+// "when we copy the url from egnyte web it's not working. Make it work with
+// the standard Egnyte web url (it has "%") in the URLs"). The same rule as
+// backend/services/egnyte.py link_path - change both together.
+//
+//   the address bar      .../app/index.do#storage/files/1/Shared/%23Entities/31850%20Paseo%20Navarra
+//   through Teams/Outlook  the "#" before "storage" arrives as %23 too
+//   without https://     greensglobal.egnyte.com/app/index.do#storage/...
+//   a plain path         /Shared/#Entities/31850 Paseo Navarra (or with % codes)
+//   the folder number    .../navigate/folder/<id> - only Egnyte knows its path (`link`)
+//
+// Returns { path, alt } (alt: the other reading when the % codes could mean
+// two things - the box opens whichever one Egnyte has), { link } for a
+// folder-number link, or null when it is none of these.
+const WEB_LINK = /(?:#|%23)storage\/files\/1(\/[^?]*)/i;
+const NAVIGATE_FOLDER = /\/navigate\/folder\/[0-9a-f-]{36}/i;
+const CODED = /%[0-9a-f]{2}/i;
+const decoded = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
+export function readEgnytePaste(value) {
+  const s = String(value || '').trim().replace(/^[<"']+|[>"']+$/g, '');
+  if (!s) return null;
+  const m = s.match(WEB_LINK);
+  if (m) {
+    const once = normPath(decoded(m[1]));
+    const twice = CODED.test(once) ? normPath(decoded(once)) : '';
+    return once ? { path: once, alt: twice && twice !== once ? twice : '' } : null;
+  }
+  if (NAVIGATE_FOLDER.test(s)) return { link: s };
+  if (/^\/?(shared|private)(\/|$)/i.test(s)) {
+    const plain = normPath(s);
+    const once = CODED.test(plain) ? normPath(decoded(plain)) : '';
+    // A typed path with % codes: almost always a copied piece of an address.
+    return once && once !== plain ? { path: once, alt: plain } : { path: plain, alt: '' };
+  }
+  return null;
+}
+
+/**
+ * Finds the folder a pasted value means, in Egnyte: { path, webUrl } when it
+ * opens, { path, missing: true } when Egnyte has no such folder, and
+ * { path, unchecked: true } when Egnyte could not be asked (not connected, no
+ * signal) - the box still takes the path then. An address that points at a
+ * file opens the file's folder. null when the value is not an address or path.
+ */
+export async function findEgnyteFolder(value) {
+  const read = readEgnytePaste(value);
+  if (!read) return null;
+  if (read.link) {
+    try { const d = await api.egnyteFolderByLink(read.link); return { path: normPath(d.path), webUrl: d.webUrl || '' }; }
+    catch (e) { return { path: '', missing: true, message: egnyteErrorMessage(e, 'Could not look that link up in Egnyte.') }; }
+  }
+  const parent = read.path.includes('/') && /\.[a-z0-9]{2,5}$/i.test(read.path) ? read.path.replace(/\/[^/]+$/, '') : '';
+  let asked = false;
+  for (const path of [read.path, read.alt, parent].filter(Boolean)) {
+    try {
+      const d = await api.egnyteFolder(path, { count: 1 });
+      return { path: normPath(d?.path || path), webUrl: d?.webUrl || '' };
+    } catch (e) {
+      if (e?.status === 404 || e?.status === 400) { asked = true; continue; }
+      return { path: read.path, unchecked: true };
+    }
+  }
+  return asked ? { path: read.path, missing: true } : { path: read.path, unchecked: true };
+}
+
 export function crumbsFor(path) {
   const segs = normPath(path).split('/').filter(Boolean);
   return segs.map((name, i) => ({ name, path: `/${segs.slice(0, i + 1).join('/')}` }));

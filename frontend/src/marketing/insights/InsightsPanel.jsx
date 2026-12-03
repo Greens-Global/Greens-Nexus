@@ -8,7 +8,7 @@ import { C } from '../theme'
 // finding with hairlines between - no card, no chips, no colored bars, no AI
 // wording. The rules behind them are insightEngine.js, over connected sources
 // only. `connected` = some source has figures; `scope` = what they cover.
-// While the Cubby report loads the rows are a skeleton; when it fails the
+// While Cubby's lead summary loads the rows are a skeleton; when it fails the
 // findings say so (Retry) and go on with the Google sources alone.
 export default function InsightsPanel({ insights, onNavigate, onViewMetric, scope, connected, loading = false, loadError = false, onRetry }) {
   const counts = insights.reduce((acc, i) => ({ ...acc, [i.severity]: (acc[i.severity] || 0) + 1 }), {})
@@ -35,7 +35,7 @@ export default function InsightsPanel({ insights, onNavigate, onViewMetric, scop
                 ? `${insights.length} ${insights.length === 1 ? 'finding' : 'findings'} - ${parts.join(', ')}`
                 : connected
                   ? 'Nothing notable to report - no figure moved enough to call out.'
-                  : 'Nothing to report yet. Findings appear here once Cubby, Google Ads or Business Profile have figures for this range.'}
+                  : 'Nothing to report yet. Findings appear here once Cubby, Google Ads or Business Profile have figures.'}
             </p>
           )}
           {insights.map((insight) => (

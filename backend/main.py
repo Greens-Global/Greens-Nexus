@@ -1427,6 +1427,7 @@ def _run_migrations():
             "ALTER TABLE vault_personal_credentials ADD COLUMN blob VARCHAR DEFAULT ''",
             "ALTER TABLE vault_personal_auth ADD COLUMN vault_keys JSON",
             "ALTER TABLE vault_personal_auth ADD COLUMN recovery_hash VARCHAR DEFAULT ''",
+            "ALTER TABLE vault_personal_auth ADD COLUMN passkeys JSON",
             # Credentials security pass (Oct 29 2026): authenticator key, where a reveal came from.
             "ALTER TABLE vault_credentials ADD COLUMN totp_enc VARCHAR DEFAULT ''",
             "ALTER TABLE vault_access_logs ADD COLUMN ip VARCHAR DEFAULT ''",
@@ -1685,6 +1686,26 @@ def _run_migrations():
             # A 0% rate / $0 payment typed on a loan (Neil, 12/02/2026) - see the Postgres list.
             "ALTER TABLE accounting_loan_settings ADD COLUMN rate_zero BOOLEAN DEFAULT 0",
             "ALTER TABLE accounting_loan_settings ADD COLUMN payment_zero BOOLEAN DEFAULT 0",
+            # Ask My Accountant: every field of the line (Neil, 12/02/2026) - see the Postgres list.
+            "ALTER TABLE accounting_ama_threads ADD COLUMN customer VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN employee VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN item VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN project VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN doc_no VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN new_memo VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN field_changes JSON DEFAULT '{}'",
+            # California protected leave (Neil, 12/03/2026) - see the Postgres list.
+            "ALTER TABLE time_off_requests ADD COLUMN leave_kind VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN relationship VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN loss_date VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN pay_with VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN protected INTEGER DEFAULT 0",
+            "ALTER TABLE time_off_requests ADD COLUMN protected_why VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_asked_at VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_asked_by VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_received_at VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_received_by VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -3593,6 +3614,7 @@ def _run_migrations():
         "ALTER TABLE vault_personal_credentials ADD COLUMN IF NOT EXISTS blob VARCHAR DEFAULT ''",
         "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS vault_keys JSON",
         "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS recovery_hash VARCHAR DEFAULT ''",
+        "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS passkeys JSON",
         # Credentials security pass (Oct 29 2026): the authenticator key a shared
         # login carries (vault_totp.py) and where a reveal came from.
         # models.VaultCredential / VaultAccessLog.
@@ -4062,6 +4084,33 @@ def _run_migrations():
         # typed as 0% (or a payment typed as $0) is marked here to read back as 0.
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS rate_zero BOOLEAN DEFAULT FALSE",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS payment_zero BOOLEAN DEFAULT FALSE",
+        # Accounting > MRE: a note and a review mark on one month of a line (Neil, 12/02/2026): new table.
+        "ALTER TABLE recurring_expense_month_notes ENABLE ROW LEVEL SECURITY",
+        # Ask My Accountant (Neil, 12/02/2026: "all the entry fields should be there as
+        # columns"): a question keeps the line's Customer, Employee, Item, Project-Job and Doc No.
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS customer VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS employee VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS item VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS project VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS doc_no VARCHAR DEFAULT ''",
+        # ... and the line's new Memo for Intacct, pushed through the bookkeeper's review.
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS new_memo VARCHAR DEFAULT ''",
+        # ... and every other field of the line (department, vendor, customer, employee, project, item).
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS field_changes JSON DEFAULT '{}'",
+        # California protected leave (Neil, 12/03/2026, bereavement.py): Bereavement
+        # and Reproductive Loss - the kind, relative, day of the loss, how it is paid,
+        # whether it was protected when filed, and HR's proof request.
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS leave_kind VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS relationship VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS loss_date VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS pay_with VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS protected INTEGER DEFAULT 0",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS protected_why VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_asked_at VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_asked_by VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_at VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_by VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_kind VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6077,6 +6126,8 @@ from routers import accounting_loan_plans  # noqa: E402
 app.include_router(accounting_loan_plans.router)   # Accounting > Loans: amortization schedules + rate stress scenarios per loan (Oct 6)
 from routers import accounting_mre  # noqa: E402
 app.include_router(accounting_mre.router)          # Accounting > Reporting > MRE: monthly recurring expenses, paid read from the ledger (Oct 6)
+from routers import accounting_mre_months  # noqa: E402
+app.include_router(accounting_mre_months.router)   # MRE: a note on one month, the Exceptions review, a task for it (Neil, 12/02/2026)
 from routers import accounting_tax_lines  # noqa: E402
 app.include_router(accounting_tax_lines.router)    # Accounting > Reports > Schedule C (draft): account-to-line mapping, Nexus only (10/27 item 18)
 from routers import pfs_access, pfs_affiliates  # noqa: E402
@@ -6091,6 +6142,8 @@ from routers import review_bonus as review_bonus_router  # noqa: E402
 app.include_router(review_bonus_router.router)     # Marketing > Review Bonus (12/02/2026)
 from routers import marketing_insights as marketing_insights_router  # noqa: E402
 app.include_router(marketing_insights_router.router)  # Marketing > Insights: Cubby leads and move-ins, Ads, Business Profile (12/03/2026)
+from routers import marketing_leads as marketing_leads_router  # noqa: E402
+app.include_router(marketing_leads_router.router)  # Marketing > Leads: Cubby's leads, read-only (12/03/2026)
 from routers import property_tickets  # noqa: E402
 app.include_router(property_tickets.router)        # Tickets <-> Asset Management properties: the ticket property picker (Neil, 10/05)
 app.include_router(site_models_router.router)      # Site Models: to-scale 3D property models, public unit finder, owner markup pins (Neil, 10/11)

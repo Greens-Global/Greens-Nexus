@@ -33,6 +33,9 @@ export function lineFromSearch(r) {
     // Oct 22 (Priyanka): the columns Intacct's AMA report carries.
     department: numbered(r.department_name, r.department), vendor: numbered(r.vendor_name, r.vendor_id),
     custom: numbered(r.custom_name, r.custom_id || r.custom) || numbered(r.project_name, r.project_id),
+    // Neil, 12/02/2026: every field of the line, as Ledger Search lists it.
+    customer: numbered(r.customer_name, r.customer_id), employee: numbered(r.employee_name, r.employee_id),
+    item: numbered(r.item_name, r.item_id), project: numbered(r.project_name, r.project_id), docNo: r.doc ? String(r.doc) : '',
   };
 }
 
@@ -46,6 +49,8 @@ export function lineFromEntry(l, g, entry, journal = '') {
     party: numbered(g?.vendor_name, g?.vendor_id) || numbered(g?.customer_name, g?.customer_id) || g?.employee_name || '',
     department: numbered(l.department_name, l.department), vendor: numbered(g?.vendor_name, g?.vendor_id),
     custom: numbered(g?.custom_name, g?.custom_id) || numbered(g?.class_name, g?.class_id || g?.project_id),
+    customer: numbered(g?.customer_name, g?.customer_id), employee: numbered(g?.employee_name, g?.employee_id),
+    item: numbered(g?.item_name, g?.item_id), project: numbered(g?.project_name, g?.project_id), docNo: entry?.doc ? String(entry.doc) : '',
   };
 }
 

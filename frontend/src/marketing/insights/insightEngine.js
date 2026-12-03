@@ -1,10 +1,12 @@
 import { topicFrequency } from '../reputation/replyTemplates'
-import { daysBetween, pctChange, formatCurrency, formatNumber, monthCoverageFraction, parseISO, thisMonth, todayISO } from '../shared/utils'
+import { pctChange, formatCurrency, formatNumber, monthCoverageFraction, parseISO, thisMonth, todayISO } from '../shared/utils'
+import { formatMonthName } from '../../lib/datetime'
 
 // Findings on Marketing > Insights (Neil, 12/02/2026): rules, no AI, over
 // CONNECTED sources only - never a sample figure, on any host.
-//   Cubby (the Insights report): leads, move-ins and ad spend per lead for the
-//     chosen range and property, against the period before it.
+//   Cubby (GET /marketing/insights/summary, Sagar's): leads, move-ins and ad
+//     spend per lead this month so far against the same days of last month,
+//     and the leads still New in Cubby after a few days - all properties.
 //   Google Business Profile (GET /marketing/gbp/summary): the rating, the share
 //     of positive reviews, replies overdue and stale photos - this month, all
 //     properties.
@@ -41,7 +43,7 @@ function leadsFinding({ leads, spend }) {
       : spendDelta <= -10
         ? `Google Ads spend fell ${Math.abs(spendDelta).toFixed(0)}% over the same period, the most likely driver.`
         : 'Ad spend held roughly steady, so look at Where Leads Came From for the source that fell off.'
-    actions = ['Check which lead source dropped against the period before', 'Review the properties with the biggest drop in the table below']
+    actions = ['Check which lead source dropped against the same days last month', 'Review the properties with the biggest drop in the table below']
     impact = 'Fewer leads now usually shows up as fewer move-ins 2-4 weeks out unless offset elsewhere.'
   } else {
     why = spendDelta === null
@@ -58,7 +60,7 @@ function leadsFinding({ leads, spend }) {
     good: !isDrop,
     category: isDrop ? 'Risk' : 'Opportunity',
     title: isDrop ? `Leads Are Down ${Math.abs(delta).toFixed(0)}%` : `Leads Are Up ${delta.toFixed(0)}%`,
-    whatHappened: `Cubby counted ${formatNumber(leads.current)} leads against ${formatNumber(leads.previous)} in the period before.`,
+    whatHappened: `Cubby counted ${formatNumber(leads.current)} leads this month so far against ${formatNumber(leads.previous)} over ${leads.period}.`,
     why,
     impact,
     actions,
@@ -111,6 +113,26 @@ function costPerLeadFinding({ leads, spend }) {
       { label: 'Google Ads spend', value: `${formatCurrency(spend.previous)} → ${formatCurrency(spend.current)}` },
     ],
     tab: 'google-ads',
+  }
+}
+
+// Sagar's stale-leads check, as a finding (never a bell - Neil, 12/03/2026).
+function staleLeadsFinding({ staleLeads }) {
+  if (!staleLeads?.count) return null
+  const n = staleLeads.count
+  return {
+    id: 'stale-leads',
+    severity: staleLeads.oldestDays >= 7 ? 'High' : 'Medium',
+    category: 'Risk',
+    title: `${n} Lead${n === 1 ? '' : 's'} Still New in Cubby`,
+    whatHappened: `${n} lead${n === 1 ? ' is' : 's are'} still marked New in Cubby ${staleLeads.days}+ days after coming in - the oldest waited ${staleLeads.oldestDays} days.`,
+    why: 'Leads that sit untouched lose interest quickly - how fast someone replies is one of the strongest signs of whether a lead rents.',
+    impact: 'Every day of delay lowers the odds this lead rents, and raises the odds a competitor reaches them first.',
+    actions: ['Contact the oldest New leads today', 'Move each lead out of New in Cubby once someone has reached them', 'Agree a first-reply time for new leads'],
+    metrics: [
+      { label: 'Leads still New', value: formatNumber(n) },
+      { label: 'Oldest', value: `${staleLeads.oldestDays} days` },
+    ],
   }
 }
 
@@ -262,6 +284,7 @@ function campaignEfficiencyFinding({ campaigns }) {
 const RULES = [
   leadsFinding,
   costPerLeadFinding,
+  staleLeadsFinding,
   reviewRatingFinding,
   sentimentFinding,
   stalePhotosFinding,
@@ -280,30 +303,21 @@ function buildSummary(draft) {
   return `${draft.whatHappened} ${draft.impact} Recommended: ${actionText}${actionText.endsWith('.') ? '' : '.'}`
 }
 
-// Can the report's leads be compared with the period before? A range that
-// ends today counts part of today against whole days before it; on a range
-// of 7 days or less that part day alone reads as a drop, so the lead rules
-// say nothing then.
-// shortcut: skips short ranges ending today; compare complete days (end the
-// lead comparison at yesterday) once the report can be asked for that.
-export function leadsComparable(report, today = todayISO()) {
-  if (!report?.status?.cubby) return false
-  return !(report.end === today && daysBetween(report.start, report.end) <= 7)
-}
-
 // The rules' input, from connected sources only.
-//   report        the Insights report (GET /marketing/insights) or null
+//   leadSummary   Cubby's lead summary (GET /marketing/insights/summary) or null
 //   gbp / ads     the connected summaries, else null
 //   monthlyBudget the saved Google Ads budgets' total (0 = none saved)
-export function findingsInput({ report = null, gbp = null, ads = null, monthlyBudget = 0, today = todayISO() } = {}) {
-  const cubby = leadsComparable(report, today) ? report : null
+export function findingsInput({ leadSummary = null, gbp = null, ads = null, monthlyBudget = 0, today = todayISO() } = {}) {
+  const cubby = leadSummary?.connected ? leadSummary : null
   const realGbp = gbp?.connected ? gbp : null
   const realAds = ads?.connected ? ads : null
-  const t = cubby?.totals
-  const p = cubby?.prevTotals
   return {
-    leads: cubby ? { current: t.leads, previous: p.leads, moveIns: t.moveIns, moveInsPrevious: p.moveIns } : null,
-    spend: cubby?.status?.ads ? { current: t.spend, previous: p.spend } : null,
+    leads: cubby
+      ? { current: cubby.leads.current, previous: cubby.leads.previous, moveIns: cubby.moveIns.current, moveInsPrevious: cubby.moveIns.previous, period: `the same days of ${formatMonthName(cubby.prevFrom)}` }
+      : null,
+    // Cost per lead only with Google Ads connected (spend over the same days).
+    spend: cubby && realAds ? { current: cubby.spend.current, previous: cubby.spend.previous } : null,
+    staleLeads: cubby?.staleNew || null,
     reviews: realGbp
       ? {
           rating: realGbp.rating,

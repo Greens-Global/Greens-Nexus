@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts'
 import { api } from '../../api'
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState'
-import { formatDate, formatPacificDateTime } from '../../lib/datetime'
+import { formatDate, formatMonthName, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
 import InsightsHeader from './InsightsHeader'
 import InsightsPanel from './InsightsPanel'
-import { findingsInput, generateFindings, leadsComparable } from './insightEngine'
+import { findingsInput, generateFindings } from './insightEngine'
 import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
@@ -152,23 +152,22 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
   const p = data?.prevTotals
   const prevLabel = data ? `${formatDate(data.prevStart)} - ${formatDate(data.prevEnd)}` : ''
   const leadTotal = data ? data.sources.reduce((a, s) => a + s.leads, 0) : 0
-  const { gbp = null, ads = null, monthlyBudget = 0 } = sources || {}
+  const { gbp = null, ads = null, monthlyBudget = 0, leadSummary = null, leadsLoading = false, leadsFailed = false, retryLeads } = sources || {}
   const findings = useMemo(
-    () => generateFindings(findingsInput({ report: data, gbp, ads, monthlyBudget, today })),
-    [data, gbp, ads, monthlyBudget, today],
+    () => generateFindings(findingsInput({ leadSummary, gbp, ads, monthlyBudget, today })),
+    [leadSummary, gbp, ads, monthlyBudget, today],
   )
-  // What the findings cover, said truthfully: Cubby's leads follow the range
-  // and property (only once they loaded and can be compared); the Google
-  // summaries are this month, every property.
-  const comparable = leadsComparable(data, today)
-  const google = [gbp?.connected && 'the Google rating against the start of this month', ads?.connected && 'Google Ads spend this month so far'].filter(Boolean)
-  const parts = [
-    comparable && `leads for ${formatRangeLabel(range)}, ${property === ALL_PROPERTIES ? 'all properties' : property}`,
-    google.length > 0 && `${google.join(' and ')}, all properties`,
-  ].filter(Boolean)
-  const shortRange = data?.status?.cubby && !comparable ? ' Leads are compared once the range ends before today or runs longer than 7 days.' : ''
-  const scope = `From connected sources only${parts.length ? ` - ${parts.join('; ')}` : ''}.${shortRange}`
-  const connected = !!(data?.status?.cubby || gbp?.connected || ads?.connected)
+  // What the findings cover, said truthfully. They do not follow the range or
+  // property above: Cubby's leads are this month so far against the same days
+  // of last month, the Google summaries this month - every property.
+  const cubby = leadSummary?.connected ? leadSummary : null
+  const scope = [
+    'From connected sources only, all properties.',
+    cubby && `Leads: this month so far (${formatDate(cubby.from)} - ${formatDate(cubby.today)}) against the same days of ${formatMonthName(cubby.prevFrom)}.`,
+    gbp?.connected && 'Reviews: the Google rating against the start of this month.',
+    ads?.connected && 'Ad spend: Google Ads this month so far.',
+  ].filter(Boolean).join(' ')
+  const connected = !!(cubby || gbp?.connected || ads?.connected)
 
   return (
     <div ref={topRef}>
@@ -239,7 +238,7 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
 
       <div style={{ marginTop: 32 }}>
         <InsightsPanel insights={findings} scope={scope} connected={connected}
-          loading={!data && !error} loadError={!!error} onRetry={() => setReload((n) => n + 1)} onNavigate={onNavigate} onViewMetric={() => topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />
+          loading={leadsLoading} loadError={leadsFailed} onRetry={retryLeads} onNavigate={onNavigate} onViewMetric={() => topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />
       </div>
 
       {compare && data && (
