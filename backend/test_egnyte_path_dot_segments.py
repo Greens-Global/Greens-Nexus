@@ -71,10 +71,22 @@ class DotSegments(unittest.TestCase):
                     mock.patch.object(svc, "_send") as send:
                 for bad in bad_paths:
                     with self.assertRaises((svc.EgnyteError, HTTPException)) as e:
-                        myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock())
+                        myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock(info={}))
                     status = getattr(e.exception, "status", None) or e.exception.status_code
                     self.assertEqual(status, 403, (handbook, bad))
             send.assert_not_called()
+
+    def test_a_handbook_file_still_opens(self):
+        # The case above runs the handbook branch, not just the person's folder.
+        with mock.patch.object(svc, "configured", return_value=True), \
+                mock.patch.object(myhr, "_me", return_value=mock.Mock()), \
+                mock.patch.object(employee_handbook, "folder_for", return_value=HANDBOOK), \
+                mock.patch.object(wiring, "resolve_person_folder", return_value={"folder": MINE}), \
+                mock.patch.object(svc, "read_file", return_value=b"%PDF-1.7") as read:
+            res = myhr.my_egnyte_document_file(path=f"{HANDBOOK}/Handbook.pdf", inline=False,
+                                               user={"email": "ana@greensglobal.com"}, db=mock.Mock(info={}))
+        self.assertEqual(res.status_code, 200)
+        read.assert_called_once_with(f"{HANDBOOK}/Handbook.pdf")
 
 
 if __name__ == "__main__":
