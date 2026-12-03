@@ -373,7 +373,7 @@ def _rows(dataset: str, d: ops_reports.Data, a: str, b: str) -> list[dict]:
                         "status": ops_reports._tidy(st), "source": ops_reports._tidy(ld["source"]) or "Unknown",
                         "converted": 1 if st == "CONVERTED" else 0, "reserved": 1 if st == "RESERVATION" else 0,
                         "open": 1 if st in ("NEW", "IN_PROGRESS_HOT", "IN_PROGRESS_COLD", "ON_HOLD", "RESERVATION") else 0,
-                        "lost": 1 if st in ("LOST", "ARCHIVED", "CLOSED") else 0})
+                        "lost": 1 if st in ("UNQUALIFIED", "LOST", "ARCHIVED", "CLOSED") else 0})   # Cubby closes a lead that did not rent as UNQUALIFIED
     elif dataset == "moves":
         for r in d.rentals():
             base = {"facility": short[r["fid"]], "unit_type": r["type"], "rent": r["rent"], "area": r["area"]}

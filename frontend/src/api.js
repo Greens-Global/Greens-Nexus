@@ -2505,6 +2505,7 @@ export const api = {
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
   getMarketingProperties: () => req('/marketing/ads/properties'),
   getMarketingInsights: (start, end, facility = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility })}`),
+  getMarketingLeadSummary: () => req('/marketing/insights/summary'),
   getMarketingLeads: (view = 'open', facility = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility })}`),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
