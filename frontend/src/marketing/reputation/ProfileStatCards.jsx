@@ -1,67 +1,25 @@
-import { Eye, Globe, Phone, Navigation } from 'lucide-react'
 import { comparison, formatNumber } from '../shared/utils'
-import Delta from '../shared/Delta'
+import { FS } from '../../lib/typeScale'
 import { C } from '../theme'
+import { ChangeWords } from './StatCards'
 
-function Card({
-  icon: Icon,
-  color,
-  label,
-  value,
-  delta,
-  caption,
-}) {
-  return (
-    <div style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <div style={{ width: 28, height: 28, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: color.color, background: color.background }}>
-          <Icon size={14} />
-        </div>
-        <Delta change={delta} />
-      </div>
-      <div style={{ fontSize: 12, color: C.gray500, marginBottom: 4, lineHeight: 1.25 }}>{label}</div>
-      <div style={{ fontSize: 18, fontWeight: 600, color: C.gray900, lineHeight: 1.25, marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
-      <div style={{ fontSize: 11, color: C.gray400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{caption}</div>
-    </div>
-  )
-}
+const plural = (n, word) => `${formatNumber(n)} ${word}${n === 1 ? '' : 's'}`
 
+// Business Profile performance as one sentence and one muted line (Neil,
+// 11/17/2026: numbers as words, never stat tiles).
 export default function ProfileStatCards({ current, previous, platform = 'google' }) {
   const primaryLabel = platform === 'google' ? 'Maps' : 'Direct'
+  const changes = [
+    ['views', 'totalViews'], ['website clicks', 'websiteClicks'], ['calls', 'callClicks'], ['direction requests', 'directionRequests'],
+  ].map(([name, key]) => <ChangeWords key={key} name={name} change={comparison(current[key], previous[key])} />)
   return (
-    <div className="mktg-cols-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 12, marginBottom: 16 }}>
-      <Card
-        icon={Eye}
-        color={{ color: C.blue600, background: C.blue50 }}
-        label="Total Profile Views"
-        value={formatNumber(current.totalViews)}
-        delta={comparison(current.totalViews, previous.totalViews)}
-        caption={`${formatNumber(current.mapsViews)} ${primaryLabel} · ${formatNumber(current.searchViews)} Search`}
-      />
-      <Card
-        icon={Globe}
-        color={{ color: C.purple600, background: C.purple50 }}
-        label="Website Clicks"
-        value={formatNumber(current.websiteClicks)}
-        delta={comparison(current.websiteClicks, previous.websiteClicks)}
-        caption="From your Business Profile"
-      />
-      <Card
-        icon={Phone}
-        color={{ color: C.emerald600, background: C.emerald50 }}
-        label="Calls"
-        value={formatNumber(current.callClicks)}
-        delta={comparison(current.callClicks, previous.callClicks)}
-        caption="Call button taps"
-      />
-      <Card
-        icon={Navigation}
-        color={{ color: C.amber600, background: C.amber50 }}
-        label="Direction Requests"
-        value={formatNumber(current.directionRequests)}
-        delta={comparison(current.directionRequests, previous.directionRequests)}
-        caption="Taps for driving directions"
-      />
+    <div style={{ marginBottom: 16 }}>
+      <p style={{ fontSize: FS.section, fontWeight: 600, color: C.gray900, margin: 0, lineHeight: 1.4 }}>
+        {plural(current.totalViews, 'profile view')} - {plural(current.websiteClicks, 'website click')} - {plural(current.callClicks, 'call')} - {plural(current.directionRequests, 'direction request')}
+      </p>
+      <p style={{ fontSize: FS.body, color: C.gray500, margin: '4px 0 0' }}>
+        {formatNumber(current.mapsViews)} on {primaryLabel}, {formatNumber(current.searchViews)} on Search. Against the period before: {changes.flatMap((c, i) => (i ? [', ', c] : [c]))}.
+      </p>
     </div>
   )
 }

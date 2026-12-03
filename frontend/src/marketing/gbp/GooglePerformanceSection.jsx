@@ -41,7 +41,7 @@ function KeywordsCard({ keywords, months }) {
   const max = Math.max(...keywords.map((k) => k.impressions), 1)
   const first = months[0] && formatDate(`${months[0]}-01T12:00:00`)
   return (
-    <div style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, height: '100%' }}>
+    <div style={{ borderTop: '1px solid ' + C.gray200, paddingTop: 16, height: '100%' }}>
       <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900, marginBottom: 4 }}>How Customers Find You</h3>
       <p style={{ fontSize: 12, color: C.gray400, marginBottom: 12 }}>
         Searches that showed the profile{first ? `, monthly figures from ${first}` : ''}. Google gives a floor (&ldquo;over&rdquo;) for rare terms.
@@ -128,7 +128,7 @@ export default function GooglePerformanceSection({ locations, reloadKey = 0 }) {
         isEmpty={!data?.firstDate}
         skeleton={<SkeletonBlocks count={2} height={140} />}
         emptyContent={(
-          <div style={{ border: '1px dashed ' + C.gray300, borderRadius: 12, padding: '28px 12px', textAlign: 'center', fontSize: 13, color: C.gray400 }}>
+          <div style={{ padding: '16px 0', fontSize: 13, color: C.gray500 }}>
             No performance figures have synced from Google yet. They arrive with the next sync (every 6 hours).
           </div>
         )}

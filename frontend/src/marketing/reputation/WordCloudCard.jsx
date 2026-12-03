@@ -100,7 +100,7 @@ export default function WordCloudCard({ words, activeWord, onSelectWord, descrip
   const box = useMemo(() => tightBox(positioned, 6), [positioned])
 
   return (
-    <div style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', marginBottom: 16 }}>
+    <div style={{ borderTop: '1px solid ' + C.gray200, paddingTop: 16, marginBottom: 16 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 4 }}>
         <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900 }}>Word Cloud</h3>
         {activeWord && (

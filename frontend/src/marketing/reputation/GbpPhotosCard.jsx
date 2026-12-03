@@ -27,10 +27,8 @@ function PhotoTile({ p, showFacility }) {
         alt=""
         style={{ width: '100%', height: 112, objectFit: 'cover', background: C.gray100, transition: 'transform .2s', transform: hovered ? 'scale(1.05)' : 'none' }}
       />
-      <span style={{ position: 'absolute', top: 6, left: 6, padding: '2px 6px', borderRadius: 9999, fontSize: 11, fontWeight: 500, background: 'rgba(255,255,255,0.9)', color: C.gray700, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)' }}>
-        {CATEGORY_LABEL[p.category]}
-      </span>
       <div style={{ padding: '6px 8px', background: C.white }}>
+        <div style={{ fontSize: 11, fontWeight: 500, color: C.gray700 }}>{CATEGORY_LABEL[p.category]}</div>
         {showFacility && <div style={{ fontSize: 11, color: C.gray500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>{p.facility}</div>}
         <div style={{ fontSize: 11, color: C.gray400 }}>{formatDateLabel(p.uploadedDate)}</div>
       </div>
@@ -82,7 +80,7 @@ export default function GbpPhotosCard({ photos, showFacility, staleWarning, onAd
       </div>
 
       {staleWarning && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12, padding: '8px 10px', borderRadius: 8, background: C.amber50, color: C.amber700, fontSize: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12, color: C.amber700, fontSize: 12 }}>
           <AlertTriangle size={13} />
           {staleWarning}
         </div>

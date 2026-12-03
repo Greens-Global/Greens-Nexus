@@ -6,7 +6,16 @@ import ScopeBadge from '../shared/ScopeBadge'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { C } from '../theme'
 
+const BLURB = {
+  reputation: 'Every review across your properties, with a suggested reply ready for each one.',
+  listings: 'Track profile views, clicks, and calls, and manage posts, photos, and Q&A on your Google listings.',
+}
+
+// The header of the sample Reputation and Business Profile pages: the tab
+// bar, the scope, one line on what the page is, and its tools. `onCompare`
+// left out hides Compare Properties.
 export default function ReputationHeader({
+  active = 'reputation',
   range,
   onRangeChange,
   property,
@@ -21,14 +30,12 @@ export default function ReputationHeader({
 }) {
   return (
     <div style={{ marginBottom: 20 }}>
-      <MarketingTabBar active="reputation" onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert} />
+      <MarketingTabBar active={active} onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert} />
 
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginTop: 16, gap: 16, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 576 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 320px', minWidth: 0 }}>
           <ScopeBadge label={property === ALL_PROPERTIES ? 'All Properties' : property} />
-          <p style={{ fontSize: 13, color: C.gray500 }}>
-            Monitor external reviews, protect your reputation, and respond with the power of AI.
-          </p>
+          <p style={{ fontSize: 13, color: C.gray500 }}>{BLURB[active]}</p>
         </div>
 
         <div className="mktg-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>

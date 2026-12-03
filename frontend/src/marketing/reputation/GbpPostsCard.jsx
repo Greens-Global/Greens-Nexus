@@ -1,13 +1,11 @@
 import { useState } from 'react'
-import { Plus, Pencil, Megaphone, Tag, CalendarDays } from 'lucide-react'
+import { Pencil, Megaphone, Tag, CalendarDays } from 'lucide-react'
+import NewButton from '../../components/NewButton'
 import { formatDateLabel } from '../shared/utils'
 import { C } from '../theme'
 
-const TYPE_STYLE = {
-  OFFER: { color: C.amber600, background: C.amber50 },
-  EVENT: { color: C.purple600, background: C.purple50 },
-  STANDARD: { color: C.blue600, background: C.blue50 },
-}
+// The type and the state are plain words on the post's own line (Neil, 11/17/2026).
+const TYPE_LABEL = { OFFER: 'Offer', EVENT: 'Event', STANDARD: 'Standard' }
 
 const TYPE_GRADIENT = {
   OFFER: 'linear-gradient(to bottom right, #fbbf24, ' + C.amber600 + ')',
@@ -74,17 +72,8 @@ function PostCard({ p, showFacility, onEditClick }) {
       )}
       <div style={{ padding: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
-          <span style={{ padding: '2px 8px', borderRadius: 9999, fontSize: 11, fontWeight: 500, color: TYPE_STYLE[p.type].color, background: TYPE_STYLE[p.type].background }}>{p.type}</span>
-          <span
-            style={{
-              padding: '2px 8px',
-              borderRadius: 9999,
-              fontSize: 11,
-              fontWeight: 500,
-              color: p.status === 'LIVE' ? C.emerald600 : C.gray500,
-              background: p.status === 'LIVE' ? C.emerald50 : C.gray100,
-            }}
-          >
+          <span style={{ fontSize: 11, fontWeight: 500, color: C.gray700 }}>{TYPE_LABEL[p.type]}</span>
+          <span style={{ fontSize: 11, fontWeight: 500, color: p.status === 'LIVE' ? C.emerald700 : C.gray500 }}>
             {p.status === 'LIVE' ? 'Live' : 'Expired'}
           </span>
           {showFacility && <span style={{ fontSize: 11, color: C.gray400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.facility}</span>}
@@ -110,15 +99,7 @@ export default function GbpPostsCard({ posts, showFacility, onAddClick, onEditCl
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12 }}>
         <p style={{ fontSize: 12, color: C.gray500 }}>Google Posts appear directly on your listing and typically expire after 1-2 weeks.</p>
-        <button
-          onClick={onAddClick}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderRadius: 8, background: C.emerald600, color: C.white, fontSize: 13, fontWeight: 500, border: 'none', flexShrink: 0, cursor: 'pointer' }}
-          onMouseEnter={(e) => (e.currentTarget.style.background = C.emerald700)}
-          onMouseLeave={(e) => (e.currentTarget.style.background = C.emerald600)}
-        >
-          <Plus size={13} />
-          Create Post
-        </button>
+        <NewButton items={[{ key: 'post', label: 'Post' }]} onPick={onAddClick} />
       </div>
       <div className="mktg-cols-1" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 12, maxHeight: 460, overflowY: 'auto', padding: 2 }}>
         {posts.map((p) => (

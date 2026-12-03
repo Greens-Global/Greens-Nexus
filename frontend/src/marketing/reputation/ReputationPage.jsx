@@ -8,7 +8,7 @@ import RatingTrendCard from './RatingTrendCard'
 import StatDetailModal from './StatDetailModal'
 import WordCloudCard from './WordCloudCard'
 import { allReviews, FACILITIES } from './data'
-import { generateAiReply, replyVariationCount } from './aiReplyEngine'
+import { templateReply, replyVariationCount } from './replyTemplates'
 import {
   asOf,
   computeLifetimeStats,
@@ -60,6 +60,14 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
       setReviewStatusFilter('All')
       feedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
+  }
+
+  // A review picked in a stat sheet: the feed shows just that review.
+  function pickReview(review) {
+    setReviewQuery(review.customer)
+    setReviewStatusFilter('All')
+    setSelectedStat(null)
+    feedRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 
   const comparisonRows = useMemo(() => propertyBreakdownInRange(allReviews, range), [range])
@@ -120,8 +128,8 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
           ? {
               ...r,
               status: 'Posted',
-              aiReply: finalText,
-              wasEdited: finalText.trim() !== r.aiReply.trim(),
+              suggestedReply: finalText,
+              wasEdited: finalText.trim() !== r.suggestedReply.trim(),
               responseHours: hoursSince(r.date),
             }
           : r,
@@ -135,14 +143,14 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
         if (r.id !== id) return r
         const nextIndex = (r.draftIndex + 1) % replyVariationCount()
         const firstName = r.customer.split(' ')[0]
-        const aiReply = generateAiReply({
+        const suggestedReply = templateReply({
           sentiment: r.sentiment,
           facility: r.facility,
           name: firstName,
           reviewText: r.text,
           variantIndex: nextIndex,
         })
-        return { ...r, draftIndex: nextIndex, aiReply }
+        return { ...r, draftIndex: nextIndex, suggestedReply }
       }),
     )
   }
@@ -158,7 +166,7 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
       ['Total Reviews', lifetimeCurrent.totalReviews],
       ['New Reviews', periodStats.newReviews],
       ['Pending Replies', periodStats.pending],
-      ['Auto-Replied by AI', periodStats.autoReplied],
+      ['Replied', periodStats.replied],
       ['Average Response Time (hrs)', periodStats.avgResponseHours.toFixed(1)],
       [],
       ['Platform', 'Reviews', 'Avg Rating', 'Trend'],
@@ -189,20 +197,19 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
 
       <div className="mktg-stack" style={{ display: 'grid', gridTemplateColumns: 'repeat(12,minmax(0,1fr))', gap: 16, alignItems: 'start' }}>
         <div style={{ gridColumn: 'span 10' }}>
-          <div className="mktg-cols-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 12, marginBottom: 16 }}>
-            <StatCards
-              overallRating={lifetimeCurrent.overallRating}
-              prevOverallRating={lifetimePrevious.overallRating}
-              totalReviews={lifetimeCurrent.totalReviews}
-              prevTotalReviews={lifetimePrevious.totalReviews}
-              newReviews={monthStats.newReviews}
-              prevNewReviews={prevMonthStats.newReviews}
-              pending={monthStats.pending}
-              prevPending={prevMonthStats.pending}
-              previousMonthLabel={previousMonthLabel}
-              onSelectStat={(key, label) => setSelectedStat({ key, label })}
-            />
-          </div>
+          <StatCards
+            overallRating={lifetimeCurrent.overallRating}
+            prevOverallRating={lifetimePrevious.overallRating}
+            totalReviews={lifetimeCurrent.totalReviews}
+            prevTotalReviews={lifetimePrevious.totalReviews}
+            newReviews={monthStats.newReviews}
+            prevNewReviews={prevMonthStats.newReviews}
+            pending={monthStats.pending}
+            prevPending={prevMonthStats.pending}
+            sentiment={sentiment}
+            previousMonthLabel={previousMonthLabel}
+            onSelectStat={(key, label) => setSelectedStat({ key, label })}
+          />
 
           <WordCloudCard
             words={wordFrequency}
@@ -240,6 +247,7 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
           reviewsAsOfEnd={reviewsAsOfEnd}
           reviewsInMonth={reviewsInCurrentMonth}
           sourceSummary={sourceSummary}
+          onPickReview={pickReview}
           onClose={() => setSelectedStat(null)}
         />
       )}

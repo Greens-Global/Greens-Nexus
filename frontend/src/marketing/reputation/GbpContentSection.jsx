@@ -76,7 +76,7 @@ export default function GbpContentSection({
   })()
 
   return (
-    <div style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)' }}>
+    <div style={{ borderTop: '1px solid ' + C.gray200, paddingTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900 }}>Manage Your Business Listing</h3>

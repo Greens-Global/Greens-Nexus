@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pencil, Trash2, ExternalLink, Check } from 'lucide-react'
+import { Pencil, ExternalLink, Check } from 'lucide-react'
 import { api } from '../../api'
 import NewButton from '../../components/NewButton'
+import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton'
 import AsyncSection, { SkeletonBlocks } from '../../components/AsyncState'
 import { formatDate } from '../../lib/datetime'
 import { C } from '../theme'
@@ -18,10 +19,11 @@ const CTA_TYPES = [
   { key: 'CALL', label: 'Call Now' },
 ]
 const CTA_LABEL = Object.fromEntries(CTA_TYPES.map((c) => [c.key, c.label]))
+// A post's state is plain colored words on its own line (Neil, 11/17/2026).
 const STATE_STYLE = {
-  LIVE: { label: 'Live', background: C.emerald50, color: C.emerald700 },
-  PROCESSING: { label: 'Processing', background: C.amber50, color: C.amber700 },
-  REJECTED: { label: 'Rejected by Google', background: C.red50, color: C.red700 },
+  LIVE: { label: 'Live', color: C.emerald700 },
+  PROCESSING: { label: 'Processing', color: C.amber700 },
+  REJECTED: { label: 'Rejected by Google', color: C.red700 },
 }
 
 const btn = {
@@ -70,7 +72,7 @@ function PostForm({ location, post, onSaved, onCancel }) {
   }
 
   return (
-    <div style={{ border: '1px solid ' + C.gray200, borderRadius: 10, padding: 12, marginBottom: 12, background: C.gray50 }}>
+    <div style={{ padding: '4px 0 12px', marginBottom: 12, borderBottom: '1px solid ' + C.gray100 }}>
       <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={4} aria-label="Post text"
                 placeholder="What's new at this location - a special, an update, an event. It shows on the Google profile."
                 style={{ ...input, resize: 'vertical', marginBottom: 4 }} />
@@ -121,14 +123,19 @@ function PostForm({ location, post, onSaved, onCancel }) {
 
 // Posts on one location's Google profile ("What's new"): publish, edit the
 // text and button, delete. Who did each is in the location's History.
-export default function GooglePostsTab({ location, canEdit }) {
+// `startNew` opens the New Post form once (Manage > Google Posts); `onStarted`
+// tells the caller it was used, so a later remount does not open it again.
+export default function GooglePostsTab({ location, canEdit, startNew = false, onStarted }) {
   const [posts, setPosts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null)      // 'new' | post id
-  const [confirming, setConfirming] = useState('')
-  const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  useEffect(() => {
+    if (!startNew) return
+    if (canEdit) setEditing('new')
+    onStarted?.()
+  }, [startNew, canEdit, onStarted])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -144,18 +151,12 @@ export default function GooglePostsTab({ location, canEdit }) {
 
   useEffect(() => { load() }, [load])
 
+  // Held on the row (one post, gone from Google for good); a refusal shows
+  // under the button.
   async function remove(id) {
-    setBusy(id)
     setErr('')
-    try {
-      await api.deleteGbpPost(location.key, id)
-      setPosts((ps) => ps.filter((p) => p.id !== id))
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy('')
-      setConfirming('')
-    }
+    await api.deleteGbpPost(location.key, id)
+    setPosts((ps) => ps.filter((p) => p.id !== id))
   }
 
   return (
@@ -180,7 +181,7 @@ export default function GooglePostsTab({ location, canEdit }) {
         skeleton={<SkeletonBlocks count={2} height={70} />}
         emptyContent={<div style={{ fontSize: 13, color: C.gray400, padding: '16px 0' }}>No posts on this Google profile yet.</div>}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
           {posts.map((p) => {
             if (editing === p.id) {
               return (
@@ -190,11 +191,11 @@ export default function GooglePostsTab({ location, canEdit }) {
             }
             const st = STATE_STYLE[p.state]
             return (
-              <div key={p.id} style={{ display: 'flex', gap: 12, border: '1px solid ' + C.gray100, borderRadius: 10, padding: 12 }}>
+              <div key={p.id} style={{ display: 'flex', gap: 12, borderTop: '1px solid ' + C.gray100, padding: '12px 0' }}>
                 {p.imageUrl && <img src={p.imageUrl} alt="" referrerPolicy="no-referrer" style={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }} />}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                    {st && <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 500, background: st.background, color: st.color }}>{st.label}</span>}
+                    {st && <span style={{ fontSize: 12, fontWeight: 500, color: st.color }}>{st.label}</span>}
                     <span style={{ fontSize: 12, color: C.gray400 }}>{formatDate(p.createdAt)}</span>
                     {p.ctaType && <span style={{ fontSize: 12, color: C.gray500 }}>&middot; {CTA_LABEL[p.ctaType] || p.ctaType} button</span>}
                   </div>
@@ -202,18 +203,11 @@ export default function GooglePostsTab({ location, canEdit }) {
                   <p style={{ fontSize: 13, color: C.gray700, whiteSpace: 'pre-wrap', margin: 0 }}>{p.summary}</p>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                     {p.searchUrl && <a href={p.searchUrl} target="_blank" rel="noreferrer" style={{ ...btn, textDecoration: 'none' }}><ExternalLink size={12} />View on Google</a>}
-                    {canEdit && confirming !== p.id && (
+                    {canEdit && (
                       <>
                         <button onClick={() => setEditing(p.id)} style={btn}><Pencil size={12} />Edit</button>
-                        <button onClick={() => setConfirming(p.id)} style={btn}><Trash2 size={12} />Delete</button>
-                      </>
-                    )}
-                    {canEdit && confirming === p.id && (
-                      <>
-                        <button onClick={() => remove(p.id)} disabled={busy === p.id} style={{ ...btn, border: 'none', background: C.red600, color: C.white }}>
-                          {busy === p.id ? 'Deleting...' : 'Delete From Google'}
-                        </button>
-                        <button onClick={() => setConfirming('')} style={{ ...btn, border: 'none', background: 'transparent' }}>Cancel</button>
+                        <HoldButton label="Delete Post" doneLabel="Deleted" size="sm" holdMs={HOLD_RECORD_MS}
+                                    fallbackMessage="Delete this post from Google? It cannot be brought back." onConfirm={() => remove(p.id)} />
                       </>
                     )}
                   </div>
