@@ -11248,6 +11248,38 @@ def set_rounding(body: RoundingIn, company: str = "", user: dict = Depends(requi
     return _pay_rule_payload(db, _ROUNDING_KEY, _rounding_cfg(db, cid), cid, user)
 
 
+# ── Time Sheet Approval Due (Neil, 12/02/2026, timesheet_approve_due.py) ─────
+# How long after a period ends its Time Sheet must be approved, and by what
+# time of day - the default and each company's own, like the pay rules.
+
+@router.get("/payroll/approval-due")
+def get_approval_due(company: str = "", user: dict = Depends(require_team_read), db: Session = Depends(get_db)):
+    import timesheet_approve_due
+    cid = _pay_company(db, company, user)
+    return _pay_rule_payload(db, timesheet_approve_due.KEY, timesheet_approve_due.settings(db, cid), cid, user)
+
+
+class ApprovalDueIn(BaseModel):
+    days: int = 2
+    time: str = "17:00"
+    reset: bool = False
+
+
+@router.put("/payroll/approval-due")
+def set_approval_due(body: ApprovalDueIn, company: str = "", user: dict = Depends(require_administrator),
+                     db: Session = Depends(get_db)):
+    import timesheet_approve_due
+    cid = _pay_company(db, company, user)
+    if not (body.reset and cid):
+        if not 0 <= int(body.days) <= timesheet_approve_due.MAX_DAYS:
+            raise HTTPException(400, f"Choose 0 to {timesheet_approve_due.MAX_DAYS} days after the period ends.")
+        if timesheet_approve_due.clean({"time": body.time})["time"] != (body.time or "").strip().zfill(5):
+            raise HTTPException(400, "Choose a time of day.")
+    cfg = timesheet_approve_due.clean({"days": body.days, "time": body.time})
+    _save_pay_rule(db, timesheet_approve_due.KEY, cfg, cid, body.reset, user)
+    return _pay_rule_payload(db, timesheet_approve_due.KEY, timesheet_approve_due.settings(db, cid), cid, user)
+
+
 # ── India Contractor Policy (Neil, Oct 27 2026, india_contractor_pay.py) ─────
 # Per company: the switch (on by default for an India company) and Policy
 # Starts (11/01/2026 by default - months that start before it keep the old
