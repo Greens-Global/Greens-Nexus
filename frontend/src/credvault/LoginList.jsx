@@ -179,13 +179,10 @@ function Sentence({ counts, view, onView, everyone, waiting, onWaiting, personal
       )}
       {/* Personal Vault is a phrase of the sentence (Pranshu, 12/03/2026: "we can't actually see where is personal"). */}
       {personal && (
-        <span>
-          <span aria-hidden="true"> - </span>
-          <button type="button" className="cv-sum-btn" data-personal-phrase="" aria-pressed={view === "personal"} onClick={() => onView(view === "personal" ? "all" : "personal")}
-            title="Your own passwords - private to you, encrypted in this browser">
-            <Lock size={12} style={{ verticalAlign: -1 }} aria-hidden="true" /> Personal Vault
-          </button>
-        </span>
+        <button type="button" className="cv-vault-btn" data-personal-phrase="" aria-pressed={view === "personal"} onClick={() => onView(view === "personal" ? "all" : "personal")}
+          title="Your own passwords - private to you, encrypted in this browser">
+          <Lock size={13} aria-hidden="true" /> Personal Vault
+        </button>
       )}
     </span>
   );

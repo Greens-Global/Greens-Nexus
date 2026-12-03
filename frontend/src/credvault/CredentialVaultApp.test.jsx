@@ -64,7 +64,7 @@ describe('Passwords', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(document.querySelector('.cv-kpi, .cv-chip, .cv-health')).toBeNull();
     // Olive owns Stripe (no backup owner); Ben asks for it; Jira is not hers to open.
-    expect(sentence().textContent).toBe('1 you can open - 1 yours - 1 has no backup owner - 1 request waiting -  Personal Vault');
+    expect(sentence().textContent).toBe('1 you can open - 1 yours - 1 has no backup owner - 1 request waiting Personal Vault');
     expect(screen.getByText(/Verified until/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Personal Vault' })).toBeTruthy();       // the sentence's last phrase
   });
@@ -142,7 +142,7 @@ describe('Passwords', () => {
     calls.cvCredentials.mockResolvedValue([mine, { ...mine, id: 'c4', name: 'Bank', owner: 'ben@x.com', backupOwner: 'ben@x.com', access: 'department', canEdit: false, rotatedDays: 120 }, theirs]);
     render(<CredentialVaultApp />);
     await ready();
-    expect(sentence().textContent).toBe('2 you can open - 1 yours - 1 needs attention - 1 has no backup owner - 1 request waiting -  Personal Vault');
+    expect(sentence().textContent).toBe('2 you can open - 1 yours - 1 needs attention - 1 has no backup owner - 1 request waiting Personal Vault');
     expect(within(row('c4')).getByText('rotation 30 days overdue').className).toContain('tone-bad');   // a state is words on the row
     fireEvent.click(screen.getByRole('button', { name: '1 needs attention' }));
     expect(row('c1')).toBeNull();
