@@ -13,6 +13,12 @@ router = APIRouter(prefix="/marketing/insights", tags=["Marketing - Insights"],
                    dependencies=[Depends(get_current_user), Depends(require_module_grant("marketing", "viewer"))])
 
 
+@router.get("/summary")
+def summary(db: Session = Depends(get_db)):
+    """Cubby's lead figures for the Marketing Analyst and the alerts bell."""
+    return marketing_insights.summary(db)
+
+
 @router.get("")
 def insights(start: str, end: str, facility: str = "", db: Session = Depends(get_db)):
     try:

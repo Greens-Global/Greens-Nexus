@@ -25,10 +25,14 @@ import { filterByRange as insFilterByRange, sumLeadTotals } from '../insights/ag
 // Sample and real never mix: with anything connected, or with `samples` off
 // (production), an alert comes from real figures or not at all. Leads have no
 // real source yet, so the lead goal alert is sample-only.
-export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null, samples = true }) {
+//
+// `leads` is Cubby's lead summary (GET /marketing/insights/summary): leads still
+// New in Cubby after a few days ring the bell.
+export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null, leads = null, samples = true }) {
   const real = gbp?.connected ? gbp : null
   const realAds = ads?.connected ? ads : null
-  const sample = samples && !real && !realAds
+  const realLeads = leads?.connected ? leads : null
+  const sample = samples && !real && !realAds && !realLeads
   const alerts = []
   const month = thisMonth()
 
@@ -111,6 +115,17 @@ export function computeAlerts({ monthlyBudget, leadGoal, gbp = null, ads = null,
       title: 'Listing photos need refreshing',
       message: `${staleProperties.length} propert${staleProperties.length === 1 ? 'y hasn\'t' : 'ies haven\'t'} added a new Business Profile photo in 60+ days.`,
       tab: 'listings',
+    })
+  }
+
+  const waiting = realLeads?.staleNew?.count || 0
+  if (waiting > 0) {
+    alerts.push({
+      id: 'leads-waiting',
+      severity: realLeads.staleNew.oldestDays >= 7 ? 'critical' : 'warning',
+      title: 'Leads waiting for a first reply',
+      message: `${waiting} lead${waiting === 1 ? ' is' : 's are'} still New in Cubby after ${realLeads.staleNew.days}+ days - the oldest ${realLeads.staleNew.oldestDays} days.`,
+      tab: 'leads',
     })
   }
 

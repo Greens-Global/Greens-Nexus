@@ -27,7 +27,7 @@ import { DateField } from '../../tasks/components';
 import HoldButton from '../../ui/HoldButton';
 import { isBypassing } from '../../lib/dialogGuard';
 import { ExceptionsButton, ExceptionsPanel, MonthNotePanel, clearNoteDrafts } from './MreExceptions';
-import { buildExceptions, exceptionsTable, fixBody, lineItems, mergeMonthNotes, monthNotesText, noteLine, summarizeNotes, taskDefaults, withMonthNotes } from './mreExceptions';
+import { buildExceptions, exceptionsTable, fixBody, lineItems, mergeMonthNotes, monthNotesText, noteLine, summarizeNotes, taskDefaults, withMonthNotes } from './mreExceptionsModel';
 import { TaskComposer } from '../../forms/entryMounts';
 
 export { CUSTOM_MAX_MONTHS, frequencyLabel, stepMonths };
@@ -654,7 +654,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   };
 
   // 12/02/2026 (Neil): Exceptions - the months that are off for the entities
-  // and the period picked, sorted by what there is to do (mreExceptions.js).
+  // and the period picked, sorted by what there is to do (mreExceptionsModel.js).
   // The count on the button is the months that need a person.
   const [excOpen, setExcOpen] = useState(false);
   const [excBusy, setExcBusy] = useState(false);

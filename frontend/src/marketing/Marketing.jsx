@@ -18,6 +18,7 @@ import { generateInsights, realInsights } from './insights/insightEngine';
 import { buildAccountWideInsightInput } from './insights/buildAccountWideInsightInput';
 import { useGbpSummary, useGbpPermissions } from './gbp/useGbp';
 import { useAdsSummary } from './googleAds/useAds';
+import { useLeadSummary } from './shared/useLeadSummary';
 import { api } from '../api';
 
 // Ported 1:1 from the standalone "Marketing Module Nexus" export (src/pages/
@@ -56,6 +57,8 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   const gbpSummary = useGbpSummary();
   // Real Google Ads spend once Google Ads is connected (null until then).
   const adsSummary = useAdsSummary();
+  // Cubby's lead figures (null until Cubby has synced).
+  const leadSummary = useLeadSummary();
   const { canReply: canSaveBudgets } = useGbpPermissions();
 
   // Budgets saved on the server. Until someone saves one, real figures have
@@ -78,18 +81,18 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   const totalLeadGoal = useMemo(() => Object.values(leadGoalByProperty).reduce((a, b) => a + b, 0), [leadGoalByProperty]);
 
   const allAlerts = useMemo(
-    () => computeAlerts({ monthlyBudget: totalMonthlyBudget, leadGoal: totalLeadGoal, gbp: gbpSummary, ads: adsSummary, samples: SHOW_SAMPLES }),
-    [totalMonthlyBudget, totalLeadGoal, gbpSummary, adsSummary],
+    () => computeAlerts({ monthlyBudget: totalMonthlyBudget, leadGoal: totalLeadGoal, gbp: gbpSummary, ads: adsSummary, leads: leadSummary, samples: SHOW_SAMPLES }),
+    [totalMonthlyBudget, totalLeadGoal, gbpSummary, adsSummary, leadSummary],
   );
   const alerts = useMemo(() => allAlerts.filter(a => !dismissedAlertIds.has(a.id)), [allAlerts, dismissedAlertIds]);
   const insights = useMemo(
     () => {
-      const all = generateInsights(buildAccountWideInsightInput({ monthlyBudgetByProperty, leadGoalByProperty, gbp: gbpSummary, ads: adsSummary }));
+      const all = generateInsights(buildAccountWideInsightInput({ monthlyBudgetByProperty, leadGoalByProperty, gbp: gbpSummary, ads: adsSummary, leads: leadSummary }));
       // Once anything real is connected (and always on production) the
       // Analyst speaks only about the real figures.
-      return SHOW_SAMPLES && !gbpSummary && !adsSummary ? all : realInsights(all, { gbp: gbpSummary, ads: adsSummary });
+      return SHOW_SAMPLES && !gbpSummary && !adsSummary && !leadSummary ? all : realInsights(all, { gbp: gbpSummary, ads: adsSummary, leads: leadSummary });
     },
-    [monthlyBudgetByProperty, leadGoalByProperty, gbpSummary, adsSummary],
+    [monthlyBudgetByProperty, leadGoalByProperty, gbpSummary, adsSummary, leadSummary],
   );
 
   const changeMonthlyBudget = (facility, value) => setSavedBudgets(prev => ({ ...(prev || sampleBudgets), [facility]: value }));

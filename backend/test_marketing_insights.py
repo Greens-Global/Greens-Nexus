@@ -98,6 +98,29 @@ class Report(unittest.TestCase):
         st = self.run_report()["status"]
         self.assertEqual((st["cubby"], st["ads"], st["gbp"], st["cubbySyncedAt"]), (True, True, True, "2026-11-30T11:00:00+00:00"))
 
+    def test_summary_for_the_analyst(self):
+        from datetime import date, datetime, timezone
+        s = mi.summary(self.db, today=date(2026, 11, 5), now=datetime(2026, 12, 3, 12, tzinfo=timezone.utc))
+        # 11/01-11/05 against 10/01-10/05: one lead now, none then.
+        self.assertEqual((s["leads"], s["prevFrom"], s["prevTo"]), ({"current": 1, "previous": 0}, "2026-10-01", "2026-10-05"))
+        self.assertEqual(s["moveIns"], {"current": 0, "previous": 1})
+        self.assertEqual(s["spend"], {"current": 45.25, "previous": 10})
+        # The last 90 days, by property; Unassigned and properties with no lead are left out.
+        self.assertEqual({p["name"]: (p["leads"], p["moveIns"]) for p in s["propertyRows"]},
+                         {"Greens Murrieta": (1, 0), "Greens Fresno": (1, 2)})
+        # Still New after 3 full days at noon 12/03: 11/03 and 10/15 - not 11/30 11 PM (2 days),
+        # not 12/01, not the disabled site.
+        self.assertEqual(s["staleNew"], {"count": 2, "oldestDays": 49, "days": 3})
+
+    def test_summary_waits_for_cubby(self):
+        db = database.SessionLocal()
+        try:
+            db.query(models.CubbyFacility).update({"enabled": False})
+            self.assertEqual(mi.summary(db), {"connected": False})
+        finally:
+            db.rollback()
+            db.close()
+
     def test_bad_ranges_are_refused(self):
         for a, b in (("2026-11-30", "2026-11-01"), ("nope", "2026-11-01"), ("2023-01-01", "2026-11-01")):
             with self.assertRaises(GbpError):

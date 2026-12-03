@@ -321,7 +321,9 @@ def _payable(db: Session, month: str, live: dict) -> tuple:
 def month_view(db: Session, month: str) -> dict:
     check_month(month)
     s = get_settings(db)
-    crew = [p for p in people(db, s) if p["eligible"]]
+    everyone = people(db, s)
+    crew = [p for p in everyone if p["eligible"]]
+    outside = [p for p in everyone if not p["eligible"]]
     report = db.get(models.ReviewBonusReport, month)
     M = models.ReviewBonusMention
     base = {"month": month, "settings": {k: s[k] for k in ("startMonth", "amountCents", "monthlyCap", "emailOn")},
@@ -358,7 +360,9 @@ def month_view(db: Session, month: str) -> dict:
         if mentions or open_ones:
             rows.append({**r, "mentions": open_ones + mentions})
         elif this_month and not decided:
-            others.append({**r, "mentions": []})
+            # Who it names that the settings leave out, so a missing department is plain to see.
+            named = [f["name"] for f in find_names(r["text"], on_staff(outside, r["day"])) if f["how"] != "Similar spelling"]
+            others.append({**r, "mentions": [], "notEligible": named})
     good, bad = _payable(db, month, {r["id"] for r in live})
     return {**base, "closed": None, "rows": rows, "others": others, "undecided": undecided,
             "dropped": [f"{m.employee_name}, {export.us_date(m.reviewed_on)}" for m in bad],
