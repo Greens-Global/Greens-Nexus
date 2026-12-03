@@ -101,7 +101,7 @@ export const GBP_BAR = {
   countText: (st) => `${st.locationCount} location${st.locationCount === 1 ? '' : 's'}`,
 }
 
-// The real review summary behind Marketing's alerts bell and Marketing Analyst.
+// The real review summary behind the Findings on Insights.
 // null while loading, when Google is not connected, or without the grant -
 // callers then keep the sample figures.
 export function useGbpSummary() {

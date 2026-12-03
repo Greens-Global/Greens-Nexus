@@ -123,14 +123,19 @@ function PostForm({ location, post, onSaved, onCancel }) {
 
 // Posts on one location's Google profile ("What's new"): publish, edit the
 // text and button, delete. Who did each is in the location's History.
-// `newKey` changing opens the New Post form (Manage > Google Posts).
-export default function GooglePostsTab({ location, canEdit, newKey = 0 }) {
+// `startNew` opens the New Post form once (Manage > Google Posts); `onStarted`
+// tells the caller it was used, so a later remount does not open it again.
+export default function GooglePostsTab({ location, canEdit, startNew = false, onStarted }) {
   const [posts, setPosts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null)      // 'new' | post id
   const [err, setErr] = useState('')
-  useEffect(() => { if (newKey && canEdit) setEditing('new') }, [newKey, canEdit])
+  useEffect(() => {
+    if (!startNew) return
+    if (canEdit) setEditing('new')
+    onStarted?.()
+  }, [startNew, canEdit, onStarted])
 
   const load = useCallback(async () => {
     setLoading(true)

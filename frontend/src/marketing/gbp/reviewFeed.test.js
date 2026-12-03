@@ -11,7 +11,7 @@ describe('toReputationReviews', () => {
   it('maps a Google review into the sample review shape', () => {
     const [r] = toReputationReviews([row({ replied: true, repliedAt: '2026-11-03T16:00:00Z' })])
     expect(r).toEqual({
-      id: 'a', platform: 'Google', customer: 'Ana B', rating: 5, text: 'Clean and safe', facility: 'Greens Fresno',
+      id: 'a', platform: 'Google', customer: 'Ana B', reviewer: 'Ana B', rating: 5, text: 'Clean and safe', facility: 'Greens Fresno',
       date: '2026-11-02T10:00:00Z', sentiment: 'Positive', status: 'Posted', responseHours: 30,
     })
   })
@@ -19,7 +19,7 @@ describe('toReputationReviews', () => {
   it('keeps unreplied reviews pending, names the anonymous and drops unrated rows', () => {
     const out = toReputationReviews([row({ reviewer: '', rating: 2 }), row({ id: 'b', rating: 0 }), row({ id: 'c', createdAt: '' })])
     expect(out).toHaveLength(1)
-    expect(out[0]).toMatchObject({ customer: 'Google User', sentiment: 'Negative', status: 'Awaiting Reply', responseHours: null })
+    expect(out[0]).toMatchObject({ customer: 'Google User', reviewer: '', sentiment: 'Negative', status: 'Awaiting Reply', responseHours: null })
   })
 
   it('never reports a negative response time', () => {

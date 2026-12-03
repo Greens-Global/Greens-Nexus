@@ -206,16 +206,18 @@ function ReviewItem({ review, location, canReply, onChange }) {
 // in Nexus did each - Google itself shows every reply as the owner's.
 // The split and the search may be held by the caller (the Reputation word
 // cloud sets them); the search runs on the server, across every review.
-export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats = true, filter: filterProp, onFilterChange, query: queryProp, onQueryChange }) {
+export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats = true, filter: filterProp, onFilterChange, query: queryProp, onQueryChange, locationKey: locationProp, onLocationChange }) {
   const [locations, setLocations] = useState([])
   const [ownFilter, setOwnFilter] = useState('no')
   const [ownQuery, setOwnQuery] = useState('')
+  const [ownLocation, setOwnLocation] = useState('')
   const filter = filterProp ?? ownFilter
   const setFilter = onFilterChange || setOwnFilter
   const query = queryProp ?? ownQuery
   const setQuery = onQueryChange || setOwnQuery
+  const locationKey = locationProp ?? ownLocation
+  const setLocationKey = onLocationChange || setOwnLocation
   const [search, setSearch] = useState(query.trim())
-  const [locationKey, setLocationKey] = useState('')
   const [data, setData] = useState({ total: 0, counts: { all: 0, unreplied: 0, replied: 0 }, reviews: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')

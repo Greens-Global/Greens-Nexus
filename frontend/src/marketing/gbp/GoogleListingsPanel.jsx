@@ -209,7 +209,7 @@ function EditListingModal({ location, onClose, onSaved }) {
                 <div key={d.day} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
                   <span style={{ width: 90, color: C.gray700 }}>{DAY_LABEL[d.day]}</span>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.gray600 }}>
-                    <input type="checkbox" checked={d.closed} onChange={(e) => setDay(i, { closed: e.target.checked })} />Closed
+                    <input type="checkbox" checked={d.closed} onChange={(e) => setDay(i, { closed: e.target.checked })} aria-label={`${DAY_LABEL[d.day]} closed`} />Closed
                   </label>
                   {!d.closed && (
                     <>
@@ -273,16 +273,22 @@ function stalePhotos(location) {
   return Date.now() - new Date(location.lastPhotoAt).getTime() > STALE_PHOTO_DAYS * 86400000
 }
 
-function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
+function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0, onPostsShown }) {
   const { properties } = useContext(MarketingLive)
   const [tab, setTab] = useState('listing')
+  const [startNew, setStartNew] = useState(false)
+  const newStarted = useCallback(() => setStartNew(false), [])
   const cardRef = useRef(null)
-  // Manage > Google Posts: this card on Posts, in view, its New Post form open.
+  // Manage > Google Posts: this card on Posts, in view, its New Post form
+  // open - ONCE. The panel forgets the request, the Posts tab forgets
+  // startNew, so a remount (Sync Now, a search, a tab switch) stays put.
   useEffect(() => {
     if (!postsKey) return
     setTab('posts')
+    setStartNew(true)
     cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-  }, [postsKey])
+    onPostsShown?.()
+  }, [postsKey, onPostsShown])
   const [editing, setEditing] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [mapErr, setMapErr] = useState('')
@@ -350,7 +356,7 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
         })}
       </div>
 
-      {tab === 'posts' && <GooglePostsTab location={location} canEdit={canPost} newKey={postsKey} />}
+      {tab === 'posts' && <GooglePostsTab location={location} canEdit={canPost} startNew={startNew} onStarted={newStarted} />}
       {tab === 'photos' && (
         <GooglePhotosTab location={location} canEdit={canPost}
                          onCountChange={(n) => onChange({ ...location, photoCount: n })} />
@@ -462,6 +468,7 @@ export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, a
     setQuery('')
     setPostsFor({ id: target.id, key: postsAsked })
   }, [postsAsked, loading, locations, property])
+  const postsShown = useCallback(() => setPostsFor({ id: '', key: 0 }), [])
 
   const q = query.trim().toLowerCase()
   const shown = q
@@ -500,7 +507,7 @@ export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, a
       <div>
         {shown.map((l) => (
           <LocationCard key={l.id} location={l} canEdit={canEdit} canPost={canPost} onChange={replace}
-                        postsKey={postsFor.id === l.id ? postsFor.key : 0} />
+                        postsKey={postsFor.id === l.id ? postsFor.key : 0} onPostsShown={postsShown} />
         ))}
         {shown.length === 0 && <div style={{ fontSize: 13, color: C.gray500, padding: '16px 0' }}>No locations match.</div>}
       </div>

@@ -31,6 +31,8 @@ vi.mock('../../api', () => ({
     createGbpPost: vi.fn(),
   },
 }));
+// HoldButton's click fallback (no press behind the click) asks this confirm.
+vi.mock('../../ui/dialog', () => ({ dialog: { confirm: vi.fn(async () => true), undo: vi.fn() } }));
 vi.mock('../../contexts/RoleContext', () => ({
   useRole: () => ({ can: () => true, canAccessModule: () => true }),
 }));
@@ -126,6 +128,16 @@ describe('GbpTab', () => {
     expect(sample).not.toHaveBeenCalled();
   });
 
+  it('on production without the Marketing grant says so plainly, no samples', async () => {
+    flags.samples = false;
+    api.getGbpStatus.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    const sample = vi.fn(() => <p>SAMPLE PAGE</p>);
+    render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={sample} />);
+    expect(await screen.findByText('Google Business Profile needs the Marketing access grant - ask an administrator.')).toBeTruthy();
+    expect(screen.queryByText(/sample/i)).toBeNull();
+    expect(sample).not.toHaveBeenCalled();
+  });
+
   it('shows real reviews once connected, and a posted reply records who answered', async () => {
     api.getGbpStatus.mockResolvedValue(connected);
     api.replyGbpReview.mockImplementation(async (id, text) => ({
@@ -190,8 +202,29 @@ describe('GbpTab', () => {
     api.getGbpReviews.mockResolvedValue({ total: 1, counts: { all: 1, unreplied: 0, replied: 1 }, reviews: [replied] });
     render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
     expect(await screen.findByText('Thank you!')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Delete Reply, press and hold' })).toBeTruthy();
     expect(screen.queryByText('Delete From Google')).toBeNull();
+    // Refused first: the reason shows under the button and the reply stays.
+    api.deleteGbpReply.mockRejectedValueOnce(new Error('Google refused the change.')).mockResolvedValueOnce({});
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Reply, press and hold' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Google refused the change.');
+    expect(screen.getByText('Thank you!')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Reply, press and hold' }));
+    await waitFor(() => expect(api.deleteGbpReply).toHaveBeenCalledTimes(2));
+    expect(api.deleteGbpReply).toHaveBeenLastCalledWith('rv2');
+    await waitFor(() => expect(screen.queryByText('Thank you!')).toBeNull());
+  });
+
+  it('a review with no reviewer name picked in a sheet searches nothing and clears the location', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    api.getGbpReviewFeed.mockResolvedValue({ ...feed, reviews: feed.reviews.map((r) => (r.id === 'rv1' ? { ...r, reviewer: '' } : r)) });
+    render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    await screen.findByText('The gate was broken.');
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: '222' } });
+    await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ location: '222' })));
+    fireEvent.click(screen.getByRole('button', { name: '2 waiting for a reply' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the review from Google User' }));
+    await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ replied: 'no', location: '', q: '' })));
+    expect(screen.getByLabelText('Search reviews').value).toBe('');
   });
 
   it('shows each listing with its review link on Business Profile', async () => {
@@ -232,6 +265,18 @@ describe('GbpTab', () => {
     expect(api.getGbpPosts).toHaveBeenCalledTimes(1);
     expect(api.getGbpPosts).toHaveBeenCalledWith('333');      // the picked property's card
     expect(screen.getByLabelText('Post text')).toBeTruthy();
+    // Used once: Cancel, Photos, back to Posts - no New Post form again.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const clovisTab = (name) => screen.getAllByRole('tab', { name })[1];
+    fireEvent.click(clovisTab('Photos'));
+    fireEvent.click(clovisTab('Posts'));
+    expect(await screen.findByText('Fall special: first month free')).toBeTruthy();
+    expect(screen.queryByLabelText('Post text')).toBeNull();
+    // A search that hides and re-shows the card does not open it either.
+    fireEvent.change(screen.getByLabelText('Find a location'), { target: { value: 'fresno' } });
+    fireEvent.change(screen.getByLabelText('Find a location'), { target: { value: '' } });
+    expect(screen.getAllByRole('tab', { name: 'Listing' })[1].getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByLabelText('Post text')).toBeNull();
   });
 
   it('finds a location by name as you type', async () => {
@@ -260,6 +305,26 @@ describe('GbpTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save to Google/ }));
     await waitFor(() => expect(api.updateGbpListing).toHaveBeenCalledWith('222', {
       regularHours: { periods: [{ openDay: 'MONDAY', openTime: { hours: 8, minutes: 30 }, closeDay: 'MONDAY', closeTime: { hours: 18, minutes: 45 } }] },
+    }));
+  });
+
+  it('reads 12:00 AM as midnight and 12:00 PM as noon, and a day can be closed', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    api.updateGbpListing.mockImplementation(async (key, changes) => ({ ...location, ...changes }));
+    render(<GbpTab tab="listings" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Edit Listing/ }));
+    fireEvent.click(await screen.findByLabelText('Monday closed'));
+    expect(screen.queryByLabelText('Monday opens')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Tuesday closed'));
+    const opens = screen.getByLabelText('Tuesday opens');
+    fireEvent.change(opens, { target: { value: '00:00' } });
+    expect(opens.selectedOptions[0].textContent).toBe('12:00 AM');
+    const closes = screen.getByLabelText('Tuesday closes');
+    fireEvent.change(closes, { target: { value: '12:00' } });
+    expect(closes.selectedOptions[0].textContent).toBe('12:00 PM');
+    fireEvent.click(screen.getByRole('button', { name: /Save to Google/ }));
+    await waitFor(() => expect(api.updateGbpListing).toHaveBeenCalledWith('222', {
+      regularHours: { periods: [{ openDay: 'TUESDAY', openTime: {}, closeDay: 'TUESDAY', closeTime: { hours: 12 } }] },
     }));
   });
 
@@ -295,6 +360,46 @@ describe('GbpTab', () => {
     document.body.dispatchEvent(paste);
     expect(await screen.findByAltText('Photo to upload')).toBeTruthy();
     expect(screen.getByText(/shot\.png/)).toBeTruthy();
+    expect(paste.defaultPrevented).toBe(true);
+    // A paste into a text box, or inside a sheet over the page, is left alone.
+    const other = new File([new Uint8Array(20 * 1024)], 'other.png', { type: 'image/png' });
+    const pasteOn = (el) => {
+      const e = new Event('paste', { bubbles: true, cancelable: true });
+      e.clipboardData = { items: [{ type: 'image/png', getAsFile: () => other }] };
+      el.dispatchEvent(e);
+      return e;
+    };
+    const text = document.createElement('input');
+    const sheet = document.createElement('div');
+    sheet.setAttribute('role', 'dialog');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    sheet.appendChild(box);
+    document.body.append(text, sheet);
+    expect(pasteOn(text).defaultPrevented).toBe(false);
+    expect(pasteOn(box).defaultPrevented).toBe(false);
+    expect(screen.queryByText(/other\.png/)).toBeNull();
+    text.remove(); sheet.remove();
+  });
+
+  it('with two Add Photo areas open, one paste goes only to the newest', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    const second = { ...location, id: 'locations/333', key: '333', title: 'Greens Storage Clovis' };
+    api.getGbpLocations.mockResolvedValue([location, second]);
+    render(<GbpTab tab="listings" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    await screen.findByText('Greens Storage Clovis', { selector: 'span' });
+    for (const t of screen.getAllByRole('tab', { name: 'Photos' })) fireEvent.click(t);
+    const adds = await screen.findAllByRole('button', { name: /Add Photo/ });
+    expect(adds).toHaveLength(2);
+    fireEvent.click(adds[0]);
+    fireEvent.click(adds[1]);
+    URL.createObjectURL = vi.fn(() => 'blob:pasted');
+    URL.revokeObjectURL = vi.fn();
+    const file = new File([new Uint8Array(20 * 1024)], 'shot.png', { type: 'image/png' });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    paste.clipboardData = { items: [{ type: 'image/png', getAsFile: () => file }] };
+    document.body.dispatchEvent(paste);
+    expect(await screen.findAllByAltText('Photo to upload')).toHaveLength(1);
   });
 
   it('the dev sample Reputation page says its figures in a sentence, with suggested replies and no AI wording', async () => {

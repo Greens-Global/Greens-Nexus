@@ -242,7 +242,7 @@ const TOPIC_LABELS = {
   unitSize: 'unit sizing',
 }
 
-// Reused by the Insights Marketing Analyst rules to explain *why* a rating or
+// Reused by the Findings on Insights to explain *why* a rating or
 // sentiment shift happened - tallies which storage-industry topics show up
 // most often across a set of review texts (excluding the generic fallback).
 export function topicFrequency(reviewTexts) {

@@ -22,6 +22,7 @@ export function toReputationReviews(rows) {
         id: r.id,
         platform: 'Google',
         customer: r.reviewer || 'Google User',
+        reviewer: r.reviewer || '',   // the real name only - what the list's search can find
         rating: r.rating,
         text: r.text || '',
         facility: r.facility || '',

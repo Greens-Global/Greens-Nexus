@@ -26,6 +26,7 @@ function ConnectedReputation({ canReply, reloadKey }) {
   const feed = useGbpReviewFeed(reloadKey)
   const [filter, setFilter] = useState('no')
   const [query, setQuery] = useState('')
+  const [locationKey, setLocationKey] = useState('')
   const listRef = useRef(null)
   const charts = !feed.loading && feed.reviews?.length > 0
   const locationNames = useMemo(() => [...new Set((feed.reviews || []).map((r) => r.facility))], [feed.reviews])
@@ -38,10 +39,12 @@ function ConnectedReputation({ canReply, reloadKey }) {
     }
   }
 
-  // A review picked in a stat sheet: the list searches for its reviewer.
+  // A review picked in a stat sheet: every location, searched by its reviewer
+  // (a review with no name has nothing to search by, so the split alone).
   function pickReview(review) {
     setFilter(review.status === 'Posted' ? '' : 'no')
-    setQuery(review.customer)
+    setLocationKey('')
+    setQuery(review.reviewer || '')
     listRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 
@@ -59,7 +62,8 @@ function ConnectedReputation({ canReply, reloadKey }) {
       )}
       <div ref={listRef}>
         <GoogleReviewsPanel canReply={canReply} reloadKey={reloadKey} showStats={!charts && !feed.loading}
-                            filter={filter} onFilterChange={setFilter} query={query} onQueryChange={setQuery} />
+                            filter={filter} onFilterChange={setFilter} query={query} onQueryChange={setQuery}
+                            locationKey={locationKey} onLocationChange={setLocationKey} />
       </div>
     </>
   )

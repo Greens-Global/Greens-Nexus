@@ -46,6 +46,9 @@ function checkFile(f) {
   return ''
 }
 
+// The open Add Photo areas, oldest first: a page-wide paste goes to the last.
+const pasteStack = []
+
 function AddPhoto({ location, onAdded, onCancel }) {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
@@ -64,15 +67,23 @@ function AddPhoto({ location, onAdded, onCancel }) {
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
   // Ctrl+V works anywhere on the page while this is open, not only after a
-  // click inside it; a paste into a text box is left alone.
+  // click inside it. Left alone: a paste into a text box, one already taken,
+  // and one inside a dialog or sheet over the page. With several open, only
+  // the newest Add Photo takes it.
   useEffect(() => {
+    const me = {}
+    pasteStack.push(me)
     function onPaste(e) {
-      if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return
+      if (e.defaultPrevented || pasteStack[pasteStack.length - 1] !== me) return
+      if (e.target?.closest?.('input, textarea, [contenteditable="true"], [role="dialog"], .modal-content, .nx-popup')) return
       const f = imageFromPaste(e)
       if (f) { e.preventDefault(); pick(f) }
     }
     document.addEventListener('paste', onPaste)
-    return () => document.removeEventListener('paste', onPaste)
+    return () => {
+      document.removeEventListener('paste', onPaste)
+      pasteStack.splice(pasteStack.indexOf(me), 1)
+    }
   }, [pick])
 
   async function upload() {
