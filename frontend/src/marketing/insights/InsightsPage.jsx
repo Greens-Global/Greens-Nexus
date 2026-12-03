@@ -6,6 +6,7 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
 import InsightsHeader from './InsightsHeader'
 import InsightsPanel from './InsightsPanel'
+import { findingsInput, generateFindings } from './insightEngine'
 import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
@@ -108,7 +109,9 @@ function ReviewsLine({ property }) {
   )
 }
 
-export default function InsightsPage({ liveRange, onLiveRangeChange, property, onPropertyChange, onNavigate, alerts, insights, onClearAlert, action, onClearAction }) {
+// `sources` = the connected Google summaries and the saved ad budget
+// (Marketing.jsx): { gbp, ads, monthlyBudget }, each null / 0 when not there.
+export default function InsightsPage({ liveRange, onLiveRangeChange, property, onPropertyChange, onNavigate, sources }) {
   const today = todayISO()
   const [ownRange, setOwnRange] = useState(() => lastNDays(30, today))
   const range = liveRange || ownRange
@@ -118,7 +121,6 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [compare, setCompare] = useState(null)
-  const analystRef = useRef(null)
   const topRef = useRef(null)
   const facility = property === ALL_PROPERTIES ? '' : property
 
@@ -131,12 +133,6 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
       .catch((e) => { if (live) setError(e?.message || 'Insights could not be loaded.') })
     return () => { live = false }
   }, [range.start, range.end, facility, reload])
-
-  useEffect(() => {
-    if (!action) return
-    if (action === 'view-ai-analysis') analystRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-    onClearAction?.()
-  }, [action, onClearAction])
 
   function download() {
     const t = data.totals
@@ -156,6 +152,17 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
   const p = data?.prevTotals
   const prevLabel = data ? `${formatDate(data.prevStart)} - ${formatDate(data.prevEnd)}` : ''
   const leadTotal = data ? data.sources.reduce((a, s) => a + s.leads, 0) : 0
+  const { gbp = null, ads = null, monthlyBudget = 0 } = sources || {}
+  const findings = useMemo(
+    () => generateFindings(findingsInput({ report: data, allProperties: property === ALL_PROPERTIES, gbp, ads, monthlyBudget, today })),
+    [data, property, gbp, ads, monthlyBudget, today],
+  )
+  // What the findings cover, said truthfully: Cubby's follow the range and
+  // property; the Google summaries are this month so far, every property.
+  const scopeWord = property === ALL_PROPERTIES ? 'all properties' : property
+  const monthly = gbp?.connected || ads?.connected
+  const scope = `From connected sources only - leads for ${formatRangeLabel(range)}, ${scopeWord}${monthly ? '; reviews and the ad budget for this month so far, all properties' : ''}.`
+  const connected = !!(data?.status?.cubby || gbp?.connected || ads?.connected)
 
   return (
     <div ref={topRef}>
@@ -167,18 +174,16 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
         properties={properties}
         onPropertyChange={onPropertyChange}
         onDownload={data ? download : undefined}
+        compareOptions={data ? data.properties.map((r) => r.name) : undefined}
         onCompare={setCompare}
         onNavigate={onNavigate}
-        alerts={alerts}
-        insights={insights}
-        onClearAlert={onClearAlert}
       />
 
       {error && <ErrorBanner message={error} onRetry={() => setReload((n) => n + 1)} />}
       {!data && !error && <SkeletonBlocks count={5} height={48} />}
 
       {data && (
-        <div style={{ maxWidth: 1100 }}>
+        <div>
           <p style={{ fontSize: FS.page, fontWeight: 600, color: C.gray900, margin: '4px 0 6px', lineHeight: 1.25 }}>
             {plural(t.leads, 'lead')} - {plural(t.moveIns, 'move-in')}
             {t.spend > 0 && <> - {formatCurrency(t.spend)} on ads{perLead(t) > 0 && <>, {formatCurrency(perLead(t))} a lead</>}</>}
@@ -198,7 +203,7 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
             <div key={s.source} style={{ ...hair, display: 'flex', alignItems: 'baseline', gap: 12, padding: '9px 0', fontSize: FS.body }}>
               <span style={{ flex: 1, color: C.gray900 }}>{s.source}</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', color: C.gray800 }}>{formatNumber(s.leads)}</span>
-              <span style={{ width: 56, textAlign: 'right', color: C.gray500, fontVariantNumeric: 'tabular-nums' }}>{Math.round((s.leads / leadTotal) * 100)}%</span>
+              <span style={{ width: 56, textAlign: 'right', color: C.gray500, fontVariantNumeric: 'tabular-nums' }}>{leadTotal ? Math.round((s.leads / leadTotal) * 100) : 0}%</span>
             </div>
           ))}
 
@@ -226,8 +231,8 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
         </div>
       )}
 
-      <div ref={analystRef} style={{ marginTop: 32 }}>
-        <InsightsPanel insights={insights || []} onNavigate={onNavigate} onViewMetric={() => topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />
+      <div style={{ marginTop: 32 }}>
+        <InsightsPanel insights={findings} scope={scope} connected={connected} onNavigate={onNavigate} onViewMetric={() => topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />
       </div>
 
       {compare && data && (

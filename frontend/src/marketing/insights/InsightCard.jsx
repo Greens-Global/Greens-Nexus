@@ -28,7 +28,7 @@ export default function InsightCard({ insight, onNavigate, onViewMetric }) {
         )}
       </div>
       <div style={{ fontSize: FS.label, fontWeight: 500, color: SEVERITY_COLOR[insight.severity], margin: '2px 0 6px' }}>{priorityLine(insight)}</div>
-      <p style={{ fontSize: FS.body, color: C.gray700, lineHeight: 1.45, margin: '0 0 6px', maxWidth: 820 }}>{insight.summary}</p>
+      <p style={{ fontSize: FS.body, color: C.gray700, lineHeight: 1.45, margin: '0 0 6px' }}>{insight.summary}</p>
       <button type="button" onClick={() => setShowDetails(true)} style={{ ...link, color: C.emerald700 }}>Read More</button>
       {showDetails && <InsightAnalysisModal insight={insight} onClose={() => setShowDetails(false)} />}
     </div>

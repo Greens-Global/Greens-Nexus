@@ -21,9 +21,8 @@ export default function PropertyComparisonModal({ title, rows, columns, onClose 
             <tr
               style={{
                 borderBottom: '1px solid ' + C.gray100,
-                color: C.gray400,
-                fontSize: 11,
-                textTransform: 'uppercase',
+                color: C.gray500,
+                fontSize: 12,
               }}
             >
               <th
@@ -61,7 +60,6 @@ export default function PropertyComparisonModal({ title, rows, columns, onClose 
                         border: 'none',
                         cursor: 'pointer',
                         font: 'inherit',
-                        textTransform: 'uppercase',
                       }}
                     >
                       {col.label}

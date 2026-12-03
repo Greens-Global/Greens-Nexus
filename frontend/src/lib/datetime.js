@@ -202,6 +202,13 @@ export function formatMonthYear(v, fallback = '') {
   return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(d);
 }
 
+// Month alone  ->  "September"
+export function formatMonthName(v, fallback = '') {
+  const d = toDate(v);
+  if (!d) return fallback;
+  return new Intl.DateTimeFormat('en-US', { month: 'long' }).format(d);
+}
+
 // The greeting's date line  ->  "Monday, November 2nd" (Neil, 11/02/2026:
 // the month is never abbreviated there); day-first people read
 // "Monday, 2 November".

@@ -8,11 +8,9 @@ export default function DonutCard({ title, data, centerValue, centerLabel }) {
     <div
       className="mktg-card"
       style={{
-        borderRadius: 12,
-        border: '1px solid ' + C.gray200,
-        background: C.white,
-        padding: 16,
-        boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)',
+        // A section under a hairline, never a box (Neil, 11/17/2026).
+        borderTop: '1px solid ' + C.gray100,
+        padding: '16px 0',
         height: '100%',
         fontFamily: FONT,
       }}
@@ -65,7 +63,7 @@ export default function DonutCard({ title, data, centerValue, centerLabel }) {
               </span>
               <span style={{ color: C.gray700, fontWeight: 600, paddingLeft: 16 }}>
                 {d.value.toLocaleString()}{' '}
-                <span style={{ color: C.gray500, fontWeight: 400 }}>({((d.value / total) * 100).toFixed(1)}%)</span>
+                <span style={{ color: C.gray500, fontWeight: 400 }}>({(total ? (d.value / total) * 100 : 0).toFixed(1)}%)</span>
               </span>
             </div>
           ))}

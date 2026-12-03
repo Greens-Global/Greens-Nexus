@@ -30,8 +30,13 @@ const report = {
 
 const props = {
   liveRange: { start: '2026-11-01', end: '2026-11-30' }, onLiveRangeChange: () => {},
-  property: ALL_PROPERTIES, onPropertyChange: vi.fn(), onNavigate: () => {}, alerts: [], insights: [], onClearAlert: () => {},
-  action: null, onClearAction: () => {},
+  property: ALL_PROPERTIES, onPropertyChange: vi.fn(), onNavigate: () => {}, action: null, onClearAction: () => {},
+  sources: { gbp: null, ads: null, monthlyBudget: 0 },
+};
+const gbp = {
+  connected: true, reviewCount: 120, unreplied: 0, lowStarUnreplied: 0, overdueUnreplied: 0,
+  rating: { current: 4.1, previous: 4.5 }, positivePct: { current: 80, previous: 80 },
+  recentPositiveTexts: [], recentNegativeTexts: [], platformRatings: [], stalePhotoLocations: [],
 };
 
 beforeEach(() => {
@@ -62,20 +67,37 @@ describe('InsightsPage', () => {
     expect(props.onPropertyChange).toHaveBeenCalledWith('Greens Murrieta');
   });
 
-  it('the Analyst lists findings as rows, priority in words, and opens one in full', async () => {
+  it('Findings list rows from the connected sources, priority in words, and open one in full', async () => {
     api.getMarketingInsights.mockResolvedValue(report);
-    const finding = {
-      id: 'review-rating', severity: 'High', category: 'Risk', title: 'Rating Slipped', summary: 'The rating fell to 4.1.',
-      whatHappened: 'Three 1-star reviews this month.', why: 'Gate trouble.', impact: 'Fewer calls.', actions: ['Reply to each review'],
-      metrics: [{ label: 'Rating', value: '4.1' }], generatedAt: '2026-12-03T10:00:00Z',
-    };
-    render(<InsightsPage {...props} insights={[finding]} />);
-    expect(await screen.findByText('1 finding - 1 high')).toBeTruthy();
-    expect(screen.getByText('High Priority - Risk')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Read More' }));
+    render(<InsightsPage {...props} sources={{ gbp, ads: null, monthlyBudget: 0 }} />);
+    expect(await screen.findByRole('heading', { name: 'Findings' })).toBeTruthy();
+    expect(screen.getByText('Review Rating Dropped to 4.1★')).toBeTruthy();
+    expect(screen.getByText('High Priority - Reputation')).toBeTruthy();
+    expect(screen.getByText(/leads for 11\/01\/2026 - 11\/30\/2026, all properties; reviews and the ad budget for this month so far/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Read More' })[0]);
     expect(await screen.findByText('Recommended Actions')).toBeTruthy();
-    expect(screen.getByText('Rating: 4.1')).toBeTruthy();
-    expect(screen.getByText('Generated 12/03/2026')).toBeTruthy();
+    expect(screen.queryByText(/Analyst/)).toBeNull();
+  });
+
+  it('with nothing connected, Findings say so and never show a sample finding', async () => {
+    const empty = { ...report, totals: { ...blank }, prevTotals: { ...blank }, sources: [], properties: [], status: { cubby: false, ads: false, gbp: false } };
+    api.getMarketingInsights.mockResolvedValue(empty);
+    render(<InsightsPage {...props} />);
+    expect(await screen.findByText('Nothing to report yet. Findings appear here once Cubby, Google Ads or Business Profile have figures for this range.')).toBeTruthy();
+    expect(screen.queryByText(/Leads Are Up|Leads are up|Website traffic|NPS|keyword/i)).toBeNull();
+  });
+
+  it('connected but nothing moved says so plainly', async () => {
+    api.getMarketingInsights.mockResolvedValue({ ...report, prevTotals: { ...report.totals } });
+    render(<InsightsPage {...props} />);
+    expect(await screen.findByText(/Nothing notable to report/)).toBeTruthy();
+  });
+
+  it('no lead sources never prints NaN%', async () => {
+    api.getMarketingInsights.mockResolvedValue({ ...report, sources: [{ source: 'Website', leads: 0 }] });
+    render(<InsightsPage {...props} />);
+    expect(await screen.findByText('Website')).toBeTruthy();
+    expect(screen.queryByText(/NaN/)).toBeNull();
   });
 
   it('a failed load says so with Retry', async () => {
