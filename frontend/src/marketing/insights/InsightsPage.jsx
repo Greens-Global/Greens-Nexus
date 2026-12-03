@@ -6,7 +6,7 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
 import InsightsHeader from './InsightsHeader'
 import InsightsPanel from './InsightsPanel'
-import { findingsInput, generateFindings } from './insightEngine'
+import { findingsInput, generateFindings, leadsComparable } from './insightEngine'
 import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
@@ -154,14 +154,20 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
   const leadTotal = data ? data.sources.reduce((a, s) => a + s.leads, 0) : 0
   const { gbp = null, ads = null, monthlyBudget = 0 } = sources || {}
   const findings = useMemo(
-    () => generateFindings(findingsInput({ report: data, allProperties: property === ALL_PROPERTIES, gbp, ads, monthlyBudget, today })),
-    [data, property, gbp, ads, monthlyBudget, today],
+    () => generateFindings(findingsInput({ report: data, gbp, ads, monthlyBudget, today })),
+    [data, gbp, ads, monthlyBudget, today],
   )
-  // What the findings cover, said truthfully: Cubby's follow the range and
-  // property; the Google summaries are this month so far, every property.
-  const scopeWord = property === ALL_PROPERTIES ? 'all properties' : property
-  const monthly = gbp?.connected || ads?.connected
-  const scope = `From connected sources only - leads for ${formatRangeLabel(range)}, ${scopeWord}${monthly ? '; reviews and the ad budget for this month so far, all properties' : ''}.`
+  // What the findings cover, said truthfully: Cubby's leads follow the range
+  // and property (only once they loaded and can be compared); the Google
+  // summaries are this month, every property.
+  const comparable = leadsComparable(data, today)
+  const google = [gbp?.connected && 'the Google rating against the start of this month', ads?.connected && 'Google Ads spend this month so far'].filter(Boolean)
+  const parts = [
+    comparable && `leads for ${formatRangeLabel(range)}, ${property === ALL_PROPERTIES ? 'all properties' : property}`,
+    google.length > 0 && `${google.join(' and ')}, all properties`,
+  ].filter(Boolean)
+  const shortRange = data?.status?.cubby && !comparable ? ' Leads are compared once the range ends before today or runs longer than 7 days.' : ''
+  const scope = `From connected sources only${parts.length ? ` - ${parts.join('; ')}` : ''}.${shortRange}`
   const connected = !!(data?.status?.cubby || gbp?.connected || ads?.connected)
 
   return (
@@ -232,7 +238,8 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
       )}
 
       <div style={{ marginTop: 32 }}>
-        <InsightsPanel insights={findings} scope={scope} connected={connected} onNavigate={onNavigate} onViewMetric={() => topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />
+        <InsightsPanel insights={findings} scope={scope} connected={connected}
+          loading={!data && !error} loadError={!!error} onRetry={() => setReload((n) => n + 1)} onNavigate={onNavigate} onViewMetric={() => topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />
       </div>
 
       {compare && data && (

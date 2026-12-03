@@ -20,9 +20,11 @@ const TABS = [
 // "+ New" starts something (Neil, 12/02/2026): create actions only, each
 // opened by the page that owns it. A campaign, a Facebook or an Instagram
 // post exist only on the sample pages, so they show only where samples may.
-export function newItems({ gbp = false, ads = false } = {}, showSamples = SHOW_SAMPLES) {
+// A Google Post is for those who may post (the Marketing editor grant,
+// `canPost`) and only where Business Profile is connected or samples show.
+export function newItems({ gbp = false, ads = false } = {}, showSamples = SHOW_SAMPLES, canPost = true) {
   return [
-    { key: 'google-posts', label: 'Google Post', hint: 'Publish to a Business Profile listing', Icon: MapPin, tab: 'listings' },
+    canPost && (gbp || showSamples) && { key: 'google-posts', label: 'Google Post', hint: 'Publish to a Business Profile listing', Icon: MapPin, tab: 'listings' },
     showSamples && !ads && { key: 'create-campaign', label: 'Campaign', hint: 'On the sample Ad Performance page', Icon: Megaphone, tab: 'google-ads' },
     showSamples && !gbp && { key: 'facebook-posts', label: 'Facebook Post', hint: 'On the sample Business Profile page', Icon: Share2, tab: 'listings' },
     showSamples && !gbp && { key: 'instagram-posts', label: 'Instagram Post', hint: 'On the sample Business Profile page', Icon: Camera, tab: 'listings' },
@@ -39,12 +41,12 @@ export default function MarketingTabBar({ active, onNavigate }) {
   const { canReply } = useGbpPermissions()
   const live = useContext(MarketingLive)
   const tabs = TABS.filter((t) => canReply || t.key !== 'review-bonus')
-  const items = newItems(live)
+  const items = newItems(live, SHOW_SAMPLES, canReply)
   // The pages ride the top header on a computer (Neil, 11/06/2026); the strip
   // below is drawn only where the header has no tabs (900px and under).
   const narrow = useIsMobile(PHONE_QUERY)
   const publish = <ModuleTabs tabs={tabs.map(({ key, label, icon }) => ({ key, label, Icon: icon }))} active={active} onChange={onNavigate} mobileInline={false} />
-  const newButton = (
+  const newButton = items.length > 0 && (
     <ModuleActions>
       <NewButton items={items} menuLabel="New in Marketing" testId="marketing-new"
         onPick={(key) => { const it = items.find((i) => i.key === key); if (it) onNavigate(it.tab, it.key) }} />

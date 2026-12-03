@@ -16,6 +16,7 @@ vi.mock('recharts', async () => {
 import { api } from '../../api';
 import InsightsPage from './InsightsPage';
 import { ALL_PROPERTIES } from '../shared/facilities';
+import { formatDate } from '../../lib/datetime';
 
 const blank = { leads: 0, moveIns: 0, spend: 0, clicks: 0, conversions: 0, calls: 0, directions: 0, websiteClicks: 0 };
 const report = {
@@ -73,9 +74,10 @@ describe('InsightsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Findings' })).toBeTruthy();
     expect(screen.getByText('Review Rating Dropped to 4.1★')).toBeTruthy();
     expect(screen.getByText('High Priority - Reputation')).toBeTruthy();
-    expect(screen.getByText(/leads for 11\/01\/2026 - 11\/30\/2026, all properties; reviews and the ad budget for this month so far/)).toBeTruthy();
+    expect(screen.getByText(/leads for 11\/01\/2026 - 11\/30\/2026, all properties; the Google rating against the start of this month, all properties\./)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Read More' })[0]);
     expect(await screen.findByText('Recommended Actions')).toBeTruthy();
+    expect(screen.getByText(`Generated ${formatDate(new Date())}`)).toBeTruthy();
     expect(screen.queryByText(/Analyst/)).toBeNull();
   });
 
@@ -100,11 +102,21 @@ describe('InsightsPage', () => {
     expect(screen.queryByText(/NaN/)).toBeNull();
   });
 
+  it('while the Cubby report loads, Findings are a skeleton, never "nothing notable"', () => {
+    api.getMarketingInsights.mockReturnValue(new Promise(() => {}));
+    render(<InsightsPage {...props} />);
+    expect(screen.getByRole('heading', { name: 'Findings' })).toBeTruthy();
+    expect(screen.queryByText(/Nothing notable|Nothing to report/)).toBeNull();
+  });
+
   it('a failed load says so with Retry', async () => {
     api.getMarketingInsights.mockRejectedValueOnce(new Error('Server is down')).mockResolvedValue(report);
     render(<InsightsPage {...props} />);
     expect(await screen.findByText(/Server is down/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(screen.getByText('The Cubby figures could not load, so leads are left out.', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/Nothing notable/)).toBeNull();
+    expect(screen.queryByText(/leads for/)).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: /retry/i })[0]);
     expect(await screen.findByText(/40 leads - 12 move-ins/)).toBeTruthy();
   });
 });

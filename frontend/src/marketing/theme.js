@@ -42,9 +42,7 @@ export const C = {
   teal50: 'var(--mkt-teal50)', teal500: 'var(--mkt-teal500)', teal600: 'var(--mkt-teal600)',
   pink50: 'var(--mkt-pink50)', pink500: 'var(--mkt-pink500)', pink600: 'var(--mkt-pink600)',
   indigo50: 'var(--mkt-indigo50)', indigo500: 'var(--mkt-indigo500)', indigo600: 'var(--mkt-indigo600)',
-  // cyan wasn't in the original palette - KpiCards.jsx had it inlined as a
-  // literal '#06b6d4'/'#ecfeff' pair, which meant it silently skipped every
-  // fix pass that only touched named C.* tokens. Named here now instead.
+  // cyan wasn't in the original palette; named here so no screen inlines a hex for it.
   cyan50: 'var(--mkt-cyan50)', cyan500: 'var(--mkt-cyan500)',
 };
 

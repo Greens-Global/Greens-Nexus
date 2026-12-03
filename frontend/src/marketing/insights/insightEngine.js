@@ -1,5 +1,5 @@
 import { topicFrequency } from '../reputation/aiReplyEngine'
-import { pctChange, formatCurrency, formatNumber, monthCoverageFraction, thisMonth, todayISO } from '../shared/utils'
+import { daysBetween, pctChange, formatCurrency, formatNumber, monthCoverageFraction, parseISO, thisMonth, todayISO } from '../shared/utils'
 
 // Findings on Marketing > Insights (Neil, 12/02/2026): rules, no AI, over
 // CONNECTED sources only - never a sample figure, on any host.
@@ -21,35 +21,41 @@ function magnitudeSeverity(absPct) {
   return null
 }
 
-const SMALL = 10   // below this many leads in both periods a percent says more than the numbers do
+const SMALL = 10   // below this many leads before, a percent says more than the numbers do
 
 function leadsFinding({ leads, spend }) {
-  if (!leads || (leads.current < SMALL && leads.previous < SMALL)) return null
+  if (!leads || leads.previous < SMALL) return null
   const delta = pctChange(leads.current, leads.previous)
   const severity = magnitudeSeverity(Math.abs(delta))
   if (!severity) return null
 
   const isDrop = delta < 0
-  const spendDelta = spend ? pctChange(spend.current, spend.previous) : 0
+  // Without Google Ads connected nothing is said about spend.
+  const spendDelta = spend ? pctChange(spend.current, spend.previous) : null
   let why
   let actions
   let impact
   if (isDrop) {
-    why = spendDelta <= -10
-      ? `Google Ads spend fell ${Math.abs(spendDelta).toFixed(0)}% over the same period, the most likely driver.`
-      : 'Ad spend held roughly steady, so look at Where Leads Came From for the source that fell off.'
+    why = spendDelta === null
+      ? 'Where Leads Came From shows which source fell off.'
+      : spendDelta <= -10
+        ? `Google Ads spend fell ${Math.abs(spendDelta).toFixed(0)}% over the same period, the most likely driver.`
+        : 'Ad spend held roughly steady, so look at Where Leads Came From for the source that fell off.'
     actions = ['Check which lead source dropped against the period before', 'Review the properties with the biggest drop in the table below']
     impact = 'Fewer leads now usually shows up as fewer move-ins 2-4 weeks out unless offset elsewhere.'
   } else {
-    why = spendDelta >= 10
-      ? `Google Ads spend rose ${spendDelta.toFixed(0)}% over the same period, the most likely driver.`
-      : 'Ad spend held roughly steady, so more leads came in for the same money.'
+    why = spendDelta === null
+      ? 'Where Leads Came From shows which source grew.'
+      : spendDelta >= 10
+        ? `Google Ads spend rose ${spendDelta.toFixed(0)}% over the same period, the most likely driver.`
+        : 'Ad spend held roughly steady, so more leads came in for the same money.'
     actions = ['Make sure lead follow-up keeps pace with the higher volume']
     impact = 'This should turn into more move-ins in the coming weeks if follow-up keeps pace.'
   }
   return {
     id: 'leads',
-    severity,
+    severity: isDrop ? severity : 'Low',
+    good: !isDrop,
     category: isDrop ? 'Risk' : 'Opportunity',
     title: isDrop ? `Leads Are Down ${Math.abs(delta).toFixed(0)}%` : `Leads Are Up ${delta.toFixed(0)}%`,
     whatHappened: `Cubby counted ${formatNumber(leads.current)} leads against ${formatNumber(leads.previous)} in the period before.`,
@@ -92,7 +98,8 @@ function costPerLeadFinding({ leads, spend }) {
   }
   return {
     id: 'cost-per-lead',
-    severity,
+    severity: isWorse ? severity : 'Low',
+    good: !isWorse,
     category: 'Efficiency',
     title: isWorse ? `Ad Spend per Lead Is Up ${Math.abs(delta).toFixed(0)}%` : `Ad Spend per Lead Is Down ${Math.abs(delta).toFixed(0)}%`,
     whatHappened: `Google Ads spend per Cubby lead went from ${formatCurrency(cpl.previous)} to ${formatCurrency(cpl.current)}.`,
@@ -104,34 +111,6 @@ function costPerLeadFinding({ leads, spend }) {
       { label: 'Google Ads spend', value: `${formatCurrency(spend.previous)} → ${formatCurrency(spend.current)}` },
     ],
     tab: 'google-ads',
-  }
-}
-
-function propertyGapFinding({ propertyRows }) {
-  const eligible = (propertyRows || []).filter((p) => p.leads >= 5)
-  if (eligible.length < 2) return null
-
-  const withRate = eligible.map((p) => ({ ...p, rate: (p.moveIns / p.leads) * 100 }))
-  const best = [...withRate].sort((a, b) => b.rate - a.rate)[0]
-  const worst = [...withRate].sort((a, b) => a.rate - b.rate)[0]
-  const gap = best.rate - worst.rate
-  if (gap < 15) return null
-
-  const severity = gap >= 35 ? 'High' : gap >= 25 ? 'Medium' : 'Low'
-  return {
-    id: 'property-gap',
-    severity,
-    category: 'Risk',
-    title: `${worst.name} Is Converting Far Below ${best.name}`,
-    whatHappened: `${worst.name} turned ${worst.rate.toFixed(0)}% of its leads into move-ins against ${best.rate.toFixed(0)}% at ${best.name} - a ${gap.toFixed(0)}-point gap.`,
-    why: 'A gap this wide usually points to follow-up speed, the tour or local pricing rather than the leads themselves.',
-    impact: `Closing even half this gap at ${worst.name} would add move-ins without spending more on leads.`,
-    actions: [`Review lead follow-up speed and tours at ${worst.name}`, `Compare pricing and promotions between ${worst.name} and ${best.name}`],
-    metrics: [
-      { label: `${best.name} conversion`, value: `${best.rate.toFixed(0)}%` },
-      { label: `${worst.name} conversion`, value: `${worst.rate.toFixed(0)}%` },
-    ],
-    metricKey: 'properties',
   }
 }
 
@@ -151,7 +130,8 @@ function reviewRatingFinding({ reviews }) {
   const topicPhrase = topTopics.length > 0 ? topTopics.join(' and ') : 'a mix of things across recent reviews'
   return {
     id: 'review-rating',
-    severity,
+    severity: isUp ? 'Low' : severity,
+    good: isUp,
     category: 'Reputation',
     title: isUp ? `Review Rating Improved to ${rating.current.toFixed(1)}★` : `Review Rating Dropped to ${rating.current.toFixed(1)}★`,
     whatHappened: `The Google rating moved from ${rating.previous.toFixed(1)}★ at the start of the month to ${rating.current.toFixed(1)}★.`,
@@ -181,7 +161,8 @@ function sentimentFinding({ reviews }) {
   const isUp = deltaPts > 0
   return {
     id: 'sentiment',
-    severity,
+    severity: isUp ? 'Low' : severity,
+    good: isUp,
     category: 'Reputation',
     title: isUp ? `Positive Reviews Are Up ${deltaPts.toFixed(0)} Points` : `Positive Reviews Are Down ${abs.toFixed(0)} Points`,
     whatHappened: `The share of 4 and 5 star reviews ${isUp ? 'rose' : 'fell'} ${abs.toFixed(0)} points since the start of the month.`,
@@ -219,8 +200,8 @@ function reviewBacklogFinding({ reviews }) {
     id: 'review-backlog',
     severity: agingCount >= 5 ? 'High' : agingCount >= 2 ? 'Medium' : 'Low',
     category: 'Reputation',
-    title: `${agingCount} Review${agingCount === 1 ? '' : 's'} Overdue for a Reply`,
-    whatHappened: `${agingCount} review${agingCount === 1 ? ' has' : 's have'} waited more than 48 hours for a reply.`,
+    title: `${agingCount} Review${agingCount === 1 ? '' : 's'} Waiting for a Reply`,
+    whatHappened: `${agingCount} review${agingCount === 1 ? ' has' : 's have'} been waiting more than 48 hours for a reply, whenever ${agingCount === 1 ? 'it' : 'they'} came in.`,
     why: 'People reading reviews check whether a business answers, and how fast - a backlog reads as inattentive even when the reviews are good.',
     impact: 'Slow replies cost trust with anyone comparing you to competitors.',
     actions: ['Reply to the oldest reviews first, from Reputation Management'],
@@ -230,7 +211,9 @@ function reviewBacklogFinding({ reviews }) {
 }
 
 function budgetPacingFinding({ budget }) {
-  if (!budget || budget.amount <= 0 || budget.coverage <= 0) return null
+  // The server's month is UTC; in the first 2 days the browser's day can still
+  // be paced against last month's spend, so nothing is said then.
+  if (!budget || budget.amount <= 0 || budget.coverage <= 0 || budget.dayOfMonth <= 2) return null
   const projected = budget.spend / budget.coverage
   const projectedPct = (projected / budget.amount) * 100
   if (projectedPct < 110) return null
@@ -239,13 +222,13 @@ function budgetPacingFinding({ budget }) {
     severity: projectedPct >= 130 ? 'High' : projectedPct >= 115 ? 'Medium' : 'Low',
     category: 'Risk',
     title: 'Google Ads Is on Pace to Overspend Its Monthly Budget',
-    whatHappened: `At this month's pace Google Ads reaches ${formatCurrency(projected)} against a ${formatCurrency(budget.amount)} monthly budget (about ${Math.round(projectedPct)}%).`,
-    why: "This month's daily spend, carried to the end of the month, passes the budget set for it.",
+    whatHappened: `At this month's pace Google Ads reaches ${formatCurrency(projected)} against your saved monthly budgets of ${formatCurrency(budget.amount)} (about ${Math.round(projectedPct)}%).`,
+    why: "This month's daily spend, carried to the end of the month, passes the budgets saved for it.",
     impact: 'Without a change, spend passes the monthly budget before the month ends.',
     actions: ['Lower the daily budgets on the Google Ads campaigns', 'Pause the lowest-converting campaigns for the rest of the month', 'Raise the monthly budget if the extra spend is intended'],
     metrics: [
       { label: 'Spend so far this month', value: formatCurrency(budget.spend) },
-      { label: 'Monthly budget', value: formatCurrency(budget.amount) },
+      { label: 'Saved monthly budgets', value: formatCurrency(budget.amount) },
     ],
     tab: 'google-ads',
   }
@@ -279,7 +262,6 @@ function campaignEfficiencyFinding({ campaigns }) {
 const RULES = [
   leadsFinding,
   costPerLeadFinding,
-  propertyGapFinding,
   reviewRatingFinding,
   sentimentFinding,
   stalePhotosFinding,
@@ -298,13 +280,23 @@ function buildSummary(draft) {
   return `${draft.whatHappened} ${draft.impact} Recommended: ${actionText}${actionText.endsWith('.') ? '' : '.'}`
 }
 
+// Can the report's leads be compared with the period before? A range that
+// ends today counts part of today against whole days before it; on a range
+// of 7 days or less that part day alone reads as a drop, so the lead rules
+// say nothing then.
+// shortcut: skips short ranges ending today; compare complete days (end the
+// lead comparison at yesterday) once the report can be asked for that.
+export function leadsComparable(report, today = todayISO()) {
+  if (!report?.status?.cubby) return false
+  return !(report.end === today && daysBetween(report.start, report.end) <= 7)
+}
+
 // The rules' input, from connected sources only.
 //   report        the Insights report (GET /marketing/insights) or null
-//   allProperties the report covers every property (the property gap compares them)
 //   gbp / ads     the connected summaries, else null
 //   monthlyBudget the saved Google Ads budgets' total (0 = none saved)
-export function findingsInput({ report = null, allProperties = true, gbp = null, ads = null, monthlyBudget = 0, today = todayISO() } = {}) {
-  const cubby = report?.status?.cubby ? report : null
+export function findingsInput({ report = null, gbp = null, ads = null, monthlyBudget = 0, today = todayISO() } = {}) {
+  const cubby = leadsComparable(report, today) ? report : null
   const realGbp = gbp?.connected ? gbp : null
   const realAds = ads?.connected ? ads : null
   const t = cubby?.totals
@@ -312,7 +304,6 @@ export function findingsInput({ report = null, allProperties = true, gbp = null,
   return {
     leads: cubby ? { current: t.leads, previous: p.leads, moveIns: t.moveIns, moveInsPrevious: p.moveIns } : null,
     spend: cubby?.status?.ads ? { current: t.spend, previous: p.spend } : null,
-    propertyRows: cubby && allProperties ? cubby.properties : null,
     reviews: realGbp
       ? {
           rating: realGbp.rating,
@@ -325,7 +316,7 @@ export function findingsInput({ report = null, allProperties = true, gbp = null,
       : null,
     // Real spend is this calendar month SO FAR, so it is paced by today.
     budget: realAds
-      ? { amount: monthlyBudget, spend: realAds.monthSpend || 0, coverage: monthCoverageFraction({ start: thisMonth(today).start, end: today }) }
+      ? { amount: monthlyBudget, spend: realAds.monthSpend || 0, coverage: monthCoverageFraction({ start: thisMonth(today).start, end: today }), dayOfMonth: parseISO(today).getUTCDate() }
       : null,
     campaigns: realAds ? realAds.campaigns || [] : null,
   }

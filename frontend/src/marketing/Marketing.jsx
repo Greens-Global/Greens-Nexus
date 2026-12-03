@@ -32,7 +32,7 @@ export function tabForSub(sub) {
 }
 
 // The tab IS the address (/marketing/marketing-insights): Back, a shared link,
-// a refresh and a bell all land on the right one.
+// a refresh and a link from a main-bell notice all land on the right one.
 export default function Marketing({ activeSub, onSubChange } = {}) {
   const tab = tabForSub(activeSub);   // google-ads | reputation | insights | listings | review-bonus
   const [liveRange, setLiveRange] = useState(() => lastNDays(30, todayISO()));   // real figures
