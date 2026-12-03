@@ -17,6 +17,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
 import egnyte_wiring as wiring  # noqa: E402
+import employee_handbook  # noqa: E402  (no handbook folder set: only the person's own folder may be read)
 from routers import myhr  # noqa: E402
 from services import egnyte as svc  # noqa: E402
 
@@ -58,10 +59,11 @@ class DotSegments(unittest.TestCase):
         with mock.patch.object(svc, "configured", return_value=True), \
                 mock.patch.object(myhr, "_me", return_value=me), \
                 mock.patch.object(wiring, "resolve_person_folder", return_value={"folder": MINE}), \
+                mock.patch.object(employee_handbook, "folder_for", return_value=""), \
                 mock.patch.object(svc, "_send") as send:
             for bad in (f"{MINE}/../Bo Chen/Offer.pdf", f"{MINE}/Offer/../Confidential/Review.pdf"):
                 with self.assertRaises(svc.EgnyteError) as e:
-                    myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock())
+                    myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock(info={}))
                 self.assertEqual(e.exception.status, 403)
         send.assert_not_called()
 
