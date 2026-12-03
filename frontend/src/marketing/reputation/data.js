@@ -1,6 +1,6 @@
 import { ANCHOR_DATE } from '../shared/utils'
 import { FACILITIES } from '../shared/facilities'
-import { generateAiReply } from './aiReplyEngine'
+import { templateReply } from './replyTemplates'
 
 export { FACILITIES }
 
@@ -117,7 +117,7 @@ function generateReview(id, dateISO) {
   let status
   let responseHours
   if (isRecent) {
-    status = sentiment === 'Negative' && rng() < 0.6 ? 'Awaiting Reply' : 'AI Drafted'
+    status = sentiment === 'Negative' && rng() < 0.6 ? 'Awaiting Reply' : 'Reply Suggested'
     responseHours = null
   } else {
     status = 'Posted'
@@ -136,7 +136,7 @@ function generateReview(id, dateISO) {
     date: dateISO,
     sentiment,
     status,
-    aiReply: generateAiReply({ sentiment, facility, name: customer.split(' ')[0], reviewText: text, variantIndex: 0 }),
+    suggestedReply: templateReply({ sentiment, facility, name: customer.split(' ')[0], reviewText: text, variantIndex: 0 }),
     draftIndex: 0,
     responseHours,
     wasEdited: false,
@@ -171,8 +171,8 @@ const pinned = [
     facility: 'Greens Valley Center',
     date: '2025-06-30T10:24:00Z',
     sentiment: 'Positive',
-    status: 'AI Drafted',
-    aiReply: "Thank you so much, Jennifer! We're thrilled to hear you had a smooth experience and that our team was able to help. We truly appreciate your 5-star review!",
+    status: 'Reply Suggested',
+    suggestedReply: "Thank you so much, Jennifer! We're thrilled to hear you had a smooth experience and that our team was able to help. We truly appreciate your 5-star review!",
     draftIndex: 0,
     responseHours: null,
     wasEdited: false,
@@ -186,8 +186,8 @@ const pinned = [
     facility: 'Greens Escondido',
     date: '2025-06-30T09:02:00Z',
     sentiment: 'Neutral',
-    status: 'AI Drafted',
-    aiReply: "Thanks for your feedback, Mark. We strive to keep our rates competitive while continuing to improve our facilities and service. Please let us know if there's anything we can do for you.",
+    status: 'Reply Suggested',
+    suggestedReply: "Thanks for your feedback, Mark. We strive to keep our rates competitive while continuing to improve our facilities and service. Please let us know if there's anything we can do for you.",
     draftIndex: 0,
     responseHours: null,
     wasEdited: false,
@@ -202,7 +202,7 @@ const pinned = [
     date: '2025-06-29T18:48:00Z',
     sentiment: 'Negative',
     status: 'Awaiting Reply',
-    aiReply: "We're sorry for the trouble with gate access, Sarah. That's not the experience we want for our customers. Please call the office so we can make this right.",
+    suggestedReply: "We're sorry for the trouble with gate access, Sarah. That's not the experience we want for our customers. Please call the office so we can make this right.",
     draftIndex: 0,
     responseHours: null,
     wasEdited: false,
