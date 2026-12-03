@@ -609,7 +609,8 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
         workflows.emit(db, "employee.status_changed", subject=row, actor=user["email"].lower(),
                        changes={"status": (old_status or "", new_status)},
                        extra={"reason": source or "Profile Save", "effectiveDate": ""})
-    if "work_email" in changes and not changes["work_email"][0]:
+    if "work_email" in changes:
+        move_pay_to_email(db, changes["work_email"][0], row.work_email)
         adopt_pending_pay(db, row, user["email"])
     if "start_date" in changes:   # probation follows the start date (hr_probation.py)
         import hr_probation
@@ -5452,6 +5453,23 @@ def adopt_pending_role(db: Session, emp: NexusEmployee, by: str, ev=None) -> Non
     if jr:
         from routers.jobroles import apply_job_role
         apply_job_role(db, jr, email, by)
+
+
+def move_pay_to_email(db: Session, old: str, new: str) -> None:
+    """A work email changed after pay was saved: the timecard rate and its
+    history are keyed by email, so they follow the person to the new address
+    (12/04/2026: a rate left under the old email paid Amando Lucero $0 for
+    weeks while Pay & Benefits showed $20). A rate already under the new
+    address is never overwritten."""
+    old, new = (old or "").strip().lower(), (new or "").strip().lower()
+    if not old or not new or old == new:
+        return
+    if db.query(PayrollRate).filter(PayrollRate.employee_email == new).first() is None:
+        db.query(PayrollRate).filter(PayrollRate.employee_email == old).update(
+            {"employee_email": new}, synchronize_session=False)
+    if not _rate_history_rows(db, new):
+        db.query(PayrollRateHistory).filter(PayrollRateHistory.employee_email == old).update(
+            {"employee_email": new}, synchronize_session=False)
 
 
 def adopt_pending_pay(db: Session, emp: NexusEmployee, by: str) -> None:
