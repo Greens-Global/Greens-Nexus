@@ -59,13 +59,19 @@ describe('AssetOverviewPage', () => {
     rerender(<AssetOverviewPage {...props} editing />);
     expect(screen.getByRole('navigation', { name: 'On This Page' })).toBeTruthy();   // still editing
     expect(screen.queryByRole('complementary', { name: 'At a Glance' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Google Maps Link' }).value).toBe(MAPS);
+    // The Google Maps Link is edited through the link reader (Neil, 12/02/2026), never a bare text box.
+    const field = screen.getByTestId('asset-map-link');
+    expect(field.textContent).toContain('A Google Maps link is on file.');
+    expect(within(field).getByRole('button', { name: 'Remove Link' })).toBeTruthy();
+    expect(within(field).getByLabelText('Google Maps link or coordinates')).toBeTruthy();
   });
 
-  it('gives a vehicle its own facts', () => {
-    render(<AssetOverviewPage asset={VAN} store={store([VAN])} onTab={vi.fn()} />);
+  it('gives a vehicle its own facts, and its home base a map placed the same way', () => {
+    render(<AssetOverviewPage asset={VAN} store={store([VAN])} onTab={vi.fn()} onStartEdit={vi.fn()} />);
     expect(screen.getByRole('region', { name: 'Service and Papers' })).toBeTruthy();
-    expect(within(screen.getByRole('complementary', { name: 'At a Glance' })).queryByRole('region', { name: 'Location' })).toBeNull();
+    const rail = screen.getByRole('complementary', { name: 'At a Glance' });
+    expect(within(rail).queryByRole('region', { name: 'Location' })).toBeNull();
+    expect(within(rail).getByRole('region', { name: 'Home Base' }).textContent).toContain('No Google Maps link or address is on file');
     expect(screen.getByRole('region', { name: 'Needs Attention' }).textContent).toContain('No insurance or registration dates are on file');
   });
 

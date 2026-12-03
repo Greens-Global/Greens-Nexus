@@ -1040,6 +1040,19 @@ keep the diff minimal.
   itself. The Time Sheet table leads Action Required. The bell fires on
   the last day and the day after close; Submit / Approve settle it
   (`settle_bells`). Never add a second reminder rule.
+- **Approve by a deadline (Neil, 12/02/2026, `timesheet_approve_due.py`):**
+  ONE rule for when a Time Sheet must be approved: the period's last day +
+  N days at a time of day (default 2 days, 5:00 PM; Settings > Time & Pay >
+  Time Sheet Approval Due, layered per company) on the EMPLOYEE's company
+  clock, a weekend moved to Monday. It rides `approveDue` on the approver's
+  payloads only (state_for's manager side, queue_row, not_reviewed, the
+  Approvals row's `due`) - managers only, never the employee (Neil). The
+  panel draws it directly under the approval buttons
+  (`components/timesheet/ApproveDue.jsx`, words over `lib/approveDue.js`);
+  it never blocks a late approval. Bells: one per approver per period on the
+  last daily scan before the deadline, one once overdue (it replaces the due
+  bell), rewritten in place and settled on approve / send back - never a
+  daily nag, never a second deadline rule.
 - **Approved, not signed yet (Pranshu, 12/01/2026; the manager's line is
   Neil's ask):** an approved Time Sheet is not final, and its signed copy is
   not filed to Egnyte, until the employee signs. ONE list,
@@ -1806,6 +1819,16 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
 - **Map points come from the server**: `asset_geocode.py` looks each address
   up once (Nominatim, paced, never a private asset) and keeps `geo` on the
   asset; the browser never geocodes.
+- **Google Maps is the main way in** (Neil, 12/02/2026): a property's
+  address and a vehicle's / machine's home base come first from the Google
+  Maps link (`AssetMapLinkField.jsx` over the shared `WorkSiteLinkPanel`,
+  `POST /property-assets/resolve-link` = the work-site reader); a typed
+  address stays the other way, with "Find It in Google Maps". The link's
+  point is the SERVER's (`asset_geocode.place_from_link` on the row save,
+  the geocode loop for short / older links; `geo.source = 'link'`) - never
+  taken from a tab. A changed link that cannot be read refuses the row; an
+  older one never blocks a save (`badLink`, the address places it). No
+  paid Google API (Neil's call).
 - The strip is Overview / Maintenance / Records / Timeline; the seven record
   collections live under Records as a segmented control; `view` still holds
   the collection key, so deep links from bells, Critical Items and the

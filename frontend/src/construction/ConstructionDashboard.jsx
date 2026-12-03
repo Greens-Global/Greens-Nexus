@@ -174,7 +174,7 @@ function NewProjectModal({ onClose, onCreated }) {
               <input className="form-input" autoFocus value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Valley Center Phase 2" />
               <label className="form-label" style={{ marginTop: 14 }}>Google Maps Link</label>
-              <WorkSiteLinkPanel link={loc.link} point={loc.point} resolve={api.resolveProjectLink} what="jobsite"
+              <WorkSiteLinkPanel link={loc.link} point={loc.point} resolve={api.resolveProjectLink} what="jobsite" searchFor={loc.link ? '' : form.address}
                 onResolved={({ link, point }) => {
                   setLoc({ lat: point.lat.toFixed(6), lng: point.lng.toFixed(6), point, link, manual: !point.address, adjusted: false });
                   setForm((f) => ({ ...f, address: point.address || f.address, name: f.name.trim() ? f.name : (point.placeName || '') }));

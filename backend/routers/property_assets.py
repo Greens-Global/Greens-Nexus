@@ -28,6 +28,7 @@ from database import get_db
 from auth import require_module_grant, scoped_ids
 from property_links import can_see_private, viewable
 from models import PropertyAsset, PropertyRecord, PropertyActivityLog, PropertyWorkspaceMeta
+from asset_geocode import place_from_link
 
 router = APIRouter(tags=["Asset Management"])
 
@@ -539,6 +540,22 @@ def get_companies(db: Session = Depends(get_db), user=Depends(require_asset_read
             "canClear": auth.company_scope(user or {}, db) is None}
 
 
+class AssetMapLinkIn(BaseModel):
+    link: str
+
+
+@router.post("/property-assets/resolve-link")
+def resolve_asset_link(body: AssetMapLinkIn, user=Depends(require_asset_write)):
+    """An asset placed from its Google Maps link (Neil, 12/02/2026: Google
+    Maps is the main driver for a property's address and a vehicle's home
+    base): the exact point, how exact it is, the full link a short share link
+    opens to, and the address it names, written the US way. The work-site
+    reader (routers/hr.py), behind Asset Management's edit gate. Plain def: a
+    short link is opened on a worker thread, never the event loop."""
+    from routers.hr import MapLinkIn, resolve_work_site_link
+    return resolve_work_site_link(MapLinkIn(link=body.link), user)
+
+
 _FIND_WORDS = {
     "matched": "",
     "ambiguous": "More than one Egnyte folder could be this property's - pick the right one.",
@@ -793,7 +810,8 @@ def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(requir
             if not str(row.get(_COMPANY_KEY) or "").strip():
                 row[_COMPANY_KEY] = filled
         payload = _strip_rev(row)
-        why = _check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
+        why = (_check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
+               or place_from_link(payload, (existing.payload or {}) if existing is not None else None))
         if why:
             refused.append({"id": pid, "status": why[0], "message": why[1]})
             if existing is None:
