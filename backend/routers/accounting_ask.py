@@ -141,6 +141,13 @@ def line_dims(r: dict) -> dict:
         "department": _numbered(r.get("department"), r.get("department_name")),
         "vendor": _numbered(r.get("vendor_id"), r.get("vendor_name")),
         "custom": _numbered(r.get("custom_id") or r.get("custom"), r.get("custom_name")) or _numbered(r.get("project_id"), r.get("project_name")),
+        # Neil, 12/02/2026: "all the entry fields should be there as columns" -
+        # the rest of the General Ledger's line (Ledger Search's columns).
+        "customer": _numbered(r.get("customer_id"), r.get("customer_name")),
+        "employee": _numbered(r.get("employee_id"), r.get("employee_name")),
+        "item": _numbered(r.get("item_id"), r.get("item_name")),
+        "project": _numbered(r.get("project_id"), r.get("project_name")),
+        "docNo": str(r.get("doc") or ""),
     }
 
 
@@ -258,6 +265,11 @@ def split_period(threads: list[dict], from_: str, to: str) -> tuple[list[dict], 
                     "earliest": days[0] if days else "", "latest": days[-1] if days else ""}
 
 
+# The line's fields a question keeps beyond Department, Vendor and Custom
+# (Neil, 12/02/2026): the key on the screen -> the column on the thread.
+EXTRA_DIMS = {"customer": "customer", "employee": "employee", "item": "item", "project": "project", "docNo": "doc_no"}
+
+
 def fill_from_lines(threads: list[dict], lines: list[dict]) -> None:
     """A question on an AMA-account line read in this call takes the line's
     memo, Department, Vendor and Custom when its own snapshot lacks them
@@ -269,7 +281,7 @@ def fill_from_lines(threads: list[dict], lines: list[dict]) -> None:
         ln = (t.get("lineId") and by_id.get(t["lineId"])) or by_key.get(thread_key(t))
         if not ln:
             continue
-        for f in ("memo", "department", "vendor", "custom"):
+        for f in ("memo", "department", "vendor", "custom", *EXTRA_DIMS):
             if not t.get(f) and ln.get(f):
                 t[f] = ln[f]
 
@@ -295,6 +307,7 @@ def _out(t: models.AccountingAmaThread, names: dict, replies: int = 0) -> dict:
         "date": t.entry_date or "", "debit": debit, "credit": credit, "amount": _r2(debit - credit),
         "description": t.description or "", "memo": t.memo or "", "party": t.party or "", "journal": t.journal or "",
         "department": getattr(t, "department", "") or "", "vendor": getattr(t, "vendor", "") or "", "custom": getattr(t, "custom", "") or "",
+        **{k: getattr(t, col, "") or "" for k, col in EXTRA_DIMS.items()},
         "source": t.source or "question", "question": t.question or "",
         "askedBy": t.asked_by or "", "askedByName": names.get((t.asked_by or "").lower(), ""), "askedAt": t.asked_at or "",
         "accountant": t.accountant_email or "", "accountantName": names.get((t.accountant_email or "").lower(), ""),
@@ -513,6 +526,11 @@ class AskBody(BaseModel):
     department: Optional[str] = ""
     vendor: Optional[str] = ""
     custom: Optional[str] = ""
+    customer: Optional[str] = ""
+    employee: Optional[str] = ""
+    item: Optional[str] = ""
+    project: Optional[str] = ""
+    docNo: Optional[str] = ""
 
 
 class ReplyBody(BaseModel):
@@ -544,6 +562,11 @@ class RelinkBody(BaseModel):
     department: Optional[str] = ""
     vendor: Optional[str] = ""
     custom: Optional[str] = ""
+    customer: Optional[str] = ""
+    employee: Optional[str] = ""
+    item: Optional[str] = ""
+    project: Optional[str] = ""
+    docNo: Optional[str] = ""
 
 
 class SettingsBody(BaseModel):
@@ -709,6 +732,7 @@ async def ask(body: AskBody, who: dict = Depends(caller)):
                     entry_date=_text(body.date, 10), debit=_r2(body.debit), credit=_r2(body.credit), description=_text(body.description, 1000),
                     memo=_text(body.memo, 1000), party=_text(body.party, 200), journal=_text(body.journal, 24),
                     department=_text(body.department, 200), vendor=_text(body.vendor, 200), custom=_text(body.custom, 200),
+                    **{col: _text(getattr(body, k), 200) for k, col in EXTRA_DIMS.items()},
                     source="ama" if _text(body.accountNo, 40) in ama_codes else "question",
                     question=question, asked_by=me, asked_at=now, accountant_email=accountant, status="Open", updated_at=now,
                 )
@@ -893,6 +917,8 @@ async def relink(thread_id: str, body: RelinkBody, who: dict = Depends(caller)):
             t.department = _text(body.department, 200) or t.department
             t.vendor = _text(body.vendor, 200) or t.vendor
             t.custom = _text(body.custom, 200) or t.custom
+            for k, col in EXTRA_DIMS.items():
+                setattr(t, col, _text(getattr(body, k), 200) or getattr(t, col, "") or "")
             t.reclassed_at, t.updated_at = "", now
             after = _r2((t.debit or 0) - (t.credit or 0))
             _add_msg(db, t, me, "event", f"Moved from Intacct's batch summary line ({before:,.2f}) to the card charge {_short(t.memo or t.description, 120)} ({after:,.2f})", now)

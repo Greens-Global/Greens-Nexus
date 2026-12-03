@@ -70,12 +70,14 @@ afterEach(() => { vi.useRealTimers(); });
 beforeAll(async () => { await import('./tableView/panels'); }, 30000);
 
 describe('completeness rules (07)', () => {
-  it('MRE: a missed month with no note on the line, no amount, no frequency; notes and ended lines are left out', () => {
+  // Neil, 12/02/2026: a Missed month is handled in Exceptions (a note, a task,
+  // Mark Reviewed) and is no longer a Completeness gap - one place, not two.
+  // Completeness on MRE keeps to how the line is set up.
+  it('MRE: no amount, no frequency; a missed month is Exceptions\' and ended lines are left out', () => {
     const g = mreGaps(grid.rows);
-    expect(g.map((x) => x.id)).toEqual(['M1', 'M3']);
-    expect(g[0].items.map((i) => i.text)).toEqual(['Sep ' + Y + ' Missed, no note']);
-    expect(g[1].items.map((i) => i.text)).toEqual(['No expected amount']);
-    expect(gapCount(g)).toBe(2);
+    expect(g.map((x) => x.id)).toEqual(['M3']);
+    expect(g[0].items.map((i) => i.text)).toEqual(['No expected amount']);
+    expect(gapCount(g)).toBe(1);
     const custom = mreGaps([row(line({ frequency: 'custom', frequencyMonths: 0 }), Array(12).fill('none'))]);
     // Worded the way the table reads the line: a Custom with no months runs every month.
     expect(custom[0].items[0].text).toBe('Custom months not set - shown as Every Month');
@@ -94,9 +96,9 @@ describe('completeness rules (07)', () => {
     expect(mriGaps([src({ frequency: 'custom', frequencyMonths: 2 })])).toEqual([]);
   });
 
-  it('MRE follows the period shown', () => {
-    expect(mreGaps(grid.rows, [0, 5]).map((x) => x.id)).toEqual(['M3']);
-    expect(mreGaps(grid.rows, [8, 8]).map((x) => x.id)).toEqual(['M1', 'M3']);
+  it('MRE is the same whatever period is shown: a line setup gap has no month', () => {
+    expect(mreGaps(grid.rows).map((x) => x.id)).toEqual(['M3']);
+    expect(mreGaps(grid.rows.slice(0, 2))).toEqual([]);      // the lines with missed months only
   });
 
   it('MRI: an unpaid month with no note, a source with no amount; a noted month, ledger rows and inactive sources are left out', () => {
@@ -136,15 +138,17 @@ describe('MRE screen', () => {
     Element.prototype.scrollIntoView = scroll;
     render(<MreTab canEdit canDelete />);
     await screen.findAllByText('AT&T');
-    const btn = screen.getByRole('button', { name: /^Completeness: 2 gaps/ });
+    const btn = screen.getByRole('button', { name: /^Completeness: 1 gap/ });
     // Words, in the warning tone - a bare red number read like an HTTP error.
-    expect(within(btn).getByTestId('completeness-count').textContent).toBe('2 Gaps');
+    expect(within(btn).getByTestId('completeness-count').textContent).toBe('1 Gap');
     fireEvent.click(btn);
     const panel = await screen.findByRole('dialog', { name: 'Completeness' });
-    expect(within(panel).getByText(/2 gaps on 2 lines/)).toBeTruthy();
-    expect(within(panel).queryByText('AT&T')).toBeNull();     // its missed months have a note
-    fireEvent.click(within(panel).getByRole('button', { name: /Go to San Diego Gas & Electric/ }));
-    await waitFor(() => expect(document.querySelector('[data-row-id="M1"]').classList.contains('acct-row-flash')).toBe(true));
+    expect(within(panel).getByText(/1 gap on 1 line/)).toBeTruthy();
+    // Missed months are Exceptions' (Neil, 12/02/2026): neither line is listed here.
+    expect(within(panel).queryByText('AT&T')).toBeNull();
+    expect(within(panel).queryByText('San Diego Gas & Electric')).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: /Go to No Amount Co/ }));
+    await waitFor(() => expect(document.querySelector('[data-row-id="M3"]')?.classList.contains('acct-row-flash')).toBe(true));
     expect(scroll).toHaveBeenCalled();
   });
 
@@ -215,7 +219,7 @@ describe('Possibly Ended re-check on save (02)', () => {
 describe('periodic months (11)', () => {
   it('an annual month says one charge any month of the year settles it', () => {
     const t = monthTitle({ month: `${Y}-08`, expected: 1825, paid: 1905, status: 'over', period: { from: `${Y}-01`, to: `${Y}-12`, expected: 1825, paid: 1905 } }, 'Over');
-    expect(t).toBe(`Aug ${Y} - Over. One charge any month Jan ${Y} - Dec ${Y} settles it: expected 1,825.00, paid 1,905.00 in the period (1,905.00 this month).`);
+    expect(t).toBe(`Aug ${Y} - Over by 80.00. One charge any month Jan ${Y} - Dec ${Y} settles it: expected 1,825.00, paid 1,905.00 in the period (1,905.00 this month).`);
     expect(monthTitle({ month: `${Y}-01`, expected: 410, paid: 0, status: 'missed' }, 'Missed')).toBe(`Jan ${Y} - Missed. Expected 410.00, paid 0.00.`);
   });
 });

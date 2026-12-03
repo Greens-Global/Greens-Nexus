@@ -94,11 +94,14 @@ class CatchUpPayments(unittest.TestCase):
         self.assertEqual(statuses(row)[:4], ["over", "paid", "over", "upcoming"])
         self.assertNotIn("prepaid", row["months"][3])
 
-    def test_a_custom_line_keeps_its_due_months(self):
+    def test_a_custom_line_takes_no_catch_up_credits(self):
+        # Catch-up credits are a monthly line's. An every-N-months line is judged by
+        # its covered periods (Neil, 12/02/2026 - test_mre_cover.py): February's
+        # payment covers Feb - Mar, and January no longer reads Missed beside it.
         every_two = line(frequency="custom", frequencyMonths=2)
         row = mre.grid([every_two], posted({2: 100}), 2026, date(2026, 3, 10))["rows"][0]
-        self.assertEqual((row["months"][0]["status"], row["months"][1]["status"]), ("missed", "over"))
-        self.assertFalse(any("covered" in c or "applied" in c for c in row["months"]))
+        self.assertEqual([c["status"] for c in row["months"][:3]], ["none", "paid", "covered"])
+        self.assertFalse(any("coveredBy" in c or "applied" in c for c in row["months"]))
 
     def test_a_payment_after_the_line_ended_settles_its_last_open_month(self):
         ended = line(endDate="2026-03-31")

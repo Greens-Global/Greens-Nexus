@@ -416,18 +416,27 @@ class EndpointTests(unittest.TestCase):
         self._line(entityCode="12027", vendorId="V-EDISON", expenseAccounts=["62100"], expectedAmount=250)
         year = int(LAST[:4])
         slow, _ = self._paid(year)                       # the accounting app without the grouped op
-        self.assertEqual(len([c for c in self.calls if c[0].endswith("/reports/buckets")]), 4)
+        # One read per line, and one more for the quarterly line: the months before
+        # January, for its covered periods (12/02/2026).
+        buckets = [c[1] for c in self.calls if c[0].endswith("/reports/buckets")]
+        self.assertEqual(len(buckets), 5)
+        self.assertEqual([(c["vendor"], c["from"], c["to"]) for c in buckets if c["from"] < f"{year}-01-01"], [("V-STATE", f"{year - 1}-07-01", f"{year - 1}-12-31")])
         self.calls.clear()
         acct_scan._AGG_DOWN.clear()
         self.aggregate = True
         fast, d = self._paid(year)
         self.assertEqual(fast, slow)
         self.assertNotIn("warning", d)
-        self.assertEqual((self.aggregate_reads, [c for c in self.calls if c[0].endswith("/reports/buckets")]), (1, []))
+        # Two grouped reads and no read per line: the year, and the months before
+        # January for the line that is not monthly (its covered periods).
+        self.assertEqual((self.aggregate_reads, [c for c in self.calls if c[0].endswith("/reports/buckets")]), (2, []))
         # No entity filter (prod: any entity filter ran past the accounting app's
         # statement limit); only the lines' own expense accounts.
-        [read] = [c[1] for c in self.calls if c[0].endswith("/reports/party-months")]
-        self.assertEqual((self.aggregate_asked, read.get("location"), read.get("locations"), read["accounts"]), ([None], None, None, "62100,62500,65000"))
+        grouped = [c[1] for c in self.calls if c[0].endswith("/reports/party-months")]
+        [read] = [c for c in grouped if c["from"] == f"{year}-01-01"]
+        [earlier] = [c for c in grouped if c["from"] != f"{year}-01-01"]
+        self.assertEqual((earlier["from"], earlier["to"], earlier["accounts"], earlier.get("parties")), (f"{year - 1}-07-01", f"{year - 1}-12-31", "62500", "V-STATE"))
+        self.assertEqual((self.aggregate_asked, read.get("location"), read.get("locations"), read["accounts"]), ([None, None], None, None, "62100,62500,65000"))
         # Another entity's postings for the same vendor never land on our lines.
         self.assertEqual(fast[("15000", "V-SDGE")][LAST], 410.0)
         self.assertEqual(fast[("12027", "V-EDISON")][LAST], 250.0)      # the child's line counts on the parent

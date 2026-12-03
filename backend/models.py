@@ -2986,6 +2986,25 @@ class TimeOffRequest(Base):
     first_approver   = Column(String, default="")     # the manager who approved the first level
     first_decided_at = Column(String, default="")
     first_note       = Column(String, default="")
+    # California protected leave (Neil, 12/03/2026, bereavement.py):
+    # Bereavement (Gov. Code 12945.7) and Reproductive Loss (12945.6). The
+    # kind, the relative and the day of the loss; how the person chose to be
+    # paid ('' = unpaid, or 'vacation' / 'sick' from their own balance - the
+    # employee's choice, never the company's); whether the request was
+    # protected when it was filed (then it is acknowledged, never refused)
+    # and, when it was not, why. Proof is HR's to ask for, within 30 days,
+    # Bereavement only, and is never required.
+    leave_kind        = Column(String, default="")   # '' | bereavement | reproductive_loss
+    relationship      = Column(String, default="")
+    loss_date         = Column(String, default="")   # YYYY-MM-DD
+    pay_with          = Column(String, default="")   # '' (unpaid) | vacation | sick
+    protected         = Column(Integer, default=0)
+    protected_why     = Column(String, default="")   # sentences, newline-joined, when not protected
+    proof_asked_at    = Column(String, default="")
+    proof_asked_by    = Column(String, default="")
+    proof_received_at = Column(String, default="")
+    proof_received_by = Column(String, default="")
+    proof_kind        = Column(String, default="")   # what HR saw: death certificate, obituary, ...
 
 
 class DashboardView(Base):
@@ -4563,6 +4582,10 @@ class VaultPersonalAuth(Base):
     # recovery_hash the same for the recovery key.
     vault_keys    = Column(JSON, nullable=True)
     recovery_hash = Column(String, default="")
+    # Passkey unlock (12/03/2026): [{id, salt, wrapped, hash, label, createdAt,
+    # lastUsed}] - per passkey the vault key wrapped under its PRF output and a
+    # hash of its verifier, never bits that unwrap. Emptied when the vault starts over.
+    passkeys      = Column(JSON, nullable=True)
 
 
 class VaultPersonalUnlockSession(Base):
@@ -7222,6 +7245,13 @@ class AccountingAmaThread(Base):
     department       = Column(String, default="")
     vendor           = Column(String, default="")
     custom           = Column(String, default="")
+    # Neil, 12/02/2026 ("all the entry fields should be there as columns"):
+    # the rest of the line as the General Ledger lists it.
+    customer         = Column(String, default="")
+    employee         = Column(String, default="")
+    item             = Column(String, default="")
+    project          = Column(String, default="")
+    doc_no           = Column(String, default="")
 
 
 class AccountingAmaMessage(Base):
@@ -7303,6 +7333,16 @@ class AccountingAmaLineReview(Base):
     push_error       = Column(String, default="")
     history          = Column(JSON, default=list)                  # [{at, by, event}]
     updated_at       = Column(String, default="")
+    # Neil, 12/02/2026: the line's MEMO as it should read in Intacct ('' = left
+    # as it is). Pushed on the original entry with the GL change, or by itself,
+    # through the same bookkeeper review. Never reclass_memo: that one was only
+    # ever the new reclass entry's memo, so pending rows may hold notes in it.
+    new_memo         = Column(String, default="")
+    # Neil, 12/02/2026 ("all fields can be edited"): the other fields of the
+    # line to set in Intacct, {kind: {id, name}} for the kinds in
+    # ama_review.LINE_FIELDS (department, vendor, customer, employee, project,
+    # item). {} = none. Same review, preview and push as the GL and the memo.
+    field_changes    = Column(JSON, default=dict)
 
 
 class ShiftNoShowAlert(Base):
@@ -10826,3 +10866,30 @@ class ReviewBonusReport(Base):
     claimed_at      = Column(String, default="")
     last_attempt_at = Column(String, default="")
     last_error      = Column(String, default="")
+
+
+class RecurringExpenseMonthNote(Base):
+    """What a person said about ONE month of a recurring expense (Neil,
+    12/02/2026: "a notes option when you click on the monthly payment ... so
+    that we can explain why the cost was higher or lower for that period"),
+    and whether that month was reviewed on Accounting > MRE > Exceptions.
+    One row per line and month. The amounts are never kept here - they are
+    read from the ledger - except `reviewed_paid`, the figure the reviewer
+    saw, so a month comes back to review if the ledger changes afterward.
+    New table - create_all builds it; RLS by main.py and the startup sweep;
+    enable it on dev and prod at release (routers/accounting_mre_months.py)."""
+    __tablename__ = "recurring_expense_month_notes"
+    id               = Column(String, primary_key=True)          # uuid
+    line_id          = Column(String, default="", index=True)    # recurring_expenses.id
+    month            = Column(String, default="", index=True)    # YYYY-MM
+    reason           = Column(String, default="")                # '' | usage | rate_change | one_time | timing | billing_error
+    note             = Column(Text, default="")
+    note_by          = Column(String, default="")
+    note_by_name     = Column(String, default="")
+    note_at          = Column(String, default="")
+    reviewed_by      = Column(String, default="")
+    reviewed_by_name = Column(String, default="")
+    reviewed_at      = Column(String, default="")                # '' = to review
+    reviewed_paid    = Column(Float, default=0)                  # what the month had posted when it was reviewed
+    task_id          = Column(String, default="")                # the task made for this month from Exceptions
+    __table_args__ = (UniqueConstraint("line_id", "month", name="ux_recurring_expense_month_note"),)

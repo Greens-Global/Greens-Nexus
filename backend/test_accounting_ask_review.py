@@ -672,6 +672,142 @@ class EditOriginalTests(_Base):
         _as(ANSWER)
         self.assertEqual(self.client.get("/accounting/ask/push-log").status_code, 403)
 
+    # Neil, 12/02/2026: "the memo would be able to go back to Intacct" - the
+    # Nexus Note never does. A new memo rides the same review and push.
+    def _push_one(self, rv):
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertTrue(pv["ok"], pv)
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 200, r.text)
+        return pv["entries"][0], r.json()
+
+    def test_a_new_memo_goes_to_the_original_line_with_the_gl(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose(newMemo="Laborers paid in cash", memo="Asked Vinod first")
+        self.assertEqual(rv["newMemo"], "Laborers paid in cash")
+        entry, res = self._push_one(rv)
+        ch = entry["changes"][0]
+        self.assertEqual((ch["memoBefore"], ch["memoAfter"], ch["accountAfter"]), ("DDA Withdrawal", "Laborers paid in cash", "61000"))
+        self.assertEqual(res["results"][0]["outcome"], "edited")
+        sent = self.fake.updates()[0]
+        self.assertEqual(sent.count("<DESCRIPTION>Laborers paid in cash</DESCRIPTION>"), 1)
+        self.assertEqual(sent.count("<DESCRIPTION>DDA Withdrawal</DESCRIPTION>"), 1)   # the other line's memo as it was
+        self.assertNotIn("Asked Vinod first", sent)                                     # the reclass memo never reaches the original
+        lines = self.fake.batches["5001"]["lines"]
+        self.assertEqual([(x["ACCOUNTNO"], x["DESCRIPTION"]) for x in lines], [("61000", "Laborers paid in cash"), ("11000", "DDA Withdrawal")])
+        self.assertEqual(self._row(self._items(), "L1")["status"], "Resolved")
+
+    def test_a_memo_alone_keeps_the_account_and_the_line_open(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "newMemo": "Zelle to the plumber"})
+        self.assertEqual(r.status_code, 200, r.text)
+        rv = r.json()
+        self.assertEqual((rv["toAccount"], rv["status"]), ("", "Awaiting Bookkeeper"))
+        _as(BOOK)
+        entry, res = self._push_one(rv)
+        ch = entry["changes"][0]
+        self.assertEqual((ch["accountBefore"], ch["accountAfter"], ch["memoAfter"]), ("63501", "63501", "Zelle to the plumber"))
+        self.assertEqual(res["results"][0]["outcome"], "edited")
+        lines = self.fake.batches["5001"]["lines"]
+        self.assertEqual([(x["ACCOUNTNO"], x["TRX_AMOUNT"], x["DESCRIPTION"]) for x in lines],
+                         [("63501", "3000.00", "Zelle to the plumber"), ("11000", "3000.00", "DDA Withdrawal")])
+        self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
+        self.assertEqual(self._row(self._items(), "L1")["status"], "Open")              # still on the AMA account
+        # ... and the line can still be reclassed afterwards, with a fresh reference.
+        again = self._propose()
+        self.assertEqual((again["status"], again["toAccount"], again["newMemo"]), ("Awaiting Bookkeeper", "61000", ""))
+        self.assertNotEqual(again["reclassRef"], rv["reclassRef"])
+
+    def test_a_memo_change_is_refused_where_it_cannot_go(self):
+        _as(ANSWER)
+        post = lambda **kw: self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), **kw})  # noqa: E731
+        self.assertEqual(post().status_code, 400)                                        # neither a GL nor a memo
+        self.assertEqual(post(fields={"location": {"id": "56000"}}).status_code, 400)      # the entity never changes here
+        self.assertEqual(post(fields={"vendor": {"id": "<bad>"}}).status_code, 400)
+        assumptions.AMA_RECLASS_MODE = "new_entry"
+        r = post(newMemo="x")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("new reclass entries", r.json()["detail"])
+
+    # Neil, 12/02/2026: "We are unable to change the vendor ... all fields can be
+    # edited and a proposed change can be reviewed by the accountant and then made."
+    def test_a_vendor_alone_goes_to_the_line_and_nothing_else_moves(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "fields": {"vendor": {"id": "V01812", "name": "Greens Global, Inc."}}})
+        self.assertEqual(r.status_code, 200, r.text)
+        rv = r.json()
+        self.assertEqual((rv["toAccount"], rv["fields"]["vendor"]["id"]), ("", "V01812"))
+        _as(BOOK)
+        entry, res = self._push_one(rv)
+        ch = entry["changes"][0]
+        self.assertEqual((ch["vendorBefore"], ch["vendorAfter"], ch["accountAfter"]), ("", "V01812", "63501"))
+        self.assertEqual(res["results"][0]["outcome"], "edited")
+        lines = self.fake.batches["5001"]["lines"]
+        self.assertEqual([(x["ACCOUNTNO"], x.get("VENDORID", ""), x["TRX_AMOUNT"]) for x in lines], [("63501", "V01812", "3000.00"), ("11000", "", "3000.00")])
+        self.assertEqual(self._row(self._items(), "L1")["status"], "Open")
+
+    def test_every_field_of_the_line_can_change_together(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose(newMemo="Plumber, unit 14", fields={
+            "department": {"id": "4200"}, "employee": {"id": "E104", "name": "Ana Ruiz"}, "project": {"id": "P7"}, "item": {"id": "LOCK"},
+            "customer": {"id": "C0012"}})
+        entry, res = self._push_one(rv)
+        ch = entry["changes"][0]
+        self.assertEqual({f["kind"]: (f["before"], f["after"]) for f in ch["fields"]},
+                         {"department": ("4100", "4200"), "employee": ("", "E104"), "project": ("", "P7"), "item": ("", "LOCK")})
+        self.assertEqual(res["results"][0]["outcome"], "edited", res)
+        ln = self.fake.batches["5001"]["lines"][0]
+        self.assertEqual((ln["ACCOUNTNO"], ln["DEPARTMENT"], ln["EMPLOYEEID"], ln["PROJECTID"], ln["ITEMID"], ln["CUSTOMERID"], ln["DESCRIPTION"]),
+                         ("61000", "4200", "E104", "P7", "LOCK", "C0012", "Plumber, unit 14"))
+        other = self.fake.batches["5001"]["lines"][1]
+        self.assertNotIn("DEPARTMENT", other)                                             # the other line exactly as read
+        self.assertEqual(self._row(self._items(), "L1")["status"], "Resolved")
+
+    def test_a_field_that_does_not_read_back_is_flagged(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose(fields={"department": {"id": "4200"}})
+        fake = self.fake
+
+        def keep_old_department(url, body):       # Intacct takes the update but keeps the old department
+            out = fake(url, body)
+            if "<update><GLBATCH>" in body:
+                fake.batches["5001"]["lines"][0]["DEPARTMENT"] = "4100"
+            return out
+        intacct_client._default_post = keep_old_department
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 424)
+        self.assertIn("DEPARTMENT 4100 in Intacct, 4200 sent", r.json()["detail"])
+        self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
+
+    def test_only_the_asked_fields_may_change(self):
+        batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "1"}, "lines": [
+            {"id": "a", "gl_code": "63501", "debit": 5, "description": "one", "department": "4100"},
+            {"id": "b", "gl_code": "11000", "credit": 5, "description": "two", "department": "4100"}]})
+        rv = {"id": "r", "reclassRef": "R-1", "accountNo": "63501", "toAccount": "", "amount": 5, "fields": {"department": {"id": "4200"}}}
+        upd = ama_review.edit_update(batch, [(0, rv)], "me")
+        changed = ama_review.changed_fields_of([(0, rv)])
+        self.assertEqual([x["DEPARTMENT"] for x in upd["lines"]], ["4200", "4100"])
+        self.assertTrue(ama_review.amounts_unchanged(batch, upd, set(), changed))
+        upd["lines"][0]["VENDORID"] = "V9"                                                # not asked for: refused
+        self.assertFalse(ama_review.amounts_unchanged(batch, upd, set(), changed))
+        del upd["lines"][0]["VENDORID"]
+        upd["lines"][1]["DEPARTMENT"] = "4200"                                            # another line: refused
+        self.assertFalse(ama_review.amounts_unchanged(batch, upd, set(), changed))
+
+    def test_only_the_asked_lines_memo_may_change(self):
+        batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "1"}, "lines": [
+            {"id": "a", "gl_code": "63501", "debit": 5, "description": "one"}, {"id": "b", "gl_code": "11000", "credit": 5, "description": "two"}]})
+        rv = {"id": "r", "reclassRef": "R-1", "accountNo": "63501", "toAccount": "", "amount": 5, "newMemo": "new"}
+        upd = ama_review.edit_update(batch, [(0, rv)], "me")
+        self.assertEqual([x["DESCRIPTION"] for x in upd["lines"]], ["new", "two"])
+        self.assertTrue(ama_review.amounts_unchanged(batch, upd, {0}))
+        self.assertFalse(ama_review.amounts_unchanged(batch, upd))                       # not asked: refused
+        upd["lines"][1]["DESCRIPTION"] = "changed"
+        self.assertFalse(ama_review.amounts_unchanged(batch, upd, {0}))                  # another line's memo: refused
+
     def test_the_batch_limit_is_enforced_by_the_server(self):
         a, b = self._propose("L1"), self._propose("L2")
         both = [a["id"], b["id"]]

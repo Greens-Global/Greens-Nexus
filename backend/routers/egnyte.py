@@ -159,6 +159,9 @@ def list_folder(path: str = "", count: int = 0, offset: int = 0,
         f["webUrl"] = svc.file_web_url(f.get("groupId", "")) or svc.web_url(f["path"])
     for d in data["folders"]:
         d["webUrl"] = svc.web_url(d["path"])
+    # The folder's own address (12/02/2026): the folder boxes say "Folder found"
+    # with Open in Egnyte the moment an address is pasted.
+    data["webUrl"] = svc.web_url(data.get("path") or svc.norm(path))
     if count:
         # A full page means there may be more - deliberately NOT read from
         # total_count, whose semantics differ across Egnyte versions. An
@@ -169,6 +172,18 @@ def list_folder(path: str = "", count: int = 0, offset: int = 0,
         data["hasMore"] = got >= kwargs["count"]
         data["nextOffset"] = max(0, offset) + got
     return data
+
+
+@router.get("/folder-by-link")
+def folder_by_link(link: str = "", user: dict = Depends(get_current_user), db=Depends(get_db)):
+    """The folder an Egnyte folder-number link (/navigate/folder/<id>) points
+    at (12/02/2026: every form of address pasted in a folder box becomes the
+    folder). Read as the caller, like a browse."""
+    found = svc.link_id(link)
+    if not found or found[0] != "folder":
+        raise HTTPException(400, "That is not an Egnyte folder link. Open the folder in Egnyte and copy the address from the address bar.")
+    data = _call(svc.folder_by_id, found[1], token=_browse_token(user, db))
+    return {**data, "webUrl": svc.web_url(data["path"])}
 
 
 # Types the viewer may render IN Nexus. An allowlist, not a blocklist, and the

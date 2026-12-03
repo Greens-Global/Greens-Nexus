@@ -1,6 +1,8 @@
 import { Fragment, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { CalendarOff, CalendarDays, Scale, Users, History as HistoryIcon, Inbox, Search, Plus, Lock, Check, X, Download } from 'lucide-react';
 import { formatDate } from '../lib/datetime';
+import { api } from '../api';
+import { dialog } from '../ui/dialog';
 import { downloadCsv, csvName } from '../operations/csv';
 import { leaveRequestDays, fmtDays } from '../lib/workdayStats';
 import { TIMEOFF_FILTERS, countByStatus, filterAndSortTimeoff, nextSort, yearsOf, inPeriod } from '../lib/timeOffFilter';
@@ -26,6 +28,60 @@ const STATUS = {
   rejected: ['Rejected', 'var(--tob-red)'],
   cancelled: ['Cancelled', 'var(--tob-faint)'],
 };
+
+// California protected leave (Bereavement / Reproductive Loss, 12/03/2026,
+// backend/bereavement.py): one quiet line of words under the request - who
+// died and when (for those who may read it), and whether the law protects it.
+function ProtectedLine({ r }) {
+  if (!r.leaveKind) return null;
+  const parts = [];
+  if (r.relationshipLabel) parts.push(r.relationshipLabel);
+  if (r.lossDate) parts.push(`loss on ${formatDate(r.lossDate)}`);
+  parts.push(r.payWith === 'vacation' ? 'paid from their Vacation hours' : r.payWith === 'sick' ? 'paid from their Sick hours' : 'unpaid');
+  const why = (r.protectedWhy || []).join(' ');
+  return (
+    <div style={{ fontSize: 12, color: 'var(--tob-dim)', marginTop: 2 }}>
+      {parts.join(' · ')}
+      {' · '}
+      {r.protected
+        ? <span style={{ color: 'var(--tob-accent)', fontWeight: 600 }}>Protected by California law - acknowledge it</span>
+        : <span style={{ color: 'var(--tob-amber)', fontWeight: 600 }} title={why || undefined}>Not protected{why ? ` - ${why}` : ''}</span>}
+      {r.proof?.receivedAt ? ` · Proof seen: ${r.proof.kind || 'yes'}` : r.proof?.askedAt ? ' · Proof asked for' : ''}
+    </div>
+  );
+}
+
+// HR's two proof steps for a Bereavement request (never Reproductive Loss):
+// ask once, within 30 days of the first day off; then record what was seen.
+// The list is bereavement.PROOF_KINDS - the server refuses any other.
+const PROOF_KINDS = ['Death Certificate', 'Published Obituary', 'Funeral Home or Mortuary Letter',
+  'Burial Society or Crematorium Letter', 'Religious Institution Letter', 'Government Agency Letter'];
+function ProofButtons({ r, onDone, toastOk, toastErr }) {
+  if (!r.canAskProof && !r.canMarkProof) return null;
+  const ask = async () => {
+    if (!await dialog.confirm(`Ask ${r.name || 'the employee'} for proof of the loss? They give it to HR directly - Nexus never keeps the document, and the leave stands while they get it.`,
+      { title: 'Ask for Proof', confirmText: 'Ask for Proof', cancelText: 'Not Now' })) return;
+    try { await api.timeOffProofAsk(r.id); toastOk?.('Asked - they have a notification.'); onDone?.(); } catch (e) { toastErr?.(e?.message || 'Could not ask for proof.'); }
+  };
+  const seen = async (kind) => {
+    if (!kind) return;
+    try { await api.timeOffProofSeen(r.id, { kind }); toastOk?.('Recorded.'); onDone?.(); } catch (e) { toastErr?.(e?.message || 'Could not record it.'); }
+  };
+  if (r.canMarkProof) {
+    return (
+      <select className="tob-in" aria-label="Proof Seen" value="" onChange={e => seen(e.target.value)}
+        style={{ fontSize: 12, marginLeft: 6, maxWidth: 190 }}>
+        <option value="">Proof Seen...</option>
+        {PROOF_KINDS.map(k => <option key={k} value={k}>{k}</option>)}
+      </select>
+    );
+  }
+  return (
+    <button type="button" className="tob-no" style={{ color: 'var(--tob-ink)', fontSize: 12, marginLeft: 6 }} onClick={ask}>
+      Ask for Proof
+    </button>
+  );
+}
 
 function Confidential() {
   return (
@@ -181,6 +237,7 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
                           <span style={{ color: 'var(--tob-ink)', fontWeight: 600, textTransform: 'capitalize' }}>{r.type || 'Time off'}</span>
                           {r.confidential && <Confidential />}
                           {' '}· {period(r)} · {fmtDays(d)} {d === 1 ? 'day' : 'days'}{r.note ? ` · "${r.note}"` : ''}
+                          <ProtectedLine r={r} />
                         </div>
                         {ov.length > 0 && (
                           <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--tob-amber)', whiteSpace: 'nowrap' }}
@@ -189,8 +246,12 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
                           </span>
                         )}
                         {r.awaitingHr && <span style={{ fontSize: 11, color: 'var(--tob-dim)' }} title={`Approved by ${r.firstApproverName || r.firstApprover || 'the manager'}`}>HR Approval</span>}
-                        <button type="button" className="tob-no" onClick={() => decide(r.id, 'rejected')}><X size={13} /> Reject</button>
-                        <button type="button" className="tob-ok" onClick={() => decide(r.id, 'approved')}><Check size={13} /> Approve</button>
+                        {/* Bereavement / Reproductive Loss: protected leave is
+                            acknowledged; only HR is offered Decline. */}
+                        {(!r.leaveKind || r.canRefuse) && (
+                          <button type="button" className="tob-no" onClick={() => decide(r.id, 'rejected')}><X size={13} /> {r.leaveKind ? 'Decline' : 'Reject'}</button>
+                        )}
+                        <button type="button" className="tob-ok" onClick={() => decide(r.id, 'approved')}><Check size={13} /> {r.leaveKind && r.protected ? 'Acknowledge' : 'Approve'}</button>
                       </>);
                     };
                     return groups.map((g) => {
@@ -254,7 +315,8 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
                   const list = shown.slice(0, 200);
                   const row = (r, showWho) => {
                   const d = leaveRequestDays(r);
-                  const [word, color] = STATUS[r.status] || [r.status, 'var(--tob-dim)'];
+                  const [word0, color] = STATUS[r.status] || [r.status, 'var(--tob-dim)'];
+                  const word = r.statusLabel === 'Acknowledged' ? 'Acknowledged' : word0;
                   return (
                     <div key={r.id} className="tob-grid" style={{ fontSize: 13 }}>
                       {showWho ? (
@@ -263,7 +325,8 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textTransform: 'capitalize' }} title={r.email}>{who(r)}{r.forEmail && <ForChip name={r.forName} email={r.forEmail} />}</span>
                         </span>
                       ) : <span aria-hidden="true" />}
-                      <span style={{ textTransform: 'capitalize', color: 'var(--tob-dim)' }}>{r.type || 'Time off'}{r.confidential && <Confidential />}</span>
+                      <span style={{ textTransform: 'capitalize', color: 'var(--tob-dim)' }}>{r.type || 'Time off'}{r.confidential && <Confidential />}
+                        {r.leaveKind && <ProofButtons r={r} onDone={onRetry} toastOk={toastOk} toastErr={toastErr} />}</span>
                       <span style={{ color: 'var(--tob-dim)', fontVariantNumeric: 'tabular-nums' }} title={r.note || undefined}>
                         {period(r)}{r.note ? ` · "${r.note}"` : ''}
                         {r.requestedBy && r.requestedBy !== r.email && (

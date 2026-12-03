@@ -298,12 +298,18 @@ def list_media(token: str, account: str, location: str) -> list:
 def upload_photo(token: str, account: str, location: str, data: bytes, content_type: str, category: str) -> dict:
     """Bytes straight to Google (startUpload -> upload -> create), so a photo
     never needs a public URL of ours."""
-    ref = _send("POST", f"{_V4}/{account}/{location}/media:startUpload", headers=_auth(token))
-    resource = ref.get("resourceName") or ""
-    if not resource:
-        raise GbpError("Google did not open an upload for the photo - try again.", 502)
-    _send("POST", f"{_UPLOAD}/{resource}", params={"upload_type": "media"}, content=data,
-          headers={**_auth(token), "Content-Type": content_type})
+    try:
+        ref = _send("POST", f"{_V4}/{account}/{location}/media:startUpload", headers=_auth(token))
+        resource = ref.get("resourceName") or ""
+        if not resource:
+            raise GbpError("Google did not open an upload for the photo - try again.", 502)
+        _send("POST", f"{_UPLOAD}/{resource}", params={"upload_type": "media"}, content=data,
+              headers={**_auth(token), "Content-Type": content_type})
+    except GbpError as e:
+        # Nothing exists on the location until the last call, so a lost answer
+        # here cannot have landed - never look for it (gbp.add_photo).
+        e.transport = False
+        raise
     return _send("POST", f"{_V4}/{account}/{location}/media", headers=_auth(token), json={
         "mediaFormat": "PHOTO", "locationAssociation": {"category": category}, "dataRef": {"resourceName": resource}})
 

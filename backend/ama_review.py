@@ -12,7 +12,15 @@ accounting_assumptions.py and are read from there at call time.
     entry from the ledger, for the lines on screen.
   - NOTES: free text per ledger line, kept in Nexus.
   - RECLASS: a GL account (and a vendor or customer) picked for the line is a
-    pending reclass, "Awaiting Bookkeeper". Only a bookkeeper edits it from
+    pending reclass, "Awaiting Bookkeeper". A new MEMO for the line (Neil,
+    12/02/2026: "the memo would be able to go back to Intacct") is the same
+    kind of change - with the GL, or by itself (the line keeps its account and
+    stays open) - reviewed, previewed and pushed the same way. So is every
+    other field of the line (Neil, 12/02/2026: "all fields can be edited and
+    a proposed change can be reviewed by the accountant and then made"):
+    department, vendor, customer, employee, Project-Job and item, each from
+    LINE_FIELDS. Amounts, the date and the entity never change. Notes (the
+    "Nexus Note") never leave Nexus. Only a bookkeeper edits it from
     then on, sends it back, or previews and pushes it. The push EDITS THE
     ORIGINAL Intacct entry (Neil, 23 Oct - AMA_RECLASS_MODE 'edit_original'):
     the AMA line moves to the chosen GL on the same entry, every other field
@@ -232,16 +240,66 @@ def line_problem(batch: dict, idx: Optional[int], rv: dict) -> tuple[str, bool]:
     ln = batch["lines"][idx]
     if abs(signed(ln) - _r2(rv["amount"])) >= 0.005:
         return f"The line's amount in the entry ({signed(ln):,.2f}) is not the AMA line's ({_r2(rv['amount']):,.2f}). Nothing was changed.", False
-    if ln.get("accountNo") == rv["toAccount"] and _party_done(ln, rv):
+    target = target_account(rv)
+    if ln.get("accountNo") == target and _fields_done(ln, rv) and _memo_done(ln, rv):
         return "", True
-    if ln.get("accountNo") != rv["accountNo"]:
+    if ln.get("accountNo") not in (rv["accountNo"], target):
         return f"The line is on account {ln.get('accountNo')} now, not the AMA account {rv['accountNo']}. It was changed elsewhere.", False
     return "", False
 
 
-def _party_done(ln: dict, rv: dict) -> bool:
+# The fields of a line a proposal may change besides the GL (ACCOUNTNO) and
+# the memo (DESCRIPTION): kind -> (Intacct GLENTRY field, label). The kinds
+# are the ledger dimensions (/accounting/reports/dimensions). The amount, the
+# side, the date and the entity (LOCATION) are never on this list.
+LINE_FIELDS = {
+    "department": ("DEPARTMENT", "Department"),
+    "vendor": ("VENDORID", "Vendor"),
+    "customer": ("CUSTOMERID", "Customer"),
+    "employee": ("EMPLOYEEID", "Employee"),
+    "project": ("PROJECTID", "Project-Job"),
+    "item": ("ITEMID", "Item"),
+}
+_TOP = {"VENDORID": "vendorId", "CUSTOMERID": "customerId", "DEPARTMENT": "department"}
+
+
+def field_changes(rv: dict) -> dict:
+    """{Intacct field: {kind, id, name}} the proposal sets. The older vendor /
+    customer pick (partyKind / partyId) counts as one of them."""
+    out = {}
     kind = rv.get("partyKind") or ""
-    return not kind or (ln.get("vendorId") if kind == "vendor" else ln.get("customerId")) == rv.get("partyId")
+    if kind in ("vendor", "customer") and rv.get("partyId"):
+        out[LINE_FIELDS[kind][0]] = {"kind": kind, "id": str(rv["partyId"]), "name": rv.get("partyName") or ""}
+    for k, v in (rv.get("fields") or {}).items():
+        if k in LINE_FIELDS and isinstance(v, dict) and str(v.get("id") or "").strip():
+            out[LINE_FIELDS[k][0]] = {"kind": k, "id": str(v["id"]).strip(), "name": str(v.get("name") or "")}
+    return out
+
+
+def line_value(ln: dict, field: str) -> str:
+    """A field of a line as read (its carry, else the read's own key)."""
+    v = (ln.get("carry") or {}).get(field)
+    if v in (None, "") and field in _TOP:
+        v = ln.get(_TOP[field])
+    return str(v or "").strip()
+
+
+def target_account(rv: dict) -> str:
+    """Where the line ends up: the picked GL, else (a memo change alone) where it is."""
+    return rv.get("toAccount") or rv["accountNo"]
+
+
+def new_memo(rv: dict) -> str:
+    return str(rv.get("newMemo") or "").strip()[:1000]
+
+
+def _memo_done(ln: dict, rv: dict) -> bool:
+    want = new_memo(rv)
+    return not want or str(ln.get("memo") or "").strip() == want
+
+
+def _fields_done(ln: dict, rv: dict) -> bool:
+    return all(line_value(ln, f) == v["id"] for f, v in field_changes(rv).items())
 
 
 def edit_update(batch: dict, targets: list[tuple[int, dict]], by: str) -> dict:
@@ -253,30 +311,60 @@ def edit_update(batch: dict, targets: list[tuple[int, dict]], by: str) -> dict:
         carry = dict(ln.get("carry") or {})
         rv = by_idx.get(i)
         if rv:
-            carry["ACCOUNTNO"] = rv["toAccount"]
-            if rv.get("partyKind") == "vendor":
-                carry["VENDORID"] = rv["partyId"]
-            elif rv.get("partyKind") == "customer":
-                carry["CUSTOMERID"] = rv["partyId"]
+            carry["ACCOUNTNO"] = target_account(rv)
+            if new_memo(rv):
+                carry["DESCRIPTION"] = new_memo(rv)     # Intacct's line memo
+            for f, v in field_changes(rv).items():
+                carry[f] = v["id"]
         lines.append(carry)
     header = dict(batch.get("carry") or {})
-    refs = ", ".join(f"{rv['reclassRef']} line {batch['lines'][i].get('lineNo') or i + 1} {rv['accountNo']} to {rv['toAccount']}" for i, rv in targets)
+    refs = ", ".join(f"{rv['reclassRef']} line {batch['lines'][i].get('lineNo') or i + 1} {change_words(rv)}" for i, rv in targets)
     return {"recordNo": batch["recordNo"], "header": header, "state": batch.get("state") or "",
             "historyComment": f"{assumptions.AMA_RECLASS_TAG}: {refs}. Approved in Nexus by {by}.", "lines": lines}
 
 
-def amounts_unchanged(batch: dict, update: dict) -> bool:
-    """Same number of lines, and each line's side and amount exactly as read."""
+def change_words(rv: dict) -> str:
+    """'{AMA} to 6100' / 'memo changed' / 'vendor V01812' - for the history and Intacct's comment."""
+    parts = [f"{rv['accountNo']} to {rv['toAccount']}"] if rv.get("toAccount") else []
+    if new_memo(rv):
+        parts.append("memo changed")
+    for v in field_changes(rv).values():
+        parts.append(f"{LINE_FIELDS[v['kind']][1].lower()} {v['id']}")
+    return ", ".join(parts) or "no change"
+
+
+def amounts_unchanged(batch: dict, update: dict, memo_lines: Optional[set] = None, changed: Optional[dict] = None) -> bool:
+    """Same number of lines, and each line's side and amount exactly as read.
+    `changed` ({line index: fields}, changed_fields_of) names the only fields
+    that may differ, line by line - every other field of every line goes back
+    exactly as read. Without it, the account, vendor and customer may differ
+    on any line and the memo (DESCRIPTION) only on `memo_lines`."""
     before, after = batch.get("lines") or [], update.get("lines") or []
     if len(before) != len(after):
         return False
-    for b, a in zip(before, after):
-        if str((b.get("carry") or {}).get("TR_TYPE")) != str(a.get("TR_TYPE")) or str((b.get("carry") or {}).get("TRX_AMOUNT")) != str(a.get("TRX_AMOUNT")):
+    for i, (b, a) in enumerate(zip(before, after)):
+        carry = b.get("carry") or {}
+        if str(carry.get("TR_TYPE")) != str(a.get("TR_TYPE")) or str(carry.get("TRX_AMOUNT")) != str(a.get("TRX_AMOUNT")):
             return False
-        for k in (b.get("carry") or {}):
-            if k not in ("ACCOUNTNO", "VENDORID", "CUSTOMERID") and (b["carry"][k] != a.get(k)):
+        if changed is not None:
+            free = set(changed.get(i) or ())
+        else:
+            free = {"ACCOUNTNO", "VENDORID", "CUSTOMERID", *(("DESCRIPTION",) if memo_lines and i in memo_lines else ())}
+        free -= {"TR_TYPE", "TRX_AMOUNT", "LOCATION"}
+        for k in set(carry) | set(a):
+            if k not in free and str(carry.get(k) or "") != str(a.get(k) or ""):
                 return False
     return True
+
+
+def changed_fields_of(targets: list[tuple[int, dict]]) -> dict:
+    """{line index: the Intacct fields a push may change on it}."""
+    return {i: {"ACCOUNTNO", *field_changes(rv), *(("DESCRIPTION",) if new_memo(rv) else ())} for i, rv in targets}
+
+
+def memo_lines_of(targets: list[tuple[int, dict]]) -> set:
+    """The lines whose memo a push changes."""
+    return {i for i, rv in targets if new_memo(rv)}
 
 
 def changes_of(batch: dict, targets: list[tuple[int, dict]]) -> list[dict]:
@@ -284,21 +372,27 @@ def changes_of(batch: dict, targets: list[tuple[int, dict]]) -> list[dict]:
     out = []
     for i, rv in targets:
         ln = batch["lines"][i]
-        kind = rv.get("partyKind") or ""
+        fx = field_changes(rv)
         out.append({
             "reviewId": rv["id"], "reclassRef": rv["reclassRef"], "lineNo": ln.get("lineNo") or str(i + 1), "recordNo": ln.get("recordNo") or "",
             "accountBefore": ln.get("accountNo") or "", "accountBeforeTitle": ln.get("accountTitle") or rv.get("accountTitle") or "",
-            "accountAfter": rv["toAccount"], "accountAfterTitle": rv.get("toAccountTitle") or "",
-            "vendorBefore": ln.get("vendorId") or "", "vendorAfter": rv["partyId"] if kind == "vendor" else (ln.get("vendorId") or ""),
-            "customerBefore": ln.get("customerId") or "", "customerAfter": rv["partyId"] if kind == "customer" else (ln.get("customerId") or ""),
+            "accountAfter": target_account(rv), "accountAfterTitle": rv.get("toAccountTitle") or ("" if rv.get("toAccount") else ln.get("accountTitle") or ""),
+            "vendorBefore": line_value(ln, "VENDORID"), "vendorAfter": fx["VENDORID"]["id"] if "VENDORID" in fx else line_value(ln, "VENDORID"),
+            "customerBefore": line_value(ln, "CUSTOMERID"), "customerAfter": fx["CUSTOMERID"]["id"] if "CUSTOMERID" in fx else line_value(ln, "CUSTOMERID"),
+            # Every other field that changes, before -> after (the vendor and customer have their own columns).
+            "fields": [{"kind": v["kind"], "label": LINE_FIELDS[v["kind"]][1], "before": line_value(ln, f), "after": v["id"], "afterName": v["name"]}
+                       for f, v in fx.items() if f not in ("VENDORID", "CUSTOMERID")],
             "amount": signed(ln), "location": ln.get("location") or "", "department": ln.get("department") or "", "memo": ln.get("memo") or "",
+            "memoBefore": ln.get("memo") or "", "memoAfter": new_memo(rv) or (ln.get("memo") or ""),
         })
     return out
 
 
-def verify_after(update: dict, after: dict) -> list[str]:
+def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, changed: Optional[dict] = None) -> list[str]:
     """What does not match when the entry is read again after the update
-    ([] = Intacct holds exactly what was sent)."""
+    ([] = Intacct holds exactly what was sent). The memo is checked on the
+    lines whose memo was changed (`memo_lines`), and every other field that
+    was changed on its line (`changed`, changed_fields_of)."""
     sent, got = update.get("lines") or [], after.get("lines") or []
     if len(sent) != len(got):
         return [f"Intacct shows {len(got)} lines on the entry, {len(sent)} were sent."]
@@ -311,6 +405,13 @@ def verify_after(update: dict, after: dict) -> list[str]:
         for key, field in (("vendorId", "VENDORID"), ("customerId", "CUSTOMERID")):
             if (g.get(key) or "") != (s.get(field) or ""):
                 out.append(f"Line {n}: {field} {g.get(key) or '(none)'} in Intacct, {s.get(field) or '(none)'} sent.")
+        if memo_lines and (n - 1) in memo_lines and str(g.get("memo") or "").strip() != str(s.get("DESCRIPTION") or "").strip():
+            out.append(f"Line {n}: the memo in Intacct is not the one sent.")
+        for f in sorted((changed or {}).get(n - 1) or ()):
+            if f in ("ACCOUNTNO", "DESCRIPTION", "VENDORID", "CUSTOMERID"):
+                continue
+            if line_value(g, f) != str(s.get(f) or "").strip():
+                out.append(f"Line {n}: {f} {line_value(g, f) or '(none)'} in Intacct, {s.get(f) or '(none)'} sent.")
     return out
 
 
@@ -325,6 +426,8 @@ def review_out(r: models.AccountingAmaLineReview, names: dict) -> dict:
         "status": r.reclass_status or "", "reclassRef": r.reclass_ref or "",
         "toAccount": r.to_account or "", "toAccountTitle": r.to_account_title or "",
         "partyKind": r.party_kind or "", "partyId": r.party_id or "", "partyName": r.party_name or "", "reclassMemo": r.reclass_memo or "",
+        "newMemo": getattr(r, "new_memo", "") or "",
+        "fields": dict(getattr(r, "field_changes", None) or {}),
         "proposedBy": r.proposed_by or "", "proposedByName": n(r.proposed_by), "proposedAt": r.proposed_at or "",
         "reviewNote": r.review_note or "",
         "approvedBy": r.approved_by or "", "approvedByName": n(r.approved_by), "approvedAt": r.approved_at or "",
@@ -408,7 +511,8 @@ def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:
         rv = by_ref.get(row_ref(r))
         r["note"] = rv["note"] if rv else ""
         r["reclass"] = rv if rv and rv["status"] else None
-        if rv and rv["status"] == PUSHED and r.get("kind") == "line":
+        # A memo change alone leaves the line on the AMA account: still open.
+        if rv and rv["status"] == PUSHED and rv.get("toAccount") and r.get("kind") == "line":
             r["status"] = "Resolved"
             r["movedToAccount"] = rv["toAccount"]
             r["resolvedBy"], r["resolvedAt"] = rv["approvedBy"], rv["approvedAt"]

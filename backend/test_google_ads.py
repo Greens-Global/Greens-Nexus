@@ -16,6 +16,7 @@ the developer token Basic access:
 
 Run with: python -m unittest test_google_ads
 """
+import json
 import os
 import tempfile
 import unittest
@@ -327,6 +328,176 @@ class ClientTests(unittest.TestCase):
 
     def test_ids_are_cleaned(self):
         self.assertEqual([gac.clean_id(x) for x in ("123-456-7890", "customers/42", "abc")], ["1234567890", "42", ""])
+
+
+class MarketingFixesTests(_Case):
+    """The 12/02/2026 Marketing pass: removed campaigns, colliding syncs, a
+    Sync Now that never waits, and the monthly budget on the main bell."""
+    AMY = "amy@greensglobal.com"
+
+    def setUp(self):
+        super().setUp()
+        for m in (models.NexusNotification, models.NexusGroup, models.NexusGroupMember):
+            self.db.query(m).delete()
+        self.db.add(models.NexusGroup(id="g1", name="Marketing", allowed_modules="marketing:editor"))
+        self.db.add(models.NexusGroup(id="g2", name="Viewers", allowed_modules="marketing:viewer"))
+        self.db.add(models.NexusGroupMember(group_id="g1", email=self.AMY))
+        self.db.add(models.NexusGroupMember(group_id="g2", email="viewer@greensglobal.com"))
+        self.db.commit()
+
+    def test_a_campaign_google_stops_listing_is_removed_never_active(self):
+        self.connect()
+        self.map(**{f"{ACCT}|3": "Greens Murrieta"})
+        self.day_rows[ACCT].append(_day("3", TODAY, 2, 7.0))
+        self.campaign_rows[ACCT] = [r for r in self.campaign_rows[ACCT] if r["campaign"]["id"] != "3"]
+        google_ads.sync(self.db, force=True)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(models.MarketingAdsCampaign, f"{ACCT}|3").status, "REMOVED")   # kept, not deleted
+        self.assertNotIn(f"{ACCT}|3", [c["id"] for c in google_ads.campaigns_for_mapping(self.db)])
+        self.assertEqual(google_ads.status(self.db)["campaignCount"], 3)
+        rep = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat())
+        [gone] = [c for c in rep["campaigns"] if c["id"] == f"{ACCT}|3"]
+        self.assertEqual((gone["status"], gone["spend"]), ("Completed", 7.0))   # its spend still counts
+        self.assertIn("Greens Murrieta", [g["location"] for g in rep["geoRows"]])
+        self.day_rows[ACCT] = [r for r in self.day_rows[ACCT] if r["campaign"]["id"] != "3"]
+        google_ads.sync(self.db, force=True)
+        rep = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat())
+        self.assertNotIn(f"{ACCT}|3", [c["id"] for c in rep["campaigns"]])   # nothing spent: not listed
+
+    def test_two_syncs_colliding_answer_409_never_500(self):
+        from sqlalchemy.exc import IntegrityError
+        self.connect()
+        with mock.patch.object(google_ads, "_sync_account", side_effect=IntegrityError("INSERT", {}, Exception("dup"))):
+            with self.assertRaises(GbpError) as cm:
+                google_ads.sync(self.db, force=True)
+        self.assertEqual(cm.exception.status, 409)
+        self.assertEqual(marketing_ads._http(cm.exception).status_code, 409)
+        self.assertTrue(google_ads.sync(self.db, force=True)["accounts"])   # the session is usable again
+
+    def test_sync_now_never_waits_for_a_running_sync(self):
+        self.assertTrue(google_ads._sync_lock.acquire(blocking=False))
+        try:
+            with self.assertRaises(GbpError) as cm:
+                google_ads.sync(self.db, wait=False)
+            self.assertEqual((cm.exception.status, str(cm.exception)), (409, gbp.BUSY))
+        finally:
+            google_ads._sync_lock.release()
+
+    def _bells(self):
+        self.db.expire_all()
+        return self.db.query(models.NexusNotification).filter_by(type="ads_budget").all()
+
+    def test_no_budget_rings_nothing(self):
+        self.connect()
+        self.assertEqual(self._bells(), [])
+
+    def test_the_budget_bell_is_one_row_that_turns_from_90_to_100(self):
+        # This month so far: $25 + $8 + $5 = $38 (the last-month day is not counted).
+        google_ads.set_budgets(self.db, {"Greens Murrieta": 30, "Greens Fresno": 12}, ADMIN)   # $42 -> 90%
+        self.connect()
+        [bell] = self._bells()
+        self.assertEqual(bell.recipient, self.AMY)                     # editors only, never the viewer
+        self.assertEqual(bell.title, "Google Ads Budget Nearly Used")
+        self.assertEqual(bell.body, "90% of this month's $42 Google Ads budget is spent ($38).")
+        self.assertEqual(json.loads(bell.action), {"view": "marketing", "sub": "marketing-ads"})
+        self.assertEqual(bell.ref_id, f"ads-budget:{TODAY:%Y-%m}")
+        bell.read_by, bell.closed_by = self.AMY, self.AMY
+        self.db.commit()
+        google_ads.sync(self.db, force=True)
+        self.assertEqual(len(self._bells()), 1)                        # rung once
+        google_ads.set_budgets(self.db, {"Greens Murrieta": 30, "Greens Fresno": 0}, ADMIN)    # $30 -> 127%
+        google_ads.sync(self.db, force=True)
+        [over] = self._bells()
+        self.assertEqual(over.id, bell.id)                             # the same row, updated
+        self.assertEqual(over.title, "Google Ads Monthly Budget Exceeded")
+        self.assertEqual(over.body, "Google Ads spend this month is $38, 27% over the $30 budget.")
+        self.assertEqual((over.read_by, over.closed_by), ("", ""))     # shown again
+
+    def test_over_budget_is_shown_on_top_and_pushed_any_other_move_is_quiet(self):
+        import push
+        self.db.add(models.NexusPushSubscription(id="ps_1", email=self.AMY, endpoint="https://push.example/1"))
+        self.db.query(models.NexusPushOutbox).delete()
+        self.db.commit()
+        with mock.patch.object(push, "configured", return_value=True):
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 42}, ADMIN)   # $38 of $42: 90%
+            self.connect()
+            [bell] = self._bells()
+            first = bell.created_at
+            bell.created_at, bell.read_by = "2026-01-01T00:00:00", self.AMY
+            self.db.commit()
+            pushes = self.db.query(models.NexusPushOutbox).count()      # the new row's own push
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 30}, ADMIN)   # 127%
+            google_ads.sync(self.db, force=True)
+            [over] = self._bells()
+            self.assertEqual(over.title, google_ads.BUDGET_OVER)
+            self.assertGreater(over.created_at, "2026-01-01T00:00:00")  # back on top
+            self.assertTrue(first)
+            self.assertEqual(self.db.query(models.NexusPushOutbox).count(), pushes + 1)
+            [last] = self.db.query(models.NexusPushOutbox).order_by(models.NexusPushOutbox.created_at.desc()).limit(1)
+            self.assertEqual((last.email, last.title), (self.AMY, google_ads.BUDGET_OVER))
+
+            over.read_by = self.AMY
+            self.db.commit()
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 40}, ADMIN)   # raised: 95%
+            google_ads.sync(self.db, force=True)
+            [near] = self._bells()
+            self.assertEqual((near.title, near.read_by), (google_ads.BUDGET_NEAR, self.AMY))   # quiet
+            self.assertIn("95% of this month's $40", near.body)
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 100}, ADMIN)  # 38%
+            google_ads.sync(self.db, force=True)
+            [under] = self._bells()
+            self.assertEqual((under.title, under.read_by), (google_ads.BUDGET_UNDER, self.AMY))
+            self.assertIn("38% of this month's $100", under.body)
+            self.assertEqual(self.db.query(models.NexusPushOutbox).count(), pushes + 1)   # nothing more pushed
+
+    def _mix_currencies(self):
+        self.db.get(models.MarketingAdsAccount, DIRECT).currency = "INR"
+        self.db.commit()
+
+    def test_one_currency_is_named_mixed_ones_are_flagged_never_converted(self):
+        self.connect()
+        rep = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat())
+        self.assertEqual((rep["currency"], rep["mixedCurrency"]), ("USD", False))
+        self._mix_currencies()
+        rep = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat())
+        self.assertEqual((rep["currency"], rep["mixedCurrency"]), ("", True))
+        self.assertEqual(rep["monthSpend"], 38.0)                       # summed as stored, not converted
+
+    def test_mixed_currencies_ring_no_budget_bell(self):
+        self.connect()
+        self._mix_currencies()
+        google_ads.set_budgets(self.db, {"Greens Murrieta": 30}, ADMIN)   # 127% if it were one currency
+        google_ads._bell_budget(self.db)
+        self.assertEqual(self._bells(), [])
+
+    def test_sync_now_after_a_failed_sync_says_so_never_up_to_date(self):
+        self.connect()
+        self.refuse = "Google Ads said: quota"
+        with self.assertRaises(GbpError):
+            google_ads.sync(self.db, force=True)                # the 2-hour sync fails
+        with self.assertRaises(GbpError) as cm:
+            google_ads.sync(self.db, wait=False)
+        self.assertEqual((cm.exception.status, str(cm.exception)), (409, gbp.FAILED_RECENTLY))
+
+    def test_an_account_failing_mid_pull_marks_nothing_removed(self):
+        self.connect()
+        self.campaign_rows[ACCT] = self.campaign_rows[ACCT][:1]
+        self.refuse = "Google Ads said: the answer stopped part way"
+        with self.assertRaises(GbpError):
+            google_ads.sync(self.db, force=True)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(models.MarketingAdsCampaign, f"{ACCT}|3").status, "ENABLED")
+        stream = [{"results": [_camp("1", "A")]}, {"error": {"code": 500, "message": "Internal error encountered."}}]
+        with mock.patch.object(gac, "_send", return_value=stream):
+            with self.assertRaises(GbpError) as cm:
+                gac.search("acc", ACCT, "SELECT campaign.id FROM campaign")
+        self.assertIn("Internal error encountered.", str(cm.exception))
+
+    def test_under_90_percent_rings_nothing(self):
+        google_ads.set_budgets(self.db, {"Greens Murrieta": 18_000}, ADMIN)
+        self.connect()
+        self.assertEqual(self._bells(), [])
+        self.assertEqual(google_ads._money(18000), "$18,000")
 
 
 if __name__ == "__main__":

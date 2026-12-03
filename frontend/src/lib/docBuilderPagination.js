@@ -149,6 +149,19 @@ export const Pagination = Extension.create({
   },
 });
 
+// A block that holds several paragraphs (a list) splits between lines too, and
+// Word's widow / orphan rule holds for each paragraph: a split inside one never
+// leaves a single line of it on either side, so it moves to before that paragraph.
+// Lines carry `para` (measureLines) only when a block holds several paragraphs.
+// `floor` is the sheet's first line: what came before it is on an earlier sheet.
+function keepParagraph(lines, j, floor = 0) {
+  const p = lines[j]?.para;
+  if (p == null || j <= floor || lines[j - 1].para !== p) return j;
+  let start = j; while (start > floor && lines[start - 1].para === p) start -= 1;
+  let end = j; while (end < lines.length && lines[end].para === p) end += 1;
+  return j - start >= MIN_LINES && end - j >= MIN_LINES ? j : start;
+}
+
 /**
  * Where the sheet boundaries fall, given the editor's own laid-out blocks.
  *
@@ -198,13 +211,20 @@ export function planBreaks(heights, sheetPx, firstSheetPx, linesOf = () => null,
         if (remaining <= room) { used += remaining; settle(); return; }
         let j = k;
         while (j < lines.length && lines[j].top + lines[j].height - offset <= room) j++;
-        if (lines.length - j < MIN_LINES) j = lines.length - MIN_LINES;   // no orphan
-        if (j - k < MIN_LINES) {
+        // A paragraph with Widow/Orphan Control off may leave one line on either side.
+        const free = !!(lines[j]?.free && lines[j - 1]?.free);
+        if (!free && lines.length - j < MIN_LINES && lines[j]?.para == null) j = lines.length - MIN_LINES;   // no orphan
+        if (!free) j = keepParagraph(lines, j, k);
+        // Between two paragraphs of a list any split is clean, even after one line.
+        const between = j > k && j < lines.length && lines[j].para != null && lines[j - 1].para !== lines[j].para;
+        if (j - k < (free ? 1 : MIN_LINES) && !between) {
           // Too little fits for a clean split. Push the whole block onto a
           // fresh sheet when it fits one; otherwise it has nowhere to go, so
           // split as low as the room allows (one line is still better than a
           // paragraph running across the gutter).
           if (k === 0 && used > 0 && h <= cap) { out.push({ index, gap: room }); used = h; cap = sheet; settle(); return; }
+          // A long list whose first item does not fit: the list starts the next sheet and splits on from there.
+          if (k === 0 && used > 0 && j === 0 && lines[0].para != null) { out.push({ index, gap: room }); used = 0; cap = sheet; continue; }
           j = Math.max(k + 1, j);
           if (j >= lines.length) { used += remaining; settle(); return; }
         }
@@ -249,28 +269,38 @@ export function measureLines(el, zoom = 1) {
   if (el.querySelector('table')) return null;
   const z = zoom || 1;
   const blockTop = el.getBoundingClientRect().top;
+  // A block of several paragraphs (a list): each line says which, for Word's per-paragraph widow rule.
+  // `free`: the paragraph has Word's Widow/Orphan Control off, so one line may stand alone.
+  const PARA = 'p, h1, h2, h3, h4, h5, h6';
+  const paras = Array.from(el.querySelectorAll(PARA));
+  const tagOf = (node) => {
+    const p = (node.nodeType === 1 ? node : node.parentElement)?.closest(PARA);
+    const i = paras.length > 1 ? paras.indexOf(p) : -1;
+    return { para: i >= 0 ? i : undefined, free: p?.getAttribute('data-widow-control') === 'off' };
+  };
   const rects = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!node.nodeValue) continue;
     range.selectNodeContents(node);
-    for (const r of range.getClientRects()) if (r.height > 0) rects.push(r);
+    const tag = tagOf(node);
+    for (const r of range.getClientRects()) if (r.height > 0) rects.push({ r, ...tag });
   }
   for (const atom of el.querySelectorAll(ATOM_SELECTOR)) {
     const r = atom.getBoundingClientRect();
-    if (r.height > 0) rects.push(r);
+    if (r.height > 0) rects.push({ r, ...tagOf(atom) });
   }
   if (!rects.length) return null;
-  rects.sort((a, b) => a.top - b.top || a.left - b.left);
+  rects.sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
   const lines = [];
-  for (const r of rects) {
+  for (const { r, para, free } of rects) {
     const last = lines[lines.length - 1];
     if (last && Math.abs(r.top - last.clientTop) < 2) {
       last.bottom = Math.max(last.bottom, r.bottom);
       last.clientLeft = Math.min(last.clientLeft, r.left);
     } else {
-      lines.push({ clientTop: r.top, clientLeft: r.left, bottom: r.bottom });
+      lines.push({ clientTop: r.top, clientLeft: r.left, bottom: r.bottom, para, free });
     }
   }
   // A gutter already laid into this block pushes the lines under it down; the
@@ -282,6 +312,8 @@ export function measureLines(el, zoom = 1) {
     height: (l.bottom - l.clientTop) / z,
     clientTop: l.clientTop,
     clientLeft: l.clientLeft,
+    para: l.para,
+    free: l.free || undefined,
   }));
 }
 
