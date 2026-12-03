@@ -16,7 +16,7 @@ export function useAdsStatus() {
 }
 
 // A sync or a new campaign mapping changes the spend picture -> the
-// module-wide alerts and Marketing Analyst refresh.
+// Marketing screens that read it (Insights' Findings) refresh.
 export const ADS_CHANGED = 'nexus:ads-changed'
 export function announceAdsChange() {
   window.dispatchEvent(new CustomEvent(ADS_CHANGED))
@@ -40,7 +40,7 @@ export const ADS_BAR = {
   },
 }
 
-// Real spend for the alerts bell and Marketing Analyst; null when not connected,
+// Real spend for the module's Findings; null when not connected,
 // without the grant, or while loading - callers keep the sample figures.
 export function useAdsSummary() {
   const [summary, setSummary] = useState(null)

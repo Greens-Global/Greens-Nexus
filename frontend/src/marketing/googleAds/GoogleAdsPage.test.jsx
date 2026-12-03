@@ -29,6 +29,7 @@ vi.mock('../../contexts/RoleContext', () => ({
 
 import { api } from '../../api'
 import GoogleAdsPage from './GoogleAdsPage'
+import { formatMoney } from './format'
 import MetricDetailModal from './MetricDetailModal'
 import { MarketingLive } from '../shared/liveContext'
 import { suggestFacility } from '../shared/facilities'
@@ -78,15 +79,16 @@ describe('GoogleAdsPage', () => {
     expect(api.getAdsReport).not.toHaveBeenCalled()
   })
 
-  it('on production never shows a sample figure: not connected is the bar and one line', async () => {
+  it('on production never shows a sample figure: not connected is the bar, said once', async () => {
     flags.samples = false
     api.getAdsStatus.mockResolvedValue({ ...connected, connected: false })
     render(<GoogleAdsPage {...baseProps} />)
-    expect(await screen.findByText(/Google Ads is not connected\. Administrators connect it/)).toBeTruthy()
+    expect(await screen.findByText('Google Ads Is Not Connected')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Connect Google/ })).toBeTruthy()
+    expect(screen.getAllByText(/not connected/i)).toHaveLength(1)
     expect(screen.queryByText('Storage - Branded')).toBeNull()
     expect(screen.queryByText(/spent/)).toBeNull()
-    expect(screen.queryByText(/Sample figures/)).toBeNull()
+    expect(screen.queryByText(/sample (data|figures)/i)).toBeNull()
     expect(api.getAdsReport).not.toHaveBeenCalled()
   })
 
@@ -94,9 +96,9 @@ describe('GoogleAdsPage', () => {
     flags.samples = false
     api.getAdsStatus.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }))
     render(<GoogleAdsPage {...baseProps} />)
-    expect(await screen.findByText(/You need the Marketing grant to see the Google Ads figures/)).toBeTruthy()
+    expect(await screen.findByText(/Google Ads needs the Marketing access grant/)).toBeTruthy()
     expect(screen.queryByText('Storage - Branded')).toBeNull()
-    expect(screen.queryByText(/sample data/)).toBeNull()
+    expect(screen.queryByText(/sample data/i)).toBeNull()
   })
 
   it('shows the real figures once connected, with read-only campaign statuses', async () => {
@@ -132,9 +134,9 @@ describe('GoogleAdsPage', () => {
   it('says the figures in two sentences, each figure opening its Metric sheet', async () => {
     api.getAdsStatus.mockResolvedValue(connected)
     render(<GoogleAdsPage {...baseProps} />)
-    const spend = await screen.findByRole('button', { name: '$200.50' })
+    const spend = await screen.findByRole('button', { name: 'Total Spend: $200.50' })
     expect(spend.closest('p').textContent).toBe('$200.50 spent - 80 clicks - 6 conversions at $33.42 each')
-    const line2 = screen.getByRole('button', { name: '2,000' }).closest('p').textContent
+    const line2 = screen.getByRole('button', { name: 'Impressions: 2,000' }).closest('p').textContent
     expect(line2).toContain('2,000 impressions - 4.00% click rate - $2.51 a click.')
     expect(line2).toContain('Against 10/03/2026 - 10/04/2026: spend up 100.5%, cost per conversion up 100.5%')
     expect(screen.getByText('cost per conversion up 100.5%').style.color).not.toBe(screen.getByText('spend up 100.5%').style.color)
@@ -148,8 +150,50 @@ describe('GoogleAdsPage', () => {
     api.getAdsStatus.mockResolvedValue(connected)
     api.getAdsReport.mockResolvedValue({ ...report, currency: 'EUR' })
     render(<GoogleAdsPage {...baseProps} />)
-    expect(await screen.findByRole('button', { name: '\u20ac200.50' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Total Spend: \u20ac200.50' })).toBeTruthy()
     expect(screen.getAllByText('\u20ac150.50').length).toBeGreaterThan(0)     // a campaign's spend
+  })
+
+  it('money takes the currency\'s own decimals, and no currency is dollars', () => {
+    expect(formatMoney(1234, 'JPY')).toBe('\u00a51,234')
+    expect(formatMoney(12.5, '')).toBe('$12.50')
+    expect(formatMoney(12.5, undefined)).toBe('$12.50')
+    expect(formatMoney(12450.75, 'USD', 0)).toBe('$12,451')
+  })
+
+  it('a period of zeros before has nothing to compare with, and no clicks has no cost a click', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    const zero = (date) => ({ date, impressions: 0, clicks: 0, conversions: 0, spend: 0 })
+    api.getAdsReport.mockResolvedValue({
+      ...report,
+      rows: [{ date: '2026-10-05', impressions: 1, clicks: 0, conversions: 0, spend: 4 }],
+      prevRows: [zero('2026-10-03'), zero('2026-10-04')],
+    })
+    render(<GoogleAdsPage {...baseProps} />)
+    const line2 = (await screen.findByRole('button', { name: 'Impressions: 1' })).closest('p').textContent
+    expect(line2).toBe('1 impression - 0.00% click rate. Against 10/03/2026 - 10/04/2026: nothing to compare with')
+    expect(screen.queryByText(/ up /)).toBeNull()
+  })
+
+  it('a reload that fails says so with Retry instead of keeping the old figures', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    const { rerender } = render(<GoogleAdsPage {...baseProps} />)
+    await screen.findByText('Valley Center - Brand')
+    api.getAdsReport.mockRejectedValueOnce(new Error('Google Ads did not answer.'))
+    rerender(<GoogleAdsPage {...baseProps} property="Greens Valley Center" />)
+    expect(await screen.findByText(/Google Ads did not answer\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(screen.queryByText('Valley Center - Brand')).toBeNull()
+  })
+
+  it('while a new range loads the old figures leave the screen', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    const { rerender } = render(<GoogleAdsPage {...baseProps} />)
+    await screen.findByText('Valley Center - Brand')
+    api.getAdsReport.mockImplementationOnce(() => new Promise(() => {}))
+    rerender(<GoogleAdsPage {...baseProps} liveRange={{ start: '2026-09-01', end: '2026-09-30' }} />)
+    await waitFor(() => expect(screen.queryByText('Valley Center - Brand')).toBeNull())
+    expect(screen.queryByRole('button', { name: /Total Spend/ })).toBeNull()
   })
 
   it('keeps only the latest report when the property changes quickly', async () => {

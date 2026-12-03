@@ -5,14 +5,16 @@ import { C } from '../theme'
 // shared/utils formatCurrency always prints "$".
 export const AdsCurrency = createContext('USD')
 
-export function formatMoney(n, currency = 'USD', digits = 2) {
+// `digits` left out = the currency's own (2 for USD, 0 for JPY).
+export function formatMoney(n, currency = 'USD', digits) {
   const v = Number(n) || 0
-  const opts = { minimumFractionDigits: digits, maximumFractionDigits: digits }
+  const opts = digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits }
   try {
     return v.toLocaleString('en-US', { ...opts, style: 'currency', currency: currency || 'USD' })
   } catch {
     // An unknown code still reads as money rather than throwing.
-    return `${currency} ${v.toLocaleString('en-US', opts)}`
+    const d = digits ?? 2
+    return `${currency} ${v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`
   }
 }
 

@@ -33,19 +33,26 @@ export default function AdsSummary({ current, previous, previousRange, onSelectM
     const kind = METRICS[k].kind
     return kind === 'money' ? money : kind === 'percent' ? (n) => formatPercent(n) : formatNumber
   }
-  const fig = (k) => (
-    <button type="button" style={figureBtn} title={`Open ${METRICS[k].label}`}
-            onClick={() => onSelectMetric(k, METRICS[k].label, format(k))}>
-      {format(k)(current[k])}
-    </button>
-  )
+  const fig = (k) => {
+    const value = format(k)(current[k])
+    return (
+      <button type="button" style={figureBtn} title={`Open ${METRICS[k].label}`} aria-label={`${METRICS[k].label}: ${value}`}
+              onClick={() => onSelectMetric(k, METRICS[k].label, format(k))}>
+        {value}
+      </button>
+    )
+  }
 
-  const changes = CHANGE_ORDER.map((k) => {
+  // A period of zeros before (a new account, before the first sync) has
+  // nothing to compare with; a metric that was 0 before is left out too -
+  // "up 7,892" from nothing says nothing.
+  const nothingBefore = !previous.impressions && !previous.spend
+  const changes = nothingBefore ? [] : CHANGE_ORDER.map((k) => {
     const m = METRICS[k]
+    if (!previous[k]) return null
     const c = comparison(current[k], previous[k], { kind: m.kind === 'count' ? 'count' : 'rate', lowerIsBetter: m.lowerIsBetter })
     return c.dir ? { k, text: `${m.word} ${c.dir > 0 ? 'up' : 'down'} ${c.text}`, good: c.good } : null
   }).filter(Boolean)
-  const nothingBefore = !previous.impressions && !previous.spend
 
   return (
     <div style={{ marginBottom: 24 }}>
@@ -55,7 +62,8 @@ export default function AdsSummary({ current, previous, previousRange, onSelectM
         {current.conversions > 0 && <> at {fig('costPerConv')} each</>}
       </p>
       <p style={{ fontSize: FS.body, color: C.gray500, margin: 0 }}>
-        {fig('impressions')} impressions - {fig('ctr')} click rate - {fig('avgCpc')} a click.
+        {fig('impressions')} {plural(current.impressions, 'impression', 'impressions')} - {fig('ctr')} click rate
+        {current.clicks > 0 && <> - {fig('avgCpc')} a click</>}.
         {' '}Against {formatRangeLabel(previousRange)}:{' '}
         {changes.length === 0 && (nothingBefore ? 'nothing to compare with' : 'no change')}
         {changes.map((ch, i) => (

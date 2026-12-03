@@ -93,16 +93,14 @@ export default function GoogleAdsPage(props) {
     return <LiveGoogleAds {...props} bar={bar} status={ads.status} reloadKey={reloadKey} onMapped={() => { reload(); ads.refresh(); announceAdsChange() }} />
   }
   if (SHOW_SAMPLES) return <SampleGoogleAds {...props} bar={bar} />
-  const notConnected = !ads.error && !!ads.status
+  // Production: the bar says it once - not connected (and who connects it),
+  // no grant, or the status error.
   return (
     <div>
       <div style={{ marginBottom: 20 }}>
         <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} alerts={props.alerts} insights={props.insights} onClearAlert={props.onClearAlert} />
       </div>
-      {ads.error === 'forbidden' ? (
-        <p style={quiet}>You need the Marketing grant to see the Google Ads figures - ask an administrator.</p>
-      ) : bar}
-      {notConnected && <p style={quiet}>Google Ads is not connected. Administrators connect it from the bar above.</p>}
+      {bar}
     </div>
   )
 }
@@ -240,11 +238,13 @@ function LiveGoogleAds(props) {
     </>
   )
 
+  // Never the old range's figures under a new range's label: a failed load
+  // says so (with Retry), and a load under way is the skeleton.
   let body = null
-  if (loading && !data) body = <SkeletonBlocks count={3} height={120} />
-  else if (error && !data) {
+  if (error) {
     body = <Notice kind="error">{error} <button onClick={reload} style={{ ...linkBtn, padding: '2px 8px', marginLeft: 6 }}>Retry</button></Notice>
-  } else if (!data?.firstDate) {
+  } else if (loading || !data) body = <SkeletonBlocks count={3} height={120} />
+  else if (!data.firstDate) {
     body = <p style={quiet}>No figures have synced from Google Ads yet. They appear after the first sync finishes.</p>
   }
 
