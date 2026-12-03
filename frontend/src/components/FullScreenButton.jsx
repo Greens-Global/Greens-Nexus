@@ -38,7 +38,8 @@ export function useFullScreen(module) {
   return [active, toggle];
 }
 
-export default function FullScreenButton({ on, onToggle, className, style }) {
+// `labelClass`: a class for the words (an Accounting control bar folds them with the row's other words).
+export default function FullScreenButton({ on, onToggle, className, style, labelClass }) {
   const isPhone = useIsMobile('(max-width: 900px)');
   if (isPhone) return null;
   const Icon = on ? Minimize2 : Maximize2;
@@ -46,7 +47,7 @@ export default function FullScreenButton({ on, onToggle, className, style }) {
     <button type="button" className={className} onClick={onToggle} aria-pressed={on}
       title={on ? 'Exit Full Screen - bring back the navigation' : 'Full Screen - hide the navigation and use the whole window'}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, ...style }}>
-      <Icon size={14} aria-hidden="true" /> {on ? 'Exit Full Screen' : 'Full Screen'}
+      <Icon size={14} aria-hidden="true" /> {labelClass ? <span className={labelClass}>{on ? 'Exit Full Screen' : 'Full Screen'}</span> : (on ? 'Exit Full Screen' : 'Full Screen')}
     </button>
   );
 }

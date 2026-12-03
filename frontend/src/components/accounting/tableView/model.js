@@ -391,6 +391,17 @@ export function placeColumn(columns, state, key, target) {
   next.splice(to, 0, key);
   return next;
 }
+/** The order with one column dropped beside another (a heading dragged
+ *  across the table, Excel style): `key` goes just before or just after
+ *  `anchor`. A fixed column, or a drop that lands where it already is,
+ *  changes nothing. */
+export function dropColumn(columns, state, key, anchor, side) {
+  const order = arrange(columns, state).filter((c) => !c.fixed).map((c) => c.key);
+  if (!order.includes(key) || !order.includes(anchor) || key === anchor) return order;
+  const next = order.filter((k) => k !== key);
+  next.splice(next.indexOf(anchor) + (side === 'after' ? 1 : 0), 0, key);
+  return next;
+}
 /** Whether a column can move left (-1) / right (+1) among the shown ones. */
 export function canMove(columns, state, key, dir) {
   const shown = arrange(columns, state).filter((c) => !c.fixed && !c.hidden).map((c) => c.key);

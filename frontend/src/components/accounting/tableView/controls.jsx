@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ChevronDown, Columns3, Funnel, Save, X } from 'luci
 import { Panels, preloadPanels } from './load';
 import { BarMore, ColumnResizer, PickText } from '../reportControls';
 import SaveNotice from './saveNotice';
+import { startHeadDrag } from './headDrag';
 
 // The standard table view's bar and headings (10/23 meeting, item 01). These
 // are the parts that draw with the table; the panels and menus they open
@@ -98,7 +99,8 @@ export function TableViewBar({ view, columns = true }) {
  * A heading with the standard menu (10/23, 07:34): a click on the name opens
  * Sort Ascending / Descending, Filter This Column, Manual Width, Move Left /
  * Right, Hide and Show Hidden Column; the funnel opens the column's value list
- * (Excel style, with a search). The drag handle on its right edge resizes it.
+ * (Excel style, with a search). The drag handle on its right edge resizes it,
+ * and the name dragged sideways moves the column (./headDrag, 12/02/2026).
  * Other props (className, style, title...) go on the <th> - give it
  * `position: relative` or sticky (headStyle does) for the drag handle.
  * `as="td"` draws a <td> (a header row of <td>s).
@@ -109,11 +111,14 @@ export function ViewHead({ view, col, children = null, as: Tag = 'th', resize = 
   const dir = view.sortOf(col.key);
   const on = view.filtered(col.key);
   const toggle = (k) => { preloadPanels(); view.onOpen?.(k); setOpen((o) => (o === k ? '' : k)); };
+  const movable = !col.fixed && typeof view.drop === 'function';
   return (
-    <Tag ref={ref} scope={Tag === 'th' ? 'col' : undefined} aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined} {...rest}>
+    <Tag ref={ref} data-col={col.key} scope={Tag === 'th' ? 'col' : undefined} aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined} {...rest}>
       <span className="acct-vh" onPointerEnter={preloadPanels}>
         <button type="button" className="acct-vh-label" onClick={() => toggle('menu')} aria-haspopup="menu" aria-expanded={open === 'menu'}
-          aria-label={`${col.label}${dir ? (dir === 'asc' ? ', sorted ascending' : ', sorted descending') : ''} - column menu`} title={`${col.label}: sort, filter, width and position`}>
+          aria-label={`${col.label}${dir ? (dir === 'asc' ? ', sorted ascending' : ', sorted descending') : ''} - column menu`}
+          title={movable ? `${col.label}: click to sort, filter, size or move - drag to move` : `${col.label}: sort, filter, width and position`}
+          onPointerDown={movable ? (e) => startHeadDrag(e, { view, key: col.key, label: col.label }) : undefined}>
           <span className="acct-vh-text">{children ?? col.label}</span>
         </button>
         {/* The arrow of a sorted column turns it the other way in one click

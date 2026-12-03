@@ -1685,6 +1685,14 @@ def _run_migrations():
             # A 0% rate / $0 payment typed on a loan (Neil, 12/02/2026) - see the Postgres list.
             "ALTER TABLE accounting_loan_settings ADD COLUMN rate_zero BOOLEAN DEFAULT 0",
             "ALTER TABLE accounting_loan_settings ADD COLUMN payment_zero BOOLEAN DEFAULT 0",
+            # Ask My Accountant: every field of the line (Neil, 12/02/2026) - see the Postgres list.
+            "ALTER TABLE accounting_ama_threads ADD COLUMN customer VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN employee VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN item VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN project VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_threads ADD COLUMN doc_no VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN new_memo VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN field_changes JSON DEFAULT '{}'",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4064,6 +4072,17 @@ def _run_migrations():
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS payment_zero BOOLEAN DEFAULT FALSE",
         # Accounting > MRE: a note and a review mark on one month of a line (Neil, 12/02/2026): new table.
         "ALTER TABLE recurring_expense_month_notes ENABLE ROW LEVEL SECURITY",
+        # Ask My Accountant (Neil, 12/02/2026: "all the entry fields should be there as
+        # columns"): a question keeps the line's Customer, Employee, Item, Project-Job and Doc No.
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS customer VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS employee VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS item VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS project VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS doc_no VARCHAR DEFAULT ''",
+        # ... and the line's new Memo for Intacct, pushed through the bookkeeper's review.
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS new_memo VARCHAR DEFAULT ''",
+        # ... and every other field of the line (department, vendor, customer, employee, project, item).
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS field_changes JSON DEFAULT '{}'",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

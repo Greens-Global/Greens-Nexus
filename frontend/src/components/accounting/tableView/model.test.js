@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MAX_RULES, applyView, arrange, canMove, defaultState, distinctValues, filterCount, moveColumn, normalizeState, placeColumn,
+  MAX_RULES, applyView, arrange, canMove, defaultState, distinctValues, dropColumn, filterCount, moveColumn, normalizeState, placeColumn,
   ruleHit, ruleReady, ruleText, sameState, sumColumn, viewTable,
 } from './model';
 
@@ -136,6 +136,19 @@ describe('columns', () => {
     expect(placeColumn(COLS, s, 'date', 'date')).toEqual(['date', 'vendor', 'amount', 'memo']);
     const fixed = [{ ...COLS[0], fixed: true }, COLS[1], COLS[2]];
     expect(placeColumn(fixed, s, 'amount', 'date')).toEqual(['vendor', 'amount']);
+  });
+});
+
+describe('a heading dragged across the table', () => {
+  it('lands before or after the column it is dropped beside, fixed columns staying put', () => {
+    const s = normalizeState({});
+    expect(dropColumn(COLS, s, 'memo', 'date', 'before')).toEqual(['memo', 'date', 'vendor', 'amount']);
+    expect(dropColumn(COLS, s, 'date', 'amount', 'after')).toEqual(['vendor', 'amount', 'date', 'memo']);
+    expect(dropColumn(COLS, s, 'date', 'vendor', 'before')).toEqual(['date', 'vendor', 'amount', 'memo']);
+    expect(dropColumn(COLS, s, 'date', 'date', 'after')).toEqual(['date', 'vendor', 'amount', 'memo']);
+    const fixed = [{ ...COLS[0], fixed: true }, COLS[1], COLS[2]];
+    expect(dropColumn(fixed, s, 'date', 'amount', 'after')).toEqual(['vendor', 'amount']);
+    expect(dropColumn(fixed, s, 'amount', 'date', 'before')).toEqual(['vendor', 'amount']);
   });
 });
 
