@@ -533,6 +533,12 @@ describe('a Word document keeps the formatting Word shows', () => {
     expect(JSON.stringify(doc)).not.toContain('pageBreak');
   });
 
+  it('keeps a one-cell table that sets no cell margin (Word\'s 5.4pt default)', async () => {
+    const plain = '<w:tbl><w:tblGrid><w:gridCol w:w="4680"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Key</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body: plain }), {});
+    expect(doc.content.map((n) => n.type)).toEqual(['table']);
+  });
+
   it('keeps a real table, with its own cell margin', async () => {
     const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body: cellOf('<w:r><w:t>A</w:t></w:r>', 2) }), {});
     expect(doc.content[0]).toMatchObject({ type: 'table', attrs: { borders: 'none', cellPadding: 0 } });

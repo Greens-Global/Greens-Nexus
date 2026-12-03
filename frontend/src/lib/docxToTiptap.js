@@ -967,11 +967,12 @@ async function blocksFromContainer(containerEl, ctx) {
       for (const b of after) flatItems.push({ nodes: [b], listInfo: null });
     } else if (isW(child, 'tbl')) {
       const table = await tableToNode(child, ctx);
-      // One column, no borders, no cell margin: text a web page or another
+      // One column, no borders, a cell margin set to 0: text a web page or another
       // program laid in a column. Word draws it as plain text running across
       // pages, so it comes in as its paragraphs - a table never splits a page.
+      // No margin set means Word's 5.4pt default: an ordinary table, kept.
       const cells = table.content.map((r) => r.content);
-      const layoutOnly = table.attrs.borders === 'none' && !(table.attrs.cellPadding > 0)
+      const layoutOnly = table.attrs.borders === 'none' && table.attrs.cellPadding === 0
         && cells.every((c) => c.length === 1 && !c[0].attrs.colspan && /^(#fff(fff)?)?$/i.test(c[0].attrs.backgroundColor || ''));
       // Word applies no widow / orphan control inside a table cell, so neither does the page here.
       const free = (n) => { if (n.type === 'paragraph' || n.type === 'heading') n.attrs = { ...n.attrs, widowControl: false }; (n.content || []).forEach(free); };
