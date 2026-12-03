@@ -114,6 +114,12 @@ const StyledTable = Table.extend({
         parseHTML: (el) => el.getAttribute('data-borders') || null,
         renderHTML: (attrs) => (attrs.borders ? { 'data-borders': attrs.borders } : {}),
       },
+      // A Word table's own cell margin, left / right, in points (lib/docxToTiptap.js).
+      cellPadding: {
+        default: null,
+        parseHTML: (el) => { const v = parseFloat(el.getAttribute('data-cell-pad')); return Number.isFinite(v) ? v : null; },
+        renderHTML: (attrs) => (Number.isFinite(attrs.cellPadding) ? { 'data-cell-pad': attrs.cellPadding, style: `--nx-cell-pad: ${attrs.cellPadding}pt` } : {}),
+      },
     };
   },
 });

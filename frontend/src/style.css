@@ -3902,6 +3902,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .doc-editor .ProseMirror table[data-borders="none"] td,
 .doc-editor .ProseMirror table[data-borders="none"] th { border: 1px dashed #e5e7eb; }
 @media print { .doc-editor .ProseMirror table[data-borders="none"] td, .doc-editor .ProseMirror table[data-borders="none"] th { border-color: transparent; } }
+/* Word lays a layout table in the text with no space around it and its own
+   cell margins (5.4pt by default, often 0) - an imported one keeps them. */
+.doc-editor .ProseMirror table[data-borders="none"] { margin: 0; }
+.doc-editor .ProseMirror table[data-borders="none"] td,
+.doc-editor .ProseMirror table[data-borders="none"] th { padding: 0 var(--nx-cell-pad, 5.4pt); }
+.doc-editor .ProseMirror table[data-cell-pad] td,
+.doc-editor .ProseMirror table[data-cell-pad] th { padding-left: var(--nx-cell-pad); padding-right: var(--nx-cell-pad); }
+/* Lists as Word draws them: no space above or below, the text 0.5in in. */
+.doc-editor .ProseMirror ul, .doc-editor .ProseMirror ol { margin: 0; padding-left: 0.5in; }
 .doc-editor .ProseMirror img { max-width: 100%; border-radius: 4px; }
 .doc-editor .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: #9ca3af; font-style: italic;

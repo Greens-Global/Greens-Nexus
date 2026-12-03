@@ -301,11 +301,16 @@ function marksFor(props, link, change = null) {
 }
 
 // ── paragraph properties (w:pPr) -> paragraph attrs ─────────────────────────
-// Word's single line spacing is the font's own line height, not 1.0 - a
-// browser's `line-height: normal`, about 1.2 for the fonts Word ships with.
-// shortcut: every "auto" multiple is scaled by that 1.2, upgrade to measuring
-// the real font metrics if a document ever needs it exact.
+// Word's single line spacing is the font's own line height, not 1.0 (Arial
+// 10pt single = 11.5pt). A font not listed here takes 1.2, the browser's
+// `line-height: normal` for most fonts.
 const LINE_NORMAL = 1.2;
+const FONT_LINE = {
+  arial: 1.15, helvetica: 1.15, 'liberation sans': 1.15, 'times new roman': 1.15, 'courier new': 1.13,
+  calibri: 1.22, cambria: 1.17, georgia: 1.14, verdana: 1.22, tahoma: 1.21, 'trebuchet ms': 1.16,
+  'segoe ui': 1.33, garamond: 1.12, 'book antiqua': 1.17, 'century gothic': 1.23,
+};
+const lineFactor = (font) => FONT_LINE[String(font || '').split(',')[0].trim().replace(/['"]/g, '').toLowerCase()] || LINE_NORMAL;
 
 function paraPropsFrom(pPr, inherited = {}) {
   if (!pPr) return { ...inherited };
@@ -324,7 +329,8 @@ function paraPropsFrom(pPr, inherited = {}) {
       const rule = attr(spacing, 'w', 'lineRule') || 'auto';
       const n = parseFloat(line);
       if (Number.isFinite(n) && n > 0) {
-        out.lineHeight = rule === 'auto' ? String(Math.round((n / 240) * LINE_NORMAL * 100) / 100) : `${round1(n / 20)}pt`;
+        // A multiple waits for the paragraph's font (paragraphAttrsFrom); exact / at least is points.
+        if (rule === 'auto') { out.lineMultiple = n / 240; delete out.lineHeight; } else { out.lineHeight = `${round1(n / 20)}pt`; delete out.lineMultiple; }
       }
     }
   }
@@ -362,11 +368,12 @@ function paraPropsFrom(pPr, inherited = {}) {
   return out;
 }
 
-function paragraphAttrsFrom(props, { isListItem } = {}) {
+function paragraphAttrsFrom(props, { isListItem, font } = {}) {
   const attrs = { textAlign: props.align || null };
   if (props.spacingBefore) attrs.spacingBefore = props.spacingBefore;
   if (props.spacingAfter != null) attrs.spacingAfter = props.spacingAfter;
-  if (props.lineHeight) attrs.lineHeight = props.lineHeight;
+  if (props.lineMultiple) attrs.lineHeight = String(Math.round(props.lineMultiple * lineFactor(font) * 100) / 100);
+  else if (props.lineHeight) attrs.lineHeight = props.lineHeight;
   if (props.backgroundColor) attrs.backgroundColor = props.backgroundColor;
   if (Array.isArray(props.tabStops) && props.tabStops.length) attrs.tabStops = props.tabStops;
   // A list paragraph's indent is the list's own (Word's "List Paragraph" says
@@ -774,7 +781,8 @@ async function paragraphToNode(pEl, ctx) {
   }
 
   const level = outlineLevel(styleId, ctx.styles);
-  const attrs = paragraphAttrsFrom(paraProps, { isListItem: !!listInfo });
+  const runFont = content.find((n) => n.type === 'text')?.marks?.find((m) => m.type === 'textStyle')?.attrs?.fontFamily;
+  const attrs = paragraphAttrsFrom(paraProps, { isListItem: !!listInfo, font: runFont || styleRunProps.fontFamily });
   const wrap = (inline) => (level != null && level >= 0 && level <= 5
     ? { type: 'heading', attrs: { level: level + 1, ...attrs }, content: inline }
     : { type: 'paragraph', attrs, content: inline });
@@ -905,7 +913,8 @@ async function tableToNode(tblEl, ctx) {
         const w = tcW && (attr(tcW, 'w', 'type') || 'dxa') === 'dxa' ? Math.round(measureInches(attr(tcW, 'w', 'w')) * 96) : 0;
         if (w > 0 && span === 1) attrs.colwidth = [w];
       }
-      const blockNodes = await blocksFromContainer(tcEl, ctx);
+      // Word draws no page break inside a table cell.
+      const blockNodes = (await blocksFromContainer(tcEl, ctx)).filter((n) => n.type !== 'pageBreak');
       const cell = { type: 'tableCell', attrs, content: blockNodes.length ? blockNodes : [{ type: 'paragraph' }] };
       if (vMerge && !continues) open[col] = cell; else delete open[col];
       cells.push(cell);
@@ -914,6 +923,9 @@ async function tableToNode(tblEl, ctx) {
     if (cells.length) rows.push({ type: 'tableRow', content: cells });
   }
   const attrs = tableHasBorders(tblPr, ctx.styles) ? {} : { borders: 'none' };
+  // The cells' left / right margin (Word's default is 5.4pt; a layout table often sets 0).
+  const padX = twipsPt(attr(firstChild(firstChild(tblPr, 'w', 'tblCellMar'), 'w', 'left'), 'w', 'w'));
+  if (padX != null && padX >= 0 && padX <= 72) attrs.cellPadding = round1(padX);
   return { type: 'table', attrs, content: rows };
 }
 

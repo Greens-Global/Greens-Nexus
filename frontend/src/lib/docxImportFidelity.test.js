@@ -506,6 +506,24 @@ describe('a Word document keeps the formatting Word shows', () => {
     expect(attrs.textAlign).toBe('justify');
   });
 
+  it('sizes single spacing by the paragraph\'s font, as Word does (Arial 1.15, not 1.2)', async () => {
+    const arial = '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr>';
+    const body = `<w:p><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:r>${arial}<w:t>Single</w:t></w:r></w:p>`
+      + `<w:p><w:pPr><w:spacing w:line="259" w:lineRule="auto"/></w:pPr><w:r>${arial}<w:t>Normal</w:t></w:r></w:p>`
+      + '<w:p><w:pPr><w:spacing w:line="240" w:lineRule="exact"/></w:pPr><w:r><w:t>Exact</w:t></w:r></w:p>';
+    const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body }), {});
+    expect(doc.content.map((p) => p.attrs.lineHeight)).toEqual(['1.15', '1.24', '12pt']);
+  });
+
+  it('draws no page break inside a table cell and keeps the table\'s own cell margin', async () => {
+    const body = '<w:tbl><w:tblPr><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+      + '<w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:br w:type="page"/></w:r><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+    const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body }), {});
+    const table = doc.content.find((n) => n.type === 'table');
+    expect(table.attrs.cellPadding).toBe(0);
+    expect(JSON.stringify(doc)).not.toContain('pageBreak');
+  });
+
   it('keeps hyperlinks, in both the w:hyperlink and the field-code form', async () => {
     const body = `<w:p><w:hyperlink r:id="rLink"><w:r><w:t>Nexus</w:t></w:r></w:hyperlink></w:p>`
       + `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> HYPERLINK "https://example.test/b" </w:instrText></w:r>`
