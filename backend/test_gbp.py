@@ -645,5 +645,127 @@ class PostAndPhotoTests(_Case):
         self.assertEqual(self.db.get(models.MarketingGbpLocation, LOC).photo_count, 2)
 
 
+class MarketingFixesTests(_Case):
+    """The 12/02/2026 Marketing pass: bells that settle, one row per review,
+    creates that timed out, Act As, the provider tag, a Sync Now that never waits."""
+
+    def setUp(self):
+        super().setUp()
+        self.db.add(models.NexusGroup(id="g1", name="Marketing", allowed_modules="marketing:editor"))
+        self.db.add(models.NexusGroupMember(group_id="g1", email=AMY))
+        self.db.commit()
+        self._connect()
+
+    def _low_bell(self):
+        from datetime import datetime, timedelta, timezone
+        rv = _review(8, "ONE")
+        rv["createTime"] = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat().replace("+00:00", "Z")
+        self.reviews.append(rv)
+        gbp.sync(self.db, force=True)
+        self.db.expire_all()
+        [bell] = self.db.query(models.NexusNotification).filter_by(type="gbp_low_review").all()
+        self.assertFalse(bell.actioned)
+        return bell
+
+    def test_a_reply_from_nexus_settles_the_low_star_bell(self):
+        bell = self._low_bell()
+        gbp.reply(self.db, self._row(8).id, "Sorry - call us.", AMY)
+        self.db.expire_all()
+        bell = self.db.get(models.NexusNotification, bell.id)
+        self.assertTrue(bell.actioned)
+        self.assertIn(AMY, bell.read_by.split(","))               # leaves the unread count
+        self.assertIn("1-star Google Review", bell.title)          # its shape is unchanged
+
+    def test_a_reply_made_in_google_settles_it_on_the_next_sync(self):
+        bell = self._low_bell()
+        self.reviews[-1]["reviewReply"] = {"comment": "Sorry!", "updateTime": "2026-10-09T10:00:00Z"}
+        gbp.sync(self.db, force=True)
+        self.db.expire_all()
+        self.assertTrue(self.db.get(models.NexusNotification, bell.id).actioned)
+
+    def test_a_review_google_lists_twice_in_one_sync_is_one_row(self):
+        self.reviews += [_review(5), {**_review(5), "comment": "Edited"}]
+        out = gbp.sync(self.db, force=True)
+        self.assertNotIn("skipped", out)
+        rows = self.db.query(models.MarketingReview).filter(models.MarketingReview.external_id.endswith("/r5")).all()
+        self.assertEqual([r.text for r in rows], ["Edited"])
+
+    def _now(self):
+        from datetime import datetime, timezone
+        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def test_a_post_that_timed_out_but_landed_is_a_success(self):
+        lost = GbpError("Could not reach Google (ReadTimeout)", 503, transport=True)
+        self.posts_g = [{"name": f"{ACCOUNT}/{LOC}/localPosts/old", "summary": "Fall special", "createTime": "2026-01-01T10:00:00Z"},
+                        {"name": f"{ACCOUNT}/{LOC}/localPosts/p7", "summary": "Fall special", "createTime": self._now()}]
+        with mock.patch.object(gbp_client, "create_post", side_effect=lost):
+            out = gbp.create_post(self.db, LOC, {"summary": "Fall special"}, AMY)
+        self.assertEqual(out["id"], "p7")
+        self.assertEqual(gbp.listing_history(self.db, LOC)[0]["ok"], True)
+
+    def test_a_post_that_timed_out_and_is_not_there_is_a_failure(self):
+        lost = GbpError("Could not reach Google (ReadTimeout)", 503, transport=True)
+        self.posts_g = [{"name": f"{ACCOUNT}/{LOC}/localPosts/old", "summary": "Fall special", "createTime": "2026-01-01T10:00:00Z"}]
+        with mock.patch.object(gbp_client, "create_post", side_effect=lost):
+            with self.assertRaises(GbpError):
+                gbp.create_post(self.db, LOC, {"summary": "Fall special"}, AMY)
+        self.assertFalse(gbp.listing_history(self.db, LOC)[0]["ok"])
+        refused = GbpError("Google said: bad", 400)
+        with mock.patch.object(gbp_client, "create_post", side_effect=refused), \
+             mock.patch.object(gbp_client, "list_posts", side_effect=AssertionError("must not re-read")):
+            with self.assertRaises(GbpError):
+                gbp.create_post(self.db, LOC, {"summary": "Fall special"}, AMY)
+
+    def test_a_photo_that_timed_out_but_landed_is_a_success(self):
+        jpg = bytes([0xFF, 0xD8]) + b"0" * 20_000
+        lost = GbpError("Could not reach Google (ReadTimeout)", 503, transport=True)
+        with mock.patch.object(gbp_client, "upload_photo", side_effect=lost):
+            with self.assertRaises(GbpError):                    # only an old EXTERIOR photo
+                gbp.add_photo(self.db, LOC, jpg, "image/jpeg", "INTERIOR", AMY)
+            self.media.append({"name": f"{ACCOUNT}/{LOC}/media/m5", "googleUrl": "https://lh3.googleusercontent.com/p/m5",
+                               "createTime": self._now(), "locationAssociation": {"category": "INTERIOR"}})
+            out = gbp.add_photo(self.db, LOC, jpg, "image/jpeg", "INTERIOR", AMY)
+        self.assertEqual(out["id"], "m5")
+
+    def test_google_writes_are_refused_under_act_as(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as cm:
+            marketing_gbp.as_yourself({"email": AMY, "acting_as": AMY})
+        self.assertEqual(cm.exception.status_code, 403)
+        self.assertIn("stop Acting As", cm.exception.detail)
+        marketing_gbp.as_yourself({"email": AMY})                  # as yourself: fine
+        guarded = {(m, r.path) for r in marketing_gbp.router.routes for m in r.methods
+                   if any(getattr(d.call, "__name__", "") == "as_yourself" for d in r.dependant.dependencies)}
+        p = "/marketing/gbp"
+        self.assertEqual(guarded, {
+            ("PATCH", f"{p}/locations/{{key}}/listing"), ("PUT", f"{p}/reviews/{{review_id}}/reply"),
+            ("DELETE", f"{p}/reviews/{{review_id}}/reply"), ("POST", f"{p}/locations/{{key}}/posts"),
+            ("PATCH", f"{p}/locations/{{key}}/posts/{{post_id}}"), ("DELETE", f"{p}/locations/{{key}}/posts/{{post_id}}"),
+            ("POST", f"{p}/locations/{{key}}/photos"), ("DELETE", f"{p}/locations/{{key}}/photos/{{photo_id}}")})
+
+    def test_a_google_ads_state_is_refused_here(self):
+        import google_ads
+        self.assertEqual(gbp.consume_state(google_ads.issue_state(ADMIN)), "")
+        self.assertEqual(gbp.consume_state(gbp.issue_state(ADMIN)), ADMIN)
+
+    def test_sync_now_never_waits_and_never_hammers_google_after_an_error(self):
+        self.assertTrue(gbp._sync_lock.acquire(blocking=False))
+        try:
+            with self.assertRaises(GbpError) as cm:
+                gbp.sync(self.db, wait=False)
+            self.assertEqual((cm.exception.status, str(cm.exception)), (409, gbp.BUSY))
+        finally:
+            gbp._sync_lock.release()
+        conn = gbp.get_connection(self.db)
+        conn.last_error = "Google said: quota"
+        self.db.commit()
+        gbp._last_try = 0.0
+        with mock.patch.object(gbp_client, "list_locations", side_effect=GbpError("Google said: quota", 429)) as calls:
+            with self.assertRaises(GbpError):
+                gbp.sync(self.db, wait=False)                    # an error lets the first click through
+            self.assertTrue(gbp.sync(self.db, wait=False)["skipped"])   # the next one waits its minute
+        self.assertEqual(calls.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,6 +36,15 @@ can_view = require_module_grant("marketing", "viewer")
 can_reply = require_module_grant("marketing", "editor")
 can_edit_listing = require_module_grant("marketing", "full")
 
+ACTING = "Google replies, posts, photos and listing edits are made as yourself - stop Acting As first."
+
+
+def as_yourself(user: dict = Depends(get_current_user)) -> None:
+    """A write to Google is public and logged under the person who made it;
+    under Act As that would be the person acted as (credvault._not_acting)."""
+    if user.get("acting_as"):
+        raise HTTPException(403, ACTING)
+
 
 def _http(e: GbpError) -> HTTPException:
     """Google's refusal, in words someone can act on. Before Google approves
@@ -125,7 +134,7 @@ def disconnect(db: Session = Depends(get_db)):
 @router.post("/sync", dependencies=[Depends(can_reply)])
 def sync_now(db: Session = Depends(get_db)):
     try:
-        return gbp.sync(db)
+        return gbp.sync(db, wait=False)
     except GbpError as e:
         raise _http(e)
 
@@ -167,7 +176,7 @@ class ListingIn(BaseModel):
     specialHours: Optional[dict] = None
 
 
-@router.patch("/locations/{key}/listing")
+@router.patch("/locations/{key}/listing", dependencies=[Depends(as_yourself)])
 def update_listing(key: str, body: ListingIn, user: dict = Depends(can_edit_listing), db: Session = Depends(get_db)):
     try:
         return gbp.update_listing(db, _loc(key), body.model_dump(exclude_unset=True), user["email"])
@@ -196,7 +205,7 @@ class ReplyIn(BaseModel):
     text: str
 
 
-@router.put("/reviews/{review_id}/reply")
+@router.put("/reviews/{review_id}/reply", dependencies=[Depends(as_yourself)])
 def reply(review_id: str, body: ReplyIn, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
     try:
         return gbp.reply(db, review_id, body.text, user["email"])
@@ -204,7 +213,7 @@ def reply(review_id: str, body: ReplyIn, user: dict = Depends(can_reply), db: Se
         raise _http(e)
 
 
-@router.delete("/reviews/{review_id}/reply", status_code=204)
+@router.delete("/reviews/{review_id}/reply", status_code=204, dependencies=[Depends(as_yourself)])
 def delete_reply(review_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
     try:
         gbp.delete_reply(db, review_id, user["email"])
@@ -234,7 +243,7 @@ def posts(key: str, db: Session = Depends(get_db)):
         raise _http(e)
 
 
-@router.post("/locations/{key}/posts")
+@router.post("/locations/{key}/posts", dependencies=[Depends(as_yourself)])
 def create_post(key: str, body: PostIn, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
     try:
         return gbp.create_post(db, _loc(key), body.model_dump(), user["email"])
@@ -242,7 +251,7 @@ def create_post(key: str, body: PostIn, user: dict = Depends(can_reply), db: Ses
         raise _http(e)
 
 
-@router.patch("/locations/{key}/posts/{post_id}")
+@router.patch("/locations/{key}/posts/{post_id}", dependencies=[Depends(as_yourself)])
 def update_post(key: str, post_id: str, body: PostIn, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
     try:
         return gbp.update_post(db, _loc(key), post_id, body.model_dump(), user["email"])
@@ -250,7 +259,7 @@ def update_post(key: str, post_id: str, body: PostIn, user: dict = Depends(can_r
         raise _http(e)
 
 
-@router.delete("/locations/{key}/posts/{post_id}", status_code=204)
+@router.delete("/locations/{key}/posts/{post_id}", status_code=204, dependencies=[Depends(as_yourself)])
 def delete_post(key: str, post_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
     try:
         gbp.delete_post(db, _loc(key), post_id, user["email"])
@@ -268,7 +277,7 @@ def photos(key: str, db: Session = Depends(get_db)):
         raise _http(e)
 
 
-@router.post("/locations/{key}/photos")
+@router.post("/locations/{key}/photos", dependencies=[Depends(as_yourself)])
 async def add_photo(key: str, file: UploadFile = File(...), category: str = Form("ADDITIONAL"),
                     user: dict = Depends(can_reply), db: Session = Depends(get_db)):
     # async only to read the upload; the Google calls and DB work run in a
@@ -281,7 +290,7 @@ async def add_photo(key: str, file: UploadFile = File(...), category: str = Form
         raise _http(e)
 
 
-@router.delete("/locations/{key}/photos/{photo_id}", status_code=204)
+@router.delete("/locations/{key}/photos/{photo_id}", status_code=204, dependencies=[Depends(as_yourself)])
 def delete_photo(key: str, photo_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
     try:
         gbp.delete_photo(db, _loc(key), photo_id, user["email"])
