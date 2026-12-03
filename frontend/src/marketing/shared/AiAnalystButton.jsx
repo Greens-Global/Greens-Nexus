@@ -54,7 +54,7 @@ export default function AiAnalystButton({ insights, onNavigate }) {
         }}
       >
         <Sparkles size={13} />
-        AI Analyst
+        Marketing Analyst
       </button>
 
       {open && (
@@ -85,7 +85,7 @@ export default function AiAnalystButton({ insights, onNavigate }) {
             }}
           >
             <Sparkles size={12} color={C.purple500} />
-            AI Marketing Analyst
+            Marketing Analyst
           </div>
           {shown.length === 0 ? (
             <div style={{ padding: '16px 8px', textAlign: 'center', fontSize: 13, color: C.gray400 }}>

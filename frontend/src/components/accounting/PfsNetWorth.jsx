@@ -3,7 +3,7 @@ import { api } from '../../api';
 import { Modal } from '../../tasks/components';
 import { ErrorBanner, SkeletonBlocks } from '../AsyncState';
 import Amount from './Amount';
-import { KIND, byHandWords, changeWords, familyWords, standsWords } from './pfsNetWorth';
+import { KIND, byHandWords, changeWords, familyWords, standsWords } from './pfsNetWorthModel';
 
 // Accounting > PFS > Net Worth (Neil, 11/28/2026). One sheet: where each
 // statement file stands, what it is made of, how it moved since the statement

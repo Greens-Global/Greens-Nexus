@@ -25,6 +25,7 @@ export const VEHICLE_FIELDS = [
   { sec: 'Ownership' },
   { k: 'entity', label: 'Owner / Entity' },
   { k: 'manager', label: 'Assigned to / Operator' },
+  { k: 'mapUrl', label: 'Google Maps Link', full: true },
   { k: 'address', label: 'Home Base / Location', full: true },
 
   { sec: 'Registration & Title' },
@@ -63,6 +64,7 @@ export const EQUIPMENT_FIELDS = [
   { sec: 'Ownership' },
   { k: 'entity', label: 'Owner / Entity' },
   { k: 'manager', label: 'Assigned to / Operator' },
+  { k: 'mapUrl', label: 'Google Maps Link', full: true },
   { k: 'address', label: 'Home Base / Location', full: true },
 
   { sec: 'Insurance & Coverage' },

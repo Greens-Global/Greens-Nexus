@@ -6090,6 +6090,10 @@ class AccountingLoanSetting(Base):
     # as the guaranty states them (loan_guarantees.py is the one shape).
     recourse           = Column(String, default="")
     guarantors         = Column(JSON, default=list)
+    # 12/02/2026 (Neil): fin_loans stores 0 for "not set", so a rate typed as
+    # 0% or a monthly payment typed as $0 is marked here and reads back as 0.
+    rate_zero          = Column(Boolean, default=False)
+    payment_zero       = Column(Boolean, default=False)
 # ── Marketing: Google Business Profile (Oct 2026) ────────────────────────────
 # Neil, call of 10/01: manage the Google listings and reviews from Nexus so he
 # is not the single point of failure (docs/Marketing-Module-Plan.md, Phase 2).
@@ -10766,3 +10770,59 @@ class NexusMcpToken(Base):
     expires_at   = Column(String, default="")
     last_used_at = Column(String, default="")
     revoked_at   = Column(String, default="")
+
+
+class ReviewBonusMention(Base):
+    """One decision that a 5-star review names (or does not name) a team
+    member (review_bonus.py), with the review as it read that day.
+    `report_month` is set once, when the month that carries it is closed. New
+    table - create_all builds it; RLS line in main.py."""
+    __tablename__ = "review_bonus_mentions"
+    id             = Column(String, primary_key=True)
+    review_id      = Column(String, nullable=False, index=True)   # marketing_reviews.id | review_bonus_yelp.id
+    employee_id    = Column(String, nullable=False, index=True)
+    employee_name  = Column(String, default="")
+    employee_email = Column(String, default="")
+    source         = Column(String, default="google")             # google | yelp
+    location_id    = Column(String, default="")
+    location_name  = Column(String, default="")
+    reviewer_name  = Column(String, default="")
+    review_text    = Column(Text, default="")
+    reviewed_on    = Column(String, default="", index=True)        # YYYY-MM-DD, California
+    url            = Column(String, default="")
+    word           = Column(String, default="")                   # the words that matched
+    how            = Column(String, default="")
+    status         = Column(String, default="")                   # confirmed | rejected
+    decided_by     = Column(String, default="")
+    decided_at     = Column(String, default="")
+    report_month   = Column(String, default="", index=True)        # YYYY-MM; '' = not reported yet
+    __table_args__ = (UniqueConstraint("review_id", "employee_id", name="ux_review_bonus_mention"),)
+
+
+class ReviewBonusYelp(Base):
+    """A 5-star Yelp review typed in by hand (Yelp has no usable feed)."""
+    __tablename__ = "review_bonus_yelp"
+    id            = Column(String, primary_key=True)
+    location_id   = Column(String, default="", index=True)         # marketing_gbp_locations.id
+    reviewer_name = Column(String, default="")
+    text          = Column(Text, default="")
+    reviewed_on   = Column(String, default="", index=True)         # YYYY-MM-DD
+    url           = Column(String, default="")
+    added_by      = Column(String, default="")
+    added_at      = Column(String, default="")
+
+
+class ReviewBonusReport(Base):
+    """A closed month: the amount and recipients it was closed with, and who
+    has been emailed. The month is the key, so it closes once."""
+    __tablename__ = "review_bonus_reports"
+    month           = Column(String, primary_key=True)             # YYYY-MM
+    closed_by       = Column(String, default="")
+    closed_at       = Column(String, default="")
+    amount_cents    = Column(Integer, default=0)
+    monthly_cap     = Column(Integer, default=0)
+    recipients      = Column(JSON, default=list)                   # [{email, locations}]
+    sent            = Column(JSON, default=dict)                   # {email: when}
+    claimed_at      = Column(String, default="")
+    last_attempt_at = Column(String, default="")
+    last_error      = Column(String, default="")

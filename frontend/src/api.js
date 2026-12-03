@@ -326,7 +326,9 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
           // FormData bodies set their own multipart boundary - forcing JSON breaks them
           ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
           ...authHeader,
-          ..._actAsHeader(),
+          // asSelf: the signed-in person's own identity even while acting
+          // (Switch Person on the Act As bar - components/ActAsBar.jsx).
+          ...(options.asSelf ? {} : _actAsHeader()),
           ..._pfsSessionHeader(path),
           ...(BFF_MODE && (options.method || 'GET').toUpperCase() !== 'GET' ? { 'X-CSRF-Token': csrfToken() } : {}),
           ...(options.headers ?? {}),
@@ -1111,6 +1113,11 @@ export const api = {
   getActAsEligibleTargets: ()         => cachedGet('/act-as/eligible-targets', 30_000),
   startActAs:          (target_email) => req('/act-as/start', { method: 'POST', body: JSON.stringify({ target_email }) }),
   stopActAs:           (session_id)   => req('/act-as/stop',  { method: 'POST', body: JSON.stringify({ session_id }) }),
+  // Switch Person (Neil, 12/02/2026): asked as the REAL person, not the one
+  // being acted as - the server refuses a new session from inside one.
+  getActAsEligibleTargetsAsSelf: ()   => req('/act-as/eligible-targets', { asSelf: true }),
+  startActAsAsSelf:    (target_email) => req('/act-as/start', { method: 'POST', body: JSON.stringify({ target_email }), asSelf: true }),
+  stopActAsAsSelf:     (session_id)   => req('/act-as/stop',  { method: 'POST', body: JSON.stringify({ session_id }), asSelf: true }),
   // Curated Nexus People (nexus_employees), not the ~150-account M365 GAL - for
   // assigning items to real Nexus people. Same {email,name} shape.
   // `includeExternal` adds guest/external identities (flagged `external: true`)
@@ -2413,6 +2420,17 @@ export const api = {
   syncLeasingFromLedger:  () => req('/accounting/leasing/sync', { method: 'POST' }),
   // Marketing > Google Business Profile (backend/routers/marketing_gbp.py).
   // A location is addressed by its Google number (the 123 of locations/123).
+  getReviewBonus: (month) => req(`/marketing/review-bonus?month=${month}`),
+  getReviewBonusLocations: () => req('/marketing/review-bonus/locations'),
+  decideReviewBonus: (d) => req('/marketing/review-bonus/decisions', { method: 'POST', body: JSON.stringify(d) }),
+  addReviewBonusYelp: (d) => req('/marketing/review-bonus/yelp', { method: 'POST', body: JSON.stringify(d) }),
+  deleteReviewBonusYelp: (id) => req(`/marketing/review-bonus/yelp/${id}`, { method: 'DELETE' }),
+  getReviewBonusSettings: () => req('/marketing/review-bonus/settings'),
+  saveReviewBonusSettings: (d) => req('/marketing/review-bonus/settings', { method: 'PUT', body: JSON.stringify(d) }),
+  exportReviewBonus: (month) => reqBlob(`/marketing/review-bonus/export?month=${month}`),
+  closeReviewBonus: (month) => req('/marketing/review-bonus/close', { method: 'POST', body: JSON.stringify({ month }), timeoutMs: 120_000 }),
+  sendReviewBonus: (month) => req('/marketing/review-bonus/send', { method: 'POST', body: JSON.stringify({ month }), timeoutMs: 120_000 }),
+  sendMeReviewBonus: (month) => req('/marketing/review-bonus/send-me', { method: 'POST', body: JSON.stringify({ month }) }),
   getGbpStatus: () => req('/marketing/gbp/status'),
   startGbpConnect: () => req('/marketing/gbp/oauth/start', { method: 'POST' }),
   disconnectGbp: () => req('/marketing/gbp/connection', { method: 'DELETE' }),
@@ -2485,6 +2503,7 @@ export const api = {
   getAdsCampaigns: () => req('/marketing/ads/campaigns'),
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
   getMarketingProperties: () => req('/marketing/ads/properties'),
+  getMarketingInsights: (start, end, facility = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility })}`),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).
@@ -4019,3 +4038,5 @@ api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
 api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
+// Asset Management placed from a Google Maps link (Neil, 12/02/2026): the work-site reader behind the asset edit gate.
+api.resolveAssetLink = (link) => req('/property-assets/resolve-link', { method: 'POST', body: JSON.stringify({ link }) });

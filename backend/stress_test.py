@@ -36,7 +36,6 @@ ENDPOINTS = [
     ("GET",  "/hardware-assets",        "List hardware assets", 0.4),
     ("GET",  "/tasks",                  "List tasks",           0.3),
     ("GET",  "/dashboard/summary",      "Dashboard summary",    0.5),
-    ("GET",  "/reviews",                "List reviews",         0.2),
 ]
 
 results   = defaultdict(list)   # label → list of response times (ms)

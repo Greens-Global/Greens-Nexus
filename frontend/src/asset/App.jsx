@@ -663,6 +663,22 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
             return { ...f, value };
           }),
         }));
+        // A vehicle or machine whose snapshot predates the Google Maps Link row
+        // (12/02/2026): the row goes in right above its home base.
+        const LINK = 'Google Maps Link';
+        if (LINK in draft && !snapshot.some((g) => (g.fields || []).some((f) => f.label === LINK))) {
+          const value = String(draft[LINK] || '');
+          if (value !== String(asset.mapUrl || '')) changes.push({ field: LINK, from: asset.mapUrl || '', to: value });
+          flat.mapUrl = value;
+          const gi = Math.max(0, snapshot.findIndex((g) => (g.fields || []).some((f) => f.label === 'Home Base / Location')));
+          if (snapshot[gi]) {
+            const fields = [...(snapshot[gi].fields || [])];
+            fields.splice(Math.max(0, fields.findIndex((f) => f.label === 'Home Base / Location')), 0, { label: LINK, value });
+            snapshot[gi] = { ...snapshot[gi], fields };
+          } else {
+            snapshot.push({ group: 'Details', fields: [{ label: LINK, value }] });
+          }
+        }
       }
 
       props[idx] = { ...asset, ...flat, snapshot };

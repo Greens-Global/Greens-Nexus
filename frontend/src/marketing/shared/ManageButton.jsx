@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import { Settings2, ChevronDown, Megaphone, PenSquare, Wallet, Target, MapPin, Share2, Camera } from 'lucide-react'
+import { Settings2, ChevronDown, Megaphone, PenSquare, Wallet, MapPin, Share2, Camera } from 'lucide-react'
 import { MarketingLive } from './liveContext'
 import { tabAvailable } from './samples'
 import { C, FONT } from '../theme'
@@ -8,7 +8,6 @@ const QUICK_ACTIONS = [
   { key: 'create-campaign', label: 'Create Campaign', icon: Megaphone, tab: 'google-ads', action: 'create-campaign' },
   { key: 'edit-campaign', label: 'Edit Campaign', icon: PenSquare, tab: 'google-ads', action: 'edit-campaign' },
   { key: 'set-budget', label: 'Set Budget', icon: Wallet, tab: 'google-ads', action: 'set-budget' },
-  { key: 'set-goals', label: 'Set Goals', icon: Target, tab: 'insights', action: 'set-goals' },
   { key: 'google-posts', label: 'Google Posts', icon: MapPin, tab: 'listings', action: 'google-posts' },
   { key: 'facebook-posts', label: 'Facebook Posts', icon: Share2, tab: 'listings', action: 'facebook-posts', sampleOnly: true },
   { key: 'instagram-posts', label: 'Instagram Posts', icon: Camera, tab: 'listings', action: 'instagram-posts', sampleOnly: true },

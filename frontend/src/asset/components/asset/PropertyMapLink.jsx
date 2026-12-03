@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { MapPin, ChevronDown, X, Maximize2 } from 'lucide-react';
 import { Card } from '../shared/Card.jsx';
 import { snapMap } from '../../lib/format.js';
-import { pinFor } from '../../lib/geo.js';
+import { pinFor, coordFromUrl, linkUnreadable } from '../../lib/geo.js';
 
 /**
  * Build a clean "Street, City, State Zip" search string from an asset's address fields.
@@ -94,24 +94,37 @@ export function mapTargets(asset) {
   const embedUrl = pin ? `https://www.google.com/maps?q=${pin[0]},${pin[1]}&z=16&output=embed`
     : customEmbedUrl || `https://www.google.com/maps?q=${searchQuery}&output=embed`;
   const openUrl = customLink || (pin ? `https://www.google.com/maps/search/?api=1&query=${pin[0]},${pin[1]}` : `https://www.google.com/maps/search/?api=1&query=${searchQuery}`);
-  const source = customLink && (pin || customEmbedUrl) ? 'link' : pin ? 'geo' : 'address';
+  // 'link' only when the pin really is the link's (read by the server, or a point in the link
+  // itself); 'badLink' when the server could not read the link and the address placed it.
+  const geo = asset.geo || {};
+  const linked = !!customLink && ((geo.source === 'link' && geo.link === customLink) || !!coordFromUrl(customLink));
+  const source = linkUnreadable(asset) ? 'badLink' : linked ? 'link' : customLink ? 'pending' : pin ? 'geo' : 'address';
   return { searchText, customLink, embedUrl, openUrl, source, hasLocation: !!(searchText || customLink || pin) };
 }
 
+const WHERE = {
+  link: 'Pinned from the Google Maps link on file.',
+  badLink: "The Google Maps link on file can't be read, so the address placed the pin - paste a fresh link.",
+  pending: 'The Google Maps link is being read - the pin moves to it within about ten minutes.',
+  geo: 'Placed from the address - a Google Maps link pins it exactly.',
+  address: 'Searched from the address - the pin may be approximate. A Google Maps link pins it exactly.',
+};
+
 /** The overview rail's map (Neil, 11/17/2026): a real map of the stored point, a line that
- *  says where the pin comes from, and Larger Map. With no address, one plain line. */
+ *  says where the pin comes from, and Larger Map. With nothing to place, one plain line whose
+ *  button opens the Google Maps Link first (Neil, 12/02/2026: Google Maps is the main way in). */
 export function AssetLocationMap({ asset, onAddAddress }) {
   const t = mapTargets(asset);
   const [full, setFull] = useState(false);
   if (!t.hasLocation) {
     return (
       <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-        No address is on file, so there is no map yet.{' '}
-        {onAddAddress && <button type="button" onClick={onAddAddress} style={LINK}>Add the Address</button>}
+        No Google Maps link or address is on file, so there is no map yet.{' '}
+        {onAddAddress && <button type="button" onClick={onAddAddress} style={LINK}>Add the Google Maps Link</button>}
       </p>
     );
   }
-  const where = t.source === 'link' ? 'Pinned from the Google Maps link on file.' : t.source === 'geo' ? 'Placed from the address.' : 'Searched from the address - the pin may be approximate.';
+  const where = WHERE[t.source];
   return (
     <>
       <div style={{ height: 160, borderRadius: 10, overflow: 'hidden', background: 'var(--bg-secondary)' }}>

@@ -2,9 +2,12 @@
 // Tone: warm, professional, solutions-oriented, concise. Thank/acknowledge
 // before addressing substance. Never defensive. Always offer a concrete next
 // step for anything below a 5-star experience.
-export const COMPANY = {
+// The phone is a token the reply fills from the location's own number
+// (`phone` on generateAiReply), never a made-up number that could be posted.
+const PHONE = '{phone}'
+const COMPANY = {
   name: 'Greens Storage',
-  phone: '(916) 555-1234',
+  phone: PHONE,
 }
 
 function sentimentKey(sentiment) {
@@ -239,7 +242,7 @@ const TOPIC_LABELS = {
   unitSize: 'unit sizing',
 }
 
-// Reused by the Insights AI-analyst engine to explain *why* a rating or
+// Reused by the Insights Marketing Analyst rules to explain *why* a rating or
 // sentiment shift happened - tallies which storage-industry topics show up
 // most often across a set of review texts (excluding the generic fallback).
 export function topicFrequency(reviewTexts) {
@@ -290,7 +293,7 @@ function pickVariant(items, index) {
 // 3. Resolution       - baked into the topic line(s) above (thanks / openness / fix)
 // 4. Sign-off         - consistent brand voice closer
 export function generateAiReply(input) {
-  const { sentiment, facility, name, reviewText, variantIndex } = input
+  const { sentiment, facility, name, reviewText, variantIndex, phone } = input
   const sKey = sentimentKey(sentiment)
   const [primaryTopic, secondaryTopic] = detectTopics(reviewText)
 
@@ -304,7 +307,7 @@ export function generateAiReply(input) {
 
   const punctuation = sKey === 'positive' ? '!' : '.'
   const body = [primaryLine, secondaryLine, signoff].filter(Boolean).join(' ')
-  return `${greeting}, ${name}${punctuation} ${body}`
+  return `${greeting}, ${name}${punctuation} ${body}`.split(PHONE).join(phone || 'the office')
 }
 
 export function replyVariationCount() {

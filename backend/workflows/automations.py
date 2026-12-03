@@ -199,6 +199,7 @@ def jobs() -> list[dict]:
              "Daily", "people-access"),
         _job("m365_contact_sync", "Microsoft 365 Contact Sync", "Contact info both ways.", "Every 15 minutes",
              "people-access"),
+        _job("review_bonus", "Review Bonus Report", "Emails the confirmed review mentions for last month.", "Monthly", "marketing"),
         _job("gbp_sync", "Google Business Profile", "Locations and reviews mirror.", "Every 30 minutes", "marketing"),
         _job("google_ads_sync", "Google Ads Mirror", "Spend per campaign per day.", "Every 2 hours", "marketing"),
         _job("cubby_snapshot", "Cubby Sync", "Re-reads the facilities; one snapshot per facility per day.",

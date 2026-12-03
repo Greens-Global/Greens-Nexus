@@ -390,7 +390,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <style>{`
-        .acct-stress tbody tr:nth-of-type(even) > td { background: color-mix(in srgb, var(--bg-secondary), var(--text-primary) 4%); }
+        .acct-stress tbody tr:nth-of-type(even) > td { background: var(--acct-band); }
         .acct-stress tbody tr.fail > td:first-child { box-shadow: inset 3px 0 0 var(--bad-fg, #dc2626); }
         .acct-stress thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-card); }
         .acct-stress tbody td { padding-top: var(--stress-py, 5px); padding-bottom: var(--stress-py, 5px); }
