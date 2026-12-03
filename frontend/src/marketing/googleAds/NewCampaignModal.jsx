@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Modal from './Modal'
+import Modal from '../shared/Modal'
 import { FACILITIES } from '../shared/facilities'
 import { C } from '../theme'
 
@@ -21,9 +21,9 @@ export default function NewCampaignModal({ onClose, onCreate, defaultFacility })
       setError('Campaign name is required.')
       return
     }
-    const spend = Number(budget) || 0
-    if (spend < 0) {
-      setError('Budget must be a positive number.')
+    const value = Number(budget) || 0
+    if (value < 0) {
+      setError('Budget must be zero or more.')
       return
     }
     onCreate({
@@ -31,7 +31,8 @@ export default function NewCampaignModal({ onClose, onCreate, defaultFacility })
       name: name.trim(),
       platform,
       facility,
-      spend,
+      budget: value,
+      spend: 0,
       clicks: 0,
       conversions: 0,
       impressions: 0,
@@ -76,7 +77,7 @@ export default function NewCampaignModal({ onClose, onCreate, defaultFacility })
           </select>
         </div>
         <div>
-          <label style={labelStyle}>Initial Budget ($)</label>
+          <label style={labelStyle}>Budget</label>
           <input
             type="number"
             min={0}

@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { ArrowUpDown, Search } from 'lucide-react'
-import { formatCurrency, formatNumber, formatPercent } from './utils'
-import { useSortable } from './useSortable'
+import { formatNumber, formatPercent } from '../shared/utils'
+import { FS } from '../../lib/typeScale'
+import { statusColor, useMoney } from './format'
+import { useSortable } from '../shared/useSortable'
 import { C } from '../theme'
 
 function ctr(c) {
@@ -40,15 +42,11 @@ const baseColumns = [
 ]
 const statusColumn = { key: 'status', label: 'Status' }
 
-const statusStyles = {
-  Active: { background: C.gray900, color: C.white },
-  Paused: { background: C.gray100, color: C.gray500 },
-  Completed: { background: C.blue50, color: C.blue600 },
-}
 
 const td = { padding: '10px', color: C.gray700, whiteSpace: 'nowrap' }
 
 export default function CampaignTable({ campaigns, onToggleStatus, searchable, showStatus = true }) {
+  const money = useMoney()
   const [query, setQuery] = useState('')
   const { sorted, sortKey, sortDir, toggleSort } = useSortable(campaigns, getValue, 'spend')
   const columns = useMemo(() => (showStatus ? [...baseColumns, statusColumn] : baseColumns), [showStatus])
@@ -73,9 +71,9 @@ export default function CampaignTable({ campaigns, onToggleStatus, searchable, s
       <div className="mktg-hscroll" style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ borderBottom: '1px solid ' + C.gray100, color: C.gray400, fontSize: 11, textTransform: 'uppercase' }}>
+            <tr style={{ borderBottom: '1px solid ' + C.gray100, color: C.gray500, fontSize: FS.label }}>
               {columns.map((col, i) => (
-                <th key={col.key} style={{ textAlign: 'left', fontWeight: 500, padding: '8px 10px', paddingLeft: i === 0 ? 0 : 10, whiteSpace: 'nowrap' }}>
+                <th key={col.key} style={{ textAlign: 'left', fontWeight: 400, padding: '8px 10px', paddingLeft: i === 0 ? 0 : 10, whiteSpace: 'nowrap' }}>
                   <button
                     onClick={() => toggleSort(col.key)}
                     style={{ display: 'flex', alignItems: 'center', gap: 4, color: sortKey === col.key ? C.gray700 : 'inherit' }}
@@ -98,22 +96,20 @@ export default function CampaignTable({ campaigns, onToggleStatus, searchable, s
             {filtered.map((c) => (
               <tr
                 key={c.id}
-                style={{ borderBottom: '1px solid ' + C.gray50 }}
+                style={{ borderBottom: '1px solid ' + C.gray100 }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(249,250,251,0.6)')}
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               >
                 <td style={{ ...td, paddingLeft: 0, fontWeight: 500, color: C.gray900 }}>{c.name}</td>
-                <td style={td}>{formatCurrency(c.spend)}</td>
+                <td style={td}>{money(c.spend)}</td>
                 <td style={td}>{formatNumber(c.clicks)}</td>
-                <td style={{ ...td, color: C.emerald600, fontWeight: 500 }}>{c.conversions}</td>
+                <td style={{ ...td, color: C.emerald600, fontWeight: 500 }}>{formatNumber(c.conversions)}</td>
                 <td style={td}>{formatPercent(ctr(c))}</td>
-                <td style={td}>{formatCurrency(costPerConv(c))}</td>
+                <td style={td}>{money(costPerConv(c))}</td>
                 {showStatus && !onToggleStatus && (
                   // Real Google Ads campaigns: the status is Google's, changed in Google Ads.
                   <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
-                    <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 500, ...statusStyles[c.status] }}>
-                      {c.status}
-                    </span>
+                    <span style={{ fontSize: FS.label, color: statusColor(c.status) }}>{c.status}</span>
                   </td>
                 )}
                 {showStatus && onToggleStatus && (
@@ -122,16 +118,13 @@ export default function CampaignTable({ campaigns, onToggleStatus, searchable, s
                       disabled={c.status === 'Completed'}
                       onClick={() => onToggleStatus(c.id)}
                       style={{
-                        display: 'inline-block',
-                        padding: '4px 10px',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: 500,
-                        ...statusStyles[c.status],
+                        fontSize: FS.label,
+                        color: statusColor(c.status),
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
                         cursor: c.status === 'Completed' ? 'default' : 'pointer',
                       }}
-                      onMouseEnter={(e) => { if (c.status !== 'Completed') e.currentTarget.style.opacity = 0.8 }}
-                      onMouseLeave={(e) => (e.currentTarget.style.opacity = 1)}
                       title={c.status === 'Completed' ? 'Completed campaigns cannot be reactivated' : 'Click to toggle Active/Paused'}
                     >
                       {c.status}

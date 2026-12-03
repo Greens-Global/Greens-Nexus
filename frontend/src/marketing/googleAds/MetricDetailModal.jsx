@@ -1,8 +1,11 @@
 import { useMemo } from 'react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import Modal from '../shared/Modal'
-import { formatDateFromDate, parseISO } from './utils'
+import { formatDateFromDate, parseISO } from '../shared/utils'
+import { FS } from '../../lib/typeScale'
 import { C } from '../theme'
+
+const heading = { fontSize: FS.body, fontWeight: 600, color: C.gray900, margin: '0 0 8px' }
 
 function dailyValue(r, key) {
   switch (key) {
@@ -42,6 +45,8 @@ function campaignValue(c, key) {
   }
 }
 
+const LOWER_IS_BETTER = ['costPerConv', 'avgCpc']
+
 export default function MetricDetailModal({ metricKey, label, rows, campaigns, format, onClose }) {
   const chartData = useMemo(
     () =>
@@ -52,21 +57,25 @@ export default function MetricDetailModal({ metricKey, label, rows, campaigns, f
     [rows, metricKey],
   )
 
+  // A cost ranks cheapest first, and a campaign with nothing to divide by
+  // (no conversions, no clicks) has no cost to rank - it is left out.
+  const lowerIsBetter = LOWER_IS_BETTER.includes(metricKey)
   const campaignRows = useMemo(
     () =>
-      [...campaigns]
-        .map((c) => ({ name: c.name, value: campaignValue(c, metricKey) }))
-        .sort((a, b) => b.value - a.value)
+      campaigns
+        .filter((c) => (metricKey === 'costPerConv' ? c.conversions > 0 : metricKey === 'avgCpc' ? c.clicks > 0 : true))
+        .map((c) => ({ id: c.id, name: c.name, value: campaignValue(c, metricKey) }))
+        .sort((a, b) => (lowerIsBetter ? a.value - b.value : b.value - a.value))
         .slice(0, 8),
-    [campaigns, metricKey],
+    [campaigns, metricKey, lowerIsBetter],
   )
 
-  const maxValue = campaignRows.length > 0 ? campaignRows[0].value : 0
+  const maxValue = Math.max(0, ...campaignRows.map((c) => c.value))
 
   return (
     <Modal title={label} onClose={onClose} width="max-w-2xl">
       <div style={{ marginBottom: 20 }}>
-        <h3 style={{ fontSize: 12, fontWeight: 600, color: C.gray400, textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: 8 }}>Trend over selected range</h3>
+        <h3 style={heading}>Trend Over This Range</h3>
         <ResponsiveContainer width="100%" height={200}>
           <LineChart data={chartData} margin={{ top: 5, right: 8, left: -20, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef0f3" />
@@ -82,10 +91,10 @@ export default function MetricDetailModal({ metricKey, label, rows, campaigns, f
       </div>
 
       <div>
-        <h3 style={{ fontSize: 12, fontWeight: 600, color: C.gray400, textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: 8 }}>Top campaigns by {label.toLowerCase()}</h3>
+        <h3 style={heading}>{lowerIsBetter ? `Campaigns With the Lowest ${label}` : `Top Campaigns by ${label}`}</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {campaignRows.map((c) => (
-            <div key={c.name} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ fontSize: 13, color: C.gray700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: 160, flexShrink: 0 }}>{c.name}</span>
               <div style={{ flex: 1, height: 8, borderRadius: 9999, background: C.gray100, overflow: 'hidden' }}>
                 <div
