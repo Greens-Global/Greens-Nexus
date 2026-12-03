@@ -3,9 +3,10 @@ import StarterKit from '@tiptap/starter-kit';
 import Paragraph from '@tiptap/extension-paragraph';
 import Heading from '@tiptap/extension-heading';
 import { Table, TableRow, TableHeader as BaseTableHeader, TableCell as BaseTableCell } from '@tiptap/extension-table';
-import { BulletList } from '@tiptap/extension-list';
+import { BulletList, OrderedList, ListItem } from '@tiptap/extension-list';
 import TextAlign from '@tiptap/extension-text-align';
-import { TextStyleKit } from '@tiptap/extension-text-style';
+import { TextStyleKit, FontFamily } from '@tiptap/extension-text-style';
+import { fontStack } from './wordFonts';
 import Link from '@tiptap/extension-link';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
@@ -36,7 +37,36 @@ const TableHeader = BaseTableHeader.extend({ addAttributes() { return { ...this.
 // attribute's own renderHTML output into one combined `style` string for
 // nodes (like these) that don't override renderHTML() themselves, so having
 // three separate style-producing attributes here is safe, not conflicting.
+// A font is drawn with Word's kind of substitute after it (lib/wordFonts.js);
+// the stored name stays the one name - the Word and PDF exports read it.
+const WordFontFamily = FontFamily.extend({
+  addGlobalAttributes() {
+    return this.parent().map((g) => ({ ...g, attributes: { fontFamily: { ...g.attributes.fontFamily,
+      renderHTML: (attrs) => (attrs.fontFamily ? { style: `font-family: ${fontStack(attrs.fontFamily)}` } : {}) } } }));
+  },
+});
+
 const PARAGRAPH_STYLE_ATTRS = {
+  // The paragraph's own font and size (Word's paragraph mark, set on import):
+  // a line is as tall as Word's only when the paragraph and its text agree, and
+  // an empty line keeps its height.
+  textFont: {
+    default: null,
+    parseHTML: (el) => el.getAttribute('data-text-font') || null,
+    renderHTML: (attrs) => (attrs.textFont ? { 'data-text-font': attrs.textFont, style: `font-family: ${fontStack(attrs.textFont)}` } : {}),
+  },
+  textSize: {
+    default: null,
+    parseHTML: (el) => el.getAttribute('data-text-size') || null,
+    renderHTML: (attrs) => (/^\d{1,3}(\.\d+)?pt$/.test(attrs.textSize || '') ? { 'data-text-size': attrs.textSize, style: `font-size: ${attrs.textSize}` } : {}),
+  },
+  // Word's Widow/Orphan Control, off: the page may leave one line of this
+  // paragraph alone (text Word kept in a table cell, where the rule never applies).
+  widowControl: {
+    default: null,
+    parseHTML: (el) => (el.getAttribute('data-widow-control') === 'off' ? false : null),
+    renderHTML: (attrs) => (attrs.widowControl === false ? { 'data-widow-control': 'off' } : {}),
+  },
   indent: {
     default: 0,
     parseHTML: (el) => parseInt(el.getAttribute('data-indent') || '0', 10) || 0,
@@ -89,11 +119,49 @@ const PARAGRAPH_STYLE_ATTRS = {
   ...TAB_STOPS_ATTR,
 };
 
+// A Word list's own text position (pt in from the list around it, set on import).
+const LIST_INDENT_ATTR = {
+  indent: {
+    default: null,
+    parseHTML: (el) => { const v = parseFloat(el.getAttribute('data-indent')); return Number.isFinite(v) ? v : null; },
+    renderHTML: (attrs) => (Number.isFinite(attrs.indent) ? { 'data-indent': attrs.indent, style: `padding-left: ${attrs.indent}pt` } : {}),
+  },
+};
+const StyledOrderedList = OrderedList.extend({ addAttributes() { return { ...this.parent?.(), ...LIST_INDENT_ATTR }; } });
+
+// An imported item's text size and the height of its bullet's line: Word draws
+// a bullet in its own font (Symbol), whose line is taller than Arial's, so a
+// bulleted line is a little taller than the lines under it.
+const StyledListItem = ListItem.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      markerLine: {
+        default: null,
+        parseHTML: (el) => { const v = parseFloat(el.getAttribute('data-marker-line')); return Number.isFinite(v) ? v : null; },
+        renderHTML: (attrs) => (Number.isFinite(attrs.markerLine) ? { 'data-marker-line': attrs.markerLine, style: `line-height: ${attrs.markerLine}` } : {}),
+      },
+      textSize: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-text-size') || null,
+        renderHTML: (attrs) => (/^\d{1,3}(\.\d+)?pt$/.test(attrs.textSize || '') ? { 'data-text-size': attrs.textSize, style: `font-size: ${attrs.textSize}` } : {}),
+      },
+      // The bullet's own font, for the bullet alone (style.css reads the variable on ::marker).
+      markerFont: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-marker-font') || null,
+        renderHTML: (attrs) => (attrs.markerFont ? { 'data-marker-font': attrs.markerFont, style: `--nx-marker-font: ${fontStack(attrs.markerFont)}` } : {}),
+      },
+    };
+  },
+});
+
 // Word's bullet gallery (disc, circle, square) - the list's own marker style.
 const StyledBulletList = BulletList.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      ...LIST_INDENT_ATTR,
       listStyle: {
         default: null,
         parseHTML: (el) => el.style.listStyleType || null,
@@ -135,8 +203,8 @@ const StyledHeading = Heading.extend({ addAttributes() { return { ...this.parent
 export const BODY_EXTENSIONS = [
   // link: false - StarterKit ships its own Link; the configured one below is
   // the one in use (two registered as "link" was a TipTap warning on every mount).
-  StarterKit.configure({ paragraph: false, heading: false, link: false, bulletList: false }),
-  StyledParagraph, StyledHeading, StyledBulletList,
+  StarterKit.configure({ paragraph: false, heading: false, link: false, bulletList: false, orderedList: false, listItem: false }),
+  StyledParagraph, StyledHeading, StyledBulletList, StyledOrderedList, StyledListItem,
   // Inline, like Word: a picture lives in the run where it was placed, so a
   // Teams transcript's speaker avatar sits beside the name rather than on a
   // line of its own. The node view is already built for it
@@ -146,7 +214,7 @@ export const BODY_EXTENSIONS = [
   TableRow, TableHeader, TableCell,
   MergeField, PageBreak, DocShape, DocTextbox, Bookmark, SectionBox,
   SignatureBlock, Tab, Footnote,
-  TextStyleKit,
+  TextStyleKit.configure({ fontFamily: false }), WordFontFamily,
   Subscript, Superscript, Highlight.configure({ multicolor: true }),
   TextAlign.configure({ types: ['paragraph', 'heading'] }),
   // autolink: true - typing/pasting a bare URL now auto-converts to a real

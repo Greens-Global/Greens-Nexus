@@ -500,7 +500,7 @@ describe('a Word document keeps the formatting Word shows', () => {
     const attrs = firstBlock(doc).attrs;
     expect(attrs.spacingAfter).toBe(8);
     expect(attrs.spacingBefore).toBe(12);
-    expect(attrs.lineHeight).toBe('1.3');       // 1.08 x the browser's normal 1.2
+    expect(attrs.lineHeight).toBe('1.295');     // 1.08 x 1.2 (no font named: the browser's normal)
     expect(attrs.indentLeft).toBe(36);
     expect(attrs.indentFirst).toBe(-18);
     expect(attrs.textAlign).toBe('justify');
@@ -512,16 +512,47 @@ describe('a Word document keeps the formatting Word shows', () => {
       + `<w:p><w:pPr><w:spacing w:line="259" w:lineRule="auto"/></w:pPr><w:r>${arial}<w:t>Normal</w:t></w:r></w:p>`
       + '<w:p><w:pPr><w:spacing w:line="240" w:lineRule="exact"/></w:pPr><w:r><w:t>Exact</w:t></w:r></w:p>';
     const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body }), {});
-    expect(doc.content.map((p) => p.attrs.lineHeight)).toEqual(['1.15', '1.24', '12pt']);
+    expect(doc.content.map((p) => p.attrs.lineHeight)).toEqual(['1.15', '1.241', '12pt']);
   });
 
-  it('draws no page break inside a table cell and keeps the table\'s own cell margin', async () => {
-    const body = '<w:tbl><w:tblPr><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>'
-      + '<w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:br w:type="page"/></w:r><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+  it('draws a missing font\'s line as its substitute does, and gives every paragraph its font and size', async () => {
+    const body = '<w:p><w:r><w:rPr><w:rFonts w:ascii="HelveticaNowText Regular"/><w:sz w:val="20"/></w:rPr><w:t>Text</w:t></w:r></w:p>'
+      + '<w:p><w:pPr><w:rPr><w:rFonts w:ascii="Cambria"/><w:sz w:val="22"/></w:rPr></w:pPr></w:p>';
     const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body }), {});
-    const table = doc.content.find((n) => n.type === 'table');
-    expect(table.attrs.cellPadding).toBe(0);
+    expect(doc.content[0].attrs).toMatchObject({ lineHeight: '1.15', textFont: 'HelveticaNowText Regular', textSize: '10pt' });   // single, Arial's line
+    expect(doc.content[1].attrs).toMatchObject({ lineHeight: '1.17', textFont: 'Cambria', textSize: '11pt' });   // an empty line keeps its height
+  });
+
+  const cellOf = (inner, cols = 1) => '<w:tbl><w:tblPr><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+    + `<w:tblGrid>${'<w:gridCol w:w="4680"/>'.repeat(cols)}</w:tblGrid><w:tr>${`<w:tc><w:p>${inner}</w:p></w:tc>`.repeat(cols)}</w:tr></w:tbl>`;
+
+  it('lays a one-column table with no borders and no cell margin in as its paragraphs, with no page break from a cell', async () => {
+    const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body: cellOf('<w:r><w:br w:type="page"/></w:r><w:r><w:t>Cell</w:t></w:r>') }), {});
+    expect(doc.content.map((n) => n.type)).toEqual(['paragraph']);
+    expect(JSON.stringify(doc)).toContain('Cell');
     expect(JSON.stringify(doc)).not.toContain('pageBreak');
+  });
+
+  it('keeps a real table, with its own cell margin', async () => {
+    const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body: cellOf('<w:r><w:t>A</w:t></w:r>', 2) }), {});
+    expect(doc.content[0]).toMatchObject({ type: 'table', attrs: { borders: 'none', cellPadding: 0 } });
+  });
+
+  it('leaves out spacing Word leaves out: contextual spacing and auto spacing inside a list', async () => {
+    const numbering = '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr>'
+      + '<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
+    const styles = stylesXml('<w:style w:type="paragraph" w:styleId="ListParagraph"><w:pPr><w:spacing w:after="200"/><w:contextualSpacing/></w:pPr></w:style>');
+    const item = (t, extra = '') => `<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>${extra}</w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
+    const auto = '<w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/>';
+    const body = `<w:p><w:pPr>${auto}</w:pPr><w:r><w:t>Intro</w:t></w:r></w:p>${item('One')}${item('Two', auto)}${item('Three')}`;
+    const { body: doc } = await convertDocxToTiptap(await docxWithParts({ body, styles, numbering }), {});
+    expect(doc.content[0].attrs).toMatchObject({ spacingBefore: 14, spacingAfter: 14 });   // auto spacing is 14pt
+    const list = doc.content[1];
+    expect(list.attrs.indent).toBe(18);   // Word's own text position, 0.25in
+    const paras = list.content.map((li) => li.content[0].attrs);
+    expect(paras.map((a) => a.spacingAfter)).toEqual([0, 0, 10]);   // only the last item keeps its space
+    expect(paras[1].spacingBefore).toBeUndefined();
+    expect(list.content[0].attrs).toMatchObject({ markerFont: 'Symbol' });   // the bullet in its own font
   });
 
   it('keeps hyperlinks, in both the w:hyperlink and the field-code form', async () => {
