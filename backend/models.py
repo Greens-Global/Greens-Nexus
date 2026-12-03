@@ -10826,3 +10826,30 @@ class ReviewBonusReport(Base):
     claimed_at      = Column(String, default="")
     last_attempt_at = Column(String, default="")
     last_error      = Column(String, default="")
+
+
+class RecurringExpenseMonthNote(Base):
+    """What a person said about ONE month of a recurring expense (Neil,
+    12/02/2026: "a notes option when you click on the monthly payment ... so
+    that we can explain why the cost was higher or lower for that period"),
+    and whether that month was reviewed on Accounting > MRE > Exceptions.
+    One row per line and month. The amounts are never kept here - they are
+    read from the ledger - except `reviewed_paid`, the figure the reviewer
+    saw, so a month comes back to review if the ledger changes afterward.
+    New table - create_all builds it; RLS by main.py and the startup sweep;
+    enable it on dev and prod at release (routers/accounting_mre_months.py)."""
+    __tablename__ = "recurring_expense_month_notes"
+    id               = Column(String, primary_key=True)          # uuid
+    line_id          = Column(String, default="", index=True)    # recurring_expenses.id
+    month            = Column(String, default="", index=True)    # YYYY-MM
+    reason           = Column(String, default="")                # '' | usage | rate_change | one_time | timing | billing_error
+    note             = Column(Text, default="")
+    note_by          = Column(String, default="")
+    note_by_name     = Column(String, default="")
+    note_at          = Column(String, default="")
+    reviewed_by      = Column(String, default="")
+    reviewed_by_name = Column(String, default="")
+    reviewed_at      = Column(String, default="")                # '' = to review
+    reviewed_paid    = Column(Float, default=0)                  # what the month had posted when it was reviewed
+    task_id          = Column(String, default="")                # the task made for this month from Exceptions
+    __table_args__ = (UniqueConstraint("line_id", "month", name="ux_recurring_expense_month_note"),)
