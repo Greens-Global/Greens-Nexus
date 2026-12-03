@@ -117,7 +117,7 @@ export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo
               <>
                 <RailBlock title="Location" id="gt-map"
                   action={mapTargets(asset).hasLocation ? <a href={mapTargets(asset).openUrl} target="_blank" rel="noreferrer" style={link}>Open in Maps</a> : null}>
-                  <AssetLocationMap asset={asset} onAddAddress={() => startEdit('Property Address')} />
+                  <AssetLocationMap asset={asset} onAddAddress={() => startEdit('Google Maps Link')} />
                 </RailBlock>
                 <Units asset={asset} site={site} />
                 <Work asset={asset} onTab={onTab} />
@@ -126,7 +126,14 @@ export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo
                 </RailBlock>
               </>
             ) : (
-              <ServiceAndPapers asset={asset} store={store} onTab={onTab} />
+              <>
+                {/* A vehicle's or a machine's home base, placed the same way (Neil, 12/02/2026). */}
+                <RailBlock title="Home Base" id="gt-map"
+                  action={mapTargets(asset).hasLocation ? <a href={mapTargets(asset).openUrl} target="_blank" rel="noreferrer" style={link}>Open in Maps</a> : null}>
+                  <AssetLocationMap asset={asset} onAddAddress={() => startEdit('Google Maps Link')} />
+                </RailBlock>
+                <ServiceAndPapers asset={asset} store={store} onTab={onTab} />
+              </>
             )}
             <RecentChanges asset={asset} logs={store.logs} onGoTo={onGoTo} onTab={onTab} />
           </aside>

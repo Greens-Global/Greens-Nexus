@@ -13,6 +13,9 @@ import { MultiDateInput, toIsoDay } from '../shared/FieldInput.jsx';
 import { companyIdOf, companyName, companyOptions } from '../../lib/companies.js';
 import { egnyteFolderOf } from '../../lib/egnyteFolder.js';
 import { EgnyteFolderInput } from './EgnyteFolderField.jsx';
+import { AssetMapLinkField } from './AssetMapLinkField.jsx';
+import { pinFor, linkOf, linkUnreadable } from '../../lib/geo.js';
+import { splitAddress } from '../../lib/dataNormalization.js';
 
 const FLAG_REASONS = ['Appears Incorrect', 'Needs Verification', 'Outdated', 'Missing Info', 'Other'];
 
@@ -160,7 +163,31 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
     });
   };
 
-  const renderEditInput = (f) => f.t === 'company' ? (() => {
+  // The Google Maps Link (Neil, 12/02/2026): the first and best way to place the asset. It
+  // fills the address it names - a property's street, city, state and ZIP, a vehicle's or a
+  // machine's home base - when that is empty, and offers it over one already typed.
+  const draftAddress = () => (isProperty
+    ? [draft['Property Address'], draft.City, [draft.State, draft.Zip].filter(Boolean).join(' ')].filter((x) => String(x || '').trim()).join(', ')
+    : String(draft['Home Base / Location'] || ''));
+  const takeLinkAddress = (text) => {
+    if (!isProperty) { setField('Home Base / Location', text); return; }
+    const s = splitAddress({ address: text });
+    setField('Property Address', s.address || text);
+    if (s.city) setField('City', s.city);
+    if (s.state) setField('State', s.state);
+    if (s.zip) setField('Zip', s.zip);
+  };
+  const mapLinkInput = (f) => {
+    const link = String(draft[f.l] ?? '').trim();
+    return (
+      <AssetMapLinkField link={link} savedPoint={pinFor(asset)} what={isProperty ? 'property' : 'home base'}
+        searchFor={draftAddress()} currentAddress={draftAddress()}
+        badLinkWhy={link === linkOf(asset) && linkUnreadable(asset) ? (asset.geo?.badLinkWhy || 'Paste a fresh link from Google Maps.') : ''}
+        onLink={(value) => setField(f.l, value)} onUseAddress={takeLinkAddress} onClear={() => setField(f.l, '')} />
+    );
+  };
+
+  const renderEditInput = (f) => (f.key === 'mapUrl' || f.l === 'Google Maps Link') ? mapLinkInput(f) : f.t === 'company' ? (() => {
     // The Company picker: the companies this person may assign (the server
     // checks the same rule on save); read-only when the asset sits in a
     // company outside theirs.
@@ -447,7 +474,19 @@ function buildSections(asset, isProperty, editing) {
           fields: (g.fields || []).map((f) => ({ l: String(f.label || '').trim(), raw: f.value, g: g.group })),
         }))
       : [{ title: 'Details', fields: [] }];
-    return [{ ...groups[0], fields: [companyField, ...groups[0].fields.filter((f) => f.l !== 'Company')] }, ...groups.slice(1)];
+    // The Google Maps Link (12/02/2026) sits right above the home base - in edit mode even on
+    // a vehicle whose snapshot predates the row (App.jsx saveDetail adds it there); read mode
+    // shows the map instead, never the URL.
+    const isLink = (f) => f.l === 'Google Maps Link';
+    if (editing && !groups.some((g) => g.fields.some(isLink))) {
+      const gi = Math.max(0, groups.findIndex((g) => g.fields.some((f) => f.l === 'Home Base / Location')));
+      const at = Math.max(0, groups[gi].fields.findIndex((f) => f.l === 'Home Base / Location'));
+      const fields = [...groups[gi].fields];
+      fields.splice(at, 0, { l: 'Google Maps Link', raw: asset.mapUrl || '', g: groups[gi].title });
+      groups[gi] = { ...groups[gi], fields };
+    }
+    const shown = editing ? groups : groups.map((g) => ({ ...g, fields: g.fields.filter((f) => !isLink(f)) }));
+    return [{ ...shown[0], fields: [companyField, ...shown[0].fields.filter((f) => f.l !== 'Company')] }, ...shown.slice(1)];
   }
 
   const stabilized = baseStage(asset.devStage) === 'Stabilized';

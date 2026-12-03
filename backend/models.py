@@ -6090,6 +6090,10 @@ class AccountingLoanSetting(Base):
     # as the guaranty states them (loan_guarantees.py is the one shape).
     recourse           = Column(String, default="")
     guarantors         = Column(JSON, default=list)
+    # 12/02/2026 (Neil): fin_loans stores 0 for "not set", so a rate typed as
+    # 0% or a monthly payment typed as $0 is marked here and reads back as 0.
+    rate_zero          = Column(Boolean, default=False)
+    payment_zero       = Column(Boolean, default=False)
 # ── Marketing: Google Business Profile (Oct 2026) ────────────────────────────
 # Neil, call of 10/01: manage the Google listings and reviews from Nexus so he
 # is not the single point of failure (docs/Marketing-Module-Plan.md, Phase 2).

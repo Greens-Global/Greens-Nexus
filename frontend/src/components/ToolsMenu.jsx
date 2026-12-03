@@ -47,8 +47,13 @@ function Avatar({ p, photo }) {
   return <span className="hud-av hud-av--ini">{ini}</span>;
 }
 
-export function ActAsFinder({ onBack }) {
-  const { startActAs } = useRole();
+// `switching` (the Act As bar's Switch Person, Neil 12/02/2026): the same
+// finder from inside a session - the list is asked for as the REAL person
+// (while acting, the plain call answers as the person being acted as), the
+// person already acted as is left out, and a pick switches straight over.
+export function ActAsFinder({ onBack, switching = false }) {
+  const { startActAs, switchActAs, actingAs } = useRole();
+  const current = switching ? (actingAs?.targetEmail || '').toLowerCase() : '';
   const photos = usePhotoMap();
   const [people, setPeople] = useState(null);
   const [q, setQ] = useState('');
@@ -58,11 +63,11 @@ export function ActAsFinder({ onBack }) {
 
   useEffect(() => {
     let live = true;
-    api.getActAsEligibleTargets()
-      .then((list) => { if (live) setPeople((list || []).map((p) => ({ ...p, roleLabel: ROLES[p.role]?.label || '' }))); })
+    (switching ? api.getActAsEligibleTargetsAsSelf() : api.getActAsEligibleTargets())
+      .then((list) => { if (live) setPeople((list || []).filter((p) => p.email !== current).map((p) => ({ ...p, roleLabel: ROLES[p.role]?.label || '' }))); })
       .catch(() => { if (live) { setPeople([]); setError("Couldn't load the people list."); } });
     return () => { live = false; };
-  }, []);
+  }, [switching, current]);
 
   const typed = !!q.trim();
   const found = useMemo(() => findPeople(people || [], q, { fields: FIELDS, limit: SHOWN }), [people, q]);
@@ -79,7 +84,7 @@ export function ActAsFinder({ onBack }) {
     setStarting(p.email);
     setError('');
     try {
-      await startActAs(p.email);   // reloads the app as them
+      await (switching ? switchActAs : startActAs)(p.email);   // reloads the app as them
       saveRecent(p.email);
     } catch (err) {
       setError(err?.message || "Couldn't start Act As.");
@@ -90,8 +95,8 @@ export function ActAsFinder({ onBack }) {
   return (
     <div className="hud-actas" data-testid="act-as-finder">
       <div className="hud-actas-head">
-        <button type="button" className="hud-back" onClick={onBack} aria-label="Back to menu"><ChevronLeft size={15} /></button>
-        <span>Act As</span>
+        {!switching && <button type="button" className="hud-back" onClick={onBack} aria-label="Back to menu"><ChevronLeft size={15} /></button>}
+        <span>{switching ? 'Switch Person' : 'Act As'}</span>
         {people && people.length > 0 && <span className="hud-actas-count">{people.length} {people.length === 1 ? 'person' : 'people'}</span>}
       </div>
       <label className="hud-actas-search">
@@ -112,7 +117,7 @@ export function ActAsFinder({ onBack }) {
               disabled={!!starting} style={starting && starting !== p.email ? { opacity: 0.5 } : undefined}>
               <Avatar p={p} photo={p.photoUrl || photos[p.email]} />
               <span className="hud-person-text"><b>{p.name}</b><TierMark tier={p.tier} size={12} /></span>
-              {starting === p.email && <span className="hud-person-note">Starting…</span>}
+              {starting === p.email && <span className="hud-person-note">{switching ? 'Switching…' : 'Starting…'}</span>}
             </button>
           ))}
         </div>
@@ -122,8 +127,8 @@ export function ActAsFinder({ onBack }) {
       </div>
       <div className="hud-keys" aria-hidden="true">
         <span><kbd className="hud-kbd">↑</kbd> <kbd className="hud-kbd">↓</kbd> Pick</span>
-        <span><kbd className="hud-kbd">Enter</kbd> Start</span>
-        <span><kbd className="hud-kbd">Esc</kbd> Back</span>
+        <span><kbd className="hud-kbd">Enter</kbd> {switching ? 'Switch' : 'Start'}</span>
+        <span><kbd className="hud-kbd">Esc</kbd> {switching ? 'Close' : 'Back'}</span>
       </div>
     </div>
   );

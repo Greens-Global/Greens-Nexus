@@ -326,7 +326,9 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
           // FormData bodies set their own multipart boundary - forcing JSON breaks them
           ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
           ...authHeader,
-          ..._actAsHeader(),
+          // asSelf: the signed-in person's own identity even while acting
+          // (Switch Person on the Act As bar - components/ActAsBar.jsx).
+          ...(options.asSelf ? {} : _actAsHeader()),
           ..._pfsSessionHeader(path),
           ...(BFF_MODE && (options.method || 'GET').toUpperCase() !== 'GET' ? { 'X-CSRF-Token': csrfToken() } : {}),
           ...(options.headers ?? {}),
@@ -1111,6 +1113,11 @@ export const api = {
   getActAsEligibleTargets: ()         => cachedGet('/act-as/eligible-targets', 30_000),
   startActAs:          (target_email) => req('/act-as/start', { method: 'POST', body: JSON.stringify({ target_email }) }),
   stopActAs:           (session_id)   => req('/act-as/stop',  { method: 'POST', body: JSON.stringify({ session_id }) }),
+  // Switch Person (Neil, 12/02/2026): asked as the REAL person, not the one
+  // being acted as - the server refuses a new session from inside one.
+  getActAsEligibleTargetsAsSelf: ()   => req('/act-as/eligible-targets', { asSelf: true }),
+  startActAsAsSelf:    (target_email) => req('/act-as/start', { method: 'POST', body: JSON.stringify({ target_email }), asSelf: true }),
+  stopActAsAsSelf:     (session_id)   => req('/act-as/stop',  { method: 'POST', body: JSON.stringify({ session_id }), asSelf: true }),
   // Curated Nexus People (nexus_employees), not the ~150-account M365 GAL - for
   // assigning items to real Nexus people. Same {email,name} shape.
   // `includeExternal` adds guest/external identities (flagged `external: true`)
@@ -4032,6 +4039,8 @@ api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
 api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
+// Asset Management placed from a Google Maps link (Neil, 12/02/2026): the work-site reader behind the asset edit gate.
+api.resolveAssetLink = (link) => req('/property-assets/resolve-link', { method: 'POST', body: JSON.stringify({ link }) });
 // Accounting > MRE: a note on one month, the Exceptions review and its task
 // (Neil, 12/02/2026, routers/accounting_mre_months.py).
 const mreLine = (id) => `/accounting/mre/lines/${encodeURIComponent(id)}`;

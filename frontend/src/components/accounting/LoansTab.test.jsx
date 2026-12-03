@@ -84,6 +84,7 @@ vi.mock('../../api', () => ({
     getPlannedLoans: vi.fn(async () => ({ planned: [] })),
     egnyteStatus: vi.fn(async () => ({ configured: true, oauth: { enabled: false, mustConnect: false } })),
     getLoanVendors: vi.fn(async () => ({ vendors: [{ code: 'V-FM', name: 'F&M Bank', lines: 24 }] })),
+    getLoanSchedule: vi.fn(async () => ({ schedule: null })),
   },
 }));
 
@@ -101,7 +102,17 @@ beforeEach(() => {
   api.getLoanHistory.mockImplementation(async (_id, { from }) => history(from));
 });
 
+// The export: the columns on screen in their order, then the always-exported details (round 3, Charmi 10/06).
+const EXPORT_HEAD_VENDOR = 'Lender,Entity,Balance,Rate,Monthly Payment,Paid in Period,Maturity,DSCR,Vendor,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Draws,Documents Folder,Statements Folder';
+const EXPORT_HEAD_NO_RATE = 'Lender,Entity,Balance,Monthly Payment,Paid in Period,Maturity,DSCR,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Vendor,Draws,Documents Folder,Statements Folder';
 const rowOf = async (text) => (await screen.findAllByText(text))[0].closest('tr');
+// 12/02/2026 (Neil): a row's actions are under its "..." - Change Loan, Amortization, Stress Test, Remove.
+const openActions = (name) => fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+const editLoan = async (name) => { openActions(name); fireEvent.click(await screen.findByRole('menuitem', { name: 'Change Loan' })); };
+// "+ New" is the one create button (Neil, 11/13/2026).
+const newLoan = async (what) => { fireEvent.click(screen.getByRole('button', { name: 'New' })); fireEvent.click(await screen.findByRole('menuitem', { name: what })); };
+// The boxes under the headings come with Column Filters (12/02/2026).
+const showBoxes = () => fireEvent.click(screen.getByRole('button', { name: 'Column Filters' }));
 
 
 // The standard table view's panels load on first use (10/23 item 01): fetched
@@ -112,35 +123,58 @@ describe('LoansTab', () => {
     render(<LoansTab canEdit />);
     const fm = await rowOf('F&M Bank');
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean);
-    expect(heads.slice(0, 7)).toEqual(['Lender', 'Loan #', 'GL Code', 'Entity', 'Monthly Payment', 'Original Principal', 'Balance']);
+    // 12/02/2026 (Neil): eight columns by default; the rest are under Columns and always in the export.
+    expect(heads).toEqual(['Lender', 'Entity', 'Balance', 'Rate', 'Monthly Payment', 'Paid in Period', 'Maturity', 'DSCR']);
+    expect(document.querySelector('table.acct-loans th') && getComputedStyle(document.querySelector('table.acct-loans th')).textTransform).not.toBe('uppercase');
     expect(heads).not.toContain('Month Ago');
     expect(heads).not.toContain('Year Ago');
     expect(heads).not.toContain('Lender / Loan');
-    expect(within(fm).getByText('6870')).toBeTruthy();
+    // Two lines a cell: the loan # and GL under the lender, the principal under
+    // Paid in Period, the rate type under the rate, how far off under Maturity.
+    expect(within(fm).getByText('#6870 · GL 27100')).toBeTruthy();
     expect(within(fm).getByText('1,252,000.00')).toBeTruthy();
-    expect(within(fm).getByText('1,400,000.00')).toBeTruthy();   // original principal
-    expect(within(fm).getByText('4,000.00')).toBeTruthy();       // principal paid
-    expect(within(fm).getByText('6,000.00')).toBeTruthy();       // interest paid
-    expect(within(fm).getByText('6.10% fixed')).toBeTruthy();
+    expect(within(fm).getAllByText('10,000.00')).toHaveLength(2);   // the monthly payment, and paid in the period
+    expect(within(fm).getByText('4,000.00')).toBeTruthy();       // its principal, on the line under
+    expect(within(fm).getByText('6.10%')).toBeTruthy();
+    expect(within(fm).getByText('fixed')).toBeTruthy();
     expect(within(fm).getByText('06/30/2027')).toBeTruthy();     // US date
-    expect(within(fm).queryByText(/GL 27100/)).toBeNull();       // no GL line under the name
-    expect(within(fm).getByRole('link', { name: /Loan documents of F&M Bank/ }).getAttribute('href')).toContain('#storage/files/1/Shared/Loans');
-    // The original principal typed over the ledger says so.
+    // Below the covenant: the figure in red and the words under it.
     const chase = await rowOf('Chase');
-    expect(within(chase).getByText('edited')).toBeTruthy();
+    expect(within(chase).getByText('Below 1.35x (default)')).toBeTruthy();
     // A debit balance is a positive figure with a hover note - no chip.
     const golden = await rowOf('Golden 1 Credit Union');
     expect(within(golden).getByText('14,500,000.00')).toBeTruthy();
     expect(screen.queryByText('Debit Balance')).toBeNull();
-    // Closed loans are hidden until Customize > Show Closed Loans.
+    // Closed loans are hidden until Status says so (it replaced Customize > Show Closed Loans).
     expect(screen.queryByText('Old Wells Fargo')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Customize/ }));
-    fireEvent.click(screen.getByLabelText(/Show Closed Loans/));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'all' } });
     expect((await screen.findAllByText('Old Wells Fargo')).length).toBeGreaterThan(0);
-    expect(screen.getByText('By Lender')).toBeTruthy();
-    expect(screen.getByText('Maturities - Next 24 Months')).toBeTruthy();
+    // 12/02/2026 (Neil): no By Lender / By Entity boxes - the bar's Lender and Entities filters instead.
+    expect(screen.queryByText('By Lender')).toBeNull();
+    expect(screen.queryByText('By Entity')).toBeNull();
+    // 12/02/2026 (Neil): when loans mature is the bar's Matures filter, not a list under the table.
+    expect(screen.queryByText('Maturities - Next 24 Months')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Matures' })).toBeTruthy();
     expect(api.getLoansReview).toHaveBeenCalledTimes(1);
     expect(api.getLoansReview.mock.calls[0][0]).toMatchObject({ from: expect.stringMatching(/^\d{4}-\d{2}-01$/), to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), entities: [] });
+  });
+
+  it('filters by lender from the top bar; the totals and the export follow (Neil, 12/02/2026)', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    fireEvent.click(screen.getByRole('button', { name: 'Lenders' }));
+    const list = await screen.findByRole('listbox', { name: 'Lenders' });
+    // The open loans' lenders; the closed one is not offered while closed loans are hidden.
+    expect(within(list).queryByRole('option', { name: /Old Wells Fargo/ })).toBeNull();
+    fireEvent.click(within(list).getByRole('option', { name: /^Chase/ }));
+    fireEvent.click(within(list).getByRole('option', { name: /^F&M Bank/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Lenders' }).textContent).toContain('2 lenders');
+    expect(screen.queryAllByText('Golden 1 Credit Union').filter((el) => el.closest('tbody.loan')).length).toBe(0);
+    const total = screen.getByText('Total').closest('tr');
+    // F&M 1,252,000 + Chase 400,000.
+    expect(within(total).getByText('1,652,000.00')).toBeTruthy();
+    expect(_test.visibleLoans(review.loans, { lenders: ['Chase'] }).map((r) => r.id)).toEqual(['FL2']);
   });
 
   it('has the standard table view: a value list narrows the loans, the totals follow, a hidden detail column can be shown, the export follows the view (10/23, item 01)', async () => {
@@ -167,7 +201,7 @@ describe('LoansTab', () => {
     const text = await new Promise((done) => { const fr = new FileReader(); fr.onload = () => done(String(fr.result)); fr.readAsText(file); });
     const lines = text.replace(/^\s+/, '').split('\r\n');
     // Vendor, shown, sits where the screen has it; the other 10/06 details follow (round 3).
-    expect(lines[0]).toBe('Lender,Loan #,GL Code,Entity,Monthly Payment,Original Principal,Balance,Principal Paid,Interest Paid,Debt Service,Rate,Maturity,DSCR,Type,Vendor,Principal Account,Interest Account,Loan Type,Draws,Documents Folder,Statements Folder');
+    expect(lines[0]).toBe(EXPORT_HEAD_VENDOR);
     expect(text).not.toContain('Golden 1');
   });
 
@@ -194,7 +228,7 @@ describe('LoansTab', () => {
     const file = URL.createObjectURL.mock.calls[0][0];
     const text = await new Promise((done) => { const fr = new FileReader(); fr.onload = () => done(String(fr.result)); fr.readAsText(file); });
     const lines = text.replace(/^\s+/, '').split('\r\n');
-    expect(lines[0]).toBe('Lender,Loan #,GL Code,Entity,Monthly Payment,Original Principal,Balance,Principal Paid,Interest Paid,Debt Service,Maturity,DSCR,Type,Principal Account,Interest Account,Loan Type,Vendor,Draws,Documents Folder,Statements Folder');
+    expect(lines[0]).toBe(EXPORT_HEAD_NO_RATE);
     // Largest balance first: F&M 1,252,000, Chase 400,000, the intercompany loan 20,000; Golden 1 filtered out.
     expect(lines[1].startsWith('F&M Bank,')).toBe(true);
     expect(lines[2].startsWith('Chase,')).toBe(true);
@@ -210,11 +244,14 @@ describe('LoansTab', () => {
     globalThis.URL.revokeObjectURL = vi.fn();
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
+    // 12/02/2026: the boxes are behind Column Filters, not always on.
+    expect(screen.queryByRole('textbox', { name: 'Filter Lender' })).toBeNull();
+    showBoxes();
     const table = document.querySelector('table.acct-loans');
     // One pinned heading block: the boxes sit in the same <thead> as the headings.
     expect(table.className).toContain('acct-sticky-head');
     const head = table.querySelector('thead');
-    for (const l of ['Lender', 'Loan #', 'Entity', 'Type']) expect(head.contains(screen.getByRole('textbox', { name: `Filter ${l}` }))).toBe(true);
+    for (const l of ['Lender', 'Entity']) expect(head.contains(screen.getByRole('textbox', { name: `Filter ${l}` }))).toBe(true);
     for (const l of ['Balance', 'Rate', 'DSCR']) expect(screen.getByRole('combobox', { name: `Operator for ${l}` })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Filter Maturity' }).getAttribute('placeholder')).toBe('MM/DD/YYYY');
     const shown = () => [...document.querySelectorAll('tbody.loan tr.loan-row')].map((tr) => tr.textContent);
@@ -226,13 +263,13 @@ describe('LoansTab', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Operator for Balance' }), { target: { value: '>' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Balance' }), { target: { value: '1,000,000' } });
     expect(shown()).toHaveLength(2);
-    expect(within(screen.getByText('Total').closest('tr')).getByText('15,752,000.00')).toBeTruthy();
+    expect(within(screen.getByText('Total').closest('tr')).getByText('1,252,000.00', { selector: 'td *' })).toBeTruthy();
     // ...and so does the filter box: nothing left, the boxes stay so they can be cleared.
-    fireEvent.click(screen.getByRole('button', { name: 'Filter loans' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter loans' }), { target: { value: 'chase' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search loans' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search loans' }), { target: { value: 'chase' } });
     expect(screen.getByText(/No loan matches these column filters/)).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Filter Entity' }).value).toBe('escondido');
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter loans' }), { target: { value: '' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search loans' }), { target: { value: '' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Lender' }), { target: { value: 'golden' } });
     expect(shown()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
@@ -256,8 +293,8 @@ describe('LoansTab', () => {
     expect(screen.queryByText('F&M Bank')).toBeNull();
     expect(screen.getAllByText('Greens Global, Inc.').length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText('Internal or External'), { target: { value: 'all' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filter loans' }));   // item 02: an icon until used
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter loans' }), { target: { value: 'chase' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search loans' }));   // item 02: an icon until used
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search loans' }), { target: { value: 'chase' } });
     expect(screen.queryAllByText('F&M Bank')).toHaveLength(0);
     expect(screen.getAllByText('Chase').length).toBeGreaterThan(0);
     // Entities: the Reports picker; the historical (H) entity is not offered.
@@ -305,8 +342,7 @@ describe('LoansTab', () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     expect(screen.queryByRole('button', { name: /Set Up From the Ledger/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Add/ }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /From the Ledger/ }));
+    await newLoan(/From the Ledger/);
     const dialog = await screen.findByRole('dialog', { name: /Add loans from the ledger/ });
     await within(dialog).findByText('SBA EIDL Loan');
     expect(api.getLoanProposalsAsOf).toHaveBeenCalledWith({ asof: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), entities: [], historical: false });
@@ -403,8 +439,7 @@ describe('LoansTab', () => {
   it('+ Add > Manual adds a loan that is not in Intacct', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    fireEvent.click(screen.getByRole('button', { name: /Add/ }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Manual/ }));
+    await newLoan(/Manual/);
     const dialog = await screen.findByRole('dialog', { name: 'Add a Loan by Hand' });
     fireEvent.change(within(dialog).getByLabelText('Lender'), { target: { value: 'Rajesh Family Trust' } });
     // The module's entity picker: found by its number, code on the left, (H) hidden.
@@ -429,7 +464,7 @@ describe('LoansTab', () => {
   it('Change Loan edits the name, number, wiring and terms of the same row', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit F&M Bank' }));
+    await editLoan('F&M Bank');
     const dialog = await screen.findByRole('dialog', { name: 'Change Loan' });
     await waitFor(() => expect(api.getLoanAccounts).toHaveBeenCalledWith('15000', expect.any(String)));
     await within(dialog).findByText(/71200 Interest Expense - Other/);
@@ -474,7 +509,8 @@ describe('LoansTab', () => {
     const user = userEvent.setup();
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    await user.dblClick(screen.getByRole('button', { name: 'Edit F&M Bank' }));
+    openActions('F&M Bank');
+    await user.click(await screen.findByRole('menuitem', { name: 'Change Loan' }));
     const dialog = await screen.findByRole('dialog', { name: 'Change Loan' });
     const backdrop = dialog.parentElement;
     expect(backdrop.className).toContain('modal-overlay');
@@ -510,7 +546,7 @@ describe('LoansTab', () => {
   it('a deliberate click on the backdrop still closes Change Loan', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit F&M Bank' }));
+    await editLoan('F&M Bank');
     const dialog = await screen.findByRole('dialog', { name: 'Change Loan' });
     await new Promise((r) => setTimeout(r, 450));
     fireEvent.mouseDown(dialog.parentElement);
@@ -518,10 +554,11 @@ describe('LoansTab', () => {
     expect(screen.queryByRole('dialog', { name: 'Change Loan' })).toBeNull();
   });
 
-  it('removes a loan with a press and hold on its row; a tap does nothing', async () => {
+  it('removes a loan with a press and hold in its "..." menu; a tap does nothing', async () => {
     render(<LoansTab canEdit />);
-    const fm = await rowOf('F&M Bank');
-    const hold = within(fm).getByRole('button', { name: 'Remove F&M Bank, press and hold' });
+    await rowOf('F&M Bank');
+    openActions('F&M Bank');
+    const hold = await screen.findByRole('button', { name: 'Remove F&M Bank, press and hold' });
     fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
     fireEvent.pointerUp(hold, { button: 0, pointerId: 1 });
     expect(api.deleteLoan).not.toHaveBeenCalled();
@@ -531,7 +568,7 @@ describe('LoansTab', () => {
       await act(async () => { vi.advanceTimersByTime(1200); });
     } finally { vi.useRealTimers(); }
     await waitFor(() => expect(api.deleteLoan).toHaveBeenCalledWith('FL1'));
-    await screen.findByText(/Removed F&M Bank \(Greens Escondido, LLC\.\)\. \+ Add > From the Ledger will not offer it again/);
+    await screen.findByText(/Removed F&M Bank \(Greens Escondido, LLC\.\)\. \+ New > From the Ledger will not offer it again/);
     await waitFor(() => expect(api.getLoansReview).toHaveBeenCalledTimes(2));
   });
 
@@ -638,14 +675,14 @@ describe('LoansTab', () => {
     const t = _test.loansTable(_test.visibleLoans(review.loans), { from: '2026-10-01', to: '2026-10-06', entityLabel: 'All Entities' });
     expect(t.rows).toHaveLength(4);
     expect(t.columns.map((c) => c.label).slice(0, 5)).toEqual(['Lender', 'Loan #', 'GL Code', 'Entity', 'Monthly Payment']);
-    expect(t.totals[6]).toBe(1252000 + 400000 + 20000 + 14500000);
+    expect(t.totals[6]).toBe(1252000 + 400000 + 20000);   // Golden 1's debit balance is not owed (12/02/2026)
     expect(t.subtitle).toContain('10/06/2026');
   });
 });
 
 // Oct 7 (items 9, 21, 32, 33): the module's shared controls on Loans.
 describe('LoansTab shared controls', () => {
-  it('has the standard Customize: Row Density, Rows per Page, Show Historical Entities and Show Closed Loans', async () => {
+  it('has the standard Customize: Row Density, Rows per Page, Show Historical Entities; closed loans are the Status filter', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     const btn = screen.getByRole('button', { name: /Customize/ });
@@ -656,7 +693,8 @@ describe('LoansTab shared controls', () => {
     expect(within(panel).getByRole('group', { name: 'Row Density' })).toBeTruthy();
     expect(within(panel).getByRole('group', { name: 'Rows per Page' })).toBeTruthy();
     expect(within(panel).getByLabelText(/Show Historical Entities/)).toBeTruthy();
-    expect(within(panel).getByLabelText(/Show Closed Loans/)).toBeTruthy();
+    expect(within(panel).queryByLabelText(/Show Closed Loans/)).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Status' }).value).toBe('open');
   });
 
   it('pages the loans from Customize > Rows per Page; totals and exports cover every loan', async () => {
@@ -668,7 +706,7 @@ describe('LoansTab shared controls', () => {
     await screen.findByText(/Page 1 of 2/);
     expect(container.querySelectorAll('tbody.loan')).toHaveLength(2);
     // The footer totals all four open loans, not the page.
-    expect(within(container.querySelector('tfoot')).getByText('16,172,000.00')).toBeTruthy();
+    expect(within(container.querySelector('tfoot')).getByText('1,672,000.00')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText(/Page 2 of 2/);
     expect(container.querySelectorAll('tbody.loan')).toHaveLength(2);
@@ -676,17 +714,17 @@ describe('LoansTab shared controls', () => {
     expect(_test.loansTable(_test.visibleLoans(review.loans), { from: '2026-10-01', to: '2026-10-06', entityLabel: 'All Entities' }).rows).toHaveLength(4);
   });
 
-  it('has a resize handle on every column, and + Add is the shared menu', async () => {
+  it('has a resize handle on every column, and + New is the one create button', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    for (const name of ['Lender', 'Loan #', 'Entity', 'Balance', 'Principal Paid', 'Interest Paid', 'Egnyte']) {
+    for (const name of ['Lender', 'Entity', 'Balance', 'Rate', 'Monthly Payment', 'Paid in Period', 'Maturity', 'DSCR']) {
       expect(screen.getByRole('separator', { name: `Resize the ${name} column` })).toBeTruthy();
     }
     expect(screen.getAllByRole('columnheader', { name: 'Balance' }).length).toBeGreaterThan(0);
-    const add = screen.getByRole('button', { name: /Add/ });
-    expect(add.querySelector('.lucide-chevron-down')).toBeTruthy();       // AddMenu's button
+    const add = screen.getByRole('button', { name: 'New' });
+    expect(add.textContent).toContain('New');
     fireEvent.click(add);
-    const menu = screen.getByRole('menu', { name: 'Add a loan' });
+    const menu = await screen.findByRole('menu', { name: 'New Loan' });
     expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
       expect.stringContaining('From the Ledger'), expect.stringContaining('Manual'),
     ]);
@@ -706,6 +744,8 @@ describe('LoansTab shared controls', () => {
       expect(seen[1][1]).toMatchObject({ account: '27100', entity: '15000', from: '' });
       fireEvent.click(screen.getByRole('button', { name: 'Ledger lines behind the principal paid on F&M Bank' }));
       expect(seen[3][1]).toMatchObject({ account: '27100', entity: '15000', from: expect.stringMatching(/^\d{4}-\d{2}-01$/) });
+      fireEvent.click(screen.getByRole('button', { name: 'Show or Hide Columns' }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Columns' })).getByLabelText('Interest Paid'));
       fireEvent.click(screen.getByRole('button', { name: 'Ledger lines behind the interest paid on F&M Bank' }));
       expect(seen[5][1]).toMatchObject({ account: '71100', entity: '15000' });
     } finally {
@@ -765,8 +805,9 @@ describe('LoansTab - Oct 14 feedback', () => {
   it('a viewer sees the terms as plain text', async () => {
     render(<LoansTab />);
     const fm = await rowOf('F&M Bank');
-    expect(within(fm).getByText('6.10% fixed')).toBeTruthy();
+    expect(within(fm).getByText('6.10%')).toBeTruthy();
     expect(within(fm).queryByRole('button', { name: /Change Rate/ })).toBeNull();
+    expect(within(fm).queryByRole('button', { name: /Actions for/ })).toBeNull();
   });
 
   it('termBody: unchanged is nothing, blank clears, bad input is refused', () => {
@@ -811,8 +852,7 @@ describe('LoansTab - Oct 14 feedback', () => {
     await rowOf('F&M Bank');
     fireEvent.click(screen.getByRole('button', { name: /Customize/ }));
     fireEvent.click(screen.getByLabelText(/Show Historical Entities/));
-    fireEvent.click(screen.getByRole('button', { name: /Add/ }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /From the Ledger/ }));
+    await newLoan(/From the Ledger/);
     const dialog = await screen.findByRole('dialog', { name: /Add loans from the ledger/ });
     await within(dialog).findByText('SBA EIDL Loan');
     expect(api.getLoanProposalsAsOf).toHaveBeenLastCalledWith(expect.objectContaining({ historical: false }));
@@ -828,10 +868,17 @@ describe('LoansTab, Oct 22 feedback', () => {
   it('shows the GL code in its own column and "-" for a loan with no number yet', async () => {
     api.getLoansReview.mockImplementation(async () => ({ ...review, loans: [loan({ loanNo: '', glCode: '27100' })] }));
     render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    // Loan # and GL Code are columns to show (12/02/2026: off by default, the GL rides under the lender).
+    fireEvent.click(screen.getByRole('button', { name: 'Show or Hide Columns' }));
+    const cols = within(await screen.findByRole('dialog', { name: 'Columns' }));
+    fireEvent.click(cols.getByLabelText('Loan #'));
+    fireEvent.click(cols.getByLabelText('GL Code'));
     const fm = await rowOf('F&M Bank');
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
     const cells = within(fm).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells[2]).toBe('-');          // Loan #
-    expect(cells[3]).toBe('27100');      // GL Code
+    expect(cells[heads.indexOf('Loan #')]).toBe('-');
+    expect(cells[heads.indexOf('GL Code')]).toBe('27100');
   });
 
   it('editBody sends only the fields changed', async () => {
@@ -854,7 +901,7 @@ describe('LoansTab, Oct 22 feedback', () => {
   it('a Change Loan that only wires a folder sends only the folder', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit F&M Bank' }));
+    await editLoan('F&M Bank');
     const dialog = await screen.findByRole('dialog', { name: 'Change Loan' });
     fireEvent.change(within(dialog).getByLabelText('Statements Folder'), { target: { value: '/Shared/Loans/F&M/Statements' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -865,7 +912,7 @@ describe('LoansTab, Oct 22 feedback', () => {
     api.egnyteStatus.mockImplementationOnce(async () => ({ configured: true, oauth: { enabled: true, mustConnect: true } }));
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit F&M Bank' }));
+    await editLoan('F&M Bank');
     const dialog = await screen.findByRole('dialog', { name: 'Change Loan' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Browse for Statements Folder' }));
     expect(await within(dialog).findByText(/Your Egnyte account is not connected to Nexus yet/)).toBeTruthy();
@@ -886,7 +933,7 @@ describe('LoansTab, Oct 22 feedback', () => {
   it('Change Loan wires the lender\'s vendor from the loan\'s accounts', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit F&M Bank' }));
+    await editLoan('F&M Bank');
     const dialog = await screen.findByRole('dialog', { name: 'Change Loan' });
     await waitFor(() => expect(api.getLoanVendors).toHaveBeenCalledWith('15000', ['27100', '71100', '71200'], expect.any(String)));
     await waitFor(() => expect(dialog.querySelector('#loan-vendor-list option')).toBeTruthy());
@@ -966,12 +1013,13 @@ describe('LoansTab, the 11/19 clean-up', () => {
     }
   });
 
-  it('Missing Terms shows only the loans with a term not typed, and the empty term reads Add', async () => {
+  it('Needs: Missing Terms shows only the loans with a term not typed, and the empty term reads Add', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    const toggle = screen.getByRole('button', { name: /Missing Terms/ });
-    expect(toggle.textContent).toMatch(/1$/);
-    fireEvent.click(toggle);
+    // The Needs filter (it replaced the Missing Terms button), with its count.
+    const needs = screen.getByRole('combobox', { name: 'Needs' });
+    expect(within(needs).getByRole('option', { name: 'Missing Terms (1)' })).toBeTruthy();
+    fireEvent.change(needs, { target: { value: 'missing' } });
     await waitFor(() => expect(screen.queryByText('F&M Bank')).toBeNull());
     const ic = await rowOf('Greens Global, Inc.');
     const add = within(ic).getByRole('button', { name: 'Change Monthly Payment of Greens Global, Inc.' });
@@ -1033,3 +1081,93 @@ describe('LoansTab, the 11/19 clean-up', () => {
     expect(missingTerms(loan({ monthlyPayment: null, closed: true }))).toBe(false);
   });
 });
+
+describe('Loans review fixes (Neil, 12/02/2026)', () => {
+  const { maturesIn, visibleLoans, owedTotal, debitLine, loanVendor, interestVendor, loansTable } = _test;
+  it('Matures counts from the period end', () => {
+    const at = (maturity) => ({ maturity });
+    expect(maturesIn(at('2026-06-30'), 'past', '2026-10-06')).toBe(true);
+    expect(maturesIn(at('2027-04-30'), '6', '2026-10-06')).toBe(true);
+    expect(maturesIn(at('2027-05-01'), '6', '2026-10-06')).toBe(false);
+    expect(maturesIn(at('2027-10-31'), '12', '2026-10-06')).toBe(true);
+    expect(maturesIn(at('2026-06-30'), '24', '2026-10-06')).toBe(false);
+    expect(maturesIn(at(null), 'none', '2026-10-06')).toBe(true);
+    expect(maturesIn(at(null), '24', '2026-10-06')).toBe(false);
+    expect(visibleLoans(review.loans, { matures: '6', asOf: '2026-10-06' }).map((r) => r.id)).toEqual(['FL2']);
+  });
+
+  it('a debit balance stays out of every balance total and is named', () => {
+    const open = review.loans.filter((r) => !r.closed);
+    expect(owedTotal(open)).toBe(1672000);
+    expect(debitLine(open)).toContain('Golden 1 Credit Union - Greens Escondido, LLC. 14,500,000.00');
+    expect(debitLine(open.filter((r) => !r.debitBalance))).toBe('');
+    expect(loansTable(open, { from: '2026-10-01', to: '2026-10-06', entityLabel: 'All' }).totals[6]).toBe(1672000);
+  });
+
+  it('a vendor-wired loan drills into that vendor\'s lines only', () => {
+    const r = { vendorId: 'V-PPB', vendorName: 'Pacific Premier Bank', interestSource: 'vendor', vendorUnread: false };
+    expect(loanVendor(r)).toEqual({ kind: 'vendor', code: 'V-PPB', name: 'Pacific Premier Bank' });
+    expect(interestVendor(r)).toEqual(loanVendor(r));
+    expect(interestVendor({ ...r, interestSource: 'wired' })).toBeNull();
+    expect(loanVendor({ ...r, vendorUnread: true })).toBeNull();
+    expect(loanVendor({})).toBeNull();
+  });
+
+  it('shows the debit-balance line and a Not Read flag on screen', async () => {
+    api.getLoansReview.mockResolvedValueOnce({ ...review, loans: [...review.loans, loan({ id: 'FL9', lender: 'Unread Bank', wiring: 'unread', balance: 0, owed: 0, principalPaid: null, interestPaid: null, debtService: 0, dscr: null })] });
+    render(<LoansTab canEdit />);
+    const row = await rowOf('Unread Bank');
+    expect(within(row).getByText('Not Read')).toBeTruthy();
+    expect(within(row).queryByText('Check Wiring')).toBeNull();
+    expect(screen.getByRole('note').textContent).toContain('Not in the balance total');
+    const total = screen.getByText('Total').closest('tr');
+    expect(within(total).getByText('1,672,000.00')).toBeTruthy();
+  });
+});
+
+describe('Loans redesign (Neil, 12/02/2026)', () => {
+  it('groups the loans with their sums and folds a group; every loan shows, no pages', async () => {
+    const { container } = render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Group By' }), { target: { value: 'lender' } });
+    const groups = [...container.querySelectorAll('tbody.loan-group')];
+    expect(groups.map((g) => g.querySelector('.loan-group-toggle').textContent)).toEqual(['F&M Bank', 'Chase', 'Greens Global, Inc.', 'Golden 1 Credit Union']);
+    expect(within(groups[0]).getByText('1,252,000.00')).toBeTruthy();
+    expect(screen.queryByText(/Page 1 of/)).toBeNull();
+    const fold = within(groups[1]).getByRole('button', { name: /Chase/ });
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect([...container.querySelectorAll('tbody.loan tr.loan-row')].some((tr) => tr.textContent.includes('Chase'))).toBe(false);
+    // The footer still totals every loan shown.
+    expect(within(container.querySelector('tfoot')).getByText('1,672,000.00')).toBeTruthy();
+  });
+
+  it('the summary sentence says what is owed and paid, and a problem in it picks its filter', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    const line = document.querySelector('.acct-loan-summary');
+    expect(line.textContent).toContain('4 open loans');
+    expect(line.textContent).toContain('1,672,000.00 owed');
+    expect(line.textContent).toContain('1 debit balance not in the total');
+    fireEvent.click(within(line).getByRole('button', { name: '1 below covenant' }));
+    expect(screen.getByRole('combobox', { name: 'Needs' }).value).toBe('below');
+    await waitFor(() => expect(screen.queryByText('F&M Bank')).toBeNull());
+    expect((await screen.findAllByText('Chase')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
+    expect(screen.getByRole('combobox', { name: 'Needs' }).value).toBe('any');
+    expect((await screen.findAllByText('F&M Bank')).length).toBeGreaterThan(0);
+  });
+
+  it('the row\'s "..." opens the amortization schedule and the stress test for that loan', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    openActions('F&M Bank');
+    const menu = await screen.findByRole('menu', { name: 'Actions for F&M Bank' });
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent.trim())).toEqual(['Change Loan', 'Amortization Schedule', 'Stress Test']);
+    expect(within(menu).getByRole('button', { name: 'Remove F&M Bank, press and hold' })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Amortization Schedule' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+});
+

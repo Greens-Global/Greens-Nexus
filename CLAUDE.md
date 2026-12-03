@@ -611,6 +611,21 @@ keep the diff minimal.
   on lock. Never add a server-side decrypt path for a converted entry, never
   send the password or the wrapping key to the server, never log a blob, key,
   salt or verifier.
+- **The Act As bar (Neil, 12/02/2026, `components/ActAsBar.jsx`):** while
+  acting as someone, a solid orange bar (`--wk-live-bar`, cobalt for an
+  orange / red brand) is FIXED across the very top of the window on every
+  screen - above the left menu, the header and the New in Nexus bar, PDF
+  Tools included: "Acting As", the person, "everything you do is recorded as
+  <first name>'s", the end time, Switch Person and ONE white Exit Act As
+  button, no close button. Switch Person opens the profile menu's own Act As
+  finder (`ActAsFinder switching`): the list and the new session are asked
+  for as the REAL person (`api.*AsSelf`, no session header - the server
+  refuses a start from inside a session), the new session starts BEFORE the
+  old one ends (RoleContext `switchActAs`), so a refusal changes nothing.
+  The browser tab reads "Acting As <name> - ...". Its height is
+  `--nx-actas-h`, the news bar's `--nx-news-h`, and style.css adds the two
+  into `--nx-announce-h`, which everything under them follows - never set
+  `--nx-announce-h` directly, and never move Act As back under the header.
 - **Full Screen (Neil, 10/31/2026):** a working surface that needs room
   (the workflow builder, Operations) takes `components/FullScreenButton.jsx`
   - `useFullScreen('<module>')` folds the left navigation away and trims the
@@ -1800,6 +1815,16 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
 - **Map points come from the server**: `asset_geocode.py` looks each address
   up once (Nominatim, paced, never a private asset) and keeps `geo` on the
   asset; the browser never geocodes.
+- **Google Maps is the main way in** (Neil, 12/02/2026): a property's
+  address and a vehicle's / machine's home base come first from the Google
+  Maps link (`AssetMapLinkField.jsx` over the shared `WorkSiteLinkPanel`,
+  `POST /property-assets/resolve-link` = the work-site reader); a typed
+  address stays the other way, with "Find It in Google Maps". The link's
+  point is the SERVER's (`asset_geocode.place_from_link` on the row save,
+  the geocode loop for short / older links; `geo.source = 'link'`) - never
+  taken from a tab. A changed link that cannot be read refuses the row; an
+  older one never blocks a save (`badLink`, the address places it). No
+  paid Google API (Neil's call).
 - The strip is Overview / Maintenance / Records / Timeline; the seven record
   collections live under Records as a segmented control; `view` still holds
   the collection key, so deep links from bells, Critical Items and the

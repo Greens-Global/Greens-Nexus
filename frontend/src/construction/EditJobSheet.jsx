@@ -46,6 +46,10 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
   const properties = useProperties();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The point the pasted link read - shown under the box (how exact, how far it moves the jobsite).
+  const [linkPoint, setLinkPoint] = useState(null);
+  const savedPoint = Number.isFinite(parseFloat(project.latitude)) && Number.isFinite(parseFloat(project.longitude))
+    ? [parseFloat(project.latitude), parseFloat(project.longitude)] : null;
   const invalid = invalidReason(draft, saved) || books.invalid || client.invalid;
   const moved = targetMoved(saved, draft);
 
@@ -90,11 +94,12 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
           )} />
         <SettingRow title="Jobsite" desc="Paste the jobsite's Google Maps link - the weather is read at that exact point.">
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <WorkSiteLinkPanel link={project.latitude && project.longitude ? 'placed' : ''} point={null} resolve={api.resolveProjectLink} what="jobsite"
-              onResolved={({ point }) => patch({
-                latitude: point.lat.toFixed(6), longitude: point.lng.toFixed(6),
-                address: point.address || draft.address,
-              })} />
+            <WorkSiteLinkPanel link={project.latitude && project.longitude ? 'placed' : ''} point={linkPoint} savedPoint={savedPoint}
+              resolve={api.resolveProjectLink} what="jobsite" searchFor={savedPoint ? '' : draft.address}
+              onResolved={({ point }) => {
+                setLinkPoint(point);
+                patch({ latitude: point.lat.toFixed(6), longitude: point.lng.toFixed(6), address: point.address || draft.address });
+              }} />
             <label htmlFor="job-address" style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>Address</label>
             <input id="job-address" aria-label="Address" className="form-input" value={draft.address}
               onChange={(e) => patch({ address: e.target.value })} placeholder="Street, City, State ZIP" />
