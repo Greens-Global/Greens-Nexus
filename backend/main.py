@@ -1682,6 +1682,9 @@ def _run_migrations():
             # The yearly owner access review on a login (Neil, 12/01/2026) - see the Postgres list.
             "ALTER TABLE vault_credentials ADD COLUMN access_reviewed_at VARCHAR DEFAULT ''",
             "ALTER TABLE hr_work_sites ADD COLUMN office_ips VARCHAR DEFAULT ''",
+            # A 0% rate / $0 payment typed on a loan (Neil, 12/02/2026) - see the Postgres list.
+            "ALTER TABLE accounting_loan_settings ADD COLUMN rate_zero BOOLEAN DEFAULT 0",
+            "ALTER TABLE accounting_loan_settings ADD COLUMN payment_zero BOOLEAN DEFAULT 0",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4055,6 +4058,10 @@ def _run_migrations():
         "ALTER TABLE review_bonus_mentions ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE review_bonus_yelp ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE review_bonus_reports ENABLE ROW LEVEL SECURITY",
+        # Loans (Neil, 12/02/2026): fin_loans keeps 0 for "not set", so a rate
+        # typed as 0% (or a payment typed as $0) is marked here to read back as 0.
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS rate_zero BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS payment_zero BOOLEAN DEFAULT FALSE",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

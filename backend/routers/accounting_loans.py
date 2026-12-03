@@ -744,7 +744,7 @@ def _save_loan_fresh_sync(loan_id: str, period: str, apply: Callable[[dict], tup
 
 # ── What Nexus keeps per loan (accounting_loan_settings) ────────────────────
 _SETTING_FIELDS = ("interest_account", "original_principal", "internal", "docs_path", "statements_path", "loan_type", "stress_excluded",
-                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors")
+                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors", "rate_zero", "payment_zero")
 # An Intacct vendor id ("V-00123", "FM BANK"): wired by hand under Change Loan.
 _VENDOR = re.compile(r"^[\w.\-/& ]{1,60}$")
 LOAN_TYPES = ("term", "line_of_credit")
@@ -1080,13 +1080,22 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
            "monthly_pi": body.monthlyPayment or 0, "dscr": None, "covenant_min": None, "is_active": True, "notes": body.notes.strip()[:200] or "Added by hand in Nexus (not in Intacct)"}
     await asyncio.to_thread(accounting_dashboard._post_sync, {"op": "row-save", "table": "fin_loans", "row": row, "by": by})
     await asyncio.to_thread(_save_settings_sync, row["id"], entity, {"original_principal": body.originalPrincipal, "internal": bool(body.internal),
-                                                                     "docs_path": docs, "statements_path": statements, "loan_type": body.loanType or ""}, user["email"])
+                                                                     "docs_path": docs, "statements_path": statements, "loan_type": body.loanType or "",
+                                                                     "rate_zero": body.ratePct == 0, "payment_zero": body.monthlyPayment == 0}, user["email"])
     _clear_tables_cache()
     _forget(user["email"])
     return {"ok": True, "loanId": row["id"], "row": row}
 
 
 # ── Review ──────────────────────────────────────────────────────────────────
+def typed_figure(value, zero: bool) -> Optional[float]:
+    """A rate or monthly payment typed on the loan. fin_loans keeps 0 for
+    "not set", so 0 reads as None - unless Nexus marked it typed as 0
+    (`rate_zero` / `payment_zero`, Neil 12/02/2026: a 0% loan must save)."""
+    n = _num(value)
+    return n if n else (0.0 if zero else None)
+
+
 def display_loan_no(setting: dict, loan: dict) -> str:
     """The loan's own number (Charmi, Oct 22: "these are GL codes, Loan # will
     be different"): the number typed under Change Loan, else fin_loans.loan_no
@@ -1148,6 +1157,9 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
         by_entity[str(l.get("entity_code") or "")].append(l)
     out = []
     for entity, group in by_entity.items():
+        # A trial balance the accounting app did not answer is None (12/02/2026):
+        # its loans read as Not Read, never as "no lines - check the wiring".
+        unread = tbs.get((entity, "period"), {}) is None or tbs.get((entity, "t12"), {}) is None
         tp, ty = tbs.get((entity, "period")) or {}, tbs.get((entity, "t12")) or {}
         n = noi(pnl_from_trial(ty))
         cands = {**interest_candidates(ty), **interest_candidates(tp)}
@@ -1160,7 +1172,9 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             ledger = (l.get("balance_source") or "manual") == "ledger" and bool(gl)
             ap, ay = (tp.get(gl), ty.get(gl)) if ledger else (None, None)
             pay, draw = ("credit", "debit") if given else ("debit", "credit")
-            if ledger and (ap or ay):
+            if ledger and unread:
+                owed_, wiring, paid, drawn, paid12, gl_title = 0.0, "unread", None, None, None, ""
+            elif ledger and (ap or ay):
                 a = ap or ay
                 owed_ = _r2(a["closing"] if given else -a["closing"])
                 wiring = "ok"
@@ -1172,9 +1186,14 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             else:
                 owed_, wiring, paid, drawn, paid12, gl_title = _r2(_num(l.get("balance"))), "manual", None, None, None, ""
             active = l.get("is_active", True) is not False
-            closed = (not active) or (wiring in ("ok", "manual") and abs(owed_) < 0.005)
+            ltype, guessed = loan_type_of(s, gl_title, l.get("lender") or "", l.get("notes") or "")
+            # A line of credit paid down to zero is still open while it moved in
+            # the trailing twelve months (12/02/2026): it can be drawn again.
+            moved12 = wiring == "ok" and bool(ay) and abs(ay.get("debit", 0.0)) + abs(ay.get("credit", 0.0)) > 0.005
+            at_zero = wiring in ("ok", "manual") and abs(owed_) < 0.005
+            closed = (not active) or (at_zero and not (ltype == "line_of_credit" and moved12))
             figs.append({"loan": l, "s": s, "gl": gl, "glTitle": gl_title, "given": given, "owed": owed_, "wiring": wiring, "closed": closed,
-                         "paid": paid, "drawn": drawn, "paid12": paid12})
+                         "paid": paid, "drawn": drawn, "paid12": paid12, "ltype": ltype, "guessed": guessed})
         # Interest: wired, then matched, then the entity's leftover interest accounts shared.
         claimed: set[str] = set()
         for f in figs:
@@ -1228,8 +1247,10 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             f.setdefault("share", 1.0)
             f["ds"] = _r2((f["paid"] or 0) + (f["interest"] or 0))
             f["ds12"] = _r2((f["paid12"] or 0) + (f["interest12"] or 0))
-            entity_ds += f["ds12"]
-        cov = dscr(n["noi"], entity_ds)
+            if not f["given"]:
+                entity_ds += f["ds12"]   # a loan given out is money coming IN, never the entity's debt service
+        # No DSCR from a ledger that was not read: its NOI would be nothing.
+        cov = None if unread else dscr(n["noi"], entity_ds)
         for f in figs:
             l, s = f["loan"], f["s"]
             lid = str(l.get("id") or "")
@@ -1238,7 +1259,7 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             typed = s.get("original_principal")
             internal = s.get("internal")
             titles = {c: (tp.get(c) or ty.get(c) or {}).get("title") or cands.get(c, "") for c in f["accounts"]}
-            ltype, guessed = loan_type_of(s, f["glTitle"], l.get("lender") or "", l.get("notes") or "")
+            ltype, guessed = f["ltype"], f["guessed"]
             out.append({
                 "id": l.get("id"), "loanNo": display_loan_no(s, l), "loanNoStored": l.get("loan_no") or "", "loanNumber": s.get("loan_number") or "",
                 "glCode": f["gl"], "vendorId": f["vendor"], "vendorName": s.get("vendor_name") or "", "vendorUnread": f["vendorUnread"],
@@ -1259,9 +1280,10 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
                 "interestShare": f["share"],
                 "loanType": ltype, "lineOfCredit": ltype == "line_of_credit", "loanTypeGuessed": guessed, "stressExcluded": bool(s.get("stress_excluded")),
                 "entityDebtServiceT12": _r2(entity_ds), "noiT12": n["noi"], "incomeT12": n["income"], "operatingExpensesT12": n["operatingExpenses"],
-                "dscr": cov, "covenantMin": round(minimum, 2), "covenantTyped": bool(_num(l.get("covenant_min"))), "belowCovenant": cov is not None and cov < minimum and not f["closed"],
-                "ratePct": _num(l.get("rate_pct")) or None, "rateType": l.get("rate_type") or "", "maturity": str(l.get("maturity"))[:10] if l.get("maturity") else None,
-                "monthlyPayment": _num(l.get("monthly_pi")) or None, "monthlyPi": _num(l.get("monthly_pi")) or None, "notes": l.get("notes") or "",
+                "dscr": cov, "covenantMin": round(minimum, 2), "covenantTyped": bool(_num(l.get("covenant_min"))), "belowCovenant": cov is not None and cov < minimum and not f["closed"] and not f["given"],
+                "ratePct": typed_figure(l.get("rate_pct"), bool(s.get("rate_zero"))), "rateType": l.get("rate_type") or "", "maturity": str(l.get("maturity"))[:10] if l.get("maturity") else None,
+                "monthlyPayment": typed_figure(l.get("monthly_pi"), bool(s.get("payment_zero"))),
+                "monthlyPi": typed_figure(l.get("monthly_pi"), bool(s.get("payment_zero"))), "notes": l.get("notes") or "",
                 "docsPath": s.get("docs_path") or "", "statementsPath": s.get("statements_path") or "",
                 "docsUrl": _egnyte_web(s.get("docs_path") or ""), "statementsUrl": _egnyte_web(s.get("statements_path") or ""),
                 # 11/21/2026 (Neil): who stands behind the loan - typed under Change Loan.
@@ -1276,8 +1298,10 @@ def _totals(rows: list[dict], key: str, label: str) -> list[dict]:
     for r in rows:
         g = groups.setdefault(r[key] or "(none)", {key: r[key] or "", "label": r[label] if label else (r[key] or "(no lender)"), "loans": 0, "balance": 0.0, "debtServiceT12": 0.0, "interestT12": 0.0, "noiT12": 0.0, "_entities": set()})
         g["loans"] += 1
-        g["balance"] = _r2(g["balance"] + r["balance"])
-        g["debtServiceT12"] = _r2(g["debtServiceT12"] + (r["debtServiceT12"] or 0))
+        if not r.get("debitBalance"):
+            g["balance"] = _r2(g["balance"] + r["balance"])
+        if r.get("kind") != "given":
+            g["debtServiceT12"] = _r2(g["debtServiceT12"] + (r["debtServiceT12"] or 0))
         g["interestT12"] = _r2(g["interestT12"] + (r["interestPaidT12"] or 0))
         if r["entityCode"] not in g["_entities"]:
             g["_entities"].add(r["entityCode"])
@@ -1299,7 +1323,7 @@ def maturities(rows: list[dict], month: str, months_ahead: int = 24) -> list[dic
         if not m or m < month or m > end:
             continue
         cell = out.setdefault(m, {"month": m, "balance": 0.0, "loans": []})
-        cell["balance"] = _r2(cell["balance"] + r["balance"])
+        cell["balance"] = _r2(cell["balance"] + (0 if r.get("debitBalance") else r["balance"]))
         cell["loans"].append({"id": r["id"], "lender": r["lender"], "loanNo": r["loanNo"], "entityName": r["entityName"], "balance": r["balance"], "maturity": r["maturity"]})
     return [out[k] for k in sorted(out)]
 
@@ -1333,7 +1357,7 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     for c, v in pairs:
         vreads += [lambda c=c, v=v: _trial(scope, c, f, t, v), lambda c=c, v=v: _trial(scope, c, t12, t, v)]
         vlabels += [f"{names.get(c) or c} vendor {v} {f} - {t}", f"{names.get(c) or c} vendor {v} trailing 12"]
-    (results, notes), (vresults, vnotes) = await asyncio.gather(gather_tolerant(reads, labels, dict), gather_tolerant(vreads, vlabels, lambda: None))
+    (results, notes), (vresults, vnotes) = await asyncio.gather(gather_tolerant(reads, labels, lambda: None), gather_tolerant(vreads, vlabels, lambda: None))
     notes = notes + vnotes
     tbs = {}
     for i, c in enumerate(codes):
@@ -1350,12 +1374,16 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     if originals:
         rows = review_rows(loans, settings, tbs, names, originals, vtbs)
     open_rows = [r for r in rows if not r["closed"]]
+    # A debit balance (the account went the wrong way - an overpayment, a
+    # misposting) is not owed: never in a balance total, named on its own line.
+    debit = [r for r in open_rows if r["debitBalance"]]
     return {
         "from": f, "to": t, "asOf": t, "month": t[:7], "trailingFrom": t12, "defaultCovenant": DEFAULT_COVENANT,
         "loans": rows, "byLender": _totals(open_rows, "lender", ""), "byEntity": _totals(open_rows, "entityCode", "entityName"), "maturities": maturities(open_rows, t[:7]),
         "notes": [f"Not read this time - {n}" for n in notes],
-        "summary": {"loans": len(open_rows), "closed": len(rows) - len(open_rows), "balance": _r2(sum(r["balance"] for r in open_rows)),
-                    "debtServiceT12": _r2(sum(r["debtServiceT12"] for r in open_rows)), "belowCovenant": sum(1 for r in open_rows if r["belowCovenant"]),
+        "summary": {"loans": len(open_rows), "closed": len(rows) - len(open_rows), "balance": _r2(sum(r["balance"] for r in open_rows if not r["debitBalance"])),
+                    "debitBalances": len(debit), "debitBalanceAmount": _r2(sum(r["balance"] for r in debit)),
+                    "debtServiceT12": _r2(sum(r["debtServiceT12"] for r in open_rows if r["kind"] != "given")), "belowCovenant": sum(1 for r in open_rows if r["belowCovenant"]),
                     "entities": len({r["entityCode"] for r in open_rows})},
         "lookedFor": LOOKED_FOR,
     }
@@ -1495,7 +1523,7 @@ async def term_suggestions(month: Optional[str] = None, user: dict = Depends(_ed
         st = settings.get(str(l.get("id"))) or {}
         loans.append({
             "id": l.get("id"), "lender": l.get("lender") or "", "glTitle": "", "loanNo": display_loan_no(st, l), "loanNumber": st.get("loan_number") or "",
-            "entityCode": str(l.get("entity_code") or ""), "ratePct": _num(l.get("rate_pct")) or None,
+            "entityCode": str(l.get("entity_code") or ""), "ratePct": typed_figure(l.get("rate_pct"), bool(st.get("rate_zero"))),
             "maturity": str(l.get("maturity"))[:10] if l.get("maturity") else None, "closed": l.get("is_active", True) is False,
         })
     codes = sorted({p["entityCode"] for p in props if p["entityCode"]})
@@ -1639,6 +1667,11 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         if body.loanType and body.loanType not in LOAN_TYPES:
             raise HTTPException(status_code=400, detail="Loan type is Term Loan or Line of Credit.")
         setting_patch["loan_type"] = body.loanType or ""
+    if "ratePct" in sent:
+        setting_patch["rate_zero"] = body.ratePct == 0          # None (cleared) is not 0
+    if "monthlyPayment" in sent or "monthlyPi" in sent:
+        pay = body.monthlyPayment if "monthlyPayment" in sent else body.monthlyPi
+        setting_patch["payment_zero"] = pay == 0
     if "loanNumber" in sent:
         setting_patch["loan_number"] = (body.loanNumber or "").strip()[:60]
     if "vendorId" in sent:

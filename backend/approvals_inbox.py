@@ -645,8 +645,14 @@ def _timesheet_reviews(db: Session, user: dict, ctx: dict) -> list:
     periods: dict = {}
     for r in reviews:
         periods.setdefault((r.period_start, r.period_end), []).append(r)
+    import timesheet_approve_due
+    due_cache: dict = {}
     out = []
     for (start, end), rs in periods.items():
+        # When they must be approved by (12/02/2026): the earliest of the
+        # period's people - the day the row matters by, and its words.
+        dls = [d for d in (timesheet_approve_due.deadline(db, r.employee_email, end, due_cache) for r in rs) if d]
+        first = min(dls, key=lambda d: d["dueAt"]) if dls else None
         sent = []
         for r in rs:
             last = next((e for e in reversed(r.rounds or []) if e.get("action") in ("submitted", "resubmitted")), {})
@@ -667,7 +673,9 @@ def _timesheet_reviews(db: Session, user: dict, ctx: dict) -> list:
         out.append(row("timesheet_review", f"{start}|{end}", person_email=email, person_name=person, title=title,
                        detail="Read the hours, then Review & Approve or Send Back.", created_at=min(sent),
                        actions=(a_open("Review"),), link=link, count=len(rs), for_name=for_name,
+                       due=first["dueDay"] if first else "",
                        facts=(("Pay Period", span),
+                              ("Approve By", first["dueWordsZone"] if first else ""),
                               ("People", ", ".join(sorted(tsr.display_name(db, r.employee_email) for r in rs))
                                if len(rs) > 1 else ""))))
     return out

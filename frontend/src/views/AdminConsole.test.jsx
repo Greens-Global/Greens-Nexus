@@ -216,7 +216,7 @@ describe('AdminConsole', () => {
 
     rerender(<AdminConsole activeSub="pay" onSubChange={() => {}} />);
     expect(within(within(rail()).getByLabelText('Time & Pay settings')).getAllByRole('button').map(b => b.textContent))
-      .toEqual(['Pay Rules', 'Payroll Export Codes', 'Shift Differentials & Call-Back Pay', 'India Contractor Policy', 'Payroll Readiness', 'California Minimum Wage', 'Intacct Nightly Sync']);
+      .toEqual(['Pay Rules', 'Time Sheet Approval Due', 'Payroll Export Codes', 'Shift Differentials & Call-Back Pay', 'India Contractor Policy', 'Payroll Readiness', 'California Minimum Wage', 'Intacct Nightly Sync']);
 
     // With a company picked: its own time off reasons, year end and approval;
     // the organization-wide groups are one line of links.

@@ -347,6 +347,7 @@ NOT_PROCESSORS = {
     "instagram.com": "link", "ads.google.com": "link", "search.google.com": "review link",
     "www.hubspot.com": "link", "www.procore.com": "link", "www.sage.com": "link",
     "construction.autodesk.com": "link", "coconstruct.com": "link",
+    "www.yelp.com": "review link a person pastes (Review Bonus), nothing sent",
     # the organization's own sites and Nexus itself
     "nexus.greensglobal.com": "this Nexus", "dev.nexus.greensglobal.com": "this Nexus (test)",
     "dev.nexus": "this Nexus (test)", "www.greensglobal.com": "the organization's site",
