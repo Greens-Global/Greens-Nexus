@@ -273,6 +273,56 @@ class ArithmeticTests(unittest.TestCase):
         rows = {r["id"]: r for r in accounting_loans.review_rows(loans, {"A": {"interest_account": "71200"}}, tbs, NAMES)}
         self.assertEqual((rows["A"]["interestAccount"], rows["A"]["interestSource"], rows["A"]["interestPaid"]), ("71200", "wired", 500.0))
 
+    def _tbs(self):
+        return {("15000", "period"): {k["account_no"]: k for k in _tb("15000", "2026-09-01", "2026-09-30")["rows"]},
+                ("15000", "t12"): {k["account_no"]: k for k in _tb("15000", "2025-10-01", "2026-09-30")["rows"]}}
+
+    def test_a_loan_given_out_is_not_the_entitys_debt_service(self):
+        """12/02/2026 review: a loan the entity GAVE is money coming in - it
+        never counts in the entity's debt service, and never shows as below
+        the covenant."""
+        loans = [{"id": "A", "lender": "F&M Bank", "loan_no": "6870", "entity_code": "15000", "gl_account": "27100", "balance_source": "ledger", "is_active": True},
+                 {"id": "G", "lender": "Note to Affiliate", "kind": "given", "entity_code": "15000", "gl_account": "13500", "balance_source": "ledger", "is_active": True}]
+        tbs = self._tbs()
+        note = {"account_no": "13500", "title": "Note Receivable - Affiliate", "section": "asset", "opening": 500000, "debit": 0, "credit": 50000, "closing": 450000}
+        tbs[("15000", "period")]["13500"], tbs[("15000", "t12")]["13500"] = dict(note), dict(note, credit=600000)
+        rows = {r["id"]: r for r in accounting_loans.review_rows(loans, {}, tbs, NAMES)}
+        self.assertEqual((rows["G"]["balance"], rows["G"]["principalPaidT12"]), (450000.0, 600000.0))
+        self.assertEqual((rows["A"]["entityDebtServiceT12"], rows["A"]["dscr"]), (120000.0, 2.2))      # as if G were not there
+        self.assertFalse(rows["G"]["belowCovenant"])
+
+    def test_a_trial_balance_not_read_is_not_read_never_check_wiring(self):
+        loans = [{"id": "A", "lender": "F&M Bank", "loan_no": "6870", "entity_code": "15000", "gl_account": "27100", "balance_source": "ledger", "is_active": True},
+                 {"id": "C", "lender": "Hand Kept", "entity_code": "15000", "gl_account": "", "balance_source": "manual", "balance": 1000, "is_active": True}]
+        tbs = self._tbs()
+        tbs[("15000", "t12")] = None
+        rows = {r["id"]: r for r in accounting_loans.review_rows(loans, {}, tbs, NAMES)}
+        self.assertEqual((rows["A"]["wiring"], rows["A"]["closed"], rows["A"]["principalPaid"], rows["A"]["dscr"]), ("unread", False, None, None))
+        self.assertEqual((rows["C"]["wiring"], rows["C"]["balance"]), ("manual", 1000.0))             # a hand-kept loan is unaffected
+
+    def test_a_line_of_credit_at_zero_stays_open_while_it_moved(self):
+        loans = [{"id": "L", "lender": "F&M Bank", "entity_code": "15000", "gl_account": "27400", "balance_source": "ledger", "is_active": True},
+                 {"id": "T", "lender": "Old Wells", "entity_code": "15000", "gl_account": "27500", "balance_source": "ledger", "is_active": True}]
+        tbs = self._tbs()
+        loc = {"account_no": "27400", "title": "F&M Line of Credit", "section": "liability", "opening": 0, "debit": 0, "credit": 0, "closing": 0}
+        term = {"account_no": "27500", "title": "Old Wells - Term Loan", "section": "liability", "opening": 0, "debit": 0, "credit": 0, "closing": 0}
+        tbs[("15000", "period")].update({"27400": dict(loc), "27500": dict(term)})
+        tbs[("15000", "t12")].update({"27400": dict(loc, debit=80000, credit=80000), "27500": dict(term, debit=80000, credit=80000)})
+        rows = {r["id"]: r for r in accounting_loans.review_rows(loans, {}, tbs, NAMES)}
+        self.assertEqual((rows["L"]["lineOfCredit"], rows["L"]["balance"], rows["L"]["closed"]), (True, 0.0, False))   # drawn and repaid this year: open
+        self.assertTrue(rows["T"]["closed"])                                                                         # a term loan at zero is paid off
+        tbs[("15000", "t12")]["27400"] = dict(loc)
+        rows = {r["id"]: r for r in accounting_loans.review_rows(loans, {}, tbs, NAMES)}
+        self.assertTrue(rows["L"]["closed"])                                                                         # no activity in 12 months
+
+    def test_debit_balances_stay_out_of_the_totals(self):
+        rows = [{"lender": "A", "entityCode": "1", "entityName": "One", "balance": 100.0, "debitBalance": False, "debtServiceT12": 0, "interestPaidT12": 0, "noiT12": 0},
+                {"lender": "A", "entityCode": "1", "entityName": "One", "balance": 40.0, "debitBalance": True, "debtServiceT12": 0, "interestPaidT12": 0, "noiT12": 0}]
+        self.assertEqual(accounting_loans._totals(rows, "lender", "")[0]["balance"], 100.0)
+
+    def test_typed_figure_reads_a_typed_zero(self):
+        self.assertEqual((accounting_loans.typed_figure(0, False), accounting_loans.typed_figure(0, True), accounting_loans.typed_figure(6.1, False)), (None, 0.0, 6.1))
+
 
 class CacheBoundTests(unittest.TestCase):
     """Neil's review (Oct 20): the accounting read cache and the scan jobs
@@ -582,7 +632,8 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((row["noiT12"], row["debtServiceT12"], row["dscr"], row["covenantMin"], row["belowCovenant"]), (264000.0, 120000.0, 2.2, 1.35, False))
         self.assertEqual((row["originalPrincipal"], row["originalPrincipalDate"], row["originalPrincipalEdited"]), (1400000.0, "2020-01-15", False))
         self.assertEqual((row["ratePct"], row["maturity"], row["monthlyPayment"], row["internal"]), (6.1, "2027-06-30", 10000.0, False))
-        self.assertEqual(d["summary"], {"loans": 1, "closed": 0, "balance": 1252000.0, "debtServiceT12": 120000.0, "belowCovenant": 0, "entities": 1})
+        self.assertEqual(d["summary"], {"loans": 1, "closed": 0, "balance": 1252000.0, "debitBalances": 0, "debitBalanceAmount": 0.0,
+                                        "debtServiceT12": 120000.0, "belowCovenant": 0, "entities": 1})
         # Every ledger read went through one entity, never the whole ledger.
         self.assertTrue(all(c[1].get("location") for c in self.calls if c[0].endswith(("/trial-balance", "/search"))))
 
@@ -662,6 +713,21 @@ class EndpointTests(unittest.TestCase):
         self.client.put("/accounting/loans/FL1", json={"lender": "F&M Bank"})
         [row] = self._review()["loans"]
         self.assertEqual(row["ratePct"], 5.0)
+
+    def test_a_zero_rate_and_a_zero_payment_save(self):
+        """12/02/2026 review: 0% typed under Change Loan read back as "not
+        set" - fin_loans keeps 0 for that. Nexus marks it typed."""
+        _as(EDITOR)
+        self.assertEqual(self.client.put("/accounting/loans/FL1", json={"ratePct": 0, "monthlyPayment": 0}).status_code, 200)
+        [row] = self._review()["loans"]
+        self.assertEqual((row["ratePct"], row["monthlyPayment"]), (0.0, 0.0))
+        self.client.put("/accounting/loans/FL1", json={"ratePct": None, "monthlyPayment": None})
+        [row] = self._review()["loans"]
+        self.assertEqual((row["ratePct"], row["monthlyPayment"]), (None, None))
+        self.client.put("/accounting/loans/FL1", json={"ratePct": 0})
+        self.client.put("/accounting/loans/FL1", json={"ratePct": 4.5})
+        [row] = self._review()["loans"]
+        self.assertEqual(row["ratePct"], 4.5)
 
     def test_two_edits_to_different_fields_both_survive(self):
         """Neil's review (Oct 20): Change Loan re-saved the whole fin_loans row
