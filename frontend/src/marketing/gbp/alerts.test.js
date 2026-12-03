@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { computeAlerts } from '../shared/alerts';
 import { buildAccountWideInsightInput } from '../insights/buildAccountWideInsightInput';
 
-// Once Google Business Profile is connected, the alerts bell and the AI
-// Analyst read the real review summary (GET /marketing/gbp/summary) instead
+// Once Google Business Profile is connected, the alerts and Findings
+// read the real review summary (GET /marketing/gbp/summary) instead
 // of the sample reviews - and drop Q&A, which Google retired.
 
 const gbp = {

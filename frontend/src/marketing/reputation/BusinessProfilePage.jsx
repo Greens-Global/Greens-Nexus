@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import GbpTab from '../gbp/GbpTab'
-import BusinessProfileHeader from './BusinessProfileHeader'
+import ReputationHeader from './ReputationHeader'
 import ProfileStatCards from './ProfileStatCards'
 import ProfileViewsChart from './ProfileViewsChart'
 import DiscoveryKeywordsCard from './DiscoveryKeywordsCard'
@@ -14,6 +14,7 @@ import { profileRowsInRange, sumProfileTotals, topDiscoveryKeywords, directDisco
 import { FACILITIES } from '../shared/facilities'
 import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import { ANCHOR_DATE, downloadCSV, formatNumber, getPreviousPeriod } from '../shared/utils'
+import { formatDate } from '../../lib/datetime'
 import { C } from '../theme'
 
 const COMPARISON_COLUMNS = [
@@ -194,21 +195,22 @@ function SampleBusinessProfilePage({ banner, range, onRangeChange, property, onP
           [`Property: ${property}`],
           [],
           ['Post', 'Type', 'Status', 'Posted', 'Expires'],
-          ...scopedPosts.map((p) => [p.text, p.type, p.status, p.createdDate, p.expiresDate]),
+          ...scopedPosts.map((p) => [p.text, p.type, p.status, formatDate(p.createdDate), formatDate(p.expiresDate)]),
         ]
     downloadCSV(`business-profile-report_${platform}_${range.start}_${range.end}.csv`, rows)
   }
 
   return (
     <div>
-      <BusinessProfileHeader
+      <ReputationHeader
+        active="listings"
         range={range}
         onRangeChange={onRangeChange}
         property={property}
         properties={FACILITIES}
         onPropertyChange={onPropertyChange}
         onDownload={downloadReport}
-        onCompare={setCompareSelection}
+        onCompare={insightsPlatform ? setCompareSelection : undefined}
         onNavigate={onNavigate}
         alerts={alerts}
         insights={insights}
@@ -295,13 +297,14 @@ function SampleBusinessProfilePage({ banner, range, onRangeChange, property, onP
 // Real Google data once Google Business Profile is connected; the sample
 // page above until then (marketing/gbp/GbpTab.jsx).
 export default function BusinessProfilePage(props) {
-  const { onNavigate, alerts, insights, onClearAlert, action, onClearAction } = props
+  const { onNavigate, alerts, insights, onClearAlert, action, onClearAction, property } = props
   return (
     <GbpTab
       tab="listings"
       tabBarProps={{ onNavigate, alerts, insights, onClearAlert }}
       action={action}
       onClearAction={onClearAction}
+      property={property}
       renderSample={(banner) => <SampleBusinessProfilePage {...props} banner={banner} />}
     />
   )

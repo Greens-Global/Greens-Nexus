@@ -10,7 +10,8 @@ import {
   Tooltip,
   Legend,
 } from 'recharts'
-import { formatDateFromDate, formatYearMonthFromDate, parseISO } from './utils'
+import { formatDateFromDate, formatYearMonthFromDate, parseISO } from '../shared/utils'
+import { FS } from '../../lib/typeScale'
 import { C } from '../theme'
 
 function bucketRows(rows, granularity) {
@@ -68,9 +69,9 @@ export default function PerformanceChart({ rows, prevRows }) {
   const labels = { day: 'Daily', week: 'Weekly', month: 'Monthly' }
 
   return (
-    <div className="mktg-card" style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)' }}>
+    <div className="mktg-card" style={{ paddingTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8, position: 'relative' }}>
-        <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900 }}>Performance Over Time</h3>
+        <h3 style={{ fontSize: FS.title, fontWeight: 600, color: C.gray900, margin: 0 }}>Performance Over Time</h3>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
             onClick={() => setCompare((c) => !c)}
@@ -147,7 +148,7 @@ export default function PerformanceChart({ rows, prevRows }) {
               yAxisId="left"
               type="monotone"
               dataKey="prevClicks"
-              name="Clicks (prev. period)"
+              name="Clicks (Previous Period)"
               stroke="#86efac"
               strokeWidth={1.5}
               strokeDasharray="5 4"
@@ -160,7 +161,7 @@ export default function PerformanceChart({ rows, prevRows }) {
               yAxisId="right"
               type="monotone"
               dataKey="prevConversions"
-              name="Conversions (prev. period)"
+              name="Conversions (Previous Period)"
               stroke="#93c5fd"
               strokeWidth={1.5}
               strokeDasharray="5 4"

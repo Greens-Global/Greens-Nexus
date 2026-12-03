@@ -52,7 +52,8 @@ describe('Review Bonus', () => {
       closed: { closedAt: '2026-12-05T17:00:00Z', recipients: ['a@x.com', 'b@x.com'], sent: { 'a@x.com': 'x' }, lastError: 'down' } })
     render(<ReviewBonusPage {...props} />)
     expect(await screen.findByText(/Not sent to b@x.com/)).toBeTruthy()
-    for (const t of ['Undo', 'Confirm', 'Close and Email', 'Yelp Review']) expect(screen.queryByText(t)).toBeNull()
+    for (const t of ['Undo', 'Confirm', 'Close and Email']) expect(screen.queryByText(t)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New Yelp Review' })).toBeNull()
   })
 
   it('settings and closing need the full grant', async () => {

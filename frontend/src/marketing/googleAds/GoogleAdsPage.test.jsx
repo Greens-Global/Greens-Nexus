@@ -2,10 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 // Render-smoke for Marketing > Google Ads on real Google Ads data (plan
-// Phase 3, read-only): not connected -> the sample page with the connect bar;
-// connected -> the server's figures, read-only campaign statuses, the
-// campaign-to-property mapping and budgets saved on the server. Google is
-// never called - the API is mocked.
+// Phase 3, read-only): not connected -> the sample page on dev / local only
+// (Neil, 12/02/2026), a plain line on production; connected -> the server's
+// figures as two sentences, read-only campaign statuses, the
+// campaign-to-property mapping and budgets saved on the server by editors.
+// Google is never called - the API is mocked.
+
+const flags = vi.hoisted(() => ({ samples: true }))
+vi.mock('../shared/samples', async (importOriginal) => {
+  const real = await importOriginal()
+  return { ...real, get SHOW_SAMPLES() { return flags.samples } }
+})
 
 vi.mock('../../api', () => ({
   api: {
@@ -22,6 +29,8 @@ vi.mock('../../contexts/RoleContext', () => ({
 
 import { api } from '../../api'
 import GoogleAdsPage from './GoogleAdsPage'
+import { formatMoney } from './format'
+import MetricDetailModal from './MetricDetailModal'
 import { MarketingLive } from '../shared/liveContext'
 import { suggestFacility } from '../shared/facilities'
 import { computeAlerts } from '../shared/alerts'
@@ -53,6 +62,7 @@ const report = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  flags.samples = true
   api.getAdsReport.mockResolvedValue(report)
   api.getAdsCampaigns.mockResolvedValue([
     { id: '100|1', name: 'Valley Center - Brand', facility: 'Greens Valley Center', status: 'Active', platform: 'Google Search', account: 'Greens Storage' },
@@ -61,13 +71,34 @@ beforeEach(() => {
 })
 
 describe('GoogleAdsPage', () => {
-  it('keeps the sample page, with the connect bar, until Google Ads is connected', async () => {
+  it('on dev keeps the sample page, with the connect bar saying so', async () => {
+    api.getAdsStatus.mockResolvedValue({ ...connected, connected: false })
+    render(<GoogleAdsPage {...baseProps} />)
+    expect(await screen.findByRole('button', { name: /Connect Google/ })).toBeTruthy()
+    expect(screen.getByText('Storage - Branded')).toBeTruthy()          // a sample campaign
+    expect(api.getAdsReport).not.toHaveBeenCalled()
+  })
+
+  it('on production never shows a sample figure: not connected is the bar, said once', async () => {
+    flags.samples = false
     api.getAdsStatus.mockResolvedValue({ ...connected, connected: false })
     render(<GoogleAdsPage {...baseProps} />)
     expect(await screen.findByText('Google Ads Is Not Connected')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Connect Google/ })).toBeTruthy()
-    expect(screen.getByText('Storage - Branded')).toBeTruthy()          // a sample campaign
+    expect(screen.getAllByText(/not connected/i)).toHaveLength(1)
+    expect(screen.queryByText('Storage - Branded')).toBeNull()
+    expect(screen.queryByText(/spent/)).toBeNull()
+    expect(screen.queryByText(/sample (data|figures)/i)).toBeNull()
     expect(api.getAdsReport).not.toHaveBeenCalled()
+  })
+
+  it('on production without the grant says the grant is needed, and nothing else', async () => {
+    flags.samples = false
+    api.getAdsStatus.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }))
+    render(<GoogleAdsPage {...baseProps} />)
+    expect(await screen.findByText(/Google Ads needs the Marketing access grant/)).toBeTruthy()
+    expect(screen.queryByText('Storage - Branded')).toBeNull()
+    expect(screen.queryByText(/sample data/i)).toBeNull()
   })
 
   it('shows the real figures once connected, with read-only campaign statuses', async () => {
@@ -100,18 +131,114 @@ describe('GoogleAdsPage', () => {
     await waitFor(() => expect(api.mapAdsCampaigns).toHaveBeenCalledWith([{ id: '100|2', facility: 'Greens Escondido' }]))
   })
 
-  it('Create Campaign points to Google Ads instead of a local form', async () => {
+  it('says the figures in two sentences, each figure opening its Metric sheet', async () => {
     api.getAdsStatus.mockResolvedValue(connected)
-    render(<GoogleAdsPage {...baseProps} action="create-campaign" />)
-    expect(await screen.findByText(/Campaigns are created, edited and paused in Google Ads/)).toBeTruthy()
+    render(<GoogleAdsPage {...baseProps} />)
+    const spend = await screen.findByRole('button', { name: 'Total Spend: $200.50' })
+    expect(spend.closest('p').textContent).toBe('$200.50 spent - 80 clicks - 6 conversions at $33.42 each')
+    const line2 = screen.getByRole('button', { name: 'Impressions: 2,000' }).closest('p').textContent
+    expect(line2).toContain('2,000 impressions - 4.00% click rate - $2.51 a click.')
+    expect(line2).toContain('Against 10/03/2026 - 10/04/2026: spend up 100.5%, cost per conversion up 100.5%')
+    expect(screen.getByText('cost per conversion up 100.5%').style.color).not.toBe(screen.getByText('spend up 100.5%').style.color)
+    expect(screen.queryByText(/Total Spend/)).toBeNull()
+    fireEvent.click(spend)
+    expect(await screen.findByText('Trend Over This Range')).toBeTruthy()
+    expect(screen.getByText('Top Campaigns by Total Spend')).toBeTruthy()
   })
 
-  it('Set Budget saves every property through the server', async () => {
+  it('prints money in the account currency', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    api.getAdsReport.mockResolvedValue({ ...report, currency: 'EUR' })
+    render(<GoogleAdsPage {...baseProps} />)
+    expect(await screen.findByRole('button', { name: 'Total Spend: \u20ac200.50' })).toBeTruthy()
+    expect(screen.getAllByText('\u20ac150.50').length).toBeGreaterThan(0)     // a campaign's spend
+  })
+
+  it('money takes the currency\'s own decimals, and no currency is dollars', () => {
+    expect(formatMoney(1234, 'JPY')).toBe('\u00a51,234')
+    expect(formatMoney(12.5, '')).toBe('$12.50')
+    expect(formatMoney(12.5, undefined)).toBe('$12.50')
+    expect(formatMoney(12450.75, 'USD', 0)).toBe('$12,451')
+  })
+
+  it('a period of zeros before has nothing to compare with, and no clicks has no cost a click', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    const zero = (date) => ({ date, impressions: 0, clicks: 0, conversions: 0, spend: 0 })
+    api.getAdsReport.mockResolvedValue({
+      ...report,
+      rows: [{ date: '2026-10-05', impressions: 1, clicks: 0, conversions: 0, spend: 4 }],
+      prevRows: [zero('2026-10-03'), zero('2026-10-04')],
+    })
+    render(<GoogleAdsPage {...baseProps} />)
+    const line2 = (await screen.findByRole('button', { name: 'Impressions: 1' })).closest('p').textContent
+    expect(line2).toBe('1 impression - 0.00% click rate. Against 10/03/2026 - 10/04/2026: nothing to compare with')
+    expect(screen.queryByText(/ up /)).toBeNull()
+  })
+
+  it('a reload that fails says so with Retry instead of keeping the old figures', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    const { rerender } = render(<GoogleAdsPage {...baseProps} />)
+    await screen.findByText('Valley Center - Brand')
+    api.getAdsReport.mockRejectedValueOnce(new Error('Google Ads did not answer.'))
+    rerender(<GoogleAdsPage {...baseProps} property="Greens Valley Center" />)
+    expect(await screen.findByText(/Google Ads did not answer\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(screen.queryByText('Valley Center - Brand')).toBeNull()
+  })
+
+  it('while a new range loads the old figures leave the screen', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    const { rerender } = render(<GoogleAdsPage {...baseProps} />)
+    await screen.findByText('Valley Center - Brand')
+    api.getAdsReport.mockImplementationOnce(() => new Promise(() => {}))
+    rerender(<GoogleAdsPage {...baseProps} liveRange={{ start: '2026-09-01', end: '2026-09-30' }} />)
+    await waitFor(() => expect(screen.queryByText('Valley Center - Brand')).toBeNull())
+    expect(screen.queryByRole('button', { name: /Total Spend/ })).toBeNull()
+  })
+
+  it('keeps only the latest report when the property changes quickly', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    let finishFirst
+    api.getAdsReport
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve }))
+      .mockResolvedValueOnce({ ...report, campaigns: [{ ...report.campaigns[0], name: 'Newest Report' }] })
+    const { rerender } = render(<GoogleAdsPage {...baseProps} />)
+    await waitFor(() => expect(api.getAdsReport).toHaveBeenCalledTimes(1))
+    rerender(<GoogleAdsPage {...baseProps} property="Greens Valley Center" />)
+    expect(await screen.findByText('Newest Report')).toBeTruthy()
+    finishFirst({ ...report, campaigns: [{ ...report.campaigns[0], name: 'Stale Report' }] })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.queryByText('Stale Report')).toBeNull()
+    expect(screen.getByText('Newest Report')).toBeTruthy()
+  })
+
+  it('ignores Create Campaign on the real figures - campaigns change in Google Ads', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    const onClearAction = vi.fn()
+    render(<GoogleAdsPage {...baseProps} action="create-campaign" onClearAction={onClearAction} />)
+    await screen.findByText('Valley Center - Brand')
+    expect(onClearAction).toHaveBeenCalled()
+    expect(screen.queryByText('New Campaign')).toBeNull()
+  })
+
+  it('Set Budget, beside the budget line, saves every property through the server', async () => {
     api.getAdsStatus.mockResolvedValue(connected)
     const onSaveBudgets = vi.fn().mockResolvedValue(undefined)
-    render(<GoogleAdsPage {...baseProps} action="set-budget" onSaveBudgets={onSaveBudgets} />)
+    render(<GoogleAdsPage {...baseProps} onSaveBudgets={onSaveBudgets} />)
+    await screen.findByText('Valley Center - Brand')
+    expect(screen.getByText(/Monthly budget/).textContent).toBe('Monthly budget $1,000 - $201 spent (20%)')
+    fireEvent.click(screen.getByRole('button', { name: 'Set Budget' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Save Changes' }))
     await waitFor(() => expect(onSaveBudgets).toHaveBeenCalledWith(budgets))
+  })
+
+  it('a viewer sees the budgets read-only and cannot save them', async () => {
+    api.getAdsStatus.mockResolvedValue(connected)
+    render(<GoogleAdsPage {...baseProps} action="set-budget" onSaveBudgets={undefined} />)
+    expect(await screen.findByText('Only people with the Marketing editor grant can change budgets.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull()
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Set Budget' })).toBeNull()
   })
 })
 
@@ -154,6 +281,27 @@ describe('Google Ads properties', () => {
     expect(murrieta.value).toBe('Greens Murrieta')
     expect([...murrieta.options].map((o) => o.textContent)).toEqual(['Unassigned', 'Greens Austin', 'Greens Murrieta'])
     expect(screen.getByLabelText('Property for Old').value).toBe('Greens Georgetown')
+  })
+})
+
+describe('Metric sheet ranking', () => {
+  const campaigns = [
+    { id: 'a', name: 'Cheap', spend: 100, clicks: 50, conversions: 10, impressions: 1000 },
+    { id: 'b', name: 'Dear', spend: 300, clicks: 50, conversions: 10, impressions: 1000 },
+    { id: 'c', name: 'No Results', spend: 80, clicks: 0, conversions: 0, impressions: 900 },
+  ]
+  const names = () => ['Cheap', 'Dear', 'No Results'].filter((n) => screen.queryByText(n))
+    .sort((x, y) => (screen.getByText(x).compareDocumentPosition(screen.getByText(y)) & 4 ? -1 : 1))
+
+  it('ranks a cost cheapest first and leaves out campaigns with nothing to divide by', () => {
+    render(<MetricDetailModal metricKey="costPerConv" label="Cost Per Conversion" rows={[]} campaigns={campaigns} format={String} onClose={() => {}} />)
+    expect(screen.getByText('Campaigns With the Lowest Cost Per Conversion')).toBeTruthy()
+    expect(names()).toEqual(['Cheap', 'Dear'])
+  })
+
+  it('ranks a count largest first', () => {
+    render(<MetricDetailModal metricKey="spend" label="Total Spend" rows={[]} campaigns={campaigns} format={String} onClose={() => {}} />)
+    expect(names()).toEqual(['Dear', 'Cheap', 'No Results'])
   })
 })
 

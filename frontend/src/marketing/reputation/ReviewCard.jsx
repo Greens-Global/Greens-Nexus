@@ -1,22 +1,13 @@
 import { useState } from 'react'
-import { Sparkles, RefreshCw, Pencil, Check, CheckCircle2 } from 'lucide-react'
+import { RefreshCw, Pencil, Check, CheckCircle2 } from 'lucide-react'
 import PlatformBadge from './PlatformBadge'
 import StarRating from '../shared/StarRating'
 import { formatDateTime } from '../../lib/datetime'
 import { C } from '../theme'
 import { formatHoursWords } from '../../lib/hoursText'
 
-const sentimentStyles = {
-  Positive: { background: C.emerald50, color: C.emerald600 },
-  Neutral: { background: C.amber50, color: C.amber600 },
-  Negative: { background: C.red50, color: C.red600 },
-}
-
-const statusStyles = {
-  'Awaiting Reply': { background: C.gray100, color: C.gray600 },
-  'AI Drafted': { background: C.purple50, color: C.purple600 },
-  Posted: { background: C.emerald50, color: C.emerald700 },
-}
+// States are plain colored words on the row's own line (Neil, 11/17/2026).
+const SENTIMENT_COLOR = { Positive: C.emerald700, Neutral: C.gray500, Negative: C.red600 }
 
 function formatDate(iso) {
   return formatDateTime(iso)
@@ -46,12 +37,12 @@ function highlightMatches(text, term) {
 
 export default function ReviewCard({ review, onApprove, onRegenerate, highlightWord }) {
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(review.aiReply)
+  const [draft, setDraft] = useState(review.suggestedReply)
 
   const isPosted = review.status === 'Posted'
 
   function startEdit() {
-    setDraft(review.aiReply)
+    setDraft(review.suggestedReply)
     setEditing(true)
   }
 
@@ -61,7 +52,7 @@ export default function ReviewCard({ review, onApprove, onRegenerate, highlightW
   }
 
   function approveAsIs() {
-    onApprove(review.id, review.aiReply)
+    onApprove(review.id, review.suggestedReply)
   }
 
   const emeraldBtn = {
@@ -74,7 +65,7 @@ export default function ReviewCard({ review, onApprove, onRegenerate, highlightW
   }
 
   return (
-    <div style={{ border: '1px solid ' + C.gray100, borderRadius: 8, padding: 14 }}>
+    <div style={{ borderTop: '1px solid ' + C.gray100, padding: '14px 0' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 8 }}>
         <PlatformBadge platform={review.platform} size={26} />
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -82,12 +73,8 @@ export default function ReviewCard({ review, onApprove, onRegenerate, highlightW
             <span style={{ fontWeight: 500, color: C.gray900, fontSize: 13 }}>{review.customer}</span>
             <span style={{ fontSize: 11, color: C.gray400, fontWeight: 500 }}>via {review.platform}</span>
             <StarRating value={review.rating} size={12} />
-            <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 500, ...sentimentStyles[review.sentiment] }}>
-              {review.sentiment}
-            </span>
-            <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 500, ...statusStyles[review.status] }}>
-              {review.status}
-            </span>
+            <span style={{ fontSize: 11, fontWeight: 500, color: SENTIMENT_COLOR[review.sentiment] }}>{review.sentiment}</span>
+            {review.status === 'Awaiting Reply' && <span style={{ fontSize: 11, fontWeight: 500, color: C.amber700 }}>Awaiting Reply</span>}
           </div>
           <p style={{ fontSize: 13, color: C.gray600, marginBottom: 4 }}>{highlightMatches(review.text, highlightWord)}</p>
           <p style={{ fontSize: 12, color: C.gray400 }}>
@@ -96,11 +83,8 @@ export default function ReviewCard({ review, onApprove, onRegenerate, highlightW
         </div>
       </div>
 
-      <div style={{ borderRadius: 8, background: C.gray50, border: '1px solid ' + C.gray100, padding: 12, marginLeft: 38 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, fontSize: 12, fontWeight: 500, color: C.gray500 }}>
-          <Sparkles size={12} style={{ color: C.purple500 }} />
-          AI Reply Suggestion &amp; Actions
-        </div>
+      <div style={{ marginLeft: 38, paddingTop: 4 }}>
+        <div style={{ marginBottom: 6, fontSize: 12, fontWeight: 500, color: C.gray500 }}>Suggested Reply</div>
 
         {editing ? (
           <textarea
@@ -111,7 +95,7 @@ export default function ReviewCard({ review, onApprove, onRegenerate, highlightW
             style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid ' + C.gray200, fontSize: 13, color: C.gray700, marginBottom: 8 }}
           />
         ) : (
-          <p style={{ fontSize: 13, color: C.gray700, marginBottom: 8 }}>{review.aiReply}</p>
+          <p style={{ fontSize: 13, color: C.gray700, marginBottom: 8 }}>{review.suggestedReply}</p>
         )}
 
         {isPosted ? (
@@ -151,7 +135,7 @@ export default function ReviewCard({ review, onApprove, onRegenerate, highlightW
                   onMouseLeave={(e) => (e.currentTarget.style.background = C.emerald600)}
                 >
                   <Check size={12} />
-                  Approve &amp; Post
+                  Post Reply
                 </button>
                 <button
                   onClick={startEdit}
@@ -169,7 +153,7 @@ export default function ReviewCard({ review, onApprove, onRegenerate, highlightW
                   onMouseLeave={(e) => (e.currentTarget.style.background = C.white)}
                 >
                   <RefreshCw size={12} />
-                  Regenerate
+                  Another Wording
                 </button>
               </>
             )}
