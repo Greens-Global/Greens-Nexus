@@ -112,7 +112,7 @@ def disconnect(db: Session = Depends(get_db)):
 @router.post("/sync", dependencies=[Depends(can_edit)])
 def sync_now(db: Session = Depends(get_db)):
     try:
-        return google_ads.sync(db)
+        return google_ads.sync(db, wait=False)
     except GbpError as e:
         raise _http(e)
 

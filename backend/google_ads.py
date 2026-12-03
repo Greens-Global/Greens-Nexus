@@ -28,9 +28,11 @@ import asyncio
 import json
 import threading
 import time
+import uuid
 from datetime import date, timedelta
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import gbp_client
@@ -57,6 +59,8 @@ PLATFORM = {
 }
 
 _sync_lock = threading.Lock()
+_last_try = 0.0   # monotonic time this process last started a sync, failed ones too
+BUDGET_WARN_PCT = 90
 
 
 # ── OAuth state (sealed and expiring, as gbp.issue_state; tagged "ads") ───────
@@ -211,21 +215,32 @@ def _discover(token: str) -> tuple:
     return label, found
 
 
-def sync(db: Session, *, force: bool = False) -> dict:
-    if not _sync_lock.acquire(timeout=180):
-        raise GbpError("A Google Ads sync is already running - try again in a minute.", 409)
+def sync(db: Session, *, force: bool = False, wait: bool = True) -> dict:
+    """Sync Now passes wait=False: a sync already running here answers 409 at
+    once. A sync on another worker replacing the same window collides on the
+    daily rows' keys - also a 409, never a 500."""
+    from gbp import BUSY
+    if not (_sync_lock.acquire(timeout=180) if wait else _sync_lock.acquire(blocking=False)):
+        raise GbpError(BUSY, 409)
     try:
         return _sync(db, force)
+    except IntegrityError:
+        db.rollback()
+        raise GbpError("Another Google Ads sync was running at the same time - try again in a minute.", 409)
     finally:
         _sync_lock.release()
 
 
 def _sync(db: Session, force: bool) -> dict:
     from gbp import _recent
+    global _last_try
     db.expire_all()
     conn = get_connection(db)
-    if not force and conn and not conn.last_error and _recent(conn.last_sync_at, SYNC_MIN_GAP_SEC):
+    # A minute between unforced syncs, failed ones too (gbp._sync).
+    if not force and conn and (time.monotonic() - _last_try < SYNC_MIN_GAP_SEC
+                               or (not conn.last_error and _recent(conn.last_sync_at, SYNC_MIN_GAP_SEC))):
         return {"skipped": True, "accounts": len(_active_accounts(db))}
+    _last_try = time.monotonic()
     try:
         conn, token = _token(db)
         label, found = _discover(token)
@@ -260,6 +275,7 @@ def _sync(db: Session, force: bool) -> dict:
     db.commit()
     if errors and len(errors) == len(found):
         raise GbpError(errors[0], 409 if "Test access" in errors[0] else 502)
+    _bell_budget(db)
     return {"accounts": len(found), "days": days, "errors": errors}
 
 
@@ -272,15 +288,23 @@ def _n(v) -> float:
 
 def _sync_account(db: Session, token: str, cid: str, manager: str) -> int:
     now = now_iso()
+    returned = set()
     for r in gac.campaigns(token, cid, manager):
         c, b = r.get("campaign") or {}, r.get("campaignBudget") or {}
         key = f"{cid}|{c.get('id')}"
+        returned.add(key)
         row = db.get(models.MarketingAdsCampaign, key) or models.MarketingAdsCampaign(
             id=key, customer_id=cid, campaign_id=str(c.get("id") or ""))
         row.name, row.status, row.serving = c.get("name") or "", c.get("status") or "", c.get("servingStatus") or ""
         row.channel, row.daily_budget = c.get("advertisingChannelType") or "", _n(b.get("amountMicros")) / 1e6
         row.synced_at = now
         db.merge(row)
+    # Google lists every campaign but a removed one, so one it no longer
+    # lists was removed. Kept (its spend is history), never Active again.
+    for row in db.query(models.MarketingAdsCampaign).filter(models.MarketingAdsCampaign.customer_id == cid,
+                                                           models.MarketingAdsCampaign.status != "REMOVED"):
+        if row.id not in returned:
+            row.status, row.synced_at = "REMOVED", now
 
     today = date.today()
     has_data = db.query(models.MarketingAdsDaily.id).filter(models.MarketingAdsDaily.customer_id == cid).first()
@@ -354,6 +378,57 @@ async def google_ads_sync_loop():
         except Exception as e:
             print(f"[google-ads] loop error: {e}")
         await asyncio.sleep(SYNC_EVERY_SEC)
+
+
+# ── Monthly budget -> the main bell ─────────────────────────────────────────
+
+def _money(v: float) -> str:
+    return f"${round(v):,}"
+
+
+def _bell_budget(db: Session) -> None:
+    """Every saved monthly budget added up against all of this month's spend,
+    as Marketing's budget line reads them: at 90% one bell per Marketing
+    responder for the month, turned into the over-budget bell (the same row,
+    re-surfaced) at 100%. The row's id is fixed per person and month, so two
+    workers syncing at once cannot ring twice. Best effort: a failure here
+    never fails the sync."""
+    try:
+        budget = sum(get_budgets(db).values())
+        if budget <= 0:
+            return
+        today = date.today()
+        spend = float(db.query(func.sum(models.MarketingAdsDaily.cost))
+                      .filter(models.MarketingAdsDaily.date >= today.replace(day=1).isoformat()).scalar() or 0)
+        pct = spend / budget * 100
+        if pct < BUDGET_WARN_PCT:
+            return
+        if pct >= 100:
+            title = "Google Ads Monthly Budget Exceeded"
+            body = (f"Google Ads spend this month is {_money(spend)}, {round(pct - 100)}% over the "
+                    f"{_money(budget)} budget.")
+        else:
+            title = "Google Ads Budget Nearly Used"
+            body = f"{round(pct)}% of this month's {_money(budget)} Google Ads budget is spent ({_money(spend)})."
+        from auth import company_of
+        from gbp import marketing_responders
+        N, ref = models.NexusNotification, f"ads-budget:{today:%Y-%m}"
+        action = json.dumps({"view": "marketing", "sub": "marketing-ads"})
+        for email in marketing_responders(db):
+            nid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"nexus:{ref}:{email}"))
+            n = db.query(N).filter(N.id == nid).with_for_update().first()
+            if n is None:
+                db.add(N(id=nid, type="ads_budget", recipient=email, title=title, body=body, ref_id=ref,
+                         item_name="Google Ads", requested_by="", action=action, actioned=False, read_by="",
+                         company=company_of(email, db), created_at=now_iso()))
+            elif n.title != title:   # crossed 100%: the same bell, shown again
+                n.title, n.body, n.read_by, n.closed_by, n.actioned = title, body, "", "", False
+            else:
+                n.body = body        # the figure kept current, quietly
+        db.commit()
+    except Exception as e:   # noqa: BLE001 - the figures are already saved
+        db.rollback()
+        print(f"[google-ads] budget bell failed: {e}")
 
 
 # ── Reading it back ───────────────────────────────────────────────────────────
