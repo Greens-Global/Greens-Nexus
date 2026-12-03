@@ -496,6 +496,32 @@ A_APPROVE_REMOVE = {"key": "approve_remove", "label": "Approve And Remove Shifts
 # Declining time off always says why (the Team > Requests rule, Oct 30 2026,
 # kept when it moved here 11/04/2026): the employee reads the note.
 A_REJECT_TIMEOFF = {"key": "reject", "label": "Decline", "tone": "plain", "note": "required"}
+# California protected leave is acknowledged, never approved or declined by
+# a manager (bereavement.py) - the same "approve" keys underneath.
+A_ACKNOWLEDGE = {"key": "approve", "label": "Acknowledge", "tone": "primary", "note": "none"}
+A_ACKNOWLEDGE_REMOVE = {"key": "approve_remove", "label": "Acknowledge And Remove Shifts", "tone": "plain", "note": "none"}
+
+
+def _us_date(iso: str) -> str:
+    try:
+        return date.fromisoformat((iso or "")[:10]).strftime("%m/%d/%Y")
+    except ValueError:
+        return ""
+
+
+def _protected_fact(t: dict) -> str:
+    if not t.get("leaveKind"):
+        return ""
+    if t.get("protected"):
+        return "Yes - California law protects it; it can't be declined"
+    why = " ".join(t.get("protectedWhy") or [])
+    return "No" + (f" - {why}" if why else "")
+
+
+def _pay_with_fact(t: dict) -> str:
+    if not t.get("leaveKind"):
+        return ""
+    return {"vacation": "Their own Vacation hours", "sick": "Their own Sick hours"}.get(t.get("payWith") or "", "Unpaid")
 
 
 def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
@@ -520,6 +546,16 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
     # lands on shared shifts, and Decline with a reason. HR's second approval
     # keeps its own pair.
     actions = (A_APPROVE, A_REJECT) if hr else ((A_APPROVE,) + ((A_APPROVE_REMOVE,) if inside else ()) + (A_REJECT_TIMEOFF,))
+    if t.get("leaveKind"):
+        # Bereavement / Reproductive Loss (bereavement.py, Neil 12/03/2026):
+        # protected leave is ACKNOWLEDGED, and only HR for the person is
+        # offered Decline (with a reason) - the server refuses anyone else.
+        if t.get("protected") and not hr:
+            actions = (A_ACKNOWLEDGE,) + ((A_ACKNOWLEDGE_REMOVE,) if inside else ())
+        else:
+            actions = tuple(a for a in actions if a["key"] != "reject")
+        if t.get("canRefuse"):
+            actions = actions + (A_REJECT_TIMEOFF,)
     reason = "" if t.get("redacted") else (t.get("note") or "None given")
     out = row(kind_key, t["id"], person_email=t["email"], person_name=t.get("name") or "",
                title=title, detail=detail,
@@ -529,6 +565,10 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
                for_name=t.get("forName") or "", due=t.get("startDate") or "",
                facts=(("Type", kind), ("Dates", span), ("Days", str(days) if days else ""),
                       ("Confidential", "Yes - the reason is seen only by the employee and their approver" if t.get("confidential") else ""),
+                      ("Who Died", t.get("relationshipLabel") or ""),
+                      ("Date of the Loss", _us_date(t.get("lossDate") or "")),
+                      ("Protected", _protected_fact(t)),
+                      ("Paid With", _pay_with_fact(t)),
                       ("Reason", reason),
                       ("Shared Shifts Inside", "; ".join(_shift_line(s) for s in inside)),
                       ("First Approval", (t.get("firstApproverName") or t.get("firstApprover") or "") if hr else "")))
@@ -536,6 +576,9 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
     # and who else is off - is read by the Review panel when it opens
     # (approvals/ScheduleContext.jsx, one schedule read for that row), never
     # on the minute poll the nav counts share.
+    # Bereavement / Reproductive Loss: Decline goes through HR's own route
+    # (lib/approvalActions.js), the one door HR holds whatever its tier.
+    out["leaveKind"] = t.get("leaveKind") or ""
     out["context"] = {"email": (t.get("email") or "").lower(), "from": t["startDate"][:10],
                       "to": (t.get("endDate") or t["startDate"])[:10]}
     # Time-off recommendation (Neil, 11/02/2026): the serializer's hint for

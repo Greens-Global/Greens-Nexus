@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useIsMobile } from '../lib/useIsMobile';
 import {
   LogIn, LogOut, Coffee, Play, MapPin, MapPinOff, AlertTriangle,
@@ -30,6 +30,7 @@ import { leaveRequestDays, clockToday } from '../lib/workdayStats';
 import { formatHM, formatHoursHM } from '../lib/hoursText';
 import { timeOffLabel } from '../components/shiftScheduleLib';
 import { DateField } from '../tasks/components';
+import ProtectedLeaveFields from '../components/ProtectedLeaveFields';
 import WorkdayShiftRequests from '../components/shifts/WorkdayShiftRequests';
 import { formatDistance, formatAccuracy } from '../lib/distance';
 import { LeaveBalanceCard, RequestBalanceHint, useMyLeaveBalance } from '../components/LeaveBalances';
@@ -791,7 +792,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // calendar day(s), no time fields; off = a specific window, which the
   // backend only accepts on a single day, so start/end date stay locked
   // together while it's off.
-  const [toForm, setToForm] = useState({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false });
+  const [toForm, setToForm] = useState({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '' });
   // Past dates are grayed out by default (Neil, Oct 18 2026); "Request for a
   // Past Date" opens them for a request someone missed filing on time.
   const [toPast, setToPast] = useState(false);
@@ -813,6 +814,17 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // reasons themselves are the fixed REQUEST_TIMEOFF_TYPES list (Neil, Oct 1).
   const [toTypes, setToTypes] = useState(null);
   useEffect(() => { api.timeOffTypes().then(setToTypes).catch(() => setToTypes(null)); }, []);
+  // California protected leave (Neil, 12/03/2026, backend/bereavement.py):
+  // Bereavement and Reproductive Loss join the fixed list for California
+  // employees only - the server says who (protectedKinds) - and stay open
+  // even when other requests are switched off.
+  const toProtected = useMemo(() => (toTypes?.protectedKinds || []).map(k => [k.key, k.key]), [toTypes]);
+  const toRequestsOff = toTypes?.requestsOn === false;
+  const toOptions = toRequestsOff ? toProtected : [...REQUEST_TIMEOFF_TYPES, ...toProtected];
+  // With other requests off, the reason shown is the first protected kind.
+  const toType = toRequestsOff && toProtected.length && !toProtected.some(([k]) => k === toForm.type)
+    ? toProtected[0][0] : toForm.type;
+  const toKind = (toTypes?.protectedKinds || []).find(k => k.key === toType)?.kind || '';
   const toPartialOk = !toForm.allDay && toForm.start && toForm.end && toForm.start === toForm.end;
   // Live preview of what "Total" will show - same math as the year-at-a-
   // glance sidebar's approved-days tally, so the two numbers always agree.
@@ -841,14 +853,21 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     const et = toPartialOk ? toForm.endTime : '';
     if (!toForm.allDay && (!st || !et)) { toast(false, 'Set the start and end times, or switch All day back on.'); return; }
     if (st && et && et <= st) { toast(false, 'The end time has to be after the start time.'); return; }
+    if (toKind) {
+      if (!toForm.lossDate) { toast(false, 'Add the date of the loss.'); return; }
+      if (toKind === 'bereavement' && !toForm.relationship) { toast(false, 'Pick who died.'); return; }
+      if (toForm.start < toForm.lossDate) { toast(false, 'The leave starts on or after the date of the loss.'); return; }
+    }
     // The Reason picker always says why; the Note under it is optional
     // (Neil, Oct 1 - "optional in terms of logic", but never labeled so).
     setToBusy(true);
     try {
-      await api.timeOffCreate({ type: toForm.type, start_date: toForm.start, end_date: toForm.end,
-        start_time: st, end_time: et, note: toForm.note.trim(), confidential: !!toForm.confidential });
-      toast(true, 'Time-off request sent - your manager gets a notification.');
-      setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false });
+      await api.timeOffCreate({ type: toType, start_date: toForm.start, end_date: toForm.end,
+        start_time: st, end_time: et, note: toForm.note.trim(), confidential: !!toForm.confidential || !!toKind,
+        ...(toKind ? { relationship: toKind === 'bereavement' ? toForm.relationship : '', loss_date: toForm.lossDate,
+          pay_with: toForm.payWith } : {}) });
+      toast(true, toKind ? 'Sent - your manager gets a notification to acknowledge it.' : 'Time-off request sent - your manager gets a notification.');
+      setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '' });
       api.timeOffMine().then(setTimeoff).catch(() => {});
       reloadLeaveBal();
     } catch (e) { toast(false, e?.message || 'Could not send the request.'); }
@@ -1675,14 +1694,17 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
             be Reason"), From, To, All day; the hours row when it is part of
             a day; then a free-text Note - optional, not labeled optional
             ("it's always in our interest to get details"). */}
-        {toTypes && toTypes.requestsOn === false ? (
+        {toRequestsOff && !toProtected.length ? (
           <div style={{ fontSize: 13, color: 'var(--muted)' }}>Time-off requests are turned off. Ask your manager to add your time off.</div>
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
+            {toRequestsOff && (
+              <div style={{ fontSize: 13, color: 'var(--muted)' }}>Only Bereavement and Reproductive Loss can be requested here. Ask your manager to add other time off.</div>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, alignItems: 'end' }}>
               <div style={{ display: 'grid', gap: 5, minWidth: 0 }}>
                 <span style={TO_LBL}>Reason</span>
-                <ReasonPicker value={toForm.type} options={REQUEST_TIMEOFF_TYPES} onChange={type => setToForm(f => ({ ...f, type }))} />
+                <ReasonPicker value={toType} options={toOptions} onChange={type => setToForm(f => ({ ...f, type }))} />
               </div>
               {/* DateField, never a native date box (11/17/2026): that one follows
                   the computer's region and read 20-11-2026 on an Indian laptop.
@@ -1714,7 +1736,11 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               {toPast ? 'Only Upcoming Dates' : 'Request for a Past Date'}
             </button>
 
-            <RequestBalanceHint balance={leaveBal} type={toForm.type}
+            {toKind && (
+              <ProtectedLeaveFields kind={toKind} form={toForm} setForm={setToForm} relationships={toTypes?.relationships || []} today={toToday} />
+            )}
+
+            <RequestBalanceHint balance={leaveBal} type={toKind ? (toForm.payWith || toType) : toType}
               hours={toPartialOk ? toTotalHours : toTotalDays * (Number(leaveBal?.policy?.hoursPerDay) || 8)} />
 
             {/* Specific hours: only offered on a one-day range, since that's
@@ -1744,7 +1770,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
               {/* Confidential (Neil, Sep 29/30): the team sees that you're out
                   and the type ("Time off - Medical"); the note stays between
-                  you and your approver. */}
+                  you and your approver. Protected leave is always confidential. */}
+              {toKind ? <span style={{ flex: '1 1 320px' }} /> : (
               <label style={{ flex: '1 1 320px', display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer', color: 'var(--ink)' }}>
                 <input type="checkbox" checked={!!toForm.confidential} onChange={e => setToForm(f => ({ ...f, confidential: e.target.checked }))}
                   style={{ marginTop: 2 }} />
@@ -1755,6 +1782,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   </span>
                 </span>
               </label>
+              )}
               {/* Total: a live read of what this request will count as.
                   Specific hours count in hours (Neil, Sep 30: 8:30 AM - 5:30 PM
                   is "9 hours", not "1.13 days"); whole days in working days. */}
@@ -1861,7 +1889,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   still pending until HR approves. */}
               <span style={{ fontSize: 12, fontWeight: 600, minWidth: 74, textAlign: 'right', color: TO_STATUS[r.status] || 'var(--muted)' }}
                 title={r.awaitingHr ? 'Your manager approved it - HR approves next' : undefined}>
-                {r.awaitingHr ? 'Awaiting HR Approval' : (TO_STATUS_LABEL[r.status] || r.status)}
+                {r.awaitingHr ? 'Awaiting HR Approval' : r.statusLabel === 'Acknowledged' ? 'Acknowledged' : (TO_STATUS_LABEL[r.status] || r.status)}
               </span>
             </div>
           );

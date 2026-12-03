@@ -13521,10 +13521,13 @@ def _reasons_company(db: Session, company: str, user: dict) -> str:
 
 @router.get("/timeoff/types")
 def timeoff_types(company: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    import bereavement
     cid = _reasons_company(db, company, user)
     return {"builtIn": list(TIMEOFF_TYPES), "custom": _custom_timeoff_types(db, cid),
             "hasOverride": bool(cid) and _timeoff_reasons_saved(db, cid) is not None,
-            "requestsOn": _timeoff_requests_on(db, user.get("email") or "")}
+            "requestsOn": _timeoff_requests_on(db, user.get("email") or ""),
+            # The caller's own California protected leave (Neil, 12/03/2026).
+            **bereavement.form_payload(db, user.get("email") or "")}
 
 
 class TimeOffTypesIn(BaseModel):
@@ -13717,6 +13720,8 @@ class _TimeoffPrivacy:
             # person who approved the first level.
             return (self.is_hr_for(em)
                     and self.viewer != (getattr(r, "first_approver", "") or "").strip().lower())
+        if (getattr(r, "leave_kind", "") or "") and r.status == "pending" and self.is_hr_for(em):
+            return True        # HR decides Bereavement / Reproductive Loss too (bereavement.py)
         if not self.may_write():
             # Seeing a request is not deciding it (Neil, 12/02/2026: an HR
             # Viewer grant showed Approve on people the server then refused).
@@ -13796,6 +13801,21 @@ def _ser_timeoff(r: TimeOffRequest, names: dict = None, priv: "_TimeoffPrivacy" 
             out["own"] = True
         if not priv.can_see(r):
             out.update(note="", decideNote="", firstNote="", redacted=True)
+        if getattr(r, "leave_kind", "") or "":
+            # California protected leave (bereavement.py): the relative, the
+            # day of the loss and the reasons only for who may read it.
+            import bereavement
+            em = (r.employee_email or "").strip().lower()
+            hr = priv.viewer != em and priv.is_hr_for(em)
+            out.update(bereavement.serialize(r, priv.can_see(r) or hr, hr))
+            out["canRefuse"] = bool(out.get("canDecide")) and bereavement.may_refuse(priv.db, r, priv.viewer)
+            out["canAskProof"] = (hr and r.leave_kind == bereavement.BEREAVEMENT and r.status in ("pending", "approved")
+                                  and not (r.proof_asked_at or ""))
+            out["canMarkProof"] = hr and bool(r.proof_asked_at or "") and not (r.proof_received_at or "")
+    elif getattr(r, "leave_kind", "") or "":
+        out.update(leaveKind=r.leave_kind, protected=bool(r.protected))
+    if out.get("protected") and r.status == "approved":
+        out["statusLabel"] = "Acknowledged"     # protected leave is acknowledged, not approved
     return out
 
 
@@ -13861,6 +13881,12 @@ def _bell_reason(r) -> str:
     return f" Reason: {why[:140]}{'...' if len(why) > 140 else ''}"
 
 
+def _protected_bell(r) -> str:
+    """The approver's line for California protected leave (bereavement.py)."""
+    import bereavement
+    return bereavement.bell_line(r)
+
+
 def _bell_kind(r) -> str:
     """The request's type as a shared bell names it, e.g. "vacation". A
     confidential request still names its type (Neil, Sep 30: "It should say
@@ -13877,16 +13903,59 @@ class TimeOffIn(BaseModel):
     start_time: Optional[str] = ""   # HH:MM - partial day; both empty = full day
     end_time: Optional[str] = ""
     confidential: Optional[bool] = False   # type + note shown only to the requester and approver
+    # California protected leave (Neil, 12/03/2026, bereavement.py) - only
+    # read for a Bereavement or Reproductive Loss request.
+    relationship: Optional[str] = ""       # bereavement.RELATIONSHIPS key
+    loss_date: Optional[str] = ""          # YYYY-MM-DD, the day of the loss
+    pay_with: Optional[str] = ""           # '' (unpaid) | vacation | sick - the employee's choice
+
+
+def _protected_kind(db: Session, body, email: str, on_behalf: bool = False) -> str:
+    """'bereavement' / 'reproductive_loss' when this request is California
+    protected leave (bereavement.py: a California employee asking for one of
+    the two), else ''. A manager's on-behalf form that sends no date of the
+    loss files a plain reason as it always did."""
+    import bereavement
+    kind = bereavement.kind_of(body.type)
+    if not kind or not bereavement.offered(db, email):
+        return ""
+    if on_behalf and not (getattr(body, "loss_date", "") or "").strip():
+        return ""
+    return kind
+
+
+def _apply_protected(db: Session, row, body, kind: str, email: str) -> None:
+    """Fill a new request's protected-leave fields and its verdict (filed
+    whether or not the law protects it - bereavement.check says which)."""
+    import bereavement
+    rel = (body.relationship or "").strip() if kind == bereavement.BEREAVEMENT else ""
+    loss = (body.loss_date or "").strip()[:10]
+    pay = (body.pay_with or "").strip().lower()
+    try:
+        bereavement.validate(kind, rel, loss, pay, body.start_date, _employee_today(db, email))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    row.type = bereavement.TYPE_NAMES[kind]
+    row.leave_kind, row.relationship, row.loss_date, row.pay_with = kind, rel, loss, pay
+    row.confidential = 1        # the relative and the note are never the team's
+    bereavement.stamp(row, bereavement.check(
+        db, email=email, kind=kind, relationship=rel, loss_date=loss, start_date=row.start_date,
+        end_date=row.end_date, start_time=row.start_time or "", end_time=row.end_time or "",
+        exclude_id=row.id))
 
 
 @router.post("/timeoff")
 def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
                     db: Session = Depends(get_db)):
-    if not _timeoff_requests_on(db, user.get("email") or ""):
+    protected = _protected_kind(db, body, user.get("email") or "")
+    if not protected and not _timeoff_requests_on(db, user.get("email") or ""):
         # Admins can switch self-service requests off (Sep 29, Teams parity);
-        # a manager can still file one on the person's behalf.
+        # a manager can still file one on the person's behalf. Bereavement
+        # and Reproductive Loss stay open (Neil, 12/03/2026): the law gives
+        # the right, a settings switch cannot take it away.
         raise HTTPException(403, "Time-off requests are turned off. Ask your manager to add your time off.")
-    _check_timeoff_type(db, body.type, user.get("email") or "")
+    if not protected:
+        _check_timeoff_type(db, body.type, user.get("email") or "")
     try:
         s = datetime.strptime(body.start_date, "%Y-%m-%d")
         e = datetime.strptime(body.end_date, "%Y-%m-%d")
@@ -13902,6 +13971,8 @@ def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
                          start_time=st, end_time=et,
                          note=(body.note or "").strip()[:400], created_at=now,
                          confidential=1 if body.confidential else 0)
+    if protected:
+        _apply_protected(db, row, body, protected, user["email"])
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=user["email"])
     who = _display_name(db, user["email"])
@@ -13911,7 +13982,7 @@ def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
                        title="Time-Off Request",
                        body=f"{who} requested {_bell_kind(row)} "
                             f"{_us_span(body.start_date, body.end_date)}{_timeoff_window(st, et)}."
-                            f"{_bell_reason(row)}{_leave_balance_note(db, user['email'], row)}",
+                            f"{_bell_reason(row)}{_leave_balance_note(db, user['email'], row)}{_protected_bell(row)}",
                        ref_id=row.id, action={"view": "hr", "sub": "hr-time"}, owners_as_fallback=True,
                        extra_recipients=[*_approver_stand_ins(db, user["email"], user["email"]),
                                          *_skip_level_manager(db, user["email"])])
@@ -13925,7 +13996,8 @@ def _leave_balance_note(db: Session, email: str, row) -> str:
     confidential request (its type is shared, its balance is not needed)."""
     try:
         import leave_balances
-        bucket = leave_balances.bucket_of(row.type)
+        import bereavement
+        bucket = leave_balances.bucket_of(bereavement.draw_type(row))
         if not bucket or _is_confidential(row):
             return ""
         b = leave_balances.balances(db, email)
@@ -13965,7 +14037,9 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     normal pending request in the employee's name; requested_by records who
     filed it, the employee is told, and the approval flow is unchanged (the
     filing manager can approve it themselves right after, on the record)."""
-    _check_timeoff_type(db, body.type, body.employee_email)
+    protected = _protected_kind(db, body, body.employee_email, on_behalf=True)
+    if not protected:
+        _check_timeoff_type(db, body.type, body.employee_email)
     try:
         s = datetime.strptime(body.start_date, "%Y-%m-%d")
         e = datetime.strptime(body.end_date, "%Y-%m-%d")
@@ -13990,19 +14064,22 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
                          start_time=st, end_time=et,
                          note=(body.note or "").strip()[:400], created_at=now,
                          requested_by=user["email"], confidential=1 if body.confidential else 0)
+    if protected:
+        _apply_protected(db, row, body, protected, target)
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=user["email"], extra={"onBehalf": True})
     filer = _display_name(db, user["email"])
     if target != user["email"]:
         # The employee's own copy may name the type - it is theirs.
         _hr_notify(db, target, "Time-Off Request Filed for You",
-                   f"{filer} requested {body.type} time off {_us_span(body.start_date, body.end_date)}{_timeoff_window(st, et)} "
+                   f"{filer} requested {row.type} time off {_us_span(body.start_date, body.end_date)}{_timeoff_window(st, et)} "
                    "on your behalf" + (" (confidential)" if row.confidential else "") + " - you'll hear once it's decided.",
                    ref_id=row.id, action={"view": "timeclock", "sub": ""})
     _notify_team_alert(db, employee_email=target, actor_email=user["email"],
                        title="Time-Off Request",
                        body=f"{filer} filed a {_bell_kind(row)} request for {emp.first_name} {emp.last_name}: "
-                            f"{_us_span(body.start_date, body.end_date)}{_timeoff_window(st, et)}.{_bell_reason(row)}",
+                            f"{_us_span(body.start_date, body.end_date)}{_timeoff_window(st, et)}.{_bell_reason(row)}"
+                            f"{_protected_bell(row)}",
                        ref_id=row.id, action={"view": "hr", "sub": "hr-time"}, owners_as_fallback=True,
                        extra_recipients=_approver_stand_ins(db, target, user["email"]))
     db.commit()
@@ -14129,6 +14206,19 @@ def _tell_reports_manager_off(db: Session, row, title: str, verb: str) -> None:
                    requested_by=mgr, action={"view": "timeclock", "sub": ""})
 
 
+def _guard_protected_refusal(db: Session, row, body, me: str) -> None:
+    """Bereavement / Reproductive Loss (bereavement.py): only HR for the
+    person may decline one, always with a note; a protected one is otherwise
+    acknowledged, never refused."""
+    import bereavement
+    if body.status != "rejected" or not (getattr(row, "leave_kind", "") or ""):
+        return
+    if not bereavement.may_refuse(db, row, me):
+        raise HTTPException(403, bereavement.refuse_message(row))
+    if not (body.note or "").strip():
+        raise HTTPException(400, "Say why - the employee reads it.")
+
+
 @router.patch("/timeoff/{req_id}")
 def decide_timeoff(req_id: str, body: TimeOffDecision,
                    user: dict = Depends(require_approval_write), db: Session = Depends(get_db)):
@@ -14171,11 +14261,16 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
             out["shiftsRemoved"] = len(conflicts)
             return out
         raise HTTPException(409, f"Already {row.status}")
+    _guard_protected_refusal(db, row, body, user["email"])
     # Second Approval By HR (Oct 27 2026): the company wants HR to approve
     # too - the manager's approval moves it to HR, unless the manager IS HR
-    # for this person (their one approval is HR's).
+    # for this person (their one approval is HR's). Protected Bereavement /
+    # Reproductive Loss leave is acknowledged once, never sent on to HR
+    # (Neil, 12/03/2026).
     import hr_access
+    import bereavement
     if (body.status == "approved" and _second_hr_on(db, row.employee_email)
+            and not bereavement.is_protected(row)
             and not hr_access.is_hr_for(db, user["email"], row.employee_email)):
         return _approve_first_level(db, user, row, body, priv)
     row.status = body.status
@@ -14308,6 +14403,11 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
         raise HTTPException(403, f"Only {priv.reviewer_names(row) or 'the approver'} can cancel this time off.")
     if row.status != "approved":
         raise HTTPException(409, f"Only approved time off can be canceled here - this one is {row.status}.")
+    import bereavement
+    if (getattr(row, "leave_kind", "") or "") and not bereavement.may_refuse(db, row, me):
+        # Taking acknowledged Bereavement / Reproductive Loss leave away is
+        # refusing it (bereavement.py): HR's, or the employee's own Cancel.
+        raise HTTPException(403, "Only HR or the employee can cancel Bereavement or Reproductive Loss leave.")
     today = _employee_today(db, em)
     if (row.end_date or row.start_date) < today:
         raise HTTPException(409, "This time off is already over.")
@@ -14496,6 +14596,7 @@ def _decide_hr_level(db: Session, user: dict, row, body) -> dict:
         if me == (row.first_approver or "").strip().lower():
             raise HTTPException(403, "You approved the first level - HR approves the second.")
         raise HTTPException(403, "This request waits for HR approval - HR decides it.")
+    _guard_protected_refusal(db, row, body, me)
     row.status = body.status
     row.approver = me
     row.decided_at = _now_iso()
@@ -14536,9 +14637,80 @@ def hr_decide_timeoff(req_id: str, body: TimeOffDecision, user: dict = Depends(g
     row = db.query(TimeOffRequest).filter(TimeOffRequest.id == req_id).with_for_update().first()
     if not row:
         raise HTTPException(404, "Request not found")
-    if not _awaiting_hr(row):
+    # Bereavement / Reproductive Loss (bereavement.py): HR for the person
+    # may decide it at any stage - the only one who may decline it.
+    if not _awaiting_hr(row) and not (row.status == "pending" and (row.leave_kind or "")):
         raise HTTPException(409, "This request is not waiting for HR approval.")
     return _decide_hr_level(db, user, row, body)
+
+
+class ProofSeenIn(BaseModel):
+    kind: str = ""       # one of bereavement.PROOF_KINDS
+
+
+def _proof_row(db: Session, req_id: str, me: str):
+    """The Bereavement request HR is working on, refused for anyone else."""
+    import bereavement
+    import hr_access
+    row = db.query(TimeOffRequest).filter(TimeOffRequest.id == req_id).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Request not found")
+    em = (row.employee_email or "").strip().lower()
+    if em == me or not hr_access.is_hr_for(db, me, em):
+        raise HTTPException(403, "Only HR for this person can ask for proof.")
+    if (row.leave_kind or "") != bereavement.BEREAVEMENT:
+        # 12945.6 gives no right to ask for proof of a reproductive loss.
+        raise HTTPException(400, "Proof can be asked for Bereavement leave only.")
+    return row
+
+
+@router.post("/timeoff/{req_id}/proof-request")
+def ask_bereavement_proof(req_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """HR asks for proof of a death (Gov. Code 12945.7, Neil 12/03/2026:
+    "HR may ask, never required"): within 30 days of the first day of leave,
+    once. The leave itself never waits on it, and the document goes to HR,
+    never into Nexus."""
+    import bereavement
+    import timesheet_review
+    me = (user.get("email") or "").strip().lower()
+    row = _proof_row(db, req_id, me)
+    if row.status not in ("pending", "approved"):
+        raise HTTPException(409, f"This request is {row.status}.")
+    if row.proof_asked_at:
+        raise HTTPException(409, "Proof was already asked for.")
+    if not bereavement.proof_window_open(row, _employee_today(db, row.employee_email)):
+        raise HTTPException(409, f"Proof can be asked for only within {bereavement.PROOF_DAYS} days of the first day off.")
+    row.proof_asked_at, row.proof_asked_by = _now_iso(), me
+    hr = timesheet_review.hr_of(db, row.employee_email) or me
+    _hr_notify(db, row.employee_email, "Proof for Your Bereavement Leave",
+               f"{_display_name(db, me)} asked for proof of the loss for your Bereavement leave "
+               f"{_us_span(row.start_date, row.end_date)}. Any one of these works: a death certificate, a "
+               "published obituary, or a written note from a funeral home, mortuary, burial society, "
+               "crematorium, religious institution or government agency. Please give it to "
+               f"{_display_name(db, hr)} directly - Nexus doesn't keep the document. Your leave stands "
+               "while you get it, and it stays confidential.",
+               ref_id=row.id, requested_by=me, action={"view": "timeclock", "sub": ""})
+    db.commit()
+    return _ser_timeoff(row, priv=_TimeoffPrivacy(db, me))
+
+
+@router.post("/timeoff/{req_id}/proof-seen")
+def bereavement_proof_seen(req_id: str, body: ProofSeenIn, user: dict = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
+    """HR records that it saw the proof and what it was - never the file."""
+    import bereavement
+    me = (user.get("email") or "").strip().lower()
+    row = _proof_row(db, req_id, me)
+    kind = (body.kind or "").strip()
+    if kind not in bereavement.PROOF_KINDS:
+        raise HTTPException(400, f"Pick what you saw: {', '.join(bereavement.PROOF_KINDS)}.")
+    if not row.proof_asked_at:
+        raise HTTPException(409, "Ask for proof first.")
+    if row.proof_received_at:
+        raise HTTPException(409, "Proof is already recorded.")
+    row.proof_received_at, row.proof_received_by, row.proof_kind = _now_iso(), me, kind
+    db.commit()
+    return _ser_timeoff(row, priv=_TimeoffPrivacy(db, me))
 
 
 @router.get("/timeoff/awaiting-hr")
