@@ -2082,14 +2082,14 @@ export const DOCS = [
   },
   {
     id: 'marketing', name: 'Marketing', group: 'Modules', icon: 'Megaphone', view: 'marketing',
-    tagline: 'Ads, reviews, SEO, business listings and leads for every facility.',
+    tagline: 'Ads, reviews, business listings and the leads they bring, for every facility.',
     where: 'Left menu > Marketing',
     access: 'Supervisors and above with the Marketing grant',
-    purpose: 'Marketing shows how each property is found and chosen: Google Ads spend and results, online reviews and replies, search rankings, Google Business Profile health, and the leads that come in. Alerts flag what needs attention, like a low rating awaiting a reply or a budget running out.',
+    purpose: 'Marketing shows how each property is found and chosen: Google Ads spend and results, online reviews and replies, Google Business Profile health, and the leads and move-ins that come in from Cubby. Findings on the Insights tab call out what moved, and the bell tells you when Google Ads spend nears or passes its budget for the month.',
     gains: [
       'See spend, clicks, leads and move-ins by property.',
       'Reply to reviews before they go stale.',
-      'Know where you rank in local search and why.',
+      'See what moved and why under Findings on Insights.',
     ],
     walkthroughs: [
       {
@@ -2112,12 +2112,10 @@ export const DOCS = [
     features: [
       { name: 'Ad Performance', desc: 'Google Ads campaigns: spend, clicks, CTR, conversions and cost per lead, with budgets.' },
       { name: 'Reputation', desc: 'All reviews in a live feed, rating trend, NPS and replies.' },
-      { name: 'Insights', desc: 'Leads and move-ins from Cubby, lead sources, Google Ads and Business Profile results by property, and the Marketing Analyst.' },
-      { name: 'SEO', desc: 'Rank tracker, keyword explorer, local pack rankings, backlinks and competitors.' },
+      { name: 'Insights', desc: 'Leads and move-ins from Cubby, lead sources, Google Ads and Business Profile results by property, and Findings from the connected sources.' },
       { name: 'Business Profile', desc: 'Google Business listings: posts, photos, Q&A and listing alerts.' },
-      { name: 'Leads', desc: 'Every lead with source, stage and owner, against monthly lead goals.' },
     ],
-    manager: { title: 'Marketing Leads', points: ['Set monthly lead goals and ad budgets per property. Alerts fire when a goal is at risk or a budget is nearly spent.'] },
+    manager: { title: 'Marketing Leads', points: ['Set monthly ad budgets per property. The bell tells you when Google Ads spend nears or passes its budget for the month.'] },
     tips: [],
   },
   {

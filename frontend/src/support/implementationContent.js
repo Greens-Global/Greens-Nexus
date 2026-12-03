@@ -581,7 +581,7 @@ export const IMPL_PHASES = [
       ]},
       { title: 'The Rest', items: [
         'Passwords (Dashboard > Passwords): + New > Import From a Spreadsheet for the shared passwords, then set owners and backup owners.',
-        'Marketing: connect Google Business Profile and Google Ads; set lead goals and budgets per property.',
+        'Marketing: connect Google Business Profile and Google Ads; set ad budgets per property.',
         'Investor Relations, Construction, IT and Insights: give the grants to their owners and load their records.',
       ]},
     ],

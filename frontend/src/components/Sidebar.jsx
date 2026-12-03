@@ -212,7 +212,7 @@ export const NAV = [
   },
   {
     // Marketing is a self-contained module with its own in-page tab bar
-    // (Ad Performance / Reputation / Insights / SEO / Business Profile / Leads).
+    // (Ad Performance / Reputation / Insights / Business Profile / Review Bonus).
     view: "marketing", code: "MKT", label: "Marketing", icon: Megaphone, minRole: 'supervisor',
   },
   // BI board (Neil, Sep 14): cross-module KPIs, sortable/filterable, reusing
