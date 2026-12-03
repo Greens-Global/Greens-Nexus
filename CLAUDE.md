@@ -567,7 +567,10 @@ keep the diff minimal.
   button a row (Open, or Copy with no site; User / Password / Code on hover,
   and always on a touch screen); a state is words on the row's own line; a
   login opens as a sheet from the right, never a side pane; Personal is a
-  folded, locked section of the same list, never a tab or a switch.
+  locked section of the same list, never a tab, reached by the sentence's
+  last phrase, Personal Vault (Pranshu, 12/03/2026: it was a fold at the
+  list's foot nobody found) - pressing it shows that section alone and
+  asks to unlock at once.
   Activity, Trash, Export for an Audit (who can open what, health by
   department, what rotates next - the old Overview's numbers), Select
   Several and the sorts are under "..."; never bring back tabs, stat tiles
@@ -611,6 +614,19 @@ keep the diff minimal.
   on lock. Never add a server-side decrypt path for a converted entry, never
   send the password or the wrapping key to the server, never log a blob, key,
   salt or verifier.
+  **Passkey unlock** (12/03/2026, Pranshu): a passkey's WebAuthn PRF output
+  takes the place of PBKDF2 - HKDF splits it into a wrapping key and a
+  verifier exactly like the password, and the SAME vault key is wrapped once
+  more per passkey (`vault_personal_auth.passkeys`: id, PRF salt, wrapped
+  key, verifier hash). The server hands that wrapped key out only after its
+  verifier matches and never checks a WebAuthn signature (the verifier IS the
+  proof). Adding one needs the PASSWORD's verifier too, so a stolen session
+  cannot plant one; a new vault (start over) and a new password through the
+  recovery key both empty the list (a passkey planted by whoever knew the old
+  password must not outlive the reset). Offered once per browser after a password unlock (the
+  raw key bytes are wiped right after); Personal > Passkeys lists, adds and
+  removes. Never an OTP unlock - a code cannot open a vault the server
+  cannot read.
 - **The Act As bar (Neil, 12/02/2026, `components/ActAsBar.jsx`):** while
   acting as someone, a solid orange bar (`--wk-live-bar`, cobalt for an
   orange / red brand) is FIXED across the very top of the window on every

@@ -1427,6 +1427,7 @@ def _run_migrations():
             "ALTER TABLE vault_personal_credentials ADD COLUMN blob VARCHAR DEFAULT ''",
             "ALTER TABLE vault_personal_auth ADD COLUMN vault_keys JSON",
             "ALTER TABLE vault_personal_auth ADD COLUMN recovery_hash VARCHAR DEFAULT ''",
+            "ALTER TABLE vault_personal_auth ADD COLUMN passkeys JSON",
             # Credentials security pass (Oct 29 2026): authenticator key, where a reveal came from.
             "ALTER TABLE vault_credentials ADD COLUMN totp_enc VARCHAR DEFAULT ''",
             "ALTER TABLE vault_access_logs ADD COLUMN ip VARCHAR DEFAULT ''",
@@ -3613,6 +3614,7 @@ def _run_migrations():
         "ALTER TABLE vault_personal_credentials ADD COLUMN IF NOT EXISTS blob VARCHAR DEFAULT ''",
         "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS vault_keys JSON",
         "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS recovery_hash VARCHAR DEFAULT ''",
+        "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS passkeys JSON",
         # Credentials security pass (Oct 29 2026): the authenticator key a shared
         # login carries (vault_totp.py) and where a reveal came from.
         # models.VaultCredential / VaultAccessLog.

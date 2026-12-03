@@ -8,7 +8,8 @@ import { webcrypto } from 'node:crypto';
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
 
-const api = vi.hoisted(() => ({ cvPersonalConvertSource: vi.fn(), cvPersonalConvert: vi.fn(), cvPersonalReveal: vi.fn() }));
+const api = vi.hoisted(() => ({ cvPersonalConvertSource: vi.fn(), cvPersonalConvert: vi.fn(), cvPersonalReveal: vi.fn(),
+  cvPersonalPasskeyAdd: vi.fn(), cvPersonalPasskeyUnlock: vi.fn() }));
 vi.mock('../api', () => ({ api }));
 
 const C = await import('./personalCrypto');
@@ -76,5 +77,55 @@ describe('personalCrypto', () => {
     expect(await C.revealPersonal('p1')).toBe('s3cret');
     C.forgetVaultKey();
     expect(C.heldVaultKey()).toBeNull();
+  }, 60000);
+
+  // A stand-in authenticator: its PRF is HMAC-SHA256(its own secret, salt),
+  // and like Windows Hello it answers PRF only when the passkey is used.
+  function authenticator(secret) {
+    const prf = async (salt) => {
+      const k = await globalThis.crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      return globalThis.crypto.subtle.sign('HMAC', k, salt);
+    };
+    return {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0)',
+      credentials: {
+        create: vi.fn(async () => ({ id: 'cred-AbC_123xyz', getClientExtensionResults: () => ({ prf: { enabled: true } }) })),
+        get: vi.fn(async ({ publicKey }) => {
+          const [[id, { first }]] = Object.entries(publicKey.extensions.prf.evalByCredential);
+          const out = await prf(first);
+          return { id, getClientExtensionResults: () => ({ prf: { results: { first: out } } }) };
+        }),
+      },
+    };
+  }
+
+  it('a passkey wraps the same vault key, sends no secret, and only its own authenticator opens it', async () => {
+    const vault = await C.newVault('correct horse battery');
+    const { keys } = vault.payload;
+    const pw = await C.passwordKeys('correct horse battery', keys.pwSalt, keys.iter);
+    const raw = await C.unwrapRaw(pw.wrapKey, keys.pwWrapped);
+    const rawB64 = btoa(String.fromCharCode(...raw));
+    vi.stubGlobal('navigator', authenticator(new Uint8Array(32).fill(7)));
+    api.cvPersonalPasskeyAdd.mockResolvedValue({ ok: true });
+    await C.addPasskey({ raw, pwVerifier: pw.verifier, userEmail: 'olive@x.com' });
+    const body = api.cvPersonalPasskeyAdd.mock.calls[0][0];
+    expect(body).toMatchObject({ id: 'cred-AbC_123xyz', pwVerifier: pw.verifier, label: 'Windows' });
+    expect(JSON.stringify(body)).not.toContain(rawB64);
+    expect(navigator.credentials.get).toHaveBeenCalledTimes(1);   // PRF read on use, as Windows Hello does
+
+    const blob = await C.sealEntry(vault.vaultKey, { secret: 's3cret' });
+    api.cvPersonalPasskeyUnlock.mockResolvedValue({ ok: true, pkWrapped: body.wrapped });
+    const { key } = await C.unlockWithPasskey([{ id: body.id, salt: body.salt }]);
+    expect((await C.openEntry(key, blob)).secret).toBe('s3cret');
+    expect(api.cvPersonalPasskeyUnlock.mock.calls[0][0]).toEqual({ id: body.id, verifier: body.verifier });
+
+    // Another authenticator under the same id: a different verifier, and the wrapped key will not open.
+    vi.stubGlobal('navigator', authenticator(new Uint8Array(32).fill(9)));
+    await expect(C.unlockWithPasskey([{ id: body.id, salt: body.salt }])).rejects.toThrow(/did not open/);
+    expect(api.cvPersonalPasskeyUnlock.mock.calls[1][0].verifier).not.toBe(body.verifier);
+    vi.unstubAllGlobals();
+
+    expect(C.passkeyError({ name: 'InvalidStateError' }, true)).toMatch(/already unlocks/);
+    expect(C.passkeyError({ name: 'NotAllowedError' })).toMatch(/canceled/);
   }, 60000);
 });

@@ -149,7 +149,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     const { tab: t, credId, collection: col, create } = parseSub(sub);
     if (!t) return;
     if (t === "activity") setActivityOpen(true);
-    if (t === "personal") setPersonalOpen((n) => n + 1);
+    if (t === "personal") { setView("personal"); setPersonalOpen((n) => n + 1); }
     if (t === "approvals" && standalone) setRequestsOpen(true);
     if (col) { setQuery(""); setView(LIST_VIEWS.includes(col) ? col : "all"); }
     if (credId) setSelectedId(credId);
@@ -385,13 +385,13 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   function pickNew(key) {
     if (key === "cred") setForm({ cred: null });
     else if (key === "import") setImportOpen(true);
-    else if (key === "personal") { setView("all"); setSelecting(false); setPersonalAdd((n) => n + 1); }
+    else if (key === "personal") { setView("personal"); setSelecting(false); setPersonalAdd((n) => n + 1); }
   }
   function pickMore(key) {
     if (key === "activity") setActivityOpen(true);
     else if (key === "trash") { setSelecting(false); setQuery(""); setView("trash"); }
     else if (key === "export") exportAudit(auditScope, nameOf);
-    else if (key === "select") { if (view === "trash") setView("all"); setSelecting(true); }
+    else if (key === "select") { if (view === "trash" || view === "personal") setView("all"); setSelecting(true); }
     else if (key.startsWith("sort:")) setSort(key.slice(5));
   }
 
@@ -429,7 +429,8 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       )}
 
       {!(loadError && !creds.length) && <LoginList rows={creds} depts={deptsInUse} favorites={favorites} recents={recents} query={query} onQuery={setQuery}
-        view={view} onView={setView} sort={sort} onSort={setSort} selectedId={selectedId} now={now} nameOf={nameOf} myEmail={myEmail} done={done} clipLeft={clipLeft}
+        // The Personal Vault phrase opens the vault too: one click to the unlock (a passkey, if set up).
+        view={view} onView={(v) => { setView(v); if (v === "personal") setPersonalOpen((n) => n + 1); }} sort={sort} onSort={setSort} selectedId={selectedId} now={now} nameOf={nameOf} myEmail={myEmail} done={done} clipLeft={clipLeft}
         verified={verified ? verifiedLabel(otp.until, now) : ""} everyone={isAdmin} waiting={waiting} onWaiting={openWaiting} autoFocus={!isMobile}
         selecting={selecting} checked={checked} onCheck={toggleChecked} onTrashChecked={trashChecked} onDoneSelecting={() => setSelecting(false)}
         onOpen={open} onCopyUser={copyUser} onCopyPassword={copyPassword} onOpenSite={openSite} onCopyCode={copyCode} onRequest={setRequestFor}

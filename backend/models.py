@@ -4582,6 +4582,10 @@ class VaultPersonalAuth(Base):
     # recovery_hash the same for the recovery key.
     vault_keys    = Column(JSON, nullable=True)
     recovery_hash = Column(String, default="")
+    # Passkey unlock (12/03/2026): [{id, salt, wrapped, hash, label, createdAt,
+    # lastUsed}] - per passkey the vault key wrapped under its PRF output and a
+    # hash of its verifier, never bits that unwrap. Emptied when the vault starts over.
+    passkeys      = Column(JSON, nullable=True)
 
 
 class VaultPersonalUnlockSession(Base):
