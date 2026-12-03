@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Menu, Search, LogOut, User, ArrowLeft, ChevronDown, Sparkles, X, UserCog, Scale } from "lucide-react";
+import { Menu, Search, LogOut, User, ArrowLeft, ChevronDown, Sparkles, X, Scale } from "lucide-react";
 import NotificationBell from "./NotificationBell";
 import HelpMenu from "../support/HelpMenu";
 import QuickNoteButton from "../notes/QuickNoteButton";
@@ -59,7 +59,7 @@ import { useAccountAppearance } from '../lib/appearancePrefs';
 
 export default function TopHeader({ title, activeView, theme, onThemeToggle, sidebarPinned, onSidebarPinnedChange, onMobileToggle, canGoBack, onBack, onNavigate, prevLabel, pageNameRef, prevView }) {
   const { instance, accounts } = useMsal();
-  const { actingAs, stopActAs, isExternal, myTier, myTitle } = useRole();
+  const { isExternal, myTier, myTitle } = useRole();
   // Module tab strip published by the active module (<ModuleTabs>) - drawn
   // in the module bar under this header (11/05/2026); read here only for the
   // screen-reader page name. The search bar sits in the right cluster on
@@ -103,11 +103,6 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
     const qs = p.toString();
     window.history.replaceState({}, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash);
   }, []);
-  const [actAsStopping,  setActAsStopping]  = useState(false);
-  async function handleExitActAs() {
-    setActAsStopping(true);
-    try { await stopActAs(); } finally { setActAsStopping(false); }
-  }
   const account  = accounts[0];
   const name     = account?.name ?? "User";
   const email    = account?.username ?? "";
@@ -469,8 +464,9 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
 
               {/* Tools (Neil, Oct 25 2026): Act As, Build Mode and Testing
                   under one label, each row only for the
-                  people who can use it - components/ToolsMenu.jsx. The sticky
-                  orange banner below still offers Exit Act As everywhere. */}
+                  people who can use it - components/ToolsMenu.jsx. The orange
+                  Act As bar across the top (ActAsBar.jsx) still offers Exit
+                  Act As everywhere. */}
               <ToolsSection onClose={() => setOpen(false)} onOpenActAs={openActAs} />
 
               <div className="hud-divider" />
@@ -483,28 +479,8 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
       </div>
     </header>
 
-    {/* Persistent, hard-to-miss reminder that this is impersonation, not the
-        real signed-in identity - sits under the header on every screen for
-        the whole session, not just the profile menu (Jul 2026). */}
-    {actingAs && (
-      <div style={{
-        position: 'sticky', top: 56, zIndex: 105, display: 'flex', alignItems: 'center',
-        justifyContent: 'center', gap: 10, padding: '7px 16px',
-        background: 'linear-gradient(var(--wk-live-tint), var(--wk-live-tint)) var(--wk-card)', borderBottom: '1px solid var(--wk-live-line)',
-        fontFamily: 'Inter, sans-serif', fontSize: 13, color: 'var(--ink)', flexWrap: 'wrap', textAlign: 'center',
-      }}>
-        <UserCog size={13} style={{ color: 'var(--wk-live)', flexShrink: 0 }} />
-        <span>You're acting as <strong>{actingAs.targetName}</strong> ({actingAs.targetEmail}) - actions you take are attributed to them.</span>
-        <button onClick={handleExitActAs} disabled={actAsStopping}
-          style={{
-            background: 'var(--wk-live-ink)', color: 'var(--wk-live-on)', border: 'none', borderRadius: 6,
-            padding: '3px 10px', fontSize: 12, fontWeight: 700, cursor: actAsStopping ? 'default' : 'pointer',
-            fontFamily: 'inherit', flexShrink: 0,
-          }}>
-          {actAsStopping ? 'Exiting…' : 'Exit Act As'}
-        </button>
-      </div>
-    )}
+    {/* Act As is no longer a strip under the header: components/ActAsBar.jsx,
+        across the top of the window (Neil, 12/02/2026). */}
 
     {myProfileOpen && (
       <MyProfileModal key={String(myProfileOpen)} onClose={() => setMyProfileOpen(false)} focusEmail={myProfileOpen === 'email'}

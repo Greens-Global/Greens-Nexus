@@ -251,7 +251,8 @@ export function entityOptions(entities, { showHistorical = false, keep = [] } = 
 
 // One entity, several, or all of them - searchable from inside the dropdown
 // (Charmi, Sep 25: "search the entity directly from the drop-down").
-export function EntitiesPicker({ entities, value, onChange, limited = false, showHistorical = false, align = 'left' }) {
+// `fold` false keeps the words on a crowded bar (Loans, 12/02/2026: the filters are the point of that bar).
+export function EntitiesPicker({ entities, value, onChange, limited = false, showHistorical = false, align = 'left', fold = true }) {
   const [open, setOpen, ref] = usePopover();
   const options = useMemo(() => entityOptions(entities, { showHistorical, keep: value }), [entities, showHistorical, value]);
   const one = value.length === 1 ? entities.find((e) => e.code === value[0]) : null;
@@ -262,7 +263,7 @@ export function EntitiesPicker({ entities, value, onChange, limited = false, sho
       <button type="button" style={button(value.length > 0)} onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open} aria-label="Entities" title={label}>
         <Building2 size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
         {/* As wide as "All Entities" whatever is picked (10/27 call, item 09). */}
-        <PickText text={label} base={all} />
+        <PickText text={label} base={all} fold={fold} />
         <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
       </button>
       {/* Chat 10/26, item 12 (Charmi: "Move the Done button on TOP"; Neil: "So
@@ -560,6 +561,33 @@ export function AccountsPicker({ accounts, value, onChange, showHistorical = fal
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Totals add up the picked accounts only.{showHistorical ? '' : ' Customize > Show historical accounts lists the (H) ones too.'}</span>
           <button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setOpen(false)}>Done</button>
         </div>
+      </PopoverPanel>
+    </div>
+  );
+}
+
+// A plain multi-select over a list of names, drawn like the Entities and
+// Accounts pickers (Loans' Lender filter, Neil 12/02/2026: "it should just be
+// a filter at the top bar"). `values` are the names to offer; a picked name no
+// longer in the list still shows, so it can be unticked.
+//   <ValuesPicker values={['Chase', 'Wells Fargo']} value={picked} onChange={setPicked} allLabel="All Lenders" noun="lenders" ariaLabel="Lenders" />
+export function ValuesPicker({ values, value, onChange, allLabel, noun, ariaLabel, placeholder = 'Search', empty = 'Nothing to pick yet.', Icon = ListFilter, align = 'left', fold = true }) {
+  const [open, setOpen, ref] = usePopover();
+  const options = useMemo(() => {
+    const list = [...new Set([...(values || []), ...value])].sort((a, b) => a.localeCompare(b, 'en-US', { sensitivity: 'base' }));
+    return list.map((v) => ({ code: v, name: '' }));
+  }, [values, value]);
+  const label = !value.length ? allLabel : value.length === 1 ? value[0] : `${value.length} ${noun}`;
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button type="button" style={button(value.length > 0)} onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} title={label}>
+        <Icon size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+        <PickText text={label} base={allLabel} fold={fold} />
+        <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+      </button>
+      <PopoverPanel anchor={ref} open={open} setOpen={setOpen} align={align} role="listbox" aria-label={ariaLabel} aria-multiselectable="true" style={fillPanel(360)}>
+        <OptionList options={options} value={value} onChange={onChange} allLabel={allLabel} fill placeholder={placeholder} empty={empty}
+          searchEnd={<button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px', flexShrink: 0 }} onClick={() => setOpen(false)}>Done</button>} />
       </PopoverPanel>
     </div>
   );
