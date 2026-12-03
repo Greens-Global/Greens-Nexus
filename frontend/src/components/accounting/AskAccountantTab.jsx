@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { crisisCheck } from '../../lib/crisisSupport';
-import { MessageCircleQuestion, Plus, Send, Settings, Trash2, X } from 'lucide-react';
+import { CalendarDays, ListChecks, MessageCircleQuestion, Plus, Send, Settings, Trash2, UserRound, X } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount, { formatAmount } from './Amount';
-import { BarMore, BarSearch, ControlBar, CustomizeButton, DENSITIES, EntityPicker, ExportMenu, Pager, SyncButton, control, fitSelect, widest } from './reportControls';
+import { BarMore, BarSearch, ControlBar, CustomizeButton, DENSITIES, EntityPicker, ExportMenu, MenuPicker, Pager, SyncButton, control } from './reportControls';
 import { useCustomizePrefs, useFitHeight, usePaged } from './tableHooks';
 import { useTableSync } from './tableSync';
 import { useAccountingPrefs } from './prefs';
@@ -18,10 +18,9 @@ import { linesFile } from './linesExport';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } from './AskAccountantDialog';
-import { AWAITING, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
+import { AWAITING, FieldCell, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
 import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
-import { DateField } from '../../tasks/components';
-import { pill } from './dashboard/Bits';
+import { Avatar, DateField } from '../../tasks/components';
 import FullScreenButton, { useFullScreen } from '../FullScreenButton';
 import { dialog } from '../../ui/dialog';
 import { isBypassing } from '../../lib/dialogGuard';
@@ -107,37 +106,55 @@ export const lineText = (r) => r.memo || r.description || '';
 // box under its header (Neil: "a search box at the top of every column,
 // critical") and the export. `num` columns filter with =, >, <, >=, <=,
 // Between (OpFilter, as in Ledger Search).
+//
+// Neil, 12/02/2026: "all the entry fields should be there as columns" - every
+// field Ledger Search shows for a line is a column here (the rarer ones start
+// hidden, one tick away under Columns). Memo is the LINE memo, the one field
+// that may go back to Intacct (a bookkeeper-approved change, AmaReclass.jsx);
+// Description is the entry's own; Nexus Note never leaves Nexus.
 export const GRID_COLUMNS = [
   { key: 'date', label: 'Date', text: (r) => (r.date ? formatDate(r.date) : ''), placeholder: 'MM/DD/YYYY' },
-  { key: 'description', label: 'Description', text: lineText, width: 280 },
+  { key: 'memo', label: 'Memo', text: (r) => r.memo || '', width: 280 },
+  { key: 'description', label: 'Description', text: (r) => r.description || '', width: 240 },
   // Item 05 (chat triage 10/27): right after Date and Description.
   { key: 'amount', label: 'Amount', num: true, text: (r) => Number(r.amount) || 0 },
   { key: 'question', label: 'Question', text: (r) => r.question || '', width: 240 },
   { key: 'askedBy', label: 'Asked By', text: (r) => person(r.askedByName, r.askedBy) },
   { key: 'entity', label: 'Entity', text: (r) => r.entityCode || '' },
   { key: 'entry', label: 'Entry', text: (r) => r.entryNo || '' },
+  { key: 'docNo', label: 'Doc No', text: (r) => r.docNo || '', off: true },
   // CR-13: the Account column always read "Ask My Accountant"; Other Side is
   // what the money came from or went to (Charmi, 31:36).
   ...(AMA_SHOW_ACCOUNT_COLUMN ? [{ key: 'account', label: 'Account', text: (r) => `${r.accountNo || ''} ${r.accountTitle || ''}`.trim(), width: 200 }] : []),
   { key: 'otherSide', label: 'Other Side', text: (r) => otherSideText(r.otherSide), width: 220 },
   { key: 'department', label: 'Department', text: (r) => r.department || '', width: 150 },
   { key: 'vendor', label: 'Vendor', text: (r) => r.vendor || '', width: 170 },
+  { key: 'customer', label: 'Customer', text: (r) => r.customer || '', width: 170 },
+  { key: 'employee', label: 'Employee', text: (r) => r.employee || '', width: 160 },
+  { key: 'item', label: 'Item', text: (r) => r.item || '', width: 140, off: true },
+  { key: 'project', label: 'Project-Job', text: (r) => r.project || '', width: 170, off: true },
   { key: 'custom', label: 'Custom', text: (r) => r.custom || '', width: 150 },
-  { key: 'notes', label: 'Notes', text: (r) => r.note || '', width: 180 },
-  { key: 'reclass', label: 'GL Reclass', text: (r) => (r.reclass ? `${r.reclass.toAccount} ${reclassLabel(r.reclass)}` : '') },
+  { key: 'journal', label: 'Journal', text: (r) => r.journal || '', off: true },
+  { key: 'debit', label: 'Debit', num: true, text: (r) => Number(r.debit) || 0, off: true },
+  { key: 'credit', label: 'Credit', num: true, text: (r) => Number(r.credit) || 0, off: true },
+  // Kept in Nexus only - never sent to Intacct (Neil, 12/02/2026); the Memo is what goes back.
+  { key: 'notes', label: 'Nexus Note', text: (r) => r.note || '', width: 180 },
+  { key: 'reclass', label: 'Proposed Change', text: (r) => (r.reclass ? `${changeSummary(r.reclass)} ${reclassLabel(r.reclass)}` : '') },
   { key: 'accountant', label: 'Accountant', text: (r) => person(r.accountantName, r.accountant) },
   { key: 'status', label: 'Status', text: statusText },
   { key: 'lastReply', label: 'Last Reply', text: (r) => (r.lastReplyAt ? formatDateTime(r.lastReplyAt) : '') },
 ];
 export const COLUMNS = GRID_COLUMNS.map((c) => c.label);
 
+const WIDE = new Set(['question', 'memo', 'description']);
+
 // The grid's columns for the standard table view (10/23 meeting, item 01):
 // the date and the amount typed for the rules, the newest lines first.
 const AMA_VIEW_COLUMNS = GRID_COLUMNS.map((c) => {
   if (c.key === 'date') return { ...c, type: 'date', value: (r) => r.date || '' };
-  if (c.key === 'amount') return { ...c, type: 'amount', value: (r) => Number(r.amount) || 0, text: (r) => formatAmount(r.amount), exportAs: [{ label: 'Amount', num: true, width: 120, get: (r) => Number(r.amount) || 0 }] };
+  if (c.num) return { ...c, type: 'amount', value: (r) => Number(r[c.key]) || 0, text: (r) => formatAmount(r[c.key]), exportAs: [{ label: c.label, num: true, width: 120, get: (r) => Number(r[c.key]) || 0 }] };
   if (c.key === 'lastReply') return { ...c, sortBy: (r) => r.lastReplyAt || '' };
-  return { ...c, exportAs: [{ label: c.label, width: c.key === 'question' || c.key === 'description' ? 260 : 120, get: c.text }] };
+  return { ...c, exportAs: [{ label: c.label, width: WIDE.has(c.key) ? 260 : 120, get: c.text }] };
 });
 const AMA_SORT = { col: 'date', dir: 'desc' };
 
@@ -152,7 +169,7 @@ export function visibleRows(rows, { status = 'Open', mine = 'all', me = '', text
   const q = text.trim().toLowerCase();
   return (rows || []).filter((r) => (status === 'All' || r.status === status)
     && (mine === 'all' || !MINE[mine] || MINE[mine](r, me))
-    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.party, r.department, r.vendor, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, String(r.amount), r.note, otherSideText(r.otherSide)]
+    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.party, r.department, r.vendor, r.customer, r.employee, r.item, r.project, r.docNo, r.journal, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, String(r.amount), r.note, otherSideText(r.otherSide)]
       .some((v) => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -173,7 +190,7 @@ export function exportTable(rows, { from, to }) {
     title: 'Ask My Accountant',
     period: `${formatDate(from)} - ${formatDate(to)}`.replace(/\//g, '-'),
     subtitle: `${rows.length} ${rows.length === 1 ? 'line' : 'lines'} · ${formatDate(from)} - ${formatDate(to)}`,
-    columns: GRID_COLUMNS.map((c) => ({ label: c.label, num: !!c.num, width: c.key === 'question' || c.key === 'description' ? 260 : 120 })),
+    columns: GRID_COLUMNS.map((c) => ({ label: c.label, num: !!c.num, width: WIDE.has(c.key) ? 260 : 120 })),
     rows: rows.map((r) => GRID_COLUMNS.map((c) => c.text(r))),
     totals: null,
   };
@@ -222,7 +239,7 @@ export function SplitCharges({ row, canMove, busy, onMove }) {
 }
 
 // ── The side panel: the line, the thread, a reply ───────────────────────────
-export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onReclass }) {
+export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onReclass, canMoveGl = true }) {
   const isThread = row.kind === 'thread';
   const [thread, setThread] = useState(null);
   const [error, setError] = useState('');
@@ -291,14 +308,14 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
             {row.otherSide?.all?.length > 0 && (
               <div style={{ fontSize: 13, marginTop: 4 }}><strong>Other Side: </strong><OtherSideCell side={{ ...row.otherSide, shown: row.otherSide.all }} /></div>
             )}
-            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Notes: </strong>{row.note}</div>}
+            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
               {t.entryId && (
                 <button type="button" className="acct-drill" onClick={() => setEntry({ id: t.entryId, no: t.entryNo })} style={{ fontSize: 13 }}>
                   Open the Journal Entry
                 </button>
               )}
-              {onReclass && <ReclassCell row={row} onOpen={onReclass} />}
+              {onReclass && <ReclassCell row={row} canMoveGl={canMoveGl} onOpen={onReclass} />}
             </div>
           </div>
           {isThread && <SplitCharges row={row} canMove={canClose} busy={busy}
@@ -326,25 +343,31 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
                 Asked by <strong>{person(thread.askedByName, thread.askedBy)}</strong> · Accountant <strong>{person(thread.accountantName, thread.accountant)}</strong>
                 {thread.movedToAccount ? <> · Moved To Account <strong>{thread.movedToAccount}</strong></> : null}
               </div>
-              <ol aria-label="Thread" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
-                {(thread.messages || []).map((m) => (
-                  <li key={m.id} style={m.kind === 'event'
-                    ? { fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }
-                    : { border: '1px solid var(--border-color)', borderRadius: 10, padding: '8px 10px', background: m.author === thread.accountant ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)' }}>
-                    {m.kind === 'event' ? (
-                      <span>{person(m.authorName, m.author)} - {m.body} · {formatDateTime(m.at)}</span>
-                    ) : (
-                      <>
-                        <div style={{ display: 'flex', gap: 8, fontSize: 12, color: 'var(--text-muted)', marginBottom: 3 }}>
-                          <strong style={{ color: 'var(--text-primary)' }}>{person(m.authorName, m.author)}</strong>
-                          {m.kind === 'question' && <span>asked</span>}
+              {/* Every reply and update carries its person's picture (Neil, 12/02/2026: "no profile picture on the replies and updates"),
+                  rows parted by space and hairlines - no bubble around each message. */}
+              <ol aria-label="Thread" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid' }}>
+                {(thread.messages || []).map((m, i) => {
+                  const who = person(m.authorName, m.author);
+                  const role = m.author && m.author === thread.accountant ? 'Accountant' : m.kind === 'question' ? 'asked' : '';
+                  return m.kind === 'event' ? (
+                    <li key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 12, color: 'var(--text-muted)', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
+                      <Avatar email={m.author} name={who} size={18} />
+                      <span style={{ minWidth: 0 }}><span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{who}</span> - {m.body} · {formatDateTime(m.at)}</span>
+                    </li>
+                  ) : (
+                    <li key={m.id} style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', gap: 10, padding: '10px 0', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
+                      <Avatar email={m.author} name={who} size={28} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 12, color: 'var(--text-muted)', marginBottom: 2, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{who}</strong>
+                          {role && <span>{role}</span>}
                           <span style={{ marginLeft: 'auto' }}>{formatDateTime(m.at)}</span>
                         </div>
                         <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.body}</div>
-                      </>
-                    )}
-                  </li>
-                ))}
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
             </>
           )}
@@ -630,6 +653,9 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const accountsText = (data?.accounts || []).map((a) => `${a.code}${a.title ? ` ${a.title}` : ''}`).join(', ');
 
   const amaCodes = new Set((data?.accounts || []).map((a) => a.code));
+  // Every field of a line can be proposed for change (Neil, 12/02/2026); only
+  // a line on an Ask My Accountant account may move to another GL.
+  const changeOf = (r) => (r.entryId || r.entryNo ? setReclassing : undefined);
   const bookkeeper = !!data?.isBookkeeper;
   // CR-13 rework: the push edits the original entry, a few lines at a time.
   const reclassMode = data?.reclassMode || AMA_RECLASS_MODE_DEFAULT;
@@ -672,24 +698,25 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         Lines parked on the Ask My Accountant account, and questions asked on any ledger line, until the accountant says where they belong.
       </p>
 
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
-        <div role="tablist" aria-label="Status" className="scroll-tabs" style={{ display: 'inline-flex', gap: 6 }}>
-          {STATUS_FILTERS.map((s) => (
-            <button key={s} type="button" role="tab" aria-selected={status === s} onClick={() => setStatus(s)} style={pill(status === s)}>
-              {s} <span style={{ opacity: 0.8 }}>{counts[s] ?? (loading ? '' : 0)}</span>
-            </button>
-          ))}
-        </div>
-        <BarMore level={2} active={entity ? 1 : 0}>
+      {/* Export: the far right of the row, never in More (Neil, 12/02/2026), with PDF beside Excel and CSV. */}
+      <ControlBar keepWords style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!rows.length} items={[
+          { key: 'excel', label: 'Excel', hint: 'The lines on screen, amounts as numbers', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+          { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+          { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ...(bookkeeper && reclassMode === 'new_entry' ? [{ key: 'intacct', label: 'Intacct Import File', hint: 'The approved GL reclasses recorded for import', onPick: importFile, busy: busy === 'intacct' }] : []),
+        ]} />
+      )}>
+        {/* One dropdown, not four chips (Neil, 12/02/2026: "removing the chips and putting them into a dropdown so we get more room"). */}
+        <MenuPicker ariaLabel="Status" value={status} onChange={setStatus} Icon={ListChecks}
+          options={STATUS_FILTERS.map((st) => ({ value: st, label: st === 'All' ? 'All Lines' : st, count: counts[st] ?? (loading ? '' : 0) }))} />
+        {/* Always on the row (Neil, 12/02/2026: "no entities filter on the navigation bar") - never in More. */}
         <EntityPicker entities={entities} value={entity} onChange={setEntity} noneLabel={limited ? 'My Entities' : 'All Entities'} showHistorical={custom.showHistorical} ariaLabel="Entity" />
-        </BarMore>
         {/* Round 3 (UI test 10/24: two lines at 1100): the dates are the third to move into More, Sync the fourth, Export the fifth. */}
         <BarMore level={3}>
         {/* Item 04 (chat triage 10/27): Current Month / Previous Month / Custom, MM/DD/YYYY boxes. */}
-        <select value={period.key} onChange={(e) => pickPeriod(e.target.value)} aria-label="Period" title={`Lines dated ${formatDate(from)} - ${formatDate(to)}`}
-          style={{ ...control, ...fitSelect(AMA_PERIODS.find((p) => p.key === period.key)?.label, { base: widest(AMA_PERIODS.map((p) => p.label)) }) }}>
-          {AMA_PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-        </select>
+        <MenuPicker ariaLabel="Period" value={period.key} onChange={pickPeriod} Icon={CalendarDays} title={`Lines dated ${formatDate(from)} - ${formatDate(to)}`}
+          options={AMA_PERIODS.map((p) => ({ value: p.key, label: p.label }))} />
         {period.key === 'custom' && (
           <>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
@@ -705,16 +732,15 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         </BarMore>
         {/* 10/23 meeting, item 02 (fix 10/24): the list as wide as the choice, the search an icon until used. */}
         <BarMore level={2} active={mine !== 'all' ? 1 : 0}>
-        <select value={mine} onChange={(e) => setMine(e.target.value)} aria-label="Whose" style={{ ...control, ...fitSelect(WHOSE[mine], { base: widest(Object.values(WHOSE)) }) }}>
-          {Object.entries(WHOSE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        <MenuPicker ariaLabel="Whose" value={mine} onChange={setMine} Icon={UserRound} active={mine !== 'all'}
+          options={Object.entries(WHOSE).map(([k, v]) => ({ value: k, label: v }))} />
         </BarMore>
         <BarSearch value={text} onChange={setText} label="Filter questions" placeholder="Filter questions" width={200} />
         <TableViewBar view={view} />
         <div className="acct-bar-end">
           {/* Item 05 (chat triage 10/27): the side menu out of the way, kept per person. */}
-          <FullScreenButton on={fullScreen} onToggle={toggleFullScreen} className="secondary-btn" style={{ fontSize: 13, height: 30, padding: '0 10px' }} />
           <BarMore level={4}>
+          <FullScreenButton on={fullScreen} onToggle={toggleFullScreen} labelClass="acct-bar-label" style={{ ...control, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} />
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
           <BarMore level={1}>
@@ -729,13 +755,6 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
               <Settings size={14} /> <span className="acct-bar-label">Settings</span>
             </button>
           )}
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!rows.length} items={[
-            { key: 'excel', label: 'Excel', hint: 'The lines on screen, amounts as numbers', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-            ...(bookkeeper && reclassMode === 'new_entry' ? [{ key: 'intacct', label: 'Intacct Import File', hint: 'The approved GL reclasses recorded for import', onPick: importFile, busy: busy === 'intacct' }] : []),
-          ]} />
           </BarMore>
         </div>
       </ControlBar>
@@ -812,13 +831,22 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                         entry: <td style={w('entry', nowrap)}>{r.entryNo || dash}</td>,
                         account: <td style={w('account')} title={`${r.accountNo} ${r.accountTitle}`}><span className="acct-code">{r.accountNo}</span>{r.accountTitle}</td>,
                         otherSide: <td style={w('otherSide', { ...ellipsis, maxWidth: 260 })}><OtherSideCell side={r.otherSide} /></td>,
-                        description: <td style={w('description')} title={[lineText(r), r.memo && r.description && r.description !== r.memo ? `Entry: ${r.description}` : ''].filter(Boolean).join('\n')}>{lineText(r) || dash}</td>,
-                        department: <td style={w('department')} title={r.department || undefined}>{r.department || dash}</td>,
-                        vendor: <td style={w('vendor')} title={r.vendor || undefined}>{r.vendor || dash}</td>,
+                        memo: <td style={w('memo', { ...ellipsis, maxWidth: 320 })} title={r.memo || undefined}><MemoCell row={r} onOpen={changeOf(r)} /></td>,
+                        description: <td style={w('description')} title={r.description || undefined}>{r.description || dash}</td>,
+                        docNo: <td style={w('docNo', nowrap)}>{r.docNo || dash}</td>,
+                        customer: <td style={w('customer', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="customer" text={r.customer || ''} onOpen={changeOf(r)} /></td>,
+                        employee: <td style={w('employee', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="employee" text={r.employee || ''} onOpen={changeOf(r)} /></td>,
+                        item: <td style={w('item', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="item" text={r.item || ''} onOpen={changeOf(r)} /></td>,
+                        project: <td style={w('project', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="project" text={r.project || ''} onOpen={changeOf(r)} /></td>,
+                        journal: <td style={w('journal', nowrap)}>{r.journal || dash}</td>,
+                        debit: <td style={w('debit', num)}>{Number(r.debit) ? <Amount value={r.debit} /> : dash}</td>,
+                        credit: <td style={w('credit', num)}>{Number(r.credit) ? <Amount value={r.credit} /> : dash}</td>,
+                        department: <td style={w('department', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="department" text={r.department || ''} onOpen={changeOf(r)} /></td>,
+                        vendor: <td style={w('vendor', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="vendor" text={r.vendor || ''} onOpen={changeOf(r)} /></td>,
                         custom: <td style={w('custom')} title={r.custom || undefined}>{r.custom || dash}</td>,
                         amount: <td style={w('amount', num)}><Amount value={r.amount} /></td>,
                         notes: <td style={w('notes', {})}><NoteCell key={`${r.id}:${r.note}`} row={r} onSaved={noteSaved} /></td>,
-                        reclass: <td style={w('reclass', {})}>{amaCodes.has(r.accountNo) ? <ReclassCell row={r} onOpen={setReclassing} /> : dash}</td>,
+                        reclass: <td style={w('reclass', {})}>{amaCodes.has(r.accountNo) || r.reclass ? <ReclassCell row={r} canMoveGl={amaCodes.has(r.accountNo)} onOpen={setReclassing} /> : dash}</td>,
                         question: <td style={w('question')} title={r.question}>{r.question || <span style={muted}>Not Asked Yet</span>}</td>,
                         askedBy: <td style={w('askedBy', nowrap)}>{person(r.askedByName, r.askedBy) || dash}</td>,
                         accountant: <td style={w('accountant', nowrap)}>{person(r.accountantName, r.accountant) || dash}</td>,
@@ -836,10 +864,10 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
       )}
 
       {open && <ThreadPanel key={open.id} row={all.find((r) => r.id === open.id) || open} me={me} canEdit={editor} onClose={() => setOpen(null)} onChanged={load} onAsk={(r) => setAsking(r)}
-        onReclass={amaCodes.has(open.accountNo) ? setReclassing : undefined} />}
+        onReclass={changeOf(open)} canMoveGl={amaCodes.has(open.accountNo)} />}
       {reclassing && (
         <ReclassDialog key={reclassing.id} row={all.find((r) => r.id === reclassing.id) || reclassing} side={(all.find((r) => r.id === reclassing.id) || reclassing).otherSide}
-          isBookkeeper={bookkeeper} pushToIntacct={!!data?.pushToIntacct} reclassMode={reclassMode} onClose={() => setReclassing(null)} onSaved={(rv) => reclassSaved(reclassing, rv)} />
+          isBookkeeper={bookkeeper} pushToIntacct={!!data?.pushToIntacct} reclassMode={reclassMode} canMoveGl={amaCodes.has(reclassing.accountNo)} onClose={() => setReclassing(null)} onSaved={(rv) => reclassSaved(reclassing, rv)} />
       )}
       {pushing && (
         <PushBatchDialog rows={awaiting} limit={data?.pushBatchLimit || AMA_PUSH_BATCH_LIMIT_DEFAULT} live={!!data?.pushToIntacct}

@@ -31,6 +31,11 @@ function ReviewRow({ review, people, closed, busy, onDecide, onRemove }) {
         {review.url && <> - <a href={review.url} target="_blank" rel="noreferrer" style={{ color: C.emerald700 }}>{review.source === 'yelp' ? 'Open on Yelp' : 'Open on Google'}</a></>}
       </div>
       <p style={{ fontSize: FS.read, color: C.gray900, margin: '4px 0 8px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{review.text}</p>
+      {review.notEligible?.length > 0 && (
+        <p style={{ fontSize: FS.body, color: C.amber700, margin: '0 0 8px' }}>
+          Names {review.notEligible.join(' and ')}, who {review.notEligible.length === 1 ? 'is' : 'are'} not eligible - add them in Settings to count it.
+        </p>
+      )}
       {review.mentions.map((m) => (
         <div key={m.employeeId} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '4px 0', fontSize: FS.body }}>
           <span style={{ fontWeight: 600, color: C.gray900 }}>{m.name}</span>
@@ -207,7 +212,11 @@ export default function ReviewBonusPage({ onNavigate, alerts, insights, onClearA
             <p style={{ ...line, fontSize: FS.body, color: C.gray500, padding: '20px 0' }}>
               {closed ? 'No mentions were confirmed for this month.'
                 : data.people.length ? 'No 5-star review names a team member in this month.'
-                : 'No one is eligible yet, so there are no names to look for.'}
+                : perms.canEditListing ? 'No one is eligible yet, so there are no names to look for. Pick the departments or people who earn the bonus in Settings.'
+                : 'No one is eligible yet, so there are no names to look for. Someone with full Marketing access picks who earns the bonus.'}
+              {!closed && !data.people.length && perms.canEditListing && (
+                <button type="button" className="secondary-btn" style={{ marginLeft: 12 }} onClick={() => setSheet('settings')}>Pick Who Is Eligible</button>
+              )}
             </p>
           )}
           {data.others.length > 0 && (

@@ -29,6 +29,7 @@
 // objects, macros, SmartArt, content controls' logic, drop caps, kerning.
 
 import { slugifyToken } from './mergeFieldTypes';
+import { lineFactor } from './wordFonts';
 
 const NS = {
   w: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
@@ -301,11 +302,7 @@ function marksFor(props, link, change = null) {
 }
 
 // ── paragraph properties (w:pPr) -> paragraph attrs ─────────────────────────
-// Word's single line spacing is the font's own line height, not 1.0 - a
-// browser's `line-height: normal`, about 1.2 for the fonts Word ships with.
-// shortcut: every "auto" multiple is scaled by that 1.2, upgrade to measuring
-// the real font metrics if a document ever needs it exact.
-const LINE_NORMAL = 1.2;
+// A line-spacing multiple is scaled by the font's own single line (lib/wordFonts.js).
 
 function paraPropsFrom(pPr, inherited = {}) {
   if (!pPr) return { ...inherited };
@@ -319,12 +316,19 @@ function paraPropsFrom(pPr, inherited = {}) {
   if (spacing) {
     const before = twipsPt(attr(spacing, 'w', 'before')); if (before != null) out.spacingBefore = round1(before);
     const after = twipsPt(attr(spacing, 'w', 'after')); if (after != null) out.spacingAfter = round1(after);
+    // "Auto" spacing (text pasted from a web page) is 14pt, whatever before / after say.
+    const on = (name) => { const v = attr(spacing, 'w', name); return v == null ? undefined : !/^(0|false|off)$/.test(v); };
+    const autoBefore = on('beforeAutospacing'); if (autoBefore !== undefined) out.autoBefore = autoBefore;
+    const autoAfter = on('afterAutospacing'); if (autoAfter !== undefined) out.autoAfter = autoAfter;
+    if (out.autoBefore) out.spacingBefore = 14;
+    if (out.autoAfter) out.spacingAfter = 14;
     const line = attr(spacing, 'w', 'line');
     if (line != null && line !== '') {
       const rule = attr(spacing, 'w', 'lineRule') || 'auto';
       const n = parseFloat(line);
       if (Number.isFinite(n) && n > 0) {
-        out.lineHeight = rule === 'auto' ? String(Math.round((n / 240) * LINE_NORMAL * 100) / 100) : `${round1(n / 20)}pt`;
+        // A multiple waits for the paragraph's font (paragraphAttrsFrom); exact / at least is points.
+        if (rule === 'auto') { out.lineMultiple = n / 240; delete out.lineHeight; } else { out.lineHeight = `${round1(n / 20)}pt`; delete out.lineMultiple; }
       }
     }
   }
@@ -343,6 +347,7 @@ function paraPropsFrom(pPr, inherited = {}) {
   const fill = shd && attr(shd, 'w', 'fill');
   if (fill && fill !== 'auto') out.backgroundColor = `#${fill}`;
   const pbb = toggle(pPr, 'pageBreakBefore'); if (pbb !== undefined) out.pageBreakBefore = pbb;
+  const cs = toggle(pPr, 'contextualSpacing'); if (cs !== undefined) out.contextualSpacing = cs;
   // Tab stops (w:tabs, positions from the page margin in twips). A style's
   // stops are inherited; a paragraph's "clear" takes one of them away.
   const tabsEl = firstChild(pPr, 'w', 'tabs');
@@ -362,11 +367,15 @@ function paraPropsFrom(pPr, inherited = {}) {
   return out;
 }
 
-function paragraphAttrsFrom(props, { isListItem } = {}) {
+function paragraphAttrsFrom(props, { isListItem, font, size } = {}) {
   const attrs = { textAlign: props.align || null };
+  if (font) attrs.textFont = font;
+  if (size) attrs.textSize = size;
   if (props.spacingBefore) attrs.spacingBefore = props.spacingBefore;
   if (props.spacingAfter != null) attrs.spacingAfter = props.spacingAfter;
-  if (props.lineHeight) attrs.lineHeight = props.lineHeight;
+  // A paragraph that says nothing is single spaced in Word (the editor's page default is looser).
+  if (props.lineHeight && !props.lineMultiple) attrs.lineHeight = props.lineHeight;
+  else attrs.lineHeight = String(Math.round((props.lineMultiple || 1) * lineFactor(font) * 1000) / 1000);
   if (props.backgroundColor) attrs.backgroundColor = props.backgroundColor;
   if (Array.isArray(props.tabStops) && props.tabStops.length) attrs.tabStops = props.tabStops;
   // A list paragraph's indent is the list's own (Word's "List Paragraph" says
@@ -406,10 +415,14 @@ function readNumbering(numberingXmlText) {
       const fmtEl = firstChild(lvlEl, 'w', 'numFmt');
       const fmt = fmtEl && attr(fmtEl, 'w', 'val');
       const startEl = firstChild(lvlEl, 'w', 'start');
+      const ind = firstChild(firstChild(lvlEl, 'w', 'pPr'), 'w', 'ind');
+      const markFonts = firstChild(firstChild(lvlEl, 'w', 'rPr'), 'w', 'rFonts');
       perLevel[ilvl] = {
         kind: fmt === 'bullet' ? 'bullet' : 'ordered',
         type: NUM_FMT_TYPE[fmt] || null,   // decimal and everything else count 1, 2, 3
         start: startEl ? parseInt(attr(startEl, 'w', 'val'), 10) : 1,
+        left: ind ? twipsPt(attr(ind, 'w', 'left') ?? attr(ind, 'w', 'start')) : null,   // where the text starts, pt from the margin
+        markFont: markFonts ? (attr(markFonts, 'w', 'ascii') || attr(markFonts, 'w', 'hAnsi')) : null,   // the bullet's own font
       };
     }
     abstractFormats[id] = perLevel;
@@ -422,7 +435,7 @@ function listInfoFor(numId, ilvl, numbering) {
   const perLevel = abstractId && numbering.abstractFormats[abstractId];
   const lvl = (perLevel && perLevel[String(ilvl)]) || { kind: 'bullet', type: null, start: 1 };
   const override = numbering.startOverrides[`${numId}:${ilvl}`];
-  return { numId, ilvl, kind: lvl.kind, type: lvl.type, start: Number.isFinite(override) ? override : lvl.start };
+  return { numId, ilvl, kind: lvl.kind, type: lvl.type, start: Number.isFinite(override) ? override : lvl.start, left: lvl.left ?? null, markFont: lvl.markFont || null };
 }
 
 // ── relationships (word/_rels/document.xml.rels): rId -> target path ──────
@@ -771,10 +784,23 @@ async function paragraphToNode(pEl, ctx) {
     const ilvl = parseInt((ilvlEl && attr(ilvlEl, 'w', 'val')) || '0', 10);
     // numId 0 is Word's "this paragraph is NOT in a list" override.
     if (numId && numId !== '0') listInfo = listInfoFor(numId, ilvl, ctx.numbering);
+    // Where the text starts: the paragraph's own indent, else the list level's, else its style's.
+    const own = paraPropsFrom(pPr, {}).indentLeft;
+    if (listInfo) listInfo.left = own ?? listInfo.left ?? paraProps.indentLeft ?? null;
   }
 
   const level = outlineLevel(styleId, ctx.styles);
-  const attrs = paragraphAttrsFrom(paraProps, { isListItem: !!listInfo });
+  // The paragraph's own font: its first run's, else its paragraph mark's (an empty line).
+  const runStyle = content.find((n) => n.type === 'text')?.marks?.find((m) => m.type === 'textStyle')?.attrs || {};
+  const markProps = runPropsFrom(firstChild(pPr, 'w', 'rPr'), styleRunProps, ctx.styles.theme);
+  const font = runStyle.fontFamily || markProps.fontFamily;
+  const attrs = paragraphAttrsFrom(paraProps, { isListItem: !!listInfo, font, size: runStyle.fontSize || markProps.fontSize });
+  // The item's bullet line: as tall as the bullet's font makes it (Word's Symbol bullet, 1.22).
+  if (listInfo && !(paraProps.lineHeight && !paraProps.lineMultiple)) {
+    // The line height only with the size it is a multiple of (the page's own size would set it otherwise).
+    listInfo.item = { textSize: attrs.textSize || null, markerFont: (listInfo.kind === 'bullet' && listInfo.markFont) || null,
+      markerLine: attrs.textSize ? Math.round((paraProps.lineMultiple || 1) * lineFactor(listInfo.markFont || font) * 1000) / 1000 : null };
+  }
   const wrap = (inline) => (level != null && level >= 0 && level <= 5
     ? { type: 'heading', attrs: { level: level + 1, ...attrs }, content: inline }
     : { type: 'paragraph', attrs, content: inline });
@@ -785,7 +811,9 @@ async function paragraphToNode(pEl, ctx) {
   // transcript's speaker avatar therefore imports beside the name, as Word
   // draws it, not on a line of its own.
   const nodes = content.length || !after.length ? [wrap(content.length ? content : undefined)] : [];
-  return { nodes, listInfo, pageBreaksBefore, after };
+  const spacing = { style: styleId || ctx.styles.defaultParagraphStyleId || '', contextual: !!paraProps.contextualSpacing,
+    autoBefore: !!paraProps.autoBefore, autoAfter: !!paraProps.autoAfter };
+  return { nodes, listInfo, pageBreaksBefore, after, spacing };
 }
 
 // Groups a flat sequence of {node, listInfo} into real nested
@@ -801,13 +829,16 @@ function groupLists(items) {
     const listNode = info.kind === 'bullet'
       ? { type: 'bulletList', content: [] }
       : { type: 'orderedList', attrs: { start: info.start || 1, type: info.type || null }, content: [] };
+    // Word's text position for the level, measured from the list it sits in.
+    const parentLeft = stack.length ? (stack[stack.length - 1].left ?? 0) : 0;
+    if (info.left != null && info.left - parentLeft >= 0) listNode.attrs = { ...listNode.attrs, indent: round1(info.left - parentLeft) };
     if (stack.length) {
       const parentItem = stack[stack.length - 1].listNode.content.slice(-1)[0];
       (parentItem.content ||= []).push(listNode);
     } else {
       out.push(listNode);
     }
-    stack.push({ ilvl: info.ilvl, listNode, kind: info.kind, numId: info.numId });
+    stack.push({ ilvl: info.ilvl, listNode, kind: info.kind, numId: info.numId, left: info.left ?? parentLeft });
   };
 
   for (const item of items) {
@@ -831,7 +862,8 @@ function groupLists(items) {
     top = stack[stack.length - 1];
     // Every block the paragraph produced belongs to the SAME list item - a
     // picture in a bullet stays in that bullet rather than starting a new one.
-    top.listNode.content.push({ type: 'listItem', content: item.nodes });
+    const look = info.item && Object.values(info.item).some((v) => v != null) ? { attrs: info.item } : {};
+    top.listNode.content.push({ type: 'listItem', ...look, content: item.nodes });
   }
   return out;
 }
@@ -905,7 +937,8 @@ async function tableToNode(tblEl, ctx) {
         const w = tcW && (attr(tcW, 'w', 'type') || 'dxa') === 'dxa' ? Math.round(measureInches(attr(tcW, 'w', 'w')) * 96) : 0;
         if (w > 0 && span === 1) attrs.colwidth = [w];
       }
-      const blockNodes = await blocksFromContainer(tcEl, ctx);
+      // Word draws no page break inside a table cell.
+      const blockNodes = (await blocksFromContainer(tcEl, ctx)).filter((n) => n.type !== 'pageBreak');
       const cell = { type: 'tableCell', attrs, content: blockNodes.length ? blockNodes : [{ type: 'paragraph' }] };
       if (vMerge && !continues) open[col] = cell; else delete open[col];
       cells.push(cell);
@@ -914,6 +947,9 @@ async function tableToNode(tblEl, ctx) {
     if (cells.length) rows.push({ type: 'tableRow', content: cells });
   }
   const attrs = tableHasBorders(tblPr, ctx.styles) ? {} : { borders: 'none' };
+  // The cells' left / right margin (Word's default is 5.4pt; a layout table often sets 0).
+  const padX = twipsPt(attr(firstChild(firstChild(tblPr, 'w', 'tblCellMar'), 'w', 'left'), 'w', 'w'));
+  if (padX != null && padX >= 0 && padX <= 72) attrs.cellPadding = round1(padX);
   return { type: 'table', attrs, content: rows };
 }
 
@@ -925,16 +961,38 @@ async function blocksFromContainer(containerEl, ctx) {
   for (const child of Array.from(containerEl.childNodes)) {
     if (child.nodeType !== 1) continue;
     if (isW(child, 'p')) {
-      const { nodes, listInfo, pageBreaksBefore, after } = await paragraphToNode(child, ctx);
+      const { nodes, listInfo, pageBreaksBefore, after, spacing } = await paragraphToNode(child, ctx);
       for (const pb of pageBreaksBefore) flatItems.push({ nodes: [pb], listInfo: null });
-      if (nodes.length) flatItems.push({ nodes, listInfo });
+      if (nodes.length) flatItems.push({ nodes, listInfo, spacing });
       for (const b of after) flatItems.push({ nodes: [b], listInfo: null });
     } else if (isW(child, 'tbl')) {
-      flatItems.push({ nodes: [await tableToNode(child, ctx)], listInfo: null });
+      const table = await tableToNode(child, ctx);
+      // One column, no borders, a cell margin set to 0: text a web page or another
+      // program laid in a column. Word draws it as plain text running across
+      // pages, so it comes in as its paragraphs - a table never splits a page.
+      // No margin set means Word's 5.4pt default: an ordinary table, kept.
+      const cells = table.content.map((r) => r.content);
+      const layoutOnly = table.attrs.borders === 'none' && table.attrs.cellPadding === 0
+        && cells.every((c) => c.length === 1 && !c[0].attrs.colspan && /^(#fff(fff)?)?$/i.test(c[0].attrs.backgroundColor || ''));
+      // Word applies no widow / orphan control inside a table cell, so neither does the page here.
+      const free = (n) => { if (n.type === 'paragraph' || n.type === 'heading') n.attrs = { ...n.attrs, widowControl: false }; (n.content || []).forEach(free); };
+      if (layoutOnly) for (const [cell] of cells) for (const block of cell.content) { free(block); flatItems.push({ nodes: [block], listInfo: null }); }
+      else flatItems.push({ nodes: [table], listInfo: null });
     } else if (isW(child, 'sdt')) {
       const content = firstChild(child, 'w', 'sdtContent');
       if (content) flatItems.push(...(await blocksFromContainer(content, ctx)).map(n => ({ nodes: [n], listInfo: null })));
     }
+  }
+  // Word's "Don't add space between paragraphs of the same style" (w:contextualSpacing,
+  // on every List Paragraph): the space goes between two neighbors of one style.
+  for (let k = 1; k < flatItems.length; k += 1) {
+    const a = flatItems[k - 1]; const b = flatItems[k];
+    if (!a.spacing || !b.spacing) continue;
+    const same = a.spacing.style === b.spacing.style;
+    // Auto spacing is left out between two items of a list, as Word does.
+    const inList = !!(a.listInfo && b.listInfo);
+    if ((same && a.spacing.contextual) || (inList && a.spacing.autoAfter)) a.nodes[a.nodes.length - 1].attrs.spacingAfter = 0;
+    if ((same && b.spacing.contextual) || (inList && b.spacing.autoBefore)) delete b.nodes[0].attrs.spacingBefore;
   }
   return groupLists(flatItems);
 }

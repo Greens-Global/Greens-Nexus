@@ -60,16 +60,22 @@ describe('LoginList', () => {
   });
 
   // Neil, 11/18/2026 (kept 12/01/2026): the sentence is the menu on every width; no
-  // rail of views or departments, no Personal button - Personal is a section of the list.
-  it('the sentence is the menu; Personal sits in the list itself, no rail and no Personal button', () => {
+  // rail of views or departments. Personal is a section of the same list, reached by
+  // the sentence's last phrase, Personal Vault (Pranshu, 12/03/2026).
+  it('the sentence is the menu; Personal Vault is its last phrase, no rail', () => {
     const p = props();
-    render(<LoginList {...p}><button type="button">Personal Section</button></LoginList>);
+    const { rerender } = render(<LoginList {...p}><button type="button">Personal Section</button></LoginList>);
     expect(document.querySelector('[data-rail], .cv-rail, .cv-personal-btn')).toBeNull();
     const sentence = within(document.querySelector('[data-sentence]'));
-    expect(sentence.getAllByRole('button').map((b) => b.textContent)).toEqual(['3 you can open', '1 shared with you', '1 needs attention']);   // a phrase at zero is not shown
+    expect(sentence.getAllByRole('button').map((b) => b.textContent.trim())).toEqual(['3 you can open', '1 shared with you', '1 needs attention', 'Personal Vault']);   // a phrase at zero is not shown
     fireEvent.click(sentence.getByRole('button', { name: '1 needs attention' }));
     expect(p.onView).toHaveBeenCalledWith('attention');
+    expect(screen.queryByRole('button', { name: 'Personal Section' })).toBeNull();    // company logins only
+    fireEvent.click(sentence.getByRole('button', { name: 'Personal Vault' }));
+    expect(p.onView).toHaveBeenCalledWith('personal');
+    rerender(<LoginList {...p} view="personal"><button type="button">Personal Section</button></LoginList>);
     expect(screen.getByRole('button', { name: 'Personal Section' })).toBeTruthy();
+    expect(document.querySelector('[data-login]')).toBeNull();                         // and nothing else
   });
 
   it('a site logo comes through our own cached copy first, never straight from an outside service', () => {

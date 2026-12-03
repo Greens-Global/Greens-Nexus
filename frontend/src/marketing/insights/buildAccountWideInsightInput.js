@@ -10,7 +10,7 @@ import { computeTrackedStats, positionDelta } from '../seo/aggregate'
 import { initialLeads } from '../leads/data'
 import { computeLeadStats, daysInStage } from '../leads/aggregate'
 import { ALL_PROPERTIES } from '../shared/facilities'
-import { ANCHOR_DATE, monthCoverageFraction, thisMonth, lastMonth, todayISO } from '../shared/utils'
+import { ANCHOR_DATE, formatDateUS, monthCoverageFraction, thisMonth, lastMonth, todayISO } from '../shared/utils'
 
 // A self-contained, account-wide "this month vs. last month" snapshot -
 // mirrors shared/alerts.ts's pattern exactly (always the current calendar
@@ -105,7 +105,36 @@ export function buildAccountWideInsightInput(params) {
       }
     : {}
 
+  // Cubby's leads (params.leads, GET /marketing/insights/summary): this month
+  // so far against the same days of last month, the property gap over 90
+  // days, the leads still New. Website traffic has no source then, so
+  // `sessions` is null and the leads rule never talks about it; cost per lead
+  // is real only with real spend over the same days.
+  const realLeads = params.leads?.connected ? params.leads : null
+  const leadFigures = realLeads
+    ? {
+        sessions: null,
+        leads: realLeads.leads,
+        leadToMoveInRate: {
+          current: realLeads.leads.current > 0 ? (realLeads.moveIns.current / realLeads.leads.current) * 100 : 0,
+          previous: realLeads.leads.previous > 0 ? (realLeads.moveIns.previous / realLeads.leads.previous) * 100 : 0,
+        },
+        ...(realAds ? {
+          gaSpend: realLeads.spend,
+          costPerLead: {
+            current: realLeads.leads.current > 0 ? realLeads.spend.current / realLeads.leads.current : 0,
+            previous: realLeads.leads.previous > 0 ? realLeads.spend.previous / realLeads.leads.previous : 0,
+          },
+        } : {}),
+        leadsPeriod: `${formatDateUS(realLeads.prevFrom)} - ${formatDateUS(realLeads.prevTo)}`,
+        propertyRows: realLeads.propertyRows,
+        propertyPeriod: `the last ${realLeads.propertyDays} days`,
+        staleLeads: { count: realLeads.staleNew.count, oldestDays: realLeads.staleNew.oldestDays, days: realLeads.staleNew.days, cubby: true },
+      }
+    : {}
+
   return {
+    generatedOn: realLeads || realAds || real ? todayISO() : ANCHOR_DATE,
     sessions: { current: totals.sessions, previous: prevTotals.sessions },
     organicSessions: { current: totals.organicSessions, previous: prevTotals.organicSessions },
     leads: { current: totals.leads, previous: prevTotals.leads },
@@ -142,5 +171,6 @@ export function buildAccountWideInsightInput(params) {
     reviewBacklog,
     platformRatings,
     ...reputation,
+    ...leadFigures,
   }
 }

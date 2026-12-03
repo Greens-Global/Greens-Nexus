@@ -55,6 +55,9 @@ flagged: a new start date, Annual instead of Monthly) has its old flag
 cleared and its task closed, instead of keeping it forever (AAA Insurance,
 V00037 / 14001: flagged 10/21 as Monthly, since made Annual from 04/2026).
 MRI keeps its rule.
+
+12/02/2026 (Neil, covered periods on MRE): a line still inside a period it
+paid for is never Possibly Ended (_mre_covered).
 """
 import asyncio
 import json
@@ -278,9 +281,28 @@ async def _mre_results(today: date, months: int) -> list[dict]:
         else:
             got = grouped.get(pair, {})
         stale, last = judge(mre_posted(l, got), win, back)
+        if stale and accounting_mre.covers(l) and await _mre_covered(l, got, today):
+            stale = False
         out.append({"id": l["id"], "stale": stale, "lastPaid": last, "entity": l["entityCode"], "window": win,
                     "label": l["vendorName"] or l["vendorId"], "who": l["entityName"] or l["entityCode"]})
     return out
+
+
+async def _mre_covered(line: dict, got: dict, today: date) -> bool:
+    """12/02/2026 (Neil, covered periods): a line that is not monthly is covered
+    for its own length from the month a payment posts, and a renewal paid early
+    starts where the current period ends - so a quiet line can still be inside
+    a period it paid for (an every-24-months bill renewed eight months early).
+    Asked only for a line the window found quiet: one read of the months
+    before this year. A read that fails leaves the flag as the window judged."""
+    from routers import accounting_mre
+    try:
+        earlier = await accounting_mre._cover_payments(_SCOPE, [line], today.year)
+    except Exception as e:  # noqa: BLE001 - the window's verdict stands
+        print(f"[recurring-stale] MRE {line['vendorId']} at {line['entityCode']}: cover not read ({getattr(e, 'detail', None) or type(e).__name__})")
+        return False
+    months = {**earlier.get((line["entityCode"], line["vendorId"]), {}), **(got or {})}
+    return accounting_mre.covered_now(line, mre_posted(line, months), today)
 
 
 def _month_end(key: str) -> str:

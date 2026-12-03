@@ -133,6 +133,28 @@ describe('planBreaks splitting a paragraph by lines', () => {
     expect(plan[0].line.top).toBe(8 * LINE);
   });
 
+  it('in a list, never leaves one line of an item alone at the foot of a sheet (Word\'s widow rule per paragraph)', () => {
+    // Items of 1, 2 and 2 lines; the sheet has room for 2 lines after the block above.
+    const items = [{ top: 0, para: 0 }, { top: 24, para: 1 }, { top: 48, para: 1 }, { top: 72, para: 2 }, { top: 96, para: 2 }]
+      .map((l) => ({ ...l, height: LINE }));
+    const plan = planBreaks([SHEET - 2 * LINE, 5 * LINE], SHEET, undefined, (i) => (i === 1 ? items : null));
+    expect(plan).toHaveLength(1);
+    expect(plan[0].line.top).toBe(24);   // after the one-line item, never inside the two-line one
+  });
+
+  it('a paragraph with widow control off (text Word kept in a table cell) may leave one line alone', () => {
+    const lines = linesOf(3).map((l) => ({ ...l, free: true }));
+    const plan = planBreaks([SHEET - 2 * LINE, 3 * LINE], SHEET, undefined, (i) => (i === 1 ? lines : null));
+    expect(plan[0].line.top).toBe(2 * LINE);   // two lines stay, one goes on, as Word draws it
+  });
+
+  it('a long list whose first item does not fit starts the next sheet and splits on from there', () => {
+    const items = Array.from({ length: 50 }, (_, i) => ({ top: i * LINE, height: LINE, para: Math.floor(i / 2) }));
+    const plan = planBreaks([SHEET - LINE, 50 * LINE], SHEET, undefined, (i) => (i === 1 ? items : null));
+    expect(plan[0]).toEqual({ index: 1, gap: LINE });
+    expect(plan[1].line.top % (2 * LINE)).toBe(0);   // the next split falls between two items
+  });
+
   it('splits a paragraph taller than a whole sheet as many times as it needs', () => {
     // 100 lines = 2400px over 864px sheets of 36 lines: 36 + 36 + 28.
     const plan = planBreaks([2400], SHEET, undefined, () => linesOf(100));

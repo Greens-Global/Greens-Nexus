@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // The standard table view on a screen (10/23 meeting, item 01): the Filters
@@ -178,6 +178,72 @@ describe('the Columns list', () => {
     fireEvent.keyDown(within(list).getByRole('button', { name: /^Move Credit/ }), { key: 'ArrowDown' });
     expect(headings()).toEqual(['Date', 'Credit', 'Customer']);
     expect(within(list).queryByRole('button', { name: /left$/ })).toBeNull();
+  });
+});
+
+describe('dragging a heading', () => {
+  // Neil, 12/02/2026: "add drag on the headers too ... Excel style or better".
+  // jsdom lays nothing out: each heading is given a 100px slot in its order.
+  let rectSpy;
+  beforeEach(() => {
+    rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+      const th = this.closest?.('[data-col]');
+      const i = th ? Array.from(th.parentElement.children).indexOf(th) : 0;
+      const left = th ? i * 100 : 0;
+      const width = th ? 100 : 400;
+      return { left, right: left + width, top: 0, bottom: 300, width, height: 300, x: left, y: 0, toJSON: () => ({}) };
+    });
+  });
+  // The click guard a drag leaves lives one tick (headDrag's swallowClick).
+  afterEach(async () => { rectSpy.mockRestore(); await new Promise((r) => setTimeout(r, 0)); });
+  const label = (key) => within(screen.getByTestId(`th-${key}`)).getByRole('button', { name: /column menu/ });
+  const pointer = (type, x, target = window) => act(() => {
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 10, button: 0 }));
+  });
+
+  it('moves the column to the gap it is dropped in, without opening the menu', async () => {
+    render(<Harness />);
+    expect(headings()).toEqual(['Date', 'Customer', 'Credit']);
+    pointer('pointerdown', 250, label('credit'));
+    pointer('pointermove', 240);
+    pointer('pointermove', 30);
+    expect(document.querySelector('.nx-col-ghost')?.textContent).toMatch(/^Credit/);
+    expect(document.querySelector('.nx-col-drop').style.display).toBe('block');
+    expect(screen.getByTestId('th-credit').classList.contains('nx-col-lifted')).toBe(true);
+    pointer('pointerup', 30);
+    fireEvent.click(label('credit'));
+    expect(headings()).toEqual(['Credit', 'Date', 'Customer']);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.querySelector('.nx-col-ghost')).toBeNull();
+    expect(document.querySelector('.nx-col-drop')).toBeNull();
+    expect(screen.getByText('Unsaved')).toBeTruthy();
+  });
+
+  it('drops after the last column past its middle, shows no line where it already is, and Escape puts it back', async () => {
+    render(<Harness />);
+    pointer('pointerdown', 50, label('date'));
+    pointer('pointermove', 60);
+    expect(document.querySelector('.nx-col-drop').style.display).toBe('none');
+    pointer('pointermove', 280);
+    pointer('pointerup', 280);
+    expect(headings()).toEqual(['Customer', 'Credit', 'Date']);
+
+    pointer('pointerdown', 150, label('credit'));
+    pointer('pointermove', 20);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.querySelector('.nx-col-ghost')).toBeNull();
+    pointer('pointerup', 20);
+    expect(headings()).toEqual(['Customer', 'Credit', 'Date']);
+  });
+
+  it('a press that does not move is still the click that opens the menu', async () => {
+    render(<Harness />);
+    pointer('pointerdown', 150, label('customer'));
+    pointer('pointermove', 152);
+    pointer('pointerup', 152);
+    fireEvent.click(label('customer'));
+    expect(await screen.findByRole('menu')).toBeTruthy();
+    expect(headings()).toEqual(['Date', 'Customer', 'Credit']);
   });
 });
 
