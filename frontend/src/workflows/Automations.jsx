@@ -93,7 +93,7 @@ export default function Automations({ go }) {
         <section>
           <SectionTitle>Workflows</SectionTitle>
           <Card style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', flexWrap: 'wrap' }}>
-            <WorkflowIcon size={18} style={{ color: 'var(--wk-brand)' }} />
+            <WorkflowIcon size={18} style={{ color: 'var(--wk-brand-ink)' }} />
             <div style={{ flex: 1, minWidth: 160, fontSize: 13 }}>
               {workflows ? (
                 <><strong>{workflows.length}</strong> {workflows.length === 1 ? 'workflow' : 'workflows'} in your company, <strong>{active}</strong> active</>
@@ -183,7 +183,7 @@ function LastRun({ run }) {
   return (
     <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
       Last run {formatDateTime(run.at)}{done.length ? `: ${done.map((i) => `${i.label} ${i.count}`).join(', ')}` : ': nothing to do'}
-      {(run.errors || []).map((e) => <div key={e} style={{ color: '#dc2626', marginTop: 2 }}>{e}</div>)}
+      {(run.errors || []).map((e) => <div key={e} style={{ color: 'var(--dk-red-ink, #dc2626)', marginTop: 2 }}>{e}</div>)}
     </div>
   );
 }

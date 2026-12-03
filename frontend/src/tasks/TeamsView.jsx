@@ -144,7 +144,7 @@ export default function TeamsView({ onNavigate, actions }) {
                         <span style={{ fontSize: 13, fontWeight: 600, color: NX.ink }}>{nameOf(r.userId)}</span>
                         <span style={{
                           display: 'inline-flex', padding: '2px 8px', borderRadius: 5, fontSize: 11, fontWeight: 700,
-                          color: isRemove ? NX.red : NX.green, background: isRemove ? 'rgba(220,38,38,0.15)' : 'rgba(22,163,74,0.15)',
+                          color: isRemove ? NX.redInk : NX.green, background: isRemove ? 'rgba(220,38,38,0.15)' : 'rgba(22,163,74,0.15)',
                         }}>{isRemove ? 'Remove' : 'Add'}</span>
                       </div>
                       <div style={{ fontSize: 12, color: NX.faint, marginTop: 1 }}>
@@ -576,7 +576,7 @@ export function TeamModal({ team, onClose, onDelete, personal = false }) {
       footer={(
         <>
           {onDelete && (
-            <button onClick={onDelete} style={{ ...btn('ghost'), color: NX.red, marginRight: 'auto' }}>
+            <button onClick={onDelete} style={{ ...btn('ghost'), color: NX.redInk, marginRight: 'auto' }}>
               <Trash2 size={15} />Delete
             </button>
           )}
@@ -793,7 +793,7 @@ function TeamOverviewTab({ team, teamProjects, onSeeMembers, onNavigate }) {
         <div style={{ border: `1px solid ${NX.border}`, borderRadius: 16, background: NX.surface, padding: 16, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
             <div style={{ fontSize: 15, fontWeight: 700 }}>Members</div>
-            <button onClick={onSeeMembers} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primary }}>View all {members.length}</button>
+            <button onClick={onSeeMembers} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primaryInk }}>View all {members.length}</button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, position: 'relative' }}>
             {shown.map((email) => <Avatar key={email} email={email} name={nameOf(email)} size={40} />)}
@@ -896,7 +896,7 @@ function ProjectWorkSection({ project, tasks, onNavigate }) {
           style={{ ...btn('ghost'), padding: '4px 8px', fontSize: 12, fontWeight: 600, color: NX.dim, flexShrink: 0 }}>
           <Plus size={14} />Task
         </button>
-        <button onClick={() => onNavigate && onNavigate({ projectId: project.id })} style={{ ...btn('ghost'), padding: '4px 8px', fontSize: 12, fontWeight: 600, color: NX.primary }}>Open Project</button>
+        <button onClick={() => onNavigate && onNavigate({ projectId: project.id })} style={{ ...btn('ghost'), padding: '4px 8px', fontSize: 12, fontWeight: 600, color: NX.primaryInk }}>Open Project</button>
       </div>
       {open && (
         projectTasks.length === 0 ? (

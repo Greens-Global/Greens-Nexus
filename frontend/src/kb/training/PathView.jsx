@@ -31,7 +31,7 @@ function ItemRow({ it, n }) {
           {isCourse && <LevelChip level={it.level} />}
           {isCourse && it.est_minutes > 0 && <span>about {minutesText(it.est_minutes)}</span>}
           {isCourse && it.delivery === 'in_person' && <span>In Person</span>}
-          {isCourse && it.published === false && <span style={{ color: '#b45309' }}>Not Published Yet</span>}
+          {isCourse && it.published === false && <span style={{ color: 'var(--dk-amber-ink, #b45309)' }}>Not Published Yet</span>}
         </div>
         {(isCourse ? it.description : it.summary) && <div className="kb-prow-desc">{blurb(isCourse ? it.description : it.summary)}</div>}
         {isCourse && isStarted(it) && <ProgressTrack size="sm" value={(it.pct || 0) / 100} state="live" label={`${it.title} progress`} valueText={`${it.pct || 0}% done`} note={<><b>{it.pct || 0}%</b> done</>} style={{ marginTop: 8, maxWidth: 200 }} />}
@@ -87,7 +87,7 @@ export default function PathView({ id }) {
             </header>
             <div className="kb-lead-ladder">
               <PathLadder p={path} names size="lg" />
-              <div className="kb-meta" style={{ marginTop: 6 }}><b style={{ color: 'var(--kb-ink)' }}>{prog.done} of {prog.total}</b> done{prog.started ? ` · ${prog.started} in progress` : ''}{!!path.days_overdue && !done && <span style={{ color: '#dc2626' }}> · {plural(path.days_overdue, 'day')} overdue</span>}</div>
+              <div className="kb-meta" style={{ marginTop: 6 }}><b style={{ color: 'var(--kb-ink)' }}>{prog.done} of {prog.total}</b> done{prog.started ? ` · ${prog.started} in progress` : ''}{!!path.days_overdue && !done && <span style={{ color: 'var(--dk-red-ink, #dc2626)' }}> · {plural(path.days_overdue, 'day')} overdue</span>}</div>
             </div>
 
             {stages.map((s) => (

@@ -105,7 +105,7 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
               onChange={(e) => patch({ address: e.target.value })} placeholder="Street, City, State ZIP" />
             {hasPoint && (
               <a href={googleMapsUrl(draft.latitude, draft.longitude)} target="_blank" rel="noreferrer"
-                style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 Open in Google Maps <ExternalLink size={11} />
               </a>
             )}

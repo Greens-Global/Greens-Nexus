@@ -21,7 +21,7 @@ const SHOWN = 30;
 const TONE = { bad: 'var(--bad-fg, #dc2626)', warn: 'var(--warn-fg)' };
 const WIDTHS = { entity: 260, a: 130, b: 130, c: 130, d: 130, e: 130, f: 130 };
 const go = (sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'accounting', sub } }));
-const textButton = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer' };
+const textButton = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' };
 const drill = { border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textDecoration: 'underline dotted', textUnderlineOffset: 3 };
 const heading = { margin: '22px 0 6px', fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' };
 

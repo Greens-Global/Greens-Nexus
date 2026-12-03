@@ -112,7 +112,7 @@ function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
               <button onClick={() => decide('approve')} disabled={!!busy} style={btn('primary')}>
                 <CheckCircle2 size={14} /> {busy === 'approve' ? 'Approving…' : 'Approve'}
               </button>
-              <button onClick={() => decide('reject')} disabled={!!busy} style={{ ...btn('outline'), color: NX.red, borderColor: NX.red }}>
+              <button onClick={() => decide('reject')} disabled={!!busy} style={{ ...btn('outline'), color: NX.redInk, borderColor: NX.red }}>
                 <X size={14} /> {busy === 'reject' ? 'Rejecting…' : 'Reject'}
               </button>
             </div>
@@ -125,7 +125,7 @@ function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
       ) : t.approvalNote ? (
         <div style={{ fontSize: 13, color: NX.dim }}>“{t.approvalNote}”</div>
       ) : null}
-      {err && <div style={{ marginTop: 8, fontSize: 13, color: NX.red, fontWeight: 600 }}>{err}</div>}
+      {err && <div style={{ marginTop: 8, fontSize: 13, color: NX.redInk, fontWeight: 600 }}>{err}</div>}
     </div>
   );
 }

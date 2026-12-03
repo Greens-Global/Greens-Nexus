@@ -45,7 +45,7 @@ export default function ExtraTimeQueue({ toastOk, toastErr, onOpenTimecard, onCh
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <Avatar email={c.employeeEmail} name={c.name} size={26} />
                   <button type="button" onClick={() => onOpenTimecard?.(c.employeeEmail, c.periodStart, 'fixed')}
-                    style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand)', cursor: 'pointer' }}
+                    style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink)', cursor: 'pointer' }}
                     title="Open the time sheet">{c.name}</button>
                 </span>
               </td>
@@ -55,7 +55,7 @@ export default function ExtraTimeQueue({ toastOk, toastErr, onOpenTimecard, onCh
               <td style={cell}>{c.status === 'approved' ? hm(c.approvedMin) : '-'}</td>
               <td style={{ ...cell, whiteSpace: 'pre-wrap', maxWidth: 360 }}>
                 {c.note}
-                {c.status === 'declined' && c.decisionNote && <div style={{ color: '#b91c1c', marginTop: 4 }}>Declined: {c.decisionNote}</div>}
+                {c.status === 'declined' && c.decisionNote && <div style={{ color: 'var(--dk-red-ink, #b91c1c)', marginTop: 4 }}>Declined: {c.decisionNote}</div>}
               </td>
               <td style={{ ...cell, whiteSpace: 'nowrap', color: 'var(--muted)' }}>
                 {pending ? formatDateTime(c.createdAt) : <>{formatDateTime(c.decidedAt)}{c.decidedByName ? <> by <AvatarName email={c.decidedBy} name={c.decidedByName} size={18} /></> : ''}</>}

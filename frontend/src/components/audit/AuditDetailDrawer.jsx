@@ -34,7 +34,7 @@ export function TargetLink({ target, onOpenTarget, size = 13 }) {
   if (!target.link?.view) return <span style={{ fontSize: size, color: 'var(--ink)' }}>{text}</span>;
   return (
     <button type="button" onClick={(e) => { e.stopPropagation(); onOpenTarget(target.link); }}
-      style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand, var(--pine))', fontSize: size, fontWeight: 600, fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4, textAlign: 'left' }}>
+      style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand-ink, var(--pine))', fontSize: size, fontWeight: 600, fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4, textAlign: 'left' }}>
       {text} <ExternalLink size={size - 1} aria-hidden="true" />
     </button>
   );

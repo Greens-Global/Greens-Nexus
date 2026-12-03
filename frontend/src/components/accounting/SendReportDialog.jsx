@@ -165,7 +165,7 @@ export default function SendReportDialog({ mode, result, entities, title, config
       <div role="radiogroup" aria-label="File format" style={{ display: 'flex', gap: 6 }}>
         {[['pdf', 'PDF'], ['excel', 'Excel'], ['csv', 'CSV']].filter(([k]) => formats.includes(k)).map(([k, text]) => (
           <button key={k} type="button" role="radio" aria-checked={format === k} onClick={() => setFormat(k)}
-            style={{ ...control, cursor: 'pointer', fontWeight: format === k ? 700 : 500, border: `1px solid ${format === k ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: format === k ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', background: format === k ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)' }}>
+            style={{ ...control, cursor: 'pointer', fontWeight: format === k ? 700 : 500, border: `1px solid ${format === k ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: format === k ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', background: format === k ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)' }}>
             {text}
           </button>
         ))}

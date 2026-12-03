@@ -61,9 +61,9 @@ function Chip({ icon: Icon, label, state = 'set', onClick, onRemove, removeLabel
   // state: 'set' (filled), 'need' (required, empty), 'bad' (required, empty, after Create), 'plain' (optional / default)
   const look = {
     // The brand color, mixed down for the fill and up for the words, so it follows the company's brand and dark mode.
-    set: { background: 'color-mix(in srgb, var(--nx-primary) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--nx-primary) 38%, transparent)', color: 'color-mix(in srgb, var(--nx-primary) 72%, var(--nx-ink, #111827))' },
+    set: { background: 'color-mix(in srgb, var(--nx-primary) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--nx-primary) 38%, transparent)', color: 'color-mix(in srgb, var(--wk-brand-ink) 72%, var(--nx-ink, #111827))' },
     need: { background: 'transparent', border: `1.5px dashed ${NX.border}`, color: NX.dim },
-    bad: { background: 'rgba(220,38,38,0.06)', border: `1.5px dashed ${NX.red}`, color: NX.red },
+    bad: { background: 'rgba(220,38,38,0.06)', border: `1.5px dashed ${NX.red}`, color: NX.redInk },
     plain: { background: NX.surface, border: `1px solid ${NX.border}`, color: NX.ink },
   }[state];
   return (
@@ -262,10 +262,10 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
       <span style={{ flex: 1 }} />
       <button type="button" aria-label="Full Details" title="Open the full form: start date, repeat, labels, subtasks and more"
         onClick={() => onFullDetails(draft(), dirty)} disabled={voiceRec}
-        style={{ ...btn('ghost'), minHeight: 44, padding: '0 10px', color: NX.primary, fontWeight: 600, opacity: voiceRec ? 0.5 : 1 }}>Details</button>
+        style={{ ...btn('ghost'), minHeight: 44, padding: '0 10px', color: NX.primaryInk, fontWeight: 600, opacity: voiceRec ? 0.5 : 1 }}>Details</button>
       <button type="button" aria-label="Create Task" onClick={submit} disabled={!canPress} title={voiceRec ? STOP_VOICE_FIRST : undefined}
         style={{ ...btn('primary'), minHeight: 44, padding: '0 18px', opacity: canPress ? 1 : 0.5 }}>{busy ? 'Creating...' : 'Create'}</button>
-      {voiceRec && <span role="status" style={{ flexBasis: '100%', fontSize: 12, color: NX.red, textAlign: 'right' }}>{STOP_VOICE_FIRST}</span>}
+      {voiceRec && <span role="status" style={{ flexBasis: '100%', fontSize: 12, color: NX.redInk, textAlign: 'right' }}>{STOP_VOICE_FIRST}</span>}
       <AnchoredMenu anchorRef={addBtnRef} open={addMenu} onClose={() => setAddMenu(false)} minWidth={210}
         style={{ background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 12, boxShadow: '0 10px 28px rgba(0,0,0,0.18)', padding: 4 }}>
         <button type="button" role="menuitem" onClick={() => { setAddMenu(false); camRef.current?.click(); }} style={menuRow}><Camera size={18} /> Take a Photo</button>
@@ -333,7 +333,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
           const bad = tried && isBlankValue(cfValues[f.id]);
           return (
             <div key={f.id}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: bad ? NX.red : NX.dim, marginBottom: 5 }}>{f.name} <span style={{ color: NX.red }}>*</span></div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: bad ? NX.redInk : NX.dim, marginBottom: 5 }}>{f.name} <span style={{ color: NX.redInk }}>*</span></div>
               <CustomFieldInput field={f} value={cfValues[f.id]} onChange={(v) => setCfValues((cur) => ({ ...cur, [f.id]: v }))} />
             </div>
           );
@@ -347,7 +347,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
                 {it.image && it.url
                   ? <img src={it.url} alt={it.file.name} style={{ width: 60, height: 60, objectFit: 'cover' }} />
                   : <>
-                    {it.file.type?.startsWith('audio/') ? <AudioLines size={14} style={{ color: NX.primary, flexShrink: 0 }} />
+                    {it.file.type?.startsWith('audio/') ? <AudioLines size={14} style={{ color: NX.primaryInk, flexShrink: 0 }} />
                       : it.file.type?.startsWith('video/') ? <Video size={14} style={{ color: NX.dim, flexShrink: 0 }} />
                         : <FileText size={14} style={{ color: NX.dim, flexShrink: 0 }} />}
                     <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 18 }}>

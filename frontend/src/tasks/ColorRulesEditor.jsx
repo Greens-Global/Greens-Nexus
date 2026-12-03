@@ -268,7 +268,7 @@ function RuleForm({ draft, setDraft, ctx, choices, countTasks, scopeNoun, touch,
         </div>
         {draft.conditions.length < MAX_CONDITIONS ? (
           <button type="button" onClick={() => setDraft((d) => ({ ...d, conditions: [...d.conditions, blankCondition()] }))}
-            style={{ ...btn('ghost'), marginTop: 8, padding: '6px 8px', fontSize: 13, color: NX.blue }}>
+            style={{ ...btn('ghost'), marginTop: 8, padding: '6px 8px', fontSize: 13, color: NX.blueInk }}>
             <Plus size={14} /> Add Condition
           </button>
         ) : <div style={{ ...hint, marginTop: 8 }}>A rule can have up to {MAX_CONDITIONS} conditions.</div>}
@@ -530,7 +530,7 @@ export default function ColorRulesEditor({ title = 'Row Colors', rules, onSave, 
                       <div style={{ fontSize: 12, color: NX.dim }}>{describeRule(s, ctx)}</div>
                     </div>
                     <button type="button" disabled={busy} onClick={() => commit([...list, { ...s, id: newRuleId() }])}
-                      aria-label={`Add ${s.name}`} style={{ ...btn('ghost'), padding: '4px 10px', fontSize: 13, color: NX.blue, ...(touch ? { minHeight: 40 } : null) }}>
+                      aria-label={`Add ${s.name}`} style={{ ...btn('ghost'), padding: '4px 10px', fontSize: 13, color: NX.blueInk, ...(touch ? { minHeight: 40 } : null) }}>
                       <Plus size={13} /> Add
                     </button>
                   </div>

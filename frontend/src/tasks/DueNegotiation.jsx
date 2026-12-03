@@ -198,7 +198,7 @@ export default function DueNegotiation({ task }) {
   return (
     <div style={{ display: 'grid', gap: 6, marginLeft: 108, fontFamily: FONT }}>
       {panel}
-      {err && <div style={{ fontSize: 12, color: NX.red }}>{err}</div>}
+      {err && <div style={{ fontSize: 12, color: NX.redInk }}>{err}</div>}
       {history.length > 1 && (
         <div>
           <button onClick={() => setHistoryOpen((o) => !o)} aria-expanded={historyOpen}
@@ -211,7 +211,7 @@ export default function DueNegotiation({ task }) {
               {history.map((h, i) => (
                 <div key={`${h.at}-${i}`} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: NX.dim }}>
                   <span style={{ minWidth: 0 }}>{h.text}</span>
-                  {h.extension && <span style={{ fontSize: 11, fontWeight: 700, color: NX.red, flexShrink: 0 }}>Extension</span>}
+                  {h.extension && <span style={{ fontSize: 11, fontWeight: 700, color: NX.redInk, flexShrink: 0 }}>Extension</span>}
                 </div>
               ))}
             </div>

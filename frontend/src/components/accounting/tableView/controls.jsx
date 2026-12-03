@@ -17,7 +17,7 @@ const btn = (active) => ({
   height: 30, padding: '0 9px', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: 'var(--bg-card)', boxSizing: 'border-box',
   display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', maxWidth: 260, whiteSpace: 'nowrap',
   border: `1px solid ${active ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`,
-  color: active ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)', fontWeight: active ? 600 : 400,
+  color: active ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', fontWeight: active ? 600 : 400,
 });
 const count = { fontSize: 11, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'var(--wk-brand, #2b45e1)', color: '#fff' };
 // Deeper than any screen's own More levels (they go to 6).

@@ -591,7 +591,7 @@ export default function RolesAccess({ embedded = false }) {
                         const on = roleTab === key;
                         return (
                           <button key={key} type="button" role="tab" aria-selected={on} onClick={() => setRoleTab(key)}
-                            style={{ ...roleTabBtn, color: on ? 'var(--wk-brand)' : 'var(--muted)', borderBottom: `2px solid ${on ? 'var(--wk-brand)' : 'transparent'}` }}>
+                            style={{ ...roleTabBtn, color: on ? 'var(--wk-brand-ink)' : 'var(--muted)', borderBottom: `2px solid ${on ? 'var(--wk-brand)' : 'transparent'}` }}>
                             {label}
                           </button>
                         );
@@ -744,7 +744,7 @@ export default function RolesAccess({ embedded = false }) {
       {tour && <GuidedTour steps={tourSteps} onClose={() => setTour(false)} />}
 
       {toast && (
-        <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red))' : 'hsl(var(--color-green))', color: '#fff', borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: '90vw' }}>{toast.m}</div>
+        <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red-solid))' : 'hsl(var(--color-green-solid))', color: '#fff', borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: '90vw' }}>{toast.m}</div>
       )}
       <style>{`@media (max-width:900px){.ra-grid{grid-template-columns:1fr !important}}`}</style>
     </div>

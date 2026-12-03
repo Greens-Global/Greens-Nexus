@@ -260,7 +260,7 @@ export default function TicketHelpTopicsSettings() {
                 <Plus size={13} /> Add Topic
               </button>
             </div>
-            {newTopic.trim() && dup(newTopic) && <div style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{selName} already has that topic.</div>}
+            {newTopic.trim() && dup(newTopic) && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{selName} already has that topic.</div>}
 
             {asgTopic && (
               <div role="region" aria-label={`Default assignee for ${asgTopic.name}`}
@@ -317,14 +317,14 @@ export default function TicketHelpTopicsSettings() {
                     <Plus size={13} /> Add Option
                   </button>
                 </div>
-                {newOption.trim() && dupOption(newOption) && <div style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>That option is already listed.</div>}
+                {newOption.trim() && dupOption(newOption) && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>That option is already listed.</div>}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {err && <div role="alert" style={{ color: NX.red, fontSize: 13, fontWeight: 600, marginTop: 14 }}>{err}</div>}
+      {err && <div role="alert" style={{ color: NX.redInk, fontSize: 13, fontWeight: 600, marginTop: 14 }}>{err}</div>}
       <SaveRow dirty={dirty} busy={saving} onSave={save} onDiscard={reset}
         note="Saves every department's topics, their order, options and default assignees." />
     </div>

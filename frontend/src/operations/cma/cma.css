@@ -106,7 +106,7 @@
 .cma-select { height: 34px; padding: 0 30px 0 10px; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }
 .cma-range-dates { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .cma-record { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--muted); }
-.cma-record-hb { padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--wk-brand, #2b45e1) 8%, transparent); color: var(--wk-brand, #2b45e1); font-weight: 600; }
+.cma-record-hb { padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--wk-brand, #2b45e1) 8%, transparent); color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
 @media (max-width: 700px) {
   .cma-toolbar-group, .cma-field { width: 100%; }
   .cma-unit-select { min-width: 0; max-width: none; flex: 1; }
@@ -155,3 +155,11 @@
 .cma-table .cma-why { display: none; }
 .cma-table[data-testid="rate-table"] .cma-type-sub { display: none; }
 .cma-table th { text-transform: none; letter-spacing: 0; }
+
+/* Dark Mode contrast pass (12/03/2026): the light badge fills became bright
+   patches with deep words on the dark page. */
+[data-theme="dark"] .cma-badge-manual, [data-theme="dark"] .cma-badge-import,
+[data-theme="dark"] .cma-badge-closed { background: rgba(255,255,255,.08); color: var(--muted); }
+[data-theme="dark"] .cma-badge-website { border-color: rgba(74,222,128,.5); color: #4ade80; }
+[data-theme="dark"] .cma-badge-comp_set { background: rgba(167,139,250,.16); color: #c4b5fd; }
+[data-theme="dark"] .cma-badge-hummingbird { background: rgba(251,191,36,.14); color: #fcd34d; }

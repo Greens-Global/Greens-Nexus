@@ -33,7 +33,7 @@ const MODES = {
     cta: 'Send & start the day', ackLabel: 'I already sent my login (BOD) message', optionalMessage: true,
   },
   eod: {
-    title: 'End of Day', Icon: Sunset, color: '#7c3aed', tag: 'EOD',
+    title: 'End of Day', Icon: Sunset, color: 'var(--dk-purple-ink, #7c3aed)', tag: 'EOD',
     sub: 'Wrapping up - post your summary and the tasks you worked on.',
     msgLabel: 'Summary (Optional)', msgPlaceholder: 'Wrapping up - good progress today.',
     tasksLabel: 'Tasks (one per line)', tasksHead: 'Tasks (Completed)',
@@ -41,13 +41,13 @@ const MODES = {
     cta: 'Send & clock out', ackLabel: 'I already sent my logout (EOD) message', optionalMessage: true,
   },
   break: {
-    title: 'Going on break', Icon: Coffee, color: '#b45309', tag: 'BREAK', reasonOnly: true,
+    title: 'Going on break', Icon: Coffee, color: 'var(--dk-amber-ink, #b45309)', tag: 'BREAK', reasonOnly: true,
     sub: 'Let the team know - this posts "I\'m on a break for …" to your chat.',
     msgLabel: 'Reason', msgPlaceholder: 'Lunch',
     cta: 'Start break & notify', noSkip: true,
   },
   break_end: {
-    title: 'Resuming work', Icon: Play, color: 'var(--wk-brand)', tag: 'BREAK END', reasonOnly: true,
+    title: 'Resuming work', Icon: Play, color: 'var(--wk-brand-ink)', tag: 'BREAK END', reasonOnly: true,
     sub: 'Let the team know - this posts "I\'m back from break, resuming work." to your chat.',
     msgLabel: 'Note (optional)', msgPlaceholder: '',
     cta: 'End break & notify', optionalMessage: true, noSkip: true,
@@ -451,7 +451,7 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
             ) : bound ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '7px 12px', borderRadius: 9, background: 'var(--bg)', fontSize: 13, fontWeight: 700 }}>
-                  <MessageSquare size={13} style={{ color: 'var(--wk-brand)' }} /> {bound.name || 'Your team chat'}
+                  <MessageSquare size={13} style={{ color: 'var(--wk-brand-ink)' }} /> {bound.name || 'Your team chat'}
                 </div>
                 <span style={{ fontSize: 12, color: 'var(--muted)' }}>Posted as you, with a small "Sent by Nexus" line at the bottom.</span>
               </div>
@@ -459,7 +459,7 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
               // Couldn't confirm the chat here, but the server resolves it on send -
               // so the post still routes. Never claim "no chat" on a mere blip.
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '7px 12px', borderRadius: 9, background: 'var(--bg)', fontSize: 13, fontWeight: 700 }}>
-                <MessageSquare size={13} style={{ color: 'var(--wk-brand)' }} /> Your team chat
+                <MessageSquare size={13} style={{ color: 'var(--wk-brand-ink)' }} /> Your team chat
               </div>
             ) : (
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>

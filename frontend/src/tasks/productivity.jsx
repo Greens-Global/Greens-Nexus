@@ -63,7 +63,7 @@ function Popover({ label, icon: Icon, active, width = 240, children, sheet = fal
   return (
     <div ref={ref} style={{ position: sheet ? 'static' : 'relative' }}>
       {/* Icon-only on phones - four labelled buttons don't fit one row (except in the sheet). */}
-      <button ref={triggerRef} onClick={() => setOpen((o) => !o)} title={label} style={{ ...btn('outline'), padding: isMobile && !sheet ? 7 : '0 9px', height: sheet ? undefined : CONTROL_H, fontSize: sheet ? undefined : CONTROL_FS, gap: 5, width: sheet ? '100%' : undefined, justifyContent: sheet ? 'flex-start' : undefined, color: active ? NX.blue : NX.ink, borderColor: active || open ? NX.blue : NX.border }}>
+      <button ref={triggerRef} onClick={() => setOpen((o) => !o)} title={label} style={{ ...btn('outline'), padding: isMobile && !sheet ? 7 : '0 9px', height: sheet ? undefined : CONTROL_H, fontSize: sheet ? undefined : CONTROL_FS, gap: 5, width: sheet ? '100%' : undefined, justifyContent: sheet ? 'flex-start' : undefined, color: active ? NX.blueInk : NX.ink, borderColor: active || open ? NX.blue : NX.border }}>
         <Icon size={sheet ? 15 : CONTROL_ICON} />{showLabel && label}
       </button>
       {open && (
@@ -332,7 +332,7 @@ function DateBody({ filters, setFilters }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
           <span style={groupHead}>Custom Range</span>
           {(filters.dueFrom || filters.dueTo) && (
-            <button onClick={() => setFilters({ ...filters, dueFrom: null, dueTo: null })} style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 11, color: NX.blue }}>Clear</button>
+            <button onClick={() => setFilters({ ...filters, dueFrom: null, dueTo: null })} style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 11, color: NX.blueInk }}>Clear</button>
           )}
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -346,7 +346,7 @@ function DateBody({ filters, setFilters }) {
           </label>
         </div>
         {filters.dueFrom && filters.dueTo && filters.dueFrom > filters.dueTo && (
-          <p style={{ margin: '6px 0 0', fontSize: 11, color: NX.red }}>"From" is after "To".</p>
+          <p style={{ margin: '6px 0 0', fontSize: 11, color: NX.redInk }}>"From" is after "To".</p>
         )}
       </div>
       {dateActive && (
@@ -363,7 +363,7 @@ function SortBody({ sort, setSort, close, sortFieldOptions = [] }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {opts.map((o) => (
-        <button key={o.key} onClick={() => { setSort({ ...sort, key: o.key }); close(); }} style={{ ...btn('ghost'), justifyContent: 'flex-start', color: sort.key === o.key ? NX.blue : NX.ink, background: sort.key === o.key ? NX.hover : 'transparent' }}>{o.label}</button>
+        <button key={o.key} onClick={() => { setSort({ ...sort, key: o.key }); close(); }} style={{ ...btn('ghost'), justifyContent: 'flex-start', color: sort.key === o.key ? NX.blueInk : NX.ink, background: sort.key === o.key ? NX.hover : 'transparent' }}>{o.label}</button>
       ))}
       <div style={{ borderTop: `1px solid ${NX.border2}`, margin: '4px 0' }} />
       <button onClick={() => setSort({ ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' })} style={{ ...btn('ghost'), justifyContent: 'flex-start' }}>Direction: {sort.dir === 'asc' ? 'Ascending' : 'Descending'}</button>
@@ -375,7 +375,7 @@ function GroupBody({ group, setGroup, groupOptions, close }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {groupOptions.map((o) => (
-        <button key={o.key} onClick={() => { setGroup(o.key); close(); }} style={{ ...btn('ghost'), justifyContent: 'flex-start', color: group === o.key ? NX.blue : NX.ink, background: group === o.key ? NX.hover : 'transparent' }}>{o.label}</button>
+        <button key={o.key} onClick={() => { setGroup(o.key); close(); }} style={{ ...btn('ghost'), justifyContent: 'flex-start', color: group === o.key ? NX.blueInk : NX.ink, background: group === o.key ? NX.hover : 'transparent' }}>{o.label}</button>
       ))}
     </div>
   );
@@ -485,7 +485,7 @@ export function MobileFilters({ filters, setFilters, sort, setSort, group, setGr
             <button key={c.key} onClick={() => setCat(c.key)} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '14px 6px', border: 'none', borderBottom: `1px solid ${NX.border2}`, background: 'transparent', cursor: 'pointer', fontSize: 15, fontWeight: 600, color: NX.ink, fontFamily: FONT, textAlign: 'left' }}>
               <c.icon size={18} style={{ color: NX.dim }} />
               <span style={{ flex: 1 }}>{c.label}</span>
-              {c.badge != null && <span style={{ fontSize: 12, fontWeight: 700, color: NX.blue }}>{c.badge}</span>}
+              {c.badge != null && <span style={{ fontSize: 12, fontWeight: 700, color: NX.blueInk }}>{c.badge}</span>}
               <ChevronRight size={18} style={{ color: NX.faint }} />
             </button>
           ))}
@@ -560,7 +560,7 @@ function TemplatesModal({ templates, onOpenTask, onClose }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {templates.map((t) => (
           <div key={t.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, border: `1px solid ${NX.border}`, borderRadius: 12, padding: 14 }}>
-            <span style={{ width: 36, height: 36, borderRadius: 9, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: NX.hover, color: NX.purple }}><LayoutTemplate size={18} /></span>
+            <span style={{ width: 36, height: 36, borderRadius: 9, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: NX.hover, color: NX.purpleInk }}><LayoutTemplate size={18} /></span>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: NX.ink }}>{t.name}</div>
               {t.description && <div style={{ fontSize: 12, color: NX.dim }}>{t.description}</div>}
@@ -640,7 +640,7 @@ function UseTemplateModal({ template: t, onBack, onOpenTask, onClose }) {
           {patch.recurrence?.freq && <div>Repeats: {recurrenceLabel(patch.recurrence)}</div>}
           {patch.projectId && projectName?.(patch.projectId) && <div>Project: {projectName(patch.projectId)}</div>}
         </div>
-        {error && <div role="alert" style={{ fontSize: 13, color: NX.red }}>{error}</div>}
+        {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>{error}</div>}
       </div>
     </Modal>
   );
@@ -697,12 +697,12 @@ function IntakeModal({ forms, projectName, createTask, myEmail, onOpenTask, onCl
         </div>
         {reqFields.map((f) => (
           <div key={f.id}>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 5 }}>{f.name} <span style={{ color: NX.red }}>*</span></label>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 5 }}>{f.name} <span style={{ color: NX.redInk }}>*</span></label>
             <CustomFieldInput field={f} value={cfValues[f.id]} onChange={(v) => setCfValues((cur) => ({ ...cur, [f.id]: v }))} />
           </div>
         ))}
       </div>
-      {error && <div role="alert" style={{ marginTop: 12, fontSize: 13, color: NX.red }}>{error}</div>}
+      {error && <div role="alert" style={{ marginTop: 12, fontSize: 13, color: NX.redInk }}>{error}</div>}
     </Modal>
   );
 }

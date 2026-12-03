@@ -14,7 +14,7 @@ const keyOf = (kind, id) => `${kind}|${id}`;
 const btn = (on) => ({
   display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 11px', borderRadius: 999,
   border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--line)'}`,
-  background: on ? 'rgba(43,69,225,0.08)' : 'var(--card)', color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--ink)',
+  background: on ? 'rgba(43,69,225,0.08)' : 'var(--card)', color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--ink)',
   fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
 });
 

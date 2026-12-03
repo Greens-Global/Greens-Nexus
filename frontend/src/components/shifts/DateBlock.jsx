@@ -22,7 +22,7 @@ export function DateTile({ iso, size = 40 }) {
       <span style={{ background: 'var(--wk-brand)', color: '#fff', fontSize: size < 36 ? 8 : 8.5, /* type-ok: a drawn date tile, sized to the tile */ fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', textAlign: 'center', lineHeight: `${Math.round(size * 0.32)}px` }}>
         {MON[d.getMonth()]}
       </span>
-      <span style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size < 36 ? 14 : 16, /* type-ok: a drawn date tile, sized to the tile */ fontWeight: 800, color: 'var(--wk-brand)',
+      <span style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size < 36 ? 14 : 16, /* type-ok: a drawn date tile, sized to the tile */ fontWeight: 800, color: 'var(--wk-brand-ink)',
         background: 'var(--wk-brand-tint)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>{d.getDate()}</span>
     </span>
   );
@@ -55,7 +55,7 @@ export function MiniMonth({ first, last, weekStart = 'monday', onPick }) {
           return (
             <button key={ds} type="button" onClick={() => onPick(ds)} aria-label={`Go to ${formatDate(ds)}`} aria-current={ds === today ? 'date' : undefined}
               style={{ height: 32, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontVariantNumeric: 'tabular-nums',
-                fontWeight: inRange || ds === today ? 700 : 500, color: inRange ? 'var(--wk-brand)' : out ? 'var(--muted)' : 'var(--ink)', opacity: out && !inRange ? 0.55 : 1,
+                fontWeight: inRange || ds === today ? 700 : 500, color: inRange ? 'var(--wk-brand-ink)' : out ? 'var(--muted)' : 'var(--ink)', opacity: out && !inRange ? 0.55 : 1,
                 background: inRange ? 'var(--wk-brand-tint)' : 'transparent',
                 borderRadius: `${edgeL ? 8 : 0}px ${edgeR ? 8 : 0}px ${edgeR ? 8 : 0}px ${edgeL ? 8 : 0}px`,
                 boxShadow: ds === today ? 'inset 0 0 0 1.5px var(--wk-brand)' : 'none' }}

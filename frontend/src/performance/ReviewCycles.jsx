@@ -87,7 +87,7 @@ export function CycleFormModal({ companies, company, onClose, onSaved, toastErr 
           Everyone at the company who is past probation is in it (not contractors). Self reviews are due a week before the due date.
           {' '}Review period: <strong>{formatDate(f.periodStart)} to {formatDate(f.periodEnd)}</strong>
           {!period && <> · <button type="button" onClick={() => setPeriod(true)}
-            style={{ border: 'none', background: 'none', padding: 0, color: 'var(--wk-brand)', cursor: 'pointer', font: 'inherit', fontWeight: 600 }}>Change</button></>}
+            style={{ border: 'none', background: 'none', padding: 0, color: 'var(--wk-brand-ink)', cursor: 'pointer', font: 'inherit', fontWeight: 600 }}>Change</button></>}
         </div>
         {period && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>

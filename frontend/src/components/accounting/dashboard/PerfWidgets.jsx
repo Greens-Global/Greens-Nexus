@@ -19,7 +19,7 @@ export function RevExpWidget() {
   if (!data.length) return <EmptyBox title="No activity in this period" />;
   return (
     <div>
-      <Bars data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
+      <Bars data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
       <div style={{ marginTop: 8, display: 'flex', gap: 16, fontSize: 11, color: 'var(--text-muted)' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="var(--wk-brand, #2b45e1)" />Revenue</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={SERIES_2} />Expense</span></div>
     </div>
   );
@@ -43,7 +43,7 @@ export function NoiPropWidget() {
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}{r.assetType ? <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--text-muted)' }}>{r.assetType}</span> : null}</span>
               <span style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, fontVariantNumeric: 'tabular-nums' }}><span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.revenue ? pctTxt(r.noi / r.revenue, 0) : '-'} margin</span><span style={{ fontWeight: 600, color: toneColor(r.noi >= 0) }}>{m(r.noi, { compact: true })}</span></span>
             </div>
-            <Meter height={6} style={{ marginTop: 4 }} segments={[{ share: Math.abs(r.noi) / mx, color: r.noi >= 0 ? 'var(--wk-brand, #2b45e1)' : '#dc2626' }]} />
+            <Meter height={6} style={{ marginTop: 4 }} segments={[{ share: Math.abs(r.noi) / mx, color: r.noi >= 0 ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--dk-red-ink, #dc2626)' }]} />
           </div>
         ))}
       </div>

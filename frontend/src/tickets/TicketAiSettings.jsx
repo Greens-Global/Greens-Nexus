@@ -26,7 +26,7 @@ export default function TicketAiSettings() {
     return () => { alive = false; };
   }, []);
 
-  if (loadErr) return <div style={{ fontSize: 13, color: NX.red, fontFamily: FONT }}>{loadErr}</div>;
+  if (loadErr) return <div style={{ fontSize: 13, color: NX.redInk, fontFamily: FONT }}>{loadErr}</div>;
   if (!cfg) return <LoadingState size="section" minHeight={120} />;
 
   const flip = () => {
@@ -42,7 +42,7 @@ export default function TicketAiSettings() {
     <div data-testid="ticket-ai-settings" style={{ fontFamily: FONT, color: NX.ink, maxWidth: 760 }}>
       <div style={{ ...card, padding: 18 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Sparkles size={16} style={{ color: NX.purple }} />
+          <Sparkles size={16} style={{ color: NX.purpleInk }} />
           <div style={{ fontSize: 13, fontWeight: 700, flex: 1 }}>AI Features</div>
           <button type="button" role="switch" aria-checked={!!cfg.enabled} aria-label="AI Features" onClick={flip} disabled={saving}
             style={{
@@ -64,7 +64,7 @@ export default function TicketAiSettings() {
             No AI key is set on the server, so AI Summaries are hidden and help topic suggestions use keyword matching only.
           </div>
         )}
-        {err && <div role="alert" style={{ fontSize: 13, color: NX.red, fontWeight: 600, marginTop: 10 }}>{err}</div>}
+        {err && <div role="alert" style={{ fontSize: 13, color: NX.redInk, fontWeight: 600, marginTop: 10 }}>{err}</div>}
       </div>
     </div>
   );

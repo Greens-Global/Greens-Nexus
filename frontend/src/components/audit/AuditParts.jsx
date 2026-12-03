@@ -105,7 +105,7 @@ export function TextDiff({ before, after, kind }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
         <button type="button" onClick={() => setSide(s => !s)}
-          style={{ background: 'none', border: 'none', color: 'var(--wk-brand, var(--pine))', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>
+          style={{ background: 'none', border: 'none', color: 'var(--wk-brand-ink, var(--pine))', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>
           {side ? 'Show Inline Changes' : 'Show Before and After'}
         </button>
       </div>

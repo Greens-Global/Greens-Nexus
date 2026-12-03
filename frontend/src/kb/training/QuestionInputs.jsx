@@ -59,7 +59,7 @@ export function PhotoAnswer({ q, value, onChange }) {
         <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} />
       </label>
       <span className="kb-meta">or press Ctrl+V with a photo copied. A manager reviews it before the quiz counts.</span>
-      {err && <span className="kb-meta" style={{ color: '#b91c1c' }}>{err}</span>}
+      {err && <span className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>{err}</span>}
     </div>
   );
 }

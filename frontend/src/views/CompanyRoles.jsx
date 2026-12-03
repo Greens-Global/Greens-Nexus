@@ -181,7 +181,7 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
                   const n = key === 'checklists' ? stepTotal(selected.id) : 0;
                   return (
                     <button key={key} type="button" role="tab" aria-selected={on} onClick={() => setTab(key)}
-                      style={{ ...tabBtn, color: on ? 'var(--wk-brand)' : 'var(--muted)', borderBottom: `2px solid ${on ? 'var(--wk-brand)' : 'transparent'}` }}>
+                      style={{ ...tabBtn, color: on ? 'var(--wk-brand-ink)' : 'var(--muted)', borderBottom: `2px solid ${on ? 'var(--wk-brand)' : 'transparent'}` }}>
                       {label}{n > 0 && <span style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>{n}</span>}
                     </button>
                   );

@@ -188,7 +188,7 @@ function NetworkDashboard() {
                     allIssues.length    && `${allIssues.length} INTERNET ISSUES`,
                     allCritical.length  && `${allCritical.reduce((a, s) => a + s.count, 0)} CRITICAL`,
                   ].filter(Boolean).join(" · ")}
-                  <span style={{ background: "hsl(var(--color-orange))", color: "#000", fontSize: 11, fontWeight: 700, padding: "1px 7px", borderRadius: 10 }}>{totalAlerts}</span>
+                  <span style={{ background: "hsl(var(--color-orange-solid))", color: "#000", fontSize: 11, fontWeight: 700, padding: "1px 7px", borderRadius: 10 }}>{totalAlerts}</span>
                 </div>
                 {alertsOpen ? <ChevronUp style={{ width: 14, height: 14, color: "hsl(var(--color-orange))" }} /> : <ChevronDown style={{ width: 14, height: 14, color: "hsl(var(--color-orange))" }} />}
               </div>
@@ -198,7 +198,7 @@ function NetworkDashboard() {
                     <div style={{ padding: "6px 16px 2px", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "hsl(var(--color-red))", opacity: 0.8 }}>Offline Devices</div>
                     {allOffline.map((d, i) => (
                       <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 16px", borderTop: "1px solid hsla(38,90%,50%,0.08)", fontSize: 13 }}>
-                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-red))", flexShrink: 0 }} />
+                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-red-solid))", flexShrink: 0 }} />
                         <span style={{ fontWeight: 600 }}>{d.name}</span>
                         <span style={{ color: "var(--text-secondary)" }}>{d.model}</span>
                         <button className="secondary-btn" style={{ marginLeft: "auto", padding: "2px 8px", fontSize: 11 }} onClick={() => openDetail({ siteId: d.siteId, name: d.siteName })}>{d.siteName}</button>
@@ -209,7 +209,7 @@ function NetworkDashboard() {
                     <div style={{ padding: "6px 16px 2px", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "hsl(var(--color-orange))", opacity: 0.8 }}>Firmware Updates</div>
                     {allOutdated.map((d, i) => (
                       <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 16px", borderTop: "1px solid hsla(38,90%,50%,0.08)", fontSize: 13 }}>
-                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-orange))", flexShrink: 0 }} />
+                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-orange-solid))", flexShrink: 0 }} />
                         <span style={{ fontWeight: 600 }}>{d.name}</span>
                         <span style={{ color: "var(--text-secondary)" }}>{d.model} · v{d.version}</span>
                         <button className="secondary-btn" style={{ marginLeft: "auto", padding: "2px 8px", fontSize: 11 }} onClick={() => openDetail({ siteId: d.siteId, name: d.siteName })}>{d.siteName}</button>
@@ -220,7 +220,7 @@ function NetworkDashboard() {
                     <div style={{ padding: "6px 16px 2px", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "hsl(var(--color-red))", opacity: 0.8 }}>Internet Issues</div>
                     {allIssues.map((s, i) => (
                       <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 16px", borderTop: "1px solid hsla(38,90%,50%,0.08)", fontSize: 13 }}>
-                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-red))", flexShrink: 0 }} />
+                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-red-solid))", flexShrink: 0 }} />
                         <span style={{ fontWeight: 600 }}>{s.siteName}</span>
                         {s.isp && <span style={{ color: "var(--text-secondary)" }}>{s.isp}</span>}
                         <button className="secondary-btn" style={{ marginLeft: "auto", padding: "2px 8px", fontSize: 11 }} onClick={() => openDetail({ siteId: s.siteId, name: s.siteName })}>View</button>
@@ -231,7 +231,7 @@ function NetworkDashboard() {
                     <div style={{ padding: "6px 16px 2px", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "hsl(var(--color-orange))", opacity: 0.8 }}>Critical Notifications</div>
                     {allCritical.map((s, i) => (
                       <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 16px", borderTop: "1px solid hsla(38,90%,50%,0.08)", fontSize: 13 }}>
-                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-orange))", flexShrink: 0 }} />
+                        <div style={{ width: 5, height: 5, borderRadius: "50%", background: "hsl(var(--color-orange-solid))", flexShrink: 0 }} />
                         <span style={{ fontWeight: 600 }}>{s.siteName}</span>
                         <span style={{ color: "var(--text-secondary)" }}>{s.count} notification{s.count !== 1 ? "s" : ""}</span>
                         <button className="secondary-btn" style={{ marginLeft: "auto", padding: "2px 8px", fontSize: 11 }} onClick={() => openDetail({ siteId: s.siteId, name: s.siteName })}>View</button>

@@ -129,7 +129,7 @@ function HomeTab({ firstName, pageDoc, liveTour, otherTours, onSearch, onAsk, on
         <KnownIssuesNotice style={{ margin: 0 }} />
         <button type="button" className="hw-card" onClick={onSearch}>
           <span className="hw-card-text"><span className="hw-card-title">Search for Help</span></span>
-          <Search size={18} style={{ color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }} />
+          <Search size={18} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />
         </button>
         {/* Ask Nexus first (Oct 2026): a written answer from the guides, with
             File a Ticket one click away under it. */}
@@ -138,12 +138,12 @@ function HomeTab({ firstName, pageDoc, liveTour, otherTours, onSearch, onAsk, on
             <span className="hw-card-title">Ask a Question</span>
             <span className="hw-card-sub">Nexus answers from the guides, or our team can help</span>
           </span>
-          <Sparkles size={18} style={{ color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }} />
+          <Sparkles size={18} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />
         </button>
         {onWhatsNew && (
           <button type="button" className="hw-card" onClick={onWhatsNew}>
             <span className="hw-card-text"><span className="hw-card-title">What's New in Nexus</span></span>
-            <ArrowUpRight size={18} style={{ color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }} />
+            <ArrowUpRight size={18} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />
           </button>
         )}
         {pageDoc && <LearnThisScreen module={pageDoc.name} onClose={onClose} />}
@@ -305,7 +305,7 @@ function HelpTab({ autoFocus, allowed, allow, query, setQuery, onPick, onOpenArt
   const showAnswer = !!asked && asked === q;
   const askRow = q && !showAnswer && (
     <button type="button" className="hw-card hw-card-quiet" style={{ marginBottom: 10, width: '100%' }} onClick={() => setAsked(q)}>
-      <Sparkles size={16} style={{ color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }} />
+      <Sparkles size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />
       <span className="hw-card-text">
         <span className="hw-card-title" style={{ fontSize: 13 }}>Ask Nexus: "{q}"</span>
         <span className="hw-card-sub">A written answer from the guides and the Knowledge Base</span>
@@ -357,7 +357,7 @@ function HelpTab({ autoFocus, allowed, allow, query, setQuery, onPick, onOpenArt
             {gettingStarted && (
               <button type="button" className="hw-card hw-card-quiet" style={{ marginBottom: 14 }}
                 onClick={() => onOpenArticle(moduleArticle(gettingStarted))}>
-                <Compass size={16} style={{ color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }} />
+                <Compass size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />
                 <span className="hw-card-text">
                   <span className="hw-card-title" style={{ fontSize: 13 }}>Getting Started</span>
                   <span className="hw-card-sub">{gettingStarted.tagline}</span>
@@ -418,7 +418,7 @@ function Article({ a, onBack, onOpenArticle, onOpenFull }) {
                 <li key={w.title}>
                   <button type="button" className="hw-row hw-row-tight"
                     onClick={() => onOpenArticle({ source: 'guide', kind: 'walkthrough', docId: doc.id, docName: doc.name, title: w.title, anchor: walkthroughAnchor(w.title), body: w.steps })}>
-                    <ListChecks size={15} style={{ color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }} />
+                    <ListChecks size={15} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />
                     <span style={{ flex: 1, minWidth: 0 }}><span className="hw-row-title">{w.title}</span></span>
                     <ChevronRight size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />
                   </button>

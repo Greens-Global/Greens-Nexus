@@ -79,7 +79,7 @@ export default function HolidaySourcePicker({ country, year, rule = 'keep', chos
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {(state.data?.partial || state.data?.note) && (
-        <p style={{ ...HINT, color: state.data?.partial ? '#b45309' : 'var(--muted)' }} role="note">
+        <p style={{ ...HINT, color: state.data?.partial ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)' }} role="note">
           {state.data?.note || `Partial list for ${year} - confirm dates nearer the time.`}
         </p>
       )}

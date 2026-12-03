@@ -34,7 +34,7 @@ export function TicketAssignSheet({ value, people, onPick, onClose, title = 'Ass
           <button type="button" role="option" aria-selected={!me} className="nx-menu-row" style={row} onClick={() => pick('')}>
             <UnassignedAvatar size={30} />
             <span style={{ flex: 1, color: NX.dim }}>Unassigned</span>
-            {!me ? <Check size={17} style={{ color: NX.blue }} /> : <UserMinus size={16} style={{ color: NX.faint }} />}
+            {!me ? <Check size={17} style={{ color: NX.blueInk }} /> : <UserMinus size={16} style={{ color: NX.faint }} />}
           </button>
         )}
         {filtered.map((p) => (
@@ -45,7 +45,7 @@ export function TicketAssignSheet({ value, people, onPick, onClose, title = 'Ass
               <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.email}</span>
               {p.title && <span style={{ display: 'block', fontSize: 12, color: NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>}
             </span>
-            {p.email === me && <Check size={17} style={{ color: NX.blue, flexShrink: 0 }} />}
+            {p.email === me && <Check size={17} style={{ color: NX.blueInk, flexShrink: 0 }} />}
           </button>
         ))}
         {filtered.length === 0 && <div style={{ padding: '14px 4px', fontSize: 14, color: NX.faint }}>No one matches "{q.trim()}".</div>}

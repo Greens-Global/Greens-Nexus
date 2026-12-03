@@ -36,7 +36,7 @@ export function DeleteItemModal({ item, onClose, onConfirm }) {
         <div style={{ display:'flex', gap:10, justifyContent:'flex-end', marginTop:20 }}>
           <button className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
           <button onClick={confirm} disabled={busy || !armed}
-            style={{ display:'inline-flex', alignItems:'center', gap:7, padding:'8px 18px', borderRadius:8, border:'none', background:'hsl(var(--color-red))', color:'#fff', fontWeight:700, fontSize:13, cursor: (busy || !armed) ? 'default' : 'pointer', opacity: (busy || !armed) ? 0.5 : 1 }}>
+            style={{ display:'inline-flex', alignItems:'center', gap:7, padding:'8px 18px', borderRadius:8, border:'none', background:'hsl(var(--color-red-solid))', color:'#fff', fontWeight:700, fontSize:13, cursor: (busy || !armed) ? 'default' : 'pointer', opacity: (busy || !armed) ? 0.5 : 1 }}>
             {busy ? <><Spinner size={14} /> Deleting…</> : <><Trash2 size={14} /> Delete</>}
           </button>
         </div>

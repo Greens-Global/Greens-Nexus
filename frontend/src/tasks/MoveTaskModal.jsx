@@ -78,7 +78,7 @@ export default function MoveTaskModal({ taskId, onClose, onMoved }) {
         background: selected ? 'rgba(37,99,235,0.10)' : 'transparent',
       }} className="nx-menu-row">
       {children}
-      {selected && <Check size={14} style={{ color: NX.blue, marginLeft: 'auto', flexShrink: 0 }} />}
+      {selected && <Check size={14} style={{ color: NX.blueInk, marginLeft: 'auto', flexShrink: 0 }} />}
     </button>
   );
 
@@ -151,7 +151,7 @@ export default function MoveTaskModal({ taskId, onClose, onMoved }) {
             This moves it and its subtasks into {projectName(intoProject) || 'no project'}. Their sections and teams there are cleared.
           </div>
         )}
-        {error && <div role="alert" style={{ fontSize: 13, color: NX.red }}>{error}</div>}
+        {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>{error}</div>}
       </div>
     </Modal>
   );

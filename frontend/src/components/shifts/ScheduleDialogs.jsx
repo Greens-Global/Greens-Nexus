@@ -127,7 +127,7 @@ export function ClearModal({ groups, defaultStart, defaultEnd, busy, onApply, on
         <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
           <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
           <button type="button" className="primary-btn" onClick={submit} disabled={!canApply}
-            style={{ opacity: canApply ? 1 : 0.55, background: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}>{busy ? '…' : 'Clear Shifts'}</button>
+            style={{ opacity: canApply ? 1 : 0.55, background: 'hsl(var(--color-red-solid))', borderColor: 'hsl(var(--color-red-solid))' }}>{busy ? '…' : 'Clear Shifts'}</button>
         </div>
       </div>
     </div>
@@ -217,7 +217,7 @@ export function BulkModal({ groups, shifts, allEmails, defaultGroupId = '', usua
                   return (
                     <button key={n} type="button" onClick={() => toggle(n)} aria-pressed={on}
                       style={{ fontSize: 12, fontWeight: 700, padding: '6px 11px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit',
-                        border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--line)'}`, background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand)' : 'var(--muted)' }}>{label}</button>
+                        border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--line)'}`, background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
                   );
                 })}
               </div>

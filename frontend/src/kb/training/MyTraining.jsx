@@ -48,7 +48,7 @@ export function CourseRow({ c, onOpen }) {
           {c.source === 'plan' && <span>part of a path</span>}
         </div>
       </div>
-      <span className="kb-todo-due">{c.days_overdue ? <b style={{ color: '#dc2626' }}>{plural(c.days_overdue, 'day')} overdue</b> : c.due_date ? `Due ${fmtDate(c.due_date)}` : <span className="kb-meta">No due date</span>}</span>
+      <span className="kb-todo-due">{c.days_overdue ? <b style={{ color: 'var(--dk-red-ink, #dc2626)' }}>{plural(c.days_overdue, 'day')} overdue</b> : c.due_date ? `Due ${fmtDate(c.due_date)}` : <span className="kb-meta">No due date</span>}</span>
       <button type="button" className={`kb-btn sm${c.days_overdue ? ' pri' : ''}`} onClick={(e) => { e.stopPropagation(); open(); }}>{courseAction(c)}</button>
     </div>
   );
@@ -63,7 +63,7 @@ function PolicyRow({ t }) {
         <div className="kb-prow-title">{t.title}<span className="kb-item-kind">v{t.item.version}</span></div>
         <div className="kb-meta">Read it and sign your name{t.item.version_signed ? ` · you signed v${t.item.version_signed}` : ''}</div>
       </div>
-      <span className="kb-todo-due">{t.overdue ? <b style={{ color: '#dc2626' }}>{plural(t.overdue, 'day')} overdue</b> : t.due ? `Sign by ${fmtDate(t.due)}` : <span className="kb-meta">No due date</span>}</span>
+      <span className="kb-todo-due">{t.overdue ? <b style={{ color: 'var(--dk-red-ink, #dc2626)' }}>{plural(t.overdue, 'day')} overdue</b> : t.due ? `Sign by ${fmtDate(t.due)}` : <span className="kb-meta">No due date</span>}</span>
       <button type="button" className={`kb-btn sm${t.overdue ? ' pri' : ''}`} onClick={(e) => { e.stopPropagation(); open(); }}><PenLine />Read and Sign</button>
     </div>
   );
@@ -136,7 +136,7 @@ function Continue({ c }) {
           {shelf !== 'General' && <span>{shelf}</span>}
           <span>{plural(c.lesson_count || 0, 'lesson')}</span>
           <span>{started && left ? `about ${minutesText(left)} left` : `about ${minutesText(c.est_minutes)}`}</span>
-          {c.due_date && <span>{c.days_overdue ? <b style={{ color: '#dc2626' }}>{plural(c.days_overdue, 'day')} overdue</b> : `due ${fmtDate(c.due_date)}`}</span>}
+          {c.due_date && <span>{c.days_overdue ? <b style={{ color: 'var(--dk-red-ink, #dc2626)' }}>{plural(c.days_overdue, 'day')} overdue</b> : `due ${fmtDate(c.due_date)}`}</span>}
         </div>
         <ProgressTrack value={(c.my_pct || 0) / 100} state={courseTrackState(c)} label="Course progress" valueText={`${c.my_pct || 0}% done`} style={{ marginTop: 12, maxWidth: 480 }} note={<><b>{c.my_pct || 0}%</b> done</>} />
       </div>
@@ -151,7 +151,7 @@ function CaughtUp({ hasPaths }) {
   return (
     <section className="kb-continue">
       <div className="kb-continue-text">
-        <div className="kb-kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={15} style={{ color: 'var(--kb-green)' }} />Nothing Due</div>
+        <div className="kb-kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={15} style={{ color: 'var(--kb-green-ink)' }} />Nothing Due</div>
         <h2 className="kb-continue-title">You are all caught up</h2>
         <div className="kb-prow-desc">{hasPaths ? 'Keep going on a path below, or pick something new from the catalog.' : 'Pick a path for your role, or a course from the catalog.'}</div>
       </div>
@@ -269,7 +269,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
                     </section>
                   )}
                   <section className="kb-card">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Award size={16} style={{ color: 'var(--kb-green)' }} /><h3 className="kb-h3">Certificate Check</h3></div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Award size={16} style={{ color: 'var(--kb-green-ink)' }} /><h3 className="kb-h3">Certificate Check</h3></div>
                     <div className="kb-meta" style={{ marginBottom: 8 }}>Paste a serial number to confirm a certificate is real and current.</div>
                     <div style={{ display: 'flex', gap: 6 }}><input className="kb-input" value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="CERT-2026-00417" onKeyDown={(e) => { if (e.key === 'Enter') check(); }} /><button type="button" className="kb-ibtn" aria-label="Check" onClick={check}><Search /></button></div>
                     {lookup && (
@@ -294,7 +294,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
             <table className="kb-table"><thead><tr><th>Course</th><th>Status</th><th>Department</th><th>Level</th><th>Lessons</th><th>Questions</th><th>Learners</th><th>Done</th><th /></tr></thead><tbody>
               {(courses || []).map((c) => (
                 <tr key={c.id}>
-                  <td><a href="#b" onClick={(e) => { e.preventDefault(); goKb('builder', c.id); }}><b>{c.title}</b></a><div className="kb-meta">{c.code}{c.recert_months ? ` · renews every ${c.recert_months} months` : ''}{c.has_draft && c.status === 'published' ? ' · unpublished edits' : ''}{c.delivery === 'in_person' ? ' · in person' : ''}{c.review_flag?.changes?.length ? <> · <b style={{ color: '#b45309' }}>Nexus changed, review</b></> : ''}</div></td>
+                  <td><a href="#b" onClick={(e) => { e.preventDefault(); goKb('builder', c.id); }}><b>{c.title}</b></a><div className="kb-meta">{c.code}{c.recert_months ? ` · renews every ${c.recert_months} months` : ''}{c.has_draft && c.status === 'published' ? ' · unpublished edits' : ''}{c.delivery === 'in_person' ? ' · in person' : ''}{c.review_flag?.changes?.length ? <> · <b style={{ color: 'var(--dk-amber-ink, #b45309)' }}>Nexus changed, review</b></> : ''}</div></td>
                   <td><Chip color={c.status === 'published' ? '#1e7b4e' : '#64748b'}>{c.status === 'published' ? `Published v${c.major}` : 'Draft'}</Chip></td>
                   <td>{(c.department_list || []).join(', ') || <span className="kb-meta">None</span>}</td>
                   <td><LevelChip level={c.level} /></td>

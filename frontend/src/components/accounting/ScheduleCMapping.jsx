@@ -127,7 +127,7 @@ export default function ScheduleCMapping({ rows = [], entity = '', entityLabel =
             {SHOW.map((f) => (
               <button key={f.key} type="button" aria-pressed={show === f.key} onClick={() => setShow(f.key)}
                 style={{ border: 'none', padding: '0 10px', height: 28, font: 'inherit', fontSize: 12, cursor: 'pointer', fontWeight: show === f.key ? 600 : 400,
-                  background: show === f.key ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)', color: show === f.key ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)' }}>
+                  background: show === f.key ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)', color: show === f.key ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)' }}>
                 {byEntity && f.key === 'all' ? 'All Entities' : f.label}{f.key === 'unmapped' ? ` (${counts.unmapped})` : f.key === 'suggested' ? ` (${counts.suggested})` : ''}
               </button>
             ))}

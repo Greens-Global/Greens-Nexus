@@ -65,7 +65,7 @@ export function SiteModelHud({ model, owner, live, stats, unit, attention = [], 
           <div key={l} style={{ ...card, padding: '8px 12px', minWidth: 96 }}>
             <div style={{ fontSize: 11, ...muted }}>{l}</div>
             <div style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{v}</div>
-            {s && <div style={{ fontSize: 11, color: l === 'Out of Service' && stats.bad ? '#b42318' : '#6b7068' }}>{s}</div>}
+            {s && <div style={{ fontSize: 11, color: l === 'Out of Service' && stats.bad ? 'var(--dk-red-ink, #b42318)' : '#6b7068' }}>{s}</div>}
           </div>
         ))}
       </div>}

@@ -40,7 +40,7 @@ const DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri
 const BLANK = { name: '', code: '', start_hhmm: '09:00', end_hhmm: '17:00', days: '1,2,3,4,5', grace_min: 10, break_min: 0, color: '#2563eb', timezone: 'America/Los_Angeles' };
 const MODAL_BACK = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'Inter,sans-serif' };
 const LBL = { fontSize: 11, color: 'var(--muted)', marginBottom: 4, fontWeight: 600 };
-const chip = (active) => ({ padding: '4px 10px', borderRadius: 999, border: `1px solid ${active ? 'transparent' : 'var(--wk-line2)'}`, background: active ? 'var(--wk-brand-tint)' : 'var(--card)', color: active ? 'var(--wk-brand)' : 'var(--muted)', fontSize: 12, fontWeight: active ? 700 : 500, cursor: 'pointer', fontFamily: 'inherit' });
+const chip = (active) => ({ padding: '4px 10px', borderRadius: 999, border: `1px solid ${active ? 'transparent' : 'var(--wk-line2)'}`, background: active ? 'var(--wk-brand-tint)' : 'var(--card)', color: active ? 'var(--wk-brand-ink)' : 'var(--muted)', fontSize: 12, fontWeight: active ? 700 : 500, cursor: 'pointer', fontFamily: 'inherit' });
 
 function daysLabel(csv) {
   const set = new Set((csv || '').split(',').filter(Boolean));
@@ -133,7 +133,7 @@ export function CompanyPicker({ value, onChange, companies, hint }) {
 function CompanyTag({ id, companies }) {
   const shared = !id;
   return (
-    <span title={shared ? 'Shared with every company' : 'Only this company'} style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '1px 7px', border: '1px solid var(--line)', color: shared ? 'var(--muted)' : 'var(--wk-brand)', background: shared ? 'transparent' : 'var(--wk-brand-tint)', whiteSpace: 'nowrap' }}>
+    <span title={shared ? 'Shared with every company' : 'Only this company'} style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '1px 7px', border: '1px solid var(--line)', color: shared ? 'var(--muted)' : 'var(--wk-brand-ink)', background: shared ? 'transparent' : 'var(--wk-brand-tint)', whiteSpace: 'nowrap' }}>
       {shared ? 'Shared' : companyNameOf(companies, id)}
     </span>
   );
@@ -367,7 +367,7 @@ export function ShiftSettingsPanel({ toastOk, toastErr, company: scoped, onOverr
               <div className="nx-set-note" data-part-own={part} style={{ borderTop: 'none', borderBottom: '1px solid var(--line)', borderRadius: 0, color: 'var(--ink)' }}>
                 <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--nx-own)', flexShrink: 0 }} aria-hidden="true" />
                 <span style={{ flex: 1, minWidth: 200 }}>{`${companyName} has its own settings here. Changes here apply to ${companyName} only.`}</span>
-                <button type="button" className="link-btn" onClick={useDefaults} style={{ marginTop: 0, color: 'var(--wk-brand)' }}>Use the Default</button>
+                <button type="button" className="link-btn" onClick={useDefaults} style={{ marginTop: 0, color: 'var(--wk-brand-ink)' }}>Use the Default</button>
               </div>
             )}
             {company && show('basics') && !partOwn && (
@@ -378,7 +378,7 @@ export function ShiftSettingsPanel({ toastOk, toastErr, company: scoped, onOverr
                     ? `${companyName} has its own settings. Changes ${part ? 'in any shift group' : 'here'} apply to ${companyName} only.`
                     : `Using the default settings. Changing anything here saves settings for ${companyName} only.`}
                 </span>
-                {cfg.hasOverride && !part && <button type="button" className="link-btn" onClick={useDefaults} style={{ marginTop: 0, color: 'var(--wk-brand)' }}>Use the Default</button>}
+                {cfg.hasOverride && !part && <button type="button" className="link-btn" onClick={useDefaults} style={{ marginTop: 0, color: 'var(--wk-brand-ink)' }}>Use the Default</button>}
               </div>
             )}
             {block('requests', 'Requests And Visibility', (
@@ -977,7 +977,7 @@ export function ShiftGroupsPanel({ toastOk, toastErr, company: scoped }) {
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                   {g.department ? `Follows ${g.department} · ` : ''}{g.openShifts ? 'Open Shifts On · ' : ''}{g.members.length} member{g.members.length === 1 ? '' : 's'}{g.members.length > 0 && ` · ${g.members.slice(0, 3).map(who).join(', ')}${g.members.length > 3 ? '…' : ''}`}
                 </div>
-                <div style={{ fontSize: 12, marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 5, color: g.chatId ? 'var(--wk-brand)' : 'var(--muted)' }}>
+                <div style={{ fontSize: 12, marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 5, color: g.chatId ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>
                   {g.teamsTarget === 'channel' ? <Hash size={12} /> : <MessageSquare size={12} />}
                   {!g.chatId ? 'No chat or channel bound'
                     : g.teamsTarget === 'channel' ? `${g.teamName || 'Team'} › ${g.chatName || 'Channel'}`

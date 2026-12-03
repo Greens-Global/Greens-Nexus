@@ -892,7 +892,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
               priority it's supposed to track. Change Priority to move it.
               A moment, not a day (Honest SLA, Oct 2026): date and time, and
               Paused while the ticket waits on the requester. */}
-          <div data-testid="ticket-sla-due" style={{ fontSize: 13, color: overdue ? NX.red : NX.ink, fontWeight: overdue ? 700 : 400, minHeight: 34, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div data-testid="ticket-sla-due" style={{ fontSize: 13, color: overdue ? NX.redInk : NX.ink, fontWeight: overdue ? 700 : 400, minHeight: 34, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {fmtDueAt(t)}
             {slaState(t) === 'paused' && <SlaBadge t={t} />}
           </div>
@@ -1071,7 +1071,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     <DrawerShell inline={inline} nav={nav} title={ticketNo(t.code) || 'Ticket'} onClose={() => (openTaskId ? closeTask() : closeDrawer())} footer={
       <>
         {canDelete && (
-          <button style={{ ...btn('outline'), color: NX.red, borderColor: NX.border, marginRight: 'auto' }} onClick={remove}><Trash2 size={14} /> Delete</button>
+          <button style={{ ...btn('outline'), color: NX.redInk, borderColor: NX.border, marginRight: 'auto' }} onClick={remove}><Trash2 size={14} /> Delete</button>
         )}
         {canEscalate && (
           <button style={{ ...btn('outline'), color: NX.amber }} onClick={escalate} title="Alert the department head this ticket needs instant care"><ArrowUp size={14} /> Escalate</button>
@@ -1122,7 +1122,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
             Unsaved Changes
           </span>
         )}
-        {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.red }}>{STOP_VOICE_FIRST}</span>}
+        {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk }}>{STOP_VOICE_FIRST}</span>}
         <button style={{ ...btn('primary'), opacity: saving || voiceRec ? 0.6 : 1 }} onClick={done} disabled={saving || voiceRec}
           title={voiceRec ? STOP_VOICE_FIRST : dirty ? 'Save every change and send one update to the requester' : undefined}>
           {saving ? 'Saving…' : 'Done'}
@@ -1153,7 +1153,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
             ? <div className="nx-rich-body" style={{ margin: '6px 0 0', fontSize: 13, color: NX.dim }}
                 dangerouslySetInnerHTML={{ __html: richBodyHtml(v.description, nameOf) }} />
             : canEditText && (
-              <button type="button" onClick={startEdit} style={{ ...btn('ghost'), padding: '4px 0', marginTop: 4, fontSize: 13, color: NX.blue, fontWeight: 600 }}>
+              <button type="button" onClick={startEdit} style={{ ...btn('ghost'), padding: '4px 0', marginTop: 4, fontSize: 13, color: NX.blueInk, fontWeight: 600 }}>
                 <Plus size={13} /> Add a Description
               </button>
             )}
@@ -1172,7 +1172,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       {confidential && (
         <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: NX.ink, background: 'rgba(124,58,237,0.08)',
           border: '1px solid rgba(124,58,237,0.28)', borderRadius: 8, padding: '7px 11px', marginTop: 12 }}>
-          <Lock size={14} style={{ color: NX.purple, flexShrink: 0 }} />
+          <Lock size={14} style={{ color: NX.purpleInk, flexShrink: 0 }} />
           <span><b>Confidential HR Request.</b> Only the person who asked, the people on it and HR can see it.</span>
         </div>
       )}

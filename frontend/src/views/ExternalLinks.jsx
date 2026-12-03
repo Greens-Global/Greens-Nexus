@@ -1178,7 +1178,7 @@ export default function ExternalLinks() {
       {editing && (
         <div className="links-edit-bar" role="toolbar" aria-label="Customize">
           <span className="links-edit-bar-text">
-            <SlidersHorizontal size={14} style={{ color: 'var(--wk-brand)' }} />
+            <SlidersHorizontal size={14} style={{ color: 'var(--wk-brand-ink)' }} />
             <b>Editing layout</b>
             <span className="links-edit-bar-hint">Drag to arrange, drop one app on another to make a folder, Esc to finish</span>
           </span>
@@ -1723,7 +1723,7 @@ function FolderModal({
           <button className="close-btn" onClick={requestClose}><X size={16} /></button>
         </div>
         {draggingHere && (
-          <p style={{ margin: '10px 24px 0', fontSize: 12, color: 'var(--wk-brand)', fontWeight: 600, textAlign: 'center' }}>
+          <p style={{ margin: '10px 24px 0', fontSize: 12, color: 'var(--wk-brand-ink)', fontWeight: 600, textAlign: 'center' }}>
             Drag past the edge to move it back to the main screen
           </p>
         )}
@@ -2612,7 +2612,7 @@ function ManageModal({
 
         {tab === 'all' && selectedIds.size > 0 && (
           <div style={{ margin: '12px 24px 0', padding: '10px 12px', borderRadius: 10, background: 'var(--wk-brand-tint)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)' }}>{selectedIds.size} selected</span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)' }}>{selectedIds.size} selected</span>
             <div style={{ width: 180 }}>
               <CheckboxMultiSelect
                 options={categoryNames} selected={bulkCategories} onChange={setBulkCategories}
@@ -2921,7 +2921,7 @@ function ManageTab({ active, onClick, children }) {
   return (
     <button onClick={onClick} style={{
       border: 'none', background: 'none', cursor: 'pointer', padding: '6px 12px', fontSize: 13, fontWeight: 700,
-      color: active ? 'var(--wk-brand)' : 'var(--muted)', borderBottom: active ? '2px solid var(--wk-brand)' : '2px solid transparent',
+      color: active ? 'var(--wk-brand-ink)' : 'var(--muted)', borderBottom: active ? '2px solid var(--wk-brand)' : '2px solid transparent',
       display: 'flex', alignItems: 'center',
     }}>
       {children}
@@ -3056,7 +3056,7 @@ function ManageMobileSheet({ m }) {
         {tab === 'all' && selectedIds.size > 0 && (
           <div className="links-manage-bulk">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)' }}>{selectedIds.size} selected</span>
+              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)' }}>{selectedIds.size} selected</span>
               <button className="secondary-btn" onClick={clearSelection} disabled={bulkApplying} style={{ minHeight: 40 }}>Clear</button>
             </div>
             <CheckboxMultiSelect

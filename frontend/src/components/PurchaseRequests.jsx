@@ -296,7 +296,7 @@ export default function PurchaseRequests({ toast, openNewKey = 0 }) {
                 style={{ fontSize:13, padding:'8px 12px' }} />
               <div style={{ display:'flex', gap:8, justifyContent:'flex-end' }}>
                 <button className="secondary-btn" style={{ fontSize:12 }} onClick={() => { setRejectingId(null); setRejectReason(''); }} disabled={busyId === r.id}>Cancel</button>
-                <button className="primary-btn" style={{ fontSize:12, background:'hsl(var(--color-red))', display:'inline-flex', alignItems:'center', gap:5 }}
+                <button className="primary-btn" style={{ fontSize:12, background:'hsl(var(--color-red-solid))', display:'inline-flex', alignItems:'center', gap:5 }}
                   disabled={!rejectReason.trim() || busyId === r.id} onClick={() => submitReject(r)}>
                   {busyId === r.id ? <Spinner size={13} /> : <XCircle size={13} />} Confirm Reject
                 </button>

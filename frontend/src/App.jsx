@@ -276,7 +276,7 @@ function AuthStuckOverlay() {
       <div style={{ fontSize: 13, color: 'var(--muted, #6b7280)', maxWidth: 360, lineHeight: 1.55 }}>
         We couldn't refresh your sign-in automatically - your browser may be blocking Microsoft's background cookies. Sign in again to continue.
       </div>
-      <button onClick={signIn} style={{ padding: '10px 22px', borderRadius: 10, border: 'none', background: 'var(--ink, #111827)', color: '#fff', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}>
+      <button onClick={signIn} style={{ padding: '10px 22px', borderRadius: 10, border: 'none', background: 'var(--ink, #111827)', color: 'var(--card, #fff)', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}>
         Sign in again
       </button>
     </div>

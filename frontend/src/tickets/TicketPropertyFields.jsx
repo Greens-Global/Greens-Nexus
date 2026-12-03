@@ -47,7 +47,7 @@ function UnitInput({ value, onChange, units, invalid, style, listId }) {
 export function TicketPropertyIntake({ value, unit, onChange, onUnitChange, fixed = null, required = false,
   unitRequired = false, invalidProperty = false, invalidUnit = false, text = '', units = NO_UNITS, style, none = false, onNone }) {
   const suggestion = usePropertySuggestion(text, !value && !fixed && !none);
-  const req = <span style={{ color: NX.red }}>*</span>;
+  const req = <span style={{ color: NX.redInk }}>*</span>;
   return (<>
     <div style={field}>
       <label style={label}>Property {required && req}</label>
@@ -122,7 +122,7 @@ export function TicketPropertyDetail({ v, canEdit = false, stage, style }) {
       )}
       {tenant && <div style={{ fontSize: 13, color: NX.ink, marginTop: 6 }}><span style={{ color: NX.faint }}>Tenant:</span> {tenant}</div>}
       <button type="button" onClick={() => openProperty(v.propertyAssetId)}
-        style={{ border: 'none', background: 'none', padding: 0, marginTop: 6, cursor: 'pointer', color: NX.blue, fontSize: 13, fontWeight: 600 }}>
+        style={{ border: 'none', background: 'none', padding: 0, marginTop: 6, cursor: 'pointer', color: NX.blueInk, fontSize: 13, fontWeight: 600 }}>
         View Property{v.propertyName ? ` - ${v.propertyName}` : ''} {'↗'}
       </button>
     </div>

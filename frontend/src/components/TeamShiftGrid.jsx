@@ -216,5 +216,5 @@ export default function TeamShiftGrid({ teams, team, allTeam = null, onPickTeam,
 
 const OnDot = ({ state }) => (
   <span data-on-dot={state === true ? 'shift' : state} title={state === 'break' ? 'On break now' : state === 'working' ? 'Working now' : 'On shift now'}
-    style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: '50%', background: state === 'break' ? 'hsl(var(--color-orange))' : 'hsl(var(--color-green))', border: '2px solid var(--card)' }} />
+    style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: '50%', background: state === 'break' ? 'hsl(var(--color-orange-solid))' : 'hsl(var(--color-green-solid))', border: '2px solid var(--card)' }} />
 );

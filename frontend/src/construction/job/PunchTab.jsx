@@ -224,7 +224,7 @@ export default function PunchTab({ project }) {
   const chip = (on) => ({
     minHeight: 36, padding: '6px 14px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600,
     border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, background: on ? 'color-mix(in srgb, var(--wk-brand, #2b45e1) 10%, transparent)' : 'var(--bg-card)',
-    color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)',
+    color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)',
   });
   const rowProps = { view, project, onChanged: reload, names: project.names, local, setLocal, subs: subsData?.subs || [] };
 

@@ -38,7 +38,7 @@ export default function DocumentsToSign({ focusParty = '', toastOk, toastErr }) 
     <div style={{ marginBottom: 16, border: '1px solid var(--wk-line2)', background: 'var(--card)', borderRadius: 12, padding: '12px 16px', boxShadow: 'var(--wk-shadow)' }}>
       {signPortal}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <PenLine size={15} style={{ color: 'var(--wk-brand)' }} />
+        <PenLine size={15} style={{ color: 'var(--wk-brand-ink)' }} />
         <span style={{ fontWeight: 800, fontSize: 13 }}>Documents to Sign</span>
         <span style={{ fontSize: 12, color: 'var(--muted)' }}>{rows.length} waiting on your signature</span>
       </div>

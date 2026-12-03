@@ -80,7 +80,7 @@ function PlanCard({ role, canEdit, busy, onSave, onToggle }) {
   return (
     <SettingCard>
       <div className="nx-set-pad" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }} data-bonus-plan={role.name}>
-        <span style={{ width: 30, height: 30, borderRadius: 9, display: 'inline-grid', placeItems: 'center', background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)' }}><BadgeDollarSign size={15} /></span>
+        <span style={{ width: 30, height: 30, borderRadius: 9, display: 'inline-grid', placeItems: 'center', background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)' }}><BadgeDollarSign size={15} /></span>
         <div style={{ flex: 1, minWidth: 180 }}>
           <div style={{ fontWeight: 700, fontSize: 14 }}>{role.name}<span style={{ marginLeft: 8, fontSize: 12, color: 'var(--muted)', fontWeight: 500 }}>{[role.department, `${role.members} ${role.members === 1 ? 'person' : 'people'}`].filter(Boolean).join(' · ')}</span></div>
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>{status}</div>

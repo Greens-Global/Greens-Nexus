@@ -161,7 +161,7 @@ export default function TeamPicks({ teams, people, selected, onChange, onSaveTea
       })}
       {canSave && !saving && (
         <button type="button" onClick={() => { setSaving(true); setError(''); }}
-          style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', gap: 8, padding: rowPad, fontSize: 13, color: NX.blue, borderRadius: 0 }}>
+          style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', gap: 8, padding: rowPad, fontSize: 13, color: NX.blueInk, borderRadius: 0 }}>
           <Users size={13} /> Save These {cur.length} People as a Team
         </button>
       )}
@@ -176,7 +176,7 @@ export default function TeamPicks({ teams, people, selected, onChange, onSaveTea
           </div>
           {/* A team saved here is yours: on your Teams tab, offered to you in
               these pickers, and sharable company-wide once a manager approves it. */}
-          <div style={{ fontSize: 11, color: error ? NX.red : NX.faint }}>{error || 'Saves as your personal team - you will find it on the Teams tab.'}</div>
+          <div style={{ fontSize: 11, color: error ? NX.redInk : NX.faint }}>{error || 'Saves as your personal team - you will find it on the Teams tab.'}</div>
         </div>
       )}
     </div>

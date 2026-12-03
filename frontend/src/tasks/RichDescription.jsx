@@ -443,7 +443,7 @@ export default function RichDescription({
 
       {ai?.suggestion && (
         <div style={{ borderTop: `1px solid ${NX.border2}`, padding: '10px 12px', background: NX.hover }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: NX.purple, marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: NX.purpleInk, marginBottom: 6 }}>
             <Sparkles size={13} />Suggested rewrite
           </div>
           <div style={{ fontSize: 13, color: NX.ink, whiteSpace: 'pre-wrap', marginBottom: 8 }}>{ai.suggestion}</div>
@@ -460,12 +460,12 @@ export default function RichDescription({
         </div>
       )}
       {ai?.error && (
-        <div style={{ borderTop: `1px solid ${NX.border2}`, padding: '7px 12px', fontSize: 12, color: NX.red }}>{ai.error}</div>
+        <div style={{ borderTop: `1px solid ${NX.border2}`, padding: '7px 12px', fontSize: 12, color: NX.redInk }}>{ai.error}</div>
       )}
 
       {(dictation.listening || dictation.error) && (
         <div role={dictation.error ? 'alert' : 'status'} style={{ borderTop: `1px solid ${NX.border2}`, padding: '6px 12px', fontSize: 13,
-          color: dictation.error ? NX.red : NX.dim, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          color: dictation.error ? NX.redInk : NX.dim, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           {!dictation.error && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: NX.red, flexShrink: 0 }} />}
           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {dictation.error || (dictation.interim ? `"${dictation.interim}"` : 'Listening… talk and the words are typed where the cursor is.')}
@@ -474,11 +474,11 @@ export default function RichDescription({
       )}
       {(voice.recording || voice.error) && (
         <div role={voice.error ? 'alert' : 'status'} style={{ borderTop: `1px solid ${NX.border2}`, padding: '5px 8px 5px 12px', fontSize: 13,
-          color: voice.error ? NX.red : NX.ink, display: 'flex', alignItems: 'center', gap: 8 }}>
+          color: voice.error ? NX.redInk : NX.ink, display: 'flex', alignItems: 'center', gap: 8 }}>
           {voice.error || (<>
             <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: NX.red, flexShrink: 0 }} />
             <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>Recording a Voice Note {clock(voice.seconds)}</span>
-            {waitForStop && voice.recording && <span style={{ color: NX.red, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{STOP_VOICE_FIRST}</span>}
+            {waitForStop && voice.recording && <span style={{ color: NX.redInk, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{STOP_VOICE_FIRST}</span>}
             <span style={{ flex: 1 }} />
             <button type="button" onClick={voice.stop}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 7, border: 'none', background: NX.red, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: FONT }}>

@@ -149,7 +149,7 @@ function DelegationForm({ people, admin, onSave, busy }) {
       )}
       {admin && !delegator ? null : opts === null ? <SkeletonBlocks count={1} height={40} /> : (
         <>
-          {optsErr && <div role="alert" style={{ fontSize: 13, color: '#b91c1c' }}>{optsErr}</div>}
+          {optsErr && <div role="alert" style={{ fontSize: 13, color: 'var(--dk-red-ink, #b91c1c)' }}>{optsErr}</div>}
           {!off ? (
             <div data-delegate-disabled style={{ fontSize: 13, color: 'var(--muted)', padding: '10px 12px', borderRadius: 10, background: 'var(--mist)' }}>
               Available when {whoseOff} approved time off. Request it above - once it is approved, pick who covers those days here.
@@ -211,8 +211,8 @@ function DelegationForm({ people, admin, onSave, busy }) {
               </button>
             </div>
           </fieldset>
-          {end && start && end < start && <div style={{ fontSize: 12, color: '#b91c1c' }}>The last day is before the first day.</div>}
-          {problem && <div style={{ fontSize: 12, color: '#b91c1c' }}>{problem}</div>}
+          {end && start && end < start && <div style={{ fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)' }}>The last day is before the first day.</div>}
+          {problem && <div style={{ fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)' }}>{problem}</div>}
         </>
       )}
     </div>
@@ -229,7 +229,7 @@ function DelegationRow({ d, who, onRevoke, busy, revokeLabel = 'Revoke' }) {
           {span(d)}{d.note ? ` · "${d.note}"` : ''}
         </div>
         {(d.warnings || []).map(w => (
-          <div key={w} data-delegation-warning style={{ display: 'flex', alignItems: 'flex-start', gap: 5, fontSize: 12, color: '#b45309', marginTop: 3 }}>
+          <div key={w} data-delegation-warning style={{ display: 'flex', alignItems: 'flex-start', gap: 5, fontSize: 12, color: 'var(--dk-amber-ink, #b45309)', marginTop: 3 }}>
             <AlertTriangle size={12} style={{ flexShrink: 0, marginTop: 2 }} /> {w}
           </div>
         ))}
@@ -285,7 +285,7 @@ export default function DelegateApprovalsCard({ toastOk, toastErr }) {
       <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
         style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: 0, border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit' }}>
         {open ? <ChevronDown size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} /> : <ChevronRight size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />}
-        <UserCheck size={15} style={{ color: 'var(--wk-brand, hsl(var(--color-blue)))', flexShrink: 0 }} />
+        <UserCheck size={15} style={{ color: 'var(--wk-brand-ink, hsl(var(--color-blue)))', flexShrink: 0 }} />
         <span style={{ fontWeight: 800, fontSize: 14 }}>Delegate My Approvals</span>
         {current > 0 && <StatusLabel size="sm" label={`${current} Current`} color={warned ? '#b45309' : '#2563eb'} />}
         <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginLeft: 4 }}>
@@ -302,7 +302,7 @@ export default function DelegateApprovalsCard({ toastOk, toastErr }) {
                 pick - your manager, someone above them, or a peer. You keep yours.
               </p>
               <DelegationForm onSave={save} busy={busy} />
-              {err && <div role="alert" style={{ fontSize: 13, color: '#b91c1c', marginTop: 8 }}>{err}</div>}
+              {err && <div role="alert" style={{ fontSize: 13, color: 'var(--dk-red-ink, #b91c1c)', marginTop: 8 }}>{err}</div>}
               {mine.length > 0 && (
                 <div style={{ marginTop: 14 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 2 }}>Your Delegations</div>
@@ -373,10 +373,10 @@ export function ApprovalDelegationsAdmin({ toastOk, toastErr }) {
         it goes up or across, never to their own team.
       </p>
       {people === null ? <SkeletonBlocks count={1} height={40} /> : <DelegationForm people={people} admin onSave={save} busy={busy} />}
-      {err && <div role="alert" style={{ fontSize: 13, color: '#b91c1c', marginTop: 8 }}>{err}</div>}
+      {err && <div role="alert" style={{ fontSize: 13, color: 'var(--dk-red-ink, #b91c1c)', marginTop: 8 }}>{err}</div>}
       <div style={{ marginTop: 14 }}>
         {rows === null ? <SkeletonBlocks count={2} height={36} /> : failed ? (
-          <div style={{ fontSize: 13, color: '#b91c1c' }}>Could not load the delegations.</div>
+          <div style={{ fontSize: 13, color: 'var(--dk-red-ink, #b91c1c)' }}>Could not load the delegations.</div>
         ) : rows.length === 0 ? (
           <div style={{ fontSize: 13, color: 'var(--muted)' }}>No delegations right now.</div>
         ) : rows.map(d => (

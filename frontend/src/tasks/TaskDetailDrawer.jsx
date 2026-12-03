@@ -217,7 +217,7 @@ function MenuItem({ icon, onClick, danger, children }) {
     <button className="nx-menu-row" onClick={onClick} style={{
       display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '7px 9px',
       borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 13, fontFamily: FONT,
-      color: danger ? NX.red : NX.ink, background: 'transparent',
+      color: danger ? NX.redInk : NX.ink, background: 'transparent',
     }}>{icon}{children}</button>
   );
 }
@@ -661,7 +661,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
                   {canEdit && !task.hrChecklist && <MenuItem icon={<MoveRight size={14} />} onClick={() => { close(); setMoving(activeId); }}>Move To...</MenuItem>}
                   <MenuItem icon={<Ticket size={14} />} onClick={() => { setConverting(true); close(); }}>Convert to Ticket</MenuItem>
                   {canEdit && <MenuItem icon={<LayoutTemplate size={14} />} onClick={() => { close(); setSavingTemplate(true); }}>Save as Template</MenuItem>}
-                  {canEdit && <MenuItem icon={<Diamond size={14} style={{ color: task.isMilestone ? NX.purple : undefined }} />} onClick={() => { patch({ isMilestone: !task.isMilestone }); close(); }}>
+                  {canEdit && <MenuItem icon={<Diamond size={14} style={{ color: task.isMilestone ? NX.purpleInk : undefined }} />} onClick={() => { patch({ isMilestone: !task.isMilestone }); close(); }}>
                     {task.isMilestone ? 'Unmark Milestone' : 'Mark as Milestone'}
                   </MenuItem>}
                   {canEdit && <MenuItem danger icon={<Trash2 size={14} />} onClick={async () => {
@@ -718,7 +718,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
               <span>Subtask of</span>
               {parent ? (
                 <button type="button" onClick={() => goBack()} title="Open the main task"
-                  style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600, color: NX.blue, textAlign: 'left', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600, color: NX.blueInk, textAlign: 'left', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {parent.title}
                 </button>
               ) : <span style={{ fontWeight: 600 }}>Private Task</span>}
@@ -944,7 +944,7 @@ function SaveTemplateModal({ task, subtasks, onClose }) {
             Dates are kept relative to the due date, so a template starts on whatever date you pick. Comments, files and history are never copied.
           </span>
         </div>
-        {error && <div role="alert" style={{ fontSize: 13, color: NX.red }}>{error}</div>}
+        {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>{error}</div>}
       </div>
     </Modal>
   );
@@ -1179,7 +1179,7 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
                         </div>
                       )}
                     </div>
-                    {level === o.key && <Check size={15} style={{ color: NX.blue }} />}
+                    {level === o.key && <Check size={15} style={{ color: NX.blueInk }} />}
                   </button>
                 );
               })}
@@ -1217,7 +1217,7 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
                 <button type="button" onClick={keepPrivate} disabled={keeping} aria-busy={keeping || undefined} style={btn('outline')}>
                   <Lock size={14} /> {keeping ? 'Keeping Private...' : 'Keep Private'}
                 </button>
-                {keepError && <span role="alert" style={{ fontSize: 12, color: NX.red }}>{keepError}</span>}
+                {keepError && <span role="alert" style={{ fontSize: 12, color: NX.redInk }}>{keepError}</span>}
               </div>
             </div>
           )}
@@ -1285,7 +1285,7 @@ function SourceTicketLink({ ticketId, onOpen }) {
   if (!tk) return <span className="skel" style={{ display: 'block', width: 180, height: 14, marginTop: 8 }} />;
   return (
     <button type="button" onClick={onOpen} title="Open the ticket"
-      style={{ ...btn('ghost'), padding: '5px 8px', fontSize: 13, color: NX.primary, fontWeight: 600, maxWidth: '100%', minWidth: 0 }}>
+      style={{ ...btn('ghost'), padding: '5px 8px', fontSize: 13, color: NX.primaryInk, fontWeight: 600, maxWidth: '100%', minWidth: 0 }}>
       <Ticket size={14} style={{ flexShrink: 0 }} />
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ticketNo(tk.code)} · {tk.subject}</span>
     </button>
@@ -1361,7 +1361,7 @@ function CubbyLink({ taskId }) {
           {people}{people && info.createdBy ? ' · ' : ''}{info.createdBy ? `Created in Cubby by ${info.createdBy}` : ''}
         </span>
       )}
-      {info.pushError && <span style={{ color: NX.red }}>Cubby refused the last try: {info.pushError}</span>}
+      {info.pushError && <span style={{ color: NX.redInk }}>Cubby refused the last try: {info.pushError}</span>}
     </div>
   );
 }
@@ -1412,7 +1412,7 @@ function MenuSelect({ label, color, options, current, onPick, ariaLabel, width =
       {(close) => options.map((o) => (
         <MenuItem key={o.key} icon={mark ? mark(o.key) : dot(o.color)} onClick={() => { onPick(o.key); close(); }}>
           <span style={{ flex: 1 }}>{o.label}</span>
-          {o.key === current && <Check size={13} style={{ color: NX.blue }} />}
+          {o.key === current && <Check size={13} style={{ color: NX.blueInk }} />}
         </MenuItem>
       ))}
     </Pop>
@@ -1426,7 +1426,7 @@ function CascadeAsk({ ask, onClose }) {
       marginLeft: 108, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '7px 10px',
       borderRadius: 10, background: `${NX.blue}12`, border: `1px solid ${NX.blue}40`, fontSize: 13, color: NX.ink,
     }}>
-      <CornerDownRight size={14} style={{ color: NX.blue, flexShrink: 0 }} />
+      <CornerDownRight size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />
       <span style={{ flex: 1, minWidth: 160 }}>{ask.text}</span>
       <button type="button" onClick={() => { ask.apply(); onClose(); }} style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12 }}>Apply to Subtasks</button>
       <button type="button" onClick={onClose} style={{ ...btn('ghost'), padding: '5px 10px', fontSize: 12 }}>Not Now</button>
@@ -1914,7 +1914,7 @@ function FailedUploads({ failed, onRetry, onDismiss }) {
   const n = failed.items.length;
   return (
     <div role="alert" data-testid="comment-upload-failed" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8, padding: '6px 10px', border: `1px solid ${NX.red}`, borderRadius: 8, fontSize: 12 }}>
-      <Paperclip size={13} style={{ color: NX.red, flexShrink: 0 }} />
+      <Paperclip size={13} style={{ color: NX.redInk, flexShrink: 0 }} />
       <span style={{ color: NX.ink, minWidth: 0, flex: 1 }}>
         The comment posted, but {n === 1 ? `"${failed.items[0].file.name}" did` : `${n} files did`} not attach: {failed.items[0].error}
       </span>
@@ -2052,7 +2052,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
             );
           })}
         </div>
-        {error && <div role="alert" style={{ fontSize: 12, color: NX.red, marginBottom: 10 }}>{error}</div>}
+        {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginBottom: 10 }}>{error}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
           <button autoFocus style={btn('ghost')} onClick={onKeep} disabled={busy}>Keep Editing</button>
           <button style={btn('ghost')} onClick={onDiscard} disabled={busy}>Discard</button>
@@ -2135,7 +2135,7 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
       {shown.length > 0 && (
         <div style={{ marginBottom: 10 }}>
           {hidden > 0 && (
-            <button onClick={onViewAll} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primary, marginBottom: 6 }}>
+            <button onClick={onViewAll} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primaryInk, marginBottom: 6 }}>
               View {hidden} earlier comment{hidden === 1 ? '' : 's'}
             </button>
           )}
@@ -2149,7 +2149,7 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
               <CommentThread key={th.root.id} thread={th} taskId={task.id} nameOf={nameOf} myEmail={myEmail} people={people} attachments={attachments} recordLinks {...handlers} />
             ))}
           </div>
-          <button onClick={onViewAll} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primary, marginTop: 8 }}>
+          <button onClick={onViewAll} style={{ ...btn('ghost'), padding: 0, fontSize: 12, fontWeight: 600, color: NX.primaryInk, marginTop: 8 }}>
             View all comments ({all.length})
           </button>
         </div>
@@ -2170,7 +2170,7 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
       </div>}
       <PendingAttachments files={pending} setFiles={setPending} />
       <FailedUploads failed={uploads.failed} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
-      {postError && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 6 }}>{postError}</div>}
+      {postError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{postError}</div>}
       {canComment && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 8 }}>
           <span style={{ fontSize: 11, color: NX.faint }}>
@@ -2228,7 +2228,7 @@ function Approval({ task, patch }) {
       <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button onClick={() => patch({ approvalStatus: 'approved' })} style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.green }}><ThumbsUp size={13} /> Approve</button>
         <button onClick={() => patch({ approvalStatus: 'changes_requested' })} style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.amber }}><RotateCcw size={13} /> Changes</button>
-        <button onClick={() => patch({ approvalStatus: 'rejected' })} style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.red }}><ThumbsDown size={13} /> Reject</button>
+        <button onClick={() => patch({ approvalStatus: 'rejected' })} style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.redInk }}><ThumbsDown size={13} /> Reject</button>
         <button onClick={() => patch({ approvalStatus: 'none' })} title="Clear" style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim }}><X size={13} /></button>
       </div>
     </div>
@@ -2320,7 +2320,7 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
           onStageFiles={(fs) => setPending((p) => [...p, ...fs])} onRecordingChange={setVoiceRec} />
         <PendingAttachments files={pending} setFiles={setPending} />
         <FailedUploads failed={uploads.failed} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
-        {postError && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 6 }}>{postError}</div>}
+        {postError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{postError}</div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
           <span style={{ fontSize: 11, color: NX.faint }}>
             Type <b>@</b> to mention someone - they'll get an email.
@@ -2570,11 +2570,11 @@ function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, 
           <input ref={versionRef} type="file" data-testid="version-input" style={{ display: 'none' }} onChange={onVersionFile} />
         </>
       )}
-      {delError && <div role="alert" style={{ fontSize: 12, color: NX.red, marginBottom: 10 }}>{delError}</div>}
+      {delError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginBottom: 10 }}>{delError}</div>}
       {dragOver && canAttach && (
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '18px 12px', margin: '10px 0',
-          border: `1.5px dashed ${NX.primary}`, borderRadius: 10, color: NX.primary, fontSize: 13, fontWeight: 600,
+          border: `1.5px dashed ${NX.primary}`, borderRadius: 10, color: NX.primaryInk, fontSize: 13, fontWeight: 600,
           pointerEvents: 'none',
         }}><Paperclip size={14} /> {dropRow ? 'Drop to upload a new version of that file' : 'Drop to attach'}</div>
       )}
@@ -2586,9 +2586,9 @@ function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {uploads.map((u) => (u.error ? (
                 <div key={u.key} role="alert" data-testid="upload-failed" style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${NX.red}`, borderRadius: 10, padding: '6px 10px', fontSize: 12 }}>
-                  <Paperclip size={13} style={{ color: NX.red }} />
+                  <Paperclip size={13} style={{ color: NX.redInk }} />
                   <span style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: NX.ink }}>{u.name}</span>
-                  <span style={{ color: NX.red, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.error}>Did not attach: {u.error}</span>
+                  <span style={{ color: NX.redInk, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.error}>Did not attach: {u.error}</span>
                   <button type="button" onClick={() => retryUpload(u)} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Retry</button>
                   <button type="button" onClick={() => dismissUpload(u)} title="Dismiss" aria-label={`Dismiss ${u.name}`} style={{ ...btn('ghost'), padding: 3, color: NX.faint }}><X size={13} /></button>
                 </div>
@@ -2614,7 +2614,7 @@ function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, 
                 const thumb = a.kind === 'image' && href
                   ? <img src={href} alt={a.name} style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover' }} />
                   : isAudioAttachment(a)
-                    ? <AudioLines size={14} style={{ color: NX.primary }} aria-label="Voice Note" />
+                    ? <AudioLines size={14} style={{ color: NX.primaryInk }} aria-label="Voice Note" />
                     : <Paperclip size={13} style={{ color: NX.dim }} />;
                 const nVersions = a.versionCount || 1;
                 const up = verUploads[a.id];
@@ -2658,7 +2658,7 @@ function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, 
                         <button type="button" onClick={() => onShowOnCard(onCard ? '' : `${IMAGE_MODE}${a.id}`)} aria-pressed={onCard}
                           title={onCard ? 'Shown on the board card - click to go back to Automatic' : 'Show On Card'}
                           aria-label={onCard ? `Stop showing ${a.name} on the card` : `Show ${a.name} on the card`}
-                          style={{ ...btn('ghost'), padding: '3px 6px', fontSize: 12, color: onCard ? NX.blue : NX.dim }}>
+                          style={{ ...btn('ghost'), padding: '3px 6px', fontSize: 12, color: onCard ? NX.blueInk : NX.dim }}>
                           <ImageIcon size={13} /> {onCard ? 'On Card' : 'Show On Card'}
                         </button>
                       );
@@ -2666,7 +2666,7 @@ function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, 
                     {mayRemove(a) && <button onClick={() => del(a)} title="Remove" aria-label={`Remove ${a.name}`} style={{ ...btn('ghost'), padding: 3, color: NX.faint }}><X size={13} /></button>}
                     {up && !up.error && <span style={{ color: NX.faint, fontVariantNumeric: 'tabular-nums' }}>Uploading new version {Math.round(up.pct * 100)}%</span>}
                     {up?.error && (
-                      <span role="alert" style={{ flexBasis: '100%', color: NX.red, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span role="alert" style={{ flexBasis: '100%', color: NX.redInk, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {up.error}
                         <button type="button" onClick={() => setVerUploads((m) => { const n = { ...m }; delete n[a.id]; return n; })} title="Dismiss" aria-label="Dismiss" style={{ ...btn('ghost'), padding: 2, color: NX.faint }}><X size={12} /></button>
                       </span>
@@ -2902,7 +2902,7 @@ function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub
         {/* A repeating main task brings its subtasks to every occurrence;
             the calendar's Repeat changes that for this one. */}
         {(repeats || rec.freq) && (
-          <span title={repeatSummary(rec, { subtask: true, mainRule })} style={{ display: 'inline-flex', color: rec.freq ? NX.blue : NX.faint, flexShrink: 0 }}>
+          <span title={repeatSummary(rec, { subtask: true, mainRule })} style={{ display: 'inline-flex', color: rec.freq ? NX.blueInk : NX.faint, flexShrink: 0 }}>
             <Repeat size={13} />
           </span>
         )}
@@ -2926,7 +2926,7 @@ function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub
         </span>
         <button onClick={add} disabled={addBusy} style={{ ...btn('primary'), padding: '6px 10px', fontSize: 12, opacity: addBusy ? 0.6 : 1 }}>{addBusy ? 'Adding…' : 'Add'}</button>
       </div>}
-      {canAdd && addError && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 6 }}>{addError}</div>}
+      {canAdd && addError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{addError}</div>}
       {!canAdd && subtasks.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No subtasks.</div>}
     </div>
   );
@@ -3006,12 +3006,12 @@ export function TaskCustomFieldRows({ task, customFields, projectName, patch }) 
     const missing = by.length > 0 && isBlankValue(values[f.id]);
     const where = by.filter(Boolean).map((pid) => projectName(pid)).filter(Boolean).join(', ');
     return (
-      <Row key={f.id} label={<>{f.name}{by.length > 0 && <span style={{ color: NX.red }}> *</span>}</>}
+      <Row key={f.id} label={<>{f.name}{by.length > 0 && <span style={{ color: NX.redInk }}> *</span>}</>}
         history={f.readOnly ? undefined : f.id} historyLabel={f.name}>
         <CustomFieldInput field={f} value={values[f.id]}
           onChange={(v) => patch({ customFieldValues: { ...values, [f.id]: v } })} />
         {missing && (
-          <span role="status" style={{ fontSize: 12, color: NX.red, flexBasis: '100%' }}>
+          <span role="status" style={{ fontSize: 12, color: NX.redInk, flexBasis: '100%' }}>
             Required{where ? ` in ${where}` : ''} - pick one.
           </span>
         )}

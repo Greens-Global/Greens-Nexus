@@ -31,7 +31,7 @@ const EVENT_LABELS = {
   weekly_report: 'Weekly ticket report (Monday morning email to desk supervisors; each can opt out on Reports)',
 };
 const STATUS_META = {
-  sent: { color: NX.green, Icon: CheckCircle2 }, failed: { color: NX.red, Icon: AlertTriangle },
+  sent: { color: NX.green, Icon: CheckCircle2 }, failed: { color: NX.redInk, Icon: AlertTriangle },
   pending: { color: NX.dim, Icon: Clock }, retrying: { color: NX.amber, Icon: RotateCcw },
 };
 
@@ -161,7 +161,7 @@ export default function TicketNotifySettings() {
         {[['settings', 'Settings'], ['log', 'Delivery Log'], ['inbound', 'Inbound Email']].map(([k, lab]) => (
           <button key={k} onClick={() => setTab(k)} style={{
             ...btn('ghost'), fontSize: 13, fontWeight: 600, padding: '8px 12px', borderRadius: 0,
-            color: tab === k ? NX.blue : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}`,
+            color: tab === k ? NX.blueInk : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}`,
           }}>{lab}</button>
         ))}
       </div>
@@ -229,7 +229,7 @@ export default function TicketNotifySettings() {
             </div>
           </div>
 
-          {err && <div role="alert" style={{ fontSize: 13, color: NX.red, margin: '14px 0 0' }}>{err}</div>}
+          {err && <div role="alert" style={{ fontSize: 13, color: NX.redInk, margin: '14px 0 0' }}>{err}</div>}
           <SaveRow dirty={dirty} busy={saving} onSave={save} onDiscard={reset}
             note="Saves the mailboxes, addresses, logo and auto-close days. Switches and department pickers save as you change them." />
         </>
@@ -269,7 +269,7 @@ function DeliveryLog() {
         <TicketSelect value={status} onChange={(v) => { setOffset(0); setStatus(v); }} style={{ width: 'auto', minWidth: 150 }}
           options={[['', 'All statuses'], ['sent', 'Sent'], ['failed', 'Failed'], ['pending', 'Pending'], ['retrying', 'Retrying']]} />
         <button style={btn('ghost')} onClick={load} title="Refresh"><RefreshCw size={14} /></button>
-        {err && <span style={{ fontSize: 13, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk }}>{err}</span>}
       </div>
       {rows === null ? (
         <LoadingState compact />
@@ -288,7 +288,7 @@ function DeliveryLog() {
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.subject}>{r.recipient}</span>
                   <span style={{ color: meta.color, fontWeight: 600, flexShrink: 0, textTransform: 'capitalize' }}>{r.status}</span>
                   <span style={{ color: NX.faint, flexShrink: 0 }}>{r.attempts}x</span>
-                  {r.error && <span style={{ color: NX.red, flexShrink: 0, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.error}>{r.error}</span>}
+                  {r.error && <span style={{ color: NX.redInk, flexShrink: 0, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.error}>{r.error}</span>}
                 </div>
               );
             })}

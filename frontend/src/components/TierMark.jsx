@@ -14,7 +14,7 @@ import { Shield, ShieldCheck, Users } from 'lucide-react';
 export const TIER_WORDS = { super: 'Super Administrator', admin: 'Administrator', manager: 'Manager' };
 
 const LOOK = {
-  super:   { Icon: ShieldCheck, color: 'var(--wk-brand)', fill: 'color-mix(in srgb, var(--wk-brand) 18%, transparent)' },
+  super:   { Icon: ShieldCheck, color: 'var(--wk-brand-ink)', fill: 'color-mix(in srgb, var(--wk-brand) 18%, transparent)' },
   admin:   { Icon: Shield,      color: '#64748b',         fill: 'none' },
   manager: { Icon: Users,       color: 'var(--muted)',    fill: 'none' },
 };

@@ -151,7 +151,7 @@ export function ProbationDecisionModal({ employee: e, data, mode = 'decide', onC
       {letter && <button className="secondary-btn" onClick={preview} disabled={!ready || !!busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         {busy === 'preview' ? <Spinner size={13} /> : <Eye size={13} />} Preview Letter</button>}
       <button className="primary-btn" onClick={submit} disabled={!ready || !!busy}
-        style={decision === 'end' && hr ? { background: 'hsl(var(--color-red))' } : undefined}>
+        style={decision === 'end' && hr ? { background: 'hsl(var(--color-red-solid))' } : undefined}>
         {busy === 'save' ? 'Saving…' : pending ? `Approve - ${primary}` : primary}
       </button>
     </>

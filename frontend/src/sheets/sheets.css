@@ -145,7 +145,7 @@
   display: inline-flex; align-items: center; justify-content: center; font: 700 11px/1 Inter, sans-serif;
   color: var(--ink); background: var(--card); border: 1px solid var(--muted); border-radius: 2px;
 }
-.nxs-gbtn:hover { border-color: var(--nx-primary); color: var(--nx-primary); }
+.nxs-gbtn:hover { border-color: var(--nx-primary); color: var(--wk-brand-ink); }
 .nxs-cell .nxs-text.is-rot { overflow: visible; white-space: nowrap; }
 .nxs-pv-sec { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
 .nxs-pv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -179,7 +179,7 @@ textarea.nxs-cell-input { resize: none; padding-top: 3px; white-space: pre; over
 .nxs-cell.is-spilled .nxs-text { color: var(--ink); }
 .nxs-var { border-bottom: 1px dotted currentColor; }
 .nxs-var.is-missing { color: var(--muted); }
-.nxs-checkbox { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 100%; cursor: pointer; color: var(--nx-primary); }
+.nxs-checkbox { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 100%; cursor: pointer; color: var(--wk-brand-ink); }
 .nxs-dv-arrow, .nxs-filter-btn {
   position: absolute; right: 2px; top: 50%; transform: translateY(-50%); z-index: 2; width: 18px; height: 18px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px;
@@ -187,7 +187,7 @@ textarea.nxs-cell-input { resize: none; padding-top: 3px; white-space: pre; over
 }
 /* Room for the filter / dropdown button, so it never sits on the value (Sheets does the same). */
 .nxs-cell.has-btn { padding-right: 22px; }
-.nxs-filter-btn.is-on { color: var(--nx-primary); border-color: var(--nx-primary); }
+.nxs-filter-btn.is-on { color: var(--wk-brand-ink); border-color: var(--nx-primary); }
 .nxs-head.has-hidden { box-shadow: inset 0 0 0 1px var(--nx-primary); }
 
 .nxs-info {
@@ -237,7 +237,7 @@ textarea.nxs-cell-input { resize: none; padding-top: 3px; white-space: pre; over
 .nxs-btnrow.nxs-wrap { flex-wrap: wrap; }
 .nxs-small { font-size: 12px !important; padding: 5px 10px !important; }
 .nxs-toggle { width: 32px; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.nxs-toggle.is-on { border-color: var(--nx-primary); color: var(--nx-primary); }
+.nxs-toggle.is-on { border-color: var(--nx-primary); color: var(--wk-brand-ink); }
 .nxs-color { width: 36px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
 .nxs-rules { display: flex; flex-direction: column; gap: 6px; }
 .nxs-rule { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
@@ -271,7 +271,7 @@ textarea.nxs-cell-input { resize: none; padding-top: 3px; white-space: pre; over
 .nxs-opt { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: none; background: none; color: var(--ink); font: 13px Inter, sans-serif; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
 .nxs-opt:hover, .nxs-opt.is-on { background: var(--mist); }
 .nxs-muted { color: var(--muted); font-size: 12px; }
-.nxs-link { border: none; background: none; color: var(--nx-primary); font: 600 12px Inter, sans-serif; cursor: pointer; padding: 0; }
+.nxs-link { border: none; background: none; color: var(--wk-brand-ink); font: 600 12px Inter, sans-serif; cursor: pointer; padding: 0; }
 
 @media (max-width: 640px) {
   .nxs-panel-body .form-input, .nxs-popbox .form-input, .nxs-search input, textarea.nxs-cell-input { font-size: 16px; } /* type-ok: iOS zooms a field under 16px */

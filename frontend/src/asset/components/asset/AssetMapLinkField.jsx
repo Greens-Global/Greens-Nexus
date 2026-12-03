@@ -53,7 +53,7 @@ export function AssetMapLinkField({ link = '', savedPoint = null, searchFor = ''
       {link && !point && (
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', fontSize: 12, marginTop: 6, lineHeight: 1.45 }}>
           {badLinkWhy ? (
-            <span role="status" style={{ display: 'inline-flex', gap: 5, alignItems: 'flex-start', color: '#b45309' }}>
+            <span role="status" style={{ display: 'inline-flex', gap: 5, alignItems: 'flex-start', color: 'var(--dk-amber-ink, #b45309)' }}>
               <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
               <span>The link on file can&apos;t be read, so the address places the pin. {badLinkWhy}</span>
             </span>

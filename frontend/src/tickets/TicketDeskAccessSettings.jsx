@@ -156,7 +156,7 @@ export default function TicketDeskAccessSettings() {
                 <div key={c.email} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
                   <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name || c.email}</span>
                   {c.name && <span style={{ color: NX.faint }}>{c.email}</span>}
-                  <span style={{ color: c.to === 'requester' ? NX.red : NX.amber, fontWeight: 600 }}>
+                  <span style={{ color: c.to === 'requester' ? NX.redInk : NX.amber, fontWeight: 600 }}>
                     {ROLE_LABEL[c.from] || c.from} to {ROLE_LABEL[c.to] || c.to}
                   </span>
                 </div>
@@ -172,7 +172,7 @@ export default function TicketDeskAccessSettings() {
       <div aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minHeight: 20 }}>
         {saving ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.dim }}><Spinner size={13} /> Saving…</span>
           : <SavedCheck show={saved} />}
-        {err && <span style={{ fontSize: 13, color: NX.red, fontWeight: 600 }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk, fontWeight: 600 }}>{err}</span>}
         {!saving && !saved && !err && <span style={{ fontSize: 12, color: NX.faint }}>Picking a rule saves it at once.</span>}
       </div>
     </div>

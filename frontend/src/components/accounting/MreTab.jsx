@@ -923,7 +923,7 @@ function Legend({ value = [], onChange }) {
       })}
       {value.length > 0 && (
         <button type="button" onClick={() => onChange([])} aria-label="Clear the legend filter"
-          style={{ border: 'none', background: 'none', padding: '0 2px', font: 'inherit', fontSize: 12, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer' }}>Clear</button>
+          style={{ border: 'none', background: 'none', padding: '0 2px', font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Clear</button>
       )}
     </span>
   );
@@ -992,7 +992,7 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                     <td className="acct-label" style={cellStyle(w('vendor'), nameWrap)}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
                         <VendorName id={r.line.vendorId} name={r.line.vendorName} />
-                        {r.line.egnyteUrl && <a href={r.line.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${r.line.vendorName} in Egnyte`} title={`Documents: ${r.line.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
+                        {r.line.egnyteUrl && <a href={r.line.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${r.line.vendorName} in Egnyte`} title={`Documents: ${r.line.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
                         {canEdit && <button type="button" style={{ ...icon, padding: 2, flexShrink: 0 }} onClick={() => onEdit(r.line)} aria-label={`Edit ${r.line.vendorName}`} title="Edit"><Pencil size={12} /></button>}
                       </span>
                       <span className="mre-sub" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1007,7 +1007,7 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                           style={{ display: 'block', fontSize: 11, fontWeight: 500, lineHeight: 1.35, color: 'var(--warn-fg)', whiteSpace: 'normal' }}>
                           {driftText(r.drift)}
                           {canEdit && <>{' '}<button type="button" onClick={() => onEdit(withDrift(r.line, r.drift))} aria-label={`Update the amount for ${r.line.vendorName}`}
-                            style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Update Amount</button></>}
+                            style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Update Amount</button></>}
                         </span>
                       )}
                     </td>

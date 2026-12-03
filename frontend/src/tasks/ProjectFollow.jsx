@@ -57,7 +57,7 @@ export default function ProjectFollowControl({ project, compact = false }) {
             aria-label={label} title={hint} data-testid="project-follow"
             style={{
               ...btn('outline'), padding: compact ? 6 : '6px 10px', fontSize: 12,
-              color: following ? NX.primary : NX.dim, opacity: busy ? 0.6 : 1,
+              color: following ? NX.primaryInk : NX.dim, opacity: busy ? 0.6 : 1,
               ...(following ? { borderColor: NX.primary } : null),
             }}>
             {following ? <BellRing size={14} /> : <Bell size={14} />}{!compact && label}
@@ -112,7 +112,7 @@ export function FollowersModal({ project, me, isManager, onClose, initialError =
         Nobody hears about tasks they cannot see.
       </p>
       {err && (
-        <div role="alert" style={{ background: 'rgba(220,38,38,0.1)', color: '#dc2626', fontSize: 13, padding: '8px 10px',
+        <div role="alert" style={{ background: 'rgba(220,38,38,0.1)', color: 'var(--dk-red-ink, #dc2626)', fontSize: 13, padding: '8px 10px',
           borderRadius: 8, marginBottom: 12 }}>{err}</div>
       )}
       {manage && !project.archived && (

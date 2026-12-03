@@ -20,7 +20,7 @@ export function teamsTargetLabel(t) {
   return t.type === 'channel' ? `${t.teamName || 'Team'} › ${t.name || 'Channel'}` : (t.name || 'Group chat');
 }
 
-const linkBtn = { border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand)', fontWeight: 700, fontSize: 12 };
+const linkBtn = { border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand-ink)', fontWeight: 700, fontSize: 12 };
 
 export default function TeamsTargetPicker({ value, onChange, toastErr, audience = 'Members' }) {
   const v = { ...EMPTY_TEAMS_TARGET, ...(value || {}) };

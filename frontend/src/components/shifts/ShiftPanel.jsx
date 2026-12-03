@@ -48,7 +48,7 @@ export default function ShiftPanel({ cell, initialMode = 'shift', presets = [], 
             {[['shift', 'Shift'], ['timeoff', 'Time Off']].map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)}
                 style={{ border: 'none', padding: '5px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                  background: mode === k ? 'var(--wk-brand-tint)' : 'transparent', color: mode === k ? 'var(--wk-brand)' : 'var(--muted)' }}>{label}</button>
+                  background: mode === k ? 'var(--wk-brand-tint)' : 'transparent', color: mode === k ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
             ))}
           </div>
         )}
@@ -291,7 +291,7 @@ function ShiftForm({ cell, ex, isOpen, presets, quickPicks = [], groups, people,
                   {[[true, 'Paid'], [false, 'Unpaid']].map(([v, text]) => (
                     <button key={text} type="button" aria-pressed={a.paid === v} onClick={() => setAct(i, { paid: v })}
                       style={{ border: 'none', padding: '3px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                        background: a.paid === v ? 'var(--wk-brand-tint)' : 'transparent', color: a.paid === v ? 'var(--wk-brand)' : 'var(--muted)' }}>{text}</button>
+                        background: a.paid === v ? 'var(--wk-brand-tint)' : 'transparent', color: a.paid === v ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{text}</button>
                   ))}
                 </div>
                 <span style={{ fontSize: 12, color: 'var(--muted)', flex: 1 }}>{a.start && a.end ? minutesText(durMin(a.start, a.end)) : ''}</span>
@@ -302,7 +302,7 @@ function ShiftForm({ cell, ex, isOpen, presets, quickPicks = [], groups, people,
           ))}
           {acts.length < 12 && (
             <button type="button" onClick={() => setActs((xs) => [...xs, { start: effStart ? addMinutes(effStart, 180) : '12:00', end: effStart ? addMinutes(effStart, 210) : '12:30', label: '', paid: false }])}
-              style={{ ...LINK_BTN, color: 'var(--wk-brand)' }}><Plus size={13} /> Add Activity</button>
+              style={{ ...LINK_BTN, color: 'var(--wk-brand-ink)' }}><Plus size={13} /> Add Activity</button>
           )}
           {!unpaidActs.length && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 12, color: 'var(--muted)' }} title="Unpaid minutes inside the shift when there is no unpaid activity, e.g. a 30-minute lunch.">

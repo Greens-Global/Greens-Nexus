@@ -87,7 +87,7 @@ export function MyLetterRow({ r, fresh = false, flash }) {
       style={{ padding: fresh ? '8px 10px' : '8px 0', borderBottom: '1px solid var(--line)', borderRadius: fresh ? 8 : 0,
         background: fresh ? 'hsla(var(--color-blue),0.06)' : 'transparent' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {fresh && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red))', flexShrink: 0 }} />}
+        {fresh && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red-solid))', flexShrink: 0 }} />}
         <FileSignature size={13} aria-hidden="true" style={{ color: 'var(--muted)', flexShrink: 0 }} />
         <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
           {r.typeLabel} · {formatDate(r.createdAt, '-')}
@@ -344,7 +344,7 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
     declining ? (<>
       <button type="button" className="secondary-btn" onClick={() => setDeclining(false)} disabled={!!busy}>Back</button>
       <button type="button" className="primary-btn" onClick={decline} disabled={!!busy || !reason.trim()}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}>
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'hsl(var(--color-red-solid))', borderColor: 'hsl(var(--color-red-solid))' }}>
         {busy === 'decline' ? <Spinner size={13} /> : <X size={13} />} Decline Request
       </button>
     </>) : (<>

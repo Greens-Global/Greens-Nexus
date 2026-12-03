@@ -88,7 +88,7 @@ function AlertsLine({ canOpen }) {
       <AlertTriangle size={14} style={{ color: RED, flexShrink: 0 }} />
       <span><strong style={{ color: 'var(--ink)' }}>{alerts.length} monitoring {alerts.length === 1 ? 'alert' : 'alerts'}</strong> - clocked in with a quiet agent</span>
       {canOpen && (
-        <button type="button" onClick={go} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+        <button type="button" onClick={go} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>
           View in Workforce Analytics
         </button>
       )}

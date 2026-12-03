@@ -99,7 +99,7 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
           }
           onDelete(removeReason.trim());
         }}
-        style={{ backgroundColor: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}
+        style={{ backgroundColor: 'hsl(var(--color-red-solid))', borderColor: 'hsl(var(--color-red-solid))' }}
       >
         Confirm Remove
       </button>

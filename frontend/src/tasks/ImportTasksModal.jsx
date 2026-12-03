@@ -39,7 +39,7 @@ function Steps({ step }) {
       {STEPS.map((s, i) => (
         <li key={s.key} aria-current={i === at ? 'step' : undefined} style={{
           fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 999,
-          color: i === at ? NX.primary : i < at ? NX.ink : NX.faint,
+          color: i === at ? NX.primaryInk : i < at ? NX.ink : NX.faint,
           border: `1px solid ${i === at ? NX.primary : NX.border}`,
         }}>{i + 1}. {s.label}</li>
       ))}
@@ -236,7 +236,7 @@ export default function ImportTasksModal({ projectId, canManage = false, onClose
     <Modal title="Import Tasks" onClose={() => { if (busy !== 'import') onClose(); }} footer={footer}>
       <Steps step={step} />
       {err && (
-        <div role="alert" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '9px 12px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', color: NX.red, fontSize: 13, marginBottom: 12 }}>
+        <div role="alert" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '9px 12px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', color: NX.redInk, fontSize: 13, marginBottom: 12 }}>
           <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />{err}
         </div>
       )}
@@ -263,7 +263,7 @@ export default function ImportTasksModal({ projectId, canManage = false, onClose
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) takeFile(f); }} />
           </div>
           {tooMany && (
-            <div role="alert" style={{ fontSize: 13, color: NX.red }}>
+            <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>
               This sheet has {rowCount.toLocaleString('en-US')} rows. Split it into files of {MAX_IMPORT_ROWS.toLocaleString('en-US')} rows or fewer.
             </div>
           )}
@@ -332,7 +332,7 @@ export default function ImportTasksModal({ projectId, canManage = false, onClose
               </tbody>
             </table>
           </div>
-          {!hasTitle && <div style={{ fontSize: 13, color: NX.red }}>Choose the column that holds the task name.</div>}
+          {!hasTitle && <div style={{ fontSize: 13, color: NX.redInk }}>Choose the column that holds the task name.</div>}
           {mapsSection && (
             <Check checked={createSections} onChange={setCreateSections} hint="Otherwise a section this project does not have is left out.">
               Create Sections That Don&apos;t Exist
@@ -351,7 +351,7 @@ export default function ImportTasksModal({ projectId, canManage = false, onClose
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} className="nx-fill">
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13 }}>
             <span><strong>{willImport}</strong> ready to import</span>
-            {report.skipped > 0 && <span style={{ color: NX.red }}><strong>{report.skipped}</strong> with errors - will be skipped</span>}
+            {report.skipped > 0 && <span style={{ color: NX.redInk }}><strong>{report.skipped}</strong> with errors - will be skipped</span>}
             {report.rows.some((r) => r.warnings.length) && <span style={{ color: NX.amber }}><strong>{report.rows.filter((r) => r.warnings.length).length}</strong> with warnings</span>}
             {(report.newSections || []).length > 0 && <span style={{ color: NX.dim }}>New sections: {report.newSections.join(', ')}</span>}
             {(report.newOptions || []).length > 0 && <span style={{ color: NX.dim }}>New options: {report.newOptions.map((o) => `${o.field}: ${o.label}`).join(', ')}</span>}
@@ -383,7 +383,7 @@ export default function ImportTasksModal({ projectId, canManage = false, onClose
                       <td style={td}><StatusChip status={r.status} /></td>
                       <td style={td}><PriorityChip priority={r.priority} /></td>
                       <td style={{ ...td, minWidth: 220 }}>
-                        {r.errors.map((m) => <div key={m} style={{ color: NX.red }}>{m}</div>)}
+                        {r.errors.map((m) => <div key={m} style={{ color: NX.redInk }}>{m}</div>)}
                         {hidden.has(r.row) && !bad && <div style={{ color: NX.dim }}>Skipped with its parent row.</div>}
                         {r.warnings.map((m) => <div key={m} style={{ color: NX.amber }}>{m}</div>)}
                       </td>

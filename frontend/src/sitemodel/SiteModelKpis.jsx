@@ -102,7 +102,7 @@ export function SiteModelKpis({ buckets, title, total, info = '', kpis = null, f
       {kpis ? (
         <div className="smk-money">
           <div className="smk-m"><b>{usd(kpis.rentRoll)}</b><span>Monthly Rent Roll</span></div>
-          <div className="smk-m"><b style={{ color: kpis.pastDue ? '#b42318' : undefined }}>{usd(kpis.pastDue)}</b><span>Past Due{kpis.pastDueTenants ? ` · ${kpis.pastDueTenants} Tenant${kpis.pastDueTenants === 1 ? '' : 's'}` : ''}</span></div>
+          <div className="smk-m"><b style={{ color: kpis.pastDue ? 'var(--dk-red-ink, #b42318)' : undefined }}>{usd(kpis.pastDue)}</b><span>Past Due{kpis.pastDueTenants ? ` · ${kpis.pastDueTenants} Tenant${kpis.pastDueTenants === 1 ? '' : 's'}` : ''}</span></div>
           <div className="smk-m" title="Rent of the leased units over the street rate of every rentable unit"><b>{kpis.economicPct == null ? '-' : `${kpis.economicPct}%`}</b><span>Economic Occupancy</span></div>
           <div className="smk-m"><b>{kpis.moveIns} / {kpis.moveOuts}</b><span>Move-Ins / Move-Outs{month ? `, ${month}` : ''}</span></div>
         </div>

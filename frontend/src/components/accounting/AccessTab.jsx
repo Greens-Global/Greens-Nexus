@@ -56,7 +56,7 @@ function Face({ email, name, size = 26 }) {
   const parts = (name || '').trim().split(/\s+/).filter(Boolean);
   const initials = parts.length ? (parts[0][0] + (parts[1]?.[0] || '')).toUpperCase() : '?';
   return (
-    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: Math.max(11, Math.round(size * 0.38)), fontWeight: 700, background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand, #2b45e1)' }}>
+    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: Math.max(11, Math.round(size * 0.38)), fontWeight: 700, background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand-ink, #2b45e1)' }}>
       {initials}
     </span>
   );
@@ -74,7 +74,7 @@ function Person({ email, name, note }) {
   );
 }
 
-const chip = { display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 8px', borderRadius: 999, fontSize: 12, border: '1px solid var(--wk-brand, #2b45e1)', background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand, #2b45e1)', whiteSpace: 'nowrap' };
+const chip = { display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 8px', borderRadius: 999, fontSize: 12, border: '1px solid var(--wk-brand, #2b45e1)', background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand-ink, #2b45e1)', whiteSpace: 'nowrap' };
 
 // Five entity chips, then "+N" that opens the rest (and "Show Less" closes them).
 function EntityChips({ codes, names }) {
@@ -294,7 +294,7 @@ function PfsLevel({ row, email, name, files, onSet, onPickFiles }) {
       {hasAccess && (
         <button type="button" onClick={() => onPickFiles(r, email, name)} disabled={r.canChange === false} aria-label={`Which PFS ${name} can see`}
           title={picked.length ? picked.map((id) => files.find((f) => f.id === id)?.name || id).join(', ') : 'Every PFS'}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, width: 130, border: '1px solid var(--border-color)', borderRadius: 6, background: 'var(--bg-card)', padding: '2px 8px', font: 'inherit', fontSize: 12, fontWeight: 600, color: picked.length ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', cursor: 'pointer' }}>
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, width: 130, border: '1px solid var(--border-color)', borderRadius: 6, background: 'var(--bg-card)', padding: '2px 8px', font: 'inherit', fontSize: 12, fontWeight: 600, color: picked.length ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', cursor: 'pointer' }}>
           <FileText size={11} /> {picked.length ? `${picked.length} of ${files.length || picked.length} PFS` : 'All PFS'}
         </button>
       )}
@@ -373,7 +373,7 @@ function PfsFilePicker({ person, files, onClose, onSave }) {
                   return (
                     <button key={f.id} type="button" role="option" aria-selected={on} onClick={() => toggle(f.id)}
                       style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: 'none', borderRadius: 6, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', padding: '5px 8px', font: 'inherit', fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer' }}>
-                      <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{on ? <Check size={14} /> : null}</span>
+                      <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{on ? <Check size={14} /> : null}</span>
                       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
                       {f.archived && <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>Archived</span>}
                     </button>
@@ -451,7 +451,7 @@ function IntacctImport({ names, onClose, onApplied }) {
                 <span>{people.length} Intacct {people.length === 1 ? 'user' : 'users'} · {matched.length} matched to Nexus people · {picked.size} ticked</span>
                 {matched.length > 0 && (
                   <button type="button" onClick={() => setPicked(picked.size === matched.length ? new Set() : new Set(matched.map((p) => p.email)))}
-                    style={{ border: 'none', background: 'none', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', padding: 0 }}>
+                    style={{ border: 'none', background: 'none', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', padding: 0 }}>
                     {picked.size === matched.length ? 'Clear All' : 'Select All Matched'}
                   </button>
                 )}
@@ -550,7 +550,7 @@ function EntityLimit({ person, entities, onClose, onSaved }) {
                 <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search entity by name or code" aria-label="Search entity by name or code" autoFocus style={{ ...control, width: '100%', paddingLeft: 26 }} />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6 }}>
-                <button type="button" onClick={selectAll} style={{ border: 'none', background: 'none', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', padding: 0 }}>
+                <button type="button" onClick={selectAll} style={{ border: 'none', background: 'none', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', padding: 0 }}>
                   {allShown ? 'Clear All' : q.trim() ? 'Select All Shown' : 'Select All'}
                 </button>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)', cursor: 'pointer' }}>
@@ -563,7 +563,7 @@ function EntityLimit({ person, entities, onClose, onSaved }) {
                   return (
                     <button key={o.code} type="button" role="option" aria-selected={on} onClick={() => toggle(o.code)}
                       style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: 'none', borderRadius: 6, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', padding: '5px 8px', font: 'inherit', fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer' }}>
-                      <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{on ? <Check size={14} /> : null}</span>
+                      <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{on ? <Check size={14} /> : null}</span>
                       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingLeft: o.depth ? 14 : 0 }}>{o.name || o.code}</span>
                       <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{o.code}</span>
                     </button>

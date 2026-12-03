@@ -33,7 +33,7 @@ function TicketTasks({ taskIds, tasks, tasksLoading = false, onOpen, onSpawn, on
               ) : (
                 <>
                   <button onClick={() => onOpen(task.id)} title="Open Task"
-                    style={{ ...btn('ghost'), padding: 0, minWidth: 0, color: NX.primary, fontWeight: 600, fontSize: 13, textDecoration: task.completed ? 'line-through' : 'underline', textUnderlineOffset: 2, justifyContent: 'flex-start' }}>
+                    style={{ ...btn('ghost'), padding: 0, minWidth: 0, color: NX.primaryInk, fontWeight: 600, fontSize: 13, textDecoration: task.completed ? 'line-through' : 'underline', textUnderlineOffset: 2, justifyContent: 'flex-start' }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.code ? `${task.code} · ` : ''}{task.title}</span>
                   </button>
                   <span style={{ flexShrink: 0 }}><StatusChip status={task.completed ? 'completed' : task.status} /></span>

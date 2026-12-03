@@ -54,7 +54,7 @@ function Question({ item, onAnswered }) {
           <span className="kb-meta">You will see this one again in {plural(result.next_in_days, 'day')}.</span>
         </div>
       )}
-      {result?.error && <div className="kb-meta" style={{ color: '#b91c1c' }}>{result.error}</div>}
+      {result?.error && <div className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>{result.error}</div>}
     </div>
   );
 }

@@ -44,7 +44,7 @@ export default function HelpSignals() {
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                 {a.kind === 'guide'
                   ? <button type="button" onClick={() => { const [d, an = null] = a.id.split('#'); openDoc(d, an); }}
-                      style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', textAlign: 'left' }}>
+                      style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textAlign: 'left' }}>
                       {a.title || a.id}
                     </button>
                   : <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>Ask Nexus: "{a.question}"</span>}

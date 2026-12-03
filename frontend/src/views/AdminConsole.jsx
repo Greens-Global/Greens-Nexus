@@ -1106,7 +1106,7 @@ function ServiceDeskSection({ chrome, company = '' }) {
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', whiteSpace: 'nowrap',
                 border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
-                fontWeight: 600, color: active ? 'var(--wk-brand)' : 'var(--muted)', marginBottom: -1,
+                fontWeight: 600, color: active ? 'var(--wk-brand-ink)' : 'var(--muted)', marginBottom: -1,
                 borderBottom: `2px solid ${active ? 'var(--wk-brand)' : 'transparent'}`,
               }}>
               <Icon size={14} /> {label}
@@ -2587,7 +2587,7 @@ export default function AdminConsole({ activeSub, onSubChange }) {
       )}
 
       {toast && (
-        <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red))' : 'hsl(var(--color-green))', color: '#fff', borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: '90vw' }}>
+        <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red-solid))' : 'hsl(var(--color-green-solid))', color: '#fff', borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: '90vw' }}>
           {toast.msg}
         </div>
       )}

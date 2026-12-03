@@ -260,7 +260,7 @@ function OfficeContactHead({ e, canSync, onSynced, toastOk, toastErr, children }
     <SectionHead title="Office & Contact" first>
       {linked && (
         <span title={sync.error ? `Last attempt failed: ${sync.error}` : 'Kept in step with Microsoft 365 both ways'}
-          style={{ fontSize: 12, color: sync.error ? '#b45309' : 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          style={{ fontSize: 12, color: sync.error ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           {sync.error ? <AlertTriangle size={12} /> : <CheckCircle size={12} style={{ color: 'hsl(var(--color-green))' }} />}
           {sync.error ? 'Microsoft 365 sync needs attention' : sync.at ? `Synced with Microsoft 365 ${formatDateTime(sync.at)}` : 'Synced with Microsoft 365'}
         </span>

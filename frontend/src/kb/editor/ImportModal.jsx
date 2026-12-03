@@ -212,11 +212,11 @@ export default function ImportModal({ onClose, onOpenInEditor, defaultCollection
                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
                    onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); takeFile(e.dataTransfer.files?.[0]); }} onClick={() => fileRef.current?.click()}>
                 {extracting ? (
-                  <><Loader2 size={28} className="kb-spin" style={{ color: 'var(--kb-green)' }} /><div className="kb-title">{step || 'Reading'} {fileName}...</div></>
+                  <><Loader2 size={28} className="kb-spin" style={{ color: 'var(--kb-green-ink)' }} /><div className="kb-title">{step || 'Reading'} {fileName}...</div></>
                 ) : fileName ? (
-                  <><CheckCircle2 size={28} style={{ color: 'var(--kb-green)' }} /><div className="kb-title" style={{ color: 'var(--kb-ink)' }}>{fileName}</div><div className="kb-meta">{ai ? `${text.length.toLocaleString()} characters${Object.keys(images).length ? `, ${Object.keys(images).length} images` : ''}` : fileObj ? fileSize(fileObj.size) : ''} · click to choose a different file</div></>
+                  <><CheckCircle2 size={28} style={{ color: 'var(--kb-green-ink)' }} /><div className="kb-title" style={{ color: 'var(--kb-ink)' }}>{fileName}</div><div className="kb-meta">{ai ? `${text.length.toLocaleString()} characters${Object.keys(images).length ? `, ${Object.keys(images).length} images` : ''}` : fileObj ? fileSize(fileObj.size) : ''} · click to choose a different file</div></>
                 ) : (
-                  <><span className="kb-ico" style={{ background: 'var(--kb-green-soft)', color: 'var(--kb-green)', width: 48, height: 48 }} aria-hidden="true"><Upload size={22} /></span><div className="kb-title" style={{ color: 'var(--kb-ink)', fontSize: 15 }}>Drop a Word or PDF file here</div><div className="kb-meta">or click to choose one from your computer</div></>
+                  <><span className="kb-ico" style={{ background: 'var(--kb-green-soft)', color: 'var(--kb-green-ink)', width: 48, height: 48 }} aria-hidden="true"><Upload size={22} /></span><div className="kb-title" style={{ color: 'var(--kb-ink)', fontSize: 15 }}>Drop a Word or PDF file here</div><div className="kb-meta">or click to choose one from your computer</div></>
                 )}
               </div>
             )}
@@ -261,7 +261,7 @@ export default function ImportModal({ onClose, onOpenInEditor, defaultCollection
               <div className="kb-banner red"><AlertTriangle /><div><b>The import failed.</b> {job.error} Your text is still here: close this and try again, or paste it into a blank page.</div></div>
             ) : (
               <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Loader2 size={18} className="kb-spin" style={{ color: 'var(--kb-green)' }} /><span className="kb-title">Nexus is reading it{job.total > 1 ? ` in ${job.total - 1} sections` : ''}</span></div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Loader2 size={18} className="kb-spin" style={{ color: 'var(--kb-green-ink)' }} /><span className="kb-title">Nexus is reading it{job.total > 1 ? ` in ${job.total - 1} sections` : ''}</span></div>
                 <div className="kb-progress" style={{ height: 8 }}><i style={{ width: `${job.total ? Math.round(100 * job.progress / job.total) : 10}%`, transition: 'width .4s' }} /></div>
                 <div className="kb-meta">Section by section, so nothing is cut off. A section Nexus cannot read is kept as plain text and flagged.</div>
               </>

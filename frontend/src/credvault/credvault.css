@@ -128,7 +128,7 @@ button.cv-chip { text-decoration: underline; text-underline-offset: 3px; }
 }
 .cv-btn-dark:hover { opacity: .9; }
 .cv-btn-dark:disabled { opacity: .35; cursor: default; }
-.cv-btn-dark.cv-btn-indigo { background: hsl(var(--color-blue)); color: #fff; }
+.cv-btn-dark.cv-btn-indigo { background: hsl(var(--color-blue-solid)); color: #fff; }
 .cv-iconbtn {
   height: 28px; width: 28px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-primary); flex-shrink: 0;
@@ -233,7 +233,7 @@ select.cv-ipt { appearance: auto; }
 .cv-pick-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .cv-pick { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 13px; cursor: pointer; color: var(--ink); }
 .cv-pick:hover { background: var(--bg-secondary); }
-.cv-pick.is-on { background: var(--wk-brand-tint); border-color: var(--wk-brand); color: var(--wk-brand); font-weight: 600; }
+.cv-pick.is-on { background: var(--wk-brand-tint); border-color: var(--wk-brand); color: var(--wk-brand-ink); font-weight: 600; }
 .cv-pick-sub { color: var(--text-muted); font-weight: 400; }
 .cv-audience-rows { border-top: 1px solid var(--line); margin-top: 4px; }
 

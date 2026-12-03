@@ -53,7 +53,7 @@ export default function WorkSiteFenceCheck({ lat, lng, radiusM, siteId = '', mov
         <div style={{ color: 'var(--muted)' }}>No punches near this spot in the last {data.days} days. The dots on the map will show them once people punch here.</div>
       ) : (
         <div style={{ color: 'var(--muted)' }}>
-          <b style={{ color: '#15803d' }}>{data.inside}</b> punch{data.inside === 1 ? '' : 'es'} from {data.people} {data.people === 1 ? 'person' : 'people'} fall inside this fence
+          <b style={{ color: 'var(--dk-green-ink, #15803d)' }}>{data.inside}</b> punch{data.inside === 1 ? '' : 'es'} from {data.people} {data.people === 1 ? 'person' : 'people'} fall inside this fence
           {outsideNear > 0 && <>; <b style={{ color: 'hsl(var(--color-red))' }}>{outsideNear}</b> nearby fall outside it (red dots)</>}.
         </div>
       )}
@@ -64,7 +64,7 @@ export default function WorkSiteFenceCheck({ lat, lng, radiusM, siteId = '', mov
         </div>
       )}
       {gained > 0 && (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 4, color: '#15803d', fontWeight: 600 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 4, color: 'var(--dk-green-ink, #15803d)', fontWeight: 600 }}>
           <CheckCircle size={13} style={{ flexShrink: 0, marginTop: 2 }} />
           <span>{gained} more punch{gained === 1 ? '' : 'es'} count as on-site than with the saved fence.</span>
         </div>

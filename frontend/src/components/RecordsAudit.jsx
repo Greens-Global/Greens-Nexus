@@ -27,13 +27,13 @@ export default function RecordsAudit({ entityName, onOpen, refreshKey, row = fal
       {row ? (
         <button type="button" className="pp-stat" onClick={() => setOpen(true)} disabled={!n} title="Who is missing something on file or has an expired document">
           <span className="pp-stat-label">Records Audit</span>
-          <b style={{ color: n ? '#b45309' : 'var(--ink)' }}>
+          <b style={{ color: n ? 'var(--dk-amber-ink, #b45309)' : 'var(--ink)' }}>
             {state == null ? <CountSkeleton width="1.2em" /> : state === 'failed' ? <span title="Couldn't load">-</span> : n}
           </b>
         </button>
       ) : (
       <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', border: '1px solid rgba(180,83,9,0.35)', background: 'rgba(180,83,9,0.07)', borderRadius: 12, padding: '10px 14px', fontSize: 13, marginBottom: 14 }}>
-        <AlertTriangle size={15} style={{ color: '#b45309', flexShrink: 0 }} />
+        <AlertTriangle size={15} style={{ color: 'var(--dk-amber-ink, #b45309)', flexShrink: 0 }} />
         <span style={{ flex: 1, minWidth: 200 }}>
           <b>Records Audit:</b> {n} {n === 1 ? 'person is' : 'people are'} missing something on file or {n === 1 ? 'has' : 'have'} an expired document.
         </span>
@@ -52,7 +52,7 @@ export default function RecordsAudit({ entityName, onOpen, refreshKey, row = fal
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
                   {p.name} <span style={{ fontWeight: 500, color: 'var(--muted)', fontSize: 12 }}>{[p.jobTitle, entityName?.(p.company)].filter(Boolean).join(' - ')}</span>
                 </div>
-                <div style={{ fontSize: 13, color: '#b45309', marginTop: 3 }}>{p.gaps.join(', ')}</div>
+                <div style={{ fontSize: 13, color: 'var(--dk-amber-ink, #b45309)', marginTop: 3 }}>{p.gaps.join(', ')}</div>
               </button>
             ))}
           </div>

@@ -16,8 +16,8 @@ function ChangesOnly({ diff }) {
   if (!diff.added.length && !diff.removed.length) return <div className="kb-empty">Nothing changed in the text. The change may be a photo or formatting; use Whole Page.</div>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {diff.removed.map((t, i) => <div key={`r${i}`} style={{ display: 'flex', gap: 8 }}><Minus size={16} style={{ color: '#dc2626', flex: '0 0 auto', marginTop: 3 }} /><span className="kb-diff-del" style={{ whiteSpace: 'pre-wrap' }}>{t}</span></div>)}
-      {diff.added.map((t, i) => <div key={`a${i}`} style={{ display: 'flex', gap: 8 }}><Plus size={16} style={{ color: '#16a34a', flex: '0 0 auto', marginTop: 3 }} /><span className="kb-diff-add" style={{ whiteSpace: 'pre-wrap' }}>{t}</span></div>)}
+      {diff.removed.map((t, i) => <div key={`r${i}`} style={{ display: 'flex', gap: 8 }}><Minus size={16} style={{ color: 'var(--dk-red-ink, #dc2626)', flex: '0 0 auto', marginTop: 3 }} /><span className="kb-diff-del" style={{ whiteSpace: 'pre-wrap' }}>{t}</span></div>)}
+      {diff.added.map((t, i) => <div key={`a${i}`} style={{ display: 'flex', gap: 8 }}><Plus size={16} style={{ color: 'var(--dk-green-ink, #16a34a)', flex: '0 0 auto', marginTop: 3 }} /><span className="kb-diff-add" style={{ whiteSpace: 'pre-wrap' }}>{t}</span></div>)}
       <div className="kb-meta">{diff.unchanged} block{diff.unchanged === 1 ? '' : 's'} unchanged.</div>
     </div>
   );

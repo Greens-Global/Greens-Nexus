@@ -83,7 +83,7 @@ function Item({ onClick, on, more, children }) {
       display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '7px 9px',
       borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 13, fontFamily: FONT, color: NX.ink, background: 'transparent',
     }}>
-      <span style={{ width: 13, display: 'inline-flex', flexShrink: 0 }}>{on && <Check size={13} style={{ color: NX.blue }} />}</span>
+      <span style={{ width: 13, display: 'inline-flex', flexShrink: 0 }}>{on && <Check size={13} style={{ color: NX.blueInk }} />}</span>
       <span style={{ flex: 1, minWidth: 0 }}>{children}</span>
       {more && <ChevronRight size={13} style={{ color: NX.faint, flexShrink: 0 }} />}
     </button>

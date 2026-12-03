@@ -55,7 +55,7 @@ const head = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, font
 const quiet = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
 const linkBtn = {
   background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
-  fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', display: 'inline-flex', alignItems: 'center', gap: 4,
+  fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', display: 'inline-flex', alignItems: 'center', gap: 4,
 };
 
 function Card({ icon: Icon, title, count, children, testId }) {

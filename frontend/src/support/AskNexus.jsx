@@ -14,7 +14,8 @@ import { logHelpSearch } from './helpLog';
 import HelpFeedback from './HelpFeedback';
 import { detectCrisis, showCrisisSupport } from '../lib/crisisSupport';
 
-const BRAND = 'var(--wk-brand, #2b45e1)';
+// Brand as TEXT: the brand in light mode, lifted to read on the dark card (style.css --wk-brand-ink).
+const BRAND_INK = 'var(--wk-brand-ink)';
 
 // **bold** and [n] citations inside one line of the answer.
 function Inline({ text, cite, open }) {
@@ -29,7 +30,7 @@ function Inline({ text, cite, open }) {
       return (
         <button key={i} type="button" className="nx-ask-cite" onClick={() => open(s)} title={s.title}
           aria-label={`Source: ${s.title}`}
-          style={{ border: 'none', background: 'rgba(43,69,225,0.10)', color: BRAND, borderRadius: 4, padding: '0 4px', margin: '0 1px',
+          style={{ border: 'none', background: 'rgba(43,69,225,0.10)', color: BRAND_INK, borderRadius: 4, padding: '0 4px', margin: '0 1px',
             fontSize: 11, fontWeight: 700, cursor: 'pointer', verticalAlign: 'super', lineHeight: 1.2, fontFamily: 'inherit' }}>
           {s.label}
         </button>
@@ -75,7 +76,7 @@ function SourceChip({ s, onOpened }) {
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: '100%', padding: '5px 10px', borderRadius: 8,
         border: '1px solid var(--line)', background: 'var(--card)', color: 'var(--ink)', fontSize: 12, cursor: 'pointer',
         fontFamily: 'inherit', textAlign: 'left' }}>
-      {s.label && <span style={{ fontWeight: 700, color: BRAND }}>{s.label}</span>}
+      {s.label && <span style={{ fontWeight: 700, color: BRAND_INK }}>{s.label}</span>}
       <Icon size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</span>
       <span style={{ color: 'var(--muted)', flexShrink: 0 }}>{s.kind === 'kb' ? 'Knowledge Base' : 'Guide'}</span>
@@ -142,7 +143,7 @@ export default function AskNexus({ question, allow, onFileTicket, onOpened, onAn
     <section aria-label="Ask Nexus" aria-busy={!res && !error}
       style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: 14, display: 'flex', flexDirection: 'column', gap: 10, ...style }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ width: 26, height: 26, borderRadius: 8, display: 'grid', placeItems: 'center', background: 'rgba(43,69,225,0.10)', color: BRAND, flexShrink: 0 }}>
+        <span style={{ width: 26, height: 26, borderRadius: 8, display: 'grid', placeItems: 'center', background: 'rgba(43,69,225,0.10)', color: BRAND_INK, flexShrink: 0 }}>
           <Sparkles size={15} />
         </span>
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -162,7 +163,7 @@ export default function AskNexus({ question, allow, onFileTicket, onOpened, onAn
         <div role="status" style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
           {error}
           <button type="button" onClick={() => setN((x) => x + 1)}
-            style={{ marginLeft: 8, border: 'none', background: 'none', color: BRAND, fontWeight: 600, cursor: 'pointer', padding: 0, font: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            style={{ marginLeft: 8, border: 'none', background: 'none', color: BRAND_INK, fontWeight: 600, cursor: 'pointer', padding: 0, font: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <RotateCcw size={12} /> Try Again
           </button>
         </div>

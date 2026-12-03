@@ -187,7 +187,7 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
         </div>
       )}
       {!canEdit && items.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No checklist on this task.</div>}
-      {error && <div style={{ fontSize: 12, color: NX.red, marginTop: 6 }}>{error}</div>}
+      {error && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{error}</div>}
     </div>
   );
 }
