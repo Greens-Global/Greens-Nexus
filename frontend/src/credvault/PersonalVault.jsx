@@ -20,6 +20,7 @@ import { PersonalLockGate, Field, PasswordField, TYPES, typeLabel } from "./vaul
 import { readRow, revealPersonal, sealEntry, openEntry, heldVaultKey, forgetVaultKey } from "./personalCrypto";
 import { Monogram } from "./vaultCards";
 import { useAutoHide } from "./useAutoHide";
+import { PasskeysDialog } from "./PersonalPasskeys";
 
 function PersonalForm({ row, onClose, onSave }) {
   const editing = !!row;
@@ -57,7 +58,8 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   const [unlockedUntil, setUnlockedUntil] = useState(0);       // ms; 0 = locked
   const [encrypted, setEncrypted] = useState(false);           // the unlock said: encrypted in the browser
   const [gate, setGate] = useState(false);
-  const [form, setForm] = useState(null);                      // null | { row }
+  const [passkeys, setPasskeys] = useState(false);              // the Passkeys dialog
+  const [form, setForm] = useState(null);                     // null | { row }
   const [open, setOpen] = useState({});                        // id -> secret
   const [copied, setCopied] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -102,7 +104,8 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
     load();
     setUnlockedUntil(Date.now() + ((res?.expiresInSec || 600) * 1000));
     // A conversion that failed lost nothing: the vault opens as it was and tries again next time.
-    flash(res?.convertFailed ? `Personal Vault unlocked - it could not be encrypted in this browser yet (${res.convertFailed}). Nothing was lost; it tries again next time you unlock.` : "Personal Vault unlocked.", res?.convertFailed ? "info" : undefined);
+    flash(res?.convertFailed ? `Personal Vault unlocked - it could not be encrypted in this browser yet (${res.convertFailed}). Nothing was lost; it tries again next time you unlock.`
+      : res?.passkeyAdded ? "Personal Vault unlocked - next time, unlock with your passkey." : "Personal Vault unlocked.", res?.convertFailed ? "info" : undefined);
     if (wantAdd.current) { wantAdd.current = false; setForm({ row: null }); }
   }
   const relock = (e) => { if (e?.status === 403) { forgetVaultKey(); setUnlockedUntil(0); setRows([]); setLoaded(false); setGate(true); return true; } return false; };
@@ -188,8 +191,10 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
       <h3 className="cv-sec cv-sec-row">
         <span>Personal</span>
         <span className="cv-sec-note">private to you - unlocked, locks at {formatTime(new Date(unlockedUntil))}</span>
+        {encrypted && <button type="button" className="cv-sum-btn" onClick={() => setPasskeys(true)}>Passkeys</button>}
         <button type="button" className="cv-sum-btn" onClick={lock}>Lock Now</button>
       </h3>
+      {passkeys && <PasskeysDialog userEmail={myEmail} flash={flash} onClose={() => setPasskeys(false)} />}
       {/* "+ New > Personal Login" is the create button; an empty section may name the thing once. */}
       {rows.length === 0 && <div className="cv-none"><strong>Nothing here yet</strong><span>Add the passwords only you should hold. They never leave this account.</span>
         <button type="button" className="cv-sum-btn" onClick={() => setForm({ row: null })}>New Personal Login</button></div>}

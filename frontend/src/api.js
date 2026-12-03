@@ -1928,6 +1928,10 @@ export const api = {
   cvPersonalLockRecover:   (body) => req('/credvault/personal/lock/recover', { method: 'POST', body: JSON.stringify(body) }),
   cvPersonalConvertSource: ()     => req('/credvault/personal/convert'),
   cvPersonalConvert:       (body) => req('/credvault/personal/convert', { method: 'POST', body: JSON.stringify(body) }),
+  // Passkey unlock (12/03/2026, personalCrypto.js): { id, verifier } -> the unlock + pkWrapped.
+  cvPersonalPasskeyUnlock: (body) => req('/credvault/personal/lock/passkey', { method: 'POST', body: JSON.stringify(body) }),
+  cvPersonalPasskeyAdd:    (body) => req('/credvault/personal/lock/passkeys', { method: 'POST', body: JSON.stringify(body) }),
+  cvPersonalPasskeyRemove: (id)   => req(`/credvault/personal/lock/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // The department head's code for a change (11/13/2026, vault_head.py) and the import template.
   cvHeadCodeRequest: (body)      => req('/credvault/head-code/request', { method: 'POST', body: JSON.stringify(body) }),
   cvHeadCodeVerify:  (body)      => req('/credvault/head-code/verify', { method: 'POST', body: JSON.stringify(body) }),

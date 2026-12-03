@@ -2240,6 +2240,7 @@ def _new_vault(body: PersonalVaultIn) -> dict:
                        "rkSalt": _b64(k.rkSalt), "rkWrapped": _b64(k.rkWrapped)},
         "password_hash": _hash_password(_b64(body.verifier, 40, 64)),
         "recovery_hash": _hash_password(_b64(body.recoveryVerifier, 40, 64)),
+        "passkeys": [],     # a passkey wraps the OLD vault key - a new vault starts with none
     }
 
 
@@ -2297,6 +2298,9 @@ def personal_lock_status(user: dict = Depends(get_current_user), db: Session = D
     if out["encrypted"]:
         k = row.vault_keys
         out.update(iter=k["iter"], pwSalt=k["pwSalt"], rkSalt=k["rkSalt"])
+        # Ids and salts only - a passkey's wrapped key also waits for its verifier.
+        out["passkeys"] = [{"id": p["id"], "salt": p["salt"], "label": p.get("label", ""),
+                            "createdAt": p.get("createdAt", ""), "lastUsed": p.get("lastUsed", "")} for p in _passkeys(row)]
     return out
 
 
@@ -2352,6 +2356,89 @@ def personal_lock_recover(body: PersonalRecoverIn, user: dict = Depends(get_curr
     out = _unlocked(db, user["email"], row)
     db.commit()
     return out
+
+
+# ── Passkey unlock (Pranshu, 12/03/2026) ─────────────────────────────────────
+# The same scheme as the password, with a passkey's PRF output (WebAuthn's
+# "prf" extension, personalCrypto.js) in place of PBKDF2: HKDF splits it into
+# a wrapping key that never leaves the browser and a VERIFIER. Per passkey the
+# server keeps its credential id, PRF salt, the vault key wrapped under it and
+# a HASH of the verifier, and hands the wrapped key out only after the verifier
+# matches. Adding one takes the PASSWORD's verifier as well, so a stolen
+# Nexus session cannot plant a passkey of its own. The password and recovery
+# key are unchanged; a new vault (start over) drops every passkey.
+PASSKEY_MAX = 10
+_B64URL = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+class PasskeyUnlockIn(BaseModel):
+    id: str = ""
+    verifier: str = ""
+
+
+class PasskeyAddIn(PasskeyUnlockIn):
+    salt: str = ""
+    wrapped: str = ""
+    label: str = ""
+    pwVerifier: str = ""
+
+
+def _passkeys(auth) -> list:
+    return list((auth.passkeys if auth else None) or [])
+
+
+def _cred_id(v: str) -> str:
+    v = (v or "").strip()
+    if not (16 <= len(v) <= 1400) or not _B64URL.match(v):
+        raise HTTPException(400, KEYS_GARBLED)
+    return v
+
+
+@router.post("/personal/lock/passkey")
+def personal_lock_passkey(body: PasskeyUnlockIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.get(models.VaultPersonalAuth, user["email"])
+    pk = next((p for p in _passkeys(row) if p["id"] == body.id), None) if _encrypted(row) else None
+    if not pk or not _verify_password(body.verifier or "", pk["hash"]):
+        raise HTTPException(400, "That passkey did not open your Personal Vault - use your password.")
+    row.passkeys = [{**p, "lastUsed": _now()} if p["id"] == pk["id"] else p for p in _passkeys(row)]
+    out = _unlocked(db, user["email"], row)
+    out["pkWrapped"] = pk["wrapped"]
+    db.commit()
+    return out
+
+
+@router.post("/personal/lock/passkeys")
+def personal_passkey_add(body: PasskeyAddIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.get(models.VaultPersonalAuth, user["email"])
+    if not _encrypted(row):
+        raise HTTPException(400, "Unlock your Personal Vault once with its password first.")
+    if not _verify_password(body.pwVerifier or "", row.password_hash):
+        raise HTTPException(400, "Incorrect password")
+    keep = [p for p in _passkeys(row) if p["id"] != body.id]
+    if len(keep) >= PASSKEY_MAX:
+        raise HTTPException(400, f"A Personal Vault takes {PASSKEY_MAX} passkeys at most - remove one first.")
+    label = (body.label or "").strip()[:60] or "Passkey"
+    row.passkeys = keep + [{"id": _cred_id(body.id), "salt": _b64(body.salt), "wrapped": _b64(body.wrapped),
+                            "hash": _hash_password(_b64(body.verifier, 40, 64)), "label": label,
+                            "createdAt": _now(), "lastUsed": ""}]
+    row.updated_at = _now()
+    _log(db, user, "Added", f"Personal Vault passkey - {label}", PERSONAL_DEPT, loc=PERSONAL_LOG_MARK)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/personal/lock/passkeys/{pk_id}")
+def personal_passkey_remove(pk_id: str, user: dict = Depends(get_current_user),
+                            _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
+    row = db.get(models.VaultPersonalAuth, user["email"])
+    gone = next((p for p in _passkeys(row) if p["id"] == pk_id), None)
+    if not gone:
+        raise HTTPException(404, "Not found")
+    row.passkeys = [p for p in _passkeys(row) if p["id"] != pk_id]
+    row.updated_at = _now()
+    _log(db, user, "Removed", f"Personal Vault passkey - {gone.get('label') or 'Passkey'}", PERSONAL_DEPT, loc=PERSONAL_LOG_MARK)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/personal/lock/forgot")

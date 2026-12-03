@@ -611,6 +611,18 @@ keep the diff minimal.
   on lock. Never add a server-side decrypt path for a converted entry, never
   send the password or the wrapping key to the server, never log a blob, key,
   salt or verifier.
+  **Passkey unlock** (12/03/2026, Pranshu): a passkey's WebAuthn PRF output
+  takes the place of PBKDF2 - HKDF splits it into a wrapping key and a
+  verifier exactly like the password, and the SAME vault key is wrapped once
+  more per passkey (`vault_personal_auth.passkeys`: id, PRF salt, wrapped
+  key, verifier hash). The server hands that wrapped key out only after its
+  verifier matches and never checks a WebAuthn signature (the verifier IS the
+  proof). Adding one needs the PASSWORD's verifier too, so a stolen session
+  cannot plant one; a new vault (start over) empties the list; the recovery
+  key keeps them. Offered once per browser after a password unlock (the
+  raw key bytes are wiped right after); Personal > Passkeys lists, adds and
+  removes. Never an OTP unlock - a code cannot open a vault the server
+  cannot read.
 - **The Act As bar (Neil, 12/02/2026, `components/ActAsBar.jsx`):** while
   acting as someone, a solid orange bar (`--wk-live-bar`, cobalt for an
   orange / red brand) is FIXED across the very top of the window on every

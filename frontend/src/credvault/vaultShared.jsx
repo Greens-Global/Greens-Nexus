@@ -10,14 +10,16 @@ import { useDialogFocus, trapTab } from '../lib/useDialogFocus';
 import { useEscapeLayer } from '../tasks/components';
 import {
   ShieldCheck, Eye, EyeOff, X, Lock, AlertTriangle,
-  CheckCircle2, Shuffle, MessageCircle, Mail, KeyRound,
+  CheckCircle2, Shuffle, MessageCircle, Mail, KeyRound, FingerprintPattern,
 } from "lucide-react";
 import { api } from "../api";
 import { generate, START } from "./generator";
 import { GeneratorOptions, StrengthLine } from "./GeneratorOptions";
 import { dialog } from "../ui/dialog";
-import { newVault, passwordKeys, recoveryKeys, unwrapVaultKey, rewrapForPassword, holdVaultKey, convertLegacy } from "./personalCrypto";
+import { newVault, passwordKeys, recoveryKeys, unwrapRaw, vaultKeyFrom, rewrapForPassword, holdVaultKey, convertLegacy,
+  unlockWithPasskey, addPasskey, passkeySupported, passkeyError } from "./personalCrypto";
 import { RecoveryKeyStep, RecoverStep, StartOverNote } from "./PersonalKeySteps";
+import { PasskeyOfferStep, passkeyOffered, markPasskeyOffer } from "./PersonalPasskeys";
 
 // The Microsoft four-square mark - the Personal Vault is bound to the signed-in
 // Entra account, and the lock gate says so with it.
@@ -329,6 +331,9 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   const [resendIn, setResendIn] = useState(0);
   const [status, setStatus] = useState(null);    // the lock status: encrypted in the browser, its salts
   const [pending, setPending] = useState(null);  // { vault, mode: setup | convert | startover, res } until the recovery key is saved
+  const [offer, setOffer] = useState(null);      // { raw, pwVerifier, res, key } while "Set Up a Passkey?" is asked
+  const triedPasskey = useRef(false);
+  const canPasskey = !!(status?.encrypted && status.passkeys?.length && globalThis.PublicKeyCredential);
 
   useEffect(() => {
     api.cvPersonalLockStatus()
@@ -383,7 +388,11 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       if (status?.encrypted) {
         const pk = await passwordKeys(password, status.pwSalt, status.iter);
         const res = await api.cvPersonalLockVerify({ verifier: pk.verifier });
-        await finish(res, await unwrapVaultKey(pk.wrapKey, res.pwWrapped));
+        const raw = await unwrapRaw(pk.wrapKey, res.pwWrapped);
+        const key = await vaultKeyFrom(raw);
+        // Once per browser: offer a passkey while the key's bytes are still in hand.
+        if (!passkeyOffered(userEmail) && await passkeySupported()) { setOffer({ raw, pwVerifier: pk.verifier, res, key }); setStep("passkey-offer"); }
+        else { raw.fill(0); await finish(res, key); }
       } else {
         // Not encrypted yet: the server checks the old password ONE last time,
         // then this browser makes the vault key and converts every entry.
@@ -391,6 +400,36 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       }
     } catch (e) { setError(e.message || "Incorrect password."); }
     setBusy(false);
+  }
+
+  // auto = tried once as the lock opens: a browser that wants a click first
+  // (Safari) refuses it, and that refusal is not worth an error line.
+  async function doPasskey(auto = false) {
+    setBusy(true); setError("");
+    try { const { res, key } = await unlockWithPasskey(status.passkeys); await finish(res, key); }
+    catch (e) { if (!(auto && e?.name === "NotAllowedError")) setError(passkeyError(e)); }
+    setBusy(false);
+  }
+  useEffect(() => {
+    if (step !== "enter" || !canPasskey || triedPasskey.current) return;
+    triedPasskey.current = true;
+    doPasskey(true);
+  }, [step, canPasskey]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function answerOffer(add) {
+    const { raw, pwVerifier, res, key } = offer;
+    if (add) {
+      setBusy(true); setError("");
+      try { await addPasskey({ raw, pwVerifier, userEmail, existing: status?.passkeys || [] }); }
+      catch (e) {
+        if (e?.name === "InvalidStateError") markPasskeyOffer(userEmail, "added");
+        setError(passkeyError(e, true)); setBusy(false); return;
+      }
+      setBusy(false);
+    }
+    markPasskeyOffer(userEmail, add ? "added" : "declined");
+    raw.fill(0); setOffer(null);
+    await finish(add ? { ...res, passkeyAdded: true } : res, key);
   }
 
   async function finishPending() {
@@ -453,6 +492,12 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       intro={pending.mode === "convert" ? "Your Personal Vault now locks in this browser: your logins are encrypted here with your password before they are saved, and nobody else - a Super Administrator included - can read them." : ""} />
   );
 
+  // Closing it asks again next time; the vault still opens.
+  if (step === "passkey-offer") return (
+    <PasskeyOfferStep busy={busy} error={error} onAdd={() => answerOffer(true)} onSkip={() => answerOffer(false)}
+      onClose={() => { offer.raw.fill(0); finish(offer.res, offer.key); }} />
+  );
+
   if (step === "recover") return <RecoverStep busy={busy} error={error} onBack={() => { setStep("forgot-choose"); setError(""); }} onClose={onClose} onRecover={doRecover} />;
 
   if (step === "loading") return (
@@ -489,8 +534,14 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
 
   if (step === "enter") return (
     <Modal center onClose={onClose} label="Unlock Personal Vault">
-      <ModalHeader icon={<Lock size={17} />} title="Unlock Personal Vault" subtitle="Enter your Personal Vault password." />
+      <ModalHeader icon={<Lock size={17} />} title="Unlock Personal Vault" subtitle={canPasskey ? "Use your passkey or your Personal Vault password." : "Enter your Personal Vault password."} />
       {msaTag}
+      {canPasskey && (<>
+        <button type="button" onClick={() => doPasskey()} disabled={busy} className="cv-btn-dark cv-btn-indigo" style={{ width: "100%", justifyContent: "center" }}>
+          <FingerprintPattern size={15} /> Unlock With Passkey
+        </button>
+        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "14px 0 6px" }}>Or use your password:</p>
+      </>)}
       <Field label="Password" required>
         <input value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} className="cv-ipt" placeholder="Personal Vault password" autoFocus {...UNLOCK_BOX}
           onKeyDown={(e) => e.key === "Enter" && doVerify()} />
@@ -503,7 +554,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       </div>
       <div style={rowBetween}>
         <button type="button" onClick={onClose} className="cv-btn">Cancel</button>
-        <button type="button" onClick={doVerify} disabled={!password || busy} className="cv-btn-dark cv-btn-indigo">{busy ? "Checking…" : "Unlock Vault"}</button>
+        <button type="button" onClick={doVerify} disabled={!password || busy} className={canPasskey ? "cv-btn" : "cv-btn-dark cv-btn-indigo"}>{busy ? "Checking…" : "Unlock Vault"}</button>
       </div>
     </Modal>
   );
