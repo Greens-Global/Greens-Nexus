@@ -234,6 +234,8 @@ export const PROPERTY_WIZARD_FIELDS = [
   { k: 'entity', label: 'Operating Entity' },
   { k: 'builder', label: 'Builder (GC)' },
   { k: 'manager', label: 'PM / Asset Manager' },
+  // Google Maps first (Neil, 12/02/2026): the link places the property and names its address.
+  { k: 'mapUrl', label: 'Google Maps Link' },
   { k: 'address', label: 'Street Address', req: true },
   { k: 'city', label: 'City' },
   { k: 'state', label: 'State' },

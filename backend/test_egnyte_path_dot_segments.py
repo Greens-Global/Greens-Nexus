@@ -54,8 +54,6 @@ class DotSegments(unittest.TestCase):
         send.assert_not_called()
 
     def test_my_documents_cannot_reach_another_folder(self):
-        # The Employee Handbook check (12/02/2026) reads its folder setting
-        # first; with none saved the person's own folder rule decides.
         me = mock.Mock()
         with mock.patch.object(svc, "configured", return_value=True), \
                 mock.patch.object(myhr, "_me", return_value=me), \
@@ -63,18 +61,9 @@ class DotSegments(unittest.TestCase):
                 mock.patch.object(svc, "_send") as send:
             for bad in (f"{MINE}/../Bo Chen/Offer.pdf", f"{MINE}/Offer/../Confidential/Review.pdf"):
                 with self.assertRaises(svc.EgnyteError) as e:
-                    myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=_no_settings_db())
+                    myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock(info={}))
                 self.assertEqual(e.exception.status, 403)
         send.assert_not_called()
-
-
-def _no_settings_db():
-    """A session stand-in with no settings saved (scoped_settings keeps its
-    cache in db.info and reads rows with db.get)."""
-    db = mock.Mock()
-    db.info = {}
-    db.get.return_value = None
-    return db
 
 
 if __name__ == "__main__":
