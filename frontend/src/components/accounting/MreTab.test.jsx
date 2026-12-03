@@ -272,7 +272,8 @@ describe('MreTab Oct 14 feedback', () => {
     fireEvent.change(within(dialog).getByLabelText('Start'), { target: { value: '2026-01-01' } });
     fireEvent.change(within(dialog).getByLabelText('Frequency'), { target: { value: 'custom' } });
     fireEvent.change(within(dialog).getByLabelText('Every (Months)'), { target: { value: '4' } });
-    expect(within(dialog).getByText(/Due in \d{4}: Jan, May, Sep\./)).toBeTruthy();
+    // 12/02/2026: a payment sets when the next one is due; the schedule holds only until one posts.
+    expect(within(dialog).getByText(/A payment covers 4 months from the month it posts.* Until one posts, due in \d{4}: Jan, May, Sep\./)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText('Variance'), { target: { value: '10' } });
     fireEvent.change(within(dialog).getByLabelText('Account Number'), { target: { value: 'ACCT-0042' } });
     fireEvent.change(within(dialog).getByLabelText('Account Details'), { target: { value: 'Parcel 12-345' } });
@@ -457,7 +458,8 @@ describe('MreTab standard table view', () => {
     const file = downloadBlob.mock.calls[0][1];
     const text = await new Promise((done) => { const fr = new FileReader(); fr.onload = () => done(String(fr.result)); fr.readAsText(file); });
     const lines = text.replace(/^\s+/, '').split('\r\n');
-    expect(lines[0].startsWith('Vendor No.,Vendor,Status,Category,Frequency,Entity,Expected,Jan')).toBe(true);
+    // 12/02/2026: the period a payment covers travels with the export, after Status.
+    expect(lines[0].startsWith('Vendor No.,Vendor,Status,Covered,Category,Frequency,Entity,Expected,Jan')).toBe(true);
     expect(lines[0]).not.toContain('Notes');
     expect(text).toContain('San Diego Gas & Electric');
     expect(text).not.toContain('Microsoft');

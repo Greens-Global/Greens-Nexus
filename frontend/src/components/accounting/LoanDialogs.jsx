@@ -6,6 +6,7 @@ import Amount, { AmountInput, formatAmount } from './Amount';
 import { EntityPicker, control } from './reportControls';
 import { formatDate } from '../../lib/datetime';
 import FolderPickModal from '../../egnyte/EgnyteFolderPick';
+import { findEgnyteFolder, readEgnytePaste } from '../../egnyte/lib';
 import { WarnMark } from './warnMark';
 import { DateField } from '../../tasks/components';
 import { dialog as appDialog } from '../../ui/dialog';
@@ -157,10 +158,42 @@ export function egnyteNotReady(status) {
 // asks first whether Egnyte is connected for this person and says so in place
 // instead of opening a picker that can only fail; the save behind it no longer
 // rewrites the whole loan row (see editBody).
+//
+// 12/02/2026 (Neil: "when we copy the url from egnyte web it's not working.
+// Make it work with the standard Egnyte web url (it has "%") in the URLs"):
+// an address pasted here - or typed and left - becomes the folder at once
+// (egnyte/lib.js readEgnytePaste, the one reader) and the box says what Egnyte
+// answered: "Folder found" with Open in Egnyte, or that it could not open it.
+// Browse opens at that folder. When Egnyte cannot be asked the box keeps the
+// path and says nothing - the save still checks it.
 export function EgnyteField({ id, labelText, value, url, onChange }) {
   const [browsing, setBrowsing] = useState(false);
   const [note, setNote] = useState('');
   const [checking, setChecking] = useState(false);
+  const [found, setFound] = useState(null);   // what Egnyte said about `found.value`, the text then in the box
+  const asked = useRef(0);
+  const look = (raw) => {
+    const read = readEgnytePaste(raw);
+    if (!read) return false;
+    const n = ++asked.current;
+    const first = read.path || raw;
+    if (read.path && read.path !== value) onChange(read.path);
+    setNote('');
+    setFound({ value: first, looking: true });
+    findEgnyteFolder(raw).then((f) => {
+      if (asked.current !== n) return;
+      if (f?.path && !f.missing && f.path !== first) onChange(f.path);
+      setFound(f ? { ...f, value: f.path && !f.missing ? f.path : first } : null);
+    });
+    return true;
+  };
+  const onPaste = (e) => {
+    const text = e.clipboardData?.getData('text') || '';
+    // An address replaces what is in the box; a piece of a path is pasted as typed.
+    if (/egnyte\.com|storage\/files\/1/i.test(text) && look(text)) e.preventDefault();
+  };
+  const onBlur = () => { if (value && found?.value !== value) look(value); };
+  const said = found && found.value === value ? found : null;
   const browse = () => {
     setNote('');
     if (!api.egnyteStatus) { setBrowsing(true); return; }
@@ -174,15 +207,21 @@ export function EgnyteField({ id, labelText, value, url, onChange }) {
     <div>
       <label style={label} htmlFor={id}>{labelText}</label>
       <div style={{ display: 'flex', gap: 6 }}>
-        <input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)} placeholder="/Shared/... or an Egnyte folder link" style={{ ...control, flex: 1, minWidth: 0 }} />
+        <input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)} onPaste={onPaste} onBlur={onBlur} placeholder="/Shared/... or an Egnyte folder link" style={{ ...control, flex: 1, minWidth: 0 }} />
         <button type="button" className="secondary-btn" onClick={browse} disabled={checking} aria-haspopup="dialog" aria-label={`Browse for ${labelText}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px' }}><Folder size={14} /> {checking ? 'Checking...' : 'Browse'}</button>
         {value && <button type="button" className="secondary-btn" onClick={() => onChange('')} aria-label={`Clear ${labelText}`} style={{ fontSize: 13, height: 30, padding: '0 10px' }}>Clear</button>}
         {url && <a href={url} target="_blank" rel="noreferrer" aria-label={`Open ${labelText} in Egnyte`} title="Open in Egnyte" style={{ ...control, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, padding: 0, color: 'var(--text-secondary)' }}><ExternalLink size={14} /></a>}
       </div>
       {note && <div role="status" style={{ ...hint, color: 'var(--warn-fg)' }}><WarnMark />{note}</div>}
+      {said && !said.unchecked && (
+        <div role="status" data-testid="egnyte-found" style={{ ...hint, color: said.looking ? 'var(--text-muted)' : said.missing ? 'var(--bad-fg, #dc2626)' : 'var(--ok-fg, #15803d)', fontWeight: said.looking ? 400 : 600 }}>
+          {said.looking ? 'Checking in Egnyte...' : said.missing ? (said.message || 'Could not open that folder in Egnyte. Check the address, or use Browse.') : 'Folder found'}
+          {!said.looking && !said.missing && said.webUrl && <a href={said.webUrl} target="_blank" rel="noreferrer" style={{ marginLeft: 8, fontWeight: 400 }}>Open in Egnyte</a>}
+        </div>
+      )}
       {browsing && createPortal(
-        <FolderPickModal startPath={value && value.startsWith('/') ? value : '/Shared'} showTree title={`${labelText} - Pick a Folder`}
+        <FolderPickModal startPath={value && value.startsWith('/') ? value : readEgnytePaste(value)?.path || '/Shared'} showTree title={`${labelText} - Pick a Folder`}
           hint='Click through to the folder, then press "Use This Folder".'
           onPick={(p) => { onChange(p); setBrowsing(false); }} onClose={() => setBrowsing(false)} />,
         document.body,

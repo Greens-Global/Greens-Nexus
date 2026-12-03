@@ -4070,6 +4070,8 @@ def _run_migrations():
         # typed as 0% (or a payment typed as $0) is marked here to read back as 0.
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS rate_zero BOOLEAN DEFAULT FALSE",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS payment_zero BOOLEAN DEFAULT FALSE",
+        # Accounting > MRE: a note and a review mark on one month of a line (Neil, 12/02/2026): new table.
+        "ALTER TABLE recurring_expense_month_notes ENABLE ROW LEVEL SECURITY",
         # Ask My Accountant (Neil, 12/02/2026: "all the entry fields should be there as
         # columns"): a question keeps the line's Customer, Employee, Item, Project-Job and Doc No.
         "ALTER TABLE accounting_ama_threads ADD COLUMN IF NOT EXISTS customer VARCHAR DEFAULT ''",
@@ -6096,6 +6098,8 @@ from routers import accounting_loan_plans  # noqa: E402
 app.include_router(accounting_loan_plans.router)   # Accounting > Loans: amortization schedules + rate stress scenarios per loan (Oct 6)
 from routers import accounting_mre  # noqa: E402
 app.include_router(accounting_mre.router)          # Accounting > Reporting > MRE: monthly recurring expenses, paid read from the ledger (Oct 6)
+from routers import accounting_mre_months  # noqa: E402
+app.include_router(accounting_mre_months.router)   # MRE: a note on one month, the Exceptions review, a task for it (Neil, 12/02/2026)
 from routers import accounting_tax_lines  # noqa: E402
 app.include_router(accounting_tax_lines.router)    # Accounting > Reports > Schedule C (draft): account-to-line mapping, Nexus only (10/27 item 18)
 from routers import pfs_access, pfs_affiliates  # noqa: E402

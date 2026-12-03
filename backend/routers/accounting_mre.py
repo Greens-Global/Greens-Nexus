@@ -329,6 +329,176 @@ def period_cells(line: dict, paid: list[float], year: int, this_month: str) -> l
     return out
 
 
+# ── Covered periods (Neil, 12/02/2026) ───────────────────────────────────────
+# "It should highlight the whole year that applies to that payment so it doesn't
+# look like payments are getting missed. It should show what period it covers.
+# For example if a payment is made in May it would expire the following year."
+# A line that is not monthly (quarterly, semi-annual, annual, every N months) is
+# COVERED for its own length from the month a payment posts: an annual bill
+# paid in May 2026 covers May 2026 to Apr 2027, and those months read Covered
+# instead of an empty row. The rule, validated against production's periodic
+# lines before it was built:
+#   - A posting of at least half the line's amount is the period's payment
+#     (`_COVER_WHOLE`); anything smaller is an extra and starts nothing.
+#   - A payment in the last third of a covered period is the renewal paid
+#     early: the next period starts where the current one ends, never on top.
+#   - What posted before January counts, so `get_grid` reads back two of the
+#     line's own lengths (`cover_back`).
+#   - The next payment is due the month after the cover ends.
+# Quarterly, semi-annual and annual lines keep Charmi's calendar judging
+# (10/27: one charge anywhere in the period settles it, Missed only after the
+# period ends); only WHERE the amount is expected moves, to the first month
+# the cover does not reach. An every-N-months line is judged by its covered
+# periods. Nothing here changes a stored line or what the ledger posted.
+_COVER_WHOLE = 0.5
+COVER_BACK_MAX = 60       # months read back before January, at most
+
+
+def _month_key(i: int) -> str:
+    return f"{i // 12}-{i % 12 + 1:02d}"
+
+
+def covers(line: dict) -> bool:
+    """Whether the line has covered periods: every frequency but monthly."""
+    return step_months(line) >= 2
+
+
+def cover_back(line: dict) -> int:
+    """How many months before January a line's payments are read for its cover:
+    two of its own lengths (the payment that covers January, and the one
+    before it, which says whether that payment was an early renewal)."""
+    return min(COVER_BACK_MAX, 2 * step_months(line)) if covers(line) else 0
+
+
+def cover_terms(line: dict, paid: dict[str, float]) -> list[dict]:
+    """The line's covered periods, oldest first, from {'YYYY-MM': paid}: each
+    {"from", "to", "paidIn" (month keys), "paid", "expected", "months" (the
+    months whose postings it holds)}. Periods never overlap."""
+    n = step_months(line)
+    out: list[dict] = []
+    for key in sorted(paid):
+        amount = _r2(paid[key])
+        if amount <= _POSTED:
+            continue
+        i = _month_index(key)
+        expected = amount_in(line, i // 12, i % 12 + 1)[0] or _r2(line.get("expectedAmount") or 0)
+        whole = expected > 0 and amount >= _COVER_WHOLE * expected
+        holder = next((t for t in out if t["_from"] <= i <= t["_to"]), None)
+        if holder is None:
+            if whole:
+                out.append({"_from": i, "_to": i + n - 1, "paidIn": key, "paid": amount, "expected": expected, "months": [key]})
+            continue
+        renewed = next((t for t in out if t["_from"] == holder["_to"] + 1), None)
+        if renewed is None and whole and i > holder["_to"] - max(1, n // 3):
+            out.append({"_from": holder["_to"] + 1, "_to": holder["_to"] + n, "paidIn": key, "paid": amount, "expected": expected, "months": [key]})
+            continue
+        taker = renewed or holder      # an extra: toward the renewal once there is one, else this period
+        taker["paid"] = _r2(taker["paid"] + amount)
+        taker["months"].append(key)
+    for t in out:
+        t["from"], t["to"] = _month_key(t["_from"]), _month_key(t["_to"])
+    return out
+
+
+def covered_now(line: dict, paid: dict[str, float], today: date) -> bool:
+    """Whether a covered period reaches this month - such a line is never
+    Possibly Ended, however long ago its payment posted (recurring_stale)."""
+    this = _month_index(today.isoformat()[:7])
+    return covers(line) and any(t["_from"] <= this <= t["_to"] for t in cover_terms(line, paid))
+
+
+def _cover_out(t: dict) -> dict:
+    return {"from": t["from"], "to": t["to"], "paidIn": t["paidIn"], "paid": t["paid"]}
+
+
+def apply_cover(line: dict, cells: list[dict], terms: list[dict], year: int, this_month: str) -> Optional[dict]:
+    """Writes a line's covered periods onto its twelve cells (in place) and
+    returns the row's cover: {"from", "to", "ended"} for the latest period that
+    reaches this year, or None.
+
+      - Every N months: judged by the covered periods. The month a period's
+        payment posted carries the amount and reads Paid / Short / Over, an
+        extra posted inside the period reads the same, and after the last
+        cover the line falls due every N months from the month it ended -
+        Upcoming, then Missed once that month is over. A line with no payment
+        on record keeps its due months counted from its start, as before.
+      - Quarterly / semi-annual / annual: a due month nothing was paid in,
+        that an earlier payment still covers, moves to the first month of its
+        calendar period the cover does not reach (none = nothing is expected
+        in that period).
+      - A month with nothing posted inside a covered period reads 'covered',
+        with `cover` naming the period and the payment; the month that paid
+        carries `cover` too. Months before the line's Start count (not_over).
+
+    The row's cover is None when it ended and money posted after it: the
+    months speak for themselves then."""
+    if not terms:
+        return None
+    first = year * 12
+    variance = line.get("variancePct") or 0
+
+    def holder(i: int) -> Optional[dict]:
+        return next((t for t in terms if t["_from"] <= i <= t["_to"]), None)
+
+    def open_month(m: int) -> bool:      # in force and not the tenant's: a month the line can fall due in
+        return in_force(line, year, m) and not tenant_pays(line, year, m)
+
+    def not_over(m: int) -> bool:
+        """A month that may read Covered. The line's END stops it; its START does
+        not: people set Start to the month the bill falls due (08/01/2026 for a
+        bill paid each August), and last August's payment still covers January
+        to July of this year."""
+        end = line.get("endDate") or ""
+        if (end and f"{year}-{m:02d}" > end[:7]) or (line.get("status") == "ended" and not end):
+            return False
+        return not tenant_pays(line, year, m)
+
+    if not periodic(line):
+        by_month = {k: t for t in terms for k in t["months"]}
+        step = step_months(line)
+        last_end = max(t["_to"] for t in terms)
+        for k, c in enumerate(cells):
+            i = first + k
+            t = by_month.get(c["month"])
+            c.pop("period", None)
+            if t:
+                carrier = c["month"] == t["paidIn"]
+                c.update(due=carrier, expected=t["expected"] if carrier else 0.0,
+                         status=month_status(True, t["expected"], t["paid"], c["month"], this_month, variance))
+            elif i > last_end and (i - last_end - 1) % step == 0 and open_month(k + 1):
+                amount = amount_in(line, year, k + 1)[0]      # nothing, or less than half of it, posted: Missed / Short once the month is over
+                c.update(due=True, expected=amount, status=month_status(True, amount, c["paid"], c["month"], this_month, variance))
+            else:
+                c.update(due=False, expected=0.0, status="over" if c["paid"] > _POSTED and not holder(i) else "none")
+    else:
+        for k, c in enumerate(cells):
+            if not (c["due"] and c["paid"] <= _POSTED and c["status"] in ("upcoming", "missed") and holder(first + k)):
+                continue
+            p = c.get("period")
+            lo, hi = (int(p["from"][5:7]) - 1, int(p["to"][5:7]) - 1) if p else (k, 11)
+            free = next((j for j in range(lo, hi + 1) if not holder(first + j) and cells[j]["paid"] <= _POSTED and open_month(j + 1)), None)
+            moved = {"due": True, "expected": c["expected"], "status": c["status"]}
+            c.update(due=False, expected=0.0, status="none")
+            if free is not None:
+                cells[free].update(moved)
+    paid_in = {t["paidIn"]: t for t in terms}
+    for k, c in enumerate(cells):
+        if c["month"] in paid_in and c["paid"] > _POSTED:
+            c["cover"] = _cover_out(paid_in[c["month"]])
+            continue
+        t = holder(first + k)
+        if t and c["status"] == "none" and c["paid"] <= _POSTED and not_over(k + 1):
+            c["status"], c["cover"] = "covered", _cover_out(t)
+    live = [t for t in terms if t["_to"] >= first]
+    if not live:
+        return None
+    last = live[-1]
+    ended = last["to"] < this_month
+    if ended and any(c["paid"] > _POSTED and c["month"] > last["to"] for c in cells):
+        return None       # money kept posting after it (a bill booked a twelfth a month): the months say it, not a cover
+    return {"from": last["from"], "to": last["to"], "ended": ended}
+
+
 def _tolerance(expected: float, variance_pct: float = 0) -> float:
     """How far from expected a month may post and still read Paid: the line's
     Variance % (at least 1%), never less than 50 cents."""
@@ -521,6 +691,21 @@ def grid(lines: list[dict], payments: dict, year: int, today: date, unread: Opti
     rows = []
     totals = [{"month": f"{year}-{m:02d}", "expected": 0.0, "paid": 0.0} for m in range(1, 13)]
     shared = shared_paid(lines, payments, year)
+    shared_by_year = {year: shared}
+
+    def paid_months(i: int) -> dict[str, float]:
+        """{'YYYY-MM': paid on line i's accounts}, every month the ledger read
+        holds for its vendor (the months before January too - cover_terms)."""
+        line = lines[i]
+        posted, accounts, out = payments.get((line["entityCode"], line["vendorId"]), {}), set(line["expenseAccounts"]), {}
+        for key in posted:
+            y = int(key[:4])
+            if y not in shared_by_year:
+                shared_by_year[y] = shared_paid(lines, payments, y)
+            part = shared_by_year[y].get(i)
+            out[key] = part[int(key[5:7]) - 1] if part else _r2(sum(v for gl, v in posted[key].items() if gl in accounts))
+        return out
+
     for i, line in enumerate(lines):
         pair = (line["entityCode"], line["vendorId"])
         posted = payments.get(pair, {})
@@ -546,10 +731,14 @@ def grid(lines: list[dict], payments: dict, year: int, today: date, unread: Opti
             if in_force(line, year, m) and tenant_pays(line, year, m):
                 extra["tenantPays"] = True      # 11/18/2026: kept on the sheet, never expected, never Missed
             cells.append({"month": key, "due": due, "expected": expected, "paid": paid, "status": status, **extra})
+        cover = None
+        if covers(line) and pair not in unread:
+            cover = apply_cover(line, cells, cover_terms(line, paid_months(i)), year, this_month)
         drift = None
         if not plan and pair not in unread:
             # 12/01/2026: monthly lines only. A quarterly / semi-annual / annual line already
-            # settles anywhere in its period, and Custom keeps its due months (10/27).
+            # settles anywhere in its period, and an every-N-months line is judged by its
+            # covered periods (apply_cover, 12/02/2026).
             drift = amount_drift(line, cells, this_month, line.get("variancePct") or 0)
             if step_months(line) == 1 and not drift:      # a price that moved is not a payment for another month
                 apply_credits(cells, line.get("variancePct") or 0)
@@ -564,7 +753,7 @@ def grid(lines: list[dict], payments: dict, year: int, today: date, unread: Opti
                 missed += 1
         rows.append({"line": line, "months": cells, "paidTotal": paid_year, "expectedYear": _r2(sum(c["expected"] for c in cells)),
                      "expectedToDate": expected_to_date, "paidToDate": paid_to_date, "balance": _r2(expected_to_date - paid_to_date),
-                     "monthsMissed": missed, "unread": pair in unread, **({"drift": drift} if drift else {})})
+                     "monthsMissed": missed, "unread": pair in unread, **({"drift": drift} if drift else {}), **({"cover": cover} if cover else {})})
     return {"year": year, "asOf": today.isoformat(), "rows": rows, "totals": totals,
             "summary": {"lines": len([r for r in rows if r["line"]["status"] == "active"]),
                         "expectedToDate": _r2(sum(r["expectedToDate"] for r in rows)),
@@ -933,7 +1122,8 @@ async def _subtrees(codes: list[str]) -> dict[str, set]:
     return out
 
 
-async def _grid_payments(scope: dict, pairs: list[tuple[str, str]], year: int, accounts: set[str]) -> tuple[dict, list[tuple[str, str]]]:
+async def _grid_payments(scope: dict, pairs: list[tuple[str, str]], year: int, accounts: set[str],
+                         span: Optional[tuple[str, str]] = None) -> tuple[dict, list[tuple[str, str]]]:
     """({(entity, vendor): {'YYYY-MM': {gl: debit - credit}}}, the pairs it could not answer).
     Same book (accrual) and entity cover as the one-pair buckets read in
     `_vendor_months`; only the lines' own expense accounts are read, the only
@@ -943,7 +1133,11 @@ async def _grid_payments(scope: dict, pairs: list[tuple[str, str]], year: int, a
     every entity in about 1.3 s, while any entity filter (even one entity for
     a quarter) ran past the accounting app's ~9 s statement limit (Oct 22).
     Rows are mapped to the lines' entities here, a parent with its children;
-    rows of other entities are dropped and never leave the server."""
+    rows of other entities are dropped and never leave the server.
+
+    `span` (12/02/2026, covered periods): (from, to) dates to read instead of
+    the calendar year - the op takes at most three years in one read."""
+    from_, to = span or (f"{year}-01-01", f"{year}-12-31")
     if not pairs or not acct_scan.aggregate_available():
         return {}, list(pairs)
     codes = sorted({e for e, _ in pairs})
@@ -954,7 +1148,7 @@ async def _grid_payments(scope: dict, pairs: list[tuple[str, str]], year: int, a
     try:
         trees = await _subtrees(codes)
         async with _sem():
-            rows = await acct_scan.party_months([], f"{year}-01-01", f"{year}-12-31", "vendor", sections=[], accounts=sorted(accounts),
+            rows = await acct_scan.party_months([], from_, to, "vendor", sections=[], accounts=sorted(accounts),
                                                 parties=vendors if len(vendors) <= _PARTY_CAP else None)
     except Exception as e:  # noqa: BLE001 - the one-pair reads stand in
         print(f"[mre] grid: grouped read failed ({type(e).__name__}); one read per line", flush=True)
@@ -978,6 +1172,61 @@ async def _grid_payments(scope: dict, pairs: list[tuple[str, str]], year: int, a
     return out, []
 
 
+_SPAN_MONTHS = 36      # the grouped read's limit: three years at a time
+
+
+def cover_spans(year: int, back: int) -> list[tuple[str, str]]:
+    """The (from, to) dates that read `back` months before January of `year`,
+    newest first, each at most three years."""
+    out, end = [], year * 12 - 1          # December of the year before, as a month index
+    first = year * 12 - back
+    while end >= first:
+        start = max(first, end - _SPAN_MONTHS + 1)
+        out.append((month_bounds(_month_key(start))[0], month_bounds(_month_key(end))[1]))
+        end = start - 1
+    return out
+
+
+async def _cover_payments(scope: dict, lines: list[dict], year: int) -> dict:
+    """What posted BEFORE January for the lines that have covered periods
+    (every frequency but monthly): {(entity, vendor): {'YYYY-MM': {gl: amount}}}.
+    An annual bill paid last May still covers this year's first months, so the
+    grid has to see it (12/02/2026). The grouped read first; a pair it cannot
+    answer is read on its own. A read that fails leaves that line with this
+    year's payments only - the sheet still answers."""
+    held = [l for l in lines if covers(l) and l["vendorId"]]
+    back = max((cover_back(l) for l in held), default=0)
+    if not back:
+        return {}
+    pairs = sorted({(l["entityCode"], l["vendorId"]) for l in held})
+    accounts = {a for l in held for a in l["expenseAccounts"] or []}
+    out: dict = {p: {} for p in pairs}
+    slow: set = set()
+    spans = cover_spans(year, back)
+
+    async def grouped(span: tuple[str, str]):
+        try:
+            return await _grid_payments(scope, pairs, year, accounts, span)
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001 - the one-pair reads stand in
+            print(f"[mre] cover: grouped read failed ({type(e).__name__})", flush=True)
+            return {}, list(pairs)
+    for got, missing in await asyncio.gather(*[grouped(sp) for sp in spans]):
+        for p, months in got.items():
+            out.setdefault(p, {}).update(months)
+        slow.update(missing)
+    if slow:
+        todo = sorted(slow)
+        from_, to = spans[-1][0], spans[0][1]
+        parts, _notes = await gather_tolerant([(lambda p=p: _vendor_months(scope, p[0], p[1], from_, to)) for p in todo],
+                                              [f"{v} at {e}" for e, v in todo], lambda: None)
+        for p, part in zip(todo, parts):
+            if part:
+                out.setdefault(p, {}).update(part)
+    return out
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 @router.get("/grid")
 async def get_grid(year: Optional[int] = None, entities: Optional[str] = None, ids: Optional[str] = None, scope: dict = Depends(entity_scope)):
@@ -999,11 +1248,16 @@ async def get_grid(year: Optional[int] = None, entities: Optional[str] = None, i
     live = [l for l in lines if not (l["endDate"] and l["endDate"][:7] < first) and not (l["startDate"] and l["startDate"][:7] > last)
             and not (l["status"] == "ended" and not l["endDate"])]
     pairs = sorted({(l["entityCode"], l["vendorId"]) for l in live})
-    payments, slow = await _grid_payments(scope, pairs, year, {a for l in live for a in l["expenseAccounts"] or []})
+    (payments, slow), earlier = await asyncio.gather(
+        _grid_payments(scope, pairs, year, {a for l in live for a in l["expenseAccounts"] or []}),
+        _cover_payments(scope, live, year))
     parts, notes = await gather_tolerant([(lambda p=p: _vendor_months(scope, p[0], p[1], f"{year}-01-01", f"{year}-12-31")) for p in slow],
                                          [f"{v} at {e}" for e, v in slow], lambda: None)
     payments.update({p: part for p, part in zip(slow, parts) if part is not None})
     unread = {p for p, part in zip(slow, parts) if part is None}
+    for p, months in earlier.items():       # the months before January, beside this year's (grid reads each by its key)
+        if p in payments:
+            payments[p] = {**months, **payments[p]}
     out = grid(lines, payments, year, today, unread)
     inactive = await _inactive_vendors() if lines else set()
     for r in out["rows"]:
@@ -1156,6 +1410,8 @@ async def delete_line(line_id: str, user: dict = Depends(_full), scope: dict = D
         db = SessionLocal()
         try:
             db.query(models.RecurringExpense).filter(models.RecurringExpense.id == line_id).delete(synchronize_session=False)
+            # Its month notes go with it (12/02/2026): they describe a line that never was.
+            db.query(models.RecurringExpenseMonthNote).filter(models.RecurringExpenseMonthNote.line_id == line_id).delete(synchronize_session=False)
             db.commit()
         finally:
             db.close()

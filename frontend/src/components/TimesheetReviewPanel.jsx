@@ -26,6 +26,7 @@ import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { SignModal } from './ESign';
 import { Avatar, AvatarName } from '../tasks/components';
+import ApproveDue from './timesheet/ApproveDue';
 
 const ACTION_LABEL = {
   submitted: 'submitted the time sheet', resubmitted: 'sent it back to the manager',
@@ -278,6 +279,8 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
             <span key="n" style={{ display: 'contents' }}>{noteBox('Anything the employee should know? (optional)')}</span>,
             <span key="b" style={{ display: 'contents' }}>{approveBtn(() => api.timesheetReviewApprovePeriod(r.employeeEmail, anchor, note.trim()))}</span>,
           )}
+          {/* When it must be approved by (Neil, 12/02/2026) - the approver's only. */}
+          <ApproveDue due={r.approveDue} />
           {blockerNote}
         </>
       );
@@ -297,6 +300,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap' }}><Undo2 size={13} /> Send Back</button>,
           <span key="a" style={{ display: 'contents' }}>{approveBtn(() => api.timesheetReviewApprove(r.id, note.trim()))}</span>,
         )}
+        <ApproveDue due={r.approveDue} />
         {blockerNote}
       </>
     ) : <p style={{ fontSize: 13, margin: 0 }}><Lock size={12} style={{ verticalAlign: '-1px' }} /> With {mgr} for review. {self ? 'You can still ask for punch fixes above - they go to them.' : ''}</p>;

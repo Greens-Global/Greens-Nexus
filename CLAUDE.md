@@ -1025,6 +1025,19 @@ keep the diff minimal.
   itself. The Time Sheet table leads Action Required. The bell fires on
   the last day and the day after close; Submit / Approve settle it
   (`settle_bells`). Never add a second reminder rule.
+- **Approve by a deadline (Neil, 12/02/2026, `timesheet_approve_due.py`):**
+  ONE rule for when a Time Sheet must be approved: the period's last day +
+  N days at a time of day (default 2 days, 5:00 PM; Settings > Time & Pay >
+  Time Sheet Approval Due, layered per company) on the EMPLOYEE's company
+  clock, a weekend moved to Monday. It rides `approveDue` on the approver's
+  payloads only (state_for's manager side, queue_row, not_reviewed, the
+  Approvals row's `due`) - managers only, never the employee (Neil). The
+  panel draws it directly under the approval buttons
+  (`components/timesheet/ApproveDue.jsx`, words over `lib/approveDue.js`);
+  it never blocks a late approval. Bells: one per approver per period on the
+  last daily scan before the deadline, one once overdue (it replaces the due
+  bell), rewritten in place and settled on approve / send back - never a
+  daily nag, never a second deadline rule.
 - **Approved, not signed yet (Pranshu, 12/01/2026; the manager's line is
   Neil's ask):** an approved Time Sheet is not final, and its signed copy is
   not filed to Egnyte, until the employee signs. ONE list,
@@ -1728,6 +1741,30 @@ keep the diff minimal.
   (`plan_pay_history`; `test_accounting_compensation_pay_import.py` walks
   the punch days). Never loosen that rule - a change from a day Nexus
   prices goes through People > Pay & Benefits.
+
+- **Monthly Recurring Expenses (Neil, 12/02/2026, `routers/accounting_mre.py`,
+  `routers/accounting_mre_months.py`, `components/accounting/MreTab.jsx`,
+  `mreExceptions.js`, plan https://claude.ai/artifact/MfGzNC58tf3XCepkbu2fB6).**
+  COVERED: a payment on a line that is not monthly covers its whole period
+  from the month it posts ("It should highlight the whole year that applies
+  to that payment so it doesn't look like payments are getting missed") -
+  those months read Covered, the line says "Covered May 2026 to Apr 2027",
+  and the next one is due the month after; the server judges it, never the
+  screen. Over is red with an arrow. A MONTH NOTE is one row per line and
+  month (`recurring_expense_month_notes`, RLS on dev and prod): the note and
+  an optional reason, who reviewed it and the figure they saw, and the task
+  made for it - every month opens (its ledger lines when something posted,
+  its note either way) and a noted month carries a dot. EXCEPTIONS is the
+  months that are off, sorted by what to do, by RULES (no AI): Fix The Line
+  (the line's own amount or variance is out of date - a change is suggested
+  with its effect and nothing changes until its button is pressed), Needs A
+  Look (a note, Create Task through New Task's one door, Mark Reviewed) and
+  Waiting On The Books (the month just ended reading Missed, until the
+  15th). A month is To Review or Reviewed, nothing else; a reviewed month
+  comes back by itself when the ledger figure changes. The button counts
+  Needs A Look only. A Missed month is handled in Exceptions, never in
+  Completeness, which keeps to how the line is set up. Never add a second
+  note store, a state beyond the two, or a fix that applies by itself.
 
 ## Asana — removed (Sep 2026)
 
