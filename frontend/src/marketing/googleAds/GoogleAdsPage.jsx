@@ -73,10 +73,11 @@ const quiet = { fontSize: FS.body, color: C.gray500, margin: '0 0 12px' }
 // connection bar and one plain line, never a made-up figure.
 export default function GoogleAdsPage(props) {
   const ads = useAdsStatus()
-  const { isAdmin } = useGbpPermissions()
   const [reloadKey, setReloadKey] = useState(0)
   const reload = () => setReloadKey((k) => k + 1)
-  const bar = <GbpConnectionBar gbp={ads} config={ADS_BAR} onSynced={reload} />
+  // `samples`: the bar says "Sample figures - ..." on dev, the plain
+  // not-connected state on production (gbp/GbpConnectionBar).
+  const bar = <GbpConnectionBar gbp={ads} config={ADS_BAR} onSynced={reload} samples={SHOW_SAMPLES} />
 
   if (ads.loading) {
     return (
@@ -91,18 +92,8 @@ export default function GoogleAdsPage(props) {
   if (ads.status?.connected) {
     return <LiveGoogleAds {...props} bar={bar} status={ads.status} reloadKey={reloadKey} onMapped={() => { reload(); ads.refresh(); announceAdsChange() }} />
   }
+  if (SHOW_SAMPLES) return <SampleGoogleAds {...props} bar={bar} />
   const notConnected = !ads.error && !!ads.status
-  if (SHOW_SAMPLES) {
-    // The bar stays only where it has something to press (an administrator's
-    // Connect Google) or to say (no grant, an error).
-    const note = notConnected ? (
-      <>
-        <p style={{ ...quiet, color: C.amber700 }}>Sample figures - Google Ads is not connected on this server.</p>
-        {isAdmin && ads.status.configured && bar}
-      </>
-    ) : bar
-    return <SampleGoogleAds {...props} bar={note} />
-  }
   return (
     <div>
       <div style={{ marginBottom: 20 }}>

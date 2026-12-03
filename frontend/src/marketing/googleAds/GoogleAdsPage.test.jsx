@@ -70,11 +70,10 @@ beforeEach(() => {
 })
 
 describe('GoogleAdsPage', () => {
-  it('on dev keeps the sample page, saying so in one line, with the connect bar for an administrator', async () => {
+  it('on dev keeps the sample page, with the connect bar saying so', async () => {
     api.getAdsStatus.mockResolvedValue({ ...connected, connected: false })
     render(<GoogleAdsPage {...baseProps} />)
-    expect(await screen.findByText('Sample figures - Google Ads is not connected on this server.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Connect Google/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /Connect Google/ })).toBeTruthy()
     expect(screen.getByText('Storage - Branded')).toBeTruthy()          // a sample campaign
     expect(api.getAdsReport).not.toHaveBeenCalled()
   })
