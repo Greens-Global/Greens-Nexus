@@ -3274,7 +3274,7 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
 
         <div>
           <label style={FL}>GOOGLE MAPS LINK</label>
-          <WorkSiteLinkPanel link={f.map_link} point={f.link_point} savedPoint={siteId ? f.saved_point : null}
+          <WorkSiteLinkPanel link={f.map_link} point={f.link_point} savedPoint={siteId ? f.saved_point : null} searchFor={f.map_link ? '' : f.address}
             onResolved={({ link, point }) => {
               set('latitude', point.lat.toFixed(6)); set('longitude', point.lng.toFixed(6));
               set('location_source', 'google_link'); set('map_link', link); set('link_point', point);

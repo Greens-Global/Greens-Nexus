@@ -4038,3 +4038,5 @@ api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
 api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
+// Asset Management placed from a Google Maps link (Neil, 12/02/2026): the work-site reader behind the asset edit gate.
+api.resolveAssetLink = (link) => req('/property-assets/resolve-link', { method: 'POST', body: JSON.stringify({ link }) });

@@ -24,7 +24,15 @@ describe('WorkSiteLinkPanel', () => {
     await waitFor(() => expect(onResolved).toHaveBeenCalled());
     expect(api.resolveWorkSiteLink).toHaveBeenCalledWith(LINK);
     expect(onResolved.mock.calls[0][0]).toEqual({ link: LINK, point: { lat: 38.3733338, lng: -122.916713, precision: 'place', label: '469 Bohemian Hwy',
-      address: '469 Bohemian Hwy, Sebastopol, CA 95472', placeName: '' } });
+      address: '469 Bohemian Hwy, Sebastopol, CA 95472', placeName: '', url: '' } });
+  });
+
+  it('offers to find a typed address in Google Maps until a link is read', () => {
+    const { rerender } = render(<WorkSiteLinkPanel link="" point={null} onResolved={vi.fn()} searchFor="1 Main St, Austin, TX" what="property" />);
+    expect(screen.getByRole('link', { name: /Find It in Google Maps/ }))
+      .toHaveAttribute('href', 'https://www.google.com/maps/search/?api=1&query=1%20Main%20St%2C%20Austin%2C%20TX');
+    rerender(<WorkSiteLinkPanel link={LINK} point={{ lat: 30.26, lng: -97.74, precision: 'place', label: '' }} onResolved={vi.fn()} searchFor="1 Main St" />);
+    expect(screen.queryByRole('link', { name: /Find It in Google Maps/ })).toBeNull();
   });
 
   it('shows why a link could not be used', async () => {

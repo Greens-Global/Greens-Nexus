@@ -449,6 +449,117 @@ class GeocodeTests(unittest.TestCase):
         self.assertNotIn("geo", self.db.get(models.PropertyAsset, "a").payload)
 
 
+PLACE_LINK = ("https://www.google.com/maps/place/25260+N+Centre+City+Pkwy,+Escondido,+CA+92026/"
+              "@33.1700000,-117.1000000,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d33.1712345!4d-117.0912345")
+
+
+class MapLinkTests(unittest.TestCase):
+    """A Google Maps link places the asset (Neil, 12/02/2026): the point is the
+    server's, read from the link (the place's pin, never the map view), a
+    changed link that cannot be read refuses the row, an older link is placed
+    by the background pass, and the address still places an asset with none."""
+    @classmethod
+    def setUpClass(cls):
+        models.Base.metadata.create_all(bind=database.engine)
+
+    def setUp(self):
+        self.db = database.SessionLocal()
+        for m in (models.PropertyAsset, models.PropertyRecord, models.PropertyActivityLog, models.PropertyWorkspaceMeta):
+            self.db.query(m).delete()
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.rollback()
+        self.db.close()
+
+    def _changes(self, *rows):
+        return PA.post_changes(PA.Changes(properties={"upsert": list(rows)}), db=self.db, user=ADMIN)
+
+    def _geo(self, pid):
+        return self.db.get(models.PropertyAsset, pid).payload.get("geo")
+
+    def _no_lookups(self, q):
+        raise AssertionError(f"looked up {q}")
+
+    def test_a_place_link_pins_the_place_not_the_map_view_and_is_never_geocoded(self):
+        import asset_geocode as G
+        # the tab sends a point of its own; the server's reading of the link wins
+        out = self._changes({"id": "a", "name": "A", "address": "25260 N Centre City Pkwy", "city": "Escondido", "state": "CA",
+                             "mapUrl": PLACE_LINK, "geo": {"lat": 1, "lng": 2, "source": "link", "link": PLACE_LINK}})
+        self.assertEqual(out["refused"], [])
+        geo = self._geo("a")
+        self.assertEqual((geo["lat"], geo["lng"], geo["source"], geo["precision"]), (33.1712345, -117.0912345, "link", "place"))
+        self.assertEqual(geo["link"], PLACE_LINK)
+        self.assertEqual(G.geocode_pending(self.db, fetch=self._no_lookups, resolve=self._no_lookups, pace=lambda: None), 0)
+        # a later save of another field keeps the same point
+        self._changes({"id": "a", "name": "A2", "address": "25260 N Centre City Pkwy", "city": "Escondido", "state": "CA",
+                       "mapUrl": PLACE_LINK, "_rev": out["revs"]["a"]})
+        self.assertEqual(self._geo("a")["lat"], 33.1712345)
+
+    def test_coordinates_work_for_a_vehicle_home_base(self):
+        self._changes({"id": "v", "name": "Truck 4", "kind": "vehicle", "address": "Escondido yard", "mapUrl": "33.17, -117.09"})
+        geo = self._geo("v")
+        self.assertEqual((geo["lat"], geo["lng"], geo["precision"]), (33.17, -117.09, "coordinates"))
+
+    def test_a_changed_link_that_cannot_be_read_refuses_the_row(self):
+        for bad in ("https://example.com/maps/@1,2,3z", "https://maps.app.goo.gl/abc123", "not a link"):
+            out = self._changes({"id": "b", "name": "B", "mapUrl": bad})
+            self.assertEqual([r["id"] for r in out["refused"]], ["b"], bad)
+            self.assertTrue(out["refused"][0]["message"].startswith("Google Maps Link:"), bad)
+            self.assertIsNone(self.db.get(models.PropertyAsset, "b"))
+
+    def test_an_older_link_never_blocks_a_save_and_the_pass_places_it(self):
+        import asset_geocode as G
+        self.db.add(models.PropertyAsset(id="old", name="Old", payload={"id": "old", "name": "Old", "address": "1 Main St",
+                                                                        "city": "Austin", "state": "TX", "mapUrl": "https://maps.app.goo.gl/xyz"}))
+        self.db.add(models.PropertyAsset(id="junk", name="Junk", payload={"id": "junk", "name": "Junk", "address": "2 Main St",
+                                                                          "city": "Austin", "state": "TX", "mapUrl": "https://www.google.com/maps/search/storage"}))
+        self.db.commit()
+        out = self._changes({"id": "old", "name": "Old renamed", "address": "1 Main St", "city": "Austin", "state": "TX",
+                             "mapUrl": "https://maps.app.goo.gl/xyz"})
+        self.assertEqual(out["refused"], [])
+        from maps_link import parse_point
+        opened = []
+
+        def resolve(link):
+            opened.append(link)
+            if "goo.gl" in link:
+                return {**parse_point("30.2672, -97.7431"), "precision": "place"}
+            return parse_point(link)                # the search link raises
+        asked = []
+
+        def fetch(q):
+            asked.append(q)
+            return (30.1, -97.1)
+        self.assertEqual(G.geocode_pending(self.db, fetch=fetch, resolve=resolve, pace=lambda: None), 2)
+        self.assertEqual(sorted(opened), ["https://maps.app.goo.gl/xyz", "https://www.google.com/maps/search/storage"])
+        self.assertEqual((self._geo("old")["lat"], self._geo("old")["source"]), (30.2672, "link"))
+        junk = self._geo("junk")                    # the address places it; the link's failure is kept
+        self.assertEqual((junk["lat"], junk["badLink"]), (30.1, "https://www.google.com/maps/search/storage"))
+        self.assertIn("search, not a place", junk["badLinkWhy"])
+        self.assertEqual(asked, ["2 Main St, Austin, TX"])
+        # nothing is asked again the same day
+        opened.clear()
+        asked.clear()
+        self.assertEqual(G.geocode_pending(self.db, fetch=fetch, resolve=resolve, pace=lambda: None), 0)
+        self.assertEqual((opened, asked), ([], []))
+
+    def test_removing_the_link_hands_the_pin_back_to_the_address(self):
+        import asset_geocode as G
+        out = self._changes({"id": "c", "name": "C", "address": "3 Main St", "city": "Austin", "state": "TX", "mapUrl": PLACE_LINK})
+        self.assertEqual(self._geo("c")["source"], "link")
+        self._changes({"id": "c", "name": "C", "address": "3 Main St", "city": "Austin", "state": "TX", "mapUrl": "",
+                       "geo": self._geo("c"), "_rev": out["revs"]["c"]})
+        self.assertIsNone(self._geo("c"))
+        self.assertEqual(G.geocode_pending(self.db, fetch=lambda q: (30.3, -97.7), resolve=self._no_lookups, pace=lambda: None), 1)
+        self.assertEqual(self._geo("c")["for"], "3 Main St, Austin, TX")
+
+    def test_the_link_check_route_reads_the_link(self):
+        out = PA.resolve_asset_link(PA.AssetMapLinkIn(link=PLACE_LINK), user=ADMIN)
+        self.assertEqual((out["lat"], out["precision"]), (33.1712345, "place"))
+        self.assertEqual(out["address"], "25260 N Centre City Pkwy, Escondido, CA 92026")
+
+
 class MetricsTests(unittest.TestCase):
     """GET /property-assets/metrics: a construction asset's % complete, only
     for assets the caller may see; a site-model-less asset simply has none."""

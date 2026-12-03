@@ -151,7 +151,7 @@ function JobsitePick({ value, onChange, sites, onAdded }) {
       {adding && (
         <div role="group" aria-label="New Jobsite" style={{ marginTop: 8, padding: 10, border: '1px solid var(--line)', borderRadius: 10, display: 'grid', gap: 8 }}>
           <input className="form-input" aria-label="Jobsite name" placeholder="Name, e.g. Fresno Warehouse" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} style={INPUT} />
-          <WorkSiteLinkPanel point={point} resolve={api.resolveJobsiteLink} what="jobsite"
+          <WorkSiteLinkPanel point={point} resolve={api.resolveJobsiteLink} what="jobsite" searchFor={address}
             onResolved={({ point: pt }) => { setPoint(pt); if (pt.address) setAddress(pt.address); if (!name.trim() && pt.placeName) setName(pt.placeName); setErr(''); }} />
           <input className="form-input" aria-label="Jobsite address" placeholder="Filled in from the Google Maps link, or type it" maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} style={INPUT} />
