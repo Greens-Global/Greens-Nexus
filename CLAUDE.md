@@ -567,7 +567,10 @@ keep the diff minimal.
   button a row (Open, or Copy with no site; User / Password / Code on hover,
   and always on a touch screen); a state is words on the row's own line; a
   login opens as a sheet from the right, never a side pane; Personal is a
-  folded, locked section of the same list, never a tab or a switch.
+  locked section of the same list, never a tab, reached by the sentence's
+  last phrase, Personal Vault (Pranshu, 12/03/2026: it was a fold at the
+  list's foot nobody found) - pressing it shows that section alone and
+  asks to unlock at once.
   Activity, Trash, Export for an Audit (who can open what, health by
   department, what rotates next - the old Overview's numbers), Select
   Several and the sorts are under "..."; never bring back tabs, stat tiles

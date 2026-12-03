@@ -11,13 +11,13 @@
 // arrive as blobs and are opened with the vault key the unlock left in
 // memory; locking forgets it.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, Eye, EyeOff, Copy, Check, Pencil, ShieldCheck, ExternalLink } from "lucide-react";
+import { Lock, Eye, EyeOff, Copy, Check, Pencil, ShieldCheck, ExternalLink, FingerprintPattern } from "lucide-react";
 import { api } from "../api";
 import HoldButton from "../ui/HoldButton";
 import { formatTime } from "../lib/datetime";
 import { Modal } from "../tasks/components";
 import { PersonalLockGate, Field, PasswordField, TYPES, typeLabel } from "./vaultShared";
-import { readRow, revealPersonal, sealEntry, openEntry, heldVaultKey, forgetVaultKey } from "./personalCrypto";
+import { readRow, revealPersonal, sealEntry, openEntry, heldVaultKey, forgetVaultKey, passkeySupported } from "./personalCrypto";
 import { Monogram } from "./vaultCards";
 import { useAutoHide } from "./useAutoHide";
 import { PasskeysDialog } from "./PersonalPasskeys";
@@ -59,6 +59,10 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   const [encrypted, setEncrypted] = useState(false);           // the unlock said: encrypted in the browser
   const [gate, setGate] = useState(false);
   const [passkeys, setPasskeys] = useState(false);              // the Passkeys dialog
+  const [pkCount, setPkCount] = useState(null);                 // how many passkeys; null = not known
+  const [pkCan, setPkCan] = useState(false);                    // this device can make one
+  const countPasskeys = useCallback(() => api.cvPersonalLockStatus().then((s) => setPkCount(s?.passkeys?.length || 0)).catch(() => {}), []);
+  useEffect(() => { passkeySupported().then(setPkCan); }, []);
   const [form, setForm] = useState(null);                     // null | { row }
   const [open, setOpen] = useState({});                        // id -> secret
   const [copied, setCopied] = useState("");
@@ -102,6 +106,7 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
     setHasPassword(true);
     setEncrypted(!!res?.encrypted && !res?.convertFailed);
     load();
+    countPasskeys();
     setUnlockedUntil(Date.now() + ((res?.expiresInSec || 600) * 1000));
     // A conversion that failed lost nothing: the vault opens as it was and tries again next time.
     flash(res?.convertFailed ? `Personal Vault unlocked - it could not be encrypted in this browser yet (${res.convertFailed}). Nothing was lost; it tries again next time you unlock.`
@@ -170,14 +175,17 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
 
   if (!unlocked) {
     const none = hasPassword === false;
+    // Shown under the sentence's Personal Vault phrase: say what it is and offer the one way in.
     return (
       <div ref={root} data-personal="locked">
-        <button type="button" className="cv-fold" onClick={() => setGate(true)} aria-expanded="false"
-          title={`Your own passwords, encrypted and bound to ${myEmail}. Not visible to any admin or team member.`}>
-          <Lock size={14} />
-          <span><strong>Personal</strong> - private to you</span>
-          <span className="cv-fold-hint">{none ? "Set Up Personal Vault" : "Unlock"}</span>
-        </button>
+        <div className="cv-none">
+          <strong>{none ? "Set Up Your Personal Vault" : "Your Personal Vault Is Locked"}</strong>
+          <span>{none ? "Keep the passwords only you should hold. They are encrypted in this browser - nobody else, a Super Administrator included, can read them."
+            : `Private to ${myEmail} - nobody else, a Super Administrator included, can read it.`}</span>
+          <button type="button" className="cv-btn-dark cv-btn-indigo" onClick={() => setGate(true)}>
+            <Lock size={14} /> {none ? "Set Up Personal Vault" : "Unlock"}
+          </button>
+        </div>
         {gateEl}
       </div>
     );
@@ -189,12 +197,22 @@ export default function PersonalVault({ myEmail, flash, clip, query = "", addSig
   return (
     <section ref={root} data-personal="open">
       <h3 className="cv-sec cv-sec-row">
-        <span>Personal</span>
+        <span>Personal Vault</span>
         <span className="cv-sec-note">private to you - unlocked, locks at {formatTime(new Date(unlockedUntil))}</span>
-        {encrypted && <button type="button" className="cv-sum-btn" onClick={() => setPasskeys(true)}>Passkeys</button>}
+        {encrypted && <button type="button" className="cv-sum-btn" onClick={() => setPasskeys(true)}>
+          <FingerprintPattern size={12} style={{ verticalAlign: -1 }} aria-hidden="true" /> Passkeys{pkCount ? ` (${pkCount})` : ""}
+        </button>}
         <button type="button" className="cv-sum-btn" onClick={lock}>Lock Now</button>
       </h3>
-      {passkeys && <PasskeysDialog userEmail={myEmail} flash={flash} onClose={() => setPasskeys(false)} />}
+      {/* No passkey yet on a device that can make one: one quiet line, not a box. */}
+      {encrypted && pkCan && pkCount === 0 && (
+        <p data-passkey-offer="" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, margin: "4px 0 12px", fontSize: 13, color: "var(--text-secondary)" }}>
+          <FingerprintPattern size={15} aria-hidden="true" />
+          <span>Skip the password next time - unlock with your fingerprint, face or PIN.</span>
+          <button type="button" className="cv-sum-btn" onClick={() => setPasskeys(true)}>Set Up a Passkey</button>
+        </p>
+      )}
+      {passkeys && <PasskeysDialog userEmail={myEmail} flash={flash} onClose={() => { setPasskeys(false); countPasskeys(); }} />}
       {/* "+ New > Personal Login" is the create button; an empty section may name the thing once. */}
       {rows.length === 0 && <div className="cv-none"><strong>Nothing here yet</strong><span>Add the passwords only you should hold. They never leave this account.</span>
         <button type="button" className="cv-sum-btn" onClick={() => setForm({ row: null })}>New Personal Login</button></div>}
