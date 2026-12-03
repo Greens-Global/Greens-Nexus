@@ -3890,6 +3890,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
    vertical alignment next to them. */
 .doc-inline-editor .ProseMirror { min-height: 24px; }
 .doc-editor .ProseMirror p { margin: 0 0 10px; }
+/* A space at the end of a line hangs in the margin, as in Word (ProseMirror's
+   break-spaces gives it room, so a line Word fits wrapped one word early). */
+.doc-editor .ProseMirror { white-space: pre-wrap; }
 .doc-editor .ProseMirror table { border-collapse: collapse; margin: 12px 0; width: 100%; }
 /* A table is never a scrolling box on a page (border-collapse rounds the
    table a pixel wider than its wrapper, which showed a scrollbar under
@@ -3902,6 +3905,19 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .doc-editor .ProseMirror table[data-borders="none"] td,
 .doc-editor .ProseMirror table[data-borders="none"] th { border: 1px dashed #e5e7eb; }
 @media print { .doc-editor .ProseMirror table[data-borders="none"] td, .doc-editor .ProseMirror table[data-borders="none"] th { border-color: transparent; } }
+/* Word lays a layout table in the text with no space around it and its own
+   cell margins (5.4pt by default, often 0) - an imported one keeps them. */
+.doc-editor .ProseMirror table[data-borders="none"] { margin: 0; }
+.doc-editor .ProseMirror table[data-borders="none"] td,
+.doc-editor .ProseMirror table[data-borders="none"] th { padding: 0 var(--nx-cell-pad, 5.4pt); }
+.doc-editor .ProseMirror table[data-cell-pad] td,
+.doc-editor .ProseMirror table[data-cell-pad] th { padding-left: var(--nx-cell-pad); padding-right: var(--nx-cell-pad); }
+/* Lists as Word draws them: no space above or below, the text 0.5in in. */
+.doc-editor .ProseMirror ul, .doc-editor .ProseMirror ol { margin: 0; padding-left: 0.5in; }
+/* The bullet never makes its line taller than the text's (Word draws it at the text's size). */
+.doc-editor .ProseMirror li:not([data-marker-line])::marker { line-height: 1; }
+/* An imported bullet in its own font (Word's Symbol), which sets its line's height as in Word. */
+.doc-editor .ProseMirror li[data-marker-font]::marker { font-family: var(--nx-marker-font); }
 .doc-editor .ProseMirror img { max-width: 100%; border-radius: 4px; }
 .doc-editor .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: #9ca3af; font-style: italic;
