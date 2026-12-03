@@ -333,6 +333,8 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
   const [pending, setPending] = useState(null);  // { vault, mode: setup | convert | startover, res } until the recovery key is saved
   const [offer, setOffer] = useState(null);      // { raw, pwVerifier, res, key } while "Set Up a Passkey?" is asked
   const triedPasskey = useRef(false);
+  const offerRaw = useRef(null);                 // the offer's key bytes, wiped if the lock goes away mid-offer
+  useEffect(() => () => offerRaw.current?.fill(0), []);
   const canPasskey = !!(status?.encrypted && status.passkeys?.length && globalThis.PublicKeyCredential);
 
   useEffect(() => {
@@ -391,7 +393,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
         const raw = await unwrapRaw(pk.wrapKey, res.pwWrapped);
         const key = await vaultKeyFrom(raw);
         // Once per browser: offer a passkey while the key's bytes are still in hand.
-        if (!passkeyOffered(userEmail) && await passkeySupported()) { setOffer({ raw, pwVerifier: pk.verifier, res, key }); setStep("passkey-offer"); }
+        if (!passkeyOffered(userEmail) && await passkeySupported()) { offerRaw.current = raw; setOffer({ raw, pwVerifier: pk.verifier, res, key }); setStep("passkey-offer"); }
         else { raw.fill(0); await finish(res, key); }
       } else {
         // Not encrypted yet: the server checks the old password ONE last time,

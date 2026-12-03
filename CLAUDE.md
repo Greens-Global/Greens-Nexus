@@ -618,8 +618,9 @@ keep the diff minimal.
   key, verifier hash). The server hands that wrapped key out only after its
   verifier matches and never checks a WebAuthn signature (the verifier IS the
   proof). Adding one needs the PASSWORD's verifier too, so a stolen session
-  cannot plant one; a new vault (start over) empties the list; the recovery
-  key keeps them. Offered once per browser after a password unlock (the
+  cannot plant one; a new vault (start over) and a new password through the
+  recovery key both empty the list (a passkey planted by whoever knew the old
+  password must not outlive the reset). Offered once per browser after a password unlock (the
   raw key bytes are wiped right after); Personal > Passkeys lists, adds and
   removes. Never an OTP unlock - a code cannot open a vault the server
   cannot read.

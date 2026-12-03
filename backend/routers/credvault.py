@@ -2352,7 +2352,10 @@ def personal_lock_recover(body: PersonalRecoverIn, user: dict = Depends(get_curr
     if not body.verifier:
         return {"rkWrapped": row.vault_keys["rkWrapped"]}
     keys = {**row.vault_keys, "pwSalt": _b64(body.pwSalt), "pwWrapped": _b64(body.pwWrapped)}
-    _set(row, {"vault_keys": keys, "password_hash": _hash_password(_b64(body.verifier, 40, 64))})
+    # A new password drops every passkey: one planted by whoever knew the old
+    # password would otherwise outlive the reset (same vault key). The owner
+    # adds theirs again after one password unlock.
+    _set(row, {"vault_keys": keys, "password_hash": _hash_password(_b64(body.verifier, 40, 64)), "passkeys": []})
     out = _unlocked(db, user["email"], row)
     db.commit()
     return out
@@ -2387,6 +2390,12 @@ def _passkeys(auth) -> list:
     return list((auth.passkeys if auth else None) or [])
 
 
+def _auth_for_update(db: Session, email: str):
+    """The row locked: unlock, add and remove each rewrite the whole passkeys
+    list, and two at once would otherwise drop or bring back an entry."""
+    return db.query(models.VaultPersonalAuth).filter(models.VaultPersonalAuth.email == email).with_for_update().first()
+
+
 def _cred_id(v: str) -> str:
     v = (v or "").strip()
     if not (16 <= len(v) <= 1400) or not _B64URL.match(v):
@@ -2396,7 +2405,7 @@ def _cred_id(v: str) -> str:
 
 @router.post("/personal/lock/passkey")
 def personal_lock_passkey(body: PasskeyUnlockIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    row = db.get(models.VaultPersonalAuth, user["email"])
+    row = _auth_for_update(db, user["email"])
     pk = next((p for p in _passkeys(row) if p["id"] == body.id), None) if _encrypted(row) else None
     if not pk or not _verify_password(body.verifier or "", pk["hash"]):
         raise HTTPException(400, "That passkey did not open your Personal Vault - use your password.")
@@ -2409,16 +2418,17 @@ def personal_lock_passkey(body: PasskeyUnlockIn, user: dict = Depends(get_curren
 
 @router.post("/personal/lock/passkeys")
 def personal_passkey_add(body: PasskeyAddIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    row = db.get(models.VaultPersonalAuth, user["email"])
+    row = _auth_for_update(db, user["email"])
     if not _encrypted(row):
         raise HTTPException(400, "Unlock your Personal Vault once with its password first.")
     if not _verify_password(body.pwVerifier or "", row.password_hash):
         raise HTTPException(400, "Incorrect password")
-    keep = [p for p in _passkeys(row) if p["id"] != body.id]
+    cid = _cred_id(body.id)
+    keep = [p for p in _passkeys(row) if p["id"] != cid]
     if len(keep) >= PASSKEY_MAX:
         raise HTTPException(400, f"A Personal Vault takes {PASSKEY_MAX} passkeys at most - remove one first.")
     label = (body.label or "").strip()[:60] or "Passkey"
-    row.passkeys = keep + [{"id": _cred_id(body.id), "salt": _b64(body.salt), "wrapped": _b64(body.wrapped),
+    row.passkeys = keep + [{"id": cid, "salt": _b64(body.salt), "wrapped": _b64(body.wrapped),
                             "hash": _hash_password(_b64(body.verifier, 40, 64)), "label": label,
                             "createdAt": _now(), "lastUsed": ""}]
     row.updated_at = _now()
@@ -2430,7 +2440,7 @@ def personal_passkey_add(body: PasskeyAddIn, user: dict = Depends(get_current_us
 @router.delete("/personal/lock/passkeys/{pk_id}")
 def personal_passkey_remove(pk_id: str, user: dict = Depends(get_current_user),
                             _pu: dict = Depends(require_personal_unlock), db: Session = Depends(get_db)):
-    row = db.get(models.VaultPersonalAuth, user["email"])
+    row = _auth_for_update(db, user["email"])
     gone = next((p for p in _passkeys(row) if p["id"] == pk_id), None)
     if not gone:
         raise HTTPException(404, "Not found")

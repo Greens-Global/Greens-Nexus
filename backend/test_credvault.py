@@ -744,11 +744,14 @@ class VaultHardeningTests(unittest.TestCase):
         self.assertEqual(self._as(OTHER).get("/credvault/personal").status_code, 200)
         self.assertNotEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["passkeys"][0]["lastUsed"], "")
         self.assertEqual(self._as(OWNER).post("/credvault/personal/lock/passkey", json={"id": cid, "verifier": pk["verifier"]}).status_code, 400)
-        # The recovery key keeps the vault key, so the passkey still opens it.
+        # A new password through the recovery key drops every passkey - one
+        # planted by whoever knew the old password must not outlive the reset.
         new = {"verifier": self._b(32), "pwSalt": self._b(16), "pwWrapped": self._b(60)}
         self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": v["recoveryVerifier"], **new})
-        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/passkey", json={"id": cid, "verifier": pk["verifier"]}).status_code, 200)
+        self.assertEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["passkeys"], [])
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/passkey", json={"id": cid, "verifier": pk["verifier"]}).status_code, 400)
         # Starting over makes a new vault key: every passkey goes with the old one.
+        self._as(OTHER).post("/credvault/personal/lock/passkeys", json={**pk, "pwVerifier": new["verifier"]})
         self._lock(OTHER)
         self._as(OTHER).post("/credvault/personal/lock/reset", json={"challengeId": self._reset_code(OTHER), "code": "123456", **self._vault()})
         self.assertEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["passkeys"], [])
