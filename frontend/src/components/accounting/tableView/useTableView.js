@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  MAX_RULES, MAX_VIEWS, MAX_WIDTH, MIN_WIDTH, applyView, arrange, canMove, defaultState, distinctValues,
+  MAX_RULES, MAX_VIEWS, MAX_WIDTH, MIN_WIDTH, applyView, arrange, canMove, defaultState, distinctValues, dropColumn,
   filterCount, kindOf, moveColumn, normalizeState, opsFor, placeColumn, ruleId, sameState,
 } from './model';
 
@@ -183,6 +183,8 @@ export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = nu
     move: (key, dir) => setState((s) => ({ ...s, order: moveColumn(columns, s, key, dir) })),
     /** The Columns list's drag: `key` takes `target`'s place. */
     place: (key, target) => setState((s) => ({ ...s, order: placeColumn(columns, s, key, target) })),
+    /** A heading dragged across the table: `key` lands before / after `anchor`. */
+    drop: (key, anchor, side) => setState((s) => ({ ...s, order: dropColumn(columns, s, key, anchor, side) })),
     canMove: (key, dir) => canMove(columns, state, key, dir),
     show: (key, on) => setState((s) => {
       const vis = { ...s.vis };

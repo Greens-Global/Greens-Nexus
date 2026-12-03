@@ -2015,6 +2015,7 @@ export const api = {
   egnyteFilePreview: (path)               => reqBlob(`/egnyte/file?path=${encodeURIComponent(path)}&inline=true`),
   egnyteSearch:      (q, folder = '')     => req(`/egnyte/search?q=${encodeURIComponent(q)}&folder=${encodeURIComponent(folder)}`),
   egnyteCreateFolder:(path)               => req('/egnyte/folder', { method: 'POST', body: JSON.stringify({ path }) }),
+  egnyteFolderByLink:(link)               => req(`/egnyte/folder-by-link?link=${encodeURIComponent(link)}`, { timeoutMs: 30_000 }),
   egnyteMove:        (path, destination)  => req('/egnyte/fs/move', { method: 'POST', body: JSON.stringify({ path, destination }) }),
   egnyteCopy:        (path, destination)  => req('/egnyte/fs/copy', { method: 'POST', body: JSON.stringify({ path, destination }) }),
   egnyteDelete:      (path)               => req('/egnyte/fs/delete', { method: 'POST', body: JSON.stringify({ path }) }),
@@ -4043,3 +4044,12 @@ api.resolveAssetLink = (link) => req('/property-assets/resolve-link', { method: 
 // Settings > Time & Pay > Time Sheet Approval Due (Neil, 12/02/2026): days after the period ends and the time of day, layered per company.
 api.timeApprovalDueGet = (company = '') => req(`/timeclock/payroll/approval-due${company ? `?company=${encodeURIComponent(company)}` : ''}`);
 api.timeApprovalDueSet = (data, company = '') => req(`/timeclock/payroll/approval-due${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(data) });
+// Accounting > MRE: a note on one month, the Exceptions review and its task
+// (Neil, 12/02/2026, routers/accounting_mre_months.py).
+const mreLine = (id) => `/accounting/mre/lines/${encodeURIComponent(id)}`;
+api.getMreMonths = (year, entities = []) => req(`/accounting/mre/months?year=${year}${entities.length ? `&entities=${encodeURIComponent(entities.join(','))}` : ''}`);
+api.saveMreMonthNote = (id, body) => req(`${mreLine(id)}/months`, { method: 'PUT', body: JSON.stringify(body) });
+api.reviewMreMonths = (id, months, reviewed = true) => req(`${mreLine(id)}/months/review`, { method: 'POST', body: JSON.stringify({ months, reviewed }) });
+api.setMreMonthTask = (id, months, taskId) => req(`${mreLine(id)}/months/task`, { method: 'POST', body: JSON.stringify({ months, taskId }) });
+api.getMreAssignees = (id) => req(`${mreLine(id)}/assignees`);
+api.fixMreLine = (id, body) => req(`${mreLine(id)}/fix`, { method: 'POST', body: JSON.stringify(body) });

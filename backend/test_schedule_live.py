@@ -57,10 +57,19 @@ LOCAL_NOW = NOW.astimezone(ZoneInfo(TZ))
 TODAY = LOCAL_NOW.strftime("%Y-%m-%d")
 STARTED = (LOCAL_NOW - timedelta(minutes=90)).strftime("%H:%M")
 LATER = (LOCAL_NOW + timedelta(minutes=90)).strftime("%H:%M")
+# A punch carries its phone's offset (JS getTimezoneOffset: UTC - local) and
+# its local date, both in TZ - the zone the crew works in. Stamped as UTC
+# (offset 0) they put a clock-out made just before 00:00 UTC on "an earlier
+# day", and the strip called that person Late (CI, 12/03/2026 00:0x UTC).
+OFFSET_MIN = -int(LOCAL_NOW.utcoffset().total_seconds() // 60)
 
 
 def _at(**ago):
     return (NOW - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _local_day(**ago):
+    return (LOCAL_NOW - timedelta(**ago)).strftime("%Y-%m-%d")
 
 
 def tearDownModule():
@@ -104,14 +113,15 @@ class ScheduleLiveTests(unittest.TestCase):
                                               end_hhmm="23:59", published=1, timezone=TZ,
                                               weather_status="cancelled" if em == WEATHER else ""))
         for em, punches in {
-            ME: [("in", _at(hours=1), "")],
-            BRK: [("in", _at(hours=2), ""), ("break_start", _at(minutes=10), "")],
-            SICK: [("in", _at(hours=1), "Sick Day")],
-            OUTDONE: [("in", _at(minutes=80), ""), ("out", _at(minutes=5), "")],
+            ME: [("in", {"hours": 1}, "")],
+            BRK: [("in", {"hours": 2}, ""), ("break_start", {"minutes": 10}, "")],
+            SICK: [("in", {"hours": 1}, "Sick Day")],
+            OUTDONE: [("in", {"minutes": 80}, ""), ("out", {"minutes": 5}, "")],
         }.items():
-            for k, (kind, at, cat) in enumerate(punches):
+            for k, (kind, ago, cat) in enumerate(punches):
+                at, day = _at(**ago), _local_day(**ago)
                 self.db.add(models.TimePunch(id=f"tp-slive-{em}-{k}", employee_email=em, kind=kind, at=at,
-                                             local_date=at[:10], tz_offset_min=0, category=cat))
+                                             local_date=day, tz_offset_min=OFFSET_MIN, category=cat))
         self.db.commit()
         cache.module_grants.invalidate()
         auth.invalidate_role_cache()
@@ -161,7 +171,7 @@ class ScheduleLiveTests(unittest.TestCase):
 
     def test_once_clocked_in_no_longer_late(self):
         self.db.add(models.TimePunch(id="tp-slive-late-in", employee_email=LATE, kind="in", at=_at(minutes=2),
-                                     local_date=_at(minutes=2)[:10], tz_offset_min=0, category=""))
+                                     local_date=_local_day(minutes=2), tz_offset_min=OFFSET_MIN, category=""))
         self.db.commit()
         body = self._live()
         self.assertEqual(body["late"], [PRESET_LATE])

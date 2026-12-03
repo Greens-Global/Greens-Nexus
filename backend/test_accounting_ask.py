@@ -118,9 +118,15 @@ class PeriodAndColumnsTests(unittest.TestCase):
     def test_line_dims(self):
         r = {"department": "200", "department_name": "Operations", "vendor_id": "V00412", "vendor_name": "Amazon Marketplace",
              "project_id": "P7", "project_name": "Escondido"}
-        self.assertEqual(ask.line_dims(r), {"department": "200 Operations", "vendor": "V00412 Amazon Marketplace", "custom": "P7 Escondido"})
+        blank = {"department": "", "vendor": "", "custom": "", "customer": "", "employee": "", "item": "", "project": "", "docNo": ""}
+        self.assertEqual(ask.line_dims(r), {**blank, "department": "200 Operations", "vendor": "V00412 Amazon Marketplace",
+                                            "custom": "P7 Escondido", "project": "P7 Escondido"})
         self.assertEqual(ask.line_dims({**r, "custom_id": "C1", "custom_name": "Property A"})["custom"], "C1 Property A")
-        self.assertEqual(ask.line_dims({}), {"department": "", "vendor": "", "custom": ""})
+        self.assertEqual(ask.line_dims({}), blank)
+        # Every field of the entry line is a column (Neil, 12/02/2026).
+        full = ask.line_dims({"customer_id": "C9", "customer_name": "Acme", "employee_id": "E4", "employee_name": "Ana Ruiz",
+                              "item_id": "I2", "item_name": "Lock", "doc": "INV-77"})
+        self.assertEqual((full["customer"], full["employee"], full["item"], full["docNo"]), ("C9 Acme", "E4 Ana Ruiz", "I2 Lock", "INV-77"))
 
     def test_fill_from_lines_only_fills_blanks(self):
         line = {**ask.line_out(ln("L1")), "memo": "Charge Card Transaction - AMAZON", "department": "200 Ops"}

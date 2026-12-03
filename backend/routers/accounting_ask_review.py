@@ -134,12 +134,14 @@ class NoteBody(LineBody):
 
 
 class ReclassBody(LineBody):
-    toAccount: str
+    toAccount: Optional[str] = ""          # '' = keep the account (a memo change alone)
     toAccountTitle: Optional[str] = ""
     partyKind: Optional[str] = ""          # '' | vendor | customer
     partyId: Optional[str] = ""
     partyName: Optional[str] = ""
-    memo: Optional[str] = ""
+    memo: Optional[str] = ""               # the NEW reclass entry's memo ('new_entry' mode only)
+    newMemo: Optional[str] = ""            # the line's memo as it should read in Intacct ('' = as it is)
+    fields: Optional[dict] = None          # {kind: {id, name}} for ama_review.LINE_FIELDS - the line's other fields to set
 
 
 class SendBackBody(BaseModel):
@@ -257,30 +259,59 @@ async def save_note(body: NoteBody, who: dict = Depends(caller)):
 # ── The reclass ─────────────────────────────────────────────────────────────
 @router.post("/lines/reclass")
 async def propose(body: ReclassBody, who: dict = Depends(caller)):
-    """Pick the GL (and a vendor or customer) for an AMA line: a pending
-    reclass, Awaiting Bookkeeper. Once it waits, only a bookkeeper changes it
-    (the answerer can never push - Charmi, 34:42)."""
+    """Propose a change to a line: its GL (an AMA line only), its memo and any
+    other field (ama_review.LINE_FIELDS) - one pending change, Awaiting
+    Bookkeeper. Once it waits, only a bookkeeper changes it (the answerer can
+    never push - Charmi, 34:42)."""
     fields = _line_fields(body)
     await _limit(who, fields["entity_code"], None)
     to = _text(body.toAccount, 40)
-    if not _GL.match(to):
-        raise HTTPException(status_code=400, detail="Pick the GL account.")
+    memo_to = _text(body.newMemo, 1000)
+    # Neil, 12/02/2026: "all fields can be edited and a proposed change can be
+    # reviewed by the accountant and then made". The memo and the other
+    # fields go back on the original entry - with the GL, or without it (the
+    # line keeps its account) - so a server making new reclass entries
+    # refuses them.
+    picks: dict = {}
+    for k, v in (body.fields or {}).items():
+        k = str(k or "").strip().lower()
+        if k not in ama_review.LINE_FIELDS:
+            raise HTTPException(status_code=400, detail=f"{k or 'That field'} is not a field Nexus changes on a line.")
+        if not isinstance(v, dict):
+            raise HTTPException(status_code=400, detail=f"Pick the {ama_review.LINE_FIELDS[k][1].lower()}.")
+        pid = _text(v.get("id"), 40)
+        if not pid:
+            continue
+        if not _PARTY.match(pid):
+            raise HTTPException(status_code=400, detail=f"Pick the {ama_review.LINE_FIELDS[k][1].lower()}.")
+        picks[k] = {"id": pid, "name": _text(v.get("name"), 200)}
     kind = (body.partyKind or "").strip().lower()
     if kind not in ("", "vendor", "customer"):
         raise HTTPException(status_code=400, detail="The counterparty is a vendor or a customer.")
     party = _text(body.partyId, 40) if kind else ""
     if kind and not _PARTY.match(party):
         raise HTTPException(status_code=400, detail=f"Pick the {kind}.")
+    if kind and kind in picks:
+        raise HTTPException(status_code=400, detail=f"The {kind} was picked twice.")
+    new_entry = assumptions.AMA_RECLASS_MODE == "new_entry"
+    if new_entry and (memo_to or picks or (kind and not to)):
+        raise HTTPException(status_code=400, detail="This server makes new reclass entries, which cannot change the line's memo or its other fields. Change them in Intacct.")
+    if not to and not memo_to and not picks and not kind:
+        raise HTTPException(status_code=400, detail="Pick the GL account, type the new memo, or pick a field to change.")
+    if to and not _GL.match(to):
+        raise HTTPException(status_code=400, detail="Pick the GL account.")
     if not fields["amount"]:
         raise HTTPException(status_code=400, detail="The line has no amount to reclass.")
     ama_codes = await _ama_codes(who)
-    if fields["account_no"] not in ama_codes:
-        raise HTTPException(status_code=400, detail="Only a line on an Ask My Accountant account is reclassed here.")
-    if to in ama_codes:
+    # A GL move is for a line parked on an AMA account; the other fields and
+    # the memo may be corrected on any line a question was asked on.
+    if to and fields["account_no"] not in ama_codes:
+        raise HTTPException(status_code=400, detail="Only a line on an Ask My Accountant account is moved to another GL here.")
+    if to and to in ama_codes:
         raise HTTPException(status_code=400, detail="Pick the account the line belongs on, not an Ask My Accountant account.")
-    title = _text(body.toAccountTitle, 200)
+    title = _text(body.toAccountTitle, 200) if to else ""
     try:
-        chart = {a["code"]: a["title"] for a in await _chart(who)}
+        chart = {a["code"]: a["title"] for a in await _chart(who)} if to else None
     except HTTPException:
         chart = None       # the ledger is not answering: the number's shape is checked, the bookkeeper checks the rest
     if chart is not None:
@@ -295,6 +326,12 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
             keeper = ama_review.is_bookkeeper(db, me)
             r = _get_or_new(db, fields)
             status = r.reclass_status or ""
+            # A memo change pushed by itself left the line where it was: a
+            # new change on it starts afresh (with its own reference). A
+            # pushed GL move is final.
+            afresh = status == ama_review.PUSHED and not (r.to_account or "")
+            if afresh:
+                status = ""
             if status in (ama_review.PUSHING, ama_review.PUSHED, ama_review.CHECK):
                 raise HTTPException(status_code=409, detail="This reclass has already gone to Intacct.")
             if status == ama_review.AWAITING and not keeper:
@@ -303,18 +340,26 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
             r.to_account, r.to_account_title = to, title
             r.party_kind, r.party_id, r.party_name = kind, party, _text(body.partyName, 200) if kind else ""
             r.reclass_memo = _text(body.memo, 1000)
-            r.reclass_ref = r.reclass_ref or ama_review.new_reclass_ref()
+            r.new_memo = memo_to
+            r.field_changes = picks
+            r.reclass_ref = ama_review.new_reclass_ref() if afresh or not r.reclass_ref else r.reclass_ref
             r.push_error, r.updated_at = "", now
             name = _names(db, [me]).get(me) or me
             party_txt = f", {kind} {party}" if kind else ""
+            memo_txt = f'memo "{_short(memo_to, 80)}"' if memo_to else ""
+            pick_txt = ", ".join(f"{ama_review.LINE_FIELDS[k][1].lower()} {v['id']}" for k, v in picks.items())
+            what = ", ".join(x for x in (f"GL {to}{party_txt}" if to else party_txt.lstrip(", "), memo_txt, pick_txt) if x)
             if status == ama_review.AWAITING:
-                ama_review.log(r, me, f"Changed to GL {to}{party_txt}", now)
+                ama_review.log(r, me, f"Changed to {what}", now)
             else:
                 r.reclass_status, r.proposed_by, r.proposed_at, r.review_note = ama_review.AWAITING, me, now, ""
-                ama_review.log(r, me, f"Proposed GL {to}{party_txt}", now)
+                r.approved_by, r.approved_at, r.push_mode, r.intacct_ref = "", "", "", ""
+                ama_review.log(r, me, f"Proposed {what}", now)
+                pick = f"GL {to}{(' ' + title) if title else ''}{party_txt}" if to else ""
+                said = ", ".join(x for x in (pick or party_txt.lstrip(", "), "a new memo" if memo_to else "", pick_txt) if x)
                 for k in ama_review.bookkeepers(db):
-                    _notify(db, r, k, f"AMA Reclass Awaiting Bookkeeper: {_label(r)}",
-                            f"{name} picked GL {to}{(' ' + title) if title else ''}{party_txt}. Review and push it to Intacct.", me)
+                    _notify(db, r, k, f"AMA Change Awaiting Bookkeeper: {_label(r)}",
+                            f"{name} picked {said}. Review and push it to Intacct.", me)
             _commit(db)
             return _detail(db, r)
         finally:
@@ -399,6 +444,8 @@ async def _push_new_entry(review_id: str, who: dict):
                     ama_review.SENT_BACK: "This reclass was sent back. It needs a new GL pick first."}.get(r.reclass_status, "There is no reclass to push."))
             if not assumptions.AMA_BOOKKEEPER_MAY_APPROVE_OWN and (r.proposed_by or "").lower() == me:
                 raise HTTPException(status_code=403, detail="Another bookkeeper has to approve a reclass you proposed.")
+            if not (r.to_account or "") or (r.new_memo or "") or (r.field_changes or {}):
+                raise HTTPException(status_code=409, detail="A new reclass entry cannot change the line's memo. Change the memo in Intacct, or switch the server back to editing the original entry.")
             entry = _entry_of(r)
             if not intacct_gl.balanced([entry]):
                 raise HTTPException(status_code=400, detail="The reclass entry does not balance.")
@@ -485,7 +532,8 @@ def _rv(r: models.AccountingAmaLineReview) -> dict:
     return {"id": r.id, "lineId": r.line_id or "", "entryId": r.entry_id or "", "entryNo": r.entry_no or "", "accountNo": r.account_no or "",
             "accountTitle": r.account_title or "", "toAccount": r.to_account or "", "toAccountTitle": r.to_account_title or "",
             "amount": _r2(r.amount), "partyKind": r.party_kind or "", "partyId": r.party_id or "", "reclassRef": r.reclass_ref or "",
-            "date": r.entry_date or "", "proposedBy": r.proposed_by or ""}
+            "date": r.entry_date or "", "proposedBy": r.proposed_by or "", "newMemo": r.new_memo or "",
+            "partyName": r.party_name or "", "fields": dict(r.field_changes or {})}
 
 
 def _closed_through(db: Session) -> str:
@@ -556,7 +604,9 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
     for g in groups.values():
         b = g["batch"]
         update = ama_review.edit_update(b, g["targets"], me) if g["targets"] else {}
-        if update and not ama_review.amounts_unchanged(b, update):
+        memo_lines = ama_review.memo_lines_of(g["targets"])
+        changed = ama_review.changed_fields_of(g["targets"])
+        if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
             g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
         out.append({
             "key": g["key"], "entryNo": b.get("batchNo") or next((rv["entryNo"] for _, rv in g["targets"]), ""), "journal": b.get("journal") or "",
@@ -564,7 +614,8 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             "fingerprint": ama_review.fingerprint(b), "before": b, "update": update, "xml": intacct_client.glbatch_update_xml(update) if update else "",
             "changes": ama_review.changes_of(b, g["targets"]), "lineCount": len(b.get("lines") or []),
             "alreadyDone": len(g["done"]) == len(g["targets"]) and bool(g["targets"]), "problems": g["problems"],
-            "reviewIds": sorted(rv["id"] for _, rv in g["targets"]),
+            "reviewIds": sorted(rv["id"] for _, rv in g["targets"]), "memoLines": sorted(memo_lines),
+            "changedFields": {str(i): sorted(f) for i, f in changed.items()},
         })
     return out
 
@@ -715,7 +766,8 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                         try:
                             after = await asyncio.to_thread(intacct_client.reread_gl_batch, f["update"]["recordNo"])
                             res["after"] = after
-                            off = ama_review.verify_after(f["update"], after)
+                            changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
+                            off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed)
                             res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
                         except intacct_client.IntacctError as e:
                             res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"
@@ -739,15 +791,17 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                     r = _get_review(db, rv["id"], reach, lock=True)
                     now = _now()
                     change = next((c for c in entry.get("changes") or [] if c["reviewId"] == rv["id"]), {})
-                    what = f"entry {entry.get('entryNo') or entry['key']} line {change.get('lineNo', '?')}: {rv['accountNo']} to {rv['toAccount']}"
+                    what = f"entry {entry.get('entryNo') or entry['key']} line {change.get('lineNo', '?')}: {ama_review.change_words(rv)}"
                     r.updated_at, r.push_started_at = now, ""
                     if res["outcome"] in ("edited", "already_done"):
                         r.reclass_status, r.approved_by, r.approved_at = ama_review.PUSHED, me, now
                         r.push_mode, r.intacct_ref, r.push_error = "edit", entry["key"], ""
                         event = (f"Edited the original entry in Intacct - {what}" if res["outcome"] == "edited"
-                                 else f"Already on {rv['toAccount']} in Intacct - {what}; marked pushed")
+                                 else f"Already so in Intacct - {what}; marked pushed")
                         ama_review.log(r, me, event, now)
-                        _resolve_threads(db, r, me, f"Resolved - moved to account {r.to_account} on the original entry ({r.reclass_ref})", now)
+                        # A memo change alone does not answer the question: the line is still on the AMA account.
+                        if r.to_account:
+                            _resolve_threads(db, r, me, f"Resolved - moved to account {r.to_account} on the original entry ({r.reclass_ref})", now)
                         _notify(db, r, r.proposed_by, f"AMA Reclass Pushed: {_label(r)}", f"{name} approved it - {event[0].lower()}{event[1:]}.", me)
                     elif res["outcome"] == "dry_run":
                         r.reclass_status, r.push_error = ama_review.AWAITING, ""
