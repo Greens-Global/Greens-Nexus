@@ -2115,7 +2115,7 @@ export const DOCS = [
       { name: 'Insights', desc: 'Leads and move-ins from Cubby, lead sources, Google Ads and Business Profile results by property, and the Marketing Analyst.' },
       { name: 'SEO', desc: 'Rank tracker, keyword explorer, local pack rankings, backlinks and competitors.' },
       { name: 'Business Profile', desc: 'Google Business listings: posts, photos, Q&A and listing alerts.' },
-      { name: 'Leads', desc: 'Every lead with source, stage and owner, against monthly lead goals.' },
+      { name: 'Leads', desc: 'The leads in Cubby - open, moved in and lost - with source, status and target move-in date. Read-only; work them in Cubby.' },
     ],
     manager: { title: 'Marketing Leads', points: ['Set monthly lead goals and ad budgets per property. Alerts fire when a goal is at risk or a budget is nearly spent.'] },
     tips: [],

@@ -6114,6 +6114,8 @@ from routers import review_bonus as review_bonus_router  # noqa: E402
 app.include_router(review_bonus_router.router)     # Marketing > Review Bonus (12/02/2026)
 from routers import marketing_insights as marketing_insights_router  # noqa: E402
 app.include_router(marketing_insights_router.router)  # Marketing > Insights: Cubby leads and move-ins, Ads, Business Profile (12/03/2026)
+from routers import marketing_leads as marketing_leads_router  # noqa: E402
+app.include_router(marketing_leads_router.router)  # Marketing > Leads: Cubby's leads, read-only (12/03/2026)
 from routers import property_tickets  # noqa: E402
 app.include_router(property_tickets.router)        # Tickets <-> Asset Management properties: the ticket property picker (Neil, 10/05)
 app.include_router(site_models_router.router)      # Site Models: to-scale 3D property models, public unit finder, owner markup pins (Neil, 10/11)
