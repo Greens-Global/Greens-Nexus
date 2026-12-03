@@ -596,7 +596,7 @@ def _without(q, column, ids: list):
 def set_excluded(db: Session, location_id: str, excluded: bool, actor: str) -> dict:
     """Leave a location out of Marketing's figures, or count it again. It
     still syncs and its own listing, reviews and figures stay readable - it
-    only stops adding to the totals, the alerts and the bell. Kept in the
+    only stops adding to the totals, the Findings and the bell. Kept in the
     location's history like a listing edit."""
     loc = db.get(models.MarketingGbpLocation, location_id)
     if not loc:
@@ -904,11 +904,13 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     }
 
 
-# ── The summary the alerts bell and Marketing Analyst read ──────────────────────────
+# ── The summary Marketing's review lines and the Findings on Insights read ───
 
 def summary(db: Session) -> dict:
-    """Real review figures for Marketing's alerts and insight rules, in the
-    shape shared/alerts.js and buildAccountWideInsightInput.js already use."""
+    """Real review figures for Marketing's review lines and the Findings
+    rules on Insights, in the shape buildAccountWideInsightInput.js uses. A
+    new low-star review is the server's own main-bell row
+    (_notify_low_reviews), not something the screen works out."""
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
         return {"connected": False}

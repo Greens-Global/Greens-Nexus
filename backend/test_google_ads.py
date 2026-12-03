@@ -450,6 +450,26 @@ class MarketingFixesTests(_Case):
             self.assertIn("38% of this month's $100", under.body)
             self.assertEqual(self.db.query(models.NexusPushOutbox).count(), pushes + 1)   # nothing more pushed
 
+    def _mix_currencies(self):
+        self.db.get(models.MarketingAdsAccount, DIRECT).currency = "INR"
+        self.db.commit()
+
+    def test_one_currency_is_named_mixed_ones_are_flagged_never_converted(self):
+        self.connect()
+        rep = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat())
+        self.assertEqual((rep["currency"], rep["mixedCurrency"]), ("USD", False))
+        self._mix_currencies()
+        rep = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat())
+        self.assertEqual((rep["currency"], rep["mixedCurrency"]), ("", True))
+        self.assertEqual(rep["monthSpend"], 38.0)                       # summed as stored, not converted
+
+    def test_mixed_currencies_ring_no_budget_bell(self):
+        self.connect()
+        self._mix_currencies()
+        google_ads.set_budgets(self.db, {"Greens Murrieta": 30}, ADMIN)   # 127% if it were one currency
+        google_ads._bell_budget(self.db)
+        self.assertEqual(self._bells(), [])
+
     def test_sync_now_after_a_failed_sync_says_so_never_up_to_date(self):
         self.connect()
         self.refuse = "Google Ads said: quota"

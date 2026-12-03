@@ -53,7 +53,7 @@ def status(db: Session = Depends(get_db)):
 
 @router.get("/summary", dependencies=[Depends(can_view)])
 def summary(db: Session = Depends(get_db)):
-    """Real spend for Marketing's alerts bell and Marketing Analyst."""
+    """Real spend for Marketing's screens and the Findings on Insights."""
     return google_ads.summary(db)
 
 

@@ -106,6 +106,12 @@ def _active_accounts(db: Session) -> list:
     return db.query(models.MarketingAdsAccount).filter(models.MarketingAdsAccount.active.is_(True)).all()
 
 
+def _currencies(db: Session) -> set:
+    """The currency codes of the accounts the figures add up. More than one
+    means the totals mix currencies - never converted, so never labeled."""
+    return {a.currency for a in _active_accounts(db) if a.currency}
+
+
 def status(db: Session) -> dict:
     conn = get_connection(db)
     connected = bool(conn and conn.refresh_token_enc)
@@ -404,7 +410,7 @@ def _bell_budget(db: Session) -> None:
     fails the sync."""
     try:
         budget = sum(get_budgets(db).values())
-        if budget <= 0:
+        if budget <= 0 or len(_currencies(db)) > 1:   # one budget cannot be held against mixed spend
             return
         today = date.today()
         spend = float(db.query(func.sum(models.MarketingAdsDaily.cost))
@@ -556,7 +562,7 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
     keywords = sorted((_round(w) for w in words.values()), key=lambda w: (-w["clicks"], -w["impressions"]))[:200]
 
     conn = get_connection(db)
-    accounts = _active_accounts(db)
+    codes = _currencies(db)
     return {
         "rows": rows(d0, d1), "prevRows": rows(p0, d0 - timedelta(days=1)),
         "campaigns": campaigns,
@@ -564,15 +570,19 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
         "keywordRows": keywords,
         "monthSpend": round(month_spend, 2),
         "firstDate": db.query(func.min(models.MarketingAdsDaily.date)).scalar() or "",
-        "currency": accounts[0].currency if accounts else "",
+        # One code only when every account shares it; mixed = the screen's
+        # default formatting, and the flag says the totals are not one currency.
+        "currency": next(iter(codes)) if len(codes) == 1 else "",
+        "mixedCurrency": len(codes) > 1,
         "syncedAt": conn.last_sync_at if conn else "",
         "error": conn.last_error if conn else "",
     }
 
 
 def summary(db: Session) -> dict:
-    """Real spend for Marketing's alerts bell and Marketing Analyst: this month so
-    far, all of last month, and the campaigns this month."""
+    """Real spend for Marketing's screens and the Findings on Insights: this
+    month so far, all of last month, and the campaigns this month. (The
+    budget alert is the server's own main-bell row - _bell_budget.)"""
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
         return {"connected": False}
