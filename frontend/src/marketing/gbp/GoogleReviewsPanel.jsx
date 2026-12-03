@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, Sparkles, Pencil, Trash2, History, Send, MessageSquare } from 'lucide-react'
+import { Search, Pencil, History, Send, MessageSquare } from 'lucide-react'
 import { api } from '../../api'
 import AsyncSection, { SkeletonBlocks } from '../../components/AsyncState'
 import { formatDateTime } from '../../lib/datetime'
+import { FS } from '../../lib/typeScale'
+import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton'
 import StarRating from '../shared/StarRating'
-import { generateAiReply, replyVariationCount } from '../reputation/aiReplyEngine'
+import { templateReply, replyVariationCount } from '../reputation/replyTemplates'
 import { C } from '../theme'
 import { announceGbpChange, errorText } from './useGbp'
 
@@ -16,7 +18,6 @@ const btn = {
   border: '1px solid ' + C.gray200, fontSize: 12, fontWeight: 500, color: C.gray600, background: C.white, cursor: 'pointer',
 }
 const primaryBtn = { ...btn, border: 'none', background: C.emerald600, color: C.white }
-const card = { background: C.white, border: '1px solid ' + C.gray200, borderRadius: 12, padding: 16 }
 
 const FILTERS = [
   { key: 'no', label: 'Unreplied', count: 'unreplied' },
@@ -34,7 +35,7 @@ function sentimentOf(rating) {
 // real phone number (else "the office"). A person always
 // reads and posts it - nothing is sent automatically.
 function suggestReply(review, location, variant) {
-  return generateAiReply({
+  return templateReply({
     sentiment: sentimentOf(review.rating),
     facility: location?.facility || location?.title || review.location,
     name: (review.reviewer || '').split(' ')[0] || 'there',
@@ -44,15 +45,7 @@ function suggestReply(review, location, variant) {
   })
 }
 
-function Stat({ label, value, sub }) {
-  return (
-    <div style={{ ...card, padding: 14 }}>
-      <div style={{ fontSize: 12, color: C.gray500, marginBottom: 6 }}>{label}</div>
-      <div style={{ fontSize: 24, fontWeight: 600, color: C.gray900, lineHeight: 1.1 }}>{value}</div>
-      {sub && <div style={{ marginTop: 6 }}>{sub}</div>}
-    </div>
-  )
-}
+const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
 
 // Keyed on the reply itself (below), so a posted / edited / deleted reply
 // starts the card fresh instead of syncing its form state in an effect.
@@ -62,7 +55,6 @@ function ReviewItem({ review, location, canReply, onChange }) {
   const [variant, setVariant] = useState(0)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [history, setHistory] = useState(null)
 
   async function post() {
@@ -79,19 +71,12 @@ function ReviewItem({ review, location, canReply, onChange }) {
     }
   }
 
+  // Held on the row (one record, gone from Google for good); a refusal shows
+  // under the button.
   async function remove() {
-    setBusy('delete')
     setErr('')
-    try {
-      await api.deleteGbpReply(review.id)
-      onChange({ ...review, replied: false, reply: '', repliedBy: '', repliedByName: '', repliedAt: '', replyUpdatedAt: '' })
-      setConfirmDelete(false)
-      setHistory(null)
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy('')
-    }
+    await api.deleteGbpReply(review.id)
+    onChange({ ...review, replied: false, reply: '', repliedBy: '', repliedByName: '', repliedAt: '', replyUpdatedAt: '' })
   }
 
   async function toggleHistory() {
@@ -112,7 +97,7 @@ function ReviewItem({ review, location, canReply, onChange }) {
   const unchanged = review.replied && draft.trim() === (review.reply || '').trim()
 
   return (
-    <div style={{ border: '1px solid ' + C.gray100, borderRadius: 10, padding: 14 }}>
+    <div style={{ borderTop: '1px solid ' + C.gray100, padding: '14px 0' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
         <div aria-hidden="true" style={{
           width: 32, height: 32, borderRadius: '50%', background: C.gray100, color: C.gray600, flexShrink: 0,
@@ -124,10 +109,7 @@ function ReviewItem({ review, location, canReply, onChange }) {
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
             <span style={{ fontWeight: 500, color: C.gray900, fontSize: 13 }}>{review.reviewer || 'Google User'}</span>
             <StarRating value={review.rating} size={12} />
-            <span style={{
-              padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 500,
-              ...(review.replied ? { background: C.emerald50, color: C.emerald700 } : { background: C.amber50, color: C.amber700 }),
-            }}>
+            <span style={{ fontSize: 12, fontWeight: 500, color: review.replied ? C.emerald700 : C.amber700 }}>
               {review.replied ? 'Replied' : 'Awaiting Reply'}
             </span>
           </div>
@@ -138,7 +120,7 @@ function ReviewItem({ review, location, canReply, onChange }) {
         </div>
       </div>
 
-      <div style={{ borderRadius: 8, background: C.gray50, border: '1px solid ' + C.gray100, padding: 12, marginTop: 10, marginLeft: 44 }}>
+      <div style={{ marginTop: 10, marginLeft: 44 }}>
         {review.replied && !editing && (
           <>
             <div style={{ fontSize: 12, fontWeight: 500, color: C.gray500, marginBottom: 4 }}>Response From the Owner</div>
@@ -151,18 +133,11 @@ function ReviewItem({ review, location, canReply, onChange }) {
               </span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button onClick={toggleHistory} style={btn}><History size={12} />{history ? 'Hide History' : 'History'}</button>
-                {canReply && !confirmDelete && (
+                {canReply && (
                   <>
                     <button onClick={() => setEditing(true)} style={btn}><Pencil size={12} />Edit Reply</button>
-                    <button onClick={() => setConfirmDelete(true)} style={btn}><Trash2 size={12} />Delete Reply</button>
-                  </>
-                )}
-                {canReply && confirmDelete && (
-                  <>
-                    <button onClick={remove} disabled={!!busy} style={{ ...btn, border: 'none', background: C.red600, color: C.white }}>
-                      {busy === 'delete' ? 'Deleting...' : 'Delete From Google'}
-                    </button>
-                    <button onClick={() => setConfirmDelete(false)} style={{ ...btn, border: 'none', background: 'transparent' }}>Cancel</button>
+                    <HoldButton label="Delete Reply" doneLabel="Deleted" size="sm" holdMs={HOLD_RECORD_MS} disabled={!!busy}
+                                fallbackMessage="Delete this reply from Google? It cannot be brought back." onConfirm={remove} />
                   </>
                 )}
               </div>
@@ -188,7 +163,7 @@ function ReviewItem({ review, location, canReply, onChange }) {
                 <Send size={12} />
                 {busy === 'post' ? 'Posting...' : review.replied ? 'Save Reply' : 'Post Reply'}
               </button>
-              <button onClick={suggest} style={btn}><Sparkles size={12} />{draft ? 'Suggest Another' : 'Suggest Reply'}</button>
+              <button onClick={suggest} style={btn}>{draft ? 'Another Wording' : 'Suggest Reply'}</button>
               {review.replied && (
                 <button onClick={() => { setEditing(false); setDraft(review.reply || '') }} style={{ ...btn, border: 'none', background: 'transparent' }}>Cancel</button>
               )}
@@ -311,14 +286,18 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
   return (
     <div>
       {/* Reputation's overview carries these once it has loaded. */}
-      {showStats && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <Stat label="Average Rating" value={totalReviews ? avgRating.toFixed(1) : '-'} sub={totalReviews ? <StarRating value={Math.round(avgRating)} size={12} /> : null} />
-        <Stat label="Total Reviews" value={totalReviews.toLocaleString('en-US')} />
-        <Stat label="Awaiting Reply" value={data.counts.unreplied.toLocaleString('en-US')} />
-        <Stat label="Replied" value={data.counts.replied.toLocaleString('en-US')} />
-      </div>}
+      {showStats && (
+        <p style={{ fontSize: FS.section, fontWeight: 600, color: C.gray900, margin: '0 0 16px', lineHeight: 1.4 }}>
+          {totalReviews ? `${avgRating.toFixed(1)} stars from ${plural(totalReviews, 'review')}` : 'No reviews yet'}
+          {' - '}
+          <span style={{ color: data.counts.unreplied > 0 ? C.red600 : undefined }}>
+            {data.counts.unreplied > 0 ? `${data.counts.unreplied.toLocaleString('en-US')} waiting for a reply` : 'nothing waiting for a reply'}
+          </span>
+          {' - '}{data.counts.replied.toLocaleString('en-US')} replied
+        </p>
+      )}
 
-      <div style={card}>
+      <div style={{ borderTop: '1px solid ' + C.gray200, paddingTop: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
           <div className="scroll-tabs" style={{ display: 'flex', gap: 6 }}>
             {FILTERS.map((f) => {
@@ -359,14 +338,14 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
               <MessageSquare size={22} style={{ marginBottom: 6 }} />
               <div>
                 {search ? 'No review matches that search.'
+                  : locations.length === 0 ? 'No locations have synced yet. Make sure the connected account is a Manager on the locations, then Sync Now.'
                   : filter === 'no' ? 'Every review has a reply.'
-                  : locations.length === 0 ? 'No locations have synced from Google yet.'
                   : 'No reviews here yet.'}
               </div>
             </div>
           )}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
             {shown.map((r) => (
               <ReviewItem key={`${r.id}:${r.replied}:${r.reply}`} review={r} location={locationById[r.locationId]} canReply={canReply} onChange={replaceReview} />
             ))}

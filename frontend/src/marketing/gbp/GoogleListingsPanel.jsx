@@ -1,12 +1,13 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
-import { MapPin, Pencil, History, Copy, ExternalLink, QrCode, Download, Plus, Trash2, Building2 } from 'lucide-react'
+import { MapPin, Pencil, History, Copy, ExternalLink, QrCode, Download, Plus, Trash2, Building2, Search } from 'lucide-react'
 import { api } from '../../api'
 import AsyncSection, { SkeletonBlocks } from '../../components/AsyncState'
-import { formatDateTime } from '../../lib/datetime'
+import { formatDateTime, formatHHMM } from '../../lib/datetime'
 import { DateField } from '../../tasks/components'
 import Modal from '../shared/Modal'
 import StarRating from '../shared/StarRating'
+import { ALL_PROPERTIES } from '../shared/facilities'
 import { MarketingLive } from '../shared/liveContext'
 import { C } from '../theme'
 import { announceGbpChange, errorText } from './useGbp'
@@ -46,10 +47,19 @@ const CARD_TABS = [
   { key: 'photos', label: 'Photos' },
 ]
 
-function formatClock(hhmm) {
-  const [h, m] = hhmm.split(':').map(Number)
-  const suffix = h >= 12 ? 'PM' : 'AM'
-  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${suffix}`
+// Every quarter hour, HH:MM (24h, what Google takes), worded 12-hour.
+const QUARTER_HOURS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
+
+// A time box that reads 12-hour on every computer (a native time box follows
+// the computer's region and shows 24-hour on some). The value stays HH:MM; a
+// time Google already has off the quarter hours stays a choice.
+export function TimeSelect({ value, onChange, ...rest }) {
+  const options = value && !QUARTER_HOURS.includes(value) ? [...QUARTER_HOURS, value].sort() : QUARTER_HOURS
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} {...rest}>
+      {options.map((t) => <option key={t} value={t}>{formatHHMM(t)}</option>)}
+    </select>
+  )
 }
 
 function HoursSummary({ location }) {
@@ -61,7 +71,7 @@ function HoursSummary({ location }) {
       {days.map((d) => (
         <div key={d.day} style={{ display: 'contents' }}>
           <span style={{ color: C.gray500 }}>{DAY_LABEL[d.day].slice(0, 3)}</span>
-          <span>{d.closed ? 'Closed' : `${formatClock(d.open)} - ${formatClock(d.close)}`}</span>
+          <span>{d.closed ? 'Closed' : `${formatHHMM(d.open)} - ${formatHHMM(d.close)}`}</span>
         </div>
       ))}
     </div>
@@ -203,9 +213,9 @@ function EditListingModal({ location, onClose, onSaved }) {
                   </label>
                   {!d.closed && (
                     <>
-                      <input type="time" value={d.open} onChange={(e) => setDay(i, { open: e.target.value })} style={{ ...input, width: 130 }} aria-label={`${DAY_LABEL[d.day]} opens`} />
+                      <TimeSelect value={d.open} onChange={(v) => setDay(i, { open: v })} style={{ ...input, width: 130 }} aria-label={`${DAY_LABEL[d.day]} opens`} />
                       <span style={{ color: C.gray400 }}>to</span>
-                      <input type="time" value={d.close} onChange={(e) => setDay(i, { close: e.target.value })} style={{ ...input, width: 130 }} aria-label={`${DAY_LABEL[d.day]} closes`} />
+                      <TimeSelect value={d.close} onChange={(v) => setDay(i, { close: v })} style={{ ...input, width: 130 }} aria-label={`${DAY_LABEL[d.day]} closes`} />
                     </>
                   )}
                 </div>
@@ -229,9 +239,9 @@ function EditListingModal({ location, onClose, onSaved }) {
                   </label>
                   {!h.closed && (
                     <>
-                      <input type="time" value={h.open} onChange={(e) => setHoliday(i, { open: e.target.value })} style={{ ...input, width: 130 }} aria-label="Holiday opens" />
+                      <TimeSelect value={h.open} onChange={(v) => setHoliday(i, { open: v })} style={{ ...input, width: 130 }} aria-label="Holiday opens" />
                       <span style={{ color: C.gray400 }}>to</span>
-                      <input type="time" value={h.close} onChange={(e) => setHoliday(i, { close: e.target.value })} style={{ ...input, width: 130 }} aria-label="Holiday closes" />
+                      <TimeSelect value={h.close} onChange={(v) => setHoliday(i, { close: v })} style={{ ...input, width: 130 }} aria-label="Holiday closes" />
                     </>
                   )}
                   <button onClick={() => set('holidays', form.holidays.filter((_, j) => j !== i))} style={btn} aria-label="Remove holiday"><Trash2 size={12} /></button>
@@ -266,7 +276,13 @@ function stalePhotos(location) {
 function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
   const { properties } = useContext(MarketingLive)
   const [tab, setTab] = useState('listing')
-  useEffect(() => { if (postsKey) setTab('posts') }, [postsKey])   // Manage > Google Posts
+  const cardRef = useRef(null)
+  // Manage > Google Posts: this card on Posts, in view, its New Post form open.
+  useEffect(() => {
+    if (!postsKey) return
+    setTab('posts')
+    cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }, [postsKey])
   const [editing, setEditing] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [mapErr, setMapErr] = useState('')
@@ -295,15 +311,13 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
   const facilityOptions = [...new Set([...properties, ...(location.facility ? [location.facility] : [])])]
 
   return (
-    <div style={{ background: C.white, border: '1px solid ' + C.gray200, borderRadius: 12, padding: 16 }}>
+    <div ref={cardRef} style={{ borderTop: '1px solid ' + C.gray200, padding: '16px 0' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 15, fontWeight: 600, color: C.gray900 }}>{location.name || location.title}</span>
             {location.pendingGoogleReview && (
-              <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 500, background: C.amber50, color: C.amber700 }}>
-                Pending Google Review
-              </span>
+              <span style={{ fontSize: 12, fontWeight: 500, color: C.amber700 }}>Pending Google Review</span>
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, color: C.gray500, marginTop: 2 }}>
@@ -336,7 +350,7 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
         })}
       </div>
 
-      {tab === 'posts' && <GooglePostsTab location={location} canEdit={canPost} />}
+      {tab === 'posts' && <GooglePostsTab location={location} canEdit={canPost} newKey={postsKey} />}
       {tab === 'photos' && (
         <GooglePhotosTab location={location} canEdit={canPost}
                          onCountChange={(n) => onChange({ ...location, photoCount: n })} />
@@ -410,7 +424,7 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0 }) {
 // Every Google location the connected account manages: the listing (edit
 // description, phone, website, hours, holiday hours), its review link with a
 // QR code for signs and NFC tags, and the Nexus property it is.
-export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, action, onClearAction }) {
+export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, action, onClearAction, property = ALL_PROPERTIES }) {
   const [locations, setLocations] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -429,17 +443,30 @@ export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, a
 
   useEffect(() => { load() }, [load, reloadKey])
 
-  // Manage > Google Posts: every card on its Posts tab, the cards in view.
-  const [postsKey, setPostsKey] = useState(0)
-  const listRef = useRef(null)
+  // Manage > Google Posts: ONE card - the picked property's, else the first -
+  // switches to Posts with its New Post form open (every card fetching its
+  // posts at once was 24+ calls and no form).
+  const [query, setQuery] = useState('')
+  const [postsAsked, setPostsAsked] = useState(0)
+  const [postsFor, setPostsFor] = useState({ id: '', key: 0 })
   useEffect(() => {
     if (!action) return
-    if (action === 'google-posts') setPostsKey((k) => k + 1)
+    if (action === 'google-posts') setPostsAsked((k) => k + 1)
     onClearAction?.()
   }, [action, onClearAction])
+  const postsHandled = useRef(0)
   useEffect(() => {
-    if (postsKey && !loading) listRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-  }, [postsKey, loading])
+    if (!postsAsked || postsAsked === postsHandled.current || loading || locations.length === 0) return
+    postsHandled.current = postsAsked
+    const target = (property !== ALL_PROPERTIES && locations.find((l) => l.facility === property)) || locations[0]
+    setQuery('')
+    setPostsFor({ id: target.id, key: postsAsked })
+  }, [postsAsked, loading, locations, property])
+
+  const q = query.trim().toLowerCase()
+  const shown = q
+    ? locations.filter((l) => [l.name, l.title, l.facility].some((v) => (v || '').toLowerCase().includes(q)))
+    : locations
 
   const [figuresKey, setFiguresKey] = useState(0)
   const replace = (next, figuresChanged = false) => {
@@ -463,8 +490,19 @@ export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, a
         </div>
       )}
     >
-      <div ref={listRef} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {locations.map((l) => <LocationCard key={l.id} location={l} canEdit={canEdit} canPost={canPost} onChange={replace} postsKey={postsKey} />)}
+      {locations.length > 1 && (
+        <label style={{ ...btn, cursor: 'text', marginBottom: 8, fontSize: 13 }}>
+          <Search size={13} />
+          <input className="nx-inline-edit" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a location"
+                 aria-label="Find a location" style={{ border: 'none', fontSize: 13, color: C.gray700, width: 220 }} />
+        </label>
+      )}
+      <div>
+        {shown.map((l) => (
+          <LocationCard key={l.id} location={l} canEdit={canEdit} canPost={canPost} onChange={replace}
+                        postsKey={postsFor.id === l.id ? postsFor.key : 0} />
+        ))}
+        {shown.length === 0 && <div style={{ fontSize: 13, color: C.gray500, padding: '16px 0' }}>No locations match.</div>}
       </div>
     </AsyncSection>
     </>
