@@ -24,9 +24,12 @@ const PRECISION = {
 const FAR_MOVE_M = 1000;
 const distText = (m) => formatDistance(m);   // miles / feet (lib/distance.js)
 
-// `resolve` reads the link: the work-site route by default; Construction and
-// the shift popup pass their own (same reader, their own permission).
-export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved, resolve: read = api.resolveWorkSiteLink, what = 'building' }) {
+// `resolve` reads the link: the work-site route by default; Construction, the
+// shift popup and Asset Management pass their own (same reader, their own
+// permission). `searchFor` - an address typed instead of a link - offers
+// "Find It in Google Maps", so a typed address turns into a link in two
+// clicks (Neil, 12/02/2026: Google Maps is the first and best way in).
+export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved, resolve: read = api.resolveWorkSiteLink, what = 'building', searchFor = '' }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +42,7 @@ export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved,
     try {
       const r = await read(v);
       onResolved({ link: v, point: { lat: r.lat, lng: r.lng, precision: r.precision, label: r.label || '',
-        address: r.address || '', placeName: r.placeName || '' } });
+        address: r.address || '', placeName: r.placeName || '', url: r.url || '' } });
       setText(''); setHelp(false);
     } catch (e) {
       setError(e?.message || 'Could not read that link.');
@@ -67,6 +70,14 @@ export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved,
         </button>
       </div>
       <p style={{ fontSize: 11, color: 'var(--muted)', margin: '4px 0 0' }}>Paste with Ctrl+V - it is read right away.</p>
+      {!point && searchFor.trim() && (
+        <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 0', lineHeight: 1.45 }}>
+          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(searchFor.trim())}`} target="_blank" rel="noreferrer"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--wk-brand, #2b45e1)', fontWeight: 600 }}>
+            Find It in Google Maps <ExternalLink size={11} />
+          </a>{' '}- click the {what}, then Share - Copy link, and paste the link here.
+        </p>
+      )}
 
       {error && (
         <div role="alert" style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 12, color: 'hsl(var(--color-red))', margin: '8px 0 0', lineHeight: 1.45 }}>
@@ -75,11 +86,11 @@ export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved,
       )}
 
       {point && meta && (
-        <div data-testid="link-result" style={{ marginTop: 8, border: `1px solid ${meta.ok ? 'rgba(22,163,74,0.35)' : 'rgba(180,83,9,0.4)'}`, background: meta.ok ? 'rgba(22,163,74,0.06)' : 'rgba(180,83,9,0.07)', borderRadius: 10, padding: '9px 11px', fontSize: 13 }}>
+        // A state is words in their own color, never a box or a pill (Neil, 11/17/2026).
+        <div data-testid="link-result" style={{ marginTop: 8, fontSize: 13 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999,
-              background: meta.ok ? 'rgba(22,163,74,0.14)' : 'rgba(180,83,9,0.14)', color: meta.ok ? '#15803d' : '#b45309' }}>
-              {meta.ok ? <CheckCircle size={11} /> : <AlertTriangle size={11} />} {meta.label}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, color: meta.ok ? 'hsl(var(--color-green))' : '#b45309' }}>
+              {meta.ok ? <CheckCircle size={13} /> : <AlertTriangle size={13} />} {meta.label}
             </span>
             {(point.placeName || point.address) && (
               <span style={{ fontWeight: 600, color: 'var(--ink)' }}>
