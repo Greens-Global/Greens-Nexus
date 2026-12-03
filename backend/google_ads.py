@@ -232,13 +232,15 @@ def sync(db: Session, *, force: bool = False, wait: bool = True) -> dict:
 
 
 def _sync(db: Session, force: bool) -> dict:
-    from gbp import _recent
+    from gbp import FAILED_RECENTLY, _recent
     global _last_try
     db.expire_all()
     conn = get_connection(db)
     # A minute between unforced syncs, failed ones too (gbp._sync).
-    if not force and conn and (time.monotonic() - _last_try < SYNC_MIN_GAP_SEC
-                               or (not conn.last_error and _recent(conn.last_sync_at, SYNC_MIN_GAP_SEC))):
+    tried = time.monotonic() - _last_try < SYNC_MIN_GAP_SEC
+    if not force and conn and tried and conn.last_error:
+        raise GbpError(FAILED_RECENTLY, 409)
+    if not force and conn and (tried or (not conn.last_error and _recent(conn.last_sync_at, SYNC_MIN_GAP_SEC))):
         return {"skipped": True, "accounts": len(_active_accounts(db))}
     _last_try = time.monotonic()
     try:
@@ -386,13 +388,20 @@ def _money(v: float) -> str:
     return f"${round(v):,}"
 
 
+BUDGET_OVER = "Google Ads Monthly Budget Exceeded"
+BUDGET_NEAR = "Google Ads Budget Nearly Used"
+BUDGET_UNDER = "Google Ads Spend Back Within Budget"
+
+
 def _bell_budget(db: Session) -> None:
     """Every saved monthly budget added up against all of this month's spend,
     as Marketing's budget line reads them: at 90% one bell per Marketing
-    responder for the month, turned into the over-budget bell (the same row,
-    re-surfaced) at 100%. The row's id is fixed per person and month, so two
-    workers syncing at once cannot ring twice. Best effort: a failure here
-    never fails the sync."""
+    responder for the month. Moving INTO over budget turns it into the
+    over-budget bell - the same row, shown again on top and pushed; any
+    other move (a budget raised, spend back under) only rewrites its words
+    quietly. The row's id is fixed per person and month, so two workers
+    syncing at once cannot ring twice. Best effort: a failure here never
+    fails the sync."""
     try:
         budget = sum(get_budgets(db).values())
         if budget <= 0:
@@ -401,30 +410,39 @@ def _bell_budget(db: Session) -> None:
         spend = float(db.query(func.sum(models.MarketingAdsDaily.cost))
                       .filter(models.MarketingAdsDaily.date >= today.replace(day=1).isoformat()).scalar() or 0)
         pct = spend / budget * 100
-        if pct < BUDGET_WARN_PCT:
-            return
         if pct >= 100:
-            title = "Google Ads Monthly Budget Exceeded"
+            title = BUDGET_OVER
             body = (f"Google Ads spend this month is {_money(spend)}, {round(pct - 100)}% over the "
                     f"{_money(budget)} budget.")
         else:
-            title = "Google Ads Budget Nearly Used"
+            title = BUDGET_NEAR if pct >= BUDGET_WARN_PCT else BUDGET_UNDER
             body = f"{round(pct)}% of this month's {_money(budget)} Google Ads budget is spent ({_money(spend)})."
+        import push
         from auth import company_of
         from gbp import marketing_responders
         N, ref = models.NexusNotification, f"ads-budget:{today:%Y-%m}"
+        rows = {n.recipient: n for n in db.query(N).filter(N.type == "ads_budget", N.ref_id == ref).with_for_update()}
+        if title == BUDGET_UNDER:
+            for n in rows.values():   # a bell already out stops claiming what is no longer true
+                n.title, n.body = title, body
+            db.commit()
+            return
         action = json.dumps({"view": "marketing", "sub": "marketing-ads"})
         for email in marketing_responders(db):
-            nid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"nexus:{ref}:{email}"))
-            n = db.query(N).filter(N.id == nid).with_for_update().first()
+            n = rows.get(email)
             if n is None:
-                db.add(N(id=nid, type="ads_budget", recipient=email, title=title, body=body, ref_id=ref,
-                         item_name="Google Ads", requested_by="", action=action, actioned=False, read_by="",
+                db.add(N(id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"nexus:{ref}:{email}")), type="ads_budget",
+                         recipient=email, title=title, body=body, ref_id=ref, item_name="Google Ads",
+                         requested_by="", action=action, actioned=False, read_by="",
                          company=company_of(email, db), created_at=now_iso()))
-            elif n.title != title:   # crossed 100%: the same bell, shown again
+            elif title == BUDGET_OVER and n.title != BUDGET_OVER:
+                # Over budget: shown again, on top, and pushed - the after_insert
+                # hook pushes new rows only, so this one is queued the same way.
                 n.title, n.body, n.read_by, n.closed_by, n.actioned = title, body, "", "", False
+                n.created_at = now_iso()
+                push.queue_push(db, [email], title, body, push._url_for(n), push._tag_for(n))
             else:
-                n.body = body        # the figure kept current, quietly
+                n.title, n.body = title, body   # the figures kept current, quietly
         db.commit()
     except Exception as e:   # noqa: BLE001 - the figures are already saved
         db.rollback()

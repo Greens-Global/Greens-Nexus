@@ -70,6 +70,7 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 _sync_lock = threading.Lock()
 _last_try = 0.0   # monotonic time this process last started a sync, failed ones too
 BUSY = "A sync is already running - try again in a minute."
+FAILED_RECENTLY = "The last sync failed - try again in a minute."
 
 
 def review_link(place_id: str) -> str:
@@ -317,9 +318,12 @@ def _sync(db: Session, force: bool) -> dict:
     db.expire_all()   # a sync that waited on the lock must see the one before it
     conn = get_connection(db)
     # A minute between unforced syncs, failed ones too: clicking Sync Now
-    # again while Google refuses must not spend quota each time.
-    if not force and conn and (time.monotonic() - _last_try < SYNC_MIN_GAP_SEC
-                               or (not conn.last_error and _recent(conn.last_sync_at))):
+    # again while Google refuses must not spend quota each time - and must
+    # not read as "up to date" either.
+    tried = time.monotonic() - _last_try < SYNC_MIN_GAP_SEC
+    if not force and conn and tried and conn.last_error:
+        raise GbpError(FAILED_RECENTLY, 409)
+    if not force and conn and (tried or (not conn.last_error and _recent(conn.last_sync_at))):
         return {"skipped": True, "locations": db.query(models.MarketingGbpLocation).count(),
                 "reviews": db.query(models.MarketingReview).count()}
     _last_try = time.monotonic()
@@ -337,7 +341,8 @@ def _sync(db: Session, force: bool) -> dict:
             for rv in gbp_client.list_reviews(token, account, row.id):
                 new = _upsert_review(db, row.id, rv, have)
                 reviews += 1
-                if new is not None and known and not row.excluded and _is_fresh_low(new):
+                # Answered in Google before Nexus first saw it: nothing to ring for.
+                if new is not None and known and not row.excluded and not new.reply_text and _is_fresh_low(new):
                     low.append((new, row.id))
             db.flush()
             stats = (db.query(func.count(models.MarketingReview.id), func.avg(models.MarketingReview.rating))
@@ -1121,16 +1126,18 @@ def add_photo(db: Session, location_id: str, data: bytes, content_type: str, cat
         raise GbpError("Pick a photo category from the list.", 422)
     _, token = _token(db)
     note = {"category": category, "bytes": len(data)}
-    since = _since()
+    since, newest = _since(), loc.last_photo_at or ""
     try:
         out = gbp_client.upload_photo(token, loc.account_name, loc.id, data, content_type, category)
     except GbpError as e:
-        # shortcut: Google keeps no trace of the uploaded bytes on a photo, so a
-        # photo in the same category made since this upload began counts as ours;
-        # someone else uploading to the same place that same minute could pass
-        # for it - compare dimensions too if that ever happens.
+        # Only a lost answer to the last step (gbp_client.upload_photo) gets
+        # here as `transport`. shortcut: Google keeps no trace of the bytes on
+        # a photo, so a photo in the same category newer than any this place
+        # had counts as ours; someone else uploading to the same place that
+        # same minute could pass for it - compare dimensions if that happens.
         out = _created(e, lambda: gbp_client.list_media(token, loc.account_name, loc.id), since,
-                       lambda m: (m.get("locationAssociation") or {}).get("category") == category)
+                       lambda m: ((m.get("locationAssociation") or {}).get("category") == category
+                                  and (m.get("createTime") or "") > newest))
         if out is None:
             _log_listing(db, loc.id, actor, ["photo:add"], note, False, str(e))
             db.commit()

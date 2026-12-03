@@ -413,6 +413,66 @@ class MarketingFixesTests(_Case):
         self.assertEqual(over.body, "Google Ads spend this month is $38, 27% over the $30 budget.")
         self.assertEqual((over.read_by, over.closed_by), ("", ""))     # shown again
 
+    def test_over_budget_is_shown_on_top_and_pushed_any_other_move_is_quiet(self):
+        import push
+        self.db.add(models.NexusPushSubscription(id="ps_1", email=self.AMY, endpoint="https://push.example/1"))
+        self.db.query(models.NexusPushOutbox).delete()
+        self.db.commit()
+        with mock.patch.object(push, "configured", return_value=True):
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 42}, ADMIN)   # $38 of $42: 90%
+            self.connect()
+            [bell] = self._bells()
+            first = bell.created_at
+            bell.created_at, bell.read_by = "2026-01-01T00:00:00", self.AMY
+            self.db.commit()
+            pushes = self.db.query(models.NexusPushOutbox).count()      # the new row's own push
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 30}, ADMIN)   # 127%
+            google_ads.sync(self.db, force=True)
+            [over] = self._bells()
+            self.assertEqual(over.title, google_ads.BUDGET_OVER)
+            self.assertGreater(over.created_at, "2026-01-01T00:00:00")  # back on top
+            self.assertTrue(first)
+            self.assertEqual(self.db.query(models.NexusPushOutbox).count(), pushes + 1)
+            [last] = self.db.query(models.NexusPushOutbox).order_by(models.NexusPushOutbox.created_at.desc()).limit(1)
+            self.assertEqual((last.email, last.title), (self.AMY, google_ads.BUDGET_OVER))
+
+            over.read_by = self.AMY
+            self.db.commit()
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 40}, ADMIN)   # raised: 95%
+            google_ads.sync(self.db, force=True)
+            [near] = self._bells()
+            self.assertEqual((near.title, near.read_by), (google_ads.BUDGET_NEAR, self.AMY))   # quiet
+            self.assertIn("95% of this month's $40", near.body)
+            google_ads.set_budgets(self.db, {"Greens Murrieta": 100}, ADMIN)  # 38%
+            google_ads.sync(self.db, force=True)
+            [under] = self._bells()
+            self.assertEqual((under.title, under.read_by), (google_ads.BUDGET_UNDER, self.AMY))
+            self.assertIn("38% of this month's $100", under.body)
+            self.assertEqual(self.db.query(models.NexusPushOutbox).count(), pushes + 1)   # nothing more pushed
+
+    def test_sync_now_after_a_failed_sync_says_so_never_up_to_date(self):
+        self.connect()
+        self.refuse = "Google Ads said: quota"
+        with self.assertRaises(GbpError):
+            google_ads.sync(self.db, force=True)                # the 2-hour sync fails
+        with self.assertRaises(GbpError) as cm:
+            google_ads.sync(self.db, wait=False)
+        self.assertEqual((cm.exception.status, str(cm.exception)), (409, gbp.FAILED_RECENTLY))
+
+    def test_an_account_failing_mid_pull_marks_nothing_removed(self):
+        self.connect()
+        self.campaign_rows[ACCT] = self.campaign_rows[ACCT][:1]
+        self.refuse = "Google Ads said: the answer stopped part way"
+        with self.assertRaises(GbpError):
+            google_ads.sync(self.db, force=True)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(models.MarketingAdsCampaign, f"{ACCT}|3").status, "ENABLED")
+        stream = [{"results": [_camp("1", "A")]}, {"error": {"code": 500, "message": "Internal error encountered."}}]
+        with mock.patch.object(gac, "_send", return_value=stream):
+            with self.assertRaises(GbpError) as cm:
+                gac.search("acc", ACCT, "SELECT campaign.id FROM campaign")
+        self.assertIn("Internal error encountered.", str(cm.exception))
+
     def test_under_90_percent_rings_nothing(self):
         google_ads.set_budgets(self.db, {"Greens Murrieta": 18_000}, ADMIN)
         self.connect()

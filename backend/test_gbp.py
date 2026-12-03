@@ -32,7 +32,7 @@ from gbp_client import GbpError  # noqa: E402
 from routers import marketing_gbp  # noqa: E402
 
 # The real client functions, captured before the per-test fakes replace them.
-_REAL = {n: getattr(gbp_client, n) for n in ("access_token", "list_accounts")}
+_REAL = {n: getattr(gbp_client, n) for n in ("access_token", "list_accounts", "upload_photo")}
 
 ACCOUNT = "accounts/111"
 LOC = "locations/222"
@@ -763,8 +763,51 @@ class MarketingFixesTests(_Case):
         with mock.patch.object(gbp_client, "list_locations", side_effect=GbpError("Google said: quota", 429)) as calls:
             with self.assertRaises(GbpError):
                 gbp.sync(self.db, wait=False)                    # an error lets the first click through
-            self.assertTrue(gbp.sync(self.db, wait=False)["skipped"])   # the next one waits its minute
+            with self.assertRaises(GbpError) as cm:              # the next one waits its minute -
+                gbp.sync(self.db, wait=False)                    # and never reads as "up to date"
+            self.assertEqual((cm.exception.status, str(cm.exception)), (409, gbp.FAILED_RECENTLY))
         self.assertEqual(calls.call_count, 1)
+
+    def test_a_low_review_already_answered_in_google_rings_nothing(self):
+        from datetime import datetime, timedelta, timezone
+        rv = _review(8, "ONE", reply="Sorry - call us.")
+        rv["createTime"] = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat().replace("+00:00", "Z")
+        self.reviews.append(rv)
+        gbp.sync(self.db, force=True)
+        self.assertEqual(self.db.query(models.NexusNotification).filter_by(type="gbp_low_review").count(), 0)
+
+    def test_a_photo_whose_bytes_never_reached_google_is_a_failure(self):
+        jpg = bytes([0xFF, 0xD8]) + b"0" * 20_000
+        # Photo A went up a moment ago, in the same category.
+        self.media.append({"name": f"{ACCOUNT}/{LOC}/media/mA", "googleUrl": "https://lh3.googleusercontent.com/p/mA",
+                           "createTime": self._now(), "locationAssociation": {"category": "ADDITIONAL"}})
+        lost = GbpError("Could not reach Google (ReadTimeout)", 503, transport=True)
+        sends = iter([{"resourceName": "upload/r1"}, lost])
+
+        def send(*a, **kw):
+            nxt = next(sends)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+        with mock.patch.object(gbp_client, "upload_photo", _REAL["upload_photo"]), \
+             mock.patch.object(gbp_client, "_send", side_effect=send):
+            with self.assertRaises(GbpError):
+                gbp.add_photo(self.db, LOC, jpg, "image/jpeg", "ADDITIONAL", AMY)
+        self.assertEqual(self.db.get(models.MarketingGbpLocation, LOC).photo_count, 1)
+        self.assertFalse(gbp.listing_history(self.db, LOC)[0]["ok"])
+
+    def test_a_photo_older_than_the_last_one_here_is_never_taken_for_the_new_one(self):
+        jpg = bytes([0xFF, 0xD8]) + b"0" * 20_000
+        a = {"name": f"{ACCOUNT}/{LOC}/media/mA", "googleUrl": "https://lh3.googleusercontent.com/p/mA",
+             "createTime": self._now(), "locationAssociation": {"category": "INTERIOR"}}
+        loc = self.db.get(models.MarketingGbpLocation, LOC)
+        loc.last_photo_at = a["createTime"]                        # photo A, added through Nexus
+        self.db.commit()
+        self.media.append(a)
+        lost = GbpError("Could not reach Google (ReadTimeout)", 503, transport=True)
+        with mock.patch.object(gbp_client, "upload_photo", side_effect=lost):
+            with self.assertRaises(GbpError):
+                gbp.add_photo(self.db, LOC, jpg, "image/jpeg", "INTERIOR", AMY)
 
 
 if __name__ == "__main__":
