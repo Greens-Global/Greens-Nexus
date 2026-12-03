@@ -6,6 +6,7 @@ import { formatDate } from '../lib/datetime';
 import { Avatar, Modal } from '../tasks/components';
 import { SignModal } from './ESign';
 import { ForChip } from './DelegateApprovals';
+import { approveDueShort, DUE_INK } from '../lib/approveDue';
 
 // Timesheets to Review (Sep 29): the list at the top of People > Time of every
 // timesheet submitted to YOU that you have not decided yet - who, which
@@ -197,6 +198,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
               const k = rowKey(r);
               const warn = r.agreeBlocker || r.reviewFlag;
               const open = openKey === k;
+              const due = approveDueShort(r.approveDue);
               return (
               <div key={k} data-review={r.employeeEmail} className={r.id ? 'nx-needs-you' : undefined} style={{ borderTop: '1px solid var(--line)', padding: '7px 0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -211,6 +213,8 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
                       {r.forEmail && <ForChip name={r.forName} email={r.forEmail} />}
                       <span style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {formatDate(r.periodStart)} - {formatDate(r.periodEnd)} · {hm(r.workedMin)} · {r.notSubmitted ? 'not submitted - period closed' : `submitted ${formatDate(r.submittedAt)}`}
+                        {/* When it must be approved by (12/02/2026): words in their own color. */}
+                        {due && <> · <span data-approve-due={due.tone} style={{ color: DUE_INK[due.tone], fontWeight: due.tone === 'ahead' ? undefined : 600 }}>{due.text}</span></>}
                       </span>
                     </div>
                     {(warn || r.note) && (

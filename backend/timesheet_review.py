@@ -795,6 +795,14 @@ def to_sign(db: Session, signer: str) -> list:
     return sorted(out, key=lambda x: (x["agreedAt"], x["periodStart"]))
 
 
+def _approve_due(db: Session, email: str, end: str, cache: dict | None = None) -> dict | None:
+    """The approval deadline the approver's screens show (Neil, 12/02/2026 -
+    timesheet_approve_due is the ONE rule). Managers only: never on a
+    payload for the employee themselves."""
+    import timesheet_approve_due
+    return timesheet_approve_due.deadline(db, email, end, cache)
+
+
 def queue_row(db: Session, r: TimesheetReview) -> dict:
     """One line of the reviewer's list: who, which period, the hours as last
     submitted, when, their note, and whether Agree would go through now."""
@@ -806,7 +814,9 @@ def queue_row(db: Session, r: TimesheetReview) -> dict:
             "resubmitted": last.get("action") == "resubmitted", "note": last.get("note") or "",
             "agreeBlocker": blocker, "notSubmitted": False,
             # Approve All Clean skips it while this says why (Oct 17).
-            "reviewFlag": review_flag(db, r.employee_email, r.period_start, r.period_end, blocker)}
+            "reviewFlag": review_flag(db, r.employee_email, r.period_start, r.period_end, blocker),
+            # When it must be approved by (timesheet_approve_due, 12/02/2026).
+            "approveDue": _approve_due(db, r.employee_email, r.period_end)}
 
 
 # India is not reviewed in Nexus yet (Charmi, 11/16/2026: "India employees are
@@ -894,6 +904,7 @@ def not_reviewed(db: Session, reviewer: str) -> list:
     import approval_delegation
     people |= set(approval_delegation.delegated_people(db, me))
     out = []
+    due_cache: dict = {}
     for em in sorted((people & set(punched)) - {me}):
         emp = _employee(db, em)
         if not emp or (emp.status or "active") not in ("active", "onboarding") or is_time_tracking_exempt(db, em):
@@ -916,7 +927,8 @@ def not_reviewed(db: Session, reviewer: str) -> list:
                         "workedMin": int((card.get("totals") or {}).get("workedMin") or 0),
                         "submittedAt": "", "resubmitted": False, "note": "",
                         "agreeBlocker": blocker, "notSubmitted": True,
-                        "reviewFlag": review_flag(db, em, start, end, blocker)})
+                        "reviewFlag": review_flag(db, em, start, end, blocker),
+                        "approveDue": _approve_due(db, em, end, due_cache)})
     return sorted(out, key=lambda x: (x["periodStart"], x["name"]))
 
 
@@ -982,6 +994,8 @@ def send_back(db: Session, r: TimesheetReview, actor: str, note: str) -> Timeshe
         raise HTTPException(422, "Say what needs changing so they know what to look at.")
     r.status = "with_employee"
     _round(db, r, by=actor, action="sent_back", note=note, with_changes=True)
+    import timesheet_approve_due   # off the approver's "due for approval" bell (12/02/2026)
+    timesheet_approve_due.settle(db, r.employee_email, r.period_start)
     _notify(db, r.employee_email, "Time Sheet Sent Back",
             f"{display_name(db, actor)} sent your time sheet for {_label(r)} back: \"{note.strip()[:200]}\"", r)
     db.commit()
@@ -1022,6 +1036,9 @@ def approve(db: Session, r: TimesheetReview, actor: str, note: str = "", *, ip: 
     # Approved without a submission: the Submit bell is done (11/12/2026).
     import timesheet_due
     timesheet_due.settle_bells(db, r.employee_email, r.period_start)
+    # ...and it is off its approver's "due for approval" bell (12/02/2026).
+    import timesheet_approve_due
+    timesheet_approve_due.settle(db, r.employee_email, r.period_start)
     db.commit()
     return r
 
@@ -2098,6 +2115,8 @@ def state_for(db: Session, email: str, start: str, viewer: str, viewer_team: boo
             out["employeeLeft"] = _has_left(db, email)
         if is_self:
             out["submitBlocker"] = submit_blocker(db, email, s, e)
+        if out["canApprove"]:
+            out["approveDue"] = _approve_due(db, email, e)
         return out
     parties, my_party, turn = [], None, None
     if r.sign_request_id:
@@ -2144,6 +2163,10 @@ def state_for(db: Session, email: str, start: str, viewer: str, viewer_team: boo
         "submitBlocker": (submit_blocker(db, email, r.period_start, r.period_end)
                           if is_self and r.status in ("with_employee", "approved") else ""),
     }
+    # When the approver must decide it by (12/02/2026): the approver's side
+    # only, while it waits on them.
+    if manager_side and r.status == "with_manager":
+        out["approveDue"] = _approve_due(db, email, r.period_end)
     # What moved since the manager approved (Neil, 11/04/2026): per day,
     # minutes then and now. Only when the snapshot really is the approval's.
     moved = changed_since_approval(db, r, card)
