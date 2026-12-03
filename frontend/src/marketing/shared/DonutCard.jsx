@@ -59,7 +59,7 @@ export default function DonutCard({ title, data, centerValue, centerLabel }) {
             <div key={d.name} style={{ fontSize: 13, lineHeight: 1.25 }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: C.gray700, fontWeight: 500 }}>
                 <span style={{ width: 10, height: 10, borderRadius: 9999, flexShrink: 0, background: d.color }} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</span>
+                <span style={{ overflowWrap: 'anywhere' }}>{d.name}</span>
               </span>
               <span style={{ color: C.gray700, fontWeight: 600, paddingLeft: 16 }}>
                 {d.value.toLocaleString()}{' '}
