@@ -63,7 +63,7 @@ class DotSegments(unittest.TestCase):
                 mock.patch.object(svc, "_send") as send:
             for bad in (f"{MINE}/../Bo Chen/Offer.pdf", f"{MINE}/Offer/../Confidential/Review.pdf"):
                 with self.assertRaises(svc.EgnyteError) as e:
-                    myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock())
+                    myhr.my_egnyte_document_file(path=bad, inline=False, user={"email": "ana@greensglobal.com"}, db=mock.Mock(info={}))
                 self.assertEqual(e.exception.status, 403)
         send.assert_not_called()
 
