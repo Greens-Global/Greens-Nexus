@@ -170,7 +170,8 @@ def _balance(db: Session, req, days: list, memo: Memo | None = None) -> tuple[bo
     email = (req.employee_email or "").strip().lower()
     pols = memo.pols()
     pol = leave_balances.policy_for(db, email, emp=memo.emp(email), pols=pols)
-    bucket = leave_balances.bucket_of(req.type, pol)
+    import bereavement
+    bucket = leave_balances.bucket_of(bereavement.draw_type(req), pol)
     if not bucket:
         return None, ""
     b = memo.balances(email)
@@ -263,6 +264,8 @@ def recommend(db: Session, req, memo: Memo | None = None) -> dict:
     (a Memo) is shared across a list so the settings, policies and each
     person's balances are read once."""
     memo = memo or Memo(db)
+    if (getattr(req, "leave_kind", "") or ""):
+        return _protected(db, req, memo)
     cfg = memo.settings(req.employee_email or "")
     notice_days = int(cfg.get("timeOffNoticeDays", 7) or 0)
     short_days = int(cfg.get("timeOffShortDays", 3) or 1)
@@ -285,6 +288,22 @@ def recommend(db: Session, req, memo: Memo | None = None) -> dict:
         look.append(f"{len(days)} working days - longer than the usual {short_days}.")
     tone = CHECK if look else GOOD
     return {"tone": tone, "label": LABELS[tone], "reasons": look + fine}
+
+
+def _protected(db: Session, req, memo: Memo) -> dict:
+    """Bereavement / Reproductive Loss (bereavement.py, Neil 12/03/2026):
+    notice, team coverage and length are never reasons to hesitate. A
+    protected one says so; one the law does not cover lists why."""
+    import bereavement
+    name = (req.type or "This leave")
+    if bereavement.is_protected(req):
+        reasons = [f"{name} for someone the law covers - California protects it. Acknowledge it; it can't be declined."]
+        ok, why = _balance(db, req, working_days(db, req, memo), memo)
+        if ok is not None:
+            reasons.append(why)
+        return {"tone": GOOD, "label": "Protected Leave", "reasons": reasons}
+    return {"tone": CHECK, "label": "Not Protected", "reasons": bereavement.why_of(req)
+            or ["California law does not protect this request."]}
 
 
 def for_decider(db: Session, req, memo: Memo | None = None) -> dict | None:

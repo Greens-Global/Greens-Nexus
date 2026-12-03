@@ -1080,6 +1080,23 @@ keep the diff minimal.
   printed, never signed); End opens the existing Offboard flow - never a
   second separation path. Confirm ticks ON-33 via the `probation_confirmed`
   signal. The reminder (once per end date) runs in `reminders_loop`.
+- **California protected leave (Neil, 12/03/2026, `bereavement.py`,
+  `test_bereavement.py`):** Bereavement (Gov. Code 12945.7) and Reproductive
+  Loss (12945.6) are request reasons for California employees ONLY (the
+  Handbook's `employee_handbook.applies`), filed even when self-service
+  requests are off, always confidential (the relative, the date of the loss
+  and the note never reach the team or a bell). A request the law protects
+  when filed (30 days employed, a covered relative, within 3 months of the
+  loss, 5 days per loss, Reproductive Loss 20 days in 12 months) is
+  ACKNOWLEDGED - no manager may decline or cancel it, Second Approval By HR
+  is skipped; only HR for the person declines one (any kind, always with a
+  note, through `/hr-decision`). Unpaid unless the PERSON picks their own
+  Vacation or Sick hours (`pay_with`, `bereavement.draw_type`) - the US
+  paid bereavement balance stays off (Neil, 11/02/2026). HR MAY ask for proof
+  of a death within 30 days, never of a reproductive loss, never required,
+  and Nexus never stores the document - only what HR saw (`proof_kind`).
+  Nothing approves, declines or pays by itself; never a second eligibility
+  rule.
 - **Employee Handbook (Neil, 12/02/2026, `employee_handbook.py`):** Workday >
   My Documents shows ONE link, the handbook's FOLDER (never a file - a file
   link keeps opening the old handbook), to California EMPLOYEES only: "Only

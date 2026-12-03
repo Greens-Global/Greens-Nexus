@@ -26,7 +26,11 @@ export const APPROVAL_ACTIONS = {
     // the same decision, with the shared shifts inside the leave marked for
     // removal in the same transaction.
     approve_remove: (r) => api.timeOffDecide(r.id, { status: 'approved', note: '', remove_shifts: true }),
-    reject: (r, note) => api.timeOffDecide(r.id, { status: 'rejected', note }),
+    // Bereavement / Reproductive Loss (bereavement.py, 12/03/2026): only HR
+    // declines one, through HR's own route.
+    reject: (r, note) => (r.leaveKind
+      ? api.timeOffHrDecide(r.id, { status: 'rejected', note })
+      : api.timeOffDecide(r.id, { status: 'rejected', note })),
   },
   // Second Approval By HR (leave depth, Oct 27 2026): HR's own door,
   // POST /timeoff/{id}/hr-decision (hr_decide_timeoff).

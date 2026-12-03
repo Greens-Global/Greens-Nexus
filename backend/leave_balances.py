@@ -642,7 +642,10 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         # Phase 1D: policy-aware, so a request that draws from an extra type
         # (whose name may also keyword-match vacation / sick) is counted once,
         # by the extras loop below - never here too.
-        b = bucket_of(r.type, pol)
+        # Bereavement / Reproductive Loss draws only the Vacation or Sick
+        # hours the person chose (bereavement.draw_type); unpaid draws none.
+        import bereavement
+        b = bucket_of(bereavement.draw_type(r), pol)
         if b not in upcoming:
             continue
         (upcoming if r.status == "approved" else pending)[b] += request_hours(r, hpd, db)
@@ -705,7 +708,8 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
                       .filter(models.TimeOffRequest.employee_email == email,
                               models.TimeOffRequest.status.in_(["approved", "pending"]),
                               models.TimeOffRequest.end_date >= today.isoformat()).all()):
-                rt = (r.type or "").strip().lower()
+                import bereavement
+                rt = (bereavement.draw_type(r) or "").strip().lower()
                 if any(x and x in rt for x in reasons):
                     hrs = request_hours(r, hpd, db)
                     if r.status == "approved":
