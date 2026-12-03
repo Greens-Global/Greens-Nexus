@@ -32,9 +32,8 @@ export function newItems({ gbp = false, ads = false } = {}, showSamples = SHOW_S
 }
 
 // The module's tabs ride the top header and "+ New" sits in the module's
-// actions row (<ModuleActions>). Every page still passes `alerts`, `insights`
-// and `onClearAlert`; they are ignored - the Marketing bell and the Analyst
-// are gone (Neil, 12/02/2026).
+// actions row (<ModuleActions>). No Marketing bell and no Analyst (Neil,
+// 12/02/2026): budget alerts are main-bell rows, Findings live on Insights.
 export default function MarketingTabBar({ active, onNavigate }) {
   const [hovered, setHovered] = useState(null)
   // Review Bonus is for those who may decide a mention (the server's rule).

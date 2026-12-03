@@ -17,9 +17,6 @@ export default function GoogleAdsHeader({
   onDownload,
   onCompare,
   onNavigate,
-  alerts,
-  insights,
-  onClearAlert,
   monthlyBudget = 0,
   monthSpend = 0,
   // Editors only (the Marketing editor grant saves budgets); absent = no button.
@@ -32,7 +29,7 @@ export default function GoogleAdsHeader({
 
   return (
     <div style={{ marginBottom: 20 }}>
-      <MarketingTabBar active="google-ads" onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert} />
+      <MarketingTabBar active="google-ads" onNavigate={onNavigate} />
 
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginTop: 16, gap: 16, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 320px', minWidth: 0 }}>

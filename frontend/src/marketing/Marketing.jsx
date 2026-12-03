@@ -67,9 +67,8 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   const savedBudgetTotal = useMemo(() => Object.values(savedBudgets || {}).reduce((a, b) => a + (Number(b) || 0), 0), [savedBudgets]);
   const findingSources = useMemo(() => ({ gbp: gbpSummary, ads: adsSummary, monthlyBudget: savedBudgetTotal }), [gbpSummary, adsSummary, savedBudgetTotal]);
 
-  const changeMonthlyBudget = (facility, value) => setSavedBudgets(prev => ({ ...(prev || sampleBudgets), [facility]: value }));
-  // Set Budget: saved for everyone with the Marketing editor grant, kept on
-  // this screen only for the rest (as before).
+  // Set Budget: only the Marketing editor grant saves (the server's rule);
+  // everyone else sees the budgets read-only.
   const saveBudgets = canSaveBudgets
     ? async (budgets) => {
         const saved = await api.setAdBudgets(budgets);
@@ -109,7 +108,6 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
       savedBudgets={savedBudgets}
       liveRange={liveRange}
       onLiveRangeChange={setLiveRange}
-      onChangeMonthlyBudget={changeMonthlyBudget}
       onSaveBudgets={saveBudgets}
     />
   );

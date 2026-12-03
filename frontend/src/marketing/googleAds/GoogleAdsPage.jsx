@@ -83,7 +83,7 @@ export default function GoogleAdsPage(props) {
     return (
       <div>
         <div style={{ marginBottom: 20 }}>
-          <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} alerts={props.alerts} insights={props.insights} onClearAlert={props.onClearAlert} />
+          <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} />
         </div>
         <SkeletonBlocks count={3} height={120} />
       </div>
@@ -98,7 +98,7 @@ export default function GoogleAdsPage(props) {
   return (
     <div>
       <div style={{ marginBottom: 20 }}>
-        <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} alerts={props.alerts} insights={props.insights} onClearAlert={props.onClearAlert} />
+        <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} />
       </div>
       {bar}
     </div>
@@ -277,9 +277,6 @@ function AdsView({
   property,
   onPropertyChange,
   onNavigate,
-  alerts,
-  insights,
-  onClearAlert,
   onSaveBudgets,
   action,
   onClearAction,
@@ -330,7 +327,7 @@ function AdsView({
 
   // Monthly budget usage is always measured against the current calendar
   // month to date, independent of whatever range the user has selected -
-  // same convention as the account-wide budget alert in shared/alerts.
+  // same convention as the server's monthly budget bell (google_ads.py).
   const monthlyBudget =
     property === ALL_PROPERTIES
       ? Object.values(activeBudgetByProperty).reduce((a, b) => a + b, 0)
@@ -380,9 +377,6 @@ function AdsView({
         onDownload={downloadReport}
         onCompare={setCompareSelection}
         onNavigate={onNavigate}
-        alerts={alerts}
-        insights={insights}
-        onClearAlert={onClearAlert}
         monthlyBudget={monthlyBudget}
         monthSpend={monthSpend}
         onSetBudget={onSaveBudgets ? () => setShowSetBudget(true) : undefined}

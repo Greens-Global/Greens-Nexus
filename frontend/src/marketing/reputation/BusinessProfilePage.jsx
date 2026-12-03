@@ -39,7 +39,7 @@ const POSTS_ONLY_TITLE = {
   instagram: 'Instagram Posts',
 }
 
-function SampleBusinessProfilePage({ banner, range, onRangeChange, property, onPropertyChange, onNavigate, alerts, insights, onClearAlert, action, onClearAction }) {
+function SampleBusinessProfilePage({ banner, range, onRangeChange, property, onPropertyChange, onNavigate, action, onClearAction }) {
   const [compareSelection, setCompareSelection] = useState(null)
   const [platform, setPlatform] = useState('google')
   const [autoOpenCreatePost, setAutoOpenCreatePost] = useState(false)
@@ -212,9 +212,6 @@ function SampleBusinessProfilePage({ banner, range, onRangeChange, property, onP
         onDownload={downloadReport}
         onCompare={insightsPlatform ? setCompareSelection : undefined}
         onNavigate={onNavigate}
-        alerts={alerts}
-        insights={insights}
-        onClearAlert={onClearAlert}
       />
       {banner}
 
@@ -297,11 +294,11 @@ function SampleBusinessProfilePage({ banner, range, onRangeChange, property, onP
 // Real Google data once Google Business Profile is connected; the sample
 // page above until then (marketing/gbp/GbpTab.jsx).
 export default function BusinessProfilePage(props) {
-  const { onNavigate, alerts, insights, onClearAlert, action, onClearAction, property } = props
+  const { onNavigate, action, onClearAction, property } = props
   return (
     <GbpTab
       tab="listings"
-      tabBarProps={{ onNavigate, alerts, insights, onClearAlert }}
+      tabBarProps={{ onNavigate }}
       action={action}
       onClearAction={onClearAction}
       property={property}

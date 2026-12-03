@@ -33,13 +33,12 @@ import { formatMoney } from './format'
 import MetricDetailModal from './MetricDetailModal'
 import { MarketingLive } from '../shared/liveContext'
 import { suggestFacility } from '../shared/facilities'
-import { computeAlerts } from '../shared/alerts'
 
 const range = { start: '2026-10-01', end: '2026-10-06' }
 const budgets = { 'Greens Valley Center': 1000, 'Greens Escondido': 0, 'Greens Temecula': 0, 'Greens Fairfield': 0, 'Greens Murrieta': 0 }
 const baseProps = {
   range, onRangeChange: () => {}, liveRange: range, onLiveRangeChange: () => {}, savedBudgets: budgets, property: 'All Properties', onPropertyChange: () => {}, onNavigate: () => {},
-  alerts: [], insights: [], onClearAlert: () => {}, monthlyBudgetByProperty: budgets, onChangeMonthlyBudget: () => {},
+  monthlyBudgetByProperty: budgets,
   action: null, onClearAction: () => {},
 }
 const connected = {
@@ -311,10 +310,4 @@ describe('Google Ads helpers', () => {
     expect(suggestFacility('Brand awareness')).toBe('')
   })
 
-  it('budget alerts use the real spend once Google Ads is connected', () => {
-    const over = computeAlerts({ monthlyBudget: 100, leadGoal: 0, ads: { connected: true, monthSpend: 150 } })
-    expect(over.find((a) => a.id === 'budget-over')?.message).toContain('$150')
-    const fine = computeAlerts({ monthlyBudget: 1000, leadGoal: 0, ads: { connected: true, monthSpend: 150 } })
-    expect(fine.find((a) => a.id.startsWith('budget'))).toBeUndefined()
-  })
 })

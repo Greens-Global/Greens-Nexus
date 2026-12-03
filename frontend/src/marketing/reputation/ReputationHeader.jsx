@@ -24,13 +24,10 @@ export default function ReputationHeader({
   onDownload,
   onCompare,
   onNavigate,
-  alerts,
-  insights,
-  onClearAlert,
 }) {
   return (
     <div style={{ marginBottom: 20 }}>
-      <MarketingTabBar active={active} onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert} />
+      <MarketingTabBar active={active} onNavigate={onNavigate} />
 
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginTop: 16, gap: 16, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 320px', minWidth: 0 }}>
