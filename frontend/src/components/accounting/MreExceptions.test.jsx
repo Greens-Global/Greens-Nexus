@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from 'vitest';
+import { onTestFinished, describe, it, expect, vi, beforeEach, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // MRE > Exceptions and the note on a month, on the screen (Neil, 12/02/2026):
@@ -148,10 +148,13 @@ describe('MRE, 12/02/2026: Exceptions', () => {
     expect(says.textContent).toContain('Spectrum, May 2026: Modem replaced');
     // The month still needs a person until it is marked reviewed: a note is a fact, not a state.
     expect(screen.getByTestId('exceptions-count').textContent).toBe('1 To Review');
-    // And the grid carries the note: a dot on the month, its words in the tooltip.
+    // And the grid carries the note: a folded corner on the month, its words in
+    // the cell's label and its hover card (12/03/2026), not repeated in the tooltip.
     const may = cellOf('ONE', 4);
-    expect(within(may).getByTestId('note-dot')).toBeTruthy();
-    expect(may.getAttribute('title')).toMatch(/ Note: One-Time Charge: Modem replaced$/);
+    expect(within(may).getByTestId('note-mark')).toBeTruthy();
+    expect(within(may).queryByTestId('note-hint')).toBeNull();
+    expect(may.getAttribute('aria-label')).toMatch(/ Note: One-Time Charge: Modem replaced$/);
+    expect(may.getAttribute('title')).not.toMatch(/Modem replaced/);
   });
 
   it('Mark Reviewed sends the figure that was seen; the month leaves the count and can come back', async () => {
@@ -251,8 +254,33 @@ describe('MRE, 12/02/2026: the note on a month', () => {
     fireEvent.change(within(note).getByLabelText('Note'), { target: { value: 'Extra service call' } });
     fireEvent.click(within(note).getByRole('button', { name: 'Save Note' }));
     await waitFor(() => expect(api.saveMreMonthNote).toHaveBeenCalledWith('ONE', { months: ['2026-05'], note: 'Extra service call', reason: '' }));
-    await waitFor(() => expect(within(cellOf('ONE', 4)).getByTestId('note-dot')).toBeTruthy());
+    await waitFor(() => expect(within(cellOf('ONE', 4)).getByTestId('note-mark')).toBeTruthy());
     expect(await within(panel).findByText(/Note by Charmi Patel, 12\/02\/2026/)).toBeTruthy();
+  });
+
+  it('12/03/2026: an editor\'s empty month says it takes a note; a noted month shows its note on hover', async () => {
+    const saved = [{ lineId: 'ONE', month: '2026-05', reason: 'usage', note: 'Heat wave', noteBy: 'Charmi Patel', noteAt: '2026-06-10T17:00:00Z', reviewedBy: '', reviewedAt: '', reviewedPaid: null, taskId: '', task: null }];
+    api.getMreMonths.mockImplementation(async () => ({ year: 2026, months: saved }));
+    onTestFinished(() => api.getMreMonths.mockImplementation(async () => ({ year: 2026, months: notes })));
+    render(<MreTab canEdit />);
+    await screen.findAllByText('Spectrum');
+    const jan = cellOf('ONE', 0);
+    expect(within(jan).getByTestId('note-hint')).toBeTruthy();
+    expect(jan.getAttribute('title')).toMatch(/Click to add a note\.$/);
+    const may = await waitFor(() => { const c = cellOf('ONE', 4); expect(within(c).getByTestId('note-mark')).toBeTruthy(); return c; });
+    fireEvent.mouseEnter(may);
+    const card = await screen.findByRole('tooltip', { name: 'Note on May 2026' });
+    expect(card.textContent).toContain('Usage');
+    expect(card.textContent).toContain('Heat wave');
+    expect(card.textContent).toContain('Charmi Patel, 06/10/2026');
+    expect(card.textContent).toContain('Click the amount to change it.');
+  });
+
+  it('12/03/2026: a reader sees the note but no add-a-note hint', async () => {
+    render(<MreTab />);
+    await screen.findAllByText('Spectrum');
+    expect(within(cellOf('ONE', 0)).queryByTestId('note-hint')).toBeNull();
+    expect(cellOf('ONE', 0).getAttribute('title') || '').not.toMatch(/add a note/);
   });
 
   it('one note can go on the line\'s other open months', async () => {
@@ -295,7 +323,7 @@ describe('MRE, 12/02/2026: the note on a month', () => {
     notes = [{ lineId: 'ONE', month: '2026-05', note: 'Modem replaced', reason: 'one_time', noteBy: 'Charmi Patel', noteAt: '2026-12-01T18:00:00+00:00', reviewedAt: null, reviewedPaid: null, task: null }];
     render(<MreTab />);
     await screen.findAllByText('Spectrum');
-    await waitFor(() => expect(within(cellOf('ONE', 4)).getByTestId('note-dot')).toBeTruthy());
+    await waitFor(() => expect(within(cellOf('ONE', 4)).getByTestId('note-mark')).toBeTruthy());
     fireEvent.click(within(cellOf('ONE', 4)).getByRole('button', { name: 'Ledger lines for May 2026' }));
     const month = await screen.findByRole('dialog', { name: 'Spectrum, May 2026' });
     expect(within(month).getByTestId('month-note').textContent).toContain('One-Time Charge. Note by Charmi Patel, 12/01/2026: Modem replaced');
