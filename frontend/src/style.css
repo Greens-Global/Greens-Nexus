@@ -5687,6 +5687,58 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   [data-theme="dark"] .dk-toolbar .secondary-btn, [data-theme="dark"] .dk-toolbar .dk-session-chip { background: var(--card); border-color: var(--line); box-shadow: none; }
 }
 
+/* The Time Clock card on Home (Neil, 12/04/2026, dashboard/HomeTimeClock.jsx):
+   full width under the greeting on a phone, first in the right column on a
+   computer. The state in colored words, the hours beside it, the shift
+   track, then the punches as 48px buttons with their names on them. Green =
+   in / back from a break, red = out, amber = a break (Oct 14 2026). */
+.dk-tc-open {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 2px;
+  border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--wk-dim); cursor: pointer;
+}
+.dk-tc-open:hover { color: var(--ink); }
+.dk-tc-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 18px; font-family: var(--wk-font); }
+.dk-tc-state { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dk-tc-word, .dk-tc-dur { font-size: 18px; font-weight: 700; line-height: 24px; color: var(--ink); }
+.dk-tc-word.is-in { color: #00894d; }
+.dk-tc-word.is-break { color: #b45309; }
+.dk-tc-dur { font-variant-numeric: tabular-nums; }
+.dk-tc-detail { margin: -6px 0 0; font-size: 13px; color: var(--wk-dim); }
+.dk-tc-actions { display: flex; gap: 10px; }
+.dk-tc-btn {
+  flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 48px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--wk-line2); background: var(--wk-card, #fff); color: var(--ink);
+  font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(29, 33, 57, .05);
+  transition: background .15s ease, border-color .15s ease, transform .1s ease;
+}
+.dk-tc-btn svg { width: 17px; height: 17px; flex-shrink: 0; }
+.dk-tc-btn:active:not(:disabled) { transform: scale(.98); }
+.dk-tc-btn:disabled { opacity: .55; cursor: default; }
+.dk-tc-btn:focus-visible { outline: 2px solid var(--wk-brand, #00a25b); outline-offset: 2px; }
+.dk-tc-btn.tone-go { background: var(--wk-green); border-color: transparent; color: #fff; box-shadow: 0 1px 2px rgba(0, 120, 70, .25); }
+.dk-tc-btn.tone-go svg { fill: currentColor; }
+.dk-tc-btn.tone-go:hover:not(:disabled) { background: #00894d; }
+.dk-tc-btn.tone-stop { color: #c0263c; }
+.dk-tc-btn.tone-stop svg { color: var(--wk-red); fill: currentColor; }
+.dk-tc-btn.tone-stop:hover:not(:disabled) { border-color: var(--wk-red); }
+.dk-tc-btn.tone-pause svg { color: #b45309; }
+.dk-tc-btn.tone-pause:hover:not(:disabled) { border-color: #d97706; }
+.dk-tc-note { margin: 0; font-size: 13px; color: var(--wk-dim); }
+.dk-tc-note.is-bad { color: #c0263c; }
+.dk-tc-under { margin-top: 14px; }
+[data-theme="dark"] .dk-tc-word.is-in { color: #34d399; }
+[data-theme="dark"] .dk-tc-word.is-break { color: #fbbf24; }
+[data-theme="dark"] .dk-tc-btn:not(.tone-go) { background: var(--card); border-color: var(--line); box-shadow: none; }
+[data-theme="dark"] .dk-tc-btn.tone-stop, [data-theme="dark"] .dk-tc-note.is-bad { color: #fca5a5; }
+[data-theme="dark"] .dk-tc-btn.tone-pause svg { color: #fbbf24; }
+[data-theme="dark"] .dk-tc-btn.tone-go { background: #00a25b; }
+@media (max-width: 560px) {
+  .dk-tc-body { padding: 14px 16px 16px; }
+}
+
 /* ── PDF Editor module: full-bleed workspace below the header ────────────── */
 /* NO negative margins. This used to sit inside a padded .viewport and cancel that
    padding with `margin: -32px -36px` plus one -18px override. But .viewport has
