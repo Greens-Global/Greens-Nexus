@@ -2117,6 +2117,7 @@ export const DOCS = [
       { name: 'Reputation', desc: 'All reviews in a live feed, rating trend, NPS and replies.' },
       { name: 'Insights', desc: 'Leads and move-ins from Cubby, lead sources, Google Ads and Business Profile results by property, and Findings from the connected sources.' },
       { name: 'Business Profile', desc: 'Google Business listings: posts, photos, Q&A and listing alerts.' },
+      { name: 'Leads', desc: 'The leads in Cubby - open, moved in and lost - with source, status and target move-in date. Read-only; work them in Cubby.' },
     ],
     manager: { title: 'Marketing Leads', points: ['Set monthly ad budgets per property. The bell tells you when Google Ads spend nears or passes its budget for the month.'] },
     tips: [],

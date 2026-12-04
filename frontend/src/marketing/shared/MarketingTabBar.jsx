@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react'
-import { Award, Megaphone, Star, Lightbulb, Building2, MapPin, Share2, Camera } from 'lucide-react'
+import { Award, KanbanSquare, Megaphone, Star, Lightbulb, Building2, MapPin, Share2, Camera } from 'lucide-react'
 import { C, FONT } from '../theme'
 import ModuleTabs, { ModuleActions } from '../../components/ModuleTabs'
 import NewButton from '../../components/NewButton'
@@ -14,6 +14,7 @@ const TABS = [
   { key: 'reputation', label: 'Reputation Management', icon: Star },
   { key: 'insights', label: 'Insights', icon: Lightbulb },
   { key: 'listings', label: 'Business Profile', icon: Building2 },
+  { key: 'leads', label: 'Leads', icon: KanbanSquare },
   { key: 'review-bonus', label: 'Review Bonus', icon: Award },
 ]
 

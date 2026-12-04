@@ -4,6 +4,7 @@ import ReputationPage from './reputation/ReputationPage';
 import BusinessProfilePage from './reputation/BusinessProfilePage';
 import InsightsPage from './insights/InsightsPage';
 import ReviewBonusPage from './bonus/ReviewBonusPage';
+import LeadsPage from './leads/LeadsPage';
 import { ALL_PROPERTIES } from './shared/facilities';
 import { useProperties } from './shared/useProperties';
 import { lastNDays, thisMonth, todayISO } from './shared/utils';
@@ -20,11 +21,12 @@ import { api } from '../api';
 // in React state here. Budgets are lifted to this shell (not owned by the
 // pages) so a saved budget reaches Ad Performance and Insights' Findings at once.
 // The sidebar / address-bar sub ids (MobileMenu, App.jsx DEFAULT_SUBS) -> tab.
-// SEO Research and Leads are gone (Neil, 12/02/2026): their old addresses
-// (marketing-seo, marketing-leads) land on the default tab like any unknown sub.
+// SEO Research is gone (Neil, 12/02/2026): its old address (marketing-seo)
+// lands on the default tab like any unknown sub. Leads is Cubby's real leads,
+// read-only (Sagar, 12/03/2026).
 const TAB_TO_SUB = {
   'google-ads': 'marketing-ads', reputation: 'marketing-reputation', insights: 'marketing-insights',
-  listings: 'marketing-listings', 'review-bonus': 'marketing-review-bonus',
+  listings: 'marketing-listings', leads: 'marketing-leads', 'review-bonus': 'marketing-review-bonus',
 };
 const SUB_TO_TAB = Object.fromEntries(Object.entries(TAB_TO_SUB).map(([tab, sub]) => [sub, tab]));
 
@@ -35,7 +37,7 @@ export function tabForSub(sub) {
 // The tab IS the address (/marketing/marketing-insights): Back, a shared link,
 // a refresh and a link from a main-bell notice all land on the right one.
 export default function Marketing({ activeSub, onSubChange } = {}) {
-  const tab = tabForSub(activeSub);   // google-ads | reputation | insights | listings | review-bonus
+  const tab = tabForSub(activeSub);   // google-ads | reputation | insights | listings | leads | review-bonus
   const [liveRange, setLiveRange] = useState(() => lastNDays(30, todayISO()));   // real figures
   const [range, setRange] = useState(thisMonth());
   const [property, setProperty] = useState(ALL_PROPERTIES);
@@ -99,6 +101,7 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   if (tab === 'reputation') page = <ReputationPage {...sharedProps} />;
   else if (tab === 'review-bonus') page = <ReviewBonusPage onNavigate={sharedProps.onNavigate} />;
   else if (tab === 'listings') page = <BusinessProfilePage {...sharedProps} />;
+  else if (tab === 'leads') page = <LeadsPage onNavigate={sharedProps.onNavigate} />;
   else if (tab === 'insights') page = (
     <InsightsPage
       {...sharedProps}
