@@ -1,13 +1,18 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
+import { vi } from 'vitest';
+
+// The Home Time Clock card runs the shared punch flow; the test drives its view model.
+const punchHook = vi.hoisted(() => ({ current: null }));
+vi.mock('../dashboard/essentials/usePunchClock.jsx', async (orig) => ({ ...(await orig()), usePunchClock: () => punchHook.current }));
 import ShiftTrack from './ShiftTrack';
 import ClockChip from './ClockChip';
-import { SessionChip } from '../dashboard/SessionChip';
+import HomeTimeClock from '../dashboard/HomeTimeClock';
 import { shiftTrack } from '../lib/shiftTrack';
 
 // Today's shift as a track on the clock surfaces (Neil, 11/02/2026): the
-// Workday card's full track, the sidebar chip's slim one, the header pill's
-// hairline - orange (live) while clocked in, green once done, nothing with
+// Workday card's full track, the sidebar chip's slim one, the Home Time Clock
+// card's - orange (live) while clocked in, green once done, nothing with
 // no shift today.
 afterEach(cleanup);
 
@@ -83,35 +88,25 @@ describe('the sidebar clock chip', () => {
   });
 });
 
-describe('the dashboard header chip', () => {
-  const mine = (state, t) => ({ state, exempt: false, todayMin: 224, track: t });
+describe('the Home Time Clock card', () => {
+  const vm = (state, t) => ({ state, stateLabel: state === 'in' ? 'Clocked In' : 'Clocked Out', exempt: false, todayMin: 224, track: t, lastOutLabel: '', since: null,
+    actions: state === 'in' ? [{ kind: 'out' }, { kind: 'break_start' }] : [{ kind: 'in' }] });
+  const use = (v) => { punchHook.current = { status: {}, vm: v, now: new Date(), busy: '', busyLabel: () => null, note: null, act: () => {}, modals: null }; };
 
-  it('clocked in: a hairline live track along the pill, its words in the title', () => {
-    render(<SessionChip mine={mine('in', track('in', 12, 44))} onOpen={() => {}} />);
-    const chip = screen.getByRole('button', { name: /Clocked In/ });
-    expect(chip.className).toContain('has-track');
-    expect(chip.querySelector('.dk-session-track .nx-track').className).toContain('is-live');
-    expect(chip.querySelector('.nx-track-marker')).toBeNull();
-    expect(chip.getAttribute('title')).toBe("Open Time Clock - 4h 16m left in today's shift");
-    // A button hides its children from a screen reader: the name carries the track.
-    expect(chip.getAttribute('aria-label')).toBe("Clocked In · 3:44 - 4h 16m left in today's shift");
-    expect(screen.getByRole('button', { name: "Clocked In · 3:44 - 4h 16m left in today's shift" })).toBe(chip);
-    // "Clocked In" on a computer, "Working" on a phone (style.css picks one).
-    expect(chip.querySelector('.dk-session-word').textContent).toBe('Clocked In');
-    expect(chip.querySelector('.dk-session-short').textContent).toBe('Working');
-    expect(chip.textContent).toBe('Clocked InWorking · 3:44');
+  it('clocked in: the full live track, the times at its ends, the time left', () => {
+    use(vm('in', track('in', 12, 44)));
+    const { container } = render(<HomeTimeClock />);
+    expect(container.querySelector('.dk-tc-track .nx-track').className).toContain('is-live');
+    expect(bar().getAttribute('aria-valuetext')).toContain("4h 16m left in today's shift");
   });
 
-  it('done: green; no shift: no track and the plain title', () => {
-    render(<SessionChip mine={mine('out', track('out', 17, 30, { worked: true }))} onOpen={() => {}} />);
-    expect(screen.getByRole('button').querySelector('.nx-track').className).toContain('is-done');
-    expect(screen.getByRole('button').getAttribute('aria-label')).toBe('Clocked Out · Open Time Clock - Shift complete');
+  it('no shift: no track; off the clock the card carries none', () => {
+    use(vm('in', null));
+    const a = render(<HomeTimeClock />);
+    expect(a.container.querySelector('.nx-track')).toBeNull();
     cleanup();
-    render(<SessionChip mine={mine('in', null)} onOpen={() => {}} />);
-    const chip = screen.getByRole('button');
-    expect(chip.querySelector('.nx-track')).toBeNull();
-    expect(chip.getAttribute('title')).toBe('Open Time Clock');
-    // Named in full: a phone shows the shorter "Working · 7:30" (11/14/2026).
-    expect(chip.getAttribute('aria-label')).toMatch(/^Clocked In · /);
+    use(vm('out', track('out', 17, 30, { worked: true })));
+    const b = render(<HomeTimeClock />);
+    expect(b.container.querySelector('.nx-track')).toBeNull();
   });
 });

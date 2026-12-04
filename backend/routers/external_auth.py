@@ -258,7 +258,7 @@ _WORDMARK = '<span style="color:#ffffff;font-size:16px;font-weight:700;letter-sp
 def _brand_header(th) -> str:
     return f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
-    <tr><td style="background:{th.color('#0f3d2e')};padding:18px 28px">
+    <tr><td style="{th.band()};padding:18px 28px">
       {th.logo_block(wordmark=_WORDMARK)}
     </td></tr>"""
 

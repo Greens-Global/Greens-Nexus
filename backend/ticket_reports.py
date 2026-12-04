@@ -989,7 +989,7 @@ def render_email(report: dict, first_name: str, base_url: str, logo_url: str = "
              f"Reopened: {k['reopened']}. Backlog change: {k['backlogChange']:+d}.")
     html = f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
-    <tr><td style="background:{brand};padding:18px 28px">{th.logo_block(logo_url)}</td></tr>
+    <tr><td style="{th.band()};padding:18px 28px">{th.logo_block(logo_url)}</td></tr>
     <tr><td style="padding:26px 28px 4px">
       <div style="font-size:11.5px;color:#9ca3af;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px">{escape(rng)}</div>
       <h2 style="margin:0 0 10px;font-size:19px;color:#111827;line-height:1.35">Weekly Ticket Report</h2>

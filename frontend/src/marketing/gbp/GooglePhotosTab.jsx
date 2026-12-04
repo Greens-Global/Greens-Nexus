@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ImagePlus, Trash2, Upload } from 'lucide-react'
+import { ImagePlus, Upload } from 'lucide-react'
 import { api } from '../../api'
 import AsyncSection, { SkeletonBlocks } from '../../components/AsyncState'
 import { formatDate } from '../../lib/datetime'
+import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton'
 import { C } from '../theme'
 import { announceGbpChange, errorText } from './useGbp'
 
@@ -45,6 +46,9 @@ function checkFile(f) {
   return ''
 }
 
+// The open Add Photo areas, oldest first: a page-wide paste goes to the last.
+const pasteStack = []
+
 function AddPhoto({ location, onAdded, onCancel }) {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
@@ -53,14 +57,34 @@ function AddPhoto({ location, onAdded, onCancel }) {
   const [err, setErr] = useState('')
   const inputRef = useRef(null)
 
-  function pick(f) {
+  // The old preview is revoked by the effect below when this replaces it.
+  const pick = useCallback((f) => {
     setErr(checkFile(f))
     setFile(f)
-    if (preview) URL.revokeObjectURL(preview)
     setPreview(f ? URL.createObjectURL(f) : '')
-  }
+  }, [])
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
+
+  // Ctrl+V works anywhere on the page while this is open, not only after a
+  // click inside it. Left alone: a paste into a text box, one already taken,
+  // and one inside a dialog or sheet over the page. With several open, only
+  // the newest Add Photo takes it.
+  useEffect(() => {
+    const me = {}
+    pasteStack.push(me)
+    function onPaste(e) {
+      if (e.defaultPrevented || pasteStack[pasteStack.length - 1] !== me) return
+      if (e.target?.closest?.('input, textarea, [contenteditable="true"], [role="dialog"], .modal-content, .nx-popup')) return
+      const f = imageFromPaste(e)
+      if (f) { e.preventDefault(); pick(f) }
+    }
+    document.addEventListener('paste', onPaste)
+    return () => {
+      document.removeEventListener('paste', onPaste)
+      pasteStack.splice(pasteStack.indexOf(me), 1)
+    }
+  }, [pick])
 
   async function upload() {
     const problem = checkFile(file)
@@ -77,11 +101,7 @@ function AddPhoto({ location, onAdded, onCancel }) {
   }
 
   return (
-    <div
-      onPaste={(e) => { const f = imageFromPaste(e); if (f) { e.preventDefault(); pick(f) } }}
-      tabIndex={0}
-      style={{ border: '1px dashed ' + C.gray300, borderRadius: 10, padding: 12, marginBottom: 12, background: C.gray50 }}
-    >
+    <div style={{ border: '1px dashed ' + C.gray300, borderRadius: 10, padding: 12, marginBottom: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         {preview
           ? <img src={preview} alt="Photo to upload" style={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 6 }} />
@@ -117,8 +137,6 @@ export default function GooglePhotosTab({ location, canEdit, onCountChange }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
-  const [confirming, setConfirming] = useState('')
-  const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
 
   const load = useCallback(async () => {
@@ -135,21 +153,15 @@ export default function GooglePhotosTab({ location, canEdit, onCountChange }) {
 
   useEffect(() => { load() }, [load])
 
+  // Held on the photo (one record, gone from Google for good); a refusal
+  // shows under the button.
   async function remove(id) {
-    setBusy(id)
     setErr('')
-    try {
-      await api.deleteGbpPhoto(location.key, id)
-      const next = photos.filter((p) => p.id !== id)
-      setPhotos(next)
-      onCountChange?.(next.length)
-      announceGbpChange()
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy('')
-      setConfirming('')
-    }
+    await api.deleteGbpPhoto(location.key, id)
+    const next = photos.filter((p) => p.id !== id)
+    setPhotos(next)
+    onCountChange?.(next.length)
+    announceGbpChange()
   }
 
   return (
@@ -196,18 +208,12 @@ export default function GooglePhotosTab({ location, canEdit, onCountChange }) {
                   <span>{CATEGORY_LABEL[p.category] || 'Photo'}</span>
                   <span>{formatDate(p.createdAt)}</span>
                 </div>
-                {canEdit && (confirming === p.id ? (
-                  <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-                    <button onClick={() => remove(p.id)} disabled={busy === p.id} style={{ ...btn, padding: '3px 6px', fontSize: 11, border: 'none', background: C.red600, color: C.white }}>
-                      {busy === p.id ? 'Removing...' : 'Remove From Google'}
-                    </button>
-                    <button onClick={() => setConfirming('')} style={{ ...btn, padding: '3px 6px', fontSize: 11, border: 'none', background: 'transparent' }}>Cancel</button>
+                {canEdit && (
+                  <div style={{ marginTop: 4 }}>
+                    <HoldButton label="Remove Photo" doneLabel="Removed" size="sm" holdMs={HOLD_RECORD_MS}
+                                fallbackMessage="Remove this photo from Google? It cannot be brought back." onConfirm={() => remove(p.id)} />
                   </div>
-                ) : (
-                  <button onClick={() => setConfirming(p.id)} style={{ ...btn, padding: '3px 6px', fontSize: 11, marginTop: 4 }}>
-                    <Trash2 size={11} />Remove
-                  </button>
-                ))}
+                )}
               </figcaption>
             </figure>
           ))}

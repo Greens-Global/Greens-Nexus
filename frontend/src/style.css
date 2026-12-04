@@ -5687,6 +5687,58 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   [data-theme="dark"] .dk-toolbar .secondary-btn, [data-theme="dark"] .dk-toolbar .dk-session-chip { background: var(--card); border-color: var(--line); box-shadow: none; }
 }
 
+/* The Time Clock card on Home (Neil, 12/04/2026, dashboard/HomeTimeClock.jsx):
+   full width under the greeting on a phone, first in the right column on a
+   computer. The state in colored words, the hours beside it, the shift
+   track, then the punches as 48px buttons with their names on them. Green =
+   in / back from a break, red = out, amber = a break (Oct 14 2026). */
+.dk-tc-open {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 2px;
+  border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--wk-dim); cursor: pointer;
+}
+.dk-tc-open:hover { color: var(--ink); }
+.dk-tc-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 18px; font-family: var(--wk-font); }
+.dk-tc-state { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dk-tc-word, .dk-tc-dur { font-size: 18px; font-weight: 700; line-height: 24px; color: var(--ink); }
+.dk-tc-word.is-in { color: #00894d; }
+.dk-tc-word.is-break { color: #b45309; }
+.dk-tc-dur { font-variant-numeric: tabular-nums; }
+.dk-tc-detail { margin: -6px 0 0; font-size: 13px; color: var(--wk-dim); }
+.dk-tc-actions { display: flex; gap: 10px; }
+.dk-tc-btn {
+  flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 48px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--wk-line2); background: var(--wk-card, #fff); color: var(--ink);
+  font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(29, 33, 57, .05);
+  transition: background .15s ease, border-color .15s ease, transform .1s ease;
+}
+.dk-tc-btn svg { width: 17px; height: 17px; flex-shrink: 0; }
+.dk-tc-btn:active:not(:disabled) { transform: scale(.98); }
+.dk-tc-btn:disabled { opacity: .55; cursor: default; }
+.dk-tc-btn:focus-visible { outline: 2px solid var(--wk-brand, #00a25b); outline-offset: 2px; }
+.dk-tc-btn.tone-go { background: var(--wk-green); border-color: transparent; color: #fff; box-shadow: 0 1px 2px rgba(0, 120, 70, .25); }
+.dk-tc-btn.tone-go svg { fill: currentColor; }
+.dk-tc-btn.tone-go:hover:not(:disabled) { background: #00894d; }
+.dk-tc-btn.tone-stop { color: #c0263c; }
+.dk-tc-btn.tone-stop svg { color: var(--wk-red); fill: currentColor; }
+.dk-tc-btn.tone-stop:hover:not(:disabled) { border-color: var(--wk-red); }
+.dk-tc-btn.tone-pause svg { color: #b45309; }
+.dk-tc-btn.tone-pause:hover:not(:disabled) { border-color: #d97706; }
+.dk-tc-note { margin: 0; font-size: 13px; color: var(--wk-dim); }
+.dk-tc-note.is-bad { color: #c0263c; }
+.dk-tc-under { margin-top: 14px; }
+[data-theme="dark"] .dk-tc-word.is-in { color: #34d399; }
+[data-theme="dark"] .dk-tc-word.is-break { color: #fbbf24; }
+[data-theme="dark"] .dk-tc-btn:not(.tone-go) { background: var(--card); border-color: var(--line); box-shadow: none; }
+[data-theme="dark"] .dk-tc-btn.tone-stop, [data-theme="dark"] .dk-tc-note.is-bad { color: #fca5a5; }
+[data-theme="dark"] .dk-tc-btn.tone-pause svg { color: #fbbf24; }
+[data-theme="dark"] .dk-tc-btn.tone-go { background: #00a25b; }
+@media (max-width: 560px) {
+  .dk-tc-body { padding: 14px 16px 16px; }
+}
+
 /* ── PDF Editor module: full-bleed workspace below the header ────────────── */
 /* NO negative margins. This used to sit inside a padded .viewport and cancel that
    padding with `margin: -32px -36px` plus one -18px override. But .viewport has
@@ -11700,4 +11752,136 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
   --nx-purple-ink: #c4b5fd;
   /* Marketing's lightest label gray was 3.6:1 on the card - now 6.0:1 */
   --mkt-gray400: #8b95a8;
+}
+
+/* ── Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md "Nexus Green and
+   Midnight", plan https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ) ──────────
+   Green is the front door: the sign-in screen's gradient on the phone header
+   (here), the email band (email_theme.band) and the main button. Midnight is
+   the weight: Home's summary card and the initials avatar. Everything else
+   stays neutral; the link blue and the live orange are unchanged.
+   The hero stops come from lib/brandAccent.js (heroStops): the sign-in
+   screen's own three, so a company's brand color carries through. */
+:root {
+  --wk-midnight:       #16305c;
+  --wk-midnight-deep:  #0f1f3d;
+  --wk-midnight-light: #1d3d72;
+  --wk-hero-light: #2c9653;
+  --wk-hero:       #1f7a40;
+  --wk-hero-dark:  #145d2e;
+}
+
+/* Computers: the header stays white. The active tab's line is ink, not the
+   brand, and the initials avatar is midnight. */
+.top-header .tab-ink--line { background: linear-gradient(var(--wk-ink), var(--wk-ink)) bottom / 100% 2.5px no-repeat; }
+.top-header .header-avatar { background: var(--wk-midnight); }
+[data-theme="dark"] .top-header .header-avatar { background: var(--wk-midnight-light); }
+
+/* Home's summary card: midnight, the one heavy thing on the page. */
+.dk-stat--hero {
+  background: linear-gradient(135deg, var(--wk-midnight-deep) 0%, var(--wk-midnight) 60%, var(--wk-midnight-light) 100%);
+  box-shadow: 0 10px 26px rgba(15, 31, 61, .28);
+}
+.dk-stat--hero:hover { box-shadow: 0 14px 32px rgba(15, 31, 61, .36); }
+[data-theme="dark"] .dk-stat--hero { background: linear-gradient(135deg, #22467f 0%, var(--wk-midnight) 100%); box-shadow: none; }
+
+/* The phone header (900px and under): the sign-in gradient, the NEXUS
+   wordmark in white centered between the two groups, and DEEP TILES - every
+   button the same 44 x 44 square with 10px corners, 8px apart, darker than
+   the header with a fine light edge and a white icon (Neil: "make sure the
+   tile size is accurate"). The bolt sits on the one solid white tile, the
+   avatar is white with midnight initials. Icon and bell sizes are inline in
+   TopHeader.jsx / NotificationBell.jsx, hence the !important on them. */
+@media (max-width: 900px) {
+  .top-header,
+  .top-header:has(.qc-btn[aria-expanded="true"]) {
+    background: linear-gradient(100deg, var(--wk-hero-dark) 0%, var(--wk-hero) 50%, var(--wk-hero-light) 100%) !important;
+    border-bottom-color: transparent;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: none;
+    gap: 8px;
+  }
+  /* The wordmark centers in the room the two groups leave (it used to be
+     absolutely centered on the screen and crowded the bolt). */
+  .top-header .header-left { flex: 1 1 auto; min-width: 0; gap: 8px; }
+  .top-header .header-right { gap: 8px; }
+  .top-header .header-brand {
+    position: static; transform: none; margin: 0 auto; flex: 0 1 auto; min-width: 0;
+    color: #fff; letter-spacing: .22em; font-size: 14px; padding: 8px 4px 8px calc(4px + .22em);
+    white-space: nowrap; overflow: hidden;
+  }
+  .top-header .header-brand:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 8px; }
+
+  .top-header .mobile-toggle,
+  .top-header .header-back-mobile,
+  .top-header .header-search-left,
+  .top-header .qc-btn,
+  .top-header .header-right button[aria-label="Notifications"],
+  .top-header .header-right .header-user-pill {
+    width: 44px !important; height: 44px !important; min-width: 44px;
+    padding: 0; margin: 0; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: 10px;
+    background: rgba(0, 30, 12, .22);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
+    color: #fff; transform: none;
+  }
+  .top-header .mobile-toggle > svg,
+  .top-header .header-back-mobile > svg,
+  .top-header .header-search-left > svg,
+  .top-header .header-right button[aria-label="Notifications"] > svg {
+    width: 20px !important; height: 20px !important; color: #fff; stroke: #fff;
+  }
+  .top-header .mobile-toggle:hover,
+  .top-header .header-back-mobile:hover,
+  .top-header .header-search-left:hover,
+  .top-header .header-right button[aria-label="Notifications"]:hover,
+  .top-header .header-right .header-user-pill:hover { background: rgba(0, 30, 12, .32); }
+  .top-header .mobile-toggle:active,
+  .top-header .header-back-mobile:active,
+  .top-header .header-search-left:active,
+  .top-header .header-right button[aria-label="Notifications"]:active,
+  .top-header .header-right .header-user-pill:active,
+  .top-header .header-right .header-user-pill[aria-expanded="true"] {
+    background: rgba(0, 30, 12, .4);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, .22), inset 0 0 0 1px rgba(255, 255, 255, .12);
+  }
+  .top-header :is(.mobile-toggle, .header-back-mobile, .header-search-left, .qc-btn, .header-user-pill):focus-visible,
+  .top-header .header-right button[aria-label="Notifications"]:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  /* The bolt: the one solid white tile - the action button. */
+  .top-header .qc-btn { background: #fff; box-shadow: 0 1px 3px rgba(0, 40, 20, .25); }
+  .top-header .qc-btn:hover { background: #f1faf4; }
+  .top-header .qc-btn[aria-expanded="true"] {
+    background: #e3f4ea; transform: scale(.96);
+    box-shadow: inset 0 2px 4px rgba(21, 128, 61, .22);
+  }
+  .top-header .qc-btn svg { width: 24px; height: 24px; }
+
+  /* The profile tile: the photo, or white with midnight initials. */
+  .top-header .header-user-pill > :not(.header-avatar) { display: none; }
+  .top-header .header-avatar,
+  [data-theme="dark"] .top-header .header-avatar { width: 32px; height: 32px; background: #fff; color: var(--wk-midnight); }
+
+  /* The menu's "something is waiting" dot reads white on the green. */
+  .top-header .mobile-toggle-dot { background: #fff; box-shadow: 0 0 0 2px var(--wk-hero-dark); }
+
+  /* Build Mode's chip, when it is on: a tile of the same height. */
+  .top-header .bm-chip { height: 44px; border-radius: 10px; border-color: transparent; background: rgba(0, 30, 12, .22); color: #fff; }
+}
+/* Three tiles on the left (Back is showing): a tighter wordmark, and on a
+   small phone none at all - the screen's own name is right under the header
+   (measured 12/04/2026: at 390px the full wordmark ran 3px into the bolt;
+   the tighter one needs 57px between the groups, 389px wide and up). */
+@media (max-width: 480px) {
+  .top-header:has(.header-back-mobile) .header-brand { letter-spacing: .14em; font-size: 13px; padding: 8px 0 8px .14em; }
+}
+@media (max-width: 388px) {
+  .top-header:has(.header-back-mobile) .header-brand { display: none; }
+}
+/* 340px and under (a zoomed iPhone): the tiles keep their size; the gaps and
+   the wordmark tighten. */
+@media (max-width: 340px) {
+  .top-header, .top-header .header-left, .top-header .header-right { gap: 6px; }
+  .top-header .header-brand { letter-spacing: .08em; font-size: 12px; padding: 8px 0 8px .08em; }
 }

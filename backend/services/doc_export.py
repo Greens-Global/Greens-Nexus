@@ -297,8 +297,10 @@ def _walk_blocks(nodes, merge: dict) -> list:
             except (TypeError, ValueError):
                 start = 1
             list_type = (n.get("attrs") or {}).get("type")   # a / A / i / I, else 1 2 3
+            indent = _num((n.get("attrs") or {}).get("indent"))
             blocks.append({"type": t, "items": items, "start": start,
-                           "listType": list_type if list_type in ("a", "A", "i", "I") else None})
+                           "listType": list_type if list_type in ("a", "A", "i", "I") else None,
+                           "indent": indent if indent is not None and 0 <= indent <= 400 else None})
         elif t == "table":
             rows = []
             for row in n.get("content") or []:
@@ -728,6 +730,11 @@ def _runs_to_markup(runs: list) -> str:
             # render_pdf's nxFill callback records where this blank is drawn.
             t = f'<onDraw name="nxFill" label="{_esc(r["fill"]["token"])}"/>{t}'
         parts.append(t)
+    # A line break that ends the paragraph leaves an empty line in the editor
+    # (and Word); reportlab drops a trailing <br/> unless something follows it.
+    live = [r for r in runs or [] if not r.get("deleted")]
+    if live and (live[-1].get("text") or "").endswith("\n"):
+        parts.append("&nbsp;")
     return "".join(parts)
 
 
@@ -844,6 +851,23 @@ def _bordered_para(flowable, content_width: float, border: str, background: str 
             pass
     tbl.setStyle(TableStyle(cmds))
     return tbl
+
+
+def _shaded_para(markup: str, style, b: dict, content_width: float):
+    """A paragraph with its border / shading. Shading alone is painted behind
+    the text like the editor's CSS background - no box, no padding (Word's
+    white #FFFFFF shading on imported bullets used to shift and space them
+    out); a border keeps the padded box."""
+    from reportlab.lib import colors
+    from reportlab.platypus import Paragraph
+    if b.get("border"):
+        return _bordered_para(Paragraph(markup, style), content_width, b.get("border"), b.get("background"))
+    if b.get("background"):
+        try:
+            style = style.clone(f"{style.name}_bg{b['background']}", backColor=colors.HexColor(b["background"]))
+        except ValueError:
+            pass
+    return Paragraph(markup, style)
 
 
 def _table_grid(rows: list):
@@ -998,7 +1022,9 @@ def _tab_row(b: dict, style, content_width: float):
     w0 = width(segs[0])
     if w0 is None:
         return None
-    cells = [{"lo": 0.0, "hi": None, "align": "left", "runs": segs[0]}]
+    # The text before the first tab starts where the paragraph's first line
+    # does (its indent), as in the editor - it used to sit on the margin.
+    cells = [{"lo": max(0.0, start), "hi": None, "align": "left", "runs": segs[0]}]
     x = start + w0
     for seg in segs[1:]:
         w = width(seg)
@@ -1068,9 +1094,7 @@ def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anch
             if row is not None:
                 flow.append(row)
                 continue
-            para = Paragraph(_runs_to_markup(b["runs"]) or "&nbsp;", style)
-            boxed = b.get("border") or b.get("background")
-            flow.append(_bordered_para(para, content_width, b.get("border"), b.get("background")) if boxed else para)
+            flow.append(_shaded_para(_runs_to_markup(b["runs"]) or "&nbsp;", style, b, content_width))
         elif t == "heading":
             level = max(1, min(6, b.get("level", 1)))
             style = _pdf_align_style(styles[f"Heading{level}"], b.get("align"))
@@ -1080,18 +1104,20 @@ def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anch
             if row is not None:
                 flow.append(row)
                 continue
-            para = Paragraph(_runs_to_markup(b["runs"]), style)
-            boxed = b.get("border") or b.get("background")
-            flow.append(_bordered_para(para, content_width, b.get("border"), b.get("background")) if boxed else para)
+            flow.append(_shaded_para(_runs_to_markup(b["runs"]), style, b, content_width))
         elif t in ("bulletList", "orderedList"):
             items = []
             for item_blocks in b["items"]:
                 sub = _blocks_to_flow(item_blocks, body_style, styles, content_width, anchors) or [Paragraph("", body_style)]
                 items.append(ListItem(sub))
+            # The editor's list: text at the list's indent (a Word import's),
+            # else half an inch, and numbers that read "1." / "a.".
+            indent = b.get("indent") if b.get("indent") is not None else 36
             if t == "bulletList":
-                flow.append(ListFlowable(items, bulletType="bullet"))
+                flow.append(ListFlowable(items, bulletType="bullet", leftIndent=indent))
             else:
-                flow.append(ListFlowable(items, bulletType=b.get("listType") or "1", start=b.get("start") or 1))
+                flow.append(ListFlowable(items, bulletType=b.get("listType") or "1", start=b.get("start") or 1,
+                                         leftIndent=indent, bulletFormat="%s."))
         elif t == "table":
             rows = b["rows"]
             if rows:
@@ -1384,8 +1410,11 @@ def render_pdf(title: str, header_blocks: list, pages_blocks: list, footer_block
         doc_tmpl = BaseDocTemplate(buf, pagesize=pagesize, topMargin=m_top, bottomMargin=m_bottom,
                                    leftMargin=m_left, rightMargin=m_right, title=title)
         body_h = pagesize[1] - m_top - m_bottom
-        first_frame = Frame(m_left, m_bottom, content_width, max(1.0, body_h - lh_height), id="first")
-        rest_frame = Frame(m_left, m_bottom, content_width, body_h, id="rest")
+        # No frame padding: reportlab's default 6pt on every side moved the
+        # text off the margins the editor draws and wrapped it 12pt narrower.
+        pad = {"leftPadding": 0, "rightPadding": 0, "topPadding": 0, "bottomPadding": 0}
+        first_frame = Frame(m_left, m_bottom, content_width, max(1.0, body_h - lh_height), id="first", **pad)
+        rest_frame = Frame(m_left, m_bottom, content_width, body_h, id="rest", **pad)
         doc_tmpl.addPageTemplates([
             PageTemplate(id="first", frames=[first_frame], onPage=draw_letterhead),
             PageTemplate(id="rest", frames=[rest_frame], onPage=decorate),

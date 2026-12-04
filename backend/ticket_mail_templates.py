@@ -101,7 +101,7 @@ def ticket_email_html(*, ticket_code: str, ticket_subject: str, status: str, hea
     return f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
     <tr>
-      <td style="background:{th.color('#0f3d2e')};padding:18px 28px">{logo_block}</td>
+      <td style="{th.band()};padding:18px 28px">{logo_block}</td>
     </tr>
     <tr>
       <td style="padding:26px 28px 8px">
@@ -535,7 +535,7 @@ def walkthrough_email(*, property_name: str, property_id: str, actor_name: str, 
         cta_label, cta_url = "View Tickets", (f"{base}/tickets" if base else "#")
     html = f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
-    <tr><td style="background:{th.color('#0f3d2e')};padding:18px 28px">{th.logo_block(logo_url)}</td></tr>
+    <tr><td style="{th.band()};padding:18px 28px">{th.logo_block(logo_url)}</td></tr>
     <tr><td style="padding:26px 28px 8px">
       <div style="font-size:11.5px;color:#9ca3af;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px">Batch Create</div>
       <h2 style="margin:0 0 10px;font-size:19px;color:#111827;line-height:1.35">{escape(heading)}</h2>

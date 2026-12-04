@@ -4,9 +4,9 @@ import { useRole } from '../../contexts/RoleContext'
 import { toReputationReviews } from './reviewFeed'
 
 // The Google Business Profile connection (backend/routers/marketing_gbp.py).
-// While it is not connected the Reputation and Business Profile tabs keep
-// their sample data; once it is, they show the real Google locations and
-// reviews instead.
+// Once it is connected the Reputation and Business Profile tabs show the real
+// Google locations and reviews; until then only dev and local show the
+// sample pages (shared/samples.js), production a plain Not Connected state.
 
 // What an OAuth callback said, read ONCE at load: Google sends the browser
 // back to /marketing/<tab>?gbp=connected|denied|error&reason=... (Google Ads
@@ -101,7 +101,7 @@ export const GBP_BAR = {
   countText: (st) => `${st.locationCount} location${st.locationCount === 1 ? '' : 's'}`,
 }
 
-// The real review summary behind Marketing's alerts bell and Marketing Analyst.
+// The real review summary behind the Findings on Insights.
 // null while loading, when Google is not connected, or without the grant -
 // callers then keep the sample figures.
 export function useGbpSummary() {
@@ -121,9 +121,11 @@ export function useGbpSummary() {
 // Every real Google review, in the sample review shape (gbp/reviewFeed.js),
 // for the charts on Reputation and Insights. `reviews` is null while
 // loading, when Google is not connected, or without the grant - callers then
-// keep the sample reviews. Refreshes on a reply, a sync or `reloadKey`.
+// keep the sample reviews. Refreshes on a reply, a sync, `reloadKey` or
+// `retry()`.
 export function useGbpReviewFeed(reloadKey = 0) {
   const [state, setState] = useState({ reviews: null, loading: true, error: '' })
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
     const load = () => api.getGbpReviewFeed()
@@ -132,8 +134,12 @@ export function useGbpReviewFeed(reloadKey = 0) {
     load()
     window.addEventListener(GBP_CHANGED, load)
     return () => { live = false; window.removeEventListener(GBP_CHANGED, load) }
-  }, [reloadKey])
-  return state
+  }, [reloadKey, tries])
+  const retry = useCallback(() => {
+    setState((st) => ({ ...st, loading: true, error: '' }))
+    setTries((n) => n + 1)
+  }, [])
+  return { ...state, retry }
 }
 
 // Mirrors the backend gates: viewer reads, editor replies and syncs, full
