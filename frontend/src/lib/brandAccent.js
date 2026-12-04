@@ -62,6 +62,9 @@ export function accentVars(cfg) {
   return {
     brand: c(0), hov: c(-8), tint: c(0, 0.12), tintDark: c(0, 0.22),
     login: { light: c(7), base: c(0), dark: c(-10), tint: c(0, 0.14), shadow: c(0, 0.28) },
+    // the phone header's stops: the login stops, always solid - opacity
+    // would let the page show through a header that pins over it
+    hero: { light: c(7, 1), base: c(0, 1), dark: c(-10, 1) },
   };
 }
 
@@ -101,12 +104,32 @@ const STYLE_ID = 'nexus-brand-accent';
 // comes later, so it wins there, and it still loses to the Warm theme's more
 // specific `:root[data-wktheme="warm"]` (whose near-black brand never collides,
 // so its own live values are right).
+// Nexus Green and Midnight (Neil, 12/04/2026): the phone header wears the
+// sign-in screen's gradient - the same three stops LoginPage paints, solid.
+// A preset's login stops are already solid; a custom color has its own `hero`.
+export function heroStops(cfg) {
+  const v = accentVars(cfg);
+  const { light, base, dark } = v.hero || v.login;
+  return { light, base, dark };
+}
+
 export function brandAccentCss(cfg) {
   const v = accentVars(cfg);
+  const hero = heroStops(cfg);
   const cobalt = liveCollides(cfg);
   const dark = (v.tintDark ? `--wk-brand-tint:${v.tintDark};` : '') + (cobalt ? liveDecl(LIVE_COBALT.dark) : '');
-  return `:root{--wk-brand:${v.brand};--wk-brand-hov:${v.hov};--wk-brand-tint:${v.tint};${cobalt ? liveDecl(LIVE_COBALT.light) : ''}}`
+  return `:root{--wk-brand:${v.brand};--wk-brand-hov:${v.hov};--wk-brand-tint:${v.tint};`
+    + `--wk-hero-light:${hero.light};--wk-hero:${hero.base};--wk-hero-dark:${hero.dark};`
+    + `${cobalt ? liveDecl(LIVE_COBALT.light) : ''}}`
     + (dark ? `[data-theme="dark"]{${dark}}` : '');
+}
+
+// The phone's status bar (Android, and an installed app) takes the header's
+// darkest stop, so the bar and the header read as one piece. index.html
+// carries the default; this keeps it in step with the saved brand.
+export function setPhoneThemeColor(cfg) {
+  const meta = document.querySelector('meta[name="theme-color"][data-nx-phone]');
+  if (meta) meta.setAttribute('content', heroStops(cfg).dark);
 }
 
 // Writes the stylesheet.
@@ -118,6 +141,7 @@ export function setBrandAccent(cfg) {
     document.head.appendChild(el);   // last in the cascade, so it wins over :root
   }
   el.textContent = brandAccentCss(cfg);
+  setPhoneThemeColor(cfg);
 }
 
 export async function applyBrandAccent() {

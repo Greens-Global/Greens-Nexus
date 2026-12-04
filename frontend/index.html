@@ -14,6 +14,8 @@
          browser chrome. The service worker behind push is registered by
          src/lib/pwa.js after sign-in. -->
     <link rel="manifest" href="/manifest.webmanifest">
+    <!-- Phone: the header's darkest green stop, so the status bar and the header read as one (Neil, 12/04/2026; lib/brandAccent.js setPhoneThemeColor keeps it in step with the brand). First, so it wins on a phone in either scheme. -->
+    <meta name="theme-color" content="#145d2e" media="(max-width: 900px)" data-nx-phone>
     <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
     <meta name="apple-mobile-web-app-capable" content="yes">

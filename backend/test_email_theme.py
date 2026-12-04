@@ -3,7 +3,10 @@
 Proves:
   * with the default theme, every refactored email renders byte for byte what
     it rendered before the theme existed (snapshots in testdata/email_theme/,
-    captured from the pre-theme templates);
+    captured from the pre-theme templates; the header bands moved to the
+    sign-in green gradient on 12/04/2026, Neil, and only those lines changed);
+  * the band is the gradient with a solid fallback by default and the chosen
+    accent, solid, once one is picked;
   * a custom theme reaches every family - accent, logo, footer and address;
   * the settings endpoints validate the color and logo, are Administrator
     only, audit the change, and the preview renders without saving.
@@ -66,6 +69,14 @@ class RenderTests(unittest.TestCase):
             self.assertIn("100 Main St, Escondido, CA 92025", html, name)
             for classic in ("#0f3d2e", "#14532d", "#248f4b"):
                 self.assertNotIn(classic, html, f"{name} still uses {classic}")
+
+    def test_the_band_is_the_sign_in_gradient_with_a_solid_fallback(self):
+        band = email_theme.DEFAULT_THEME.band()
+        self.assertTrue(band.startswith("background:#1f7a40;"), band)
+        self.assertIn("linear-gradient(100deg,#145d2e 0%,#1f7a40 50%,#2c9653 100%)", band)
+        for name, html in email_theme_samples.render_all(email_theme.DEFAULT_THEME).items():
+            self.assertIn(band, html, f"{name} has no sign-in green band")
+        self.assertEqual(CUSTOM.band(), "background:#1d4ed8")
 
     def test_footer_text_is_escaped(self):
         th = email_theme.Theme(footerText="<script>x</script>")
