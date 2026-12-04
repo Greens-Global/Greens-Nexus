@@ -674,8 +674,9 @@ keep the diff minimal.
   (`liveCollides` in `lib/brandAccent.js`) - read the tokens and it comes for
   free. `ui/ProgressTrack.jsx` is the only progress bar for new work.
 - **Marketing (Neil, 12/02/2026, plan https://claude.ai/artifact/2YT3fzsgEPRKKoK2Uk4sq6):**
-  there are no SEO Research or Leads tabs (their old addresses land on the
-  default tab - `tabForSub`). Production never shows a sample figure:
+  there is no SEO Research tab (its old address lands on the default tab -
+  `tabForSub`); Leads is Cubby's leads, read-only (Sagar, 12/03/2026,
+  `marketing_leads.py`, `leads/LeadsPage.jsx`) - never sample leads. Production never shows a sample figure:
   samples appear only where `SHOW_SAMPLES` (`marketing/shared/samples.js`:
   dev and local) is true, and production shows "Connect Google" or a plain
   state instead. There is no Marketing bell: budget alerts are main-bell rows
