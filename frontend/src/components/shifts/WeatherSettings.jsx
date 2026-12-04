@@ -109,7 +109,7 @@ export default function WeatherSettingsPanel({ toastOk, toastErr, company = '' }
                 Applies to people in departments with Weather Calls on: {(data.companies || []).filter((c) => !company || c.id === company)
                   .map((c) => `${c.name}: ${(c.weatherDepartments || []).join(', ') || 'none'}`).join('; ') || 'none'}.{' '}
                 <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'companies' } }))}
-                  style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand)', fontWeight: 600, cursor: 'pointer' }}>
+                  style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand-ink)', fontWeight: 600, cursor: 'pointer' }}>
                   Settings &gt; Companies
                 </button>
               </div>

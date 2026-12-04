@@ -204,7 +204,7 @@ const chip = (tone) => ({ padding: '2px 9px', borderRadius: 12, fontSize: 11, fo
 // Reject is a quiet red word on the left, the way forward the one green
 // button in the Next box (Neil, Oct 19: "red or green"; 11/14/2026).
 const rejectBtn = { background: 'none', border: 'none', borderRadius: 8, padding: '7px 4px', fontSize: 13, cursor: 'pointer', color: 'hsl(var(--color-red))', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, fontFamily: 'Inter,sans-serif' };
-const goGreen = { background: 'hsl(var(--color-green))', borderColor: 'hsl(var(--color-green))', color: '#fff' };
+const goGreen = { background: 'hsl(var(--color-green-solid))', borderColor: 'hsl(var(--color-green-solid))', color: '#fff' };
 
 // The stages as a bar: done, here, still to come. Rejected shows on its own.
 // A skipped interview is drawn skipped - a dashed circle, its name struck
@@ -263,7 +263,7 @@ export function StageBar({ stage, interviewSkipped = false }) {
             const st = state(s, i);
             return (
               <span key={s} data-seg={st} style={{ flex: 1, height: 4, borderRadius: 2, boxSizing: 'border-box',
-                background: st === 'done' ? 'hsl(var(--color-green))' : st === 'here' ? 'hsl(var(--color-purple))' : st === 'skipped' ? 'transparent' : 'var(--line)',
+                background: st === 'done' ? 'hsl(var(--color-green-solid))' : st === 'here' ? 'hsl(var(--color-purple-solid))' : st === 'skipped' ? 'transparent' : 'var(--line)',
                 border: st === 'skipped' ? '1px dashed var(--muted)' : 'none' }} />
             );
           })}

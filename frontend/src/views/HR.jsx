@@ -359,7 +359,7 @@ export function WorkLogsSection({ employee }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em', flex: 1 }}>{label}</span>
                       {slot?.punchAt && (
-                        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--wk-brand, var(--ink))' }} title={`${punchLabel} at ${punchTime(slot.punchAt, slot.punchTz, g.date)}, on the employee's clock`}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--wk-brand-ink, var(--ink))' }} title={`${punchLabel} at ${punchTime(slot.punchAt, slot.punchTz, g.date)}, on the employee's clock`}>
                           {punchLabel} {punchTime(slot.punchAt, slot.punchTz, g.date)}
                         </span>
                       )}
@@ -587,7 +587,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
           {!result ? (<>
             <button className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
             <button className="primary-btn" onClick={run} disabled={busy || !email.trim()}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'hsl(var(--color-green))' }}>
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'hsl(var(--color-green-solid))' }}>
               {busy ? <Spinner size={14} /> : <CheckCircle size={14} />}
               {busy ? 'Provisioning…' : 'Provision Now'}
             </button>
@@ -1511,7 +1511,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
             onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'hiring' } }))}
             title={needPackets.length ? `${needPackets.map(r => r.name).join(', ')} - added while hiring, no hiring documents yet` : 'Hiring documents and interview questionnaires, in Settings'}
             style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6,
-              ...(needPackets.length ? { borderColor: '#b45309', color: '#b45309', background: 'rgba(180,83,9,0.08)', fontWeight: 700 } : {}) }}>
+              ...(needPackets.length ? { borderColor: '#b45309', color: 'var(--dk-amber-ink, #b45309)', background: 'rgba(180,83,9,0.08)', fontWeight: 700 } : {}) }}>
             {needPackets.length > 0 && <AlertTriangle size={13} />}
             Hiring Setup
             {needPackets.length > 0 && (
@@ -3111,7 +3111,7 @@ function SiteVerifyBadge({ s }) {
       <a href={s.mapLink && /^https?:/i.test(s.mapLink) ? s.mapLink : googleMapsUrl(s.latitude, s.longitude)} target="_blank" rel="noreferrer"
         onClick={e => e.stopPropagation()} title="Placed from a Google Maps link - open it"
         style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 8, fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, verticalAlign: 'middle',
-          background: 'rgba(37,99,235,0.1)', color: '#1d4ed8', textDecoration: 'none' }}>
+          background: 'rgba(37,99,235,0.1)', color: 'var(--dk-blue-ink, #1d4ed8)', textDecoration: 'none' }}>
         <Link2 size={10} /> Google Maps
       </a>
     );
@@ -3121,7 +3121,7 @@ function SiteVerifyBadge({ s }) {
   return (
     <span title={noPoint ? 'Not placed yet - edit the location and paste its Google Maps link.' : 'This location was placed with the old map pin. Edit it and paste its Google Maps link to confirm where it is.'}
       style={{ display: 'inline-block', marginLeft: 8, fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, verticalAlign: 'middle',
-        background: 'rgba(180,83,9,0.12)', color: '#b45309' }}>
+        background: 'rgba(180,83,9,0.12)', color: 'var(--dk-amber-ink, #b45309)' }}>
       {noPoint ? 'No Location' : 'Verify Location'}
     </span>
   );
@@ -3150,7 +3150,7 @@ function SwitchRow({ on, onChange, label, hint }) {
     <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
       <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onChange}
         style={{ position: 'relative', width: 34, height: 20, borderRadius: 999, border: 'none', cursor: 'pointer', flexShrink: 0, marginTop: 1,
-          background: on ? 'hsl(var(--color-green))' : 'var(--line)', transition: 'background .15s' }}>
+          background: on ? 'hsl(var(--color-green-solid))' : 'var(--line)', transition: 'background .15s' }}>
         <span style={{ position: 'absolute', top: 2, left: on ? 16 : 2, width: 16, height: 16, borderRadius: '50%', background: '#fff',
           transition: 'left .15s', boxShadow: '0 1px 2px rgba(0,0,0,0.2)' }} />
       </button>
@@ -3187,8 +3187,8 @@ function LocationCompanyPicker({ entities, value, onChange }) {
     background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: 'var(--ink)', textAlign: 'left' };
   const box = (on, partial = false) => (
     <span aria-hidden style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, display: 'grid', placeItems: 'center',
-      border: `1.5px solid ${on || partial ? 'hsl(var(--color-green))' : 'var(--line)'}`, background: on ? 'hsl(var(--color-green))' : 'var(--card)' }}>
-      {on ? <Check size={11} color="#fff" strokeWidth={3} /> : partial ? <span style={{ width: 8, height: 2, borderRadius: 1, background: 'hsl(var(--color-green))' }} /> : null}
+      border: `1.5px solid ${on || partial ? 'hsl(var(--color-green))' : 'var(--line)'}`, background: on ? 'hsl(var(--color-green-solid))' : 'var(--card)' }}>
+      {on ? <Check size={11} color="#fff" strokeWidth={3} /> : partial ? <span style={{ width: 8, height: 2, borderRadius: 1, background: 'hsl(var(--color-green-solid))' }} /> : null}
     </span>
   );
   return (
@@ -3228,7 +3228,7 @@ function LocationCompanyPicker({ entities, value, onChange }) {
           {shown.length === 0 && <div style={{ padding: '8px 10px', fontSize: 13, color: 'var(--muted)' }}>No companies match.</div>}
         </div>
       </AnchoredMenu>
-      <p style={{ fontSize: 12, color: value.length ? 'var(--muted)' : '#b45309', margin: '6px 0 0' }}>
+      <p style={{ fontSize: 12, color: value.length ? 'var(--muted)' : 'var(--dk-amber-ink, #b45309)', margin: '6px 0 0' }}>
         {isAll ? 'People at every company can punch in here. A company added later picks it from its own Locations tab.'
           : value.length ? `${value.length} of ${entities.length} compan${entities.length === 1 ? 'y' : 'ies'} - their people can punch in here.`
           : 'No company yet - it stays in the library until one is picked.'}
@@ -3296,7 +3296,7 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
                   if (f.addr_manual && linkAddress) set('address', linkAddress);
                   set('addr_manual', !f.addr_manual);
                 }}
-                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>
                 {f.addr_manual ? (linkAddress ? "Use the Link's Address" : 'Done') : 'Enter Manually'}
               </button>
             )}
@@ -3306,9 +3306,9 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
             placeholder={f.addr_manual ? 'e.g. 25260 N Centre City Pkwy, Escondido, CA 92026' : 'Filled in from the Google Maps link'}
             style={{ width: '100%', ...(f.addr_manual ? null : { background: 'var(--mist)' }) }} />
           {f.addr_manual && f.loc_changed && !linkAddress && (
-            <p style={{ fontSize: 12, color: '#b45309', margin: '5px 0 0' }}>The link does not include an address - type it in.</p>
+            <p style={{ fontSize: 12, color: 'var(--dk-amber-ink, #b45309)', margin: '5px 0 0' }}>The link does not include an address - type it in.</p>
           )}
-          <div style={{ fontSize: 12, marginTop: 6, color: good ? 'hsl(var(--color-green))' : '#b45309', lineHeight: 1.45 }}>
+          <div style={{ fontSize: 12, marginTop: 6, color: good ? 'hsl(var(--color-green))' : 'var(--dk-amber-ink, #b45309)', lineHeight: 1.45 }}>
             {status}
             {/* The link's result card shows the point while it is fresh. */}
             {hasPoint && !f.link_point && (
@@ -3316,7 +3316,7 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
             )}
             {hasPoint && (
               <> <a href={f.location_source === 'google_link' && /^https?:/i.test(f.map_link || '') ? f.map_link : googleMapsUrl(f.latitude, f.longitude)}
-                target="_blank" rel="noreferrer" style={{ color: 'var(--wk-brand, #2b45e1)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                target="_blank" rel="noreferrer" style={{ color: 'var(--wk-brand-ink, #2b45e1)', fontWeight: 600, whiteSpace: 'nowrap' }}>
                 Open in Google Maps <ExternalLink size={10} /></a></>
             )}
           </div>
@@ -3378,12 +3378,12 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
               return (
                 <button key={v} type="button" onClick={() => { setFtDraft(null); setFeet(v); }} aria-pressed={on}
                   style={{ padding: '2px 9px', borderRadius: 999, border: `1px solid ${on ? 'hsl(217,91%,50%)' : 'var(--line)'}`, background: on ? 'rgba(37,99,235,0.1)' : 'var(--card)',
-                    color: on ? '#1d4ed8' : 'var(--ink)', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{v.toLocaleString('en-US')} ft</button>
+                    color: on ? 'var(--dk-blue-ink, #1d4ed8)' : 'var(--ink)', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{v.toLocaleString('en-US')} ft</button>
               );
             })}
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>{r > 0 ? `= ${formatDistance(2 * r)} across` : ''}</span>
           </div>
-          <p style={{ fontSize: 12, margin: '6px 0 0', color: r > 0 && r < 100 ? '#b45309' : 'var(--muted)', display: 'flex', gap: 5, alignItems: 'flex-start' }}>
+          <p style={{ fontSize: 12, margin: '6px 0 0', color: r > 0 && r < 100 ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', display: 'flex', gap: 5, alignItems: 'flex-start' }}>
             {r > 0 && r < 100
               ? <><AlertTriangle size={12} style={{ flexShrink: 0, marginTop: 2 }} /> Under 330 ft, normal phone GPS drift will mark people who are on-site as Out of Location.</>
               : 'Most locations work well at 330-1,000 ft. For a large property, put the pin in the middle of it and widen the circle to cover where people work.'}
@@ -4131,13 +4131,13 @@ export default function HR({ activeSub, onSubChange }) {
           <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
             {hrTeam && (
               <span title="As a manager you see the people who report to you, directly or through your managers - hours and profiles, never pay."
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)', fontSize: 12, fontWeight: 700 }}>
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700 }}>
                 <Users size={13} /> Showing: Your Team
               </span>
             )}
             {isScoped && (
               <span title="Your People access is limited to these companies - people, time and leave outside them are not shown."
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)', fontSize: 12, fontWeight: 700 }}>
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700 }}>
                 <Building2 size={13} /> Showing: {scopeNames.length ? scopeNames.join(', ') : 'your companies'}
               </span>
             )}
@@ -4520,7 +4520,7 @@ export default function HR({ activeSub, onSubChange }) {
         <div role={toast.kind === 'error' ? 'alert' : 'status'}
           onMouseEnter={() => clearTimeout(toastTimer.current)}
           onMouseLeave={() => { clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 4000); }}
-          style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red))' : 'hsl(var(--color-green))', color: '#fff', borderRadius: 10, padding: '10px 10px 10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: 'min(640px, 90vw)', display: 'flex', alignItems: 'flex-start', gap: 10, lineHeight: 1.45 }}>
+          style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red-solid))' : 'hsl(var(--color-green-solid))', color: '#fff', borderRadius: 10, padding: '10px 10px 10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: 'min(640px, 90vw)', display: 'flex', alignItems: 'flex-start', gap: 10, lineHeight: 1.45 }}>
           <span style={{ flex: 1 }}>{toast.msg}</span>
           <button type="button" aria-label="Dismiss" onClick={() => { clearTimeout(toastTimer.current); setToast(null); }}
             style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#fff', borderRadius: 6, width: 22, height: 22, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}>

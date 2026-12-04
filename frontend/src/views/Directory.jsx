@@ -251,7 +251,7 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
         {QUICK.filter(([k]) => k !== 'pinned' || pins.length).map(([k, lab]) => (
           <button key={k} type="button" aria-pressed={quick === k} onClick={() => { setQuick(k); setCursor(-1); }} style={{
             fontFamily: FONT, fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap', cursor: 'pointer',
-            border: `1px solid ${quick === k ? 'transparent' : NX.border}`, background: quick === k ? 'rgba(37,99,235,0.12)' : NX.surface, color: quick === k ? NX.blue : NX.dim,
+            border: `1px solid ${quick === k ? 'transparent' : NX.border}`, background: quick === k ? 'rgba(37,99,235,0.12)' : NX.surface, color: quick === k ? NX.blueInk : NX.dim,
           }}>{k === 'pinned' ? <Star size={11} style={{ verticalAlign: -1, marginRight: 4 }} /> : null}{lab}</button>
         ))}
       </div>
@@ -304,7 +304,7 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
               <button type="button" onClick={() => { setManaging((v) => !v); setGapsOpen(!managing); }} aria-pressed={managing} className="dir-tool" style={{
                 display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
                 border: `1px solid ${managing ? 'transparent' : NX.border}`, background: managing ? 'rgba(37,99,235,0.12)' : NX.surface,
-                color: managing ? NX.blue : NX.ink, fontSize: 13, fontWeight: 600,
+                color: managing ? NX.blueInk : NX.ink, fontSize: 13, fontWeight: 600,
               }} title={managing ? 'Hide the directory completeness tools' : 'Directory completeness: who is missing a manager, title, photo or phone'}>
                 <Settings2 size={14} /> {managing ? 'Done' : 'Manage'}
               </button>
@@ -312,7 +312,7 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
             {managing && gaps && gapCount > 0 && (
               <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
                 display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-                border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: '#b45309', fontSize: 13, fontWeight: 700,
+                border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
               }}>
                 <AlertTriangle size={14} /> {gapCount} to complete
               </button>
@@ -346,7 +346,7 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
             <button type="button" onClick={() => { setManaging((v) => !v); setGapsOpen(!managing); }} aria-pressed={managing} className="dir-tool" style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
               border: `1px solid ${managing ? 'transparent' : NX.border}`, background: managing ? 'rgba(37,99,235,0.12)' : NX.surface,
-              color: managing ? NX.blue : NX.ink, fontSize: 13, fontWeight: 600,
+              color: managing ? NX.blueInk : NX.ink, fontSize: 13, fontWeight: 600,
             }} title={managing ? 'Hide the directory completeness tools' : 'Directory completeness: who is missing a manager, title, photo or phone'}>
               <Settings2 size={14} /> {managing ? 'Done' : 'Manage'}
             </button>
@@ -354,7 +354,7 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
           {managing && gaps && gapCount > 0 && (
             <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-              border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: '#b45309', fontSize: 13, fontWeight: 700,
+              border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
             }}>
               <AlertTriangle size={14} /> {gapCount} to complete
             </button>
@@ -469,7 +469,7 @@ function GroupHead({ icon: Icon, name, count, open, onToggle }) {
       background: NX.surface2, color: NX.ink, fontFamily: FONT, fontSize: 12, fontWeight: 800, letterSpacing: '.02em', cursor: onToggle ? 'pointer' : 'default',
       textAlign: 'left', position: 'sticky', top: 0, zIndex: 1,
     }}>
-      {onToggle ? <Chev size={13} style={{ color: NX.faint }} /> : Icon ? <Icon size={12} style={{ color: '#d97706' }} /> : null}
+      {onToggle ? <Chev size={13} style={{ color: NX.faint }} /> : Icon ? <Icon size={12} style={{ color: 'var(--dk-amber-ink, #d97706)' }} /> : null}
       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
       <span style={{ color: NX.faint, fontWeight: 600 }}>{count}</span>
     </button>
@@ -544,7 +544,7 @@ function GapsPanel({ gaps, byEmail, presenceOff, onClose, onOpen }) {
   return (
     <div className="dash-card" style={{ padding: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <AlertTriangle size={15} style={{ color: '#b45309' }} />
+        <AlertTriangle size={15} style={{ color: 'var(--dk-amber-ink, #b45309)' }} />
         <div style={{ fontWeight: 700, flex: 1 }}>Directory Completeness</div>
         <button type="button" onClick={onClose} aria-label="Close" style={{ border: 'none', background: 'none', cursor: 'pointer', color: NX.faint, display: 'flex' }}><X size={16} /></button>
       </div>
@@ -562,7 +562,7 @@ function GapsPanel({ gaps, byEmail, presenceOff, onClose, onOpen }) {
                 {rows.map((em) => key === 'departmentLead' ? (
                   <div key={em} style={{ fontSize: 13, color: NX.ink }}>{em}</div>
                 ) : (
-                  <button key={em} type="button" onClick={() => onOpen(em)} style={{ textAlign: 'left', border: 'none', background: 'none', padding: '2px 0', fontFamily: FONT, fontSize: 13, color: NX.primary, cursor: 'pointer' }}>
+                  <button key={em} type="button" onClick={() => onOpen(em)} style={{ textAlign: 'left', border: 'none', background: 'none', padding: '2px 0', fontFamily: FONT, fontSize: 13, color: NX.primaryInk, cursor: 'pointer' }}>
                     {byEmail.get(em)?.name || em}
                   </button>
                 ))}

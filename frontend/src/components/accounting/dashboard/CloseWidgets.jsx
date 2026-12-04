@@ -45,7 +45,7 @@ export function CloseWidget({ onOpenClose }) {
           <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{view === 'all' ? `${state.nDone}/${state.n}` : `${shownDone}/${shownTotal}`}</span>
         </span>
       </div>
-      <Meter segments={state.phases.map((p) => ({ share: p.rows.length / state.n, color: p.done === p.rows.length ? 'var(--wk-brand, #2b45e1)' : p.done ? '#0998c3' : 'var(--border-color)', title: `${p.phase}: ${p.done}/${p.rows.length}` }))} />
+      <Meter segments={state.phases.map((p) => ({ share: p.rows.length / state.n, color: p.done === p.rows.length ? 'var(--wk-brand-ink, #2b45e1)' : p.done ? '#0998c3' : 'var(--border-color)', title: `${p.phase}: ${p.done}/${p.rows.length}` }))} />
       {open.length ? (
         <div>
           {open.slice(0, 5).map((r, i) => (
@@ -64,7 +64,7 @@ export function CloseWidget({ onOpenClose }) {
         : view === 'mine' && !shownTotal ? <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{role ? `No tasks owned by ${role} this month.` : 'Pick your role on the Close tab and My Tasks lists what is yours.'}</div>
         : view === 'mine' ? <div style={{ fontSize: 13, color: toneColor(true) }}>All of your tasks are done.</div>
         : <div style={{ fontSize: 13, color: toneColor(true) }}>Closed - package delivered</div>}
-      {onOpenClose ? <button type="button" onClick={onOpenClose} style={{ alignSelf: 'flex-start', border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>Open the Close tab →</button> : null}
+      {onOpenClose ? <button type="button" onClick={onOpenClose} style={{ alignSelf: 'flex-start', border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>Open the Close tab →</button> : null}
     </div>
   );
 }
@@ -110,7 +110,7 @@ export function ReconWidget({ compact, onNavigate }) {
         <div><span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{reconciled}/{rows.length} completed</span> <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>| {remaining} remaining · through {fmtMDY(mEnd(period))}{rows.some((r) => r.source === 'intacct') ? ' · bank and card status from Intacct' : ''}</span></div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 11, color: 'var(--text-muted)' }}>{byType.map((g) => <span key={g.t}>{g.t}: {g.rows.filter((r) => r.status === 'Reconciled').length}/{g.rows.length}</span>)}</div>
       </div>
-      <Meter segments={[{ share: rows.length ? reconciled / rows.length : 0, color: 'var(--wk-brand, #2b45e1)' }]} />
+      <Meter segments={[{ share: rows.length ? reconciled / rows.length : 0, color: 'var(--wk-brand-ink, #2b45e1)' }]} />
       <div className="req-table-wrapper">
         <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><RTh cols={cw} id="account" label="Account" />{!compact ? <RTh cols={cw} id="entity" label="Entity" /> : null}<RTh cols={cw} id="last" label="Last Reconciled" /><RTh cols={cw} id="stmt" label="Reconciled Balance" style={num} /><RTh cols={cw} id="book" label="Current Balance" style={num} /><RTh cols={cw} id="diff" label="Difference" style={num} /><RTh cols={cw} id="status" label="Status" /></tr></thead>
@@ -122,7 +122,7 @@ export function ReconWidget({ compact, onNavigate }) {
                     <td><div>
                       <button type="button" title={r.liability ? 'Open this account: reconcile the month and see its ledger lines' : 'Open this account: its status and ledger lines for the month'} onClick={() => setOpenKey(r.key)}
                         aria-pressed={r.key === openKey}
-                        style={{ border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', textAlign: 'left' }}>
+                        style={{ border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textAlign: 'left' }}>
                         {r.name}
                       </button>
                     </div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.gl ? `GL ${r.gl}` : r.ref}{r.nc ? ' · Non-controllable' : ''}</div></td>

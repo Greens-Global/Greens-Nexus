@@ -72,7 +72,7 @@ export default function PerformanceTab({ canEdit }) {
               <>
                 <Lines data={last12} height={200} zero={false} series={[
                   { key: 'revenueBudget', label: 'Revenue Budget', color: '#0998c3', dashed: true },
-                  { key: 'revenue', label: 'Revenue', color: 'var(--wk-brand, #2b45e1)' },
+                  { key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' },
                   { key: 'netBudget', label: 'Net Income Budget', color: SERIES_2, dashed: true },
                   { key: 'net', label: 'Net Income', color: SERIES_2 },
                 ]} />

@@ -52,7 +52,7 @@
   flex: 1; border: 1px solid var(--line, rgba(0, 0, 0, .08)); background: transparent; color: var(--ink, #1c2420);
   font: inherit; font-size: 13px; font-weight: 600; padding: 6px 8px; border-radius: 8px; cursor: pointer;
 }
-.nx-board .nx-board-look button[aria-pressed="true"] { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand, #15803d); border-color: transparent; }
+.nx-board .nx-board-look button[aria-pressed="true"] { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand-ink, #15803d); border-color: transparent; }
 .nx-board .nx-board-look button:focus-visible { outline: 2px solid var(--wk-brand, #15803d); outline-offset: 2px; }
 /* The uploading / failed image notice, top center under the tool strip. */
 .nx-board .nx-board-note {
@@ -136,7 +136,7 @@
 }
 .nx-mk-btn:hover { background: var(--wk-hover, #f1f4f1); }
 .nx-mk-btn:active { transform: scale(.94); }
-.nx-mk-btn.is-on { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand, #15803d); }
+.nx-mk-btn.is-on { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand-ink, #15803d); }
 .nx-mk-btn.is-danger { color: var(--wk-red, #b91c1c); }
 .nx-mk-btn:focus-visible { outline: 2px solid var(--wk-brand, #15803d); outline-offset: 1px; }
 /* The pen's and highlighter's ink, a dot under the glyph while it is on. */
@@ -240,7 +240,7 @@
 .nx-mk-more-row > span { flex: 1; }
 .nx-mk-more-row kbd { font: inherit; font-size: 11px; color: var(--muted, #8b958f); border: 1px solid var(--line, rgba(0, 0, 0, .1)); border-radius: 5px; padding: 0 5px; }
 .nx-mk-more-row:hover { background: var(--wk-hover, #f1f4f1); }
-.nx-mk-more-row.is-on { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand, #15803d); }
+.nx-mk-more-row.is-on { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand-ink, #15803d); }
 .nx-mk-more-row:focus-visible { outline: 2px solid var(--wk-brand, #15803d); outline-offset: -2px; }
 .nx-mk.is-phone .nx-mk-more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .nx-mk.is-phone .nx-mk-more-row { flex-direction: column; justify-content: center; gap: 4px; min-height: 64px; padding: 6px; font-size: 13px; text-align: center; background: var(--wk-hover, #f1f4f1); }
@@ -272,7 +272,7 @@
 .nx-present-count { min-width: 54px; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .nx-present-exit {
   display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px; padding: 7px 12px; cursor: pointer;
-  background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand, #15803d); font: inherit; font-size: 13px; font-weight: 700;
+  background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand-ink, #15803d); font: inherit; font-size: 13px; font-weight: 700;
 }
 
 /* ---- Diagrams (Neil, 11/06/2026, board/diagram/) ------------------------ */
@@ -285,7 +285,7 @@
 .nx-dg-plus {
   position: absolute; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
   pointer-events: auto; cursor: pointer; padding: 0;
-  background: var(--wk-surface, #fff); color: var(--wk-brand, #15803d); border: 1.5px solid var(--wk-brand, #15803d);
+  background: var(--wk-surface, #fff); color: var(--wk-brand-ink, #15803d); border: 1.5px solid var(--wk-brand, #15803d);
   box-shadow: 0 2px 6px rgba(15, 23, 42, .16); opacity: .9;
   transition: transform 160ms var(--ease-out, ease-out), opacity 160ms var(--ease-out, ease-out), background 160ms var(--ease-out, ease-out);
 }
@@ -309,7 +309,7 @@
   font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--line, rgba(0, 0, 0, .12)); background: var(--wk-surface, #fff); color: inherit;
 }
-.nx-dg-chip:hover { border-color: var(--wk-brand, #15803d); color: var(--wk-brand, #15803d); }
+.nx-dg-chip:hover { border-color: var(--wk-brand, #15803d); color: var(--wk-brand-ink, #15803d); }
 .nx-dg-text {
   flex: 1; min-height: 220px; resize: none; width: 100%; box-sizing: border-box; padding: 10px 12px;
   font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: inherit;
@@ -326,7 +326,7 @@
 .nx-dg-seg { display: inline-flex; border: 1px solid var(--line, rgba(0, 0, 0, .12)); border-radius: 8px; overflow: hidden; align-self: flex-start; }
 .nx-dg-seg button { font: inherit; font-size: 13px; padding: 6px 12px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .nx-dg-seg button + button { border-left: 1px solid var(--line, rgba(0, 0, 0, .12)); }
-.nx-dg-seg button[aria-checked="true"] { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand, #15803d); font-weight: 600; }
+.nx-dg-seg button[aria-checked="true"] { background: var(--wk-brand-tint, #e3f3e8); color: var(--wk-brand-ink, #15803d); font-weight: 600; }
 .nx-dg-preview {
   flex: 1; min-width: 0; min-height: 320px; display: flex; align-items: center; justify-content: center; padding: 12px;
   border: 1px solid var(--line, rgba(0, 0, 0, .08)); border-radius: 12px; background: var(--wk-bg-subtle, #f8faf8); color: #1c2420;

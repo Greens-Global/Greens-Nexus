@@ -414,7 +414,7 @@ export function DashboardView({ tasks, stats: pre, store, scopeKey = 'workspace'
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
           <div><div style={{ fontSize: 13, color: NX.dim }}>Estimated</div><div style={{ fontSize: 32, fontWeight: 700, color: NX.ink, fontVariantNumeric: 'tabular-nums' }}>{formatHoursWords(totalEst, { compact: true })}</div></div>
           <div><div style={{ fontSize: 13, color: NX.dim }}>Actual</div><div style={{ fontSize: 32, fontWeight: 700, color: NX.ink, fontVariantNumeric: 'tabular-nums' }}>{formatHoursWords(totalAct, { compact: true })}</div></div>
-          <div><div style={{ fontSize: 13, color: NX.dim }}>Variance</div><div style={{ fontSize: 32, fontWeight: 700, color: variance > 0 ? NX.red : NX.green, fontVariantNumeric: 'tabular-nums' }}>{formatHoursWords(variance, { sign: true, compact: true })}</div></div>
+          <div><div style={{ fontSize: 13, color: NX.dim }}>Variance</div><div style={{ fontSize: 32, fontWeight: 700, color: variance > 0 ? NX.redInk : NX.green, fontVariantNumeric: 'tabular-nums' }}>{formatHoursWords(variance, { sign: true, compact: true })}</div></div>
         </div>
       </Card>
 

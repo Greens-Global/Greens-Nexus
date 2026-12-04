@@ -307,7 +307,7 @@ function PlannedList({ planned, evals, entityName, selected, onToggle, onOpen, o
                   </td>
                   <td>
                     <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(p); }} aria-label={`Open ${p.name}`} aria-current={openId === p.id || undefined}
-                      style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', textAlign: 'left' }}>{p.name}</button>
+                      style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textAlign: 'left' }}>{p.name}</button>
                     {p.params?.notes ? <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={p.params.notes}>{p.params.notes}</div> : null}
                   </td>
                   <td>{entityName(p.entityCode)}</td>
@@ -569,7 +569,7 @@ export default function LoanPlanning({ loans = [], entities = [], picked = [], c
 
       <div style={{ ...card, padding: 14, display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <Calculator size={16} style={{ color: 'var(--wk-brand, #2b45e1)' }} />
+          <Calculator size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />
           <strong style={{ fontSize: 15 }}>{meta.id ? `Planned Loan - ${meta.name}` : 'Loan Calculator'}</strong>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="secondary-btn" style={btn} onClick={startNew}><FilePlus size={14} /> New Calculation</button>
@@ -582,7 +582,7 @@ export default function LoanPlanning({ loans = [], entities = [], picked = [], c
           {PLAN_KINDS.map((k) => (
             <button key={k.key} type="button" role="tab" aria-selected={form.kind === k.key} onClick={() => switchKind(k.key)}
               style={{ border: 'none', background: 'none', cursor: 'pointer', padding: '6px 12px', fontSize: 13, fontWeight: form.kind === k.key ? 700 : 500, whiteSpace: 'nowrap',
-                color: form.kind === k.key ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', borderBottom: `2px solid ${form.kind === k.key ? 'var(--wk-brand, #2b45e1)' : 'transparent'}`, marginBottom: -1 }}>{k.label}</button>
+                color: form.kind === k.key ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', borderBottom: `2px solid ${form.kind === k.key ? 'var(--wk-brand, #2b45e1)' : 'transparent'}`, marginBottom: -1 }}>{k.label}</button>
           ))}
         </div>
         <div style={hint}>

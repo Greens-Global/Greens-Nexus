@@ -74,7 +74,7 @@ function PickSheet({ title, options, value, onPick, onClose }) {
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{o.render || o.label}</span>
               {o.desc && <span style={{ display: 'block', fontSize: 13, color: NX.faint, marginTop: 2, lineHeight: 1.35 }}>{o.desc}</span>}
             </span>
-            {o.id === value && <Check size={17} style={{ color: NX.blue, flexShrink: 0 }} />}
+            {o.id === value && <Check size={17} style={{ color: NX.blueInk, flexShrink: 0 }} />}
           </button>
         ))}
       </div>
@@ -108,7 +108,7 @@ function SlaSheet({ t, onClose }) {
       {clock.kind !== 'none' && (
         <div style={line}>
           <span style={{ color: NX.dim }}>Next Clock</span>
-          <span style={{ textAlign: 'right', color: overdue ? NX.red : NX.ink, fontWeight: overdue ? 700 : 600 }}>
+          <span style={{ textAlign: 'right', color: overdue ? NX.redInk : NX.ink, fontWeight: overdue ? 700 : 600 }}>
             {clock.label}<span style={{ display: 'block', fontSize: 13, fontWeight: 400, color: NX.faint }}>{clock.title}</span>
           </span>
         </div>
@@ -177,7 +177,7 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, sending, canInter
   const pill = (on, isInt) => ({
     ...btn('ghost'), padding: '0 10px', height: 30, fontSize: 13, borderRadius: 999, gap: 5,
     background: on ? (isInt ? 'rgba(245,158,11,0.16)' : 'rgba(37,99,235,0.12)') : 'transparent',
-    color: on ? (isInt ? NX.amber : NX.blue) : NX.dim, fontWeight: on ? 700 : 600,
+    color: on ? (isInt ? NX.amber : NX.blueInk) : NX.dim, fontWeight: on ? 700 : 600,
   });
   return (
     // "Composing" = the text box has the keyboard. Only the box counts: a
@@ -236,7 +236,7 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, sending, canInter
           <Send size={17} />
         </button>
       </div>
-      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.red, padding: '0 4px' }}>{STOP_VOICE_FIRST}</span>}
+      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk, padding: '0 4px' }}>{STOP_VOICE_FIRST}</span>}
       {pickingReply && (
         <SavedReplyPicker ticket={ticket} agentEmail={myEmail} nameOf={nameOf}
           onInsert={insertSaved} onClose={() => setPickingReply(false)} />
@@ -262,7 +262,7 @@ function DescriptionMessage({ t, v, nameOf, canEditText, onEdit }) {
           <div className="nx-rich-body" style={{ fontSize: 14, color: NX.dim, marginTop: 2 }}
             dangerouslySetInnerHTML={{ __html: richBodyHtml(v.description, nameOf) }} />
         ) : canEditText ? (
-          <button type="button" onClick={onEdit} style={{ ...btn('ghost'), padding: '6px 0', marginTop: 2, fontSize: 13, color: NX.blue, fontWeight: 600 }}>
+          <button type="button" onClick={onEdit} style={{ ...btn('ghost'), padding: '6px 0', marginTop: 2, fontSize: 13, color: NX.blueInk, fontWeight: 600 }}>
             <Plus size={13} /> Add a Description
           </button>
         ) : (
@@ -490,7 +490,7 @@ export default function TicketPhoneCard(p) {
             {clock.kind !== 'none' && (
               <MetaChip testId="chip-sla" label={`SLA: ${clock.label} - details`} onTap={() => setPicker('sla')}>
                 <span title={clock.title} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 13, fontWeight: overdue ? 700 : 600,
-                  color: overdue ? NX.red : clockM ? clockM.color : NX.dim }}>
+                  color: overdue ? NX.redInk : clockM ? clockM.color : NX.dim }}>
                   <Clock size={12} />{clock.label}
                 </span>
               </MetaChip>
@@ -506,7 +506,7 @@ export default function TicketPhoneCard(p) {
           {confidential && (
             <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: NX.ink, background: 'rgba(124,58,237,0.08)',
               border: '1px solid rgba(124,58,237,0.28)', borderRadius: 8, padding: '7px 11px', marginTop: 6 }}>
-              <Lock size={14} style={{ color: NX.purple, flexShrink: 0 }} />
+              <Lock size={14} style={{ color: NX.purpleInk, flexShrink: 0 }} />
               <span><b>Confidential HR Request.</b> Only the person who asked, the people on it and HR can see it.</span>
             </div>
           )}

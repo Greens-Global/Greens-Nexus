@@ -113,7 +113,7 @@ const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', m
 const icon = { border: 'none', background: 'none', padding: 5, cursor: 'pointer', display: 'inline-flex', color: 'var(--text-muted)' };
 const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
 const hint = { fontSize: 11, color: 'var(--text-muted)', marginTop: 3 };
-const linkBtn = { border: 'none', background: 'none', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', padding: 0 };
+const linkBtn = { border: 'none', background: 'none', font: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', padding: 0 };
 
 // The PDF goes to the server and back for its password (pdf-lib cannot
 // encrypt). Bytes <-> base64 in slices, so a large file does not overflow
@@ -599,7 +599,7 @@ function GuarantorPicker({ profiles, current, canEdit, locks, onPick, onNew, onR
         {canEdit && (
           <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 6, paddingTop: 6 }}>
             <button type="button" onClick={() => { setOpen(false); onNew(); }}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', border: 'none', background: 'none', borderRadius: 6, padding: '6px 8px', font: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer' }}>
+              style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', border: 'none', background: 'none', borderRadius: 6, padding: '6px 8px', font: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>
               <Plus size={14} /> New Guarantor
             </button>
           </div>
@@ -694,7 +694,7 @@ function Summary({ statement, past, nameOf, onReprint }) {
       <section aria-label="Statement of Financial Condition" style={{ ...card, padding: '14px 16px', display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ ...label, color: 'var(--wk-brand, #2b45e1)', marginBottom: 2 }}>Statement of Financial Condition</div>
+            <div style={{ ...label, color: 'var(--wk-brand-ink, #2b45e1)', marginBottom: 2 }}>Statement of Financial Condition</div>
             <div style={{ fontSize: 18, fontWeight: 700 }}>{statement.profile?.displayName || statement.profile?.name}</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>As of {formatDate(statement.asOf)} · {KIND_TEXT[statement.profile?.kind] || 'Individual'} statement · amounts at the share owned</div>
           </div>
@@ -1297,7 +1297,7 @@ function FigureSource({ value, onChange, asOf, idPrefix, manualLabel, asOfLabel 
       <div role="radiogroup" aria-label="Where the figure comes from" style={{ display: 'flex', gap: 6 }}>
         {[['manual', 'Kept by Hand'], ['ledger', 'From the Ledger']].map(([k, text]) => (
           <button key={k} type="button" role="radio" aria-checked={value.source === k} onClick={() => onChange({ ...value, source: k })}
-            style={{ ...control, cursor: 'pointer', fontWeight: value.source === k ? 700 : 500, border: `1px solid ${value.source === k ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: value.source === k ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', background: value.source === k ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)' }}>
+            style={{ ...control, cursor: 'pointer', fontWeight: value.source === k ? 700 : 500, border: `1px solid ${value.source === k ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: value.source === k ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', background: value.source === k ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)' }}>
             {text}
           </button>
         ))}
@@ -1340,7 +1340,7 @@ function FigureSource({ value, onChange, asOf, idPrefix, manualLabel, asOfLabel 
                 {shown.map((a) => (
                   <button key={a.code} type="button" role="option" aria-selected={picked.has(a.code)} onClick={() => toggle(a.code)}
                     style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: 'none', borderRadius: 6, background: picked.has(a.code) ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', padding: '4px 8px', font: 'inherit', fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer' }}>
-                    <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{picked.has(a.code) ? <Check size={14} /> : null}</span>
+                    <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{picked.has(a.code) ? <Check size={14} /> : null}</span>
                     <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>{a.code}</span>
                     <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.title}</span>
                     <Amount value={a.amount} />

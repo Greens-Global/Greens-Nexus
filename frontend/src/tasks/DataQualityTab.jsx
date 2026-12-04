@@ -138,7 +138,7 @@ function GapRow({ t, gaps, lateDays, store, onOpen, selected, toggleSel, cols })
     ),
     // A state is plain words in the row's own line - never a pill.
     late: (
-      <div style={{ ...cell, color: NX.red, fontVariantNumeric: 'tabular-nums' }}>
+      <div style={{ ...cell, color: NX.redInk, fontVariantNumeric: 'tabular-nums' }}>
         {lateDays > 0 ? `${lateDays} ${lateDays === 1 ? 'day' : 'days'}` : ''}
       </div>
     ),

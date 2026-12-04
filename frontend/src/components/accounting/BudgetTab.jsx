@@ -252,7 +252,7 @@ export default function BudgetTab({ canEdit = false }) {
           <div className="scroll-tabs" style={{ display: 'flex', gap: 4 }}>
             {[['grid', 'Budget'], ['bva', 'Budget vs Actual']].map(([k, label]) => (
               <button key={k} type="button" onClick={() => setView(k)} aria-pressed={view === k}
-                style={{ ...control, cursor: 'pointer', whiteSpace: 'nowrap', fontWeight: view === k ? 700 : 500, border: `1px solid ${view === k ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: view === k ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', background: view === k ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)' }}>
+                style={{ ...control, cursor: 'pointer', whiteSpace: 'nowrap', fontWeight: view === k ? 700 : 500, border: `1px solid ${view === k ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: view === k ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', background: view === k ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)' }}>
                 {label}
               </button>
             ))}

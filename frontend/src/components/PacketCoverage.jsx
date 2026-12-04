@@ -43,7 +43,7 @@ export default function PacketCoverage({ refreshKey, companyId, onSetUp, onOpen,
       </div>
       {(data.unplaced || []).length > 0 && (
         <div role="status" style={{ border: '1px solid rgba(180,83,9,0.35)', background: 'rgba(180,83,9,0.07)', borderRadius: 12, padding: '10px 14px', fontSize: 13, lineHeight: 1.5 }}>
-          <b style={{ color: '#b45309', display: 'inline-flex', alignItems: 'center', gap: 6 }}><AlertTriangle size={13} /> No place set:</b>{' '}
+          <b style={{ color: 'var(--dk-amber-ink, #b45309)', display: 'inline-flex', alignItems: 'center', gap: 6 }}><AlertTriangle size={13} /> No place set:</b>{' '}
           {data.unplaced.map((u, i) => (
             <span key={u.id}>{i ? ', ' : ''}<button type="button" onClick={() => onOpen?.(u)} style={linkBtn}>{u.name}</button></span>
           ))}
@@ -87,7 +87,7 @@ export default function PacketCoverage({ refreshKey, companyId, onSetUp, onOpen,
                         </button>
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 13, color: critical ? '#b45309' : 'var(--muted)', fontWeight: critical ? 700 : 500 }}>Not Set Up</span>
+                          <span style={{ fontSize: 13, color: critical ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', fontWeight: critical ? 700 : 500 }}>Not Set Up</span>
                           <button type="button" className="secondary-btn" onClick={() => onSetUp?.({ event: key, workerType: r.workerType, country: c.country, region: c.region, companyId: '' })}
                             style={{ fontSize: 12, padding: '2px 8px', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                             <Plus size={11} /> Set Up

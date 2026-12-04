@@ -76,7 +76,7 @@ export function TemplateBox({ id, param, value, onChange, ctx, rows }) {
         {...(long ? { rows: rows || 4 } : { type: 'text' })} />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <button ref={btnRef} type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
-          style={{ ...chip, cursor: 'pointer', color: 'var(--nx-primary)', borderColor: 'transparent', background: 'transparent', padding: '2px 4px', fontWeight: 600 }}>
+          style={{ ...chip, cursor: 'pointer', color: 'var(--wk-brand-ink)', borderColor: 'transparent', background: 'transparent', padding: '2px 4px', fontWeight: 600 }}>
           <Braces size={13} /> Insert Field <ChevronDown size={12} />
         </button>
         {param.max ? <span style={hint}>{String(value || '').length} / {param.max}</span> : null}

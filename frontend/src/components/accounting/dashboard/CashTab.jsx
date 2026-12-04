@@ -71,7 +71,7 @@ export default function CashTab() {
               <AreaTrend data={chart} height={230} zero={false} series={[
                 { key: 'up', label: 'Upside', color: '#8a9a9f', dashed: true },
                 { key: 'down', label: 'Downside', color: '#8a9a9f', dashed: true },
-                { key: 'actual', label: 'Actual month-end cash', color: 'var(--wk-brand, #2b45e1)' },
+                { key: 'actual', label: 'Actual month-end cash', color: 'var(--wk-brand-ink, #2b45e1)' },
                 { key: 'forecast', label: `${S.name} forecast`, color: '#0998c3', dashed: true },
               ]} />
               <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 11, color: 'var(--text-muted)' }}>

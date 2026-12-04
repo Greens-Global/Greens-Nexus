@@ -211,7 +211,7 @@ export default function Health({ me }) {
                     <SectionHead title="Flagged by Readers" count={data.flags.length} />
                     {data.flags.map((f) => (
                       <div key={f.id} className="kb-row" style={{ alignItems: 'flex-start' }}>
-                        <Flag size={16} style={{ color: '#dc2626', marginTop: 3 }} />
+                        <Flag size={16} style={{ color: 'var(--dk-red-ink, #dc2626)', marginTop: 3 }} />
                         <div className="kb-grow"><div className="kb-title"><a href="#p" onClick={(e) => { e.preventDefault(); goKb('page', f.doc_id); }}>{f.title}</a> <span className="kb-meta" style={{ fontWeight: 400 }}>v{f.version}</span></div><div style={{ fontSize: 13 }}>"{f.text}"</div><div className="kb-meta">{f.user_name} · {fmtDateTime(f.created_at)}</div></div>
                         <button type="button" className="kb-btn sm" onClick={() => goKb('editor', f.doc_id)}><Pencil />Fix</button>
                         <button type="button" className="kb-btn sm" onClick={() => setNoteFor({ kind: 'flag', row: f })}><Check />Resolve</button>

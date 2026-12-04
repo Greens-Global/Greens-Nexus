@@ -49,7 +49,7 @@ export default function SidePanel({ label, title, caption = null, badges = null,
           {tabs.map((t) => (
             <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => onTab(t.key)}
               style={{ border: 'none', background: 'none', cursor: 'pointer', font: 'inherit', fontSize: 13, whiteSpace: 'nowrap', padding: '8px 10px', marginBottom: -1,
-                fontWeight: tab === t.key ? 700 : 500, color: tab === t.key ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)',
+                fontWeight: tab === t.key ? 700 : 500, color: tab === t.key ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)',
                 borderBottom: `2px solid ${tab === t.key ? 'var(--wk-brand, #2b45e1)' : 'transparent'}` }}>
               {t.label}
             </button>

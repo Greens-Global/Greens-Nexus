@@ -179,7 +179,7 @@ function CourseHome({ course, onGo, onDownload }) {
           {course.description && <p className="kb-lead-sub">{course.description}</p>}
           <div className="kb-meta">{facts}</div>
           {started && !done && <ProgressTrack value={(course.my_pct || 0) / 100} state={courseTrackState(course)} label="Course progress" valueText={`${course.my_pct || 0}% done`} style={{ marginTop: 14, maxWidth: 480 }} note={<><b>{course.my_pct || 0}%</b> done · {courseSteps(course).done} of {courseSteps(course).total} steps</>} />}
-          {course.days_overdue > 0 && <div className="kb-meta" style={{ marginTop: 8 }}><b style={{ color: '#dc2626' }}>{plural(course.days_overdue, 'day')} overdue</b> · was due {fmtDate(course.due_date)}</div>}
+          {course.days_overdue > 0 && <div className="kb-meta" style={{ marginTop: 8 }}><b style={{ color: 'var(--dk-red-ink, #dc2626)' }}>{plural(course.days_overdue, 'day')} overdue</b> · was due {fmtDate(course.due_date)}</div>}
           {course.due_date && !course.days_overdue && !done && <div className="kb-meta" style={{ marginTop: 8 }}>Due {fmtDate(course.due_date)}</div>}
         </div>
         <div className="kb-lead-side">
@@ -379,7 +379,7 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
               )}
               {(cur === 'done' || (course.my_status === 'Completed' && cur !== 'quiz' && !course.lessons.some((L) => L._id === cur))) && (
                 <section className="kb-card kb-finish">
-                  <Award size={30} style={{ color: 'var(--kb-green)' }} />
+                  <Award size={30} style={{ color: 'var(--kb-green-ink)' }} />
                   <div style={{ fontFamily: "'Inter', sans-serif", fontSize: 24, fontWeight: 700 }}>Course Completed</div>
                   <div className="kb-meta">{fmtDate(course.completed_at)}{course.quiz.score != null && course.quiz.question_count ? ` · ${course.quiz.score}%` : ''}{course.expires ? ` · valid through ${fmtDate(course.expires)}` : ''}</div>
                   {course.certificate && <><div className="kb-meta">Certificate {course.certificate.serial}</div><button type="button" className="kb-btn pri" onClick={download}><Download />Download Certificate</button></>}

@@ -253,7 +253,7 @@ export function SaveTemplateModal({ projectId: fixedProjectId = '', onClose, onS
           </div>
         </div>
 
-        {err && <div style={{ fontSize: 13, color: NX.red }}>{err}</div>}
+        {err && <div style={{ fontSize: 13, color: NX.redInk }}>{err}</div>}
       </div>
     </Modal>
   );
@@ -408,7 +408,7 @@ export function DuplicateProjectModal({ project, onClose, onCreated }) {
           <div style={{ marginTop: 8 }}><PreviewLine preview={preview} projectId={project.id} blueprint={false} /></div>
         </div>
 
-        {err && <div style={{ fontSize: 13, color: NX.red }}>{err}</div>}
+        {err && <div style={{ fontSize: 13, color: NX.redInk }}>{err}</div>}
       </div>
     </Modal>
   );
@@ -498,7 +498,7 @@ function EditTemplateModal({ template, onClose }) {
             ))}
           </div>
         </div>
-        {err && <div style={{ fontSize: 13, color: NX.red }}>{err}</div>}
+        {err && <div style={{ fontSize: 13, color: NX.redInk }}>{err}</div>}
       </div>
     </Modal>
   );
@@ -529,7 +529,7 @@ function DeleteTemplateModal({ template, onClose, onConfirm }) {
           : 'Nothing has been built from it yet, and no project is affected.'}
         {' '}If you want it out of the way but recoverable, archive it instead.
       </p>
-      {err && <div style={{ marginTop: 10, fontSize: 13, color: NX.red }}>{err}</div>}
+      {err && <div style={{ marginTop: 10, fontSize: 13, color: NX.redInk }}>{err}</div>}
     </Modal>
   );
 }
@@ -648,7 +648,7 @@ function TemplateList({ rows, isMobile, nameOf, recapturing, onRecapture, onEdit
                         style={{ ...btn('ghost'), padding: 5, borderRadius: 7, opacity: busy ? 0.5 : 1 }}><RefreshCw size={13} /></button>
                     )}
                     <button title="Edit Template" onClick={() => onEdit(t)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>
-                    <button title="Delete Template" onClick={() => onDelete(t)} style={{ ...btn('ghost'), padding: 5, color: NX.red, borderRadius: 7 }}><Trash2 size={13} /></button>
+                    <button title="Delete Template" onClick={() => onDelete(t)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>
                     <button title="Use Template" style={{ ...btn('primary'), marginLeft: 6, padding: '6px 11px', fontSize: 13 }}
                       onClick={() => onUse(t)}><Copy size={13} />Use</button>
                   </div>
@@ -779,7 +779,7 @@ export default function TemplatesView({ onNavigate }) {
                           </button>
                         )}
                         <button title="Edit Template" onClick={() => setEditing(t)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>
-                        <button title="Delete Template" onClick={() => setDeleting(t)} style={{ ...btn('ghost'), padding: 5, color: NX.red, borderRadius: 7 }}><Trash2 size={13} /></button>
+                        <button title="Delete Template" onClick={() => setDeleting(t)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>
                       </div>
                     </div>
 
@@ -794,7 +794,7 @@ export default function TemplatesView({ onNavigate }) {
                           Saved in an older format, so it carries no custom fields or statuses.
                           {t.sourceProjectId ? (
                             <button onClick={() => recapture(t)} disabled={recapturing === t.id}
-                              style={{ border: 'none', background: 'none', padding: 0, marginLeft: 4, color: NX.blue, fontWeight: 700, fontSize: 12, cursor: 'pointer', fontFamily: FONT }}>
+                              style={{ border: 'none', background: 'none', padding: 0, marginLeft: 4, color: NX.blueInk, fontWeight: 700, fontSize: 12, cursor: 'pointer', fontFamily: FONT }}>
                               {recapturing === t.id ? 'Re-capturing…' : 'Re-capture it'}
                             </button>
                           ) : ' Save the project as a template again to refresh it.'}

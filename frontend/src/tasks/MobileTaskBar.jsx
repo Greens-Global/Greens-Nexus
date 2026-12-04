@@ -131,7 +131,7 @@ export default function MobileTaskBar({ views, view, setView, onCreate, filterSh
         boxShadow: '0 10px 30px rgba(0,0,0,0.22)', display: 'flex', alignItems: 'stretch', zIndex: 2500, overflow: 'hidden',
       }}>
         {/* No `filterSheet` (My Day): no filter button. */}
-        {filterSheet && <button onClick={() => setSheet('filter')} title="Filters & sort" aria-label="Filters & sort" style={{ ...seg, width: 54, color: NX.blue }}><SlidersHorizontal size={20} /></button>}
+        {filterSheet && <button onClick={() => setSheet('filter')} title="Filters & sort" aria-label="Filters & sort" style={{ ...seg, width: 54, color: NX.blueInk }}><SlidersHorizontal size={20} /></button>}
         {filterSheet && <span style={{ width: 1, background: NX.border, alignSelf: 'stretch' }} />}
         <button onClick={() => setSheet('view')} style={{ ...seg, flex: 1, gap: 6, fontSize: 15, fontWeight: 600 }}>{current?.label} <ChevronsUpDown size={16} style={{ color: NX.faint }} /></button>
         <span style={{ width: 1, background: NX.border, alignSelf: 'stretch' }} />
@@ -147,7 +147,7 @@ export default function MobileTaskBar({ views, view, setView, onCreate, filterSh
                 <button key={v.key} onClick={() => { setView(v.key); setSheet(null); }} style={{
                   display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '12px 12px', border: 'none', borderRadius: 10,
                   background: on ? NX.surface2 : 'transparent', cursor: 'pointer', fontSize: 15, fontWeight: 600, fontFamily: FONT,
-                  color: on ? NX.blue : NX.ink, textAlign: 'left',
+                  color: on ? NX.blueInk : NX.ink, textAlign: 'left',
                 }}><v.icon size={18} /> <span style={{ flex: 1 }}>{v.label}</span> {on && <Check size={16} />}</button>
               );
             })}

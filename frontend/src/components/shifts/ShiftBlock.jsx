@@ -156,7 +156,7 @@ export function ActualSheet({ at, shift: s, actual: a, text, onClose }) {
         <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 'auto' }}>{shiftTimeText(s)}</span>
       </div>
       {lines.map((ln, i) => <div key={i} style={{ fontSize: 12, color: 'var(--ink)', lineHeight: 1.4 }}>{ln}</div>)}
-      <button type="button" onClick={onClose} style={{ marginTop: 8, fontSize: 12, fontWeight: 700, color: 'var(--wk-brand)', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>Close</button>
+      <button type="button" onClick={onClose} style={{ marginTop: 8, fontSize: 12, fontWeight: 700, color: 'var(--wk-brand-ink)', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>Close</button>
     </div>
   );
 }

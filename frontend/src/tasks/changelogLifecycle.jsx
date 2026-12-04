@@ -117,7 +117,7 @@ export function RequestThread({ row, nameOf = (e) => e, onBeforeOpen }) {
         </button>
         {row.ticketCode && (
           <button type="button" onClick={() => { onBeforeOpen?.(); openRequestTicket(row.ticketId); }} title="Open the ticket this request is"
-            style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.blue }}>
+            style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.blueInk }}>
             <TicketIcon size={13} />{row.ticketCode}<ArrowRight size={12} />
           </button>
         )}
@@ -145,7 +145,7 @@ export function RequestThread({ row, nameOf = (e) => e, onBeforeOpen }) {
             <button type="button" onClick={post} disabled={!ready} aria-label="Post comment"
               style={{ ...btn('primary'), width: 38, height: 38, padding: 0, justifyContent: 'center', flexShrink: 0, opacity: ready ? 1 : 0.4 }}><Send size={15} /></button>
           </div>
-          {error && <div role="alert" style={{ fontSize: 12, color: NX.red }}>{error}</div>}
+          {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk }}>{error}</div>}
         </div>
       )}
     </div>
@@ -198,7 +198,7 @@ export function MyRequestsDialog({ onClose, onOpenEntry, nameOf }) {
               style={{ ...inputStyle, flex: '1 1 200px' }} />
             <button type="button" onClick={send} disabled={!note.trim() || sending} style={{ ...btn('primary'), opacity: note.trim() && !sending ? 1 : 0.5 }}>Send Request</button>
           </div>
-          {error && <div role="alert" style={{ marginTop: 6, fontSize: 12, color: NX.red }}>{error}</div>}
+          {error && <div role="alert" style={{ marginTop: 6, fontSize: 12, color: NX.redInk }}>{error}</div>}
         </div>
       ) : (
         <div className="nx-fill" style={{ ...card, padding: 14 }}>
@@ -224,7 +224,7 @@ export function MyRequestsDialog({ onClose, onOpenEntry, nameOf }) {
                   {r.statusNote && <div style={{ marginTop: 6, fontSize: 13, color: NX.dim }}><strong>Nexus team:</strong> {r.statusNote}</div>}
                   {r.status === 'Shipped' && r.shippedEntryId && (
                     r.shippedReleased ? (
-                      <button type="button" onClick={() => { onClose(); onOpenEntry?.(r.shippedEntryId); }} style={{ ...btn('ghost'), padding: 0, marginTop: 6, color: NX.blue, fontSize: 13 }}>
+                      <button type="button" onClick={() => { onClose(); onOpenEntry?.(r.shippedEntryId); }} style={{ ...btn('ghost'), padding: 0, marginTop: 6, color: NX.blueInk, fontSize: 13 }}>
                         Shipped In: {r.shippedTitle} <ArrowRight size={13} />
                       </button>
                     ) : <div style={{ marginTop: 6, fontSize: 13, color: NX.dim }}>Goes out with &quot;{r.shippedTitle}&quot; soon.</div>
@@ -303,7 +303,7 @@ export function IssueDialog({ entry, all, onClose, onSaved, flash }) {
   const footer = (<>
     {open && (
       <button type="button" disabled={busy} onClick={async () => await dialog.confirm('Take this issue off the update? Its bell notices go too.', { title: 'Remove Issue', confirmText: 'Remove', danger: true })
-        && run(() => api.clearChangelogIssue(entry.id), 'Issue removed.')} style={{ ...btn('ghost'), color: NX.red, marginRight: 'auto' }}>
+        && run(() => api.clearChangelogIssue(entry.id), 'Issue removed.')} style={{ ...btn('ghost'), color: NX.redInk, marginRight: 'auto' }}>
         <Trash2 size={13} />Remove
       </button>
     )}
@@ -380,7 +380,7 @@ export function DeprecationNotice({ entry }) {
   const what = dep.what || entry.title || 'This';
   const day = formatFullDate(dep.removeOn);
   return (
-    <div role="note" style={{ marginTop: 12, display: 'flex', gap: 8, borderRadius: 8, background: 'rgba(234,88,12,0.10)', color: '#9a3412', padding: '9px 12px', fontSize: 13 }}>
+    <div role="note" style={{ marginTop: 12, display: 'flex', gap: 8, borderRadius: 8, background: 'rgba(234,88,12,0.10)', color: 'var(--dk-amber-ink, #9a3412)', padding: '9px 12px', fontSize: 13 }}>
       <CalendarX size={15} style={{ flexShrink: 0, marginTop: 1 }} />
       <span>
         {d < 0 ? <><strong>{what}</strong> was removed on {day}.</> : <><strong>{what}</strong> goes away on {day} ({inDays(d)}).</>}
@@ -525,7 +525,7 @@ export function MediaEditor({ images, onImages, attachments, onAttachments }) {
         )}
       </div>
       {busy > 0 && <div role="status" style={{ marginTop: 6, fontSize: 12, color: NX.dim }}>Uploading {busy} file{busy === 1 ? '' : 's'}…</div>}
-      {error && <div role="alert" style={{ marginTop: 6, fontSize: 12, color: NX.red }}>{error}</div>}
+      {error && <div role="alert" style={{ marginTop: 6, fontSize: 12, color: NX.redInk }}>{error}</div>}
     </div>
   );
 }
@@ -541,7 +541,7 @@ export function AttachmentList({ attachments }) {
           <Paperclip size={14} style={{ color: NX.faint, flexShrink: 0 }} />
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
           <span style={{ fontSize: 12, fontWeight: 500, color: NX.faint }}>{sizeWords(a.size)}</span>
-          <Download size={14} style={{ color: NX.blue, flexShrink: 0 }} />
+          <Download size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />
         </a>
       ))}
     </div>
@@ -570,7 +570,7 @@ export function TourEditor({ value, onChange }) {
             <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 2 }}>
               <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)} style={{ ...btn('ghost'), padding: 3, opacity: i === 0 ? 0.3 : 1 }}><ChevronUp size={14} /></button>
               <button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === steps.length - 1} onClick={() => move(i, 1)} style={{ ...btn('ghost'), padding: 3, opacity: i === steps.length - 1 ? 0.3 : 1 }}><ChevronDown size={14} /></button>
-              <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => onChange(steps.filter((_, j) => j !== i))} style={{ ...btn('ghost'), padding: 3, color: NX.red }}><Trash2 size={14} /></button>
+              <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => onChange(steps.filter((_, j) => j !== i))} style={{ ...btn('ghost'), padding: 3, color: NX.redInk }}><Trash2 size={14} /></button>
             </span>
           </div>
           <input value={s.title || ''} onChange={(e) => set(i, { title: e.target.value })} placeholder="Step title, e.g. Open the new filter" aria-label={`Step ${i + 1} title`} style={{ ...inputStyle, marginBottom: 6 }} />
@@ -743,7 +743,7 @@ function TourStep({ tour, index, onBack, onNext, onClose }) {
 export function TakeTourButton({ entry, currentView = 'whats-new', style }) {
   if (!entry?.tour?.length) return null;
   return (
-    <button type="button" onClick={() => startTour(entry.id, entry.screen, currentView)} style={{ ...btn('outline'), color: NX.blue, ...style }}>
+    <button type="button" onClick={() => startTour(entry.id, entry.screen, currentView)} style={{ ...btn('outline'), color: NX.blueInk, ...style }}>
       <Compass size={14} />Take the Tour
     </button>
   );

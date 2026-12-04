@@ -196,7 +196,7 @@ export default function PackagesTab() {
                       </div>
                       {r && (
                         <button type="button" onClick={() => setAdjusting(i)} aria-label={`Adjustments on statement ${i + 1}`} title="Add-backs and notes on this statement's lines"
-                          style={{ ...icon, gap: 4, alignItems: 'center', fontSize: 12, color: it.adjustments?.length ? 'var(--wk-brand, #2b45e1)' : 'var(--text-muted)', fontWeight: it.adjustments?.length ? 700 : 400 }}>
+                          style={{ ...icon, gap: 4, alignItems: 'center', fontSize: 12, color: it.adjustments?.length ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-muted)', fontWeight: it.adjustments?.length ? 700 : 400 }}>
                           <MessageSquareText size={14} /> {it.adjustments?.length ? `${it.adjustments.length} ${it.adjustments.length === 1 ? 'adjustment' : 'adjustments'}` : 'Adjust'}
                         </button>
                       )}

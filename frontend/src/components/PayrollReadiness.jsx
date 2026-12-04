@@ -67,7 +67,7 @@ export default function PayrollReadiness({ onOpenTimecard, toastOk, toastErr, au
   return (
     <section data-testid="payroll-readiness" style={{ border: '1px solid var(--wk-line2, var(--line))', borderRadius: 12, background: 'var(--card)', padding: '12px 14px', marginBottom: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <ClipboardCheck size={16} style={{ color: 'var(--wk-brand)' }} />
+        <ClipboardCheck size={16} style={{ color: 'var(--wk-brand-ink)' }} />
         <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>Payroll Readiness</h3>
         {P && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, color: 'var(--muted)' }}>
@@ -124,7 +124,7 @@ export default function PayrollReadiness({ onOpenTimecard, toastOk, toastErr, au
             {FILTERS.map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={filter === key} onClick={() => setFilter(key)}
                 style={{ padding: '7px 12px', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: 13,
-                  fontWeight: filter === key ? 700 : 600, color: filter === key ? 'var(--wk-brand)' : 'var(--muted)', marginBottom: -1,
+                  fontWeight: filter === key ? 700 : 600, color: filter === key ? 'var(--wk-brand-ink)' : 'var(--muted)', marginBottom: -1,
                   borderBottom: filter === key ? '2px solid var(--wk-brand)' : '2px solid transparent', whiteSpace: 'nowrap' }}>{label}</button>
             ))}
           </div>

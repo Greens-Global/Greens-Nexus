@@ -71,9 +71,9 @@ export default function SendFederalFormMenu({ employee, toastOk, toastErr, onSen
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
                 {federalFormLabel(f)}
                 {busy === f.kind && <Spinner size={12} />}
-                {expired && <span style={{ fontSize: 11, fontWeight: 700, color: '#b91c1c' }}>Expired</span>}
+                {expired && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--dk-red-ink, #b91c1c)' }}>Expired</span>}
               </span>
-              {sub && <span style={{ display: 'block', fontSize: 12, color: expired ? '#b91c1c' : 'var(--muted)', marginTop: 2, lineHeight: 1.4, whiteSpace: 'normal' }}>{sub}</span>}
+              {sub && <span style={{ display: 'block', fontSize: 12, color: expired ? 'var(--dk-red-ink, #b91c1c)' : 'var(--muted)', marginTop: 2, lineHeight: 1.4, whiteSpace: 'normal' }}>{sub}</span>}
             </button>
           );
         })}

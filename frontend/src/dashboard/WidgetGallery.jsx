@@ -111,7 +111,7 @@ function ActionFields({ config, onChange }) {
                 <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--ink)', overflowWrap: 'anywhere' }}>{a.label}</span>
                 {a.hint && <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginTop: 1 }}>{a.hint}</span>}
               </span>
-              {on && <Check size={14} style={{ color: 'var(--wk-brand, hsl(var(--color-blue)))', flexShrink: 0 }} />}
+              {on && <Check size={14} style={{ color: 'var(--wk-brand-ink, hsl(var(--color-blue)))', flexShrink: 0 }} />}
             </button>
           );
         })}
@@ -159,7 +159,7 @@ function QuickActionsFields({ config, onChange }) {
               <QuickStylePreview style={st.key} />
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
                 <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{st.label}</span>
-                {on && <Check size={14} style={{ color: 'var(--wk-brand, hsl(var(--color-blue)))', flexShrink: 0 }} />}
+                {on && <Check size={14} style={{ color: 'var(--wk-brand-ink, hsl(var(--color-blue)))', flexShrink: 0 }} />}
               </span>
               <span style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.35 }}>{st.hint}</span>
             </button>
@@ -194,7 +194,7 @@ function QuickActionsFields({ config, onChange }) {
 // A thumbnail of each style: three dots for the dock, dot-over-line tiles,
 // or icon-and-line rows - so the choice is visible before it is made.
 function QuickStylePreview({ style }) {
-  const dot = (k) => <span key={k} style={{ width: 12, height: 12, borderRadius: 4, background: 'var(--wk-brand, hsl(var(--color-blue)))', opacity: .75 }} />;
+  const dot = (k) => <span key={k} style={{ width: 12, height: 12, borderRadius: 4, background: 'var(--wk-brand, hsl(var(--color-blue-solid)))', opacity: .75 }} />;
   const line = (k, w) => <span key={k} style={{ width: w, height: 3, borderRadius: 2, background: 'var(--line)' }} />;
   if (style === 'icons') return <span style={{ display: 'flex', gap: 6 }}>{[0, 1, 2, 3].map(dot)}</span>;
   if (style === 'tiles') return <span style={{ display: 'flex', gap: 8 }}>{[0, 1, 2].map(k => <span key={k} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>{dot(k)}{line(k, 14)}</span>)}</span>;

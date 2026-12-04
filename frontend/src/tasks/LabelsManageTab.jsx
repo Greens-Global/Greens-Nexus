@@ -172,7 +172,7 @@ function LabelRow({ row, busy, canMerge, color, coloring, setColoring, onRecolor
           <button type="button" disabled={busy} onClick={onMerge} title="Merge Into Another Label" aria-label={`Merge ${row.name}`} style={icon}><Merge size={16} /></button>
         )}
         <button type="button" disabled={busy} onClick={onDelete} title="Delete" aria-label={`Delete ${row.name}`}
-          style={{ ...icon, color: NX.red }}><Trash2 size={16} /></button>
+          style={{ ...icon, color: NX.redInk }}><Trash2 size={16} /></button>
       </span>
       <AnchoredMenu anchorRef={paletteRef} open={coloring} onClose={() => setColoring(false)}
         align="end" role="dialog" aria-label={`Color for ${row.name}`}
@@ -307,7 +307,7 @@ function RenameModal({ row, merge, rows, busy, company, onClose, onSave }) {
           </label>
         )}
         <div className="nx-fill" style={{ gap: 8, color: NX.dim, lineHeight: 1.5 }}>
-          {tooLong && <span role="alert" style={{ color: NX.red }}>A label can be at most 60 characters.</span>}
+          {tooLong && <span role="alert" style={{ color: NX.redInk }}>A label can be at most 60 characters.</span>}
           {target ? (
             <span>
               <strong style={{ color: NX.ink }}>{row.name}</strong> merges into <LabelPill name={target.name} size="sm" />: its {plural(row.count, 'task')} carry {target.name} instead, and it is gone from the list. {target.name} keeps its color.

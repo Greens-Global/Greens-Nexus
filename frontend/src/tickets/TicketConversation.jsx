@@ -149,7 +149,7 @@ function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, 
           <button key={k} onClick={() => setInternal(isInt)} style={{
             ...btn('ghost'), padding: '5px 10px', fontSize: 12, borderRadius: 7,
             background: internal === isInt ? (isInt ? 'rgba(245,158,11,0.16)' : 'rgba(37,99,235,0.12)') : 'transparent',
-            color: internal === isInt ? (isInt ? NX.amber : NX.blue) : NX.dim, fontWeight: internal === isInt ? 700 : 600,
+            color: internal === isInt ? (isInt ? NX.amber : NX.blueInk) : NX.dim, fontWeight: internal === isInt ? 700 : 600,
           }}>{isInt ? <Lock size={12} /> : <MessageSquare size={12} />}{lab}</button>
         ))}
       </div>}

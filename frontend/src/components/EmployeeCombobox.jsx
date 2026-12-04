@@ -75,7 +75,7 @@ export default function EmployeeCombobox({ people, value, onChange, labelFor, ti
               onMouseDown={ev => { ev.preventDefault(); pick(p); }} onMouseEnter={() => setHi(i)}
               style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 12px', border: 'none', cursor: 'pointer',
                 background: i === hi ? 'var(--mist)' : 'none', fontSize: 13, fontFamily: 'Inter,sans-serif',
-                fontWeight: p.email === value ? 700 : 500, color: p.email === value ? 'var(--wk-brand, var(--ink))' : 'var(--ink)',
+                fontWeight: p.email === value ? 700 : 500, color: p.email === value ? 'var(--wk-brand-ink, var(--ink))' : 'var(--ink)',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {label(p)}
             </button>

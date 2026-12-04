@@ -456,7 +456,7 @@ export default function PropertyWalkthrough({ onClose, property = null, onDone =
         <fieldset disabled={unconfirmed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: unconfirmed ? 0.65 : 1 }}>
           <div style={{ display: 'grid', gridTemplateColumns: isMobile || !takesProperty ? '1fr' : '1fr 1fr', gap: 12 }}>
             <div style={fieldStyle}>
-              <label style={labelStyle}>Team <span style={{ color: NX.red }}>*</span></label>
+              <label style={labelStyle}>Team <span style={{ color: NX.redInk }}>*</span></label>
               <TicketSelect value={deptId} onChange={(v) => { setDeptId(v); setFormError(''); setLines((ls) => ls.map((l) => ({ ...l, application: '', otherText: '' }))); }}
                 placeholder={depts === null ? 'Loading…' : 'Select team'} searchPlaceholder="Search teams…"
                 emptyText={property ? 'No building or site team is set up for tickets.' : 'No team is set up for tickets.'}
@@ -493,7 +493,7 @@ export default function PropertyWalkthrough({ onClose, property = null, onDone =
 
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 1fr', gap: 10, marginTop: 6 }}>
                 <div>
-                  <label style={labelStyle}>What Is It? <span style={{ color: NX.red }}>*</span></label>
+                  <label style={labelStyle}>What Is It? <span style={{ color: NX.redInk }}>*</span></label>
                   {group ? (
                     <TicketSelect value={l.application} invalid={!!err(l, 'application')} searchPlaceholder="Search…"
                       onChange={(v) => { patch(l.key, { application: v }); clearErr(l.key, 'application'); }}
@@ -561,7 +561,7 @@ export default function PropertyWalkthrough({ onClose, property = null, onDone =
                     {c.status === 'uploading' && <span style={{ color: NX.dim }}>Uploading…</span>}
                     {c.status === 'failed' && (
                       <button type="button" title="Retry upload" aria-label="Retry upload" onClick={() => retryClip(l.key, c)}
-                        style={{ ...btn('ghost'), padding: 4, color: NX.red }}><RotateCcw size={14} /></button>
+                        style={{ ...btn('ghost'), padding: 4, color: NX.redInk }}><RotateCcw size={14} /></button>
                     )}
                     <button type="button" title={c.kind === 'video' ? 'Remove Video' : 'Remove Voice Note'} aria-label={c.kind === 'video' ? 'Remove Video' : 'Remove Voice Note'}
                       onClick={() => patch(l.key, { clips: l.clips.filter((x) => x.id !== c.id) })} style={{ ...btn('ghost'), padding: 4, color: NX.dim }}><X size={14} /></button>

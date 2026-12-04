@@ -129,7 +129,7 @@ export function TicketPeopleMultiSelect({ value, onChange, options, placeholder 
           <span style={{ fontWeight: 600 }}>{o.label}</span>
           {o.desc && <span style={{ fontSize: 12, color: NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.desc}</span>}
         </span>
-        {on && <Check size={14} style={{ color: NX.blue, flexShrink: 0 }} />}
+        {on && <Check size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />}
       </div>
     );
   };
@@ -226,7 +226,7 @@ export function TypeFieldInput({ field: f, value, onChange, people, projects, in
         const on = value === o;
         return <button type="button" key={o} onClick={() => onChange(on ? '' : o)} style={{
           ...btn('ghost'), padding: '5px 11px', fontSize: 13, borderRadius: 20, border: `1px solid ${on ? NX.blue : NX.border}`,
-          background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blue : NX.dim, fontWeight: on ? 700 : 600,
+          background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blueInk : NX.dim, fontWeight: on ? 700 : 600,
         }}>{o}</button>;
       })}
     </div>
@@ -260,7 +260,7 @@ export function TypeFieldInput({ field: f, value, onChange, people, projects, in
           const on = arr.includes(o);
           return <button type="button" key={o} onClick={() => onChange(on ? arr.filter((x) => x !== o) : [...arr, o])} style={{
             ...btn('ghost'), padding: '5px 11px', fontSize: 13, borderRadius: 20, border: `1px solid ${on ? NX.blue : NX.border}`,
-            background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blue : NX.dim, fontWeight: on ? 700 : 600,
+            background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blueInk : NX.dim, fontWeight: on ? 700 : 600,
           }}>{o}</button>;
         })}
       </div>

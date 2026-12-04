@@ -80,8 +80,8 @@ export function TicketMapSpotCard({ ticketId, propertyId, onOpenMap = null }) {
         <div style={head}><MapPin size={14} aria-hidden="true" />Location on Map</div>
         <div style={{ fontWeight: 700, marginTop: 4 }}>{spot.propertyName || spot.modelName || 'Property'}</div>
         <div>{spot.place || 'On the site'}</div>
-        <div style={{ color: NX.faint, fontSize: 12 }}>{shapeWord(spot)}{ll ? <> · <a href={`https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: NX.blue }}>{ll}</a></> : null}</div>
-        {spot.photo && spot.mapImage ? <a href={spot.mapImage} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: NX.blue }}>View the Marked Map</a> : null}
+        <div style={{ color: NX.faint, fontSize: 12 }}>{shapeWord(spot)}{ll ? <> · <a href={`https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: NX.blueInk }}>{ll}</a></> : null}</div>
+        {spot.photo && spot.mapImage ? <a href={spot.mapImage} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: NX.blueInk }}>View the Marked Map</a> : null}
         <div style={{ marginTop: 8 }}>
           <button type="button" style={{ ...btn('outline'), padding: '5px 12px', fontSize: 13 }} onClick={() => { openSpotOnMap(spot, canOps); onOpenMap?.(); }}>Open on Map</button>
         </div>

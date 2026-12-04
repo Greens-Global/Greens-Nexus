@@ -337,7 +337,7 @@ export function PlansAdmin({ company, toastOk, toastErr }) {
           {plans.length > 0 && (
             <Figures label="Filter Plans" value={pick} onPick={setPick}
               items={ADMIN_FILTERS.map(f => ({ key: f.key, label: f.label, n: plans.filter(f.test).length,
-                color: f.key === 'past' ? NX.red : f.key === 'proposed' ? NX.purple : f.key === 'active' ? NX.amber : '#64748b' }))} />
+                color: f.key === 'past' ? NX.redInk : f.key === 'proposed' ? NX.purpleInk : f.key === 'active' ? NX.amber : 'var(--dk-muted, #64748b)' }))} />
           )}
           {shown.length ? <PlanRows items={shown} onOpen={p => setOpen(p.id)} showPerson />
             : <div style={muted}>{pick ? 'None match - pick the figure again to show all.' : 'No improvement plans.'}</div>}

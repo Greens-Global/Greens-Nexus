@@ -26,7 +26,7 @@ export function ConditionPicker({ value, onChange }) {
           <button key={v} type="button" role="radio" aria-checked={sel} onClick={() => onChange(v)}
             style={{ flex: 1, padding: '9px 6px', borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
               border: `1px solid ${sel ? 'var(--wk-brand)' : 'var(--wk-line, var(--line))'}`,
-              background: sel ? 'var(--wk-brand-tint)' : 'var(--card)', color: sel ? 'var(--wk-brand)' : 'var(--ink)' }}>
+              background: sel ? 'var(--wk-brand-tint)' : 'var(--card)', color: sel ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>
             {label}
           </button>
         );

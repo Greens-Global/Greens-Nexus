@@ -91,7 +91,7 @@ export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, 
               style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, padding: '10px 6px', borderRadius: 10, cursor: on ? 'pointer' : 'default',
                 fontFamily: 'inherit', fontSize: 13, fontWeight: 700, opacity: on ? 1 : 0.45,
                 border: `1px solid ${kind === k ? 'var(--wk-brand)' : 'var(--wk-line2)'}`,
-                background: kind === k ? 'var(--wk-brand-tint)' : 'var(--card)', color: kind === k ? 'var(--wk-brand)' : 'var(--ink)' }}>
+                background: kind === k ? 'var(--wk-brand-tint)' : 'var(--card)', color: kind === k ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>
               <Icon size={16} /> {label}
             </button>
           ))}

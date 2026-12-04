@@ -516,7 +516,7 @@ export default function HomeView({ onNavigate, actions }) {
       <button ref={rangeRef} onClick={() => setRangeOpen((o) => !o)} style={{ ...btn('outline'), whiteSpace: 'nowrap', padding: '6px 12px', fontSize: 13 }}>{rangeDef.label} <ChevronDown size={14} style={{ color: NX.faint }} /></button>
       <AnchoredMenu anchorRef={rangeRef} open={rangeOpen} onClose={() => setRangeOpen(false)} align="end"
         style={{ width: 150, background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 4 }}>
-        {RANGES.map((r) => <button key={r.key} onClick={() => { setRange(r.key); setRangeOpen(false); }} style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', color: range === r.key ? NX.blue : NX.ink }}>{r.label}</button>)}
+        {RANGES.map((r) => <button key={r.key} onClick={() => { setRange(r.key); setRangeOpen(false); }} style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', color: range === r.key ? NX.blueInk : NX.ink }}>{r.label}</button>)}
       </AnchoredMenu>
     </div>
   );
@@ -609,7 +609,7 @@ export default function HomeView({ onNavigate, actions }) {
             return (
               <button key={t} type="button" role="tab" aria-selected={on} aria-controls="home-tasks-panel" tabIndex={on || (pick && t === tab) ? 0 : -1} data-tab={t}
                 onClick={() => { setPick(null); setTab(t); }}
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '0 0 8px', borderBottom: `2px solid ${on ? NX.blue : 'transparent'}`, color: on ? NX.blue : NX.dim, fontFamily: FONT, fontWeight: 600 }}>
+                style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '0 0 8px', borderBottom: `2px solid ${on ? NX.blue : 'transparent'}`, color: on ? NX.blueInk : NX.dim, fontFamily: FONT, fontWeight: 600 }}>
                 {t}{n > 0 ? ` (${n})` : ''}
               </button>
             );
@@ -617,10 +617,10 @@ export default function HomeView({ onNavigate, actions }) {
         </div>
         {pick && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 6px 3px 10px', borderRadius: 999, background: `${NX.blue}1a`, color: NX.blue, fontSize: 13, fontWeight: 600 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 6px 3px 10px', borderRadius: 999, background: `${NX.blue}1a`, color: NX.blueInk, fontSize: 13, fontWeight: 600 }}>
               {pickLabel}
               <button type="button" onClick={() => setPick(null)} aria-label="Clear Filter" title="Clear Filter"
-                style={{ ...btn('ghost'), padding: 2, color: NX.blue, borderRadius: '50%' }}><X size={13} /></button>
+                style={{ ...btn('ghost'), padding: 2, color: NX.blueInk, borderRadius: '50%' }}><X size={13} /></button>
             </span>
           </div>
         )}
@@ -658,7 +658,7 @@ export default function HomeView({ onNavigate, actions }) {
         ) : (
           <button onClick={() => setCreating(true)} style={{ ...btn('ghost'), padding: '6px 0', color: NX.dim, fontSize: 13, fontWeight: 500 }}><Plus size={15} /> Create Task</button>
         )}
-        {createError && <div role="alert" style={{ fontSize: 13, color: NX.red, padding: '2px 0 6px' }}>{createError}</div>}
+        {createError && <div role="alert" style={{ fontSize: 13, color: NX.redInk, padding: '2px 0 6px' }}>{createError}</div>}
         {addedNote && <div role="status" style={{ fontSize: 13, color: NX.green, fontWeight: 600, padding: '2px 0 6px' }}>{addedNote}</div>}
         {several && (
           <AddSeveralModal defaults={{ text: several.text, dueOn: several.dueOn, assigneeIds: myEmail ? [myEmail] : [], source: 'paste' }}

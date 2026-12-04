@@ -67,10 +67,10 @@ const tdNum = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', w
 const inline = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' };
 const muted = { color: 'var(--text-muted)', fontSize: 12 };
 const note = { margin: 0, padding: '8px 12px 12px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 };
-const seg = (on) => ({ ...control, cursor: 'pointer', fontWeight: on ? 700 : 400, color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)', borderColor: on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)' });
+const seg = (on) => ({ ...control, cursor: 'pointer', fontWeight: on ? 700 : 400, color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', borderColor: on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)' });
 const plainBtn = { border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'inherit' };
 const drillBtn = { ...plainBtn, textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 3 };
-const linkBtn = { ...plainBtn, color: 'var(--wk-brand, #2b45e1)', textDecoration: 'underline', textUnderlineOffset: 3 };
+const linkBtn = { ...plainBtn, color: 'var(--wk-brand-ink, #2b45e1)', textDecoration: 'underline', textUnderlineOffset: 3 };
 
 const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 // The year so far, as Intacct's "Year Ending 12/31" column reads it.
@@ -416,7 +416,7 @@ export default function CompensationReport() {
           </BarMore>
         </div>
         {/* Its own line on purpose: the bar does not count it as wrapping. */}
-        {rangeError && <div className="acct-bar-break" style={{ width: '100%', fontSize: '0.75rem', color: '#b91c1c' }}>{rangeError}</div>}
+        {rangeError && <div className="acct-bar-break" style={{ width: '100%', fontSize: '0.75rem', color: 'var(--dk-red-ink, #b91c1c)' }}>{rangeError}</div>}
       </ControlBar>
 
       {state.stepUp ? (
@@ -660,7 +660,7 @@ function StatementPanel({ panel, curLabel, priorLabel, onClose, onLines, exportI
       const open = !folded.has(id);
       return (
         <td style={{ ...td, paddingLeft: pad - 2, paddingTop: r.kind === 'section' ? 10 : 6 }}>
-          <button type="button" style={{ ...plainBtn, display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: 'var(--wk-brand, #2b45e1)' }}
+          <button type="button" style={{ ...plainBtn, display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: 'var(--wk-brand-ink, #2b45e1)' }}
             aria-expanded={open} onClick={() => toggle(id)} title={open ? `Fold ${r.label}` : `Open ${r.label}`}>
             {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}{r.label}
           </button>

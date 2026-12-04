@@ -150,7 +150,7 @@ function UnscheduledPane({
         </div>
       )}
       {clearTarget && (
-        <div role="status" style={{ margin: sheet ? '0 0 8px' : '0 12px 8px', padding: '8px 10px', borderRadius: 10, border: `1.5px dashed ${hot ? NX.primary : NX.border}`, fontSize: 12, color: hot ? NX.primary : NX.dim, textAlign: 'center' }}>
+        <div role="status" style={{ margin: sheet ? '0 0 8px' : '0 12px 8px', padding: '8px 10px', borderRadius: 10, border: `1.5px dashed ${hot ? NX.primary : NX.border}`, fontSize: 12, color: hot ? NX.primaryInk : NX.dim, textAlign: 'center' }}>
           Drop here to remove the due date
         </div>
       )}

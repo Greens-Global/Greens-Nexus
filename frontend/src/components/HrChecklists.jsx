@@ -158,7 +158,7 @@ export function WarnNote({ children, block = false }) {
 function Avatar({ name, empty }) {
   return (
     <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700,
-      background: empty ? 'var(--warn-bg)' : 'var(--wk-brand-tint)', color: empty ? 'var(--warn-fg)' : 'var(--wk-brand)', border: empty ? '1.5px dashed var(--warn-fg)' : 'none' }}>
+      background: empty ? 'var(--warn-bg)' : 'var(--wk-brand-tint)', color: empty ? 'var(--warn-fg)' : 'var(--wk-brand-ink)', border: empty ? '1.5px dashed var(--warn-fg)' : 'none' }}>
       {empty ? '?' : initials(name)}
     </span>
   );
@@ -232,7 +232,7 @@ function StepRow({ step, canEdit, canAct, people, roleOwners = [], onChanged, to
             {late && pill(STEP_META.overdue)}
             {step.status === 'na' && pill(STEP_META.na)}
             {conds.length > 0 && !closed && (
-              <span title={`Nexus marks this done by itself when: ${conds.map(c => lowerFirst(c.label)).join(' or ')}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600, color: 'var(--wk-brand)' }}>
+              <span title={`Nexus marks this done by itself when: ${conds.map(c => lowerFirst(c.label)).join(' or ')}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600, color: 'var(--wk-brand-ink)' }}>
                 <Sparkles size={11} /> Auto-Ticks
               </span>
             )}
@@ -263,7 +263,7 @@ function StepRow({ step, canEdit, canAct, people, roleOwners = [], onChanged, to
         <div style={{ padding: '0 12px 12px 42px', display: 'grid', gap: 10 }}>
           {step.hint && <div style={{ fontSize: 13, color: 'var(--wk-dim)', lineHeight: 1.55, maxWidth: '70ch' }}>{step.hint}</div>}
           {conds.length > 0 && !closed && (
-            <div style={{ fontSize: 12, color: 'var(--wk-brand)', display: 'grid', gap: 3 }}>
+            <div style={{ fontSize: 12, color: 'var(--wk-brand-ink)', display: 'grid', gap: 3 }}>
               <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Sparkles size={12} /> {conds.length === 1 ? 'Nexus marks this done by itself when:' : 'Nexus marks this done by itself when any one of these is true:'}</span>
               <ul style={{ margin: 0, paddingLeft: 36 }}>{conds.map(c => <li key={c.value}>{lowerFirst(c.label)}</li>)}</ul>
             </div>
@@ -359,7 +359,7 @@ function PhaseBlock({ phase, isLast, state, defaultOpen, renderStep }) {
             {done}/{phase.steps.length}
           </span>
           {late > 0 && pill({ label: `${late} Overdue`, ...STEP_META.overdue })}
-          {state === 'current' && <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-brand)' }}>Current</span>}
+          {state === 'current' && <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink)' }}>Current</span>}
           <span style={{ flex: 1 }} />
           {open ? <ChevronDown size={16} color="var(--wk-faint)" /> : <ChevronRight size={16} color="var(--wk-faint)" />}
         </button>
@@ -843,7 +843,7 @@ export function ChecklistBoard({ entities = [], onOpen }) {
               onMouseLeave={e => { e.currentTarget.style.background = 'none'; }}>
               {/* Who */}
               <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 220px', minWidth: 0 }}>
-                <span style={{ width: 34, height: 34, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)' }}>
+                <span style={{ width: 34, height: 34, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)' }}>
                   {initials(r.name)}
                 </span>
                 <span style={{ minWidth: 0, display: 'grid', gap: 1 }}>
@@ -1133,7 +1133,7 @@ function signalHint(signal, meta) {
 }
 const tag = (text, tone) => (
   <span style={{ fontSize: 12, fontWeight: 600, padding: '2px 8px', borderRadius: 5, whiteSpace: 'nowrap',
-    background: tone === 'brand' ? 'var(--wk-brand-tint)' : 'var(--wk-hover)', color: tone === 'brand' ? 'var(--wk-brand)' : 'var(--wk-dim)' }}>{text}</span>
+    background: tone === 'brand' ? 'var(--wk-brand-tint)' : 'var(--wk-hover)', color: tone === 'brand' ? 'var(--wk-brand-ink)' : 'var(--wk-dim)' }}>{text}</span>
 );
 
 function TemplateRowEditor({ r, i, total, kind, meta, set, move, remove, setApplies, onDone }) {
@@ -1169,7 +1169,7 @@ function TemplateRowEditor({ r, i, total, kind, meta, set, move, remove, setAppl
             <input type="checkbox" checked={!!r.bd} onChange={e => set(i, { bd: e.target.checked })} /> Business days
           </label>
         )}
-        <span style={{ fontSize: 13, color: 'var(--wk-brand)', fontWeight: 600, paddingBottom: 8 }}>{timingText(r, kind)}</span>
+        <span style={{ fontSize: 13, color: 'var(--wk-brand-ink)', fontWeight: 600, paddingBottom: 8 }}>{timingText(r, kind)}</span>
       </div>
       {/* Who gets this step: searchable dropdowns, every country in the world
           (Pranshu, Oct 20 - it was US / India checkboxes). Nothing picked = everyone. */}
@@ -1346,7 +1346,7 @@ function TemplateEditor({ template, meta, entityId, onSaved, toastOk, toastErr, 
       {picked.size > 0 && (
         <div role="toolbar" aria-label="Selected steps" style={{ position: 'sticky', top: 8, zIndex: 6, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14,
           padding: '9px 12px', borderRadius: 'var(--wk-r)', background: 'var(--wk-brand-tint)', border: '1px solid var(--wk-brand)', boxShadow: 'var(--wk-shadow)' }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)' }}>{picked.size} step{picked.size === 1 ? '' : 's'} selected</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)' }}>{picked.size} step{picked.size === 1 ? '' : 's'} selected</span>
           <span style={{ flex: 1 }} />
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--wk-ink)' }}>
             <UserCog size={14} /> Change Owner To
@@ -1382,12 +1382,12 @@ function TemplateEditor({ template, meta, entityId, onSaved, toastOk, toastErr, 
               </span>
               <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--wk-ink)' }}>{p.name}</span>
               <button onClick={() => renamePhase(p.name)} aria-label={`Rename phase ${p.name}`} title="Rename this phase"
-                style={{ background: 'none', border: 'none', padding: 3, cursor: 'pointer', color: 'var(--wk-brand)', display: 'inline-flex' }}>
+                style={{ background: 'none', border: 'none', padding: 3, cursor: 'pointer', color: 'var(--wk-brand-ink)', display: 'inline-flex' }}>
                 <Pencil size={13} />
               </button>
               <span style={{ fontSize: 12, color: 'var(--wk-dim)', fontWeight: 600 }}>{p.rows.length} step{p.rows.length === 1 ? '' : 's'}</span>
               <span style={{ flex: 1 }} />
-              <button onClick={() => addStep(p.name)} style={{ ...ghostBtn, background: 'var(--wk-card)', borderColor: 'var(--wk-card)', color: 'var(--wk-brand)', padding: '4px 10px' }}><Plus size={13} /> Add Step</button>
+              <button onClick={() => addStep(p.name)} style={{ ...ghostBtn, background: 'var(--wk-card)', borderColor: 'var(--wk-card)', color: 'var(--wk-brand-ink)', padding: '4px 10px' }}><Plus size={13} /> Add Step</button>
             </div>
             {/* Its steps, indented under the band on a thin guide line. */}
             <div style={{ marginLeft: 19, paddingLeft: 14, borderLeft: '1px solid var(--wk-line)', marginTop: 4 }}>
@@ -1405,7 +1405,7 @@ function TemplateEditor({ template, meta, entityId, onSaved, toastOk, toastErr, 
                       <span style={{ fontSize: 13, fontWeight: 600, color: r.title ? 'var(--wk-ink)' : 'var(--wk-red)' }}>{r.title || 'Untitled Step'}</span>
                       {r.hint && <span style={{ fontSize: 12, color: 'var(--wk-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.hint}</span>}
                       {sigList(r.signal).length > 0 && (
-                        <span style={{ fontSize: 12, color: 'var(--wk-brand)', display: 'inline-flex', alignItems: 'flex-start', gap: 4 }}>
+                        <span style={{ fontSize: 12, color: 'var(--wk-brand-ink)', display: 'inline-flex', alignItems: 'flex-start', gap: 4 }}>
                           <Sparkles size={11} style={{ flexShrink: 0, marginTop: 3 }} /> Auto-ticks when: {sigList(r.signal).map(x => signalHint(x, meta)).join(' or ')}
                         </span>
                       )}

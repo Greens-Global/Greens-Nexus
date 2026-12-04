@@ -91,7 +91,7 @@ export function ValuationWidget() {
         <Tile label="Equity" value={m(v.equity, { compact: true })} subColor={toneColor(v.equity >= 0)} />
         <Tile label="Loan to value" value={pctTxt(v.ltv, 0)} sub={<Chip tone={v.ltvTone === 'High' ? 'bad' : v.ltvTone === 'Moderate' ? 'wait' : 'ok'}>{v.ltvTone}</Chip>} />
       </div>
-      <Meter segments={[{ share: v.ltv, color: v.ltv > 0.7 ? BAD : v.ltv > 0.6 ? WARN :'var(--wk-brand, #2b45e1)' }]} />
+      <Meter segments={[{ share: v.ltv, color: v.ltv > 0.7 ? BAD : v.ltv > 0.6 ? WARN :'var(--wk-brand-ink, #2b45e1)' }]} />
       <div className="req-table-wrapper">
         <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><th>Asset Class</th><th style={num}>T12 NOI</th><th style={num}>Cap Rate</th><th style={num}>Value</th></tr></thead>

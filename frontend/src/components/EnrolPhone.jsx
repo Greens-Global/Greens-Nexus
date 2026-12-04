@@ -97,7 +97,7 @@ export default function EnrolPhone({ employees = [], onClose, toastErr }) {
             <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginTop: 12 }}>Server URL (baked into the QR)</label>
             <input className="form-input" value={serverUrl} onChange={e => setServerUrl(e.target.value)}
               style={{ width: '100%', marginTop: 4, fontSize: 13 }} />
-            {err && <p style={{ fontSize: 12, color: '#b91c1c', margin: '10px 0 0' }}>{err}</p>}
+            {err && <p style={{ fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)', margin: '10px 0 0' }}>{err}</p>}
             <button className="primary-btn" onClick={enrol} disabled={busy}
               style={{ marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               {busy ? <Spinner size={13} /> : <KeyRound size={13} />}
@@ -138,7 +138,7 @@ export default function EnrolPhone({ employees = [], onClose, toastErr }) {
                 <span style={{ flex: 1, fontSize: 13 }}>{d.name || d.email}</span>
                 <span style={{ fontSize: 11, color: 'var(--muted)' }}>{d.lastSeen ? `seen ${formatDate(d.lastSeen.slice(0, 10))}` : 'never seen'}</span>
                 <button onClick={() => revoke(d.id)} title="Revoke"
-                  style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: '#b91c1c', padding: '3px 8px', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                  style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'var(--dk-red-ink, #b91c1c)', padding: '3px 8px', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                   <Ban size={12} /> Revoke
                 </button>
               </div>

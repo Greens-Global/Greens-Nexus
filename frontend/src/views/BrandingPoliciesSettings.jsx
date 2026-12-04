@@ -449,7 +449,7 @@ export function SignInPolicyPanel({ toastOk, toastErr }) {
                 {[['not_accepted', 'Not Accepted'], ['accepted', 'Accepted']].map(([k, l]) => (
                   <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setShowAll(false); }}
                     style={{ padding: '7px 12px', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, marginBottom: -1,
-                      color: tab === k ? 'var(--wk-brand)' : 'var(--muted)', borderBottom: `2px solid ${tab === k ? 'var(--wk-brand)' : 'transparent'}` }}>
+                      color: tab === k ? 'var(--wk-brand-ink)' : 'var(--muted)', borderBottom: `2px solid ${tab === k ? 'var(--wk-brand)' : 'transparent'}` }}>
                     {l} ({lists[k].length})
                   </button>
                 ))}

@@ -188,14 +188,14 @@ export default function GeofencePunchModal({ email, name, start, end, onClose, f
           </div>
         </div>
         <div style={{ padding: '0 20px 16px', overflowY: 'auto' }}>
-          {error && <div style={{ color: '#dc2626', fontSize: 13, padding: '10px 0' }}>{error}</div>}
+          {error && <div style={{ color: 'var(--dk-red-ink, #dc2626)', fontSize: 13, padding: '10px 0' }}>{error}</div>}
           {!data && !error && <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="inline" /></div>}
           <div ref={mapEl} style={{ height: 'min(480px, 48vh)', borderRadius: 10, border: '1px solid var(--line)', display: data ? 'block' : 'none' }} />
           {data && (focused || onEditSite) && (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, fontSize: 13, padding: '8px 12px', marginBottom: 10, borderRadius: 10, background: 'var(--wk-brand-tint, rgba(43,69,225,0.08))', color: 'var(--ink)' }}>
               <span style={{ flex: 1, minWidth: 200 }}>
                 {focused ? <>Showing {focusLabel || 'this shift'}.</> : <>Showing every punch in the period.</>}
-                {focusNoGps && <span style={{ color: '#b91c1c', fontWeight: 600 }}> No GPS was captured for this punch, so there is no pin to show.</span>}
+                {focusNoGps && <span style={{ color: 'var(--dk-red-ink, #b91c1c)', fontWeight: 600 }}> No GPS was captured for this punch, so there is no pin to show.</span>}
               </span>
               {focused && <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={showAll}>Show All Punches</button>}
               {onEditSite && <button type="button" className="primary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={onEditSite}>Change Location</button>}
@@ -236,7 +236,7 @@ export default function GeofencePunchModal({ email, name, start, end, onClose, f
                           <td style={{ ...td, maxWidth: 320 }}>{where}{out && addresses[p.id] ? <div style={{ fontSize: 11, color: 'var(--muted)' }}>{distText(p.distanceM)} from {p.workSiteName || 'the nearest site'}</div> : null}</td>
                           <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{p.lat ? Number(p.lat).toFixed(5) : '-'}</td>
                           <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{p.lng ? Number(p.lng).toFixed(5) : '-'}</td>
-                          <td style={{ ...td, color: '#2563eb', fontWeight: 700 }}>{p.lat ? formatAccuracy(p.accuracyM) : '-'}</td>
+                          <td style={{ ...td, color: 'var(--dk-blue-ink, #2563eb)', fontWeight: 700 }}>{p.lat ? formatAccuracy(p.accuracyM) : '-'}</td>
                         </tr>
                       );
                     })}

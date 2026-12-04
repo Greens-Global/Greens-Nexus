@@ -96,7 +96,7 @@ function PolicySwitch({ on, onToggle }) {
   return (
     <button type="button" role="switch" aria-checked={on} onClick={onToggle}
       style={{ flexShrink: 0, width: 40, height: 22, borderRadius: 999, border: 'none', cursor: 'pointer', padding: 2,
-        background: on ? 'hsl(var(--color-green))' : 'var(--line)', transition: 'background .15s ease' }}>
+        background: on ? 'hsl(var(--color-green-solid))' : 'var(--line)', transition: 'background .15s ease' }}>
       <span style={{ display: 'block', width: 18, height: 18, borderRadius: '50%', background: '#fff',
         transform: on ? 'translateX(18px)' : 'translateX(0)', transition: 'transform .15s ease', boxShadow: '0 1px 2px rgba(0,0,0,0.25)' }} />
     </button>
@@ -203,7 +203,7 @@ export function AgentInstall() {
           <Spinner size={14} /> Loading install command…
         </div>
       ) : info === false ? (
-        <div style={{ fontSize: 13, color: '#b91c1c' }}>Could not load the install command.</div>
+        <div style={{ fontSize: 13, color: 'var(--dk-red-ink, #b91c1c)' }}>Could not load the install command.</div>
       ) : (<>
         {!info.configured && (
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: 'hsla(var(--color-orange),0.1)', border: '1px solid hsla(var(--color-orange),0.35)', borderRadius: 10, padding: '9px 12px', marginBottom: 10 }}>
@@ -302,7 +302,7 @@ export function AgentInstall() {
               )}
             </div>
             <button onClick={() => revoke(d.id)} title="Revoke this computer's token (disable it, keep the PC)"
-              style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: '#b91c1c', padding: '3px 8px', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, flexShrink: 0 }}>
+              style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'var(--dk-red-ink, #b91c1c)', padding: '3px 8px', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, flexShrink: 0 }}>
               <Ban size={12} /> Revoke
             </button>
             <button onClick={() => remove(d.id, d.deviceName)} title="Remove this entry (after uninstalling / decommissioning)"
@@ -445,7 +445,7 @@ function LiveCoverage({ onOpenPerson }) {
           <Spinner size={14} /> Loading…
         </div>
       ) : data === false ? (
-        <div style={{ fontSize: 13, color: '#b91c1c' }}>Could not load coverage.</div>
+        <div style={{ fontSize: 13, color: 'var(--dk-red-ink, #b91c1c)' }}>Could not load coverage.</div>
       ) : people.length === 0 ? (
         <div style={{ fontSize: 13, color: 'var(--muted)' }}>{everyone.length ? 'No one in this view is clocked in right now.' : 'No one is clocked in right now.'}</div>
       ) : people.map(p => {
@@ -579,7 +579,7 @@ export function MonitoringPolicy({ companyId }) {
             {savingPolicy ? <Spinner size={13} /> : <Check size={13} />} Save policy
           </button>
           {policyMsg && (
-            <span style={{ fontSize: 12, fontWeight: 600, color: policyMsg.ok ? 'hsl(var(--color-green))' : '#b91c1c' }}>{policyMsg.text}</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: policyMsg.ok ? 'hsl(var(--color-green))' : 'var(--dk-red-ink, #b91c1c)' }}>{policyMsg.text}</span>
           )}
         </div>
       </>)}

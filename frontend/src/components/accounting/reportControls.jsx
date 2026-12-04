@@ -40,7 +40,7 @@ export const control = {
 const button = (active) => ({
   ...control, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', maxWidth: 300, whiteSpace: 'nowrap',
   border: `1px solid ${active ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`,
-  color: active ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)', fontWeight: active ? 600 : 400,
+  color: active ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', fontWeight: active ? 600 : 400,
 });
 // Where it sits is PopoverPanel's job; this is only how it looks.
 const panel = (width) => ({
@@ -162,7 +162,7 @@ function OptionList({ options, value, onChange, onPick, onFree, placeholder, emp
         {loading && <SkeletonBlocks count={3} />}
         {allLabel && !q.trim() && (
           <button type="button" style={row(!value.length)} onClick={() => onChange([])}>
-            <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{!value.length ? <Check size={14} /> : null}</span>
+            <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{!value.length ? <Check size={14} /> : null}</span>
             <span style={{ flex: 1, fontWeight: 600 }}>{allLabel}</span>
           </button>
         )}
@@ -183,7 +183,7 @@ function OptionList({ options, value, onChange, onPick, onFree, placeholder, emp
               <button type="button" role="option" aria-selected={on} data-opt-index={i} disabled={o.dim} tabIndex={-1}
                 style={{ ...row(on), ...(i === active ? { outline: '2px solid var(--wk-brand, #2b45e1)', outlineOffset: -2 } : {}), ...(o.dim ? { opacity: 0.5, cursor: 'default' } : {}) }}
                 onClick={() => toggle(o.code)} onMouseMove={() => { if (!o.dim && active !== i && active >= 0) setActive(i); }}>
-                <span style={{ width: 14, flexShrink: 0, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{on ? <Check size={14} /> : null}</span>
+                <span style={{ width: 14, flexShrink: 0, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{on ? <Check size={14} /> : null}</span>
                 {codeFirst ? (
                   <>
                     {!o.plain && <span style={{ width: 64, flexShrink: 0, fontSize: 12, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.code}</span>}
@@ -361,7 +361,7 @@ export function MenuPicker({ options, value, onChange, ariaLabel, Icon = null, a
         {options.map((o) => (
           <button key={o.value} type="button" role="option" aria-selected={o.value === value} onClick={() => { setOpen(false); if (o.value !== value) onChange(o.value); }}
             style={{ ...row(o.value === value), padding: '7px 8px' }}>
-            <span style={{ width: 14, display: 'inline-flex', flexShrink: 0, color: 'var(--wk-brand, #2b45e1)' }}>{o.value === value && <Check size={14} />}</span>
+            <span style={{ width: 14, display: 'inline-flex', flexShrink: 0, color: 'var(--wk-brand-ink, #2b45e1)' }}>{o.value === value && <Check size={14} />}</span>
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'block', fontWeight: o.value === value ? 600 : 400 }}>{o.label}</span>
               {o.hint && <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{o.hint}</span>}
@@ -664,7 +664,7 @@ export const PAGE_SIZES = [
 
 const sectionHead = { fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 };
 const segGroup = { display: 'inline-flex', border: '1px solid var(--border-color)', borderRadius: 8, overflow: 'hidden' };
-const seg = (on) => ({ border: 'none', borderRight: '1px solid var(--border-color)', background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)', color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', font: 'inherit', fontSize: 12, fontWeight: 600, padding: '5px 10px', cursor: 'pointer' });
+const seg = (on) => ({ border: 'none', borderRight: '1px solid var(--border-color)', background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)', color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', font: 'inherit', fontSize: 12, fontWeight: 600, padding: '5px 10px', cursor: 'pointer' });
 
 export function Toggle({ checked, onChange, label, hint }) {
   return (
@@ -988,7 +988,7 @@ export function SavedReportsMenu({ reports, loading, error, activeId, onOpen, on
                 <span style={{ display: 'inline-flex', gap: 2, alignItems: 'center', paddingRight: 4 }}>
                   <button type="button" onClick={() => onShare(r, !r.shared)} aria-pressed={r.shared} aria-label={r.shared ? `Stop sharing ${r.name}` : `Share ${r.name} with the team`}
                     title={r.shared ? 'Shared with the team - click to make it yours only' : 'Share with the accounting team'}
-                    style={{ border: 'none', background: 'none', padding: 5, cursor: 'pointer', display: 'inline-flex', color: r.shared ? 'var(--wk-brand, #2b45e1)' : 'var(--text-muted)' }}>
+                    style={{ border: 'none', background: 'none', padding: 5, cursor: 'pointer', display: 'inline-flex', color: r.shared ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-muted)' }}>
                     <Users size={14} />
                   </button>
                   <HoldButton size="sm" label="Delete" doneLabel="Deleted" holdMs={HOLD_RECORD_MS} ariaLabel={`Delete ${r.name}`}
@@ -1001,7 +1001,7 @@ export function SavedReportsMenu({ reports, loading, error, activeId, onOpen, on
         </div>
         {onManage && (
           <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 6, paddingTop: 6 }}>
-            <button type="button" role="menuitem" onClick={() => { setOpen(false); onManage(); }} style={{ ...row(false), fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); onManage(); }} style={{ ...row(false), fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>
               Manage Saved Reports...
             </button>
           </div>

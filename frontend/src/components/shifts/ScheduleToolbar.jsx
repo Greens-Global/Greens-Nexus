@@ -39,7 +39,7 @@ export function DialogHead({ title, onClose }) {
 
 const ARROW = { width: 30, height: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)', borderRadius: 8,
   background: 'var(--card)', color: 'var(--ink)', cursor: 'pointer', padding: 0, flexShrink: 0 };
-const TODAY_BTN = { border: 'none', background: 'none', padding: '6px 8px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)', borderRadius: 7, whiteSpace: 'nowrap' };
+const TODAY_BTN = { border: 'none', background: 'none', padding: '6px 8px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)', borderRadius: 7, whiteSpace: 'nowrap' };
 
 export function ScheduleToolbar({ view, onView, onPrev, onNext, onToday, range, onJump, showToday = false, slide = 0, teamSwitcher = null, canManage, busy, ready,
   unsharedCount = 0, onAdd, onShare, actions, phone = false }) {
@@ -118,7 +118,7 @@ export function ScheduleToolbar({ view, onView, onPrev, onNext, onToday, range, 
           return (
             <button key={k} type="button" onClick={() => onView(k)} aria-pressed={on}
               style={{ border: 'none', padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand)' : 'var(--muted)' }}>{label}</button>
+                background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
           );
         })}
       </div>
@@ -191,7 +191,7 @@ export function ConfirmChip({ c, onNudge, compact = false }) {
         <>
           <span aria-hidden="true" style={{ color: 'var(--muted)' }}>·</span>
           <button type="button" data-confirm-nudge="" onClick={() => send(waiting, 'all')} disabled={!!busy} title={`Remind the ${waiting.length === 1 ? 'person' : `${waiting.length} people`} who have not confirmed`}
-            style={{ ...PLAIN, color: 'var(--wk-brand)' }}>Nudge</button>
+            style={{ ...PLAIN, color: 'var(--wk-brand-ink)' }}>Nudge</button>
         </>
       )}
       {open && pos && createPortal(
@@ -205,7 +205,7 @@ export function ConfirmChip({ c, onNudge, compact = false }) {
               ) : (
                 <button type="button" onClick={() => send([p], p.email)} disabled={!!busy || !onNudge} aria-label={`Nudge ${p.name}`}
                   style={{ border: '1px solid var(--line)', background: 'var(--card)', borderRadius: 7, padding: compact ? '8px 12px' : '2px 8px', minHeight: compact ? 36 : undefined,
-                    fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--wk-brand)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--wk-brand-ink)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <BellRing size={11} /> Nudge
                 </button>
               )}
@@ -257,7 +257,7 @@ export function reviewSummary(changes = [], people = 0) {
 }
 export const REASON_MAX = 300;   // the server keeps 300 (routers/timeclock publish, shift_log)
 const CHANGE_WORD = { added: 'New', changed: 'Changed', removed: 'Removed' };
-const LINKISH = { background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)', padding: 0 };
+const LINKISH = { background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)', padding: 0 };
 const TH = { textAlign: 'left', fontSize: 12, fontWeight: 700, color: 'var(--muted)', padding: '6px 10px 6px 0', borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap', position: 'sticky', top: 0, background: 'var(--card)' };
 const TD = { fontSize: 13, padding: '6px 10px 6px 0', borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 // What a person sees for one change, before and after: "7:00 AM - 3:30 PM · GSV".
@@ -493,7 +493,7 @@ export function ShareDialog({ defaultStart, defaultEnd, defaultGroupId = '', las
                       const word = warnWord(w);
                       return (
                         <div key={`${w.date}|${w.shiftId || ''}|${i}`} data-warning={word} style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '6px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
-                          <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, alignSelf: 'center', background: word === 'Heads Up' ? 'var(--muted)' : 'hsl(var(--color-orange))' }} />
+                          <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, alignSelf: 'center', background: word === 'Heads Up' ? 'var(--muted)' : 'hsl(var(--color-orange-solid))' }} />
                           <span style={{ flex: 1, minWidth: 0 }}>
                             <strong>{w.name}</strong> <span style={{ color: 'var(--muted)' }}>· {dayText(w.date)} · {word}</span>
                             <div>{w.text}</div>

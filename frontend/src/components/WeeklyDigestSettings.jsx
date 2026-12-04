@@ -138,7 +138,7 @@ export default function WeeklyDigestSettings({ toastOk, toastErr }) {
         {[['settings', 'Settings'], ['log', 'Delivery Log']].map(([k, lab]) => (
           <button key={k} onClick={() => setTab(k)} style={{
             ...btn('ghost'), fontSize: 13, fontWeight: 600, padding: '8px 12px', borderRadius: 0,
-            color: tab === k ? NX.blue : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}`,
+            color: tab === k ? NX.blueInk : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}`,
           }}>{lab}</button>
         ))}
       </div>
@@ -146,7 +146,7 @@ export default function WeeklyDigestSettings({ toastOk, toastErr }) {
       {tab === 'log' ? <DigestDeliveryLog /> : (
       <>
       {notice && (
-        <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.red }}>{notice.text}</div>
+        <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.redInk }}>{notice.text}</div>
       )}
       <div style={{ marginBottom: 16 }}>
         <label style={fieldLabel}>Mode</label>
@@ -249,7 +249,7 @@ export default function WeeklyDigestSettings({ toastOk, toastErr }) {
           </div>
         )}
 
-        {err && <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.red, margin: '12px 0 0' }}>
+        {err && <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.redInk, margin: '12px 0 0' }}>
           <AlertTriangle size={13} /> {err}
         </div>}
 
@@ -319,7 +319,7 @@ function SendTestDigest({ testRecipients }) {
         the other task buttons, since those act as the person.
       </div>
       {result && (
-        <div role="status" style={{ fontSize: 13, marginTop: 8, fontWeight: 600, color: result.ok ? 'var(--nx-tag-green-fg)' : NX.red }}>
+        <div role="status" style={{ fontSize: 13, marginTop: 8, fontWeight: 600, color: result.ok ? 'var(--nx-tag-green-fg)' : NX.redInk }}>
           {result.text}
         </div>
       )}
@@ -391,7 +391,7 @@ function DigestDeliveryLog() {
           onKeyDown={(e) => { if (e.key === 'Enter') { setOffset(0); load(); } }}
           placeholder="Filter by employee email…" style={{ ...inputStyle, width: 260, maxWidth: '100%' }} />
         <button style={btn('ghost')} onClick={() => { setOffset(0); load(); }} title="Refresh" aria-label="Refresh"><RefreshCw size={14} /></button>
-        {err && <span style={{ fontSize: 13, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk }}>{err}</span>}
         {note && <span role="status" style={{ fontSize: 13, color: 'var(--nx-tag-green-fg)', fontWeight: 600 }}>{note}</span>}
       </div>
       {rows === null ? (

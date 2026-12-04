@@ -392,7 +392,7 @@ export function SiteModelPanel({ model, mode = 'customer', images, pins = [], ti
             style={{ flex: 1, minWidth: 160, padding: '8px 11px', borderRadius: 8, border: '1px solid var(--border-color, #d9d6cc)', font: `500 14px ui-monospace, Menlo, monospace`, textTransform: 'uppercase', background: 'var(--bg-primary, #fff)', color: 'inherit' }} />
           <UnitList units={model.units || []} />
           <button type="submit" style={btnOn}>Find</button>
-          {notFound && <span role="alert" style={{ fontSize: 12, color: '#c43d2f', alignSelf: 'center' }}>{notFound}</span>}
+          {notFound && <span role="alert" style={{ fontSize: 12, color: 'var(--dk-red-ink, #c43d2f)', alignSelf: 'center' }}>{notFound}</span>}
         </form>}
         <div ref={stageRef} className="sm-stage" onPointerDown={() => setTouched(true)} onWheel={() => setTouched(true)} style={{ position: 'relative', height: fill ? undefined : typeof height === 'number' && look === 'illustrated' ? height + 80 : height, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border-color, #d9d6cc)', background: 'var(--bg-secondary, #dfe6e9)' }}>
           {!noGl && <SiteModelCompass viewerRef={viewerRef} />}
@@ -400,7 +400,7 @@ export function SiteModelPanel({ model, mode = 'customer', images, pins = [], ti
             return <div role="tooltip" style={{ position: 'absolute', left: hover.x + 12, top: hover.y - 30, pointerEvents: 'none', background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-color, #d9d6cc)', padding: '4px 8px', borderRadius: 8, boxShadow: '0 4px 14px rgba(0,0,0,0.12)', zIndex: 2, lineHeight: 1.35, maxWidth: 260 }}>
               <div style={{ font: `600 12px ui-monospace, Menlo, monospace` }}>{hover.n}{hover.f > 1 ? ` · L${hover.f}` : ''}{hu?.w && hu?.d ? <span style={{ font: `400 11px ${FONT}`, color: 'var(--text-muted, #5f6358)' }}> · {hu.w} × {hu.d} ft</span> : null}</div>
               {owner && hu && <div style={{ fontSize: 11, color: 'var(--text-muted, #5f6358)' }}>{STATUS_WORD[statusFn(hu)]}</div>}
-              {owner && hu && statusFn(hu) === 'bad' ? <div style={{ fontSize: 11, fontWeight: 600, color: '#b42318' }}>{`${hu.n}${bldg(hu.b)?.floors > 1 ? ` · Level ${hu.f}` : ''} · ${attnText(hu)}`}</div> : null}
+              {owner && hu && statusFn(hu) === 'bad' ? <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--dk-red-ink, #b42318)' }}>{`${hu.n}${bldg(hu.b)?.floors > 1 ? ` · Level ${hu.f}` : ''} · ${attnText(hu)}`}</div> : null}
               {info ? <div style={{ fontSize: 11, fontWeight: 600 }}>{info}</div> : null}
             </div>; })()}
           {marking && <MarkIssueBanner shape={marking} onShape={setMarking} top={fill ? 58 : 10} onCancel={() => { setMarking(null); viewerRef.current?.clearMark?.(); }} />}
@@ -488,11 +488,11 @@ export function SiteModelPanel({ model, mode = 'customer', images, pins = [], ti
             {owner && statusFn(u) !== 'bad' ? stacked(u).map((x) => (
               <button key={x.n} type="button" onClick={() => pickHere(x.n)} className="sm-attn-near"
                 style={{ display: 'block', margin: '6px 0 2px', padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: 12, color: 'var(--text-muted, #5f6358)', textAlign: 'left', cursor: 'pointer' }}>
-                <span style={{ color: '#b42318' }}>!</span> {x.n} {x.f < u.f ? 'below' : 'above'} on Level {x.f} needs attention: {reasonGroup(x.why, x.note)}
+                <span style={{ color: 'var(--dk-red-ink, #b42318)' }}>!</span> {x.n} {x.f < u.f ? 'below' : 'above'} on Level {x.f} needs attention: {reasonGroup(x.why, x.note)}
               </button>
             )) : null}
             {owner ? <div className="sm-unit-line" style={{ fontSize: 13, color: 'var(--text-muted, #5f6358)', margin: '2px 0 0', lineHeight: 1.45 }}>{unitLine(u)}</div> : null}
-            {owner && renderUnitExtra ? (u.gone ? <div style={{ fontSize: 12, color: '#c43d2f', marginTop: 4 }}>No longer in Cubby's inventory</div> : null) : (
+            {owner && renderUnitExtra ? (u.gone ? <div style={{ fontSize: 12, color: 'var(--dk-red-ink, #c43d2f)', marginTop: 4 }}>No longer in Cubby's inventory</div> : null) : (
             <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px', fontSize: 13, margin: '8px 0 0' }}>
               {!owner && <>
               <dt style={{ color: 'var(--text-muted, #5f6358)' }}>Type</dt><dd style={{ margin: 0 }}>{unitKindLabel(u)}</dd>
@@ -502,7 +502,7 @@ export function SiteModelPanel({ model, mode = 'customer', images, pins = [], ti
               </>}
               {owner && !renderUnitExtra && statusFn(u) !== 'leased' && <><dt style={{ color: 'var(--text-muted, #5f6358)' }}>Days Vacant</dt><dd style={{ margin: 0 }}>{typeof u.dvac === 'number' ? u.dvac : 'Since the last build'}</dd></>}
               {owner && statusFn(u) === 'bad' && <><dt style={{ color: 'var(--text-muted, #5f6358)' }}>Reason</dt><dd style={{ margin: 0 }}>{reasonLabel(u.why) || 'Not given'}{u.note ? ` - ${u.note}` : ''}</dd></>}
-              {u.gone ? <><dt style={{ color: 'var(--text-muted, #5f6358)' }}>Cubby</dt><dd style={{ margin: 0, color: '#c43d2f' }}>No longer in Cubby's inventory</dd></> : null}
+              {u.gone ? <><dt style={{ color: 'var(--text-muted, #5f6358)' }}>Cubby</dt><dd style={{ margin: 0, color: 'var(--dk-red-ink, #c43d2f)' }}>No longer in Cubby's inventory</dd></> : null}
             </dl>)}
             {renderUnitExtra ? renderUnitExtra(u, { pickUnit: pickHere }) : null}
             {(() => { const route = <>

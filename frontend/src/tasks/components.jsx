@@ -538,7 +538,7 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
       : { top: (anchorRect.bottom + 6) / z };
   }
   const navBtn = { ...btn('ghost'), padding: 5, color: NX.dim };
-  const linkBtn = { background: 'transparent', border: 'none', cursor: 'pointer', color: NX.blue, fontWeight: 600, fontSize: 13, fontFamily: FONT, padding: '4px 6px' };
+  const linkBtn = { background: 'transparent', border: 'none', cursor: 'pointer', color: NX.blueInk, fontWeight: 600, fontSize: 13, fontFamily: FONT, padding: '4px 6px' };
   // The title reads as text until hovered - it is a zoom-out control, but a
   // calendar header that looks like a button is noisier than one that behaves
   // like one only when reached for.
@@ -660,7 +660,7 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
             save a rule - due dates, not start or end dates. */}
         {repeat && (
           <button type="button" onClick={() => setPanel('repeat')} title={repeat.label}
-            style={{ ...linkBtn, display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, maxWidth: 150, color: repeat.on ? NX.blue : NX.dim }}>
+            style={{ ...linkBtn, display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, maxWidth: 150, color: repeat.on ? NX.blueInk : NX.dim }}>
             <Repeat size={13} style={{ flexShrink: 0 }} />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{repeat.on ? repeat.label : 'Repeat'}</span>
           </button>
@@ -876,7 +876,7 @@ function RolePickerPanel({ anchorRect, anchorRef, value, onChange, onClose }) {
         <div key={key} onClick={() => { onChange(key); onClose(); }}
           style={{ display: 'flex', gap: 8, padding: '7px 8px', borderRadius: 8, cursor: 'pointer',
                   background: key === value ? NX.hover : 'transparent' }}>
-          <div style={{ width: 16, flexShrink: 0, paddingTop: 1 }}>{key === value && <Check size={14} style={{ color: NX.blue }} />}</div>
+          <div style={{ width: 16, flexShrink: 0, paddingTop: 1 }}>{key === value && <Check size={14} style={{ color: NX.blueInk }} />}</div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: NX.ink }}>{PROJECT_ROLES[key].label}</div>
             <div style={{ fontSize: 12, color: NX.faint, marginTop: 1 }}>{PROJECT_ROLES[key].description}</div>
@@ -1038,7 +1038,7 @@ function ShareProjectModal({ project, teams, people, onClose }) {
   return (
     <Modal title={`Share ${project.name}`} onClose={onClose} width={480}>
       {error && (
-        <div style={{ background: 'rgba(220,38,38,0.1)', color: '#dc2626', fontSize: 13, padding: '8px 10px',
+        <div style={{ background: 'rgba(220,38,38,0.1)', color: 'var(--dk-red-ink, #dc2626)', fontSize: 13, padding: '8px 10px',
                      borderRadius: 8, marginBottom: 14 }}>{error}</div>
       )}
 
@@ -1398,7 +1398,7 @@ export function PersonSelect({ value, onChange, people, placeholder = 'Unassigne
                 style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink, ...menuRowTall(isMobile) }}>
                 <Avatar email={p.email} name={p.name} size={22} card={false} />
                 <span style={{ flex: 1 }}>{p.name}</span>
-                {p.email === value && <Check size={14} style={{ color: NX.blue }} />}
+                {p.email === value && <Check size={14} style={{ color: NX.blueInk }} />}
               </div>
             ))}
             {top.length > 0 && <MenuCaption>All</MenuCaption>}
@@ -1407,7 +1407,7 @@ export function PersonSelect({ value, onChange, people, placeholder = 'Unassigne
                 style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink, ...menuRowTall(isMobile) }}>
                 <Avatar email={p.email} name={p.name} size={22} card={false} />
                 <span style={{ flex: 1 }}>{p.name}</span>
-                {p.email === value && <Check size={14} style={{ color: NX.blue }} />}
+                {p.email === value && <Check size={14} style={{ color: NX.blueInk }} />}
               </div>
             ))}
           </div>
@@ -1500,7 +1500,7 @@ export function PersonMultiSelect({ value, onChange, people, placeholder = 'Sele
             partner on a task is a different decision from putting a
             colleague on it. */}
         {p.external && <ExternalTag />}
-        {on && <Check size={14} style={{ color: NX.blue }} />}
+        {on && <Check size={14} style={{ color: NX.blueInk }} />}
       </div>
     );
   };
@@ -1674,7 +1674,7 @@ export function SearchSelect({
               {renderOption ? renderOption(o) : (
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.label}</span>
               )}
-              {value !== undefined && o.id === value && <Check size={14} style={{ color: NX.blue, flexShrink: 0 }} />}
+              {value !== undefined && o.id === value && <Check size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />}
             </div>
           )))}
           {shown.length === 0 && (
@@ -1756,7 +1756,7 @@ export function ChipMultiSelect({ value, onChange, options, placeholder = 'Selec
             return (
               <div key={o.id} className="nx-menu-row" {...nav.optionProps(i)} onClick={() => toggle(o.id)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink, ...menuRowTall(isMobile) }}>
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.label}</span>
-                {on && <Check size={14} style={{ color: NX.blue, flexShrink: 0 }} />}
+                {on && <Check size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />}
               </div>
             );
           })}
@@ -1859,7 +1859,7 @@ export function AttachmentViewer({ att, onClose, markupSource: given = null }) {
   const isImage = att.kind === 'image' || /\.(png|jpe?g|gif|webp|svg)($|\?)/i.test(probe);
   const body = isAudio ? (
     <div style={{ background: NX.surface, borderRadius: 14, padding: '26px 28px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, width: 'min(440px, 86vw)', boxSizing: 'border-box' }}>
-      <AudioLines size={30} style={{ color: NX.primary }} aria-hidden="true" />
+      <AudioLines size={30} style={{ color: NX.primaryInk }} aria-hidden="true" />
       <div style={{ fontSize: 15, fontWeight: 700, color: NX.ink, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{att.name}</div>
       <audio src={att.url} controls autoPlay preload="metadata" style={{ width: '100%' }} />
     </div>
@@ -2019,7 +2019,7 @@ export function ExportMenu({ title, subtitle, columns, rows, filenameBase, compa
       }}>
         <button role="menuitem" className="nx-menu-row" disabled={!!busy} onClick={() => run('pdf')}
           style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', gap: 9 }}>
-          <FileText size={15} style={{ color: NX.red, flexShrink: 0 }} />
+          <FileText size={15} style={{ color: NX.redInk, flexShrink: 0 }} />
           {busy === 'pdf' ? 'Building PDF…' : 'Export as PDF'}
         </button>
         <button role="menuitem" className="nx-menu-row" disabled={!!busy} onClick={() => run('excel')}
@@ -2036,7 +2036,7 @@ export function ExportMenu({ title, subtitle, columns, rows, filenameBase, compa
         <div style={{ padding: '4px 9px 5px', fontSize: 11, color: NX.faint }}>
           {rows.length} row{rows.length === 1 ? '' : 's'}, as shown
         </div>
-        {err && <div style={{ padding: '2px 9px 6px', fontSize: 11, color: NX.red }}>{err}</div>}
+        {err && <div style={{ padding: '2px 9px 6px', fontSize: 11, color: NX.redInk }}>{err}</div>}
       </AnchoredMenu>
     </div>
   );

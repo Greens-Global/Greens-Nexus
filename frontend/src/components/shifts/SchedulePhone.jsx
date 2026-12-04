@@ -58,7 +58,7 @@ export function PhoneRow({ avatar, name, sub, sub2, extra = null, isMe = false, 
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
         {avatar}
         <span style={{ minWidth: 0 }}>
-          <div title={typeof name === 'string' ? name : undefined} style={{ fontSize: 13, fontWeight: isMe ? 800 : 700, color: isMe ? 'var(--wk-brand)' : 'var(--ink)', lineHeight: 1.25, ...CLAMP2 }}>{name}</div>
+          <div title={typeof name === 'string' ? name : undefined} style={{ fontSize: 13, fontWeight: isMe ? 800 : 700, color: isMe ? 'var(--wk-brand-ink)' : 'var(--ink)', lineHeight: 1.25, ...CLAMP2 }}>{name}</div>
           {sub && <div style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{sub}</div>}
           {sub2 && <div style={{ fontSize: 11, color: 'var(--muted)', ...CLAMP2 }}>{sub2}</div>}
           {extra && <div style={{ marginTop: 2 }}>{extra}</div>}
@@ -99,8 +99,8 @@ export default function SchedulePhone({ days, sections, byCell, openCells, offOn
     const a = actualOf ? actualOf(email, ds) : null;
     const word = a && a.status && a.status !== 'upcoming' && a.status !== 'on_time' ? actualWord(a.status) : '';
     if (!word) return hrs;
-    if (!hrs) return <span data-actual-word={a.status} style={{ color: actualColor(a.status, 'var(--wk-brand)'), fontWeight: 700 }}>{word}</span>;
-    return <>{hrs} · <span data-actual-word={a.status} style={{ color: actualColor(a.status, 'var(--wk-brand)'), fontWeight: 700 }}>{word}</span></>;
+    if (!hrs) return <span data-actual-word={a.status} style={{ color: actualColor(a.status, 'var(--wk-brand-ink)'), fontWeight: 700 }}>{word}</span>;
+    return <>{hrs} · <span data-actual-word={a.status} style={{ color: actualColor(a.status, 'var(--wk-brand-ink)'), fontWeight: 700 }}>{word}</span></>;
   };
   const emptyTap = (email, groupId, editable) => (editable ? () => { if (copied) on.paste(email, ds, groupId); else on.cellClick(email, ds, groupId); } : undefined);
   const openRow = (g) => {

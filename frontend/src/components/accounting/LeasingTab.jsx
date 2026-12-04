@@ -742,11 +742,11 @@ function StateFilter({ value, onChange }) {
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 999, padding: '2px 10px', font: 'inherit', fontWeight: picked ? 700 : 500, cursor: 'pointer',
               border: `1px solid ${picked ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, background: picked ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)', color: 'var(--text-primary)' }}>
             <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: st.bg, border: `1px solid ${st.fg}` }} />{f.label}
-            {picked && <Check size={12} style={{ color: 'var(--wk-brand, #2b45e1)' }} />}
+            {picked && <Check size={12} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />}
           </button>
         );
       })}
-      {value.length > 0 && <button type="button" onClick={() => onChange([])} style={{ border: 'none', background: 'none', padding: '2px 4px', font: 'inherit', color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer' }}>Clear</button>}
+      {value.length > 0 && <button type="button" onClick={() => onChange([])} style={{ border: 'none', background: 'none', padding: '2px 4px', font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Clear</button>}
     </div>
   );
 }
@@ -767,7 +767,7 @@ function MultiPicker({ label: aria, allLabel, noun, Icon, options, value, onChan
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open} aria-label={aria} title={text}
-        style={{ ...control, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', maxWidth: 260, whiteSpace: 'nowrap', border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)', fontWeight: on ? 600 : 400 }}>
+        style={{ ...control, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', maxWidth: 260, whiteSpace: 'nowrap', border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', fontWeight: on ? 600 : 400 }}>
         <Icon size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
         {/* As wide as "All Payers" / "All Types" whatever is picked (10/27 call, item 09). */}
         <PickText text={text} base={allLabel} />
@@ -779,13 +779,13 @@ function MultiPicker({ label: aria, allLabel, noun, Icon, options, value, onChan
         <div style={{ maxHeight: 'min(480px, calc(100vh - 230px))', overflowY: 'auto', marginTop: showCodes ? 6 : 0, display: 'grid', gap: 1 }}>
           {!s && (
             <button type="button" onClick={() => onChange([])} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', borderRadius: 6, background: !value.length ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', padding: '5px 8px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}>
-              <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{!value.length ? <Check size={14} /> : null}</span>{allLabel}
+              <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{!value.length ? <Check size={14} /> : null}</span>{allLabel}
             </button>
           )}
           {shown.map((o) => (
             <button key={o.code} type="button" role="option" aria-selected={chosen.has(o.code)} onClick={() => toggle(o.code)}
               style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', borderRadius: 6, background: chosen.has(o.code) ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', padding: '5px 8px', font: 'inherit', fontSize: 13, cursor: 'pointer', textAlign: 'left', color: o.off ? 'var(--text-muted)' : 'var(--text-primary)' }}>
-              <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{chosen.has(o.code) ? <Check size={14} /> : null}</span>
+              <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{chosen.has(o.code) ? <Check size={14} /> : null}</span>
               {showCodes && <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>{o.code}</span>}
               <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span>
             </button>
@@ -967,7 +967,7 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
     if (c.key === 'notes') return <ViewHead key={c.key} view={view} col={c} aria-label={c.label} style={headStyle(w('notes'), { minWidth: w('notes') || 180 })} />;
     if (/^m\d+$/.test(c.key)) {
       const i = Number(c.key.slice(1));
-      return <ViewHead key={c.key} view={view} col={c} aria-label={c.label} className="acct-num" style={headStyle(w(c.key), `${year}-${String(i + 1).padStart(2, '0')}` === thisMonth ? { color: 'var(--wk-brand, #2b45e1)' } : null)} />;
+      return <ViewHead key={c.key} view={view} col={c} aria-label={c.label} className="acct-num" style={headStyle(w(c.key), `${year}-${String(i + 1).padStart(2, '0')}` === thisMonth ? { color: 'var(--wk-brand-ink, #2b45e1)' } : null)} />;
     }
     return <ViewHead key={c.key} view={view} col={c} aria-label={c.label} className={c.type === 'amount' ? 'acct-num' : undefined} style={headStyle(w(c.key))} />;
   };
@@ -1056,7 +1056,7 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
                             with a documents folder shows MRE's folder icon. */}
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, verticalAlign: 'middle' }}>
                           <span style={{ fontWeight: 600 }}>{l.propertyName}</span>
-                          {l.egnyteUrl && <a href={l.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${l.propertyName} in Egnyte`} title={`Documents: ${l.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
+                          {l.egnyteUrl && <a href={l.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${l.propertyName} in Egnyte`} title={`Documents: ${l.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
                           {canEdit && <button type="button" onClick={() => onLease(l)} aria-label={`Edit ${l.propertyName}`} title="Edit" style={{ ...icon, padding: 2, flexShrink: 0 }}><Pencil size={12} /></button>}
                         </span>
                         <StandingChips row={r} />

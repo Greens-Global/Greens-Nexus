@@ -32,7 +32,7 @@ const MarkdownBody = lazy(async () => {
   return {
     default: ({ children }) => (
       <ReactMarkdown remarkPlugins={[remarkGfm]}
-        components={{ a: ({ href, children: c }) => <a href={href} target="_blank" rel="noreferrer" style={{ color: NX.blue }}>{c}</a> }}>
+        components={{ a: ({ href, children: c }) => <a href={href} target="_blank" rel="noreferrer" style={{ color: NX.blueInk }}>{c}</a> }}>
         {children}
       </ReactMarkdown>
     ),
@@ -72,7 +72,7 @@ export function VideoEmbed({ url }) {
   const box = { width: '100%', aspectRatio: '16 / 9', border: 0, borderRadius: 10, background: '#000' };
   if (e.kind === 'frame') return <iframe title="Demo video" src={e.src} style={box} allow="fullscreen; picture-in-picture" allowFullScreen />;
   if (e.kind === 'video') return <video src={e.src} controls style={box} />;
-  return <a href={e.src} target="_blank" rel="noreferrer" style={{ color: NX.blue, fontSize: 13 }}>Watch the demo</a>;
+  return <a href={e.src} target="_blank" rel="noreferrer" style={{ color: NX.blueInk, fontSize: 13 }}>Watch the demo</a>;
 }
 
 // ── Breaking change / action required ──────────────────────────────────────
@@ -81,7 +81,7 @@ export function ActionRequired({ entry, compact = false }) {
   return (
     <div role="note" style={{
       marginTop: compact ? 8 : 12, display: 'flex', alignItems: 'flex-start', gap: 8, borderRadius: 8,
-      background: 'rgba(220,38,38,0.10)', color: '#b91c1c', padding: '9px 12px', fontSize: 13,
+      background: 'rgba(220,38,38,0.10)', color: 'var(--dk-red-ink, #b91c1c)', padding: '9px 12px', fontSize: 13,
     }}>
       <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
       <span><strong>{entry.breaking ? 'Breaking Change' : 'Action Required'}</strong>{entry.actionRequired ? `: ${entry.actionRequired}` : ''}</span>
@@ -215,7 +215,7 @@ function CommentBody({ body, mentions, nameOf }) {
   const esc = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const parts = String(body).split(new RegExp(`(@(?:${esc.join('|')}))`, 'g'));
   return <>{parts.map((p, i) => (p.startsWith('@') && names.includes(p.slice(1))
-    ? <span key={i} style={{ color: NX.blue, fontWeight: 600 }}>{p}</span> : <span key={i}>{p}</span>))}</>;
+    ? <span key={i} style={{ color: NX.blueInk, fontWeight: 600 }}>{p}</span> : <span key={i}>{p}</span>))}</>;
 }
 
 function OneComment({ c, nameOf, canComment, onReply, small }) {
@@ -302,14 +302,14 @@ export function FeedbackRow({ entry, onDone }) {
     } catch { /* keep the text */ }
   };
   const mine = state?.mine;
-  const pill = (on) => ({ ...btn('outline'), padding: '3px 10px', fontSize: 12, ...(on ? { borderColor: NX.blue, color: NX.blue, background: 'rgba(37,99,235,0.10)' } : null) });
+  const pill = (on) => ({ ...btn('outline'), padding: '3px 10px', fontSize: 12, ...(on ? { borderColor: NX.blue, color: NX.blueInk, background: 'rgba(37,99,235,0.10)' } : null) });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 12, color: NX.dim }}>
         <span>Was this helpful?</span>
         <button type="button" aria-pressed={mine === true} onClick={() => vote(true)} style={pill(mine === true)}><ThumbsUp size={12} />Yes{state?.yes ? ` (${state.yes})` : ''}</button>
         <button type="button" aria-pressed={mine === false} onClick={() => vote(false)} style={pill(mine === false)}><ThumbsDown size={12} />No{state?.no ? ` (${state.no})` : ''}</button>
-        <button type="button" onClick={() => setAsking((a) => !a)} style={{ ...btn('ghost'), padding: 0, fontSize: 12, color: NX.blue, marginLeft: 'auto' }}>
+        <button type="button" onClick={() => setAsking((a) => !a)} style={{ ...btn('ghost'), padding: 0, fontSize: 12, color: NX.blueInk, marginLeft: 'auto' }}>
           <Lightbulb size={13} />{sent ? 'Request Another Feature' : 'Request a Feature'}
         </button>
       </div>
@@ -410,7 +410,7 @@ export function FollowDialog({ entries, categories, initial, onClose, onSaved })
   };
   const chipBox = (on) => ({
     display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', borderRadius: 999, padding: '5px 11px', fontSize: 13, fontWeight: 600,
-    border: `1px solid ${on ? NX.blue : NX.border}`, background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blue : NX.dim, fontFamily: FONT,
+    border: `1px solid ${on ? NX.blue : NX.border}`, background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blueInk : NX.dim, fontFamily: FONT,
   });
   const footer = (<>
     <button onClick={onClose} style={btn('outline')}>Cancel</button>
@@ -462,7 +462,7 @@ export function AudiencePicker({ value, onChange }) {
   };
   const chipBox = (on) => ({
     cursor: 'pointer', borderRadius: 999, padding: '4px 10px', fontSize: 12, fontWeight: 600, fontFamily: FONT,
-    border: `1px solid ${on ? NX.blue : NX.border}`, background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blue : NX.dim,
+    border: `1px solid ${on ? NX.blue : NX.border}`, background: on ? 'rgba(37,99,235,0.10)' : 'transparent', color: on ? NX.blueInk : NX.dim,
   });
   return (
     <div>
@@ -718,10 +718,10 @@ const writeDismissed = (set) => { try { localStorage.setItem(HINT_KEY, JSON.stri
 
 const hintKey = (h) => (h.kind && h.kind !== 'new' ? `${h.kind}:${h.id}:${h.stamp || ''}` : h.id);
 const HINT_LOOK = {
-  issue: { icon: AlertTriangle, color: '#b45309' },
-  rolledBack: { icon: AlertTriangle, color: '#b91c1c' },
-  deprecation: { icon: CalendarX, color: '#9a3412' },
-  new: { icon: Sparkles, color: NX.blue },
+  issue: { icon: AlertTriangle, color: 'var(--dk-amber-ink, #b45309)' },
+  rolledBack: { icon: AlertTriangle, color: 'var(--dk-red-ink, #b91c1c)' },
+  deprecation: { icon: CalendarX, color: 'var(--dk-amber-ink, #9a3412)' },
+  new: { icon: Sparkles, color: NX.blueInk },
 };
 const inDays = (n) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
 
@@ -778,14 +778,14 @@ function ScreenHint({ view }) {
               Goes away {inDays(hint.daysLeft)}.{hint.replacement ? ` Use ${hint.replacement} instead.` : ''}
             </div>
           )}
-          {hint.actionRequired && <div style={{ marginTop: 4, fontSize: 12, color: '#b91c1c' }}>Action required: {hint.actionRequired}</div>}
+          {hint.actionRequired && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)' }}>Action required: {hint.actionRequired}</div>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 6 }}>
             {hint.tour && (
-              <button type="button" onClick={() => { dismiss(); startTour(hint.id, view, view); }} style={{ ...btn('ghost'), padding: 0, color: NX.blue, fontSize: 13 }}>
+              <button type="button" onClick={() => { dismiss(); startTour(hint.id, view, view); }} style={{ ...btn('ghost'), padding: 0, color: NX.blueInk, fontSize: 13 }}>
                 <Compass size={13} />Take the Tour
               </button>
             )}
-            <button type="button" onClick={open} style={{ ...btn('ghost'), padding: 0, color: NX.blue, fontSize: 13 }}>
+            <button type="button" onClick={open} style={{ ...btn('ghost'), padding: 0, color: NX.blueInk, fontSize: 13 }}>
               {hint.kind === 'new' ? <>See What&apos;s Changed <ArrowRight size={13} /></> : <>See Details <ArrowRight size={13} /></>}
             </button>
           </div>

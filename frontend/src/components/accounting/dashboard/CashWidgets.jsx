@@ -56,7 +56,7 @@ export function CashTrendWidget() {
   const hasCtl = last12.some((t) => t.ctlCash > 0);
   const data = last12.map((t) => ({ label: monthLabel(t.month), ctl: Math.round(t.ctlCash), total: Math.round(t.cash), nc: Math.round(t.ncCash) }));
   const series = hasCtl
-    ? [{ key: 'ctl', label: 'Controllable', color: 'var(--wk-brand, #2b45e1)' }, ...(hasNc && scope === 'ALL' ? [{ key: 'total', label: 'Total incl. non-controllable (FYI)', color: '#8a9a9f', dashed: true }] : [])]
+    ? [{ key: 'ctl', label: 'Controllable', color: 'var(--wk-brand-ink, #2b45e1)' }, ...(hasNc && scope === 'ALL' ? [{ key: 'total', label: 'Total incl. non-controllable (FYI)', color: '#8a9a9f', dashed: true }] : [])]
     : [{ key: 'nc', label: 'Non-controllable only (FYI)', color: '#8a9a9f' }];
   return (
     <div>
@@ -132,7 +132,7 @@ export function UncatWidget({ onOpenBanks }) {
       </div>
       <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
         <span>{feed.total} line{feed.total === 1 ? '' : 's'} waiting</span>
-        {onOpenBanks ? <button type="button" onClick={onOpenBanks} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>Open Bank Activity →</button> : null}
+        {onOpenBanks ? <button type="button" onClick={onOpenBanks} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>Open Bank Activity →</button> : null}
       </div>
     </div>
   );
@@ -170,7 +170,7 @@ export function CashForecastWidget() {
         {stat('Minimum cash target', m(f.minCash, { compact: true }), undefined, 'one month of payroll and debt')}
         {stat(`${FORECAST_MONTHS}-month net`, m(f.end[last] - f.opening, { compact: true, paren: true }), toneColor(f.end[last] - f.opening >= 0))}
       </div>
-      <Lines data={data} series={[{ key: 'end', label: 'Ending cash', color: 'var(--wk-brand, #2b45e1)' }]} height={150} hline={{ v: f.minCash, label: 'minimum' }} />
+      <Lines data={data} series={[{ key: 'end', label: 'Ending cash', color: 'var(--wk-brand-ink, #2b45e1)' }]} height={150} hline={{ v: f.minCash, label: 'minimum' }} />
       <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
         <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
           <thead><tr><th style={{ position: 'sticky', left: 0, background: 'var(--bg-card)' }}>Month</th>{f.months.map((k, i) => <th key={k} style={num}>{mShort(k)}{f.budgeted[i] ? '' : ' *'}</th>)}</tr></thead>

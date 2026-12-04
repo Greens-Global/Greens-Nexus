@@ -73,7 +73,7 @@ export default function SavedReplyPicker({ ticket, agentEmail, nameOf, onInsert,
             aria-label="Search saved replies" style={{ ...inputStyle, width: '100%', paddingLeft: 30, boxSizing: 'border-box' }} />
         </div>
         {replies === null ? <SkeletonBlocks count={4} height={40} />
-          : err ? <div style={{ fontSize: 13, color: NX.red }}>{err}</div>
+          : err ? <div style={{ fontSize: 13, color: NX.redInk }}>{err}</div>
             : ranked.length === 0 ? (
               <div style={{ fontSize: 13, color: NX.faint, textAlign: 'center', padding: 24, lineHeight: 1.5 }}>
                 {query ? 'No saved replies match your search.' : 'No saved replies yet. Click Manage to add one.'}

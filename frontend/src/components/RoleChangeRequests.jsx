@@ -78,7 +78,7 @@ function Actions({ r, onDone, toastErr }) {
         {r.canDecide && (declining ? (
           <>
             <button className="primary-btn" onClick={() => run('decline')} disabled={!!busy}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, background: 'hsl(var(--color-red))' }}>
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, background: 'hsl(var(--color-red-solid))' }}>
               {busy === 'decline' ? <Spinner size={13} /> : <Ban size={13} />} Decline Request
             </button>
             <button className="secondary-btn" onClick={() => setDeclining(false)} disabled={!!busy} style={{ fontSize: 13 }}>Back</button>
@@ -141,7 +141,7 @@ export function RoleChangeDeepLinkFallback({ requestId, onDone }) {
       {note && (
         <div role={note.kind === 'error' ? 'alert' : 'status'} style={{
           position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', zIndex: 1300,
-          background: note.kind === 'error' ? 'hsl(var(--color-red))' : 'var(--ink)', color: 'var(--paper)',
+          background: note.kind === 'error' ? 'hsl(var(--color-red-solid))' : 'var(--ink)', color: 'var(--paper)',
           padding: '10px 16px', borderRadius: 10, fontSize: 13, fontWeight: 600, boxShadow: 'var(--shadow-md)', fontFamily: 'Inter,sans-serif',
         }}>{note.msg}</div>
       )}

@@ -101,7 +101,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
       )}
       {mode === 'resolve' && (<>
         <div className="nx-fill" style={field}>
-          <MicLabel target={noteRef}>Resolution <span style={{ color: NX.red }}>*</span></MicLabel>
+          <MicLabel target={noteRef}>Resolution <span style={{ color: NX.redInk }}>*</span></MicLabel>
           <textarea ref={noteRef} autoFocus value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={2000}
             placeholder="What was done to fix it? e.g. Replaced the ballast in the front office light."
             style={{ ...inputStyle, resize: 'vertical', fontFamily: FONT, ...(showErr && noteBad ? { borderColor: NX.red } : null) }} />
@@ -144,7 +144,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
       )}
       {mode === 'confirm' && (<>
         <div style={field}>
-          <label style={label}>How satisfied are you with how your ticket was handled? <span style={{ color: NX.red }}>*</span></label>
+          <label style={label}>How satisfied are you with how your ticket was handled? <span style={{ color: NX.redInk }}>*</span></label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onMouseLeave={() => setHover(0)}>
             {[1, 2, 3, 4, 5].map((n) => (
               <button key={n} type="button" aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => setRating(n)} onMouseEnter={() => setHover(n)}
@@ -169,7 +169,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
       </>)}
       {mode === 'reopen' && (
         <div className="nx-fill" style={field}>
-          <MicLabel target={reasonRef}>Why are you reopening it? <span style={{ color: NX.red }}>*</span></MicLabel>
+          <MicLabel target={reasonRef}>Why are you reopening it? <span style={{ color: NX.redInk }}>*</span></MicLabel>
           <textarea ref={reasonRef} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={1000}
             placeholder="e.g. The light went out again this morning."
             style={{ ...inputStyle, resize: 'vertical', fontFamily: FONT, ...(showErr && invalid ? { borderColor: NX.red } : null) }} />

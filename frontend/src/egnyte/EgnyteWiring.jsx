@@ -95,7 +95,7 @@ function PathWords({ value }) {
                 <span key={j} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   {j > 0 && <ChevronRight size={11} style={{ color: 'var(--wk-faint)' }} />}
                   {m ? (
-                    <span title="Filled in automatically for each record" style={{ fontSize: 12, fontStyle: 'italic', fontWeight: 600, padding: '1px 7px', borderRadius: 99, background: 'color-mix(in srgb, var(--wk-brand) 9%, transparent)', color: 'var(--wk-brand)', whiteSpace: 'nowrap' }}>
+                    <span title="Filled in automatically for each record" style={{ fontSize: 12, fontStyle: 'italic', fontWeight: 600, padding: '1px 7px', borderRadius: 99, background: 'color-mix(in srgb, var(--wk-brand) 9%, transparent)', color: 'var(--wk-brand-ink)', whiteSpace: 'nowrap' }}>
                       {PLACEHOLDER_WORDS[m[1]] || m[1]}
                     </span>
                   ) : (
@@ -487,7 +487,7 @@ function FolderGroupDialog({ onClose, onSaved }) {
               <Plus size={13} /> Add Condition
             </button>
             <button type="button" onClick={() => setAiOpen(o => !o)}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand)', fontSize: 13, fontWeight: 600, padding: 4, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand-ink)', fontSize: 13, fontWeight: 600, padding: 4, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <Sparkles size={13} /> Or describe it in words
             </button>
           </div>

@@ -204,7 +204,7 @@ export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onTo
   const subtaskSwitch = onToggleSubtasks && (
     <button type="button" onClick={onToggleSubtasks} aria-pressed={!!showSubtasks}
       title={showSubtasks ? 'Hide the subtasks' : 'Show each subtask under its main task'}
-      style={{ ...btn('outline'), fontSize: 13, color: showSubtasks ? NX.blue : NX.dim, flexShrink: 0 }}>
+      style={{ ...btn('outline'), fontSize: 13, color: showSubtasks ? NX.blueInk : NX.dim, flexShrink: 0 }}>
       <ListTree size={14} /> Show Subtasks {showSubtasks && <Check size={13} />}
     </button>
   );
@@ -326,7 +326,7 @@ export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onTo
         <span ref={blRef} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <button type="button" onClick={openBaselines} aria-haspopup="menu" aria-expanded={blOpen}
             title="Save today's dates as a baseline, or compare the schedule with a saved one"
-            style={{ ...btn('outline'), fontSize: 13, color: baseline ? NX.blue : NX.dim }}>
+            style={{ ...btn('outline'), fontSize: 13, color: baseline ? NX.blueInk : NX.dim }}>
             <Layers size={14} /> {baseline ? baseline.name : 'Baseline'} <ChevronDown size={12} />
           </button>
           {baseline && !isMobile && (
@@ -484,7 +484,7 @@ export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onTo
                 </button>
                 {slip != null && slip !== 0 && (
                   <span data-slip={t.id} title={slip > 0 ? `Due ${slip} working day${slip === 1 ? '' : 's'} later than the baseline` : `Due ${-slip} working day${slip === -1 ? '' : 's'} earlier than the baseline`}
-                    style={{ position: 'absolute', left: g.left + g.width + 5, top: i * ROW_H + 14, fontSize: 11, fontWeight: 700, color: slip > 0 ? NX.red : NX.green, pointerEvents: 'none', whiteSpace: 'nowrap' }}>
+                    style={{ position: 'absolute', left: g.left + g.width + 5, top: i * ROW_H + 14, fontSize: 11, fontWeight: 700, color: slip > 0 ? NX.redInk : NX.green, pointerEvents: 'none', whiteSpace: 'nowrap' }}>
                     {slipText(slip)}
                   </span>
                 )}
@@ -534,7 +534,7 @@ function BaselineChanges({ baseline: b, nameOf, onOpen, onClose, onClear }) {
         <>
           {span(m.from)} <span aria-hidden="true">→</span> {span(m.to)}
           {m.slipDays != null && m.slipDays !== 0 && (
-            <span style={{ marginLeft: 6, fontWeight: 700, color: m.slipDays > 0 ? NX.red : NX.green }}>{slipText(m.slipDays)}</span>
+            <span style={{ marginLeft: 6, fontWeight: 700, color: m.slipDays > 0 ? NX.redInk : NX.green }}>{slipText(m.slipDays)}</span>
           )}
         </>
       ))}
@@ -549,10 +549,10 @@ function BaselineChanges({ baseline: b, nameOf, onOpen, onClose, onClear }) {
 // lists them: the link icon, the name, the website, opening in a new tab -
 // never the viewer or a download, which are for files stored in Nexus.
 function iconFor(kind) {
-  if (kind === 'egnyte') return <HardDrive size={18} style={{ color: NX.blue }} />;
-  if (kind === 'link') return <Link2 size={18} style={{ color: NX.blue }} />;
+  if (kind === 'egnyte') return <HardDrive size={18} style={{ color: NX.blueInk }} />;
+  if (kind === 'link') return <Link2 size={18} style={{ color: NX.blueInk }} />;
   if (kind === 'image') return <FileImage size={18} style={{ color: NX.teal }} />;
-  if (kind === 'doc') return <FileText size={18} style={{ color: NX.blue }} />;
+  if (kind === 'doc') return <FileText size={18} style={{ color: NX.blueInk }} />;
   return <File size={18} style={{ color: NX.dim }} />;
 }
 export function FilesView({ tasks, onOpen, nameOf }) {
@@ -604,13 +604,13 @@ export function FilesView({ tasks, onOpen, nameOf }) {
                     <a href={web || undefined} target="_blank" rel="noopener noreferrer" title={`Open ${a.url} in a new tab`} data-testid="files-web-link"
                       style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', fontSize: 13, fontWeight: 600, color: NX.ink, textDecoration: 'none' }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{linkLabel(a)}</span>
-                      <ExternalLink size={12} style={{ flexShrink: 0, color: NX.blue }} />
+                      <ExternalLink size={12} style={{ flexShrink: 0, color: NX.blueInk }} />
                     </a>
                   ) : egnyte !== null ? (
                     <a href={egnyte || undefined} target="_blank" rel="noopener noreferrer" title="Open In Egnyte"
                       style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', fontSize: 13, fontWeight: 600, color: NX.ink, textDecoration: 'none' }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
-                      <ExternalLink size={12} style={{ flexShrink: 0, color: NX.blue }} />
+                      <ExternalLink size={12} style={{ flexShrink: 0, color: NX.blueInk }} />
                     </a>
                   ) : href ? (
                     // Opens the in-app viewer - never a new tab.
@@ -621,7 +621,7 @@ export function FilesView({ tasks, onOpen, nameOf }) {
                       title="This file failed to upload and isn't available">{a.name}</div>
                   )}
                   <div style={{ fontSize: 11, color: NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{web !== null ? linkHost(a.url) : a.size}{a.addedAt ? ` · ${fmtDate(a.addedAt)}` : ''}</div>
-                  <button onClick={() => onOpen(t.id)} title={t.title} style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 2, border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 12, color: NX.blue, padding: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <button onClick={() => onOpen(t.id)} title={t.title} style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 2, border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 12, color: NX.blueInk, padding: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {t.title}
                   </button>
                   {a.addedBy && <div style={{ fontSize: 11, color: NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf?.(a.addedBy) || a.addedBy}</div>}
@@ -682,7 +682,7 @@ export function WorkloadView({ tasks, nameOf }) {
                 <div style={{ display: 'flex', alignItems: 'center', height: '100%', borderRadius: 8, padding: '0 8px', fontSize: 11, fontWeight: 700, color: '#fff', width: `${(r.hours / maxHours) * 100}%`, background: over ? NX.red : NX.blue }}>{formatHoursWords(r.hours, { compact: true })}</div>
               </div>
               <div style={{ width: 116, flexShrink: 0, fontSize: 12 }}>
-                {over ? <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600, color: NX.red }}><AlertTriangle size={13} /> Over by {formatHoursWords(r.hours - CAPACITY, { compact: true })}</span>
+                {over ? <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600, color: NX.redInk }}><AlertTriangle size={13} /> Over by {formatHoursWords(r.hours - CAPACITY, { compact: true })}</span>
                   : <span style={{ color: NX.dim }}>{formatHoursWords(CAPACITY - r.hours, { compact: true })} free</span>}
               </div>
             </div>

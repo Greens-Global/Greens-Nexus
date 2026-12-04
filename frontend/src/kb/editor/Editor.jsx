@@ -522,7 +522,7 @@ export default function Editor({ id, me }) {
               </section>
               {me?.ai && (
                 <section className="kb-card">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Sparkles size={16} style={{ color: 'var(--kb-green)' }} /><h3 className="kb-h3">Edit with Nexus</h3></div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Sparkles size={16} style={{ color: 'var(--kb-green-ink)' }} /><h3 className="kb-h3">Edit with Nexus</h3></div>
                   <div className="kb-meta" style={{ marginBottom: 8 }}>Ask for a change. Nexus shows each suggestion and you accept or skip it, one at a time. It never rewrites the page.</div>
                   <textarea className="kb-textarea" style={{ minHeight: 64 }} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Add a warning about wet floors to step 2. Shorten the purpose." />
                   <button type="button" className="kb-btn sm" style={{ marginTop: 8 }} disabled={suggestBusy || !instruction.trim()} onClick={askNexus}>{suggestBusy ? <><Loader2 className="kb-spin" />Thinking</> : <><Sparkles />Suggest</>}</button>

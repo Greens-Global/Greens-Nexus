@@ -183,7 +183,7 @@ function NewProjectModal({ onClose, onCreated }) {
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 6 }}>
                 <label className="form-label" htmlFor="project-address">Address</label>
                 <button type="button" onClick={() => setLoc((l) => ({ ...l, manual: !l.manual }))}
-                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>
+                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>
                   {loc.manual ? 'Done' : 'Enter Manually'}
                 </button>
               </div>
@@ -195,7 +195,7 @@ function NewProjectModal({ onClose, onCreated }) {
                 {status}
                 {hasPoint && (
                   <> <a href={/^https?:/i.test(loc.link) ? loc.link : googleMapsUrl(loc.lat, loc.lng)} target="_blank" rel="noreferrer"
-                    style={{ color: 'var(--wk-brand, #2b45e1)', fontWeight: 600, whiteSpace: 'nowrap' }}>Open in Google Maps <ExternalLink size={10} /></a></>
+                    style={{ color: 'var(--wk-brand-ink, #2b45e1)', fontWeight: 600, whiteSpace: 'nowrap' }}>Open in Google Maps <ExternalLink size={10} /></a></>
                 )}
               </div>
               {/* Round Three (11/11/2026): the client is an Intacct customer, picked on Edit Job once the job exists. */}

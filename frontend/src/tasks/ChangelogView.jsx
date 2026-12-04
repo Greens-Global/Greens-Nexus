@@ -378,7 +378,7 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     <div className="nx-tasks" data-whats-new-view style={{ fontFamily: FONT, color: NX.ink, background: NX.canvas, display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 12, padding: isMobile ? '10px 12px' : '14px 16px', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
-        <Sparkles size={isMobile ? 18 : 20} style={{ color: NX.blue, flexShrink: 0 }} />
+        <Sparkles size={isMobile ? 18 : 20} style={{ color: NX.blueInk, flexShrink: 0 }} />
         <div style={{ minWidth: 0 }}>
           {!managing && <PageTrail title="What's New" />}
           <div style={{ fontSize: isMobile ? 18 : 24, fontWeight: 700 }}>What&apos;s New</div>
@@ -438,7 +438,7 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
                 <Lightbulb size={19} />
               </button>
               <button type="button" onClick={() => setFollowing(true)} aria-label="Follow" aria-pressed={followingOn} title={followingOn ? 'Following' : 'Follow'}
-                style={{ ...iconBtn, color: followingOn ? NX.blue : NX.dim }}>
+                style={{ ...iconBtn, color: followingOn ? NX.blueInk : NX.dim }}>
                 {followingOn ? <BellRing size={19} /> : <Bell size={19} />}
               </button>
             </div>
@@ -538,7 +538,7 @@ function ReactionBar({ entry, compact = false }) {
               borderRadius: 999, padding: isMobile ? '6px 10px' : '3px 9px', minHeight: isMobile ? 34 : undefined,
               fontSize: 12, fontWeight: 600, lineHeight: 1.2,
               border: `1px solid ${on ? NX.blue : NX.border}`,
-              background: on ? 'rgba(37,99,235,0.12)' : 'transparent', color: on ? NX.blue : NX.dim,
+              background: on ? 'rgba(37,99,235,0.12)' : 'transparent', color: on ? NX.blueInk : NX.dim,
             }}>
             <span aria-hidden className="nx-react-emoji" style={{ fontSize: 13 }}>{r.emoji}</span>{n > 0 && <span>{n}</span>}
             {burst?.key === r.key && <span key={burst.n} aria-hidden className="nx-react-float" onAnimationEnd={(e) => e.stopPropagation()}>{r.emoji}</span>}
@@ -632,7 +632,7 @@ function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetSta
   // count share one line above the cards.
   const toggle = (on) => ({
     ...btn('outline'), padding: isMobile ? '7px 12px' : '4px 11px', fontSize: 13, borderRadius: 999,
-    ...(on ? { borderColor: NX.blue, color: NX.blue, background: 'rgba(37,99,235,0.10)' } : null),
+    ...(on ? { borderColor: NX.blue, color: NX.blueInk, background: 'rgba(37,99,235,0.10)' } : null),
   });
   const sectionLabel = {
     height: 20, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
@@ -794,7 +794,7 @@ function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
           {entry.videoUrl && <div style={{ marginTop: 12 }}><VideoEmbed url={entry.videoUrl} /></div>}
 
           {entry.businessImpact && (
-            <div style={{ marginTop: 12, display: 'flex', alignItems: 'flex-start', gap: 8, borderRadius: 8, background: 'rgba(37,99,235,0.15)', color: NX.blue, padding: '10px 12px', fontSize: 13 }}>
+            <div style={{ marginTop: 12, display: 'flex', alignItems: 'flex-start', gap: 8, borderRadius: 8, background: 'rgba(37,99,235,0.15)', color: NX.blueInk, padding: '10px 12px', fontSize: 13 }}>
               <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 1 }} /><span>{entry.businessImpact}</span>
             </div>
           )}
@@ -831,15 +831,15 @@ function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
             {!isMobile && (onEdit || onViewDetails) && (
               <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 14 }}>
                 <CopyLinkButton entryId={entry.id} onCopied={(ok) => flash(ok ? 'Link copied.' : 'Could not copy the link.', !ok)} />
-                {pinButton({ ...btn('ghost'), color: entry.pinned ? NX.blue : NX.dim, padding: 0 })}
+                {pinButton({ ...btn('ghost'), color: entry.pinned ? NX.blueInk : NX.dim, padding: 0 })}
                 {onEdit && (
                   <button onClick={onEdit} aria-label={`Edit ${entry.title || 'update'}`} style={{ ...btn('ghost'), color: NX.dim, padding: 0 }}>
                     <Pencil size={13} />Edit
                   </button>
                 )}
-                {entry.tour?.length > 0 && <TakeTourButton entry={entry} style={{ ...btn('ghost'), color: NX.blue, padding: 0, border: 'none' }} />}
+                {entry.tour?.length > 0 && <TakeTourButton entry={entry} style={{ ...btn('ghost'), color: NX.blueInk, padding: 0, border: 'none' }} />}
                 {onViewDetails && (
-                  <button onClick={onViewDetails} style={{ ...btn('ghost'), color: NX.blue, padding: 0 }}>
+                  <button onClick={onViewDetails} style={{ ...btn('ghost'), color: NX.blueInk, padding: 0 }}>
                     View Full Details <ArrowRight size={13} />
                   </button>
                 )}
@@ -857,7 +857,7 @@ function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
               return (
                 <button onClick={() => setShowComments((v) => !v)} aria-expanded={showComments}
                   aria-label={showComments ? `Hide comments (${n})` : label} title={showComments ? 'Hide comments' : 'Show comments'}
-                  style={{ ...btn('ghost'), padding: 0, fontSize: 12, color: showComments ? NX.blue : NX.dim }}>
+                  style={{ ...btn('ghost'), padding: 0, fontSize: 12, color: showComments ? NX.blueInk : NX.dim }}>
                   <MessageSquare size={13} />{label}{showComments ? <ChevronDown size={12} style={{ transform: 'rotate(180deg)' }} /> : <ChevronDown size={12} />}
                 </button>
               );
@@ -870,13 +870,13 @@ function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
           {/* Phones: a full-width button, a real tap target, under the names. */}
           {onViewDetails && isMobile && (
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              {pinButton({ ...btn('outline'), justifyContent: 'center', minHeight: 40, color: entry.pinned ? NX.blue : NX.dim })}
+              {pinButton({ ...btn('outline'), justifyContent: 'center', minHeight: 40, color: entry.pinned ? NX.blueInk : NX.dim })}
               {onEdit && (
                 <button onClick={onEdit} aria-label={`Edit ${entry.title || 'update'}`} style={{ ...btn('outline'), justifyContent: 'center', minHeight: 40, color: NX.dim }}>
                   <Pencil size={14} />Edit
                 </button>
               )}
-              <button onClick={onViewDetails} style={{ ...btn('outline'), flex: 1, width: '100%', justifyContent: 'center', minHeight: 40, color: NX.blue }}>
+              <button onClick={onViewDetails} style={{ ...btn('outline'), flex: 1, width: '100%', justifyContent: 'center', minHeight: 40, color: NX.blueInk }}>
                 View Full Details <ArrowRight size={14} />
               </button>
             </div>
@@ -1136,7 +1136,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
             <button type="button" onClick={() => setFiltersOpen(true)} aria-label={chips.length ? `Filter (${chips.length} on)` : 'Filter'}
               aria-haspopup="dialog" data-timeline-filter
               style={{ ...btn('outline'), minHeight: 44, padding: '0 14px', borderRadius: 10, fontSize: 14, flexShrink: 0,
-                ...(chips.length ? { borderColor: NX.blue, color: NX.blue } : null) }}>
+                ...(chips.length ? { borderColor: NX.blue, color: NX.blueInk } : null) }}>
               <SlidersHorizontal size={16} />Filter
               {chips.length > 0 && (
                 <span style={{ minWidth: 20, height: 20, padding: '0 6px', borderRadius: 999, background: NX.blue, color: '#fff', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{chips.length}</span>
@@ -1153,7 +1153,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
                 </button>
               ))}
               <button type="button" onClick={clearAll}
-                style={{ flexShrink: 0, minHeight: 34, padding: '0 10px', border: 'none', background: 'transparent', color: NX.blue, fontSize: 13, fontWeight: 600, fontFamily: FONT, cursor: 'pointer' }}>
+                style={{ flexShrink: 0, minHeight: 34, padding: '0 10px', border: 'none', background: 'transparent', color: NX.blueInk, fontSize: 13, fontWeight: 600, fontFamily: FONT, cursor: 'pointer' }}>
                 Clear All
               </button>
             </div>
@@ -1261,12 +1261,12 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
         </label>
         {[['Today', today], ['Yesterday', yesterday]].map(([label, day]) => (
           <button key={label} type="button" aria-pressed={dayPick === label} onClick={() => pickDay(day)}
-            style={{ ...btn('outline'), padding: '5px 10px', ...(dayPick === label ? { borderColor: NX.blue, color: NX.blue } : null) }}>
+            style={{ ...btn('outline'), padding: '5px 10px', ...(dayPick === label ? { borderColor: NX.blue, color: NX.blueInk } : null) }}>
             {label}
           </button>
         ))}
         <button type="button" aria-pressed={comparing} onClick={() => { if (comparing) { setCompareFrom(''); setCompareTo(''); } setComparing(!comparing); }}
-          style={{ ...btn('outline'), padding: '5px 10px', ...(comparing ? { borderColor: NX.blue, color: NX.blue } : null) }}>
+          style={{ ...btn('outline'), padding: '5px 10px', ...(comparing ? { borderColor: NX.blue, color: NX.blueInk } : null) }}>
           <GitBranch size={13} />Compare Versions
         </button>
         {comparing && (<>
@@ -1292,7 +1292,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
             let ok = false;
             try { await navigator.clipboard.writeText(window.location.href); ok = true; } catch { ok = false; }
             flash(ok ? 'Link to this view copied.' : 'Could not copy the link.', !ok);
-          }} style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.blue }}><Copy size={13} />Copy Link to This View</button>
+          }} style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.blueInk }}><Copy size={13} />Copy Link to This View</button>
         </span>
       </div>
 
@@ -1370,7 +1370,7 @@ function PrRef({ entry, link = false, size = 12 }) {
   if (link && entry.prUrl && /^https:\/\/github\.com\//.test(entry.prUrl)) {
     return (
       <a href={entry.prUrl} target="_blank" rel="noopener noreferrer" title={`Open pull request ${entry.prRef}`}
-        style={{ ...style, color: NX.blue, textDecoration: 'none' }}>{body}</a>
+        style={{ ...style, color: NX.blueInk, textDecoration: 'none' }}>{body}</a>
     );
   }
   return <span style={style} title={`Pull request ${entry.prRef}`}>{body}</span>;
@@ -1546,7 +1546,7 @@ function TimelineFilterSheet({ f, count, anyFilter, onClearAll, onClose, flash }
       <div style={{ ...field, display: 'flex', gap: 8 }}>
         {[['Today', f.today], ['Yesterday', f.yesterday]].map(([label, day]) => (
           <button key={label} type="button" aria-pressed={f.dayPick === label} onClick={() => f.pickDay(day)}
-            style={{ ...btn('outline'), minHeight: 44, flex: 1, ...(f.dayPick === label ? { borderColor: NX.blue, color: NX.blue } : null) }}>
+            style={{ ...btn('outline'), minHeight: 44, flex: 1, ...(f.dayPick === label ? { borderColor: NX.blue, color: NX.blueInk } : null) }}>
             {label}
           </button>
         ))}
@@ -1639,7 +1639,7 @@ function AutoDraftStatus({ refreshKey }) {
   }
   if (st.lastError) {
     return (
-      <p role="alert" style={{ ...line, color: NX.red }}>
+      <p role="alert" style={{ ...line, color: NX.redInk }}>
         <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
         <span>
           Automatic publishing failed {formatDateTime(st.lastErrorAt)}: {st.lastError}
@@ -1658,7 +1658,7 @@ function AutoDraftStatus({ refreshKey }) {
       </p>
       {/* Claude only rewrites the wording; when it can't, the PR's own words go out. */}
       {st.polishNote && (
-        <p style={{ ...line, color: '#b45309' }}>
+        <p style={{ ...line, color: 'var(--dk-amber-ink, #b45309)' }}>
           <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>Published with the pull request's own wording - AI rewording unavailable: {st.polishNote}</span>
         </p>
@@ -1839,7 +1839,7 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
             const ids = [...picked];
             if (await dialog.confirm(`Delete ${plural(ids.length, 'update')}? This cannot be undone.`, { title: 'Delete Updates?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Delete', doneText: 'Deleted',
               onConfirm: async () => { if (!await onBulk(ids, 'delete')) throw new Error('Could not delete.'); } })) setPicked(new Set());
-          }} style={{ ...btn('outline'), padding: '4px 10px', color: NX.red }}><Trash2 size={13} />Delete</button>
+          }} style={{ ...btn('outline'), padding: '4px 10px', color: NX.redInk }}><Trash2 size={13} />Delete</button>
           <button type="button" onClick={() => setPicked(new Set())} style={{ ...btn('ghost'), padding: '4px 6px', marginLeft: 'auto', color: NX.dim }}>Clear</button>
         </div>
       )}
@@ -1984,7 +1984,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: 'calc(4px + env(safe-area-inset-top)) 8px 0' }}>
           {onClose && (
             <button type="button" onClick={onClose} aria-label="Back"
-              style={{ ...btn('ghost'), minHeight: 44, padding: '0 12px 0 4px', gap: 2, color: NX.blue, fontSize: 15, fontWeight: 600 }}>
+              style={{ ...btn('ghost'), minHeight: 44, padding: '0 12px 0 4px', gap: 2, color: NX.blueInk, fontSize: 15, fontWeight: 600 }}>
               <ChevronLeft size={24} />Back
             </button>
           )}
@@ -2002,7 +2002,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
                   fontWeight: on ? 700 : 500, color: NX.ink, textAlign: 'left' }}>
                 {Icon ? <Icon size={18} style={{ color: NX.dim, flexShrink: 0 }} /> : <span style={{ width: 18, flexShrink: 0 }} />}
                 <span style={{ flex: 1 }}>{label}</span>
-                {on && <CheckCircle2 size={18} style={{ color: NX.blue, flexShrink: 0 }} />}
+                {on && <CheckCircle2 size={18} style={{ color: NX.blueInk, flexShrink: 0 }} />}
               </button>
             );
             return (
@@ -2025,12 +2025,12 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
         <span style={chip(meta.color, meta.tint)}>{meta.label}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
           {onPin && status === 'Released' && (
-            <button type="button" onClick={() => onPin(entry)} aria-pressed={!!entry.pinned} style={{ ...btn('outline'), ...(entry.pinned ? { color: NX.blue, borderColor: NX.blue } : null) }}>
+            <button type="button" onClick={() => onPin(entry)} aria-pressed={!!entry.pinned} style={{ ...btn('outline'), ...(entry.pinned ? { color: NX.blueInk, borderColor: NX.blue } : null) }}>
               <Pin size={13} />{entry.pinned ? 'Unpin' : 'Pin'}
             </button>
           )}
           {isAdmin && status === 'Released' && (
-            <button type="button" onClick={() => setIssueOpen(true)} style={{ ...btn('outline'), ...(issueOf(entry)?.active ? { color: '#b45309', borderColor: '#b45309' } : null) }}>
+            <button type="button" onClick={() => setIssueOpen(true)} style={{ ...btn('outline'), ...(issueOf(entry)?.active ? { color: 'var(--dk-amber-ink, #b45309)', borderColor: '#b45309' } : null) }}>
               <AlertTriangle size={13} />{issueOf(entry)?.active ? 'Known Issue' : 'Report Issue'}
             </button>
           )}
@@ -2233,7 +2233,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
               </div>
             ) : (
               entry.links.map((link) => (
-                <a key={link.url} href={link.url} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 8, borderRadius: 8, border: `1px solid ${NX.border}`, padding: '9px 12px', fontSize: 13, fontWeight: 600, color: NX.blue, textDecoration: 'none' }}>
+                <a key={link.url} href={link.url} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 8, borderRadius: 8, border: `1px solid ${NX.border}`, padding: '9px 12px', fontSize: 13, fontWeight: 600, color: NX.blueInk, textDecoration: 'none' }}>
                   <Link2 size={14} />{link.label}
                 </a>
               ))
@@ -2594,7 +2594,7 @@ function AddUpdateModal({ entry, submitLabel, publishLabel, myEmail, onClose, on
       </Field>
       <Field label="Description" hint="Write it in plain English - this is what everyone will read. Markdown works: **bold**, - lists, [links](https://…).">
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -22, marginBottom: 4 }}>
-          <button type="button" onClick={() => setPreviewMd((v) => !v)} style={{ ...btn('ghost'), padding: 0, fontSize: 12, color: NX.blue }}>{previewMd ? 'Edit' : 'Preview'}</button>
+          <button type="button" onClick={() => setPreviewMd((v) => !v)} style={{ ...btn('ghost'), padding: 0, fontSize: 12, color: NX.blueInk }}>{previewMd ? 'Edit' : 'Preview'}</button>
         </div>
         {previewMd
           ? <div style={{ ...inputStyle, minHeight: 96, height: 'auto' }}><RichText text={description || '_Nothing yet._'} /></div>

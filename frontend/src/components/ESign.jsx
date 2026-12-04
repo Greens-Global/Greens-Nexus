@@ -1064,7 +1064,7 @@ function UploadField({ field, style, innerRef, record, busy, disabled, error,
         ...style, border: `1.5px dashed ${border}`, background: bg, borderRadius: 6,
         display: 'flex', alignItems: 'center', gap: 5, padding: '0 6px', overflow: 'hidden',
         cursor: disabled ? 'default' : 'pointer', fontFamily: 'Inter,sans-serif',
-        fontSize: 11, fontWeight: 700, color: done ? '#065f46' : '#78350f',
+        fontSize: 11, fontWeight: 700, color: done ? '#065f46' : 'var(--dk-amber-ink, #78350f)',
       }}>
       <input ref={inputRef} type="file" accept={accept} style={{ display: 'none' }}
         onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
@@ -1482,7 +1482,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               border: mine ? `1.5px solid ${values[k] ? '#10b981' : '#fbbf24'}` : '1px solid transparent' }}>
             <input type="checkbox" disabled={!mine || !payload.myTurn} checked={mine ? !!values[k] : !!othersFilled[k]}
               onChange={e => setVal(k, e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, accentColor: '#10b981' }} />
-            <span>{label}{mine && !values[k] && <span style={{ color: '#b45309', fontWeight: 700, fontSize: 11, marginLeft: 8, fontFamily: 'Inter,sans-serif' }}>REQUIRED</span>}</span>
+            <span>{label}{mine && !values[k] && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 700, fontSize: 11, marginLeft: 8, fontFamily: 'Inter,sans-serif' }}>REQUIRED</span>}</span>
           </label>);
       } else if (type === 'text') {
         const k = `text:${label}`;
@@ -1491,7 +1491,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               <input ref={el => { fieldRefs.current[k] = el; }} className="form-input" placeholder={label} value={values[k] || ''} disabled={!payload.myTurn}
                 aria-invalid={fieldErr?.field === k ? 'true' : undefined}
                 onChange={e => setVal(k, e.target.value)} style={{ display: 'inline-block', width: 220, margin: '2px 0', borderColor: fieldErr?.field === k ? '#dc2626' : '#fbbf24' }} />
-              {fieldErr?.field === k && <span role="alert" style={{ display: 'block', fontSize: 12, color: '#b91c1c', fontWeight: 700, fontFamily: 'Inter,sans-serif', marginTop: 2 }}>{fieldErr.message}</span>}
+              {fieldErr?.field === k && <span role="alert" style={{ display: 'block', fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)', fontWeight: 700, fontFamily: 'Inter,sans-serif', marginTop: 2 }}>{fieldErr.message}</span>}
             </span>
           : <span key={key} title={`${(payload.parties || []).find(p => p.roleKey === role)?.name || 'Another signer'}`}
               style={{ borderBottom: '1px solid var(--line)', minWidth: 130, display: 'inline-block', fontSize: othersFilled[k] ? 14 : 12,
@@ -1526,7 +1526,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
           return (
             <button key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} onClick={() => payload.myTurn && setPadOpen(true)}
               style={{ ...st, border: `2px solid ${sig ? '#10b981' : '#fbbf24'}`, background: sig ? 'rgba(16,185,129,0.08)' : 'rgba(251,191,36,0.28)', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', fontFamily: 'Inter,sans-serif', boxShadow: sig ? 'none' : '0 2px 8px rgba(245,158,11,0.4)' }}>
-              {sig ? sigPreview(28) : <span style={{ fontSize: 11, fontWeight: 800, color: '#78350f', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11} /> Sign</span>}
+              {sig ? sigPreview(28) : <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--dk-amber-ink, #78350f)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11} /> Sign</span>}
             </button>);
         }
         if (f.type === 'check' && mine) {
@@ -1724,7 +1724,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         <>
           <button className="secondary-btn" onClick={() => close('back')}>Back</button>
           <button className="primary-btn" disabled={busy} onClick={() => onDecline(declineReason)}
-            style={{ background: 'hsl(var(--color-red))', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            style={{ background: 'hsl(var(--color-red-solid))', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <XCircle size={14} /> Decline to Sign Electronically
           </button>
         </>
@@ -1775,7 +1775,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               looking at page 1. The field's own note is the live region (the
               alert); this line is a plain repeat, so it is not announced twice. */}
           {fieldErr && (
-            <span data-testid="finish-bar-error" style={{ flexBasis: '100%', fontSize: 12, fontWeight: 600, color: '#b91c1c', lineHeight: 1.35 }}>
+            <span data-testid="finish-bar-error" style={{ flexBasis: '100%', fontSize: 12, fontWeight: 600, color: 'var(--dk-red-ink, #b91c1c)', lineHeight: 1.35 }}>
               {fieldErr.message}
             </span>
           )}
@@ -1793,7 +1793,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
                 display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ width: narrow ? 56 : 90, height: 5, borderRadius: 4, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
                 <span style={{ display: 'block', height: '100%', width: '100%', transformOrigin: 'left center', transform: `scaleX(${required.length ? doneCount / required.length : 1})`,
-                  background: allDone ? 'hsl(var(--color-green))' : '#fbbf24', transition: 'transform var(--dur-md) var(--ease-out), background-color var(--dur-md) var(--ease-out)' }} />
+                  background: allDone ? 'hsl(var(--color-green-solid))' : '#fbbf24', transition: 'transform var(--dur-md) var(--ease-out), background-color var(--dur-md) var(--ease-out)' }} />
               </span>
               {allDone ? 'All fields complete' : `${doneCount} of ${required.length} fields`}
               {allDone ? <CheckCircle size={12} /> : <ChevronDown size={12} style={{ transform: listOpen ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-sm) var(--ease-out)' }} />}
@@ -2026,7 +2026,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
           {!allDone && nextTask && (
             <button onClick={jumpNext}
               style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'Inter,sans-serif',
-                fontSize: 12, fontWeight: 700, color: '#b45309', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                fontSize: 12, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               Go to {taskName(nextTarget || nextTask)} <ArrowRight size={12} />
             </button>
           )}
@@ -3621,7 +3621,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                 <div style={{ display: 'grid', gap: 10 }}>
                   {mergeTokens.map(tk => (
                     <div key={tk}>
-                      <label style={{ ...FL, marginBottom: 3, fontSize: 11, textTransform: 'capitalize' }}>{tk.replace(/_/g, ' ')}{unresolvedTokens.includes(tk) && <span style={{ color: '#b45309' }}> · needed</span>}</label>
+                      <label style={{ ...FL, marginBottom: 3, fontSize: 11, textTransform: 'capitalize' }}>{tk.replace(/_/g, ' ')}{unresolvedTokens.includes(tk) && <span style={{ color: 'var(--dk-amber-ink, #b45309)' }}> · needed</span>}</label>
                       <input className="form-input" style={{ width: '100%', borderColor: unresolvedTokens.includes(tk) ? '#fbbf24' : undefined }}
                         value={merge[tk] || ''} placeholder={previewMerge[tk] || 'type a value'}
                         onChange={e => setMerge(m => ({ ...m, [tk]: e.target.value }))} />
@@ -4325,7 +4325,7 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
                 {item.myTurn && <span style={{ color: 'hsl(var(--color-orange))', fontWeight: 600 }}>Your turn to sign</span>}
                 {item.myTurn && ' · '}from {item.from}
                 {item.expiresOn && (soon
-                  ? <span style={{ color: '#b45309', fontWeight: 600 }}> · {soon}</span>
+                  ? <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 600 }}> · {soon}</span>
                   : ` · expires ${formatDate(item.expiresOn, item.expiresOn)}`)}
               </div>
             </div>
@@ -4411,7 +4411,7 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
                       <span data-sent-state style={{ color: m.fg, fontWeight: 600 }}>{stateLine(r)}</span>
                       {' '}· {signedCount(r)} of {total} signed · sent {formatPacificDate(r.createdAt)}
                       {r.routing === 'parallel' && ' · all at once'}
-                      {soon && <span style={{ color: '#b45309', fontWeight: 600 }}> · {soon}</span>}
+                      {soon && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 600 }}> · {soon}</span>}
                     </div>
                   </div>
                   <ChevronRight size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />

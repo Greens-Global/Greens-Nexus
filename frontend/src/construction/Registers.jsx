@@ -173,7 +173,7 @@ function FilesField({ value, onChange, disabled, projectId, label }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {list.map((u) => (
             <div key={u} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <a href={u} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{fileName(u)}</a>
+              <a href={u} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{fileName(u)}</a>
               {!disabled && (
                 <button type="button" className="secondary-btn" aria-label={`Remove ${fileName(u)}`} style={{ padding: 4, minHeight: 0 }}
                   onClick={() => onChange(list.filter((x) => x !== u))}><X size={12} /></button>

@@ -14,7 +14,7 @@ export default function PageRow({ page, snippet, showStatus = false, right, comp
           <span className={compact ? 'kb-ellipsis' : ''} style={compact ? { maxWidth: '100%' } : {}}>{page.title}</span>
           {page.code && <span className="kb-meta" style={{ fontWeight: 400 }}>{page.code}</span>}
           {page.version && page.status === 'approved' && <span className="kb-meta" style={{ fontWeight: 400 }}>v{page.version}</span>}
-          {page.pinned && <Pin size={12} style={{ color: 'var(--kb-green)' }} />}
+          {page.pinned && <Pin size={12} style={{ color: 'var(--kb-green-ink)' }} />}
         </div>
         {!compact && (snippet || page.summary) && <div className="kb-meta" style={{ marginTop: 2, fontSize: 13 }}>{snippet || page.summary}</div>}
         {!compact && (

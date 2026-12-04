@@ -137,7 +137,7 @@ export default function AddTimeModal({ email, name = '', start = '', end = '', i
       <div role="dialog" aria-modal="true" aria-label={`Add time for ${who || email}`} onClick={(e) => e.stopPropagation()} className="nx-popup"
         style={{ background: 'var(--card)', color: 'var(--ink)', borderRadius: 16, display: 'flex', flexDirection: 'column', boxShadow: '0 24px 64px rgba(0,0,0,0.28)', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
-          <CalendarPlus size={18} style={{ color: 'var(--wk-brand, #15803d)' }} />
+          <CalendarPlus size={18} style={{ color: 'var(--wk-brand-ink, #15803d)' }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 800 }}>Add Time for {who || email}</div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>Pick the days, set the hours, say why. Each day is checked the way a single added punch is.{zone ? ` Times in ${zone}.` : ''}</div>
@@ -208,7 +208,7 @@ export default function AddTimeModal({ email, name = '', start = '', end = '', i
                             <b>{monthDay(d.date)}</b>
                           </div>
                           <div style={{ fontSize: 11, fontWeight: 700, color: TONE[note.tone], marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{note.text}</div>
-                          {on && <Check size={11} style={{ position: 'absolute', top: 5, right: 5, color: 'var(--wk-brand, #15803d)', background: 'var(--card)', borderRadius: '50%' }} />}
+                          {on && <Check size={11} style={{ position: 'absolute', top: 5, right: 5, color: 'var(--wk-brand-ink, #15803d)', background: 'var(--card)', borderRadius: '50%' }} />}
                         </button>
                       );
                     })}
@@ -268,7 +268,7 @@ export default function AddTimeModal({ email, name = '', start = '', end = '', i
                 )}
                 {chosen.some((ds) => byDate.get(ds)?.state === 'needs_out' || byDate.get(ds)?.state === 'needs_in') && (
                   <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-                    <AlertTriangle size={13} style={{ color: '#b45309', flexShrink: 0, marginTop: 1 }} />
+                    <AlertTriangle size={13} style={{ color: 'var(--dk-amber-ink, #b45309)', flexShrink: 0, marginTop: 1 }} />
                     <span>A day with an open shift gets only its clock-out{chosen.map((ds) => byDate.get(ds)).filter((d) => d?.state === 'needs_out').map((d) => ` (${formatDate(d.date)} clocked in at ${formatTimeTz(d.openIn)})`).join('')}; a lone clock-out gets only its clock-in.</span>
                   </div>
                 )}

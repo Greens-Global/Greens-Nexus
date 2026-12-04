@@ -73,7 +73,7 @@ function RowCard({ children }) {
 function IconButton({ icon: Icon, onClick, title, danger }) {
   return (
     <button type="button" title={title} onClick={onClick}
-      style={{ ...btn('ghost'), padding: 7, color: danger ? NX.red : NX.dim }}>
+      style={{ ...btn('ghost'), padding: 7, color: danger ? NX.redInk : NX.dim }}>
       <Icon size={16} />
     </button>
   );
@@ -216,7 +216,7 @@ function TeamsTab({ store }) {
           nothing ever set team_id. This fills those in from the project. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 14 }}>
         <button onClick={() => backfill(!!(fill && fill.filled))} disabled={fillBusy}
-          style={fill && fill.filled ? { ...btn('outline'), color: NX.red, borderColor: NX.red } : btn('outline')}>
+          style={fill && fill.filled ? { ...btn('outline'), color: NX.redInk, borderColor: NX.red } : btn('outline')}>
           {fillBusy ? 'Checking…' : (fill && fill.filled ? `Fill in ${fill.filled} task(s)` : 'Fill team from project')}
         </button>
         <span style={{ fontSize: 12, color: NX.faint, flex: 1, minWidth: 240 }}>
@@ -676,7 +676,7 @@ export function RuleModal({ rule, ctx, onClose, onSave }) {
   return (
     <Modal title={rule ? 'Edit Rule' : 'New Rule'} onClose={onClose} isDirty={dirty} onSave={save} footer={
       <>
-        {tried && problem && <span style={{ fontSize: 13, color: NX.red, marginRight: 'auto' }}>{problem}</span>}
+        {tried && problem && <span style={{ fontSize: 13, color: NX.redInk, marginRight: 'auto' }}>{problem}</span>}
         <button style={btn('ghost')} onClick={onClose}>Cancel</button>
         <button style={btn('primary')} onClick={save}>{rule ? 'Save Rule' : 'Add Rule'}</button>
       </>
@@ -827,19 +827,19 @@ function RuleRunsModal({ ruleId, rules, onClose }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {rows.map((x) => (
             <div key={x.id} style={{ ...card, padding: '8px 12px', display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13 }}>
-              <span style={{ ...iconBadge, width: 26, height: 26, color: x.status === 'error' ? NX.red : NX.amber }}>
+              <span style={{ ...iconBadge, width: 26, height: 26, color: x.status === 'error' ? NX.redInk : NX.amber }}>
                 {x.status === 'error' || x.status === 'partial' ? <AlertTriangle size={14} /> : <Zap size={14} />}
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div>
                   <span style={{ fontWeight: 700 }}>{x.ruleName}</span>
                   <span style={{ color: NX.dim }}> on </span>
-                  <button type="button" onClick={() => openTask(x.taskId)} style={{ ...btn('ghost'), padding: 0, height: 'auto', fontWeight: 600, color: NX.blue }}>{x.taskTitle || 'a task'}</button>
+                  <button type="button" onClick={() => openTask(x.taskId)} style={{ ...btn('ghost'), padding: 0, height: 'auto', fontWeight: 600, color: NX.blueInk }}>{x.taskTitle || 'a task'}</button>
                 </div>
-                <div style={{ color: x.status === 'error' ? NX.red : NX.dim, marginTop: 1 }}>
+                <div style={{ color: x.status === 'error' ? NX.redInk : NX.dim, marginTop: 1 }}>
                   {x.status === 'error' ? `Failed: ${x.detail}` : (x.actions || []).map((ln, n) => (
                     // A partial run: the lines that could not run read in red (task_automation._record).
-                    <span key={n} style={{ color: String(ln).startsWith('could not ') ? NX.red : undefined }}>
+                    <span key={n} style={{ color: String(ln).startsWith('could not ') ? NX.redInk : undefined }}>
                       {n ? '; ' : ''}{ln}
                     </span>
                   ))}
@@ -902,7 +902,7 @@ function FieldsTab({ store }) {
         <EmptyState icon={ListChecks} title="No Custom Fields" hint="Add a field to capture extra data on tasks or projects." />
       ) : customFields.map((f) => (
         <RowCard key={f.id}>
-          <span style={{ ...iconBadge, color: NX.blue }}><ListChecks size={16} /></span>
+          <span style={{ ...iconBadge, color: NX.blueInk }}><ListChecks size={16} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>{f.name}</div>
             {f.description && <div style={{ fontSize: 12, color: NX.dim, marginTop: 1 }}>{f.description}</div>}
@@ -1072,7 +1072,7 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
     }>
       <Field label="Name">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Story points, Location" style={inputStyle} aria-invalid={!!nameProblem || undefined} />
-        {nameProblem && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{nameProblem}</div>}
+        {nameProblem && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{nameProblem}</div>}
         {nameHint && <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>{nameHint}</div>}
       </Field>
       <Field label="Description"><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" style={inputStyle} /></Field>
@@ -1352,7 +1352,7 @@ function TemplatesTab({ store }) {
         <EmptyState icon={FileText} title="No Templates" hint="Create a template to spin up recurring work fast." />
       ) : templates.map((t) => (
         <RowCard key={t.id}>
-          <span style={{ ...iconBadge, color: NX.purple }}><FileText size={16} /></span>
+          <span style={{ ...iconBadge, color: NX.purpleInk }}><FileText size={16} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>{t.name}</div>
             {t.description && <div style={{ fontSize: 12, color: NX.dim, marginTop: 1 }}>{t.description}</div>}
@@ -1653,7 +1653,7 @@ export function DeletedTasksTab({ store, scope = 'all' }) {
         hint={mine
           ? 'Tasks you deleted, and tasks you were assigned that someone else deleted. They stay here for 90 days - restore one, or remove it for good.'
           : 'Everything deleted across the workspace. Items stay here for 90 days and can be restored - after that they are removed for good.'} />
-      {err && <div style={{ marginBottom: 12, fontSize: 13, color: NX.red }}>{err}</div>}
+      {err && <div style={{ marginBottom: 12, fontSize: 13, color: NX.redInk }}>{err}</div>}
       {rows === null ? (
         <LoadingState />
       ) : rows.length === 0 ? (
@@ -1679,7 +1679,7 @@ export function DeletedTasksTab({ store, scope = 'all' }) {
                 <button disabled={bulkBusy} onClick={() => runBatch('restore')} style={{ ...btn('outline'), padding: '4px 10px', fontSize: 12 }}>
                   <RotateCcw size={13} />Restore
                 </button>
-                <button disabled={bulkBusy} onClick={() => runBatch('purge')} style={{ ...btn('outline'), padding: '4px 10px', fontSize: 12, color: NX.red, borderColor: NX.red }}>
+                <button disabled={bulkBusy} onClick={() => runBatch('purge')} style={{ ...btn('outline'), padding: '4px 10px', fontSize: 12, color: NX.redInk, borderColor: NX.red }}>
                   <Trash2 size={13} />Delete Forever
                 </button>
               </>
@@ -1710,7 +1710,7 @@ export function DeletedTasksTab({ store, scope = 'all' }) {
                     Deleted by {t.deletedBy ? nameOf(t.deletedBy) : 'someone'} - {fmtDateTime(t.deletedAt)}
                   </div>
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 600, color: left !== null && left <= 7 ? NX.red : NX.faint, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: left !== null && left <= 7 ? NX.redInk : NX.faint, whiteSpace: 'nowrap', flexShrink: 0 }}>
                   {left === null ? '' : left === 0 ? 'Purges today' : `${left}d left`}
                 </span>
                 <IconButton icon={RotateCcw} title="Restore" onClick={() => restore(t)} />
@@ -1944,7 +1944,7 @@ function MultiSelectDropdown({ label, options, value, onChange, placeholder, sea
                 <div key={o.key} onClick={() => toggle(o.key)}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink, background: on ? NX.hover : 'transparent' }}>
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.label}</span>
-                  {on && <Check size={14} style={{ color: NX.blue, flexShrink: 0 }} />}
+                  {on && <Check size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />}
                 </div>
               );
             })}
@@ -2061,7 +2061,7 @@ function ExportExcelModal({ store, onClose }) {
         Include completed tasks
       </label>
 
-      {err && <div style={{ marginTop: 14, fontSize: 13, color: NX.red }}>{err}</div>}
+      {err && <div style={{ marginTop: 14, fontSize: 13, color: NX.redInk }}>{err}</div>}
     </Modal>
   );
 }

@@ -314,7 +314,7 @@ const findItem = (items, active) => {
 
 // The lifted menu shadow every header / module-bar menu shares (style.css --shadow-menu, 11/16/2026).
 const MENU_STYLE = { background: 'var(--bg-card, #fff)', border: '1px solid transparent', borderRadius: 10, boxShadow: 'var(--shadow-menu)', padding: 4, display: 'grid', gap: 1 };
-const rowStyle = (sel, on = sel) => ({ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', borderRadius: 7, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)', font: 'inherit', fontSize: 13, fontWeight: on ? 700 : 500, textAlign: 'left', cursor: 'pointer', whiteSpace: 'nowrap' });
+const rowStyle = (sel, on = sel) => ({ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', borderRadius: 7, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', font: 'inherit', fontSize: 13, fontWeight: on ? 700 : 500, textAlign: 'left', cursor: 'pointer', whiteSpace: 'nowrap' });
 
 // A dropdown worked from the keyboard (11/17/2026: Enter opened the menu and
 // left focus on the tab, with no way into the rows). Opened with Enter, Space

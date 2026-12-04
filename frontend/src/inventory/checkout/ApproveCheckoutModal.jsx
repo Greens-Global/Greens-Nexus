@@ -70,7 +70,7 @@ export function ApproveCheckoutModal({ checkout, checkouts: checkoutBatch, onClo
         <label style={{ ...LABEL, marginBottom: 0 }} htmlFor="approve-allocator">Who Hands It Over</label>
         {currentUserEmail && (
           <button type="button" onClick={() => setPickedEmail(currentUserEmail)}
-            style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px' }}>
+            style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px' }}>
             Assign to Me
           </button>
         )}

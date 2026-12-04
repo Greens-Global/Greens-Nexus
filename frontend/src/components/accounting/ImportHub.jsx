@@ -167,7 +167,7 @@ function StatementToIntacct() {
       ) : (
         <div style={{ ...card, padding: 14, display: 'grid', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <FileSpreadsheet size={16} style={{ color: 'var(--wk-brand, #2b45e1)' }} />
+            <FileSpreadsheet size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />
             <strong style={{ fontSize: 14 }}>{file.name}</strong>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{file.rows.length} rows read</span>
             <button type="button" className="secondary-btn" onClick={reset} style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '4px 10px' }}>
@@ -335,7 +335,7 @@ export default function ImportHub() {
             <button key={key} type="button" role="tab" aria-selected={on} onClick={() => pick(key)}
               style={{ ...card, padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'flex-start', textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit',
                 borderColor: on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)', boxShadow: on ? '0 0 0 1px var(--wk-brand, #2b45e1)' : card.boxShadow }}>
-              <span style={{ display: 'inline-flex', padding: 8, borderRadius: 9, background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }}><Icon size={16} /></span>
+              <span style={{ display: 'inline-flex', padding: 8, borderRadius: 9, background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }}><Icon size={16} /></span>
               <span style={{ display: 'grid', gap: 2 }}>
                 <strong style={{ fontSize: 13 }}>{title}</strong>
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{text}</span>

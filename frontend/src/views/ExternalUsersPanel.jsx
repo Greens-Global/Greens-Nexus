@@ -322,7 +322,7 @@ export function ExternalPersonSection({ ext, onChanged, onRemoved, toastOk, toas
         <ExternalBadge />
         {!staged && <InvitePill status={ext.inviteStatus} />}
         {staged && (
-          <span style={{ fontSize: 11, fontWeight: 700, color: '#b45309', background: 'rgba(180,83,9,0.12)', padding: '2px 10px', borderRadius: 20 }}>Staged - Not Released</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)', background: 'rgba(180,83,9,0.12)', padding: '2px 10px', borderRadius: 20 }}>Staged - Not Released</span>
         )}
         {!staged && ext.status !== 'active' && (
           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', background: 'color-mix(in srgb, var(--muted) 12%, transparent)', padding: '2px 10px', borderRadius: 20 }}>Deactivated</span>

@@ -155,7 +155,7 @@ export default function AddSeveralModal({ defaults = {}, onClose, onDone, zIndex
     <Modal title="Add Several Tasks" onClose={() => { if (!busy) onClose?.(false); }} footer={footer} isDirty={text.trim() !== initialText.trim()} zIndex={zIndex}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, fontFamily: FONT }}>
         {err && (
-          <div role="alert" style={{ padding: '9px 12px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', color: NX.red, fontSize: 13 }}>{err}</div>
+          <div role="alert" style={{ padding: '9px 12px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', color: NX.redInk, fontSize: 13 }}>{err}</div>
         )}
         <div className="nx-fill">
           <label style={label} htmlFor="nx-add-several">Tasks</label>
@@ -168,7 +168,7 @@ export default function AddSeveralModal({ defaults = {}, onClose, onDone, zIndex
         </div>
         {problems.length > 0 && (
           <div role="alert" style={{ padding: '9px 12px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', fontSize: 13, color: NX.ink }}>
-            <div style={{ fontWeight: 600, color: NX.red, marginBottom: 4 }}>Nothing was added. Fix these lines and try again:</div>
+            <div style={{ fontWeight: 600, color: NX.redInk, marginBottom: 4 }}>Nothing was added. Fix these lines and try again:</div>
             {problems.map((p) => (
               <div key={p.row} data-testid="add-several-problem">Line {p.row}{p.title ? ` "${p.title}"` : ''}: {(p.errors || []).join(' ')}</div>
             ))}
@@ -208,7 +208,7 @@ export default function AddSeveralModal({ defaults = {}, onClose, onDone, zIndex
             </div>
           )}
           <div>
-            <label style={label}>Assignees <span style={{ color: NX.red }}>*</span></label>
+            <label style={label}>Assignees <span style={{ color: NX.redInk }}>*</span></label>
             <fieldset disabled={busy} style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
               <PersonMultiSelect value={assigneeIds} onChange={changeAssignees} people={people} placeholder="Nobody yet" />
             </fieldset>
@@ -227,7 +227,7 @@ export default function AddSeveralModal({ defaults = {}, onClose, onDone, zIndex
           </div>
           {projectId && reqFields.map((f) => (
             <div key={f.id}>
-              <label style={label}>{f.name} <span style={{ color: NX.red }}>*</span></label>
+              <label style={label}>{f.name} <span style={{ color: NX.redInk }}>*</span></label>
               <fieldset disabled={busy} style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
                 <CustomFieldInput field={f} value={cfValues[f.id]} onChange={(v) => { setCfValues((cur) => ({ ...cur, [f.id]: v })); clearAnswer(); }} />
               </fieldset>

@@ -200,7 +200,7 @@ export default function ProjectPicker({
         {onCreateNew && (
           <button type="button" onClick={() => { setOpen(false); setQ(''); onCreateNew(); }}
             className="nx-menu-row"
-            style={{ ...rowStyle(false), borderTop: `1px solid ${NX.border2}`, color: NX.blue, fontWeight: 600 }}>
+            style={{ ...rowStyle(false), borderTop: `1px solid ${NX.border2}`, color: NX.blueInk, fontWeight: 600 }}>
             <Plus size={14} /> Create New Project
           </button>
         )}

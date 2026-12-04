@@ -565,7 +565,7 @@ export function TableHead({
         <GripVertical size={11} style={{ flexShrink: 0, color: NX.faint, opacity: hover ? 1 : 0, transition: 'opacity 0.12s' }} />
       ) : null}
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-      {active && <Arrow size={12} strokeWidth={2.5} style={{ flexShrink: 0, color: NX.primary }} />}
+      {active && <Arrow size={12} strokeWidth={2.5} style={{ flexShrink: 0, color: NX.primaryInk }} />}
       {onResizeStart && <ColResizer onMouseDown={onResizeStart} onReset={onResizeReset} onAutofit={onResizeAutofit} />}
     </div>
   );

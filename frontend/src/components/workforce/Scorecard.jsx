@@ -168,7 +168,7 @@ export default function Scorecard() {
     } catch (e) { setMail({ busy: false, ok: false, text: e.message || String(e) }); }
   };
 
-  if (err) return <div style={{ padding: 24, fontSize: 13, color: NX.red }}>{err}</div>;
+  if (err) return <div style={{ padding: 24, fontSize: 13, color: NX.redInk }}>{err}</div>;
   if (!data) return <LoadingState />;
   const t = data.thresholds || {};
   const std = data.standards || {};
@@ -190,7 +190,7 @@ export default function Scorecard() {
           <div className="scroll-tabs" style={{ display: 'flex', gap: 2, border: `1px solid ${NX.border}`, borderRadius: 8, padding: 2 }}>
             {[['team', 'Direct Reports'], ['all', 'Everyone']].map(([k, lab]) => (
               <button key={k} onClick={() => setScope(k)} style={{ ...btn('ghost'), fontSize: 12, fontWeight: 600, padding: '4px 10px',
-                background: scope === k ? 'var(--wk-brand-tint)' : 'transparent', color: scope === k ? NX.blue : NX.dim }}>{lab}</button>
+                background: scope === k ? 'var(--wk-brand-tint)' : 'transparent', color: scope === k ? NX.blueInk : NX.dim }}>{lab}</button>
             ))}
           </div>
         )}
@@ -199,7 +199,7 @@ export default function Scorecard() {
           <Mail size={14} /> {mail.busy ? 'Sending…' : 'Email Me This Report'}
         </button>
       </div>
-      {mail.text && <div role="status" style={{ fontSize: 13, fontWeight: 600, color: mail.ok ? NX.green : NX.red, marginBottom: 10 }}>{mail.text}</div>}
+      {mail.text && <div role="status" style={{ fontSize: 13, fontWeight: 600, color: mail.ok ? NX.green : NX.redInk, marginBottom: 10 }}>{mail.text}</div>}
       <ViewNotice shown={people.length} total={(data.people || []).length} />
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -215,7 +215,7 @@ export default function Scorecard() {
           const n = k ? people.filter((p) => p.band === k).length : people.length;
           return (
             <button key={k || 'all'} onClick={() => setBand(k)} style={{ ...btn('ghost'), fontSize: 12, fontWeight: band === k ? 700 : 500,
-              padding: '4px 10px', borderRadius: 999, border: `1px solid ${band === k ? NX.blue : NX.border}`, color: band === k ? NX.blue : NX.dim }}>
+              padding: '4px 10px', borderRadius: 999, border: `1px solid ${band === k ? NX.blue : NX.border}`, color: band === k ? NX.blueInk : NX.dim }}>
               {lab} ({n})
             </button>
           );
