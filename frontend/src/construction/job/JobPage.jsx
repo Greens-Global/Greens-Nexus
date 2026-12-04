@@ -28,6 +28,7 @@ import { JOB_TYPE, PUNCH_STATE, jobTabs, tabFor, useLoad } from '../lib/job';
 import PunchTab from './PunchTab';
 import FieldTab from './FieldTab';
 import MoneyLine from './MoneyLine';
+import StageOffer from './StageOffer';
 import { useJobMoney } from '../lib/money';
 import { prefetchJob } from '../constructionOffline';
 import PageTrail, { useTrailCrumbs } from '../../components/PageTrail';
@@ -123,6 +124,7 @@ function Overview({ project, onTab, money }) {
           end={project.targetFinishOn ? `Target ${formatDate(project.targetFinishOn, project.targetFinishOn)}` : undefined}
           note={<><b>{pct}% complete</b>{project.phase ? ` - ${project.phase}` : ''}</>} />
         <MoneyLine money={money} onOpen={() => onTab('money')} />
+        {isProject && project.propertyId && <StageOffer jobId={project.id} closedOut={!!project.closeout?.closedOutAt} />}
       </div>
       {error && <ErrorBanner message={error} onRetry={reload} />}
       {!data && !error ? <SkeletonBlocks count={3} height={120} borderRadius={12} /> : data && (

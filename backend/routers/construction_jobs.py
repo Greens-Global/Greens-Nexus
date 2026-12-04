@@ -880,6 +880,81 @@ def property_facts(property_id: str, user: dict = Depends(get_current_user), db:
     return construction_property.facts(prop)
 
 
+def _stage_context(db: Session, job_id: str, user: dict):
+    """(job, property) when the caller may be offered a stage move on this
+    job's property: a job manager who can see the property and holds Asset
+    Management's edit grant (its own save checks it again). Else None."""
+    p = _project(db, job_id, user)
+    if not _may_review(db, user, p) or not (p.property_id or "").strip():
+        return None
+    try:
+        prop, _ = _seen_property(db, p.property_id, user)
+        from routers import property_assets as pa
+        pa.require_asset_write(user=user, db=db)
+    except HTTPException:
+        return None
+    return p, prop
+
+
+@router.get("/projects/{job_id}/property-stage")
+def property_stage(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The stage move this job offers its property (Round Two item 5,
+    construction_property.stage_offer) - `offer` is null when there is none
+    or the caller may not make it."""
+    import construction_property
+    ctx = _stage_context(db, job_id, user)
+    return {"offer": construction_property.stage_offer(db, *ctx) if ctx else None}
+
+
+class StageBody(BaseModel):
+    action: str            # move | decline
+    suggest: str           # the move the person saw
+    stage: str = ""        # the stage they saw it from
+
+
+@router.post("/projects/{job_id}/property-stage")
+def decide_property_stage(job_id: str, body: StageBody, user: dict = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Move It (through Asset Management's own per-row save, as the caller)
+    or Not Now (kept on the job for this move). A move that is no longer the
+    one on offer is a 409 - the property changed since the screen read it."""
+    import construction_property as cprop
+    ctx = _stage_context(db, job_id, user)
+    if not ctx:
+        raise HTTPException(403, "Moving the property's stage needs edit access to Asset Management.")
+    p, prop = ctx
+    offer = cprop.stage_offer(db, p, prop)
+    if not offer or offer["suggest"] != body.suggest or offer["stage"] != (body.stage or "").strip():
+        raise HTTPException(409, "The property's stage has changed since this was offered - look again.")
+    if body.action == "decline":
+        db.add(models.ConstructionActivity(
+            id=uuid.uuid4().hex, project_id=p.id, entity_kind="project", entity_id=p.id, type="stage_declined",
+            actor_email=_me(user), at=datetime.now(timezone.utc).isoformat(),
+            detail=f"kept {offer['propertyName']} at {offer['stage'] or 'no stage'} (not {offer['suggest']})",
+            after={"from": offer["stage"], "to": offer["suggest"]}))
+        db.commit()
+        return {"offer": None}
+    if body.action != "move":
+        raise HTTPException(422, "action must be move or decline")
+    from routers import property_assets as pa
+    row, entry = cprop.stage_row(prop, offer["suggest"])
+    entry["user"] = cprop._person(db, _me(user))
+    entry["reason"] = f"Offered by Construction: {p.name or 'a job'}"
+    out = pa.post_changes(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])), db, user)
+    if prop.id in (out.get("conflicts") or []):
+        raise HTTPException(409, "Someone changed the property in Asset Management since - look again.")
+    refused = [r for r in out.get("refused") or [] if r.get("id") == prop.id]
+    if refused:
+        raise HTTPException(409, refused[0].get("message") or "Asset Management did not take the change.")
+    db.add(models.ConstructionActivity(
+        id=uuid.uuid4().hex, project_id=p.id, entity_kind="project", entity_id=p.id, type="stage_moved",
+        actor_email=_me(user), at=datetime.now(timezone.utc).isoformat(),
+        detail=f"moved {offer['propertyName']} from {offer['stage'] or 'no stage'} to {offer['suggest']}",
+        before={"stage": offer["stage"]}, after={"stage": offer["suggest"]}))
+    db.commit()
+    return {"offer": None, "stage": offer["suggest"]}
+
+
 @router.get("/properties/{property_id}/jobs")
 def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """A property's jobs for its Asset Management page (read only): open

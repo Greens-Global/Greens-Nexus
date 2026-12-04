@@ -1,0 +1,183 @@
+"""A job's permits ARE the property's permit list (Neil, 12/04/2026, plan
+https://claude.ai/artifact/42b1pfYfdYoDoRzycPSDBX, Round Two item 6 -
+decision 1: "Yes", one list, owned by the property in Asset Management).
+
+A permit added or changed on a job's Permits And Inspections tab is written,
+as the person who saved it, into its property's permit matrix (the property
+row's `permits` list in Asset Management, the rows the Development tab, the
+Overview and Critical Items read) - one row per job permit, id
+`cx-<record id>`, through Asset Management's own per-row save (post_changes,
+the property row with its _rev, one "Permit" Activity Log line). Nothing
+else in that list is touched: the matrix keeps its own columns, and the job
+writes only the five it owns (what it is, its number, the authority, the
+status and the expiration), under the column names the property's list
+already uses (the same patterns as criticalItems.js PERMIT_KEYS), else the
+defaults below. A column the job does not own ("Ball in court", notes) is
+the property's and is kept as it stands.
+
+When the write cannot land - the person has no Asset Management edit grant,
+the property is outside their reach, someone changed the row since - the job
+keeps the permit and says why on it (`written.permitList.error`); the next
+save by someone who may write tries again. Taking a permit off the job takes
+its row off the property's list. Nothing here is AI, and nothing writes the
+list by itself.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import HTTPException
+
+import models
+
+# Asset Management's own column patterns (frontend/src/asset/lib/criticalItems.js PERMIT_KEYS).
+PATTERNS = {
+    "type": re.compile(r"^(permit\s*/\s*approval(\s*type)?|permit type|type)$", re.I),
+    "number": re.compile(r"^permit\s*(no|number|#)\.?$", re.I),
+    "agency": re.compile(r"jurisdiction|agency", re.I),
+    "status": re.compile(r"^(permit\s*)?status$", re.I),
+    "expiration": re.compile(r"expir", re.I),
+}
+DEFAULTS = {"type": "Permit / Approval Type", "number": "Permit No.", "agency": "Jurisdiction / Agency",
+            "status": "Permit Status", "expiration": "Permit Expiration Date"}
+STATUS = {"passed": "Finaled", "failed": "Failed", "partial": "Partial", "pending": "Pending"}
+NO_GRANT = "Not on the property's permit list yet - it needs someone with edit access to Asset Management to save it."
+
+
+def row_id(r) -> str:
+    return f"cx-{r.id}"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _us(day: str) -> str:
+    try:
+        return datetime.fromisoformat(str(day)[:10]).strftime("%m/%d/%Y")
+    except ValueError:
+        return str(day or "")
+
+
+def columns(rows: list) -> dict:
+    """{part: column name}: the list's own column for each part the job owns,
+    else the default. The first column (in list order) that matches wins."""
+    keys: list = []
+    for row in rows or []:
+        for k in (row or {}):
+            if k not in ("id", "propertyId") and k not in keys:
+                keys.append(k)
+    out = {}
+    for part, rx in PATTERNS.items():
+        out[part] = next((k for k in keys if rx.search(k) and k not in out.values()), DEFAULTS[part])
+    return out
+
+
+def status_words(r) -> str:
+    res = (r.result or "").strip()
+    if res in STATUS:
+        return STATUS[res]
+    return "Issued" if (r.date_on or "").strip() else "Pending"
+
+
+def values(r, cols: dict) -> dict:
+    return {cols["type"]: (r.title or "").strip() or "Permit", cols["number"]: (r.number or "").strip(),
+            cols["agency"]: (r.ahj or "").strip(), cols["status"]: status_words(r),
+            cols["expiration"]: _us(r.end_on) if (r.end_on or "").strip() else ""}
+
+
+def next_list(rows: list, r, prop_id: str, remove: bool = False) -> tuple[list, Optional[dict], Optional[dict]]:
+    """(the list after this permit's change, the row before, the row after)."""
+    rows = [dict(x) for x in (rows or []) if isinstance(x, dict)]
+    rid = row_id(r)
+    at = next((i for i, x in enumerate(rows) if x.get("id") == rid), None)
+    was = rows[at] if at is not None else None
+    if remove:
+        if at is None:
+            return rows, None, None
+        return rows[:at] + rows[at + 1:], was, None
+    cols = columns(rows)
+    now = {**(was or {}), **values(r, cols), "id": rid, "propertyId": prop_id}
+    if at is None:
+        rows.append(now)
+    else:
+        rows[at] = now
+    return rows, was, now
+
+
+def _changes(was: Optional[dict], now: Optional[dict]) -> list:
+    keys = [k for k in {**(was or {}), **(now or {})} if k not in ("id", "propertyId")]
+    return [{"field": k, "from": str((was or {}).get(k) or ""), "to": str((now or {}).get(k) or "")}
+            for k in keys if str((was or {}).get(k) or "") != str((now or {}).get(k) or "")]
+
+
+def _mark(r, mark: dict) -> None:
+    w = dict(r.written or {})
+    w["permitList"] = mark
+    r.written = w
+
+
+def sync(db, user: dict, job, r, remove: bool = False) -> dict:
+    """Write (or take off) this permit's row on the job's property list, as
+    `user`. Never raises: returns and keeps the mark on the record -
+    {id, at, by} when it landed, {error} when it did not. Commits through
+    Asset Management's save when it writes."""
+    if (r.kind or "") != "permit":
+        return {}
+    email = (user.get("email") or "").lower()
+    pid = (job.property_id or "").strip()
+    if not pid:
+        mark = {"error": "The job is not linked to a property - link one on Edit Job and its permits go to the property's list."}
+        if not remove:
+            _mark(r, mark)
+        return mark
+    from routers import property_assets as pa
+    import construction_property
+    try:
+        pa.require_asset_write(user=user, db=db)
+    except HTTPException:
+        if not remove:
+            _mark(r, {"error": NO_GRANT})
+        return {"error": NO_GRANT}
+    prop = db.get(models.PropertyAsset, pid)
+    if prop is None or (prop.payload or {}).get("deleted"):
+        mark = {"error": "The job's property is not in Asset Management."}
+        if not remove:
+            _mark(r, mark)
+        return mark
+    payload = dict(prop.payload or {})
+    rows, was, now = next_list(payload.get("permits") or [], r, prop.id, remove=remove)
+    changes = _changes(was, now)
+    if not changes:
+        mark = {"id": row_id(r), "at": _now(), "by": email}
+        if not remove:
+            _mark(r, mark)
+        return mark
+    name = payload.get("name") or prop.name or ""
+    item = " ".join(x for x in ("Permit", (r.number or "").strip(), "-" if (r.title or "").strip() else "",
+                                (r.title or "").strip()) if x)
+    entry = {"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": _now(), "user": construction_property._person(db, email),
+             "section": "Permit", "property": name, "propertyId": prop.id,
+             "action": "removed" if now is None else ("added" if was is None else "edited"),
+             "item": item, "changes": changes, "reason": f"From the job {job.name or ''}".strip()}
+    row = {**payload, "id": prop.id, "permits": rows, "_rev": prop.updated_at or None}
+    db.flush()   # post_changes re-reads every row under its lock (expire_all): the job's own change goes first
+    try:
+        out = pa.post_changes(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])), db, user)
+    except HTTPException as e:   # the property is outside the person's reach (raised before anything changed)
+        mark = {"error": NO_GRANT if e.status_code in (401, 403) else str(e.detail)}
+        if not remove:
+            _mark(r, mark)
+        return mark
+    if prop.id in (out.get("conflicts") or []):
+        mark = {"error": "Someone changed the property in Asset Management at the same time - save the permit again."}
+    else:
+        refused = [x for x in out.get("refused") or [] if x.get("id") == prop.id]
+        mark = ({"error": refused[0].get("message") or "Asset Management did not take the change."} if refused
+                else {"id": row_id(r), "at": _now(), "by": email})
+    if not remove:
+        _mark(db.get(models.ConstructionCloseoutRecord, r.id) or r, mark)
+    return mark

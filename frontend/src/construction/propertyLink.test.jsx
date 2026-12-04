@@ -25,6 +25,8 @@ vi.mock('../api', () => ({ api: {
   getPropertyJobs: vi.fn(),
   resolveProjectLink: vi.fn(),
   createConstructionProject: vi.fn(),
+  getJobPropertyStage: vi.fn(),
+  decideJobPropertyStage: vi.fn(),
 } }));
 vi.mock('../components/WorkSiteAddressMap', () => ({ default: () => null }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: () => true }) }));
@@ -35,6 +37,8 @@ import { propertyOffers } from './lib/jobForm';
 import ConstructionDashboard from './ConstructionDashboard';
 import PropertyJobs from '../components/PropertyJobs';
 import { percentText, spendText } from '../components/propertyJobsText';
+import StageOffer, { stageWords } from './job/StageOffer';
+import { fireEvent } from '@testing-library/react';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -101,5 +105,30 @@ describe("The property's Work rail", () => {
     await screen.findByText(/42% complete/);
     await screen.findByText('$120,400 of $300,000 spent');
     expect(document.querySelectorAll('[data-job-spend]')).toHaveLength(1);
+  });
+});
+
+describe("The property's stage, offered (Round Two)", () => {
+  const offer = { propertyId: 'austin', propertyName: 'Greens Austin', stage: 'Entitlement', suggest: 'Construction' };
+
+  it('says where the property stands', () => {
+    expect(stageWords(offer)).toBe('Greens Austin is in Entitlement in Asset Management.');
+    expect(stageWords({ ...offer, stage: '' })).toBe('Greens Austin has no stage in Asset Management.');
+  });
+
+  it('shows nothing when the server offers nothing', async () => {
+    api.getJobPropertyStage.mockResolvedValue({ offer: null });
+    render(<StageOffer jobId="j1" />);
+    await waitFor(() => expect(api.getJobPropertyStage).toHaveBeenCalled());
+    expect(document.querySelector('[data-stage-offer]')).toBeNull();
+  });
+
+  it('moves it only when asked, with the move the person saw', async () => {
+    api.getJobPropertyStage.mockResolvedValue({ offer });
+    api.decideJobPropertyStage.mockResolvedValue({ offer: null, stage: 'Construction' });
+    render(<StageOffer jobId="j1" />);
+    fireEvent.click(await screen.findByText('Move It to Construction'));
+    await screen.findByText('Greens Austin is now in Construction.');
+    expect(api.decideJobPropertyStage).toHaveBeenCalledWith('j1', { action: 'move', suggest: 'Construction', stage: 'Entitlement' });
   });
 });

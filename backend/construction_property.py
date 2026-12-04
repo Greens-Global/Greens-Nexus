@@ -185,3 +185,80 @@ def log_closed_out(db, p, actor_email: str, records: int) -> Optional[str]:
         day = _now()[:10]
     return log(db, p, actor_email, "edited",
                changes=[{"field": "Job Closed Out", "from": "", "to": _us(day)}], reason=words)
+
+
+# ── The property's stage (Round Two, item 5; Neil, 12/04/2026: "Offered") ───
+# A project job's start and its close-out are the two moments a property's
+# Development Stage usually moves. Nexus OFFERS the move on the job's Overview
+# to someone who may edit Asset Management - it never moves the stage by
+# itself. The move goes through Asset Management's own per-row save
+# (post_changes, the property row with its _rev) as that person, with a
+# "Property" line on the Activity Log, so Asset Management's Undo works on it.
+# Work orders never offer a stage: a gate repair does not change what a
+# property is. "Not Now" is kept on the job (a stage_declined activity row)
+# for that exact move; a different move is offered again.
+
+EARLY_STAGES = ("In Escrow", "Entitlement", "Construction Drawings")
+STAGE_FIELD = "Development Stage"
+
+
+def base_stage(stage: str) -> str:
+    """'Stabilized - Renovation' -> 'Stabilized' (hyphen, en or em dash)."""
+    return re.split(r"\s+[-–—]\s+", str(stage or "").strip(), maxsplit=1)[0]
+
+
+def closed_out(p) -> bool:
+    return bool((getattr(p, "closeout", None) or {}).get("closedOutAt"))
+
+
+def stage_suggestion(p, prop) -> Optional[str]:
+    """The stage the job suggests for its property now, or None."""
+    if prop is None or (p.job_type or "project") != "project":
+        return None
+    payload = dict(prop.payload or {})
+    if payload.get("deleted"):
+        return None
+    stage = str(payload.get("devStage") or "").strip()
+    base = base_stage(stage)
+    if closed_out(p):
+        if stage == "Construction":
+            return "Lease-Up"
+        if base == "Stabilized" and stage != "Stabilized":
+            return "Stabilized"
+        return None
+    if (p.status or "active") == "active" and not getattr(p, "archived", False) and base in EARLY_STAGES:
+        return "Construction"
+    return None
+
+
+def stage_declined(db, p, stage_from: str, stage_to: str) -> bool:
+    A = models.ConstructionActivity
+    rows = db.query(A).filter(A.project_id == p.id, A.type == "stage_declined").all()
+    return any((r.after or {}).get("from") == stage_from and (r.after or {}).get("to") == stage_to for r in rows)
+
+
+def stage_offer(db, p, prop) -> Optional[dict]:
+    """{propertyId, propertyName, stage, suggest} - or None when there is
+    nothing to offer, or this job was told Not Now for this move."""
+    to = stage_suggestion(p, prop)
+    if not to:
+        return None
+    payload = dict(prop.payload or {})
+    stage = str(payload.get("devStage") or "").strip()
+    if stage_declined(db, p, stage, to):
+        return None
+    return {"propertyId": prop.id, "propertyName": payload.get("name") or prop.name or "",
+            "stage": stage, "suggest": to, "closedOut": closed_out(p)}
+
+
+def stage_row(prop, to: str) -> tuple[dict, dict]:
+    """(the whole property row with its _rev and the new stage, the Activity
+    Log entry) for post_changes."""
+    payload = dict(prop.payload or {})
+    was = str(payload.get("devStage") or "").strip()
+    row = {**payload, "id": prop.id, "devStage": to, "_rev": prop.updated_at or None}
+    name = payload.get("name") or prop.name or ""
+    entry = {"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": _now(), "section": "Property", "property": name,
+             "propertyId": prop.id, "action": "edited", "item": name,
+             "changes": [{"field": STAGE_FIELD, "from": was, "to": to}]}
+    return row, entry

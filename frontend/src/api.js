@@ -4067,3 +4067,10 @@ api.fixMreLine = (id, body) => req(`${mreLine(id)}/fix`, { method: 'POST', body:
 // what Edit Job offers from the job's property - its address and map point,
 // units, square feet and ledger entity. Offered, never copied by itself.
 api.getPropertyFacts = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/facts`);
+
+// The property's stage (Round Two item 5, 12/04/2026): the move a job offers
+// its property in Asset Management (start -> Construction, close out ->
+// Lease-Up / Stabilized). Offered, never made by itself; `action` is move or
+// decline, with the move the person saw.
+api.getJobPropertyStage = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`);
+api.decideJobPropertyStage = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`, { method: 'POST', body: JSON.stringify(body) });

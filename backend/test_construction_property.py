@@ -11,7 +11,13 @@ Pins:
     who may not see the property gets a 404 from;
   * the property's Activity Log gets one "Construction" line when a job is
     made on it or linked to it, when its Target Finish moves (with the reason,
-    US dates) and when it is closed out - never the property row itself.
+    US dates) and when it is closed out - never the property row itself;
+  * Round Two item 5: a project job OFFERS its property's stage move (start:
+    an early stage -> Construction; close out: Construction -> Lease-Up, a
+    Stabilized sub-status -> Stabilized) to a job manager with Asset
+    Management's edit grant - never a work order, never by itself; Move It
+    goes through Asset Management's own save with the row's _rev and a
+    "Property" log line (its Undo works); Not Now holds for that move only.
 
 Run: python -m pytest test_construction_property.py -q
 """
@@ -26,9 +32,10 @@ os.environ["NEXUS_SKIP_AUTH"] = "true"
 os.environ.pop("ANTHROPIC_API_KEY", None)
 os.environ.pop("SUPABASE_URL", None)
 
+import auth                            # noqa: E402
 import construction_property as cp    # noqa: E402
 import models                          # noqa: E402
-from construction_jobs_testkit import ADMIN, CREW, MGR_A, JobsBase  # noqa: E402
+from construction_jobs_testkit import ADMIN, CREW, MGR_A, MGR_A2, JobsBase  # noqa: E402
 
 PROP = {"name": "Greens Austin", "address": "1200 E Parmer Ln", "city": "Austin", "state": "TX", "zip": "78753",
         "geo": {"lat": 30.4122, "lng": -97.6618, "source": "link"}, "unitsTotal": "1,204", "gsf": 98500,
@@ -152,3 +159,186 @@ class Activity(Base):
         r = self.client.patch("/construction/projects/pa", json={"property_id": "austin"})
         self.assertEqual(r.status_code, 403)
         self.assertEqual(self.logs(), [])
+
+
+class Stage(Base):
+    def setUp(self):
+        super().setUp()
+        prop = self.db.get(models.PropertyAsset, "austin")
+        prop.payload = {**PROP, "devStage": "Entitlement"}
+        prop.updated_at = "2026-12-01T00:00:00+00:00"
+        self.db.commit()
+        self.fresh(models.ConstructionProject, "pa").property_id = "austin"
+        self.db.commit()
+        real = auth._module_level
+        self._grant = mock.patch.object(auth, "_module_level", side_effect=lambda em, mod, db: (
+            3 if (em, mod) == (MGR_A, "property-asset") else real(em, mod, db)))
+        self._grant.start()
+
+    def tearDown(self):
+        self._grant.stop()
+        super().tearDown()
+
+    def offer(self):
+        r = self.client.get("/construction/projects/pa/property-stage")
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["offer"]
+
+    def test_an_active_job_offers_construction_and_moves_it_on_yes(self):
+        self.as_(MGR_A)
+        o = self.offer()
+        self.assertEqual((o["stage"], o["suggest"]), ("Entitlement", "Construction"))
+        r = self.client.post("/construction/projects/pa/property-stage",
+                             json={"action": "move", "suggest": "Construction", "stage": "Entitlement"})
+        self.assertEqual(r.status_code, 200, r.text)
+        prop = self.fresh(models.PropertyAsset, "austin")
+        self.assertEqual(prop.payload["devStage"], "Construction")
+        self.assertEqual(prop.payload["unitsTotal"], "1,204")        # the rest of the row untouched
+        line = [e for e in self.logs() if e["section"] == "Property"]
+        self.assertEqual(len(line), 1)
+        self.assertEqual(line[0]["changes"], [{"field": "Development Stage", "from": "Entitlement", "to": "Construction"}])
+        self.assertIn("Job A", line[0]["reason"])
+        self.assertIsNone(self.offer())
+
+    def test_not_now_holds_for_that_move_only(self):
+        self.as_(MGR_A)
+        r = self.client.post("/construction/projects/pa/property-stage",
+                             json={"action": "decline", "suggest": "Construction", "stage": "Entitlement"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIsNone(self.offer())
+        self.assertEqual(self.fresh(models.PropertyAsset, "austin").payload["devStage"], "Entitlement")
+        prop = self.fresh(models.PropertyAsset, "austin")
+        prop.payload = {**prop.payload, "devStage": "Construction Drawings"}
+        self.db.commit()
+        self.assertEqual(self.offer()["stage"], "Construction Drawings")
+
+    def test_close_out_offers_the_next_stage(self):
+        prop = self.fresh(models.PropertyAsset, "austin")
+        prop.payload = {**prop.payload, "devStage": "Construction"}
+        self.db.commit()
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.closeout = {"closedOutAt": "2026-12-04T00:00:00+00:00"}
+        job.status = "complete"
+        self.db.commit()
+        self.as_(MGR_A)
+        self.assertEqual(self.offer()["suggest"], "Lease-Up")
+        prop = self.fresh(models.PropertyAsset, "austin")
+        prop.payload = {**prop.payload, "devStage": "Stabilized - Expansion"}
+        self.db.commit()
+        self.assertEqual(self.offer()["suggest"], "Stabilized")
+
+    def test_never_for_a_work_order_or_without_the_asset_grant(self):
+        self.as_(MGR_A2)
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.manager_emails = list(job.manager_emails or []) + [MGR_A2]
+        self.db.commit()
+        self.assertIsNone(self.offer())                 # a manager with no Asset Management edit grant
+        r = self.client.post("/construction/projects/pa/property-stage",
+                             json={"action": "move", "suggest": "Construction", "stage": "Entitlement"})
+        self.assertEqual(r.status_code, 403)
+        self.as_(MGR_A)
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.job_type = "work_order"
+        self.db.commit()
+        self.assertIsNone(self.offer())
+
+    def test_a_stale_screen_or_a_newer_row_is_refused(self):
+        self.as_(MGR_A)
+        r = self.client.post("/construction/projects/pa/property-stage",
+                             json={"action": "move", "suggest": "Construction", "stage": "In Escrow"})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(self.fresh(models.PropertyAsset, "austin").payload["devStage"], "Entitlement")
+
+
+class Permits(Base):
+    """Round Two item 6: a job's permits ARE the property's permit list."""
+
+    def setUp(self):
+        super().setUp()
+        prop = self.db.get(models.PropertyAsset, "austin")
+        prop.payload = {**PROP, "permits": [
+            {"id": "own-1", "propertyId": "austin", "Permit / Approval": "Rezoning", "Permit #": "Z-1",
+             "Agency": "City of Austin", "Status": "Approved", "Ball in Court": "Theirs"}]}
+        prop.updated_at = "2026-12-01T00:00:00+00:00"
+        self.db.commit()
+        self.fresh(models.ConstructionProject, "pa").property_id = "austin"
+        self.db.commit()
+        real = auth._module_level
+        self._grant = mock.patch.object(auth, "_module_level", side_effect=lambda em, mod, db: (
+            3 if (em, mod) == (MGR_A, "property-asset") else real(em, mod, db)))
+        self._grant.start()
+
+    def tearDown(self):
+        self._grant.stop()
+        super().tearDown()
+
+    def permits(self):
+        return self.fresh(models.PropertyAsset, "austin").payload.get("permits") or []
+
+    def add(self, **kw):
+        body = {"kind": "permit", "title": "Building", "number": "BP-2026-114", "ahj": "City of Austin",
+                "date_on": "2026-11-02", "end_on": "2027-11-02", **kw}
+        r = self.client.post("/construction/projects/pa/closeout/records", json=body)
+        self.assertEqual(r.status_code, 201, r.text)
+        return r.json()
+
+    def test_a_job_permit_lands_on_the_property_list_in_its_own_columns(self):
+        self.as_(MGR_A)
+        rec = self.add()
+        self.assertEqual(rec["written"]["permitList"]["id"], f"cx-{rec['id']}")
+        rows = self.permits()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["Ball in Court"], "Theirs")              # the property's own row untouched
+        mine = rows[1]
+        self.assertEqual(mine["id"], f"cx-{rec['id']}")
+        # The list's own column names win; the one it has none for gets the default.
+        self.assertEqual((mine["Permit / Approval"], mine["Permit #"], mine["Agency"], mine["Status"]),
+                         ("Building", "BP-2026-114", "City of Austin", "Issued"))
+        self.assertEqual(mine["Permit Expiration Date"], "11/02/2027")
+        line = [e for e in self.logs() if e["section"] == "Permit"]
+        self.assertEqual((len(line), line[0]["action"]), (1, "added"))
+
+    def test_a_change_updates_its_row_and_keeps_the_property_columns(self):
+        self.as_(MGR_A)
+        rec = self.add()
+        prop = self.fresh(models.PropertyAsset, "austin")
+        rows = [dict(x) for x in prop.payload["permits"]]
+        rows[1]["Ball in Court"] = "Ours"                                   # set in Asset Management
+        prop.payload = {**prop.payload, "permits": rows}
+        self.db.commit()
+        r = self.client.patch(f"/construction/closeout/records/{rec['id']}", json={"result": "passed"})
+        self.assertEqual(r.status_code, 200, r.text)
+        mine = self.permits()[1]
+        self.assertEqual((mine["Status"], mine["Ball in Court"]), ("Finaled", "Ours"))
+        self.assertEqual(len(self.permits()), 2)
+
+    def test_taking_it_off_the_job_takes_its_row_off(self):
+        self.as_(MGR_A)
+        rec = self.add()
+        self.assertEqual(self.client.delete(f"/construction/closeout/records/{rec['id']}").status_code, 204)
+        self.assertEqual([x["id"] for x in self.permits()], ["own-1"])
+
+    def test_without_the_asset_grant_the_job_keeps_it_and_says_why(self):
+        self.as_(CREW)
+        rec = self.add()
+        self.assertIn("edit access to Asset Management", rec["written"]["permitList"]["error"])
+        self.assertEqual(len(self.permits()), 1)
+        self.assertIsNotNone(self.fresh(models.ConstructionCloseoutRecord, rec["id"]))
+        # The next save by someone who may write puts it on the list.
+        self.as_(MGR_A)
+        r = self.client.patch(f"/construction/closeout/records/{rec['id']}", json={"notes": "Posted at the gate"})
+        self.assertEqual(r.json()["written"]["permitList"]["id"], f"cx-{rec['id']}")
+        self.assertEqual(len(self.permits()), 2)
+
+    def test_an_inspection_never_goes_on_the_permit_list(self):
+        self.as_(MGR_A)
+        r = self.client.post("/construction/projects/pa/closeout/records",
+                             json={"kind": "inspection", "title": "Footing", "due_on": "2026-12-10"})
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(len(self.permits()), 1)
+        self.assertNotIn("permitList", r.json()["written"])
+
+    def test_the_columns_rule(self):
+        cols = __import__("construction_permits").columns([{"Permit Type": "x", "Permit No.": "", "Expires": ""}])
+        self.assertEqual((cols["type"], cols["number"], cols["expiration"], cols["status"]),
+                         ("Permit Type", "Permit No.", "Expires", "Permit Status"))

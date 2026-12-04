@@ -21,6 +21,21 @@ export const RESULT = { passed: ['Passed', TONE.green], failed: ['Failed', TONE.
 const DOC_CATS = [['as_built', 'As-Built'], ['om_manual', 'O&M Manual'], ['certificate', 'Certificate of Occupancy'], ['other', 'Other']];
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
 
+// A job's permits are the property's permit list (Round Two item 6,
+// 12/04/2026, backend/construction_permits.py): one quiet line says it is
+// there, or why it is not yet.
+function permitListText(r) {
+  const m = r?.written?.permitList;
+  if (!m) return '';
+  return m.error ? m.error : "On the property's permit list";
+}
+function permitListLine(r) {
+  const text = permitListText(r);
+  if (!text) return null;
+  const bad = !!r.written.permitList.error;
+  return <div data-permit-list={bad ? 'waiting' : 'on'} style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{text}</div>;
+}
+
 function AddRecord({ project, kinds, onAdded }) {
   const [kind, setKind] = useState(kinds[0]);
   const [f, setF] = useState({});
@@ -105,6 +120,7 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
                 <div style={{ fontSize: 14 }}><b>{KIND_LABEL[r.kind]}</b> · {r.title || r.number}</div>
                 <div style={quiet}>{describe(r).filter(Boolean).join(' · ')}</div>
                 {r.written?.error && <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{r.written.error}</div>}
+                {r.kind === 'permit' && permitListLine(r)}
               </div>
               {mayDecide ? (
                 <select className="form-input" aria-label={`Result of ${r.title || r.number}`} value={r.result || ''} style={{ width: 130, padding: '4px 8px', fontSize: 13 }}

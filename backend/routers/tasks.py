@@ -1458,7 +1458,13 @@ def _land_completion(db: Session, t: models.Task, new_completed: bool, prev_comp
     """_apply_completion, plus the HR checklist steps that follow the task:
     an HR checklist task closes (or reopens) its checklist steps (Oct 20).
     `exclude_ids`: the tasks whose field history the caller records itself
-    (default: `t`) - the checklist sync records only the others."""
+    (default: `t`) - the checklist sync records only the others.
+    A construction punch item needs its Done photo first, whichever door
+    closes it (construction_tasks.punch_needs_photo, 12/04/2026) - 422."""
+    if new_completed and not prev_completed:
+        import construction_tasks
+        if construction_tasks.punch_needs_photo(db, t):
+            raise HTTPException(status_code=422, detail=construction_tasks.PUNCH_PHOTO_NEEDED)
     _apply_completion(t, new_completed, prev_completed)
     if bool(new_completed) != bool(prev_completed):
         import hr_checklists
