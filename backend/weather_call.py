@@ -593,7 +593,7 @@ def _email(company_name: str, g, site_name: str, day: str, p: dict, d, url: str,
                        else f"This call does not change your {start} shift at {site_name or 'the site'}; it goes ahead as scheduled.")}[p["outcome"]]
     html = f"""<div style="background:#f3f4f6;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-collapse:collapse">
-    <tr><td style="background:{band};padding:16px 28px">{theme.logo_block()}</td></tr>
+    <tr><td style="{theme.band()};padding:16px 28px">{theme.logo_block()}</td></tr>
     <tr><td style="padding:24px 28px 0">
       <div style="font-size:20px;font-weight:600;color:#111827">{escape(what)}</div>
       <div style="font-size:14px;line-height:1.55;color:#374151;margin-top:8px">Hi {escape((p.get('name') or '').split(' ')[0])}, {escape(decider_name)} made the weather call for {escape(g.name)}. {escape(detail)}</div>
