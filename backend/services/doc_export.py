@@ -846,6 +846,23 @@ def _bordered_para(flowable, content_width: float, border: str, background: str 
     return tbl
 
 
+def _shaded_para(markup: str, style, b: dict, content_width: float):
+    """A paragraph with its border / shading. Shading alone is painted behind
+    the text like the editor's CSS background - no box, no padding (Word's
+    white #FFFFFF shading on imported bullets used to shift and space them
+    out); a border keeps the padded box."""
+    from reportlab.lib import colors
+    from reportlab.platypus import Paragraph
+    if b.get("border"):
+        return _bordered_para(Paragraph(markup, style), content_width, b.get("border"), b.get("background"))
+    if b.get("background"):
+        try:
+            style = style.clone(f"{style.name}_bg{b['background']}", backColor=colors.HexColor(b["background"]))
+        except ValueError:
+            pass
+    return Paragraph(markup, style)
+
+
 def _table_grid(rows: list):
     """Lays a table's cells (with colspan/rowspan) onto a column grid.
     Returns (ncols, placed) where placed is [(ri, ci, cell)] - the top-left
@@ -1068,9 +1085,7 @@ def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anch
             if row is not None:
                 flow.append(row)
                 continue
-            para = Paragraph(_runs_to_markup(b["runs"]) or "&nbsp;", style)
-            boxed = b.get("border") or b.get("background")
-            flow.append(_bordered_para(para, content_width, b.get("border"), b.get("background")) if boxed else para)
+            flow.append(_shaded_para(_runs_to_markup(b["runs"]) or "&nbsp;", style, b, content_width))
         elif t == "heading":
             level = max(1, min(6, b.get("level", 1)))
             style = _pdf_align_style(styles[f"Heading{level}"], b.get("align"))
@@ -1080,9 +1095,7 @@ def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anch
             if row is not None:
                 flow.append(row)
                 continue
-            para = Paragraph(_runs_to_markup(b["runs"]), style)
-            boxed = b.get("border") or b.get("background")
-            flow.append(_bordered_para(para, content_width, b.get("border"), b.get("background")) if boxed else para)
+            flow.append(_shaded_para(_runs_to_markup(b["runs"]), style, b, content_width))
         elif t in ("bulletList", "orderedList"):
             items = []
             for item_blocks in b["items"]:
