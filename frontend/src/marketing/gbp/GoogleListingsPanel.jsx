@@ -298,7 +298,7 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0, onPo
     setMapErr('')
     try {
       onChange(await api.mapGbpLocation(location.key, facility))
-      announceGbpChange()   // reviews and alerts name the property
+      announceGbpChange()   // reviews and Findings name the property
     } catch (e) {
       setMapErr(errorText(e))
     }
@@ -308,7 +308,7 @@ function LocationCard({ location, canEdit, canPost, onChange, postsKey = 0, onPo
     setMapErr('')
     try {
       onChange(await api.setGbpLocationExcluded(location.key, !counted), true)
-      announceGbpChange()   // the alerts and the review charts count differently now
+      announceGbpChange()   // Findings and the review charts count differently now
     } catch (e) {
       setMapErr(errorText(e))
     }

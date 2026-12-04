@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import InsightAnalysisModal from './InsightAnalysisModal'
 import { FS } from '../../lib/typeScale'
 import { C } from '../theme'
-import { SEVERITY_COLOR, priorityLine } from './severity'
+import { findingColor, priorityLine } from './severity'
 
 // One finding: its title, the priority in plain colored words, the summary,
 // Read More - a row between hairlines, nothing boxed.
@@ -27,8 +27,8 @@ export default function InsightCard({ insight, onNavigate, onViewMetric }) {
           </button>
         )}
       </div>
-      <div style={{ fontSize: FS.label, fontWeight: 500, color: SEVERITY_COLOR[insight.severity], margin: '2px 0 6px' }}>{priorityLine(insight)}</div>
-      <p style={{ fontSize: FS.body, color: C.gray700, lineHeight: 1.45, margin: '0 0 6px', maxWidth: 820 }}>{insight.summary}</p>
+      <div style={{ fontSize: FS.label, fontWeight: 500, color: findingColor(insight), margin: '2px 0 6px' }}>{priorityLine(insight)}</div>
+      <p style={{ fontSize: FS.body, color: C.gray700, lineHeight: 1.45, margin: '0 0 6px' }}>{insight.summary}</p>
       <button type="button" onClick={() => setShowDetails(true)} style={{ ...link, color: C.emerald700 }}>Read More</button>
       {showDetails && <InsightAnalysisModal insight={insight} onClose={() => setShowDetails(false)} />}
     </div>

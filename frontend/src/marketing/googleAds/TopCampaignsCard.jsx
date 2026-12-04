@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import CampaignTable from './CampaignTable'
-import Modal from './Modal'
+import Modal from '../shared/Modal'
+import { FS } from '../../lib/typeScale'
 import { C } from '../theme'
 
 export default function TopCampaignsCard({ campaigns, onToggleStatus }) {
@@ -9,8 +10,8 @@ export default function TopCampaignsCard({ campaigns, onToggleStatus }) {
   const top5 = [...campaigns].sort((a, b) => b.spend - a.spend).slice(0, 5)
 
   return (
-    <div className="mktg-card" style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900, marginBottom: 12 }}>Top Campaigns</h3>
+    <div className="mktg-card" style={{ paddingTop: 16, height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <h3 style={{ fontSize: FS.title, fontWeight: 600, color: C.gray900, margin: '0 0 12px' }}>Top Campaigns</h3>
       <div style={{ flex: 1 }}>
         <CampaignTable campaigns={top5} onToggleStatus={onToggleStatus} showStatus={false} />
       </div>
@@ -20,7 +21,7 @@ export default function TopCampaignsCard({ campaigns, onToggleStatus }) {
         onMouseEnter={(e) => (e.currentTarget.style.color = C.emerald700)}
         onMouseLeave={(e) => (e.currentTarget.style.color = C.emerald600)}
       >
-        View all campaigns
+        View All Campaigns
         <ArrowRight size={13} />
       </button>
 

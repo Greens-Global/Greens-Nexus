@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import Modal from './Modal'
-import { formatCurrency } from './utils'
+import Modal from '../shared/Modal'
+import { FS } from '../../lib/typeScale'
+import { useMoney } from './format'
 import { C } from '../theme'
 
 const PERIODS = [
@@ -27,12 +28,14 @@ const cellInput = { width: '100%', padding: '6px 10px', borderRadius: 8, border:
 export default function SetBudgetModal({
   facilities,
   googleBudgetByProperty,
-  onChangeGoogleBudget,
-  // Saves every facility at once on the server (Marketing.jsx); without it
-  // the budgets only change on this screen.
+  // Saves every facility at once on the server (Marketing.jsx) - only for the
+  // Marketing editor grant. Without it the budgets are shown read-only:
+  // nothing pretends to save what a reload would lose.
   onSaveAll,
   onClose,
 }) {
+  const money = useMoney()
+  const readOnly = !onSaveAll
   const [period, setPeriod] = useState('monthly')
   const [google, setGoogle] = useState(googleBudgetByProperty)
   const [error, setError] = useState('')
@@ -47,7 +50,7 @@ export default function SetBudgetModal({
     }
     const parsed = Number(raw)
     if (Number.isNaN(parsed) || parsed < 0) {
-      setError('Budgets must be positive numbers.')
+      setError('Budgets must be zero or more.')
       return
     }
     setError('')
@@ -58,30 +61,23 @@ export default function SetBudgetModal({
   const googleSubtotal = facilities.reduce((a, f) => a + (google[f] ?? 0), 0) * MULTIPLIER[period]
 
   async function handleSave() {
-    if (error || saving) return
-    if (onSaveAll) {
-      setSaving(true)
-      setSaveError('')
-      try {
-        await onSaveAll(Object.fromEntries(facilities.map((f) => [f, google[f] ?? 0])))
-      } catch (e) {
-        setSaveError(e?.message || 'The budgets could not be saved - please try again.')
-        setSaving(false)
-        return
-      }
+    if (readOnly || error || saving) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      await onSaveAll(Object.fromEntries(facilities.map((f) => [f, google[f] ?? 0])))
+    } catch (e) {
+      setSaveError(e?.message || 'The budgets could not be saved - please try again.')
       setSaving(false)
-      onClose()
       return
     }
-    for (const f of facilities) {
-      onChangeGoogleBudget(f, google[f] ?? 0)
-    }
+    setSaving(false)
     onClose()
   }
-  const dirty = facilities.some((f) => (google[f] ?? 0) !== (googleBudgetByProperty[f] ?? 0))
+  const dirty = !readOnly && facilities.some((f) => (google[f] ?? 0) !== (googleBudgetByProperty[f] ?? 0))
 
   return (
-    <Modal title="Set Budget" onClose={onClose} width="max-w-2xl" isDirty={dirty} onSave={error ? undefined : handleSave}>
+    <Modal title={readOnly ? 'Budgets' : 'Set Budget'} onClose={onClose} width="max-w-2xl" isDirty={dirty} onSave={readOnly || error ? undefined : handleSave}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div>
           <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: C.gray600, marginBottom: 6 }}>Budget Period</label>
@@ -113,23 +109,33 @@ export default function SetBudgetModal({
           </div>
         </div>
 
-        <div style={{ borderRadius: 8, border: '1px solid ' + C.gray100, overflow: 'hidden' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '8px 12px', background: C.gray50, fontSize: 12, fontWeight: 500, color: C.gray500 }}>
+        {readOnly && (
+          <p style={{ fontSize: FS.body, color: C.gray500, margin: 0 }}>
+            Only people with the Marketing editor grant can change budgets.
+          </p>
+        )}
+        <div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '8px 0', fontSize: FS.label, color: C.gray500 }}>
             <div>Property</div>
             <div>Google Ads Budget</div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {facilities.map((f, i) => (
-              <div key={f} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '8px 12px', alignItems: 'center', borderTop: i === 0 ? 'none' : '1px solid ' + C.gray100 }}>
+            {facilities.map((f) => (
+              <div key={f} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '8px 0', alignItems: 'center', borderTop: '1px solid ' + C.gray100 }}>
                 <div style={{ fontSize: 13, color: C.gray700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f}</div>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={toDisplay(google[f] ?? 0, period)}
-                  onChange={(e) => handleChange(f, e.target.value)}
-                  style={cellInput}
-                />
+                {readOnly ? (
+                  <div style={{ fontSize: FS.body, color: C.gray900 }}>{money((google[f] ?? 0) * MULTIPLIER[period])}</div>
+                ) : (
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={toDisplay(google[f] ?? 0, period)}
+                    onChange={(e) => handleChange(f, e.target.value)}
+                    aria-label={`Google Ads budget for ${f}`}
+                    style={cellInput}
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -137,11 +143,11 @@ export default function SetBudgetModal({
 
         {(error || saveError) && <div role="alert" style={{ fontSize: 13, color: C.red500 }}>{error || saveError}</div>}
 
-        <div style={{ borderRadius: 8, background: C.gray50, border: '1px solid ' + C.gray100, padding: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-          <div style={{ color: C.gray400 }}>Google Ads Total</div>
-          <div style={{ fontWeight: 600, color: C.gray900 }}>{formatCurrency(googleSubtotal)}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '8px 0', borderTop: '1px solid ' + C.gray200, fontSize: FS.body }}>
+          <div style={{ color: C.gray500 }}>Google Ads Total</div>
+          <div style={{ fontWeight: 600, color: C.gray900 }}>{money(googleSubtotal)}</div>
         </div>
-        <p style={{ fontSize: 11, color: C.gray400, marginTop: -8 }}>
+        <p style={{ fontSize: FS.meta, color: C.gray500, marginTop: -8 }}>
           Budgets are always stored monthly - switching the period just rescales what you see and enter.
         </p>
 
@@ -153,9 +159,9 @@ export default function SetBudgetModal({
             onMouseEnter={(e) => (e.currentTarget.style.background = C.gray100)}
             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
           >
-            Cancel
+            {readOnly ? 'Close' : 'Cancel'}
           </button>
-          <button
+          {!readOnly && <button
             type="button"
             onClick={handleSave}
             style={{ padding: '8px 12px', borderRadius: 8, background: C.emerald600, color: C.white, fontSize: 13, fontWeight: 500 }}
@@ -163,7 +169,7 @@ export default function SetBudgetModal({
             onMouseLeave={(e) => (e.currentTarget.style.background = C.emerald600)}
           >
             {saving ? 'Saving...' : 'Save Changes'}
-          </button>
+          </button>}
         </div>
       </div>
     </Modal>

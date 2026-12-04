@@ -127,9 +127,6 @@
   "m365.js": {
     "Intl.DateTimeFormat(": 1
   },
-  "marketing/shared/utils.js": {
-    "toLocaleDateString(": 1
-  },
   "operations/cma/CmaCompSet.jsx": {
     "type=\"date\"": 1
   },
