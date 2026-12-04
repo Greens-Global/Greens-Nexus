@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 
 vi.mock('../api', () => ({ api: {} }));
 
-import { hueCollidesWithLive, liveCollides, brandAccentCss, setBrandAccent, LIVE_COBALT } from './brandAccent';
+import { hueCollidesWithLive, liveCollides, brandAccentCss, setBrandAccent, heroStops, LIVE_COBALT, ACCENT_VARS } from './brandAccent';
 
 // Live accent brand collision (Neil, 11/02/2026): an orange / red brand turns
 // the live family cobalt so the brand and "in progress" never look alike.
@@ -68,5 +68,41 @@ describe('liveCollides / brandAccentCss', () => {
     const els = document.querySelectorAll('#nexus-brand-accent');
     expect(els.length).toBe(1);
     expect(els[0].textContent).toBe(brandAccentCss({ accent: 'custom', customHex: '#c8323f' }));
+  });
+});
+
+// Nexus Green and Midnight (Neil, 12/04/2026): the phone header is the
+// sign-in gradient, so its stops are the login stops and always solid.
+describe('heroStops / phone header', () => {
+  afterEach(() => {
+    document.getElementById('nexus-brand-accent')?.remove();
+    document.querySelector('meta[data-nx-phone]')?.remove();
+  });
+
+  it('green is the sign-in screen\'s three stops', () => {
+    const { login } = ACCENT_VARS.green;
+    expect(heroStops({ accent: 'green' })).toEqual({ light: login.light, base: login.base, dark: login.dark });
+    expect(heroStops(null)).toEqual(heroStops({ accent: 'green' }));
+  });
+
+  it('a see-through custom brand still gives a solid header', () => {
+    const hero = heroStops({ accent: 'custom', customHex: '#0f766e', opacity: 40 });
+    for (const stop of Object.values(hero)) expect(stop).toMatch(/,1\)$/);
+  });
+
+  it('writes the hero variables on :root', () => {
+    const css = brandAccentCss({ accent: 'green' });
+    const { login } = ACCENT_VARS.green;
+    expect(css).toContain(`--wk-hero-light:${login.light};--wk-hero:${login.base};--wk-hero-dark:${login.dark};`);
+  });
+
+  it('setBrandAccent paints the phone status bar with the darkest stop', () => {
+    const meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('data-nx-phone', '');
+    meta.setAttribute('content', '#145d2e');
+    document.head.appendChild(meta);
+    setBrandAccent({ accent: 'blue' });
+    expect(meta.getAttribute('content')).toBe(ACCENT_VARS.blue.login.dark);
   });
 });

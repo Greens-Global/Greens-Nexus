@@ -132,7 +132,7 @@ def email_html(first_name: str, items: list, actor_name: str, confirm_id: str = 
              f"If the button does not work, open this link: {curl}</div>") if confirm_id else ""
     html = f"""<div style="background:#f3f4f6;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-collapse:collapse">
-    <tr><td style="background:{band};padding:16px 28px">{theme.logo_block()}</td></tr>
+    <tr><td style="{theme.band()};padding:16px 28px">{theme.logo_block()}</td></tr>
     <tr><td style="padding:24px 28px 0">
       <div style="font-size:20px;font-weight:600;color:#111827">Your Schedule Was Updated</div>
       <div style="font-size:14px;line-height:1.55;color:#374151;margin-top:8px">{hello} {who} published {_plural(n, 'change')} to your shifts.</div>

@@ -642,6 +642,19 @@ keep the diff minimal.
   `--nx-actas-h`, the news bar's `--nx-news-h`, and style.css adds the two
   into `--nx-announce-h`, which everything under them follows - never set
   `--nx-announce-h` directly, and never move Act As back under the header.
+- **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
+  https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
+  door - the sign-in gradient (`--wk-hero-*`, `heroStops` in
+  `lib/brandAccent.js`) on the phone header (900px and under), the phone's
+  status bar (`theme-color` `data-nx-phone`) and every email's header band
+  (`email_theme.Theme.band()` - a new email's band calls it, never a
+  hand-typed color); midnight (`--wk-midnight`) is the weight - Home's summary
+  card and the initials avatar. The phone header's buttons are DEEP TILES, all
+  44 x 44, 10px corners, 8px apart, the bolt the one white tile, NEXUS centered
+  between the groups - a new header button takes the same tile, and the sizes
+  are re-measured on the build before a change ships. Never a green header on
+  a computer, a green or midnight left menu (Neil: "Don't do the left menu")
+  or a colored strip.
 - **Full Screen (Neil, 10/31/2026):** a working surface that needs room
   (the workflow builder, Operations) takes `components/FullScreenButton.jsx`
   - `useFullScreen('<module>')` folds the left navigation away and trims the

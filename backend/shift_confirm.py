@@ -221,7 +221,7 @@ def nudge_email_html(first_name: str, pub: models.ShiftPublish, actor_name: str)
     span = _us(pub.start_date) if pub.start_date == pub.end_date else f"{_us(pub.start_date)} - {_us(pub.end_date)}"
     html = f"""<div style="background:#f3f4f6;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-collapse:collapse">
-    <tr><td style="background:{band};padding:16px 28px">{theme.logo_block()}</td></tr>
+    <tr><td style="{theme.band()};padding:16px 28px">{theme.logo_block()}</td></tr>
     <tr><td style="padding:24px 28px 0">
       <div style="font-size:20px;font-weight:600;color:#111827">Please Confirm Your Schedule</div>
       <div style="font-size:14px;line-height:1.55;color:#374151;margin-top:8px">{hello} {who} is asking you to confirm you have seen your shifts for {escape(span)}. It takes one click.</div>

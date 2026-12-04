@@ -12,12 +12,13 @@ invitations and sign-in codes (routers/external_auth.py), Nexus Sign
 for its header color, logo, button color and footer lines instead of
 hardcoding them.
 
-The defaults ARE today's look. Each family had its own shade of green (the
-dark #0f3d2e band on most mail, #14532d/#15803d on Nexus Sign, #1f7a40 task
-buttons); while the saved accent is the default, every family keeps its own
-shade, byte for byte (test_email_theme.py compares against snapshots). Once an
-admin picks a different accent, that one color is used for the header band and
-the main button of every family. The footer text and address line are extra
+Each family had its own shade of green for its buttons (#0f3d2e on most
+mail, #15803d on Nexus Sign, #1f7a40 task buttons); while the saved accent is
+the default, every family keeps its own button shade. The header band of
+every family is ONE look since 12/04/2026 (Neil): the sign-in screen's green
+gradient, through Theme.band() (test_email_theme.py compares every family
+against snapshots). Once an admin picks a different accent, that one color is
+used, solid, for the header band and the main button of every family. The footer text and address line are extra
 lines under each email's own footer note (which says things specific to that
 email, like "the link works once"), so they are empty by default.
 
@@ -49,6 +50,13 @@ DEFAULT_HEADER_TEXT = "GREENS GLOBAL"
 # Header layout. "auto" (the default) is what every email did before this
 # setting existed: the logo when one is set, else the title.
 HEADER_STYLES = ("auto", "title", "logo", "logo_title")
+
+# The header band (Neil, 12/04/2026, "Nexus Green and Midnight"): the sign-in
+# screen's green gradient, the same three stops as the phone header
+# (lib/brandAccent.js ACCENT_VARS.green.login). Clients that ignore
+# background-image (Outlook on Windows) paint the solid middle stop.
+BAND_SOLID = "#1f7a40"
+BAND_GRADIENT = "linear-gradient(100deg,#145d2e 0%,#1f7a40 50%,#2c9653 100%)"
 
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -102,6 +110,14 @@ class Theme:
         """The family's own historic color while the accent is the default,
         else the chosen accent. Used for header bands and main buttons."""
         return self.accentColor if self.custom_accent else classic
+
+    def band(self) -> str:
+        """The header band's style declarations: the sign-in green gradient
+        while the accent is the default, else the chosen accent, solid.
+        Buttons keep color() - a gradient is for the band only."""
+        if self.custom_accent:
+            return f"background:{self.accentColor}"
+        return f"background:{BAND_SOLID};background-image:{BAND_GRADIENT}"
 
     def logo_url(self, module_logo: str = "") -> str:
         return (module_logo or "").strip() or self.logoUrl

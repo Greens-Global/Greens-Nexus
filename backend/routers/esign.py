@@ -1139,7 +1139,7 @@ def _sign_email_html(party: HrSignParty, req: HrSignRequest, sender: dict, link:
     th = email_theme.current()
     return f"""<div style="font-family:Inter,Segoe UI,Arial,sans-serif;background:#f3f4f6;padding:28px 12px">
   <table style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border-collapse:collapse;width:100%">
-    <tr><td style="background:{th.color('#14532d')};padding:26px 36px">{_esign_logo(th)}
+    <tr><td style="{th.band()};padding:26px 36px">{_esign_logo(th)}
       <div style="color:#ffffff;font-size:20px;font-weight:800">Nexus Sign</div>
       <div style="color:#bbf7d0;font-size:12.5px;margin-top:4px">Signature Requested</div>
     </td></tr>
@@ -1294,7 +1294,7 @@ def _sealed_email_html(to_name: str, req: HrSignRequest, attach: bool, open_link
                        f'{";border:1.5px solid " + solid if view_link else ""}">Open in Nexus</a>')
     html = f"""<div style="font-family:Inter,Segoe UI,Arial,sans-serif;background:#f3f4f6;padding:28px 12px">
   <table style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border-collapse:collapse;width:100%">
-    <tr><td style="background:{th.color('#14532d')};padding:26px 36px">{_esign_logo(th)}
+    <tr><td style="{th.band()};padding:26px 36px">{_esign_logo(th)}
       <div style="color:#ffffff;font-size:20px;font-weight:800">Nexus Sign</div>
       <div style="color:#bbf7d0;font-size:12.5px;margin-top:4px">Your document has been completed</div>
     </td></tr>
