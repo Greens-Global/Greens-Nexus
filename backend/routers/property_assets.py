@@ -794,6 +794,35 @@ def post_job_records(ch: Changes, db: Session, user: dict, property_id: str, job
     return _apply_changes(ch, db, user, job_property=property_id)
 
 
+def post_job_meter(ch: Changes, db: Session, user: dict, asset_id: str, reading_id: str = ""):
+    """A meter reading a construction job's crew logs on a Fleet asset that is
+    on their job (Neil, 12/04/2026, Round Two item 7: the job's crew may add
+    an hours reading, nothing else on the asset). Exactly one of: the
+    equipment's own row with ONLY `hours` changed, or one NEW odometer log
+    row `reading_id` on that vehicle. Through this same save, as the person."""
+    refuse = HTTPException(status_code=403, detail="A job may add only a meter reading to equipment on it.")
+    if any(getattr(ch, c).upsert or getattr(ch, c).delete for c in COLLECTIONS if c != "odometer") \
+            or ch.odometer.delete or ch.properties.delete or ch.logs.update:
+        raise refuse
+    if len(ch.properties.upsert) + len(ch.odometer.upsert) != 1:
+        raise refuse
+    for row in ch.properties.upsert:
+        existing = db.get(PropertyAsset, asset_id)
+        if str(row.get("id") or "") != asset_id or existing is None:
+            raise refuse
+        was, now = dict(existing.payload or {}), _strip_rev(row)
+        if {k: v for k, v in now.items() if k not in ("hours", "id")} != {k: v for k, v in was.items() if k not in ("hours", "id")}:
+            raise refuse
+    for row in ch.odometer.upsert:
+        rid = str(row.get("id") or "")
+        if not reading_id or rid != reading_id or str(row.get("propertyId") or "") != asset_id \
+                or db.get(PropertyRecord, rid) is not None:
+            raise refuse
+    if any(str(e.get("propertyId") or "") != asset_id for e in ch.logs.append):
+        raise refuse
+    return _apply_changes(ch, db, user, job_property=asset_id)
+
+
 def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
     now = _now()
     email = (user or {}).get("email", "")

@@ -27,6 +27,9 @@ vi.mock('../api', () => ({ api: {
   createConstructionProject: vi.fn(),
   getJobPropertyStage: vi.fn(),
   decideJobPropertyStage: vi.fn(),
+  logFleetReading: vi.fn(),
+  linkJobFleet: vi.fn(),
+  endJobEquipment: vi.fn(),
 } }));
 vi.mock('../components/WorkSiteAddressMap', () => ({ default: () => null }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: () => true }) }));
@@ -38,6 +41,7 @@ import ConstructionDashboard from './ConstructionDashboard';
 import PropertyJobs from '../components/PropertyJobs';
 import { percentText, spendText } from '../components/propertyJobsText';
 import StageOffer, { stageWords } from './job/StageOffer';
+import FleetRows from './job/FleetRows';
 import { fireEvent } from '@testing-library/react';
 
 beforeEach(() => {
@@ -130,5 +134,28 @@ describe("The property's stage, offered (Round Two)", () => {
     fireEvent.click(await screen.findByText('Move It to Construction'));
     await screen.findByText('Greens Austin is now in Construction.');
     expect(api.decideJobPropertyStage).toHaveBeenCalledWith('j1', { action: 'move', suggest: 'Construction', stage: 'Entitlement' });
+  });
+});
+
+describe('Vehicles and heavy equipment on the job (Round Two)', () => {
+  const data = { canEdit: true, canLinkFleet: false, fleetCandidates: [], fleet: [
+    { linkId: 'l1', assetId: 'exc3', name: 'Excavator 3', meter: 'hours', unit: 'h', meterLabel: 'Hour Meter', reading: 1262.5, openTickets: 1 },
+  ] };
+
+  it('says the reading and the open ticket in words, and logs hours from the job', async () => {
+    api.logFleetReading.mockResolvedValue({ reading: 1270 });
+    const reload = vi.fn();
+    render(<FleetRows project={{ id: 'pa' }} data={data} reload={reload} />);
+    expect(screen.getByText(/1,262.5 hours/)).toBeTruthy();
+    expect(screen.getByText(/1 open ticket/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Hours on Excavator 3'), { target: { value: '1270' } });
+    fireEvent.click(screen.getByText('Log Hours'));
+    await waitFor(() => expect(api.logFleetReading).toHaveBeenCalledWith('l1', { value: 1270 }));
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('shows nothing when no machine is on the job and none can be added', () => {
+    const { container } = render(<FleetRows project={{ id: 'pa' }} data={{ fleet: [], fleetCandidates: [] }} reload={() => {}} />);
+    expect(container.textContent).toBe('');
   });
 });

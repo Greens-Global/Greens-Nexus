@@ -4074,3 +4074,9 @@ api.getPropertyFacts = (propertyId) => req(`/construction/properties/${encodeURI
 // decline, with the move the person saw.
 api.getJobPropertyStage = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`);
 api.decideJobPropertyStage = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`, { method: 'POST', body: JSON.stringify(body) });
+
+// Fleet and heavy equipment on a job (Round Two item 7, 12/04/2026,
+// backend/construction_fleet.py): a manager puts a machine on the job; anyone
+// on the job logs its hours or miles, which become the asset's own reading.
+api.linkJobFleet = (jobId, data) => req(`/construction/projects/${encodeURIComponent(jobId)}/fleet`, { method: 'POST', body: JSON.stringify(data) });
+api.logFleetReading = (linkId, data) => req(`/construction/fleet-links/${encodeURIComponent(linkId)}/reading`, { method: 'POST', body: JSON.stringify(data) });

@@ -585,8 +585,17 @@ def job_equipment(job_id: str, user: dict = Depends(get_current_user), db: Sessi
         c = by_id.get(lk.ref_id)
         if c is not None:
             out.append({"linkId": lk.id, "linkedAt": lk.created_at, **_checkout_card(c, names)})
+    # Fleet and heavy equipment (Round Two item 7, construction_fleet.py).
+    import construction_fleet as fleet
+    flinks = fleet.live_links(db, job_id=p.id)
+    assets = {a.id: a for a in db.query(models.PropertyAsset).filter(
+        models.PropertyAsset.id.in_([lk.ref_id for lk in flinks] or [""])).all()}
+    tickets = fleet.open_tickets(db, list(assets))
+    fl = [fleet.card(db, lk, assets[lk.ref_id], tickets) for lk in flinks if lk.ref_id in assets]
+    may_link = _may_review(db, user, p)
     return {"equipment": out, "candidates": [_checkout_card(c, names) for c in held],
-            "canEdit": _may_log(db, user, p)}
+            "canEdit": _may_log(db, user, p), "fleet": fl, "canLinkFleet": may_link,
+            "fleetCandidates": fleet.candidates(db, user, p.id) if may_link else []}
 
 
 class EquipmentIn(BaseModel):
@@ -637,16 +646,82 @@ def link_equipment(job_id: str, body: EquipmentIn, user: dict = Depends(get_curr
 @router.post("/equipment-links/{link_id}/end")
 def end_equipment(link_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     lk = db.get(models.ConstructionJobLink, link_id)
-    if lk is None or lk.kind != "checkout":
+    if lk is None or lk.kind not in ("checkout", "fleet"):
         raise HTTPException(404, "Not found")
     p = _project(db, lk.project_id, user)
-    if not _may_log(db, user, p):
-        raise HTTPException(403, "You are not on this job.")
+    if not (_may_review(db, user, p) if lk.kind == "fleet" else _may_log(db, user, p)):
+        raise HTTPException(403, "Only a job manager takes a machine off the job." if lk.kind == "fleet"
+                            else "You are not on this job.")
     if not lk.ended_at:
         lk.ended_at = _now()
         lk.note = lk.note or "taken off the job"
         db.commit()
     return {"ok": True}
+
+
+class FleetIn(BaseModel):
+    id: Optional[str] = None        # made on the phone - a resend answers with the link
+    asset_id: str
+
+
+@router.post("/projects/{job_id}/fleet", status_code=201)
+def link_fleet(job_id: str, body: FleetIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db),
+               idem: Idem = Depends(idempotency)):
+    """Put a vehicle or a piece of heavy equipment from Asset Management on
+    the job (Round Two item 7). A job manager, picking from the assets they
+    can see; one live job per machine - moving it ends the old link."""
+    import construction_fleet as fleet
+    hit = idem.replay(db, user)
+    if hit is not None:
+        return hit
+    p = _project(db, job_id, user)
+    if not _may_review(db, user, p):
+        raise HTTPException(403, "Only a job manager puts a machine on the job.")
+    lk = fleet.link(db, user, p, body.asset_id, (body.id or "").strip())
+    a = db.get(models.PropertyAsset, lk.ref_id)
+    db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=p.id, entity_kind="project",
+                                       entity_id=p.id, type="equipment_linked", actor_email=_me(user), at=_now(),
+                                       detail=f"{(a.payload or {}).get('name') or a.name or 'equipment'} on the job"))
+    db.flush()
+    idem.remember(db, user, {"linkId": lk.id}, 201)
+    lost = idem.commit(db, user)
+    return lost if lost is not None else {"linkId": lk.id}
+
+
+class ReadingIn(BaseModel):
+    value: float
+    date: Optional[str] = None      # the day read; the jobsite's today when left out
+
+
+@router.post("/fleet-links/{link_id}/reading")
+def log_fleet_reading(link_id: str, body: ReadingIn, user: dict = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Log the machine's hours (or a vehicle's miles) from the job - anyone on
+    the job, the machine on it now (Neil, 12/04/2026). It becomes the
+    asset's own reading in Asset Management, nothing else on the asset."""
+    import construction_fleet as fleet
+    import construction_property
+    lk = db.get(models.ConstructionJobLink, link_id)
+    if lk is None or lk.kind != "fleet":
+        raise HTTPException(404, "Not found")
+    p = _project(db, lk.project_id, user)
+    if not _may_log(db, user, p):
+        raise HTTPException(403, "You are not on this job.")
+    if lk.ended_at:
+        raise HTTPException(409, "That machine is no longer on this job.")
+    if not (0 <= body.value < 10_000_000):
+        raise HTTPException(422, "Give the reading on the meter.")
+    day = (body.date or "").strip() or _jobsite_today(db, p).isoformat()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(422, "The date must be a full date.")
+    out = fleet.log_reading(db, user, p, lk, float(body.value), day, construction_property._person(db, _me(user)))
+    db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=p.id, entity_kind="project", entity_id=p.id,
+                                       type="meter_reading", actor_email=_me(user), at=_now(),
+                                       detail=f"logged {out['reading']:g} {out['unit']} on the machine"))
+    db.commit()
+    return out
 
 
 # ── Field: crew, hours, forms, photos ────────────────────────────────────────
@@ -966,7 +1041,11 @@ def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: 
     if allowed is not None:
         ids = {i for i in ids if i in allowed} | {property_id}
     P = models.ConstructionProject
-    rows = [j for j in db.query(P).filter(P.property_id.in_(sorted(ids)), P.deleted_at == "").all()
+    # A vehicle or machine shows the job it is on (Round Two item 7).
+    import construction_fleet
+    on_ids = {lk.project_id for lk in construction_fleet.live_links(db, asset_id=property_id)}
+    rows = [j for j in db.query(P).filter((P.property_id.in_(sorted(ids))) | (P.id.in_(sorted(on_ids) or [""])),
+                                          P.deleted_at == "").all()
             if _may_read(db, user, j)]
     from routers.construction import health_for
     open_ = [j for j in rows if (j.status or "active") in ("active", "on_hold") and not j.archived]
