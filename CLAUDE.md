@@ -653,7 +653,8 @@ keep the diff minimal.
   44 x 44, 10px corners, 8px apart, the bolt the one white tile, NEXUS centered
   between the groups - a new header button takes the same tile, and the sizes
   are re-measured on the build before a change ships. Never a green header on
-  a computer, a green left menu or a colored strip.
+  a computer, a green or midnight left menu (Neil: "Don't do the left menu")
+  or a colored strip.
 - **Full Screen (Neil, 10/31/2026):** a working surface that needs room
   (the workflow builder, Operations) takes `components/FullScreenButton.jsx`
   - `useFullScreen('<module>')` folds the left navigation away and trims the

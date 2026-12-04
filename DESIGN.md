@@ -78,8 +78,9 @@ and neutrals for about 90% of every screen.
 - On a computer the active header tab's line is ink, not the brand.
 - Contrast: white on `#145d2e` 8.0:1, on `#1f7a40` 5.4:1, on `#2c9653` 3.8:1 (icons
   and the 14px bold wordmark only); white on `#16305c` 13.0:1.
-- Not done, on purpose: a green header on a computer, a green left menu, a rainbow
-  or colored strip anywhere (the 11/17 rule).
+- Not done, on purpose: a green header on a computer, a green or midnight left menu
+  (Neil, 12/04/2026: "Don't do the left menu" - it stays as it is), a rainbow or
+  colored strip anywhere (the 11/17 rule).
 
 ## Type
 
