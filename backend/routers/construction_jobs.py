@@ -792,6 +792,37 @@ def job_photos(job_id: str, limit: int = 60, user: dict = Depends(get_current_us
 
 # ── The Overview's connected facts ───────────────────────────────────────────
 
+SITE_TICKETS_SHOWN = 8
+
+
+def _site_tickets(db: Session, user: dict, p, prop, skip: set) -> dict:
+    """Open tickets at the jobsite (Neil, 12/04/2026, plan Round Two -
+    Tickets): the open tickets at the job's property and its parcels, under
+    the ticket desk's own walls (tickets.ListScope - the company wall, and off
+    the desk only the tickets the caller is part of), so the Overview never
+    names a ticket the caller could not open. The job's own source tickets
+    are left out (their own card shows them). Most urgent first."""
+    import property_links
+    from sqlalchemy import func
+    from routers import tickets as TK
+    if prop is None or not property_links.viewable(prop, user):
+        return {"tickets": [], "total": 0}
+    ids = property_links.group_ids(db, prop, user)
+    T_ = models.TaskTicket
+    scope = TK.ListScope(db, user)
+    q = scope.apply(db.query(T_).filter(T_.property_asset_id.in_(ids or [""]),
+                                        ~func.coalesce(T_.status, "").in_(property_links.CLOSED_STATES)))
+    rows = [t for t in q.all() if t.id not in skip and not (getattr(t, "deleted_at", "") or "") and scope.admits(t)]
+    rank = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
+    rows.sort(key=lambda t: (rank.get(t.priority or "", 9), t.created_at or ""))
+    return {"tickets": [{"id": t.id, "code": t.code or "", "subject": t.subject or "",
+                         "status": "open" if (t.status or "") == "new" else (t.status or ""),
+                         "priority": t.priority or "", "assigneeEmail": (t.assignee_email or "").lower(),
+                         "equipmentAssetId": getattr(t, "equipment_asset_id", "") or ""}
+                        for t in rows[:SITE_TICKETS_SHOWN]],
+            "total": len(rows), "desk": scope.desk}
+
+
 @router.get("/projects/{job_id}/connected")
 def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """What the Job page's Overview shows beside the health row: the next
@@ -827,8 +858,9 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
         if t is not None:
             tickets.append(_ticket_card(db, t))
     prop = None
+    row = db.get(models.PropertyAsset, p.property_id) if p.property_id else None
+    site = _site_tickets(db, user, p, row, {t["id"] for t in tickets})
     if p.property_id:
-        row = db.get(models.PropertyAsset, p.property_id)
         if row is not None and property_links.viewable(row, user):
             pay = row.payload or {}
             prop = {"id": row.id, "name": property_links.display_name(row),
@@ -838,6 +870,7 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
     import construction_closeout
     inspections = construction_closeout.inspection_summary(db, p, today)
     names = _names(db, [c["email"] for c in crew["people"]] + [t.get("requesterEmail") for t in tickets]
+                   + [t["assigneeEmail"] for t in site["tickets"] if t["assigneeEmail"]]
                    + ([last.author_email] if last else []))
     for c in crew["people"]:
         c["name"] = names.get(c["email"], "")
@@ -855,6 +888,7 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
                     if last else None),
         "crew": crew,
         "tickets": tickets,
+        "siteTickets": site,
         "property": prop,
         "inspections": inspections,
         "names": names,
