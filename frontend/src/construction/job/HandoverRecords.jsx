@@ -6,7 +6,7 @@
 // superintendent is belled the day before) and its result (Failed bells the
 // managers); a permit the day it expires. Close Out writes each record to the
 // property in Asset Management; one already there is that module's row.
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Plus, Building2 } from 'lucide-react';
 import { api } from '../../api';
 import { StatusLabel } from '../../components/StatusLabel';
@@ -15,6 +15,9 @@ import { DateField } from '../../tasks/components';
 import { formatDate } from '../../lib/datetime';
 import { CARD, TONE } from '../ui';
 import { clientId } from '../lib/job';
+import { openTaskAnywhere } from '../../tasks/openTask';
+
+const TaskCreate = lazy(() => import('../../tasks/TaskCreate'));
 
 export const KIND_LABEL = { warranty: 'Warranty', permit: 'Permit', inspection: 'Inspection', document: 'Document' };
 export const RESULT = { passed: ['Passed', TONE.green], failed: ['Failed', TONE.red], partial: ['Partial', TONE.yellow], pending: ['Pending', TONE.slate] };
@@ -35,6 +38,54 @@ function permitListLine(r) {
   if (!text) return null;
   const bad = !!r.written.permitList.error;
   return <div data-permit-list={bad ? 'waiting' : 'on'} style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{text}</div>;
+}
+
+// Waiting on us (Round Two, Tasks - 12/04/2026): a failed inspection, or a
+// permit that failed or partly passed, offers Make a Task - New Task's one
+// door, in the job's own schedule - and the task it made stays on the row
+// (POST /closeout/records/{id}/follow-task). Offered, never made by itself.
+const esc = (t) => String(t || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function followDefaults(r, project, taskProjectId) {
+  const what = r.title || r.number || KIND_LABEL[r.kind];
+  const title = r.kind === 'inspection' ? `Schedule the Re-Inspection: ${what}` : `Clear the Permit: ${what}`;
+  const result = (RESULT[r.result] || ['Failed'])[0];
+  const lines = [`${KIND_LABEL[r.kind]} ${what}${r.ahj ? ` (${r.ahj})` : ''} came back ${result} on the job ${project.name || ''}.`.replace(' .', '.')];
+  if (r.notes) lines.push(r.notes);
+  return { title, description: lines.map((l) => `<p>${esc(l)}</p>`).join(''), projectId: taskProjectId };
+}
+function FollowUp({ r, project, taskProjectId, canAdd, reload }) {
+  const [making, setMaking] = useState(null);
+  const [error, setError] = useState('');
+  const t = r.followTask;
+  if (!r.waitingOnUs && !t) return null;
+  if (t) {
+    return (
+      <div data-follow-task={t.id} style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+        Task: <button type="button" onClick={() => openTaskAnywhere(t.id)} className="link-btn"
+          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>{t.title || 'Open'}</button>
+        {t.completed ? <span style={{ color: 'hsl(var(--color-green))' }}> - Done</span> : null}
+      </div>
+    );
+  }
+  if (!canAdd || !taskProjectId) return null;
+  const made = (task) => {
+    if (!task?.id) return;
+    api.linkCloseoutFollowTask(r.id, task.id).then(reload).catch((e) => setError(e.message || 'The task was made but not kept on this row.'));
+  };
+  return (
+    <div style={{ fontSize: 13 }}>
+      <button type="button" data-make-task={r.id} onClick={() => setMaking(followDefaults(r, project, taskProjectId))}
+        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+        {r.kind === 'inspection' ? 'Make a Task to Schedule the Re-Inspection' : 'Make a Task'}
+      </button>
+      {error && <div role="alert" style={{ color: 'hsl(var(--color-red))' }}>{error}</div>}
+      {making && (
+        <Suspense fallback={null}>
+          <TaskCreate defaults={making} lockedProjectId={taskProjectId} onCreated={made} onClose={() => setMaking(null)} />
+        </Suspense>
+      )}
+    </div>
+  );
 }
 
 function AddRecord({ project, kinds, onAdded }) {
@@ -122,6 +173,9 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
                 <div style={quiet}>{describe(r).filter(Boolean).join(' · ')}</div>
                 {r.written?.error && <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{r.written.error}</div>}
                 {(r.kind === 'permit' || r.kind === 'inspection') && permitListLine(r)}
+                {(r.kind === 'permit' || r.kind === 'inspection') && (
+                  <FollowUp r={r} project={project} taskProjectId={data.taskProjectId || project.taskProjectId || ''} canAdd={data.canAdd} reload={reload} />
+                )}
               </div>
               {mayDecide ? (
                 <select className="form-input" aria-label={`Result of ${r.title || r.number}`} value={r.result || ''} style={{ width: 130, padding: '4px 8px', fontSize: 13 }}

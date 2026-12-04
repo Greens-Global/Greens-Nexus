@@ -343,6 +343,31 @@ class Permits(Base):
                 pa.post_job_records(ch, self.db, crew, "austin", {f"cx-{rec['id']}"})
         self.assertEqual(self.permits()[0]["Status"], "Approved")
 
+    def test_a_failed_inspection_offers_a_task_kept_on_the_record_and_read_from_tasks(self):
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.task_project_id = "tp-pa"
+        self.db.add(models.Task(id="t-reinspect", title="Schedule the re-inspection: Footing", project_id="tp-pa",
+                                deleted_at=""))
+        self.db.add(models.Task(id="t-other", title="Elsewhere", project_id="tp-other", deleted_at=""))
+        self.db.commit()
+        self.as_(CREW)
+        rec = self.add(kind="inspection", title="Footing", number="", result="pending")
+        self.assertFalse(rec["waitingOnUs"])
+        r = self.client.patch(f"/construction/closeout/records/{rec['id']}", json={"result": "failed"})
+        self.assertTrue(r.json()["waitingOnUs"])
+        # Only a task in this job's own schedule.
+        bad = self.client.post(f"/construction/closeout/records/{rec['id']}/follow-task", json={"task_id": "t-other"})
+        self.assertEqual(bad.status_code, 422)
+        ok = self.client.post(f"/construction/closeout/records/{rec['id']}/follow-task", json={"task_id": "t-reinspect"})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        row = next(x for x in self.client.get("/construction/projects/pa/closeout").json()["records"] if x["id"] == rec["id"])
+        self.assertEqual(row["followTask"], {"id": "t-reinspect", "title": "Schedule the re-inspection: Footing",
+                                             "completed": False})
+        self.fresh(models.Task, "t-reinspect").completed = True
+        self.db.commit()
+        row = next(x for x in self.client.get("/construction/projects/pa/closeout").json()["records"] if x["id"] == rec["id"])
+        self.assertTrue(row["followTask"]["completed"])
+
     def test_an_inspection_goes_to_the_property_inspections_not_the_permit_list(self):
         self.as_(CREW)
         r = self.client.post("/construction/projects/pa/closeout/records",

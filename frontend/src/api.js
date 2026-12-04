@@ -4080,3 +4080,6 @@ api.decideJobPropertyStage = (jobId, body) => req(`/construction/projects/${enco
 // on the job logs its hours or miles, which become the asset's own reading.
 api.linkJobFleet = (jobId, data) => req(`/construction/projects/${encodeURIComponent(jobId)}/fleet`, { method: 'POST', body: JSON.stringify(data) });
 api.logFleetReading = (linkId, data) => req(`/construction/fleet-links/${encodeURIComponent(linkId)}/reading`, { method: 'POST', body: JSON.stringify(data) });
+// Make a Task from a failed inspection or a permit waiting on us (Round Two,
+// Tasks): the task made through New Task's one door is kept on the record.
+api.linkCloseoutFollowTask = (recordId, taskId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/follow-task`, { method: 'POST', body: JSON.stringify({ task_id: taskId }) });

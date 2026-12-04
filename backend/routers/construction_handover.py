@@ -617,9 +617,18 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
     ids = [r.item_id for r in recs if r.item_id]
     if ids:
         items = {i.id: i.name for i in db.query(models.Item).filter(models.Item.id.in_(ids)).all()}
+    # The follow-up task made for a record (Make a Task), with its title and
+    # whether it is done - read from Tasks, never copied onto the record.
+    tids = [(r.written or {}).get("followTask", {}).get("id") for r in recs]
+    tids = [t for t in tids if t]
+    tasks = ({t.id: {"id": t.id, "title": t.title or "", "completed": bool(t.completed)}
+              for t in db.query(models.Task).filter(models.Task.id.in_(tids), models.Task.deleted_at == "").all()}
+             if tids else {})
     return {
         "checklist": cx.checklist(db, p),
-        "records": [{**cx.record_to_dict(r), "itemName": items.get(r.item_id, "")} for r in recs],
+        "records": [{**cx.record_to_dict(r), "itemName": items.get(r.item_id, ""),
+                     "followTask": tasks.get((r.written or {}).get("followTask", {}).get("id") or "")} for r in recs],
+        "taskProjectId": getattr(p, "task_project_id", "") or "",
         "closeout": dict(p.closeout or {}),
         "property": ({"id": prop.id, "name": property_links.display_name(prop), "canWrite": asset_write}
                      if prop is not None and property_links.viewable(prop, user) else None),
@@ -734,6 +743,35 @@ def update_closeout_record(record_id: str, body: RecordBody, user: dict = Depend
         import construction_permits
         construction_permits.sync(db, user, p, r)
         r = db.get(models.ConstructionCloseoutRecord, r.id) or r
+    db.commit()
+    return cx.record_to_dict(r)
+
+
+class FollowTaskBody(BaseModel):
+    task_id: str
+
+
+@router.post("/closeout/records/{record_id}/follow-task")
+def link_follow_task(record_id: str, body: FollowTaskBody, user: dict = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """A failed inspection, or a permit that failed or partly passed, is
+    waiting on us (Neil, 12/04/2026, plan Round Two - Tasks): Make a Task
+    opens New Task's one door in the job's own task project, and the task it
+    made is kept on the record so the row says it and opens it. Offered,
+    never automatic: nothing here makes a task."""
+    r, p = _record(db, record_id, user)
+    if r.kind not in ("permit", "inspection"):
+        raise HTTPException(422, "Only a permit or an inspection takes a follow-up task here.")
+    t = db.get(models.Task, (body.task_id or "").strip())
+    tp = (getattr(p, "task_project_id", "") or "").strip()
+    if t is None or (t.deleted_at or "") or not tp or (t.project_id or "") != tp:
+        raise HTTPException(422, "Pick a task in this job's schedule.")
+    w = dict(r.written or {})
+    w["followTask"] = {"id": t.id, "at": cx.now(), "by": _me(user)}
+    r.written = w
+    r.modified_at = cx.now()
+    _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="follow_task",
+                  actor_email=_me(user), detail=f"made a task for the {r.kind}: {t.title or ''}".strip())
     db.commit()
     return cx.record_to_dict(r)
 

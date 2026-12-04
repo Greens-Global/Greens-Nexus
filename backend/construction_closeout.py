@@ -73,7 +73,16 @@ def record_to_dict(r) -> dict:
             "dueOn": getattr(r, "due_on", "") or "",
             "category": r.category or "", "docUrl": r.doc_url or "", "docName": r.doc_name or "",
             "notes": r.notes or "", "written": dict(r.written or {}), "createdBy": r.created_by or "",
-            "createdAt": r.created_at or ""}
+            "createdAt": r.created_at or "",
+            "waitingOnUs": waiting_on_us(r)}
+
+
+def waiting_on_us(r) -> bool:
+    """A failed inspection, or a permit that failed or partly passed: the
+    next move is ours (a re-inspection, a correction) - the row offers Make a
+    Task (Round Two, Tasks)."""
+    res = (r.result or "")
+    return (r.kind == "inspection" and res == "failed") or (r.kind == "permit" and res in ("failed", "partial"))
 
 
 # ── Permits and inspections, live from day one (Round Two, 11/05/2026) ──────
