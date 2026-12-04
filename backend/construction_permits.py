@@ -15,10 +15,13 @@ already uses (the same patterns as criticalItems.js PERMIT_KEYS), else the
 defaults below. A column the job does not own ("Ball in court", notes) is
 the property's and is kept as it stands.
 
-When the write cannot land - the person has no Asset Management edit grant,
-the property is outside their reach, someone changed the row since - the job
-keeps the permit and says why on it (`written.permitList.error`); the next
-save by someone who may write tries again. Taking a permit off the job takes
+Who: anyone who may add records on the job (Neil, 12/04/2026: "Construction
+should be able to add and edit permits that's fine") - no Asset Management
+edit grant needed. The write is Asset Management's own save in a narrow mode
+(property_assets.post_job_permits): the job's own property row, changed only
+in its own cx- permit rows, nothing else. When it cannot land - someone
+changed the row at the same moment - the job keeps the permit and says why
+on it (`written.permitList.error`); the next save tries again. Taking a permit off the job takes
 its row off the property's list. Nothing here is AI, and nothing writes the
 list by itself.
 """
@@ -44,7 +47,6 @@ PATTERNS = {
 DEFAULTS = {"type": "Permit / Approval Type", "number": "Permit No.", "agency": "Jurisdiction / Agency",
             "status": "Permit Status", "expiration": "Permit Expiration Date"}
 STATUS = {"passed": "Finaled", "failed": "Failed", "partial": "Partial", "pending": "Pending"}
-NO_GRANT = "Not on the property's permit list yet - it needs someone with edit access to Asset Management to save it."
 
 
 def row_id(r) -> str:
@@ -136,12 +138,6 @@ def sync(db, user: dict, job, r, remove: bool = False) -> dict:
         return mark
     from routers import property_assets as pa
     import construction_property
-    try:
-        pa.require_asset_write(user=user, db=db)
-    except HTTPException:
-        if not remove:
-            _mark(r, {"error": NO_GRANT})
-        return {"error": NO_GRANT}
     prop = db.get(models.PropertyAsset, pid)
     if prop is None or (prop.payload or {}).get("deleted"):
         mark = {"error": "The job's property is not in Asset Management."}
@@ -166,9 +162,15 @@ def sync(db, user: dict, job, r, remove: bool = False) -> dict:
     row = {**payload, "id": prop.id, "permits": rows, "_rev": prop.updated_at or None}
     db.flush()   # post_changes re-reads every row under its lock (expire_all): the job's own change goes first
     try:
-        out = pa.post_changes(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])), db, user)
-    except HTTPException as e:   # the property is outside the person's reach (raised before anything changed)
-        mark = {"error": NO_GRANT if e.status_code in (401, 403) else str(e.detail)}
+        # The job is the authority (Neil, 12/04/2026: "Construction should be
+        # able to add and edit permits"): anyone who may add records on the
+        # job, through Asset Management's own save, its own rows only.
+        job_rows = {row_id(x) for x in db.query(models.ConstructionCloseoutRecord).filter(
+            models.ConstructionCloseoutRecord.project_id == job.id).all()} | {row_id(r)}
+        out = pa.post_job_permits(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])),
+                                  db, user, prop.id, job_rows)
+    except HTTPException as e:   # refused before anything changed
+        mark = {"error": str(e.detail)}
         if not remove:
             _mark(r, mark)
         return mark

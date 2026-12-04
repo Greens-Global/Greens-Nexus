@@ -740,6 +740,48 @@ def asset_egnyte_file(pid: str, path: str, inline: bool = False, db: Session = D
 
 @router.post("/property-assets/changes")
 def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(require_asset_write)):
+    return _apply_changes(ch, db, user)
+
+
+def _job_permits_only(db: Session, ch: Changes, property_id: str, job_rows: set) -> None:
+    """The one narrow write a construction job makes without the Asset
+    Management edit grant (Neil, 12/04/2026: "Construction should be able to
+    add and edit permits"): its OWN property row, changed only in `permits`,
+    and there only in the job's own rows (`job_rows`, cx-<record id>). Every
+    other row, field or permit is refused with a 403."""
+    refuse = HTTPException(status_code=403, detail="A job may change only its own permits on its property.")
+    if any(getattr(ch, c).upsert or getattr(ch, c).delete for c in COLLECTIONS) or ch.properties.delete \
+            or ch.logs.update or len(ch.properties.upsert) != 1:
+        raise refuse
+    row = ch.properties.upsert[0]
+    if str(row.get("id") or "") != property_id:
+        raise refuse
+    existing = db.get(PropertyAsset, property_id)
+    if existing is None:
+        raise refuse
+    was = dict(existing.payload or {})
+    now = _strip_rev(row)
+    if {k: v for k, v in now.items() if k not in ("permits", "id")} != {k: v for k, v in was.items() if k not in ("permits", "id")}:
+        raise refuse
+
+    def others(rows):
+        return [x for x in (rows or []) if not (isinstance(x, dict) and x.get("id") in job_rows)]
+    if others(now.get("permits")) != others(was.get("permits")):
+        raise refuse
+    if any(str(e.get("propertyId") or "") != property_id for e in ch.logs.append):
+        raise refuse
+
+
+def post_job_permits(ch: Changes, db: Session, user: dict, property_id: str, job_rows: set):
+    """A construction job's permits on its property (construction_permits.py),
+    written as the person on the job through this same save - the _rev check,
+    the lock, the stamp and the Activity Log line - with the job, not the
+    Asset Management grant, as the authority, for its own permit rows only."""
+    _job_permits_only(db, ch, property_id, job_rows)
+    return _apply_changes(ch, db, user, job_property=property_id)
+
+
+def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
     now = _now()
     email = (user or {}).get("email", "")
     sees_private, allowed = _reach(db, user)
@@ -755,7 +797,10 @@ def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(requir
     def guard(pid: str, existing, payload=None) -> None:
         """403 for an asset outside the caller's reach: a private one they cannot
         see, one outside their scope rows, or a Private flag only an officer may
-        set or clear."""
+        set or clear. A job's own property in post_job_permits is in reach: the
+        write was already checked to touch nothing but the job's permits."""
+        if job_property and pid == job_property:
+            return
         if allowed is not None and pid not in allowed:
             raise HTTPException(status_code=403, detail="That asset is outside your access.")
         if existing is not None and not viewable(existing, user):

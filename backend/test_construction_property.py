@@ -12,6 +12,10 @@ Pins:
   * the property's Activity Log gets one "Construction" line when a job is
     made on it or linked to it, when its Target Finish moves (with the reason,
     US dates) and when it is closed out - never the property row itself;
+  * Round Two item 6: a job's permits ARE the property's permit list - its
+    own cx- rows, written by anyone on the job (no Asset Management grant
+    needed, Neil 12/04/2026) through Asset Management's save in a narrow mode
+    that refuses any other field or row;
   * Round Two item 5: a project job OFFERS its property's stage move (start:
     an early stage -> Construction; close out: Construction -> Lease-Up, a
     Stabilized sub-status -> Stabilized) to a job manager with Asset
@@ -318,17 +322,26 @@ class Permits(Base):
         self.assertEqual(self.client.delete(f"/construction/closeout/records/{rec['id']}").status_code, 204)
         self.assertEqual([x["id"] for x in self.permits()], ["own-1"])
 
-    def test_without_the_asset_grant_the_job_keeps_it_and_says_why(self):
+    def test_the_crew_adds_and_edits_permits_without_the_asset_grant(self):
+        # Neil, 12/04/2026: "Construction should be able to add and edit permits".
         self.as_(CREW)
         rec = self.add()
-        self.assertIn("edit access to Asset Management", rec["written"]["permitList"]["error"])
-        self.assertEqual(len(self.permits()), 1)
-        self.assertIsNotNone(self.fresh(models.ConstructionCloseoutRecord, rec["id"]))
-        # The next save by someone who may write puts it on the list.
-        self.as_(MGR_A)
-        r = self.client.patch(f"/construction/closeout/records/{rec['id']}", json={"notes": "Posted at the gate"})
-        self.assertEqual(r.json()["written"]["permitList"]["id"], f"cx-{rec['id']}")
-        self.assertEqual(len(self.permits()), 2)
+        self.assertEqual(rec["written"]["permitList"]["id"], f"cx-{rec['id']}")
+        r = self.client.patch(f"/construction/closeout/records/{rec['id']}", json={"result": "failed"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.permits()[1]["Status"], "Failed")
+        line = [e for e in self.logs() if e["section"] == "Permit"]
+        self.assertEqual([e["action"] for e in line], ["added", "edited"])
+        # ...but nothing else on the property, through the same narrow save.
+        from routers import property_assets as pa
+        prop = self.fresh(models.PropertyAsset, "austin")
+        crew = {"email": CREW, "level": 1}
+        for bad in ({**prop.payload, "devStage": "Construction"},
+                    {**prop.payload, "permits": [{**prop.payload["permits"][0], "Status": "Denied"}, prop.payload["permits"][1]]}):
+            ch = pa.Changes(properties=pa.RowOps(upsert=[{**bad, "id": "austin", "_rev": prop.updated_at}]))
+            with self.assertRaises(pa.HTTPException):
+                pa.post_job_permits(ch, self.db, crew, "austin", {f"cx-{rec['id']}"})
+        self.assertEqual(self.permits()[0]["Status"], "Approved")
 
     def test_an_inspection_never_goes_on_the_permit_list(self):
         self.as_(MGR_A)
