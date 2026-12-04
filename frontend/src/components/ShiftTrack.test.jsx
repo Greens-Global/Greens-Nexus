@@ -1,8 +1,13 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
+import { vi } from 'vitest';
+
+// The header punch runs the shared punch flow; the test drives its view model.
+const punchHook = vi.hoisted(() => ({ current: null }));
+vi.mock('../dashboard/essentials/usePunchClock.jsx', () => ({ usePunchClock: () => punchHook.current }));
 import ShiftTrack from './ShiftTrack';
 import ClockChip from './ClockChip';
-import { SessionChip } from '../dashboard/SessionChip';
+import HeaderPunch from '../dashboard/HeaderPunch';
 import { shiftTrack } from '../lib/shiftTrack';
 
 // Today's shift as a track on the clock surfaces (Neil, 11/02/2026): the
@@ -83,35 +88,29 @@ describe('the sidebar clock chip', () => {
   });
 });
 
-describe('the dashboard header chip', () => {
-  const mine = (state, t) => ({ state, exempt: false, todayMin: 224, track: t });
+describe('the dashboard header punch', () => {
+  const vm = (state, t) => ({ state, exempt: false, todayMin: 224, track: t, lastOutLabel: '', since: null,
+    actions: state === 'in' ? [{ kind: 'out' }, { kind: 'break_start' }] : [{ kind: 'in' }] });
+  const use = (v) => { punchHook.current = { status: {}, vm: v, now: new Date(), busy: '', busyLabel: () => null, note: null, act: () => {}, modals: null }; };
 
-  it('clocked in: a hairline live track along the pill, its words in the title', () => {
-    render(<SessionChip mine={mine('in', track('in', 12, 44))} onOpen={() => {}} />);
-    const chip = screen.getByRole('button', { name: /Clocked In/ });
-    expect(chip.className).toContain('has-track');
-    expect(chip.querySelector('.dk-session-track .nx-track').className).toContain('is-live');
-    expect(chip.querySelector('.nx-track-marker')).toBeNull();
-    expect(chip.getAttribute('title')).toBe("Open Time Clock - 4h 16m left in today's shift");
+  it('clocked in: a hairline live track along Clock Out, its words in the name', () => {
+    use(vm('in', track('in', 12, 44)));
+    render(<HeaderPunch />);
+    const btn = screen.getByRole('button', { name: /^Clock Out/ });
+    expect(btn.className).toContain('has-track');
+    expect(btn.querySelector('.dk-punch-track-line .nx-track').className).toContain('is-live');
+    expect(btn.querySelector('.nx-track-marker')).toBeNull();
     // A button hides its children from a screen reader: the name carries the track.
-    expect(chip.getAttribute('aria-label')).toBe("Clocked In · 3:44 - 4h 16m left in today's shift");
-    expect(screen.getByRole('button', { name: "Clocked In · 3:44 - 4h 16m left in today's shift" })).toBe(chip);
-    // "Clocked In" on a computer, "Working" on a phone (style.css picks one).
-    expect(chip.querySelector('.dk-session-word').textContent).toBe('Clocked In');
-    expect(chip.querySelector('.dk-session-short').textContent).toBe('Working');
-    expect(chip.textContent).toBe('Clocked InWorking · 3:44');
+    expect(btn.getAttribute('aria-label')).toBe("Clock Out - Working 3h 44m - 4h 16m left in today's shift");
   });
 
-  it('done: green; no shift: no track and the plain title', () => {
-    render(<SessionChip mine={mine('out', track('out', 17, 30, { worked: true }))} onOpen={() => {}} />);
-    expect(screen.getByRole('button').querySelector('.nx-track').className).toContain('is-done');
-    expect(screen.getByRole('button').getAttribute('aria-label')).toBe('Clocked Out · Open Time Clock - Shift complete');
+  it('no shift: no track; off the clock the green Clock In carries none', () => {
+    use(vm('in', null));
+    render(<HeaderPunch />);
+    expect(screen.getByRole('button', { name: /^Clock Out/ }).querySelector('.nx-track')).toBeNull();
     cleanup();
-    render(<SessionChip mine={mine('in', null)} onOpen={() => {}} />);
-    const chip = screen.getByRole('button');
-    expect(chip.querySelector('.nx-track')).toBeNull();
-    expect(chip.getAttribute('title')).toBe('Open Time Clock');
-    // Named in full: a phone shows the shorter "Working · 7:30" (11/14/2026).
-    expect(chip.getAttribute('aria-label')).toMatch(/^Clocked In · /);
+    use(vm('out', track('out', 17, 30, { worked: true })));
+    render(<HeaderPunch />);
+    expect(screen.getByRole('button', { name: /^Clock In/ }).querySelector('.nx-track')).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ row.
 FORM: category standard played straight at full fidelity (user's canon call,
 Jul 28); craft bar monday.com.
 */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMsal } from '@azure/msal-react';
 import {
   ArrowUpRight, CheckCircle2, CheckSquare, ChevronRight, House,
@@ -21,11 +21,7 @@ import { useRole } from '../contexts/RoleContext';
 import { api } from '../api';
 import { myTasksFootnote, MY_TASKS_RULE } from './myTasksCount';
 import { useTimeStatus } from '../lib/useTimeStatus';
-// The header chip shows today's worked hours as H:MM - the same number and
-// format as the sidebar's time clock chip (Neil, Oct 14 2026), not seconds
-// since the last punch.
-import { SessionChip } from './SessionChip';
-import { deriveMyTime } from './essentials/usePunchClock.jsx';
+import { useIsMobile } from '../lib/useIsMobile';
 import { useWorldClockPicks, headerClocks } from '../lib/worldClockZones';
 import { formatDate, formatDayLong, formatTimeIn, formatWeekday, greetingFor } from '../lib/datetime';
 import { LoadingState, CountSkeleton } from '../components/AsyncState';
@@ -35,6 +31,11 @@ import { MoreRow } from './listParts.jsx';
 import { useFavoriteLinks, openFavorite, FavoriteTileGrid } from './favoriteLinks.jsx';
 // The same composer the customizable dashboard's Quick Actions widget uses -
 // it brings its own TasksProvider, so the modal works outside the Tasks view.
+
+// The header's punch (Neil, 12/04/2026) - phones and tablets only, where
+// there is no left menu clock; lazy, so the punch stack (gates, the durable
+// queue, geolocation) loads only where the control shows.
+const HeaderPunch = lazy(() => import('./HeaderPunch.jsx'));
 
 const reduceMotion = () =>
   typeof window !== 'undefined' &&
@@ -159,11 +160,8 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
   // While acting as someone, the greeting greets THEM - this whole screen is
   // their day, and "Good Evening, Visesh" on Pranshu's dashboard read wrong.
   const firstName = ((actingAs?.targetName || accounts[0]?.name) ?? 'there').split(' ')[0];
-  const { status } = useTimeStatus();   // the shared read (lib/useTimeStatus)
-
-  // The same derivation as the sidebar chip (stale shifts and exempt people
-  // read as clocked out), so the two never disagree on whether a shift is live.
-  const mine = deriveMyTime({ status, now });
+  // The punch sits in the header only where the left menu has no clock.
+  const punchHere = useIsMobile('(max-width: 900px)');
 
   // The phone header lays the greeting's two lines beside the big clock and
   // the controls (style.css, max-width 640px); each line stops short of what
@@ -174,7 +172,8 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
   useLayoutEffect(() => {
     const head = headRef.current;
     if (!head || typeof ResizeObserver === 'undefined') return undefined;
-    const tools = head.querySelector('.dk-toolbar');
+    // Beside the name: the punch when there is one, else the toolbar.
+    const tools = head.querySelector('.dk-punch') || head.querySelector('.dk-toolbar');
     const clock = head.querySelector('.dk-clock');
     const zones = head.querySelector('.dk-head-right > .dk-zones');
     const measure = () => {
@@ -184,11 +183,20 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
     };
     const ro = new ResizeObserver(measure);
     if (tools) ro.observe(tools);
+    // The punch arrives after the first paint (lazy) and changes width with
+    // the state, so the slot is watched and the measure re-picks its target.
+    const slot = head.querySelector('.dk-punch-slot');
+    const mo = slot && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+      const t = head.querySelector('.dk-punch') || head.querySelector('.dk-toolbar');
+      if (t) ro.observe(t);
+      measure();
+    }) : null;
+    mo?.observe(slot, { childList: true, subtree: true });
     if (clock) ro.observe(clock);
     if (zones) ro.observe(zones);
     measure();
-    return () => ro.disconnect();
-  }, [hasZones]);
+    return () => { ro.disconnect(); mo?.disconnect(); };
+  }, [hasZones, punchHere]);
 
   const greeting = greetingFor(now);
   // "Wednesday, Oct 14" - through the shared date helpers (lib/datetime.js).
@@ -236,9 +244,20 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
             whole separate control row was pure clutter, stealing real estate
             the greeting/stats should get instead. Session chip sits on the
             same row as those controls (Neil, Sep 15 follow-up). */}
+        {/* The punch itself (Neil, 12/04/2026: "we should have a clock in
+            and clock out option that fills that area") - on a phone it is
+            level with the name, and Customize moves down a line, still on
+            the right (style.css). It replaced the "Clocked Out >" chip that
+            only opened the Time Clock. */}
+        {punchHere && (
+          <div className="dk-punch-slot">
+            <Suspense fallback={<div className="dk-punch is-loading" aria-hidden="true"><span className="nx-skel dk-punch-skel" /></div>}>
+              <HeaderPunch look={(typeof localStorage !== 'undefined' && localStorage.getItem('nx-punch-look')) || 'button'} />
+            </Suspense>
+          </div>
+        )}
         <div className="dk-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {right}
-          <SessionChip mine={mine} onOpen={() => navTo('timeclock')} />
           {/* The Customize menu (portaled; its button is in `right`). */}
           {menu}
         </div>

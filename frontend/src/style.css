@@ -5687,6 +5687,106 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   [data-theme="dark"] .dk-toolbar .secondary-btn, [data-theme="dark"] .dk-toolbar .dk-session-chip { background: var(--card); border-color: var(--line); box-shadow: none; }
 }
 
+/* The header's punch (Neil, 12/04/2026, dashboard/HeaderPunch.jsx): on a
+   phone the punch itself sits level with the name, where the "Clocked Out >"
+   chip and Customize were, and Customize moves down a line, still on the
+   right. NO height added anywhere (Neil: "None preferred"): the punch is the
+   chip's own 36px - 44px to the thumb, the hit area reaching past its edge -
+   and Customize on the summary's line is a bare icon no taller than that
+   line. Green to clock in or come back, red to clock out, amber for a break
+   (Neil, Oct 14 2026). Never on a computer: the left menu's clock does this
+   there. */
+.dk-punch { display: flex; align-items: center; gap: 6px; font-family: var(--wk-font); }
+.dk-punch.is-loading { width: 190px; height: 36px; }
+.dk-punch-skel { width: 100%; height: 100%; border-radius: 10px; }
+.dk-punch-main, .dk-punch-side, .dk-punch-btn, .dk-punch-track { position: relative; -webkit-tap-highlight-color: transparent; }
+/* 36px to the eye, 44px to the thumb. */
+.dk-punch-main::before, .dk-punch-side::before, .dk-punch-btn::before, .dk-punch-track::before { content: ''; position: absolute; inset: -4px -3px; }
+.dk-punch-main {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 36px; box-sizing: border-box; padding: 0 13px 0 12px;
+  border: 1px solid var(--wk-line2); border-radius: 10px; background: var(--wk-card, var(--card));
+  color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(29, 33, 57, .05);
+  transition: background .15s var(--ease-out, ease-out), transform var(--dur-xs, .1s) var(--ease-standard, ease);
+}
+.dk-punch-main:active:not([aria-busy]), .dk-punch-side:active, .dk-punch-btn:active { transform: scale(.97); }
+.dk-punch-main[aria-busy] { cursor: progress; }
+.dk-punch--button.is-out .dk-punch-main { min-width: 178px; justify-content: center; }   /* Clock In fills the place the chip and Customize held */
+.dk-punch-main.tone-go { background: var(--wk-green); border-color: transparent; color: #fff; box-shadow: 0 1px 2px rgba(0, 120, 70, .25); }
+.dk-punch-main.tone-stop { color: #c0263c; }
+.dk-punch-ico { width: 13px; height: 13px; flex-shrink: 0; fill: currentColor; }
+.dk-punch-main.tone-stop .dk-punch-ico { color: var(--wk-red); }
+/* "6h 12m" - a length, never read as a time of day. */
+.dk-punch-dur { font-weight: 600; color: var(--wk-dim); font-variant-numeric: tabular-nums; padding-left: 8px; border-left: 1px solid var(--wk-line2); }
+.dk-punch-main.tone-go .dk-punch-dur { color: rgba(255, 255, 255, .9); border-left-color: rgba(255, 255, 255, .35); }
+.dk-punch-note { font-size: 13px; font-weight: 600; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.dk-punch-note.is-bad { color: var(--wk-red); }
+.dk-punch-main.tone-go .dk-punch-note.is-bad { color: #fff; }
+.dk-punch-side {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 36px; height: 36px; box-sizing: border-box; padding: 0;
+  border: 1px solid var(--wk-line2); border-radius: 10px; background: var(--wk-card, var(--card));
+  cursor: pointer; box-shadow: 0 1px 2px rgba(29, 33, 57, .05);
+}
+.dk-punch-side svg { width: 17px; height: 17px; }
+.dk-punch-side.tone-pause { color: #b45309; }
+.dk-punch-side.tone-stop { color: var(--wk-red); }
+.dk-punch-side.tone-stop svg { width: 13px; height: 13px; fill: currentColor; }
+.dk-punch-main:focus-visible, .dk-punch-side:focus-visible, .dk-punch-btn:focus-visible, .dk-punch-track:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+/* Today's shift as the hairline along the button's foot (orange while on). */
+.dk-punch-track-line { position: absolute; left: 12px; right: 12px; bottom: 2px; pointer-events: none; }
+.dk-punch-track-line .nx-track.is-sm { --nx-track-h: 2px; }
+[data-theme="dark"] .dk-punch-main:not(.tone-go), [data-theme="dark"] .dk-punch-side { background: var(--card); border-color: var(--line); box-shadow: none; }
+[data-theme="dark"] .dk-punch-main.tone-stop { color: #fca5a5; }
+[data-theme="dark"] .dk-punch-dur { border-left-color: var(--line); }
+[data-theme="dark"] .dk-punch-side.tone-pause { color: #fbbf24; }
+[data-theme="dark"] .dk-punch-main.tone-go { background: #00a25b; }
+
+/* Option B (the split): the state as two small lines of words, then a
+   compact button - both inside the 36px row. */
+.dk-punch--split { gap: 10px; }
+.dk-punch-state { display: inline-flex; align-items: center; gap: 7px; }
+.dk-punch-state-words { display: flex; flex-direction: column; line-height: 1.15; }
+.dk-punch-state-top { font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.dk-punch-state-sub { font-size: 11px; color: var(--wk-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.is-in .dk-punch-state-top { color: var(--wk-green); }
+.is-break .dk-punch-state-top { color: #b45309; }
+.dk-punch-btn { height: 36px; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 700; color: #fff; cursor: pointer; white-space: nowrap; }
+.dk-punch-btn.tone-go { background: var(--wk-green); }
+.dk-punch-btn.tone-stop { background: var(--wk-red); }
+
+/* Option C (slide to punch). */
+.dk-punch-track {
+  display: inline-flex; align-items: center; gap: 9px; width: 190px; height: 36px; box-sizing: border-box;
+  padding: 0 10px 0 3px; border: 0; border-radius: 10px; font: inherit; text-align: left; cursor: pointer;
+}
+.dk-punch-track.tone-go { background: var(--wk-green-bg); color: #00804a; }
+.dk-punch-track.tone-stop { background: var(--wk-red-bg); color: #c0263c; }
+.dk-punch-knob { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; color: #fff; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.dk-punch-knob svg { width: 13px; height: 13px; fill: currentColor; }
+.tone-go .dk-punch-knob { background: var(--wk-green); }
+.tone-stop .dk-punch-knob { background: var(--wk-red); }
+.dk-punch-track .dk-punch-label { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.dk-punch-chev { margin-left: auto; font-size: 13px; letter-spacing: -2px; opacity: .45; }
+
+@media (min-width: 901px) { .dk-punch-slot { display: none; } }
+@media (max-width: 640px) {
+  /* Row 3, beside the name: the punch, in the chip's 36px - no taller. */
+  .dk-punch-slot { grid-column: 2; grid-row: 3; justify-self: end; position: relative; z-index: 1; }
+  /* Row 4: the summary on the left, Customize on the right as a bare icon
+     no taller than the summary's own line, so the row keeps its height. */
+  .dk-head:has(.dk-punch) .dk-toolbar { grid-row: 4; align-self: start; margin-top: 2px; }
+  /* The summary keeps the full width, short of the icon only - in column 1
+     it was squeezed to whatever the punch left and wrapped on a small phone. */
+  .dk-head:has(.dk-punch) .dk-head-sub { padding-right: 36px; }
+  .dk-head:has(.dk-punch) .dk-toolbar .dk-customize {
+    width: 28px; height: 20px; min-height: 20px; padding: 0; border: 0; background: none; box-shadow: none;
+  }
+  .dk-head:has(.dk-punch) .dk-toolbar .dk-customize::before { inset: -12px -8px; }
+  [data-theme="dark"] .dk-head:has(.dk-punch) .dk-toolbar .dk-customize { background: none; }
+}
+
 /* ── PDF Editor module: full-bleed workspace below the header ────────────── */
 /* NO negative margins. This used to sit inside a padded .viewport and cancel that
    padding with `margin: -32px -36px` plus one -18px override. But .viewport has
