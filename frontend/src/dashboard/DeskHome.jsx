@@ -12,7 +12,7 @@ row.
 FORM: category standard played straight at full fidelity (user's canon call,
 Jul 28); craft bar monday.com.
 */
-import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMsal } from '@azure/msal-react';
 import {
   ArrowUpRight, CheckCircle2, CheckSquare, ChevronRight, House,
@@ -22,6 +22,7 @@ import { api } from '../api';
 import { myTasksFootnote, MY_TASKS_RULE } from './myTasksCount';
 import { useTimeStatus } from '../lib/useTimeStatus';
 import { useIsMobile } from '../lib/useIsMobile';
+import HomeTimeClock from './HomeTimeClock.jsx';
 import { useWorldClockPicks, headerClocks } from '../lib/worldClockZones';
 import { formatDate, formatDayLong, formatTimeIn, formatWeekday, greetingFor } from '../lib/datetime';
 import { LoadingState, CountSkeleton } from '../components/AsyncState';
@@ -31,11 +32,6 @@ import { MoreRow } from './listParts.jsx';
 import { useFavoriteLinks, openFavorite, FavoriteTileGrid } from './favoriteLinks.jsx';
 // The same composer the customizable dashboard's Quick Actions widget uses -
 // it brings its own TasksProvider, so the modal works outside the Tasks view.
-
-// The header's punch (Neil, 12/04/2026) - phones and tablets only, where
-// there is no left menu clock; lazy, so the punch stack (gates, the durable
-// queue, geolocation) loads only where the control shows.
-const HeaderPunch = lazy(() => import('./HeaderPunch.jsx'));
 
 const reduceMotion = () =>
   typeof window !== 'undefined' &&
@@ -160,8 +156,6 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
   // While acting as someone, the greeting greets THEM - this whole screen is
   // their day, and "Good Evening, Visesh" on Pranshu's dashboard read wrong.
   const firstName = ((actingAs?.targetName || accounts[0]?.name) ?? 'there').split(' ')[0];
-  // The punch sits in the header only where the left menu has no clock.
-  const punchHere = useIsMobile('(max-width: 900px)');
 
   // The phone header lays the greeting's two lines beside the big clock and
   // the controls (style.css, max-width 640px); each line stops short of what
@@ -172,8 +166,7 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
   useLayoutEffect(() => {
     const head = headRef.current;
     if (!head || typeof ResizeObserver === 'undefined') return undefined;
-    // Beside the name: the punch when there is one, else the toolbar.
-    const tools = head.querySelector('.dk-punch') || head.querySelector('.dk-toolbar');
+    const tools = head.querySelector('.dk-toolbar');
     const clock = head.querySelector('.dk-clock');
     const zones = head.querySelector('.dk-head-right > .dk-zones');
     const measure = () => {
@@ -183,20 +176,11 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
     };
     const ro = new ResizeObserver(measure);
     if (tools) ro.observe(tools);
-    // The punch arrives after the first paint (lazy) and changes width with
-    // the state, so the slot is watched and the measure re-picks its target.
-    const slot = head.querySelector('.dk-punch-slot');
-    const mo = slot && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
-      const t = head.querySelector('.dk-punch') || head.querySelector('.dk-toolbar');
-      if (t) ro.observe(t);
-      measure();
-    }) : null;
-    mo?.observe(slot, { childList: true, subtree: true });
     if (clock) ro.observe(clock);
     if (zones) ro.observe(zones);
     measure();
-    return () => { ro.disconnect(); mo?.disconnect(); };
-  }, [hasZones, punchHere]);
+    return () => ro.disconnect();
+  }, [hasZones]);
 
   const greeting = greetingFor(now);
   // "Wednesday, Oct 14" - through the shared date helpers (lib/datetime.js).
@@ -242,20 +226,8 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
         {/* View picker + Customize, moved up here from their own title band
             (Neil, Sep 15) - repeating "Dashboard" under the tab strip plus a
             whole separate control row was pure clutter, stealing real estate
-            the greeting/stats should get instead. Session chip sits on the
-            same row as those controls (Neil, Sep 15 follow-up). */}
-        {/* The punch itself (Neil, 12/04/2026: "we should have a clock in
-            and clock out option that fills that area") - on a phone it is
-            level with the name, and Customize moves down a line, still on
-            the right (style.css). It replaced the "Clocked Out >" chip that
-            only opened the Time Clock. */}
-        {punchHere && (
-          <div className="dk-punch-slot">
-            <Suspense fallback={<div className="dk-punch is-loading" aria-hidden="true"><span className="nx-skel dk-punch-skel" /></div>}>
-              <HeaderPunch />
-            </Suspense>
-          </div>
-        )}
+            the greeting/stats should get instead. The session chip that sat
+            here is the Time Clock card now (HomeTimeClock, 12/04/2026). */}
         <div className="dk-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {right}
           {/* The Customize menu (portaled; its button is in `right`). */}
@@ -327,17 +299,30 @@ function useAttention({ kpis = {}, kpisError = null, notifications = [] }) {
   return { sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary };
 }
 
+// Where Home goes to one column (style.css, .dk-main at 980px): the Time
+// Clock card then leads under the greeting, full width, instead of heading
+// the right column.
+const ONE_COLUMN = '(max-width: 980px)';
+
 // The greeting over a saved view's grid, with the same sentence as Home.
+// A phone keeps the Time Clock card under it on every view (it has no left
+// menu clock); a computer has that clock, and the card in Home's right column.
 export function AttentionGreeting({ kpis, kpisError, notifications, right = null, menu = null }) {
   const { summary } = useAttention({ kpis, kpisError, notifications });
-  return <DeskGreeting summary={summary} right={right} menu={menu} />;
+  const oneColumn = useIsMobile(ONE_COLUMN);
+  return (<>
+    <DeskGreeting summary={summary} right={right} menu={menu} />
+    {oneColumn && <div className="dk-tc-under"><HomeTimeClock /></div>}
+  </>);
 }
+
 
 export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, notifications = [], markRead, headerRight = null, headerMenu = null }) {
   const { can, myEmail } = useRole();
   const now = useNow();
   // `|| {}`: null outside NotificationProvider (render tests).
   const { openPanel } = useNotifications() || {};
+  const oneColumn = useIsMobile(ONE_COLUMN);
 
   // Live extras: session state (the My-hours strip), pending signatures, team
   // KPIs (managers). All read-only, all existing endpoints, all safe to fail
@@ -420,6 +405,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
     <div className="dk-home">
       {/* ── Greeting + session ── */}
       <DeskGreeting summary={summary} right={headerRight} menu={headerMenu} />
+      {oneColumn && <HomeTimeClock />}
 
       {/* ── Stat band + attention queue (left column) + rail ──
           The band lives in the left column with the queue (Neil,
@@ -457,6 +443,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
         </div>
 
         <div className="dk-rail">
+          {!oneColumn && <HomeTimeClock />}
           {can('supervisor') && teamKpis && (
             <div className="dk-card dk-rise" style={{ '--i': 3 }}>
               <div className="dk-pane-head">Team Pulse</div>

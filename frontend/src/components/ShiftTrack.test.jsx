@@ -2,17 +2,17 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { vi } from 'vitest';
 
-// The header punch runs the shared punch flow; the test drives its view model.
+// The Home Time Clock card runs the shared punch flow; the test drives its view model.
 const punchHook = vi.hoisted(() => ({ current: null }));
-vi.mock('../dashboard/essentials/usePunchClock.jsx', () => ({ usePunchClock: () => punchHook.current }));
+vi.mock('../dashboard/essentials/usePunchClock.jsx', async (orig) => ({ ...(await orig()), usePunchClock: () => punchHook.current }));
 import ShiftTrack from './ShiftTrack';
 import ClockChip from './ClockChip';
-import HeaderPunch from '../dashboard/HeaderPunch';
+import HomeTimeClock from '../dashboard/HomeTimeClock';
 import { shiftTrack } from '../lib/shiftTrack';
 
 // Today's shift as a track on the clock surfaces (Neil, 11/02/2026): the
-// Workday card's full track, the sidebar chip's slim one, the header pill's
-// hairline - orange (live) while clocked in, green once done, nothing with
+// Workday card's full track, the sidebar chip's slim one, the Home Time Clock
+// card's - orange (live) while clocked in, green once done, nothing with
 // no shift today.
 afterEach(cleanup);
 
@@ -88,29 +88,25 @@ describe('the sidebar clock chip', () => {
   });
 });
 
-describe('the dashboard header punch', () => {
-  const vm = (state, t) => ({ state, exempt: false, todayMin: 224, track: t, lastOutLabel: '', since: null,
+describe('the Home Time Clock card', () => {
+  const vm = (state, t) => ({ state, stateLabel: state === 'in' ? 'Clocked In' : 'Clocked Out', exempt: false, todayMin: 224, track: t, lastOutLabel: '', since: null,
     actions: state === 'in' ? [{ kind: 'out' }, { kind: 'break_start' }] : [{ kind: 'in' }] });
   const use = (v) => { punchHook.current = { status: {}, vm: v, now: new Date(), busy: '', busyLabel: () => null, note: null, act: () => {}, modals: null }; };
 
-  it('clocked in: a hairline live track along Clock Out, its words in the name', () => {
+  it('clocked in: the full live track, the times at its ends, the time left', () => {
     use(vm('in', track('in', 12, 44)));
-    render(<HeaderPunch />);
-    const btn = screen.getByRole('button', { name: /^Clock Out/ });
-    expect(btn.className).toContain('has-track');
-    expect(btn.querySelector('.dk-punch-track-line .nx-track').className).toContain('is-live');
-    expect(btn.querySelector('.nx-track-marker')).toBeNull();
-    // A button hides its children from a screen reader: the name carries the track.
-    expect(btn.getAttribute('aria-label')).toBe("Clock Out - Working 3h 44m - 4h 16m left in today's shift");
+    const { container } = render(<HomeTimeClock />);
+    expect(container.querySelector('.dk-tc-track .nx-track').className).toContain('is-live');
+    expect(bar().getAttribute('aria-valuetext')).toContain("4h 16m left in today's shift");
   });
 
-  it('no shift: no track; off the clock the green Clock In carries none', () => {
+  it('no shift: no track; off the clock the card carries none', () => {
     use(vm('in', null));
-    render(<HeaderPunch />);
-    expect(screen.getByRole('button', { name: /^Clock Out/ }).querySelector('.nx-track')).toBeNull();
+    const a = render(<HomeTimeClock />);
+    expect(a.container.querySelector('.nx-track')).toBeNull();
     cleanup();
     use(vm('out', track('out', 17, 30, { worked: true })));
-    render(<HeaderPunch />);
-    expect(screen.getByRole('button', { name: /^Clock In/ }).querySelector('.nx-track')).toBeNull();
+    const b = render(<HomeTimeClock />);
+    expect(b.container.querySelector('.nx-track')).toBeNull();
   });
 });
