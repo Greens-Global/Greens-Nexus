@@ -3120,7 +3120,7 @@ def _welcome_html(emp: NexusEmployee, upn: str) -> str:
     return f"""<div style="background:#f4f5f7;padding:32px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
     <tr>
-      <td style="background:{th.color('#0f3d2e')};padding:34px 36px 30px;text-align:center">
+      <td style="{th.band()};padding:34px 36px 30px;text-align:center">
         {th.logo_block(wordmark=wordmark, height=36, align="center")}
         <div style="color:#ffffff;font-size:26px;font-weight:800;margin-top:22px;line-height:1.3">Welcome aboard, {first}! 🎉</div>
         <div style="color:#cde9d9;font-size:14px;margin-top:8px">We're genuinely glad you're here.</div>

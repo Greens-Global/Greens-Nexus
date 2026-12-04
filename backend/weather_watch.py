@@ -483,7 +483,7 @@ def _email_html(group_name: str, site_name: str, day: str, o: dict, hours: list,
     th = "padding:6px 10px;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#374151;text-align:left;background:#f9fafb"
     html = f"""<div style="background:#f3f4f6;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-collapse:collapse">
-    <tr><td style="background:{band};padding:16px 28px">{theme.logo_block()}</td></tr>
+    <tr><td style="{theme.band()};padding:16px 28px">{theme.logo_block()}</td></tr>
     <tr><td style="padding:24px 28px 0">
       <div style="font-size:20px;font-weight:600;color:#111827">{escape(title)} for {escape(group_name)}</div>
       <div style="font-size:14px;line-height:1.55;color:#374151;margin-top:8px">{escape(_day_label(day))} ({escape(_us(day))}) at {escape(site_name or 'the work site')}: {escape(summary_line(o))}

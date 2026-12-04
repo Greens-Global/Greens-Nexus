@@ -297,7 +297,7 @@ def _alert_html(subject: str, message: str) -> str:
     return f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
     <tr>
-      <td style="background:#0f3d2e;padding:18px 28px">
+      <td style="background:#1f7a40;background-image:linear-gradient(100deg,#145d2e 0%,#1f7a40 50%,#2c9653 100%);padding:18px 28px">
         <span style="color:#ffffff;font-size:16px;font-weight:700;letter-spacing:3px">GREENS GLOBAL</span>
       </td>
     </tr>
