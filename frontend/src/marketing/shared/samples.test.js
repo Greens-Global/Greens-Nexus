@@ -19,10 +19,10 @@ describe('sample data', () => {
   })
 })
 
-describe('tabs (12/02/2026: no SEO Research or Leads)', () => {
-  it('an old SEO Research or Leads link lands on Ad Performance', () => {
+describe('tabs (12/02/2026: no SEO Research; Leads from Cubby, 12/03/2026)', () => {
+  it('an old SEO Research link lands on Ad Performance; Leads opens Leads', () => {
     expect(tabForSub('marketing-seo')).toBe('google-ads')
-    expect(tabForSub('marketing-leads')).toBe('google-ads')
+    expect(tabForSub('marketing-leads')).toBe('leads')
     expect(tabForSub('marketing-listings')).toBe('listings')
     expect(tabForSub('marketing-insights')).toBe('insights')
     expect(tabForSub(undefined)).toBe('google-ads')
