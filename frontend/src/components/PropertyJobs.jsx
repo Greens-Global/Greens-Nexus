@@ -24,7 +24,7 @@ import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { SkeletonBlocks } from './AsyncState';
 import { formatDate } from '../lib/datetime';
-import { percentText, spendText } from './propertyJobsText';
+import { lateText, milestoneText, percentText, spendText } from './propertyJobsText';
 
 const HEALTH = { late: ['Late', 'hsl(var(--color-red))'], at_risk: ['At Risk', 'hsl(var(--color-orange))'], on_track: ['On Track', 'hsl(var(--color-green))'], complete: ['Complete', 'hsl(var(--color-blue))'] };
 const TYPE = { work_order: 'Work Order', project: 'Project' };
@@ -52,6 +52,13 @@ function Row({ j, done, rail, flag }) {
   const state = done ? [j.status === 'archived' ? 'Archived' : 'Complete', 'var(--text-muted)'] : h;
   const pct = done ? '' : percentText(j);
   const spend = done ? '' : spendText(flag);
+  const next = done ? '' : milestoneText(j, formatDate);
+  const late = done ? '' : lateText(j);
+  const plan = (next || late) && (
+    <span data-job-schedule="" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+      {next}{next && late ? ' · ' : ''}{late && <span style={{ color: 'hsl(var(--color-red))', fontWeight: 600 }}>{late}</span>}
+    </span>
+  );
   return (
     <button type="button" onClick={() => open(j.id)} data-property-job={j.id}
       style={{ display: 'flex', width: '100%', alignItems: rail ? 'flex-start' : 'baseline', flexDirection: rail ? 'column' : 'row', justifyContent: 'space-between', gap: rail ? 2 : 10, padding: rail ? '6px 0' : '9px 0',
@@ -67,11 +74,13 @@ function Row({ j, done, rail, flag }) {
             {pct ? ` · ${pct}` : ''}
             {state && <> · <span style={{ color: state[1], fontWeight: 600 }}>{state[0]}</span></>}
           </span>
+          {plan}
           {spend && <span data-job-spend="" style={{ fontSize: 12, color: flag?.overBudget ? 'hsl(var(--color-red))' : 'var(--text-secondary)' }}>{spend}</span>}
         </>
       ) : (
         <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
           {state && <span style={{ fontSize: 13, fontWeight: 500, color: state[1], whiteSpace: 'nowrap' }}>{state[0]}{pct ? <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}> · {pct}</span> : null}</span>}
+          {plan}
           {spend && <span data-job-spend="" style={{ fontSize: 12, color: flag?.overBudget ? 'hsl(var(--color-red))' : 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{spend}</span>}
         </span>
       )}

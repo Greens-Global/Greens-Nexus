@@ -1028,6 +1028,7 @@ def get_metrics(db: Session = Depends(get_db), user=Depends(require_asset_read))
         rows = (db.query(ConstructionProject)
                 .filter(ConstructionProject.property_id != "", ConstructionProject.deleted_at == "")
                 .order_by(ConstructionProject.modified_at.desc()).all())
+        live = []
         for r in rows:
             # The most recently touched live project wins; "live" is the construction
             # router's own definition (status active / on hold and not archived).
@@ -1035,6 +1036,16 @@ def get_metrics(db: Session = Depends(get_db), user=Depends(require_asset_read))
                 continue
             if r.property_id in visible and "percentComplete" not in out.get(r.property_id, {}):
                 out.setdefault(r.property_id, {})["percentComplete"] = round(float(r.percent_complete or 0.0), 1)
+                live.append(r)
+        # The Development tab's job line (12/04/2026, Construction and Assets
+        # plan): the live job's name, health and Target Finish - only for a
+        # caller who may read that job (Construction's own wall).
+        from routers.construction import _may_read, health_for
+        readable = [r for r in live if _may_read(db, user, r)]
+        health = health_for(db, readable)
+        for r in readable:
+            out[r.property_id]["job"] = {"id": r.id, "name": r.name or "", "targetFinishOn": r.target_finish_on or "",
+                                         "health": (health.get(r.id) or {}).get("state") or ""}
     except Exception as e:  # noqa: BLE001
         print(f"[property-assets] metrics: construction skipped: {e}")
     return out

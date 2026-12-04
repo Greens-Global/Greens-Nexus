@@ -273,3 +273,41 @@ class MilestoneMove(JobsBase):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+class PropertyLines(JobsBase):
+    """12/04/2026 (Tasks and Tickets plan): the property's Work rail says each
+    open job's next milestone and how many of its tasks are late, read through
+    Tasks' own walls; the Development tab's line carries the job's name,
+    health and target for people who may read the job."""
+    tmp_db = _tmp.name
+
+    def setUp(self):
+        super().setUp()
+        self.db.add(models.PropertyAsset(id="austin", name="Greens Austin", payload={"name": "Greens Austin"}, updated_at=""))
+        self.db.commit()
+        self.fresh(models.ConstructionProject, "pa").property_id = "austin"
+        self.db.commit()
+        self.as_(MGR_A)
+        self.assertEqual(self.client.post("/construction/projects/pa/task-project", json={}).status_code, 201)
+        tp = self.fresh(models.ConstructionProject, "pa").task_project_id
+        for t in self.db.query(models.Task).filter_by(project_id=tp).all():   # the template's own, out of the way
+            t.completed = True
+        for tid, title, due, ms in (("m1", "Framing Complete", "2099-01-15", True), ("m2", "Slab Poured", "2000-01-01", True),
+                                    ("t1", "Order doors", "2000-01-02", False), ("t2", "Paint", "2099-02-01", False)):
+            self.db.add(models.Task(id=tid, title=title, project_id=tp, due_on=due, is_milestone=ms, completed=False,
+                                    status="not_started", created_at=iso(), modified_at=iso()))
+        self.db.commit()
+
+    def test_the_rail_says_the_next_milestone_and_the_late_tasks(self):
+        self.as_(MGR_A)
+        job = self.client.get("/construction/properties/austin/jobs").json()["open"][0]
+        self.assertEqual(job["nextMilestone"], {"title": "Framing Complete", "dueOn": "2099-01-15"})
+        self.assertEqual(job["lateTasks"], 2)          # the missed milestone and the overdue task
+
+    def test_development_reads_the_job_only_for_its_readers(self):
+        from construction_jobs_testkit import ADMIN
+        self.as_(ADMIN)
+        m = self.client.get("/property-assets/metrics").json()
+        self.assertEqual((m["austin"]["job"]["id"], m["austin"]["job"]["name"]), ("pa", "Job A"))
+        self.assertIn(m["austin"]["job"]["health"], ("late", "at_risk", "on_track"))

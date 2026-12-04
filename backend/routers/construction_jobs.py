@@ -1030,6 +1030,30 @@ def decide_property_stage(job_id: str, body: StageBody, user: dict = Depends(get
     return {"offer": None, "stage": offer["suggest"]}
 
 
+def _schedule_lines(db: Session, jobs: list, user: dict) -> dict:
+    """{job id: {nextMilestone, lateTasks}} for the property's Work rail
+    (12/04/2026, Tasks and Tickets plan): the job's next open milestone and
+    how many of its open tasks are past due on the jobsite's today - read
+    from the job's task project through Tasks' own visibility rule, so a
+    task the caller could not open is never counted."""
+    from routers.task_util import task_is_visible, visible_project_ids
+    out = {}
+    vis = None
+    for j in jobs:
+        tp = construction_tasks.task_project(db, j)
+        if tp is None:
+            continue
+        if vis is None:
+            vis = visible_project_ids(db, user)
+        today = _jobsite_today(db, j).isoformat()
+        rows = [t for t in construction_tasks.project_tasks(db, tp)
+                if not t.completed and task_is_visible(t, user, vis | ({tp.id} if _may_read(db, user, j) else set()))]
+        ms = sorted((t for t in rows if t.is_milestone and (t.due_on or "")[:10] >= today), key=lambda t: t.due_on or "")
+        out[j.id] = {"nextMilestone": {"title": ms[0].title or "", "dueOn": (ms[0].due_on or "")[:10]} if ms else None,
+                     "lateTasks": sum(1 for t in rows if (t.due_on or "")[:10] and (t.due_on or "")[:10] < today)}
+    return out
+
+
 @router.get("/properties/{property_id}/jobs")
 def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """A property's jobs for its Asset Management page (read only): open
@@ -1051,7 +1075,9 @@ def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: 
     open_ = [j for j in rows if (j.status or "active") in ("active", "on_hold") and not j.archived]
     done = sorted([j for j in rows if j not in open_], key=lambda j: j.modified_at or "", reverse=True)[:5]
     health = health_for(db, open_)
-    return {"open": [project_to_dict(j, with_cost=False, db=db, health=health.get(j.id)) for j in open_],
+    sched = _schedule_lines(db, open_, user)
+    return {"open": [{**project_to_dict(j, with_cost=False, db=db, health=health.get(j.id)), **sched.get(j.id, {})}
+                     for j in open_],
             "recent": [project_to_dict(j, with_cost=False, db=db) for j in done]}
 
 

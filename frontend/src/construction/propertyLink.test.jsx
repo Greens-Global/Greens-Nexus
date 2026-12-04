@@ -39,7 +39,7 @@ import { parseConstructionSub, newJobSub } from './lib/navigation';
 import { propertyOffers } from './lib/jobForm';
 import ConstructionDashboard from './ConstructionDashboard';
 import PropertyJobs from '../components/PropertyJobs';
-import { percentText, spendText } from '../components/propertyJobsText';
+import { lateText, milestoneText, percentText, spendText } from '../components/propertyJobsText';
 import StageOffer, { stageWords } from './job/StageOffer';
 import FleetRows from './job/FleetRows';
 import { fireEvent } from '@testing-library/react';
@@ -97,6 +97,12 @@ describe("The property's Work rail", () => {
     expect(spendText({ actual: 320000, budget: 300000, overBudget: true })).toBe('$320,000 of $300,000 spent - over budget');
     expect(spendText({ actual: 5, budget: 0 })).toBe('');
     expect(spendText(undefined)).toBe('');
+    const fmt = (d) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`;
+    expect(milestoneText({ nextMilestone: { title: 'Framing Complete', dueOn: '2026-12-18' } }, fmt)).toBe('Next: Framing Complete 12/18/2026');
+    expect(milestoneText({ nextMilestone: null }, fmt)).toBe('');
+    expect(lateText({ lateTasks: 3 })).toBe('3 tasks late');
+    expect(lateText({ lateTasks: 1 })).toBe('1 task late');
+    expect(lateText({ lateTasks: 0 })).toBe('');
   });
 
   it("shows money only for the jobs the server gave figures for", async () => {
