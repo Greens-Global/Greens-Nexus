@@ -27,7 +27,8 @@ const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
 function permitListText(r) {
   const m = r?.written?.permitList;
   if (!m) return '';
-  return m.error ? m.error : "On the property's permit list";
+  if (m.error) return m.error;
+  return r.kind === 'inspection' ? "In the property's Inspections" : "On the property's permit list";
 }
 function permitListLine(r) {
   const text = permitListText(r);
@@ -120,7 +121,7 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
                 <div style={{ fontSize: 14 }}><b>{KIND_LABEL[r.kind]}</b> · {r.title || r.number}</div>
                 <div style={quiet}>{describe(r).filter(Boolean).join(' · ')}</div>
                 {r.written?.error && <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{r.written.error}</div>}
-                {r.kind === 'permit' && permitListLine(r)}
+                {(r.kind === 'permit' || r.kind === 'inspection') && permitListLine(r)}
               </div>
               {mayDecide ? (
                 <select className="form-input" aria-label={`Result of ${r.title || r.number}`} value={r.result || ''} style={{ width: 130, padding: '4px 8px', fontSize: 13 }}

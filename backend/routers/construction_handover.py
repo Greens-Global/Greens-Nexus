@@ -702,7 +702,7 @@ def add_closeout_record(job_id: str, body: RecordBody, user: dict = Depends(get_
     db.add(r)
     _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="created",
                   actor_email=_me(user), detail=f"added a {r.kind} to the closeout")
-    if r.kind == "permit":   # one list, the property's (Round Two item 6, construction_permits.py)
+    if r.kind in ("permit", "inspection"):   # one list, the property's (Round Two item 6, construction_permits.py)
         import construction_permits
         construction_permits.sync(db, user, p, r)
         r = db.get(models.ConstructionCloseoutRecord, r.id) or r
@@ -730,7 +730,7 @@ def update_closeout_record(record_id: str, body: RecordBody, user: dict = Depend
     r.modified_at = cx.now()
     if r.kind == "inspection" and (r.result or "") == "failed" and was != "failed":
         cx.failed_bell(db, p, r, _me(user))
-    if r.kind == "permit":
+    if r.kind in ("permit", "inspection"):
         import construction_permits
         construction_permits.sync(db, user, p, r)
         r = db.get(models.ConstructionCloseoutRecord, r.id) or r
@@ -746,8 +746,8 @@ def remove_closeout_record(record_id: str, user: dict = Depends(get_current_user
     if (r.written or {}).get("asset"):
         raise HTTPException(409, "This record is already in Asset Management - it stays there.")
     r.deleted_at = cx.now()
-    if r.kind == "permit" and (r.written or {}).get("permitList", {}).get("id"):
-        import construction_permits   # its row leaves the property's list too
+    if r.kind in ("permit", "inspection") and (r.written or {}).get("permitList", {}).get("id"):
+        import construction_permits   # its row leaves the property too
         construction_permits.sync(db, user, p, r, remove=True)
     db.commit()
 

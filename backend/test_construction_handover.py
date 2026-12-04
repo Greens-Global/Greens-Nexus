@@ -291,6 +291,10 @@ class Closeout(Base):
         # The record's own line, plus (12/04/2026, construction_property.py)
         # one "Construction" line saying the job was closed out.
         logs = [x for x in all_logs if x.payload.get("section") != "Construction"]
+        # And (Round Two item 6) the permit's own line on the property's permit
+        # list, written the day it was added on the job - not by closeout.
+        self.assertEqual(len([x for x in logs if x.payload.get("section") == "Permit"]), 1)
+        logs = [x for x in logs if x.payload.get("section") != "Permit"]
         self.assertEqual(len(logs), 1)
         self.assertIn("Construction closeout", logs[0].payload["reason"])
         job_lines = [x.payload for x in all_logs if x.payload.get("section") == "Construction"]

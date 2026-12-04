@@ -743,41 +743,54 @@ def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(requir
     return _apply_changes(ch, db, user)
 
 
-def _job_permits_only(db: Session, ch: Changes, property_id: str, job_rows: set) -> None:
-    """The one narrow write a construction job makes without the Asset
+def _job_records_only(db: Session, ch: Changes, property_id: str, job_rows: set) -> None:
+    """The narrow writes a construction job makes without the Asset
     Management edit grant (Neil, 12/04/2026: "Construction should be able to
-    add and edit permits"): its OWN property row, changed only in `permits`,
-    and there only in the job's own rows (`job_rows`, cx-<record id>). Every
-    other row, field or permit is refused with a 403."""
-    refuse = HTTPException(status_code=403, detail="A job may change only its own permits on its property.")
-    if any(getattr(ch, c).upsert or getattr(ch, c).delete for c in COLLECTIONS) or ch.properties.delete \
-            or ch.logs.update or len(ch.properties.upsert) != 1:
+    add and edit permits"): on its OWN property, only the job's own rows
+    (`job_rows`, cx-<record id>) - its permits in the property row's
+    `permits` (nothing else on that row may change) and its inspections in
+    the Inspections collection. Anything else is refused with a 403."""
+    refuse = HTTPException(status_code=403, detail="A job may change only its own permits and inspections on its property.")
+    if any(getattr(ch, c).upsert or getattr(ch, c).delete for c in COLLECTIONS if c != "inspections") \
+            or ch.properties.delete or ch.logs.update or len(ch.properties.upsert) > 1:
         raise refuse
-    row = ch.properties.upsert[0]
-    if str(row.get("id") or "") != property_id:
-        raise refuse
-    existing = db.get(PropertyAsset, property_id)
-    if existing is None:
-        raise refuse
-    was = dict(existing.payload or {})
-    now = _strip_rev(row)
-    if {k: v for k, v in now.items() if k not in ("permits", "id")} != {k: v for k, v in was.items() if k not in ("permits", "id")}:
-        raise refuse
+    for row in ch.properties.upsert:
+        if str(row.get("id") or "") != property_id:
+            raise refuse
+        existing = db.get(PropertyAsset, property_id)
+        if existing is None:
+            raise refuse
+        was = dict(existing.payload or {})
+        now = _strip_rev(row)
+        if {k: v for k, v in now.items() if k not in ("permits", "id")} != {k: v for k, v in was.items() if k not in ("permits", "id")}:
+            raise refuse
 
-    def others(rows):
-        return [x for x in (rows or []) if not (isinstance(x, dict) and x.get("id") in job_rows)]
-    if others(now.get("permits")) != others(was.get("permits")):
-        raise refuse
+        def others(rows):
+            return [x for x in (rows or []) if not (isinstance(x, dict) and x.get("id") in job_rows)]
+        if others(now.get("permits")) != others(was.get("permits")):
+            raise refuse
+    for row in ch.inspections.upsert:
+        rid = str(row.get("id") or "")
+        if rid not in job_rows or str(row.get("propertyId") or "") != property_id:
+            raise refuse
+        cur = db.get(PropertyRecord, rid)
+        if cur is not None and (cur.property_id != property_id or cur.collection != "inspections"):
+            raise refuse
+    for rid in ch.inspections.delete:
+        cur = db.get(PropertyRecord, str(rid))
+        if str(rid) not in job_rows or (cur is not None and cur.property_id != property_id):
+            raise refuse
     if any(str(e.get("propertyId") or "") != property_id for e in ch.logs.append):
         raise refuse
 
 
-def post_job_permits(ch: Changes, db: Session, user: dict, property_id: str, job_rows: set):
-    """A construction job's permits on its property (construction_permits.py),
-    written as the person on the job through this same save - the _rev check,
-    the lock, the stamp and the Activity Log line - with the job, not the
-    Asset Management grant, as the authority, for its own permit rows only."""
-    _job_permits_only(db, ch, property_id, job_rows)
+def post_job_records(ch: Changes, db: Session, user: dict, property_id: str, job_rows: set):
+    """A construction job's permits and inspections on its property
+    (construction_permits.py), written as the person on the job through this
+    same save - the _rev check, the lock, the stamp and the Activity Log line -
+    with the job, not the Asset Management grant, as the authority, for its
+    own rows only."""
+    _job_records_only(db, ch, property_id, job_rows)
     return _apply_changes(ch, db, user, job_property=property_id)
 
 
@@ -797,8 +810,8 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
     def guard(pid: str, existing, payload=None) -> None:
         """403 for an asset outside the caller's reach: a private one they cannot
         see, one outside their scope rows, or a Private flag only an officer may
-        set or clear. A job's own property in post_job_permits is in reach: the
-        write was already checked to touch nothing but the job's permits."""
+        set or clear. A job's own property in post_job_records is in reach: the
+        write was already checked to touch nothing but the job's own rows."""
         if job_property and pid == job_property:
             return
         if allowed is not None and pid not in allowed:

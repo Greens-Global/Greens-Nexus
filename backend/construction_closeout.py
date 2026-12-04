@@ -154,13 +154,20 @@ def write_to_asset(db: Session, user: dict, job, r) -> dict:
     from routers import property_assets as pa
     if not job.property_id:
         raise HTTPException(409, "The job is not linked to a property - link one on Edit Job first.")
-    pa.require_asset_write(user=user, db=db)   # the module's own grant: editor or administrator
     coll, row = asset_row(job, r)
+    # Already there (12/04/2026): an inspection the job kept in the property's
+    # Inspections from day one, or a permit on the property's permit list with
+    # no paper to file (construction_permits.py) - nothing to write, no grant
+    # needed. A permit with its paper still files the paper as a document.
+    listed = (r.written or {}).get("permitList") or {}
+    if r.kind == "permit" and listed.get("id") and not (r.doc_url or "").strip():
+        return {"collection": "permits", "id": listed["id"], "at": now(), "by": (user.get("email") or "").lower(), "already": True}
+    if db.get(models.PropertyRecord, row["id"]) is not None:
+        return {"collection": coll, "id": row["id"], "at": now(), "by": (user.get("email") or "").lower(), "already": True}
+    pa.require_asset_write(user=user, db=db)   # the module's own grant: editor or administrator
     prop = db.get(models.PropertyAsset, job.property_id)
     if prop is None:
         raise HTTPException(409, "The job's property is not in Asset Management.")
-    if db.get(models.PropertyRecord, row["id"]) is not None:
-        return {"collection": coll, "id": row["id"], "at": now(), "by": (user.get("email") or "").lower(), "already": True}
     log = {"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": now(), "user": _name(db, user.get("email") or ""),
            "section": {"warranties": "Warranties", "inspections": "Inspections"}.get(coll, "Plans & Documents"),
            "property": prop.name or "", "propertyId": prop.id, "action": "added",

@@ -18,8 +18,11 @@ the property's and is kept as it stands.
 Who: anyone who may add records on the job (Neil, 12/04/2026: "Construction
 should be able to add and edit permits that's fine") - no Asset Management
 edit grant needed. The write is Asset Management's own save in a narrow mode
-(property_assets.post_job_permits): the job's own property row, changed only
-in its own cx- permit rows, nothing else. When it cannot land - someone
+(property_assets.post_job_records): the job's own property row, changed only
+in its own cx- permit rows, and its own cx- rows in the property's
+Inspections - nothing else. Inspections go the same way: each inspection
+on the job is the row closeout always wrote (construction_closeout.asset_row),
+now from day one, kept in step with its result. When it cannot land - someone
 changed the row at the same moment - the job keeps the permit and says why
 on it (`written.permitList.error`); the next save tries again. Taking a permit off the job takes
 its row off the property's list. Nothing here is AI, and nothing writes the
@@ -122,64 +125,96 @@ def _mark(r, mark: dict) -> None:
     r.written = w
 
 
+INSPECTION_FIELDS = {"type": "Inspection", "vendor": "Authority / Vendor", "lastCompleted": "Last Completed",
+                     "nextDue": "Next Due", "notes": "Notes", "ahjRequired": "AHJ Required"}
+
+
+def _inspection_ops(db, pa, job, r, remove: bool):
+    """(Changes, log action, changes) for this inspection's row in the
+    property's Inspections - the same row closeout writes (asset_row)."""
+    import construction_closeout as cx
+    rid = row_id(r)
+    cur = db.get(models.PropertyRecord, rid)
+    was = dict(cur.payload or {}) if cur is not None else None
+    if remove:
+        if cur is None:
+            return None, "", []
+        return (pa.Changes(inspections=pa.RowOps(delete=[rid], deleteRevs={rid: cur.updated_at or ""})),
+                "removed", [{"field": "Inspection", "from": was.get("type") or "", "to": ""}])
+    _, now = cx.asset_row(job, r)
+    if was is not None:
+        now = {**was, **now}
+    changes = [{"field": INSPECTION_FIELDS.get(k, k), "from": str((was or {}).get(k) or ""), "to": str(now.get(k) or "")}
+               for k in INSPECTION_FIELDS if str((was or {}).get(k) or "") != str(now.get(k) or "")]
+    if not changes:
+        return None, "", []
+    row = {**now, "_rev": (cur.updated_at or None) if cur is not None else None}
+    return pa.Changes(inspections=pa.RowOps(upsert=[row])), ("added" if was is None else "edited"), changes
+
+
 def sync(db, user: dict, job, r, remove: bool = False) -> dict:
-    """Write (or take off) this permit's row on the job's property list, as
-    `user`. Never raises: returns and keeps the mark on the record -
-    {id, at, by} when it landed, {error} when it did not. Commits through
-    Asset Management's save when it writes."""
-    if (r.kind or "") != "permit":
+    """Write (or take off) this permit's row on the job's property permit
+    list, or this inspection's row in the property's Inspections, as `user`.
+    Never raises: returns and keeps the mark on the record - {id, at, by}
+    when it landed, {error} when it did not. Commits through Asset
+    Management's save when it writes."""
+    kind = r.kind or ""
+    if kind not in ("permit", "inspection"):
         return {}
     email = (user.get("email") or "").lower()
     pid = (job.property_id or "").strip()
+    keep = (lambda m: None) if remove else (lambda m: _mark(db.get(models.ConstructionCloseoutRecord, r.id) or r, m))
     if not pid:
-        mark = {"error": "The job is not linked to a property - link one on Edit Job and its permits go to the property's list."}
-        if not remove:
-            _mark(r, mark)
+        mark = {"error": f"The job is not linked to a property - link one on Edit Job and its {kind}s go to the property."}
+        keep(mark)
         return mark
     from routers import property_assets as pa
     import construction_property
     prop = db.get(models.PropertyAsset, pid)
     if prop is None or (prop.payload or {}).get("deleted"):
         mark = {"error": "The job's property is not in Asset Management."}
-        if not remove:
-            _mark(r, mark)
+        keep(mark)
         return mark
     payload = dict(prop.payload or {})
-    rows, was, now = next_list(payload.get("permits") or [], r, prop.id, remove=remove)
-    changes = _changes(was, now)
-    if not changes:
-        mark = {"id": row_id(r), "at": _now(), "by": email}
-        if not remove:
-            _mark(r, mark)
-        return mark
     name = payload.get("name") or prop.name or ""
-    item = " ".join(x for x in ("Permit", (r.number or "").strip(), "-" if (r.title or "").strip() else "",
-                                (r.title or "").strip()) if x)
-    entry = {"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": _now(), "user": construction_property._person(db, email),
-             "section": "Permit", "property": name, "propertyId": prop.id,
-             "action": "removed" if now is None else ("added" if was is None else "edited"),
-             "item": item, "changes": changes, "reason": f"From the job {job.name or ''}".strip()}
-    row = {**payload, "id": prop.id, "permits": rows, "_rev": prop.updated_at or None}
-    db.flush()   # post_changes re-reads every row under its lock (expire_all): the job's own change goes first
+    target = prop.id
+    if kind == "permit":
+        rows, was, now = next_list(payload.get("permits") or [], r, prop.id, remove=remove)
+        changes = _changes(was, now)
+        action = "removed" if now is None else ("added" if was is None else "edited")
+        ch = pa.Changes(properties=pa.RowOps(upsert=[{**payload, "id": prop.id, "permits": rows,
+                                                      "_rev": prop.updated_at or None}])) if changes else None
+        section = "Permit"
+        item = " ".join(x for x in ("Permit", (r.number or "").strip(), "-" if (r.title or "").strip() else "",
+                                    (r.title or "").strip()) if x)
+    else:
+        ch, action, changes = _inspection_ops(db, pa, job, r, remove)
+        section, item, target = "Inspections", (r.title or "Inspection"), row_id(r)
+    if ch is None:
+        mark = {"id": row_id(r), "at": _now(), "by": email}
+        keep(mark)
+        return mark
+    ch.logs = pa.LogOps(append=[{"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": _now(),
+                                 "user": construction_property._person(db, email), "section": section,
+                                 "property": name, "propertyId": prop.id, "action": action, "item": item,
+                                 "changes": changes, "reason": f"From the job {job.name or ''}".strip()}])
+    db.flush()   # the save re-reads every row under its lock (expire_all): the job's own change goes first
     try:
         # The job is the authority (Neil, 12/04/2026: "Construction should be
         # able to add and edit permits"): anyone who may add records on the
         # job, through Asset Management's own save, its own rows only.
         job_rows = {row_id(x) for x in db.query(models.ConstructionCloseoutRecord).filter(
             models.ConstructionCloseoutRecord.project_id == job.id).all()} | {row_id(r)}
-        out = pa.post_job_permits(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])),
-                                  db, user, prop.id, job_rows)
+        out = pa.post_job_records(ch, db, user, prop.id, job_rows)
     except HTTPException as e:   # refused before anything changed
         mark = {"error": str(e.detail)}
-        if not remove:
-            _mark(r, mark)
+        keep(mark)
         return mark
-    if prop.id in (out.get("conflicts") or []):
-        mark = {"error": "Someone changed the property in Asset Management at the same time - save the permit again."}
+    if target in (out.get("conflicts") or []):
+        mark = {"error": "Someone changed it in Asset Management at the same time - save it again."}
     else:
-        refused = [x for x in out.get("refused") or [] if x.get("id") == prop.id]
+        refused = [x for x in out.get("refused") or [] if x.get("id") == target]
         mark = ({"error": refused[0].get("message") or "Asset Management did not take the change."} if refused
                 else {"id": row_id(r), "at": _now(), "by": email})
-    if not remove:
-        _mark(db.get(models.ConstructionCloseoutRecord, r.id) or r, mark)
+    keep(mark)
     return mark

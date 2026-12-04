@@ -340,16 +340,39 @@ class Permits(Base):
                     {**prop.payload, "permits": [{**prop.payload["permits"][0], "Status": "Denied"}, prop.payload["permits"][1]]}):
             ch = pa.Changes(properties=pa.RowOps(upsert=[{**bad, "id": "austin", "_rev": prop.updated_at}]))
             with self.assertRaises(pa.HTTPException):
-                pa.post_job_permits(ch, self.db, crew, "austin", {f"cx-{rec['id']}"})
+                pa.post_job_records(ch, self.db, crew, "austin", {f"cx-{rec['id']}"})
         self.assertEqual(self.permits()[0]["Status"], "Approved")
 
-    def test_an_inspection_never_goes_on_the_permit_list(self):
-        self.as_(MGR_A)
+    def test_an_inspection_goes_to_the_property_inspections_not_the_permit_list(self):
+        self.as_(CREW)
         r = self.client.post("/construction/projects/pa/closeout/records",
-                             json={"kind": "inspection", "title": "Footing", "due_on": "2026-12-10"})
+                             json={"kind": "inspection", "title": "Footing", "ahj": "City of Austin", "due_on": "2026-12-10"})
         self.assertEqual(r.status_code, 201, r.text)
+        rec = r.json()
         self.assertEqual(len(self.permits()), 1)
-        self.assertNotIn("permitList", r.json()["written"])
+        row = self.fresh(models.PropertyRecord, f"cx-{rec['id']}")
+        self.assertEqual((row.collection, row.property_id, row.payload["type"], row.payload["nextDue"]),
+                         ("inspections", "austin", "Footing", "2026-12-10"))
+        self.client.patch(f"/construction/closeout/records/{rec['id']}", json={"result": "passed", "date_on": "2026-12-10"})
+        row = self.fresh(models.PropertyRecord, f"cx-{rec['id']}")
+        self.assertEqual(row.payload["lastCompleted"], "2026-12-10")
+        self.assertIn("Result: Passed", row.payload["notes"])
+        self.assertEqual(self.client.delete(f"/construction/closeout/records/{rec['id']}").status_code, 204)
+        self.assertIsNone(self.fresh(models.PropertyRecord, f"cx-{rec['id']}"))
+
+    def test_closeout_finds_them_already_there(self):
+        self.as_(CREW)
+        insp = self.client.post("/construction/projects/pa/closeout/records",
+                                json={"kind": "inspection", "title": "Final", "due_on": "2026-12-10"}).json()
+        perm = self.add()
+        self.as_(ADMIN)
+        r = self.client.post("/construction/projects/pa/closeout", json={})
+        self.assertEqual(r.status_code, 200, r.text)
+        marks = {x["id"]: x["written"]["asset"] for x in r.json()["records"]}
+        self.assertTrue(marks[insp["id"]]["already"])
+        self.assertEqual((marks[perm["id"]]["collection"], marks[perm["id"]]["already"]), ("permits", True))
+        # A permit's list row is not filed a second time as a document.
+        self.assertIsNone(self.fresh(models.PropertyRecord, f"cx-{perm['id']}"))
 
     def test_the_columns_rule(self):
         cols = __import__("construction_permits").columns([{"Permit Type": "x", "Permit No.": "", "Expires": ""}])
