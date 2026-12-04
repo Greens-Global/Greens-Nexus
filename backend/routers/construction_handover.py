@@ -769,6 +769,9 @@ def close_out(job_id: str, body: CloseBody = None, user: dict = Depends(get_curr
         if was != "complete":
             _emit(db, "job.status_changed", p, user, changes={"status": (was, "complete")})
         _emit(db, "job.closed_out", p, user, extra={"records": len(recs)})
+        import construction_property
+        construction_property.log_closed_out(db, p, _me(user), sum(   # rows this close out wrote, not ones already there
+            1 for r in recs if (r.written or {}).get("asset") and not (r.written or {})["asset"].get("already")))
     db.commit()
     return {"closeout": dict(p.closeout or {}), "status": p.status,
             "records": [cx.record_to_dict(r) for r in recs]}

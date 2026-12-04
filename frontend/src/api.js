@@ -4062,3 +4062,8 @@ api.reviewMreMonths = (id, months, reviewed = true) => req(`${mreLine(id)}/month
 api.setMreMonthTask = (id, months, taskId) => req(`${mreLine(id)}/months/task`, { method: 'POST', body: JSON.stringify({ months, taskId }) });
 api.getMreAssignees = (id) => req(`${mreLine(id)}/assignees`);
 api.fixMreLine = (id, body) => req(`${mreLine(id)}/fix`, { method: 'POST', body: JSON.stringify(body) });
+
+// A job and its property (Neil, 12/04/2026, backend/construction_property.py):
+// what Edit Job offers from the job's property - its address and map point,
+// units, square feet and ledger entity. Offered, never copied by itself.
+api.getPropertyFacts = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/facts`);

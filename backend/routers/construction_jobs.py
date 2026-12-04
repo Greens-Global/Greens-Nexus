@@ -489,10 +489,17 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
         created = False
     else:
         prop_id = t.property_asset_id or ""
+        place = t.property_name or ""
         if prop_id:
             prop = db.get(models.PropertyAsset, prop_id)
             if prop is None or not property_links.viewable(prop, user):
                 prop_id = ""
+            else:
+                # The property's own address and point (create_job fills them,
+                # construction_property.py) beat its name as a jobsite.
+                import construction_property
+                if construction_property.address_line(prop.payload or {}) or construction_property.point_of(prop.payload or {}):
+                    place = ""
         desc = (t.description or "").strip()
         req = (t.requester_email or "").lower()
         lines = [f"From ticket {t.code or ''}".strip() + (f", requested by {req}." if req else ".")]
@@ -506,7 +513,7 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
         job_dict = create_job(ProjectBody(
             id=body.id or None, name=(body.name or t.subject or "Work Order").strip()[:200],
             job_type="work_order", description="\n\n".join(lines)[:4000], property_id=prop_id,
-            address=t.property_name or "", worker_emails=body.worker_emails or None,
+            address=place, worker_emails=body.worker_emails or None,
             manager_emails=body.manager_emails or None, task_template_id=body.task_template_id or ""),
             user, db, company_id=company or None)
         job = db.get(models.ConstructionProject, job_dict["id"])
@@ -848,13 +855,11 @@ def job_for_task_project(task_project_id: str, user: dict = Depends(get_current_
     return {"job": {"id": job.id, "name": job.name, "jobType": construction_tasks.job_type_of(job)}}
 
 
-@router.get("/properties/{property_id}/jobs")
-def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """A property's jobs for its Asset Management page (read only): open
-    ones and the five most recent finished ones the caller may read. 404
-    for a property the caller may not see: a private one, or one outside
-    their Asset Management scope rows (nexus_access_scopes, the same reach
-    GET /property-assets/workspace applies)."""
+def _seen_property(db: Session, property_id: str, user: dict):
+    """The property, or 404 for one the caller may not see: a private one,
+    or one outside their Asset Management scope rows (nexus_access_scopes,
+    the same reach GET /property-assets/workspace applies). Returns
+    (property, allowed ids or None)."""
     import property_links
     prop = db.get(models.PropertyAsset, property_id)
     if prop is None or not property_links.viewable(prop, user):
@@ -862,6 +867,26 @@ def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: 
     allowed = auth.scoped_ids(user.get("email", ""), "property-asset", db)
     if allowed is not None and property_id not in allowed:
         raise HTTPException(404, "Property not found")
+    return prop, allowed
+
+
+@router.get("/properties/{property_id}/facts")
+def property_facts(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What Edit Job offers from the job's property (12/04/2026,
+    construction_property.py): its address and point, units, square feet and
+    ledger entity - each OFFERED ("Use the Property's 412"), never copied."""
+    import construction_property
+    prop, _ = _seen_property(db, property_id, user)
+    return construction_property.facts(prop)
+
+
+@router.get("/properties/{property_id}/jobs")
+def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A property's jobs for its Asset Management page (read only): open
+    ones and the five most recent finished ones the caller may read. 404
+    for a property the caller may not see (_seen_property)."""
+    import property_links
+    prop, allowed = _seen_property(db, property_id, user)
     ids = set(property_links.group_ids(db, prop, user) or [property_id])
     if allowed is not None:
         ids = {i for i in ids if i in allowed} | {property_id}

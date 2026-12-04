@@ -287,9 +287,15 @@ class Closeout(Base):
         self.assertEqual((w.collection, w.payload["scope"], w.payload["expiration"], w.payload["party"]),
                          ("warranties", "Gate motor", "2028-11-01", "LiftMaster"))
         self.assertEqual(rows[f"cx-{permit['id']}"].payload["title"], "Edited in Asset Management")
-        logs = self.db.query(models.PropertyActivityLog).all()
+        all_logs = self.db.query(models.PropertyActivityLog).all()
+        # The record's own line, plus (12/04/2026, construction_property.py)
+        # one "Construction" line saying the job was closed out.
+        logs = [x for x in all_logs if x.payload.get("section") != "Construction"]
         self.assertEqual(len(logs), 1)
         self.assertIn("Construction closeout", logs[0].payload["reason"])
+        job_lines = [x.payload for x in all_logs if x.payload.get("section") == "Construction"]
+        self.assertEqual([c["field"] for x in job_lines for c in x["changes"]], ["Job Closed Out"])
+        self.assertEqual(job_lines[0]["reason"], "1 record handed over to Asset Management")
         state = self.fresh(models.ConstructionProject, "pa").closeout
         self.assertEqual(state["closedOutBy"], ADMIN)
         # A record in Asset Management stays there.
