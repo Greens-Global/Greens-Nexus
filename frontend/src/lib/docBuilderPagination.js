@@ -351,3 +351,22 @@ export function posAtLineStart(view, el, line) {
   }
   return null;
 }
+
+/**
+ * The document range of the sheet that holds `pos` (Insert > Delete Page),
+ * from the plugin's sheet breaks. A position on a break is the next sheet's,
+ * like the gutter. The last sheet takes the Page Break that started it, so
+ * no empty sheet is left behind.
+ */
+export function sheetRange(doc, breaks, pos) {
+  const starts = [0, ...breaks.map((b) => b.pos)];
+  let k = 0;
+  while (k + 1 < starts.length && starts[k + 1] <= pos) k += 1;
+  let from = starts[k];
+  const to = k + 1 < starts.length ? starts[k + 1] : doc.content.size;
+  if (k > 0 && k === starts.length - 1) {
+    const before = doc.resolve(from).nodeBefore;
+    if (before?.type.name === 'pageBreak') from -= before.nodeSize;
+  }
+  return { from, to };
+}

@@ -5,7 +5,8 @@
 // blocks and the height of one sheet, which blocks start a new sheet and how
 // far do they move. Everything else is measurement and decoration.
 import { describe, it, expect } from 'vitest';
-import { marginGrowth, planBreaks } from './docBuilderPagination';
+import { Schema } from '@tiptap/pm/model';
+import { marginGrowth, planBreaks, sheetRange } from './docBuilderPagination';
 
 const SHEET = 864;   // Letter, 1in margins, at 96dpi
 
@@ -190,5 +191,28 @@ describe('marginGrowth', () => {
     // 36 down + 80 tall + 6 of air = 122 needs 26 more than a 96px margin
     expect(marginGrowth(96, 36, 80)).toBe(26);
     expect(marginGrowth(96, 36, 0)).toBe(0);
+  });
+});
+
+describe('sheetRange (Insert > Delete Page)', () => {
+  const schema = new Schema({ nodes: {
+    doc: { content: 'block+' }, text: {},
+    paragraph: { group: 'block', content: 'text*' },
+    pageBreak: { group: 'block', atom: true },
+  } });
+  const p = (t) => schema.node('paragraph', null, [schema.text(t)]);
+  // a (3) | b (3) | pageBreak (1) | c (3): sheets start at 3 and at 7
+  const doc = schema.node('doc', null, [p('a'), p('b'), schema.node('pageBreak'), p('c')]);
+  const breaks = [{ pos: 3 }, { pos: 7 }];
+
+  it('takes the sheet the cursor is on', () => {
+    expect(sheetRange(doc, breaks, 1)).toEqual({ from: 0, to: 3 });
+    expect(sheetRange(doc, breaks, 4)).toEqual({ from: 3, to: 7 });
+  });
+  it('a position on a break belongs to the next sheet', () => {
+    expect(sheetRange(doc, breaks, 3)).toEqual({ from: 3, to: 7 });
+  });
+  it('the last sheet takes the Page Break that started it', () => {
+    expect(sheetRange(doc, breaks, 8)).toEqual({ from: 6, to: doc.content.size });
   });
 });
