@@ -7,19 +7,12 @@ function AnswerRow({ q, showFacility, onAnswer }) {
   const unanswered = !q.answer
 
   return (
-    <div
-      style={{
-        borderRadius: 8,
-        border: '1px solid ' + C.gray200,
-        padding: 12,
-        borderLeft: '4px solid ' + (unanswered ? '#fbbf24' : 'transparent'),
-      }}
-    >
+    <div style={{ borderTop: '1px solid ' + C.gray100, padding: '12px 0' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 500, color: C.gray900 }}>
           {q.askedBy}
           {unanswered && (
-            <span style={{ padding: '2px 6px', borderRadius: 9999, fontSize: 11, fontWeight: 500, color: C.amber700, background: C.amber50 }}>Needs answer</span>
+            <span style={{ fontSize: 11, fontWeight: 500, color: C.amber700 }}>Needs Answer</span>
           )}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -115,12 +115,6 @@ export default function CreatePostModal({ facilities, defaultFacility, platform,
 
   const labelStyle = { display: 'block', fontSize: 12, fontWeight: 500, color: C.gray600, marginBottom: 6 }
   const inputStyle = { width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid ' + C.gray200, fontSize: 13 }
-  const previewChipStyle =
-    type === 'OFFER'
-      ? { color: C.amber600, background: C.amber50 }
-      : type === 'EVENT'
-      ? { color: C.purple600, background: C.purple50 }
-      : { color: C.blue600, background: C.blue50 }
 
   return (
     <Modal title={isEdit ? 'Edit Post' : 'Create Post'} onClose={onClose} width="max-w-3xl"
@@ -273,11 +267,9 @@ export default function CreatePostModal({ facilities, defaultFacility, platform,
                 <MapPin size={12} />
                 {facility}
               </div>
-              <span
-                style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 9999, fontSize: 11, fontWeight: 500, marginBottom: 8, ...previewChipStyle }}
-              >
-                {type}
-              </span>
+              <div style={{ fontSize: 11, fontWeight: 500, color: C.gray700, marginBottom: 8 }}>
+                {type.charAt(0) + type.slice(1).toLowerCase()}
+              </div>
               <p style={{ fontSize: 13, color: C.gray700, lineHeight: 1.375, minHeight: '3em' }}>
                 {text.trim() || 'Your post text will appear here...'}
               </p>
