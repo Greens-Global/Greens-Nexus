@@ -5699,9 +5699,9 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 .dk-punch { display: flex; align-items: center; gap: 6px; font-family: var(--wk-font); }
 .dk-punch.is-loading { width: 190px; height: 36px; }
 .dk-punch-skel { width: 100%; height: 100%; border-radius: 10px; }
-.dk-punch-main, .dk-punch-side, .dk-punch-btn, .dk-punch-track { position: relative; -webkit-tap-highlight-color: transparent; }
+.dk-punch-main, .dk-punch-side { position: relative; -webkit-tap-highlight-color: transparent; }
 /* 36px to the eye, 44px to the thumb. */
-.dk-punch-main::before, .dk-punch-side::before, .dk-punch-btn::before, .dk-punch-track::before { content: ''; position: absolute; inset: -4px -3px; }
+.dk-punch-main::before, .dk-punch-side::before { content: ''; position: absolute; inset: -4px -3px; }
 .dk-punch-main {
   display: inline-flex; align-items: center; gap: 8px;
   height: 36px; box-sizing: border-box; padding: 0 13px 0 12px;
@@ -5710,7 +5710,7 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   box-shadow: 0 1px 2px rgba(29, 33, 57, .05);
   transition: background .15s var(--ease-out, ease-out), transform var(--dur-xs, .1s) var(--ease-standard, ease);
 }
-.dk-punch-main:active:not([aria-busy]), .dk-punch-side:active, .dk-punch-btn:active { transform: scale(.97); }
+.dk-punch-main:active:not([aria-busy]), .dk-punch-side:active { transform: scale(.97); }
 .dk-punch-main[aria-busy] { cursor: progress; }
 .dk-punch--button.is-out .dk-punch-main { min-width: 178px; justify-content: center; }   /* Clock In fills the place the chip and Customize held */
 .dk-punch-main.tone-go { background: var(--wk-green); border-color: transparent; color: #fff; box-shadow: 0 1px 2px rgba(0, 120, 70, .25); }
@@ -5733,7 +5733,7 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 .dk-punch-side.tone-pause { color: #b45309; }
 .dk-punch-side.tone-stop { color: var(--wk-red); }
 .dk-punch-side.tone-stop svg { width: 13px; height: 13px; fill: currentColor; }
-.dk-punch-main:focus-visible, .dk-punch-side:focus-visible, .dk-punch-btn:focus-visible, .dk-punch-track:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.dk-punch-main:focus-visible, .dk-punch-side:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
 /* Today's shift as the hairline along the button's foot (orange while on). */
 .dk-punch-track-line { position: absolute; left: 12px; right: 12px; bottom: 2px; pointer-events: none; }
 .dk-punch-track-line .nx-track.is-sm { --nx-track-h: 2px; }
@@ -5742,33 +5742,6 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 [data-theme="dark"] .dk-punch-dur { border-left-color: var(--line); }
 [data-theme="dark"] .dk-punch-side.tone-pause { color: #fbbf24; }
 [data-theme="dark"] .dk-punch-main.tone-go { background: #00a25b; }
-
-/* Option B (the split): the state as two small lines of words, then a
-   compact button - both inside the 36px row. */
-.dk-punch--split { gap: 10px; }
-.dk-punch-state { display: inline-flex; align-items: center; gap: 7px; }
-.dk-punch-state-words { display: flex; flex-direction: column; line-height: 1.15; }
-.dk-punch-state-top { font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; }
-.dk-punch-state-sub { font-size: 11px; color: var(--wk-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.is-in .dk-punch-state-top { color: var(--wk-green); }
-.is-break .dk-punch-state-top { color: #b45309; }
-.dk-punch-btn { height: 36px; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 700; color: #fff; cursor: pointer; white-space: nowrap; }
-.dk-punch-btn.tone-go { background: var(--wk-green); }
-.dk-punch-btn.tone-stop { background: var(--wk-red); }
-
-/* Option C (slide to punch). */
-.dk-punch-track {
-  display: inline-flex; align-items: center; gap: 9px; width: 190px; height: 36px; box-sizing: border-box;
-  padding: 0 10px 0 3px; border: 0; border-radius: 10px; font: inherit; text-align: left; cursor: pointer;
-}
-.dk-punch-track.tone-go { background: var(--wk-green-bg); color: #00804a; }
-.dk-punch-track.tone-stop { background: var(--wk-red-bg); color: #c0263c; }
-.dk-punch-knob { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; color: #fff; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
-.dk-punch-knob svg { width: 13px; height: 13px; fill: currentColor; }
-.tone-go .dk-punch-knob { background: var(--wk-green); }
-.tone-stop .dk-punch-knob { background: var(--wk-red); }
-.dk-punch-track .dk-punch-label { font-size: 13px; font-weight: 700; white-space: nowrap; }
-.dk-punch-chev { margin-left: auto; font-size: 13px; letter-spacing: -2px; opacity: .45; }
 
 @media (min-width: 901px) { .dk-punch-slot { display: none; } }
 @media (max-width: 640px) {

@@ -252,7 +252,7 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
         {punchHere && (
           <div className="dk-punch-slot">
             <Suspense fallback={<div className="dk-punch is-loading" aria-hidden="true"><span className="nx-skel dk-punch-skel" /></div>}>
-              <HeaderPunch look={(typeof localStorage !== 'undefined' && localStorage.getItem('nx-punch-look')) || 'button'} />
+              <HeaderPunch />
             </Suspense>
           </div>
         )}

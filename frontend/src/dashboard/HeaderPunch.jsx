@@ -22,17 +22,17 @@ import { WORD, TONE, punchPlan, punchDuration, punchStatusLine } from './headerP
 
 const ICON = { in: Play, out: Square, break_start: Coffee, break_end: Play };
 
-export default function HeaderPunch({ look = 'button' }) {
+export default function HeaderPunch() {
   const { status, vm, now, busy, busyLabel, note, act, modals } = usePunchClock();
 
   // Not time-tracked: nothing here (the chip before it showed nothing too).
   if (vm.exempt) return null;
   // Not read yet: the button's shape, so nothing jumps when it lands.
-  if (!status) return <div className={`dk-punch dk-punch--${look} is-loading`} aria-hidden="true"><span className="nx-skel dk-punch-skel" /></div>;
+  if (!status) return <div className={`dk-punch dk-punch--button is-loading`} aria-hidden="true"><span className="nx-skel dk-punch-skel" /></div>;
   // A status that did not load: say so and keep the way to the Time Clock.
   if (status.error) {
     return (
-      <div className={`dk-punch dk-punch--${look}`}>
+      <div className="dk-punch dk-punch--button">
         <button type="button" className="dk-punch-main tone-quiet"
           onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'timeclock' } }))}>
           Open Time Clock
@@ -54,50 +54,7 @@ export default function HeaderPunch({ look = 'button' }) {
   const mainWord = busyLabel(main) || WORD[main];
   const run = (kind) => () => { if (!busy) act(kind); };
 
-  if (look === 'split') {
-    // Option B: the state as plain words, then a compact button.
-    return (
-      <div className={`dk-punch dk-punch--split is-${vm.state}`}>
-        <span className={`dk-punch-state${note ? (note.ok ? ' is-ok' : ' is-bad') : ''}`}>
-          <span className={`dk-dot ${vm.state === 'break' ? 'dk-dot--break' : vm.state === 'in' ? 'dk-dot--up' : 'dk-dot--off'}`} />
-          <span className="dk-punch-state-words">
-            <span className="dk-punch-state-top">{vm.state === 'in' ? 'Working' : vm.state === 'break' ? 'On Break' : 'Clocked Out'}</span>
-            <span className="dk-punch-state-sub">{noteText || (vm.state === 'out' ? punchStatusLine(vm, now).replace('Out Since ', 'Since ').replace('Not Clocked In', 'Not in today') : dur)}</span>
-          </span>
-        </span>
-        <button type="button" className={`dk-punch-btn tone-${TONE[main]}`} onClick={run(main)} aria-busy={busy === main || undefined}>
-          {mainWord}
-        </button>
-        {side && (
-          <button type="button" className={`dk-punch-side tone-${TONE[side]}`} onClick={run(side)} aria-label={WORD[side]} title={WORD[side]}>
-            <SideIcon />
-          </button>
-        )}
-        {modals}
-      </div>
-    );
-  }
-
-  if (look === 'slide') {
-    // Option C: slide the knob across to punch - a pocket tap never punches.
-    return (
-      <div className={`dk-punch dk-punch--slide is-${vm.state}`}>
-        <button type="button" className={`dk-punch-track tone-${TONE[main]}`} onClick={run(main)} aria-label={`${WORD[main]} - slide to confirm`}>
-          <span className="dk-punch-knob"><MainIcon /></span>
-          <span className="dk-punch-label">{noteText || `Slide to ${mainWord}`}</span>
-          <span className="dk-punch-chev" aria-hidden="true">›››</span>
-        </button>
-        {side && (
-          <button type="button" className={`dk-punch-side tone-${TONE[side]}`} onClick={run(side)} aria-label={WORD[side]} title={WORD[side]}>
-            <SideIcon />
-          </button>
-        )}
-        {modals}
-      </div>
-    );
-  }
-
-  // Option A (recommended): one button - what it does, and how long you
+  // One button - what it does, and how long you
   // have been at it - with the break beside it. One line, the chip's 36px.
   const said = `${WORD[main]} - ${punchStatusLine(vm, now)}${trackText ? ` - ${trackText}` : ''}`;
   return (
