@@ -239,7 +239,7 @@ export function PillSelect({ label, color, tint, icon, options, currentKey, onSe
                   ? <PriorityMark priority={o.key} color={o.color} />
                   : <span style={{ width: 10, height: 10, borderRadius: '50%', background: o.color || NX.faint, flexShrink: 0, border: '1px solid rgba(0,0,0,0.05)' }} />}
                 <span style={{ flex: 1 }}>{o.label}</span>
-                {o.key === currentKey && <Check size={13} style={{ color: NX.blue }} />}
+                {o.key === currentKey && <Check size={13} style={{ color: NX.blueInk }} />}
               </button>
             ))}
           </div>
@@ -287,7 +287,7 @@ function AssigneeCell({ value, people, onSelect, compact }) {
               <div key={p.email} className="nx-menu-row" {...nav.optionProps(typed ? i : i + 1)} onClick={() => pick(p.email)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink }}>
                 <Avatar email={p.email} name={p.name} size={22} card={false} />
                 <span style={{ flex: 1 }}>{p.name}</span>
-                {p.email === value && <Check size={14} style={{ color: NX.blue }} />}
+                {p.email === value && <Check size={14} style={{ color: NX.blueInk }} />}
               </div>
             ))}
           </div>
@@ -377,7 +377,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
             style={{ ...btn('ghost'), padding: 0, flexShrink: 0, color: isMissed(t) ? NX.faint : t.completed ? NX.green : NX.faint }}>
             {isMissed(t) ? <XCircle size={15} /> : t.completed ? <CheckCircle2 size={15} /> : <Circle size={15} />}
           </button>
-          {t.isMilestone && <Diamond size={12} style={{ color: NX.purple, flexShrink: 0 }} />}
+          {t.isMilestone && <Diamond size={12} style={{ color: NX.purpleInk, flexShrink: 0 }} />}
           <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none', ...boldTitleStyle(rc, t.completed) }}>{t.title}</span>
           {rc && <span style={srOnly}>, colored {rc.name}</span>}
           {t.checklistTotal > 0 && (
@@ -739,7 +739,7 @@ function AddFieldMenu({ createCustomField, allCustomFields, updateCustomField, l
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {addError && (
-                  <div role="alert" style={{ padding: '6px 8px', marginBottom: 4, borderRadius: 8, fontSize: 13, color: NX.red, background: 'rgba(220,38,38,0.08)' }}>{addError}</div>
+                  <div role="alert" style={{ padding: '6px 8px', marginBottom: 4, borderRadius: 8, fontSize: 13, color: NX.redInk, background: 'rgba(220,38,38,0.08)' }}>{addError}</div>
                 )}
                 {addableShown.map((f) => {
                   const Icon = STORAGE_ICON[f.type] || Hash;
@@ -772,7 +772,7 @@ function AddFieldMenu({ createCustomField, allCustomFields, updateCustomField, l
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 4 }}>Column name</label>
                 <input autoFocus value={name} onChange={(e) => setName(e.target.value)}
                   style={{ ...inputStyle, fontSize: 13, padding: '6px 8px' }} onKeyDown={(e) => e.key === 'Enter' && create()} />
-                {fieldNameProblem(name) && <div role="alert" style={{ marginTop: 4, fontSize: 12, color: NX.red }}>{fieldNameProblem(name)}</div>}
+                {fieldNameProblem(name) && <div role="alert" style={{ marginTop: 4, fontSize: 12, color: NX.redInk }}>{fieldNameProblem(name)}</div>}
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 4 }}>Column description (optional)</label>
@@ -1048,7 +1048,7 @@ function HideColsMenu({ customFields, hidden, setHidden, lockedProjectId, teams,
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <button title="Hide Columns" onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
-        style={{ ...btn('ghost'), padding: '4px 8px', gap: 5, color: hidden.size ? NX.blue : NX.dim, fontSize: 12, fontWeight: 600 }}>
+        style={{ ...btn('ghost'), padding: '4px 8px', gap: 5, color: hidden.size ? NX.blueInk : NX.dim, fontSize: 12, fontWeight: 600 }}>
         <EyeOff size={13} />{hidden.size ? `${hidden.size} hidden` : 'Hide'}
       </button>
       {open && (
@@ -1166,7 +1166,7 @@ function TotalsToggle({ lockedProjectId }) {
   if (isMobile) return null;
   return (
     <button title={show ? 'Hide Totals' : 'Show Totals'} aria-pressed={show} onClick={(e) => { e.stopPropagation(); setShow(!show); }}
-      style={{ ...btn('ghost'), padding: '4px 8px', gap: 5, color: show ? NX.blue : NX.dim, fontSize: 12, fontWeight: 600 }}>
+      style={{ ...btn('ghost'), padding: '4px 8px', gap: 5, color: show ? NX.blueInk : NX.dim, fontSize: 12, fontWeight: 600 }}>
       <Sigma size={13} />Totals
     </button>
   );
@@ -1589,7 +1589,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
           </button>
         )}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-        {active && <Arrow size={12} strokeWidth={2.5} style={{ flexShrink: 0, color: NX.primary }} />}
+        {active && <Arrow size={12} strokeWidth={2.5} style={{ flexShrink: 0, color: NX.primaryInk }} />}
         <ColResizer onMouseDown={startResize(colKey, widths[colKey] ?? width)} onReset={() => resetWidth(colKey)} onAutofit={() => autofitWidth(colKey)} />
       </div>
     );

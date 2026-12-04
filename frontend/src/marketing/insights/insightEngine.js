@@ -12,6 +12,7 @@ function magnitudeSeverity(absPct) {
 
 function trafficInsight(input) {
   const { sessions, organicSessions, gaSpend } = input
+  if (!sessions) return null   // no website traffic source
   const delta = pctChange(sessions.current, sessions.previous)
   const severity = magnitudeSeverity(Math.abs(delta))
   if (!severity) return null
@@ -80,13 +81,19 @@ function leadsInsight(input) {
   if (!severity) return null
 
   const isDrop = delta < 0
-  const sessionsDelta = pctChange(sessions.current, sessions.previous)
+  // `sessions` is null when there is no website traffic source (real Cubby
+  // leads, no Google Analytics): the reasons then never mention traffic.
+  const sessionsDelta = sessions ? pctChange(sessions.current, sessions.previous) : null
 
   let why
   let actions
   let impact
 
-  if (isDrop) {
+  if (isDrop && sessionsDelta === null) {
+    why = 'Fewer enquiries reached Cubby than over the same days last month. Check the lead-source mix on the Leads tab to see which channel fell.'
+    actions = ['Compare this month\'s lead sources with last month\'s on the Leads tab', 'Check that Google Ads campaigns and Business Profile listings are live', 'Review the website enquiry and checkout forms for problems']
+    impact = 'Fewer leads now typically shows up as fewer move-ins 2-4 weeks out unless offset elsewhere.'
+  } else if (isDrop) {
     if (sessionsDelta <= -10) {
       why = `Website traffic is also down ${Math.abs(sessionsDelta).toFixed(0)}% over the same period - fewer visits is the most direct explanation for fewer leads.`
       actions = ['Address the underlying traffic drop first', 'Review lead-capture forms for friction']
@@ -95,6 +102,10 @@ function leadsInsight(input) {
       actions = ['Review landing page CTAs and lead forms for friction', 'Check the recent lead-source mix for a shift toward lower-intent channels', 'Test simplifying the inquiry form']
     }
     impact = 'Fewer leads now typically shows up as fewer move-ins 2-4 weeks out unless offset elsewhere.'
+  } else if (sessionsDelta === null) {
+    why = 'More enquiries reached Cubby than over the same days last month.'
+    actions = ['Make sure every new lead gets a reply the same day', 'See which source grew on the Leads tab and keep it funded']
+    impact = 'This should translate into more move-ins in the coming weeks if follow-up keeps pace.'
   } else {
     why = sessionsDelta >= 10
       ? `Traffic is also up ${sessionsDelta.toFixed(0)}%, so more visitors are the main driver.`
@@ -108,7 +119,7 @@ function leadsInsight(input) {
     severity,
     category: isDrop ? 'Risk' : 'Opportunity',
     title: isDrop ? `Leads are down ${Math.abs(delta).toFixed(0)}%` : `Leads are up ${delta.toFixed(0)}%`,
-    whatHappened: `Total leads ${isDrop ? 'decreased' : 'increased'} ${Math.abs(delta).toFixed(0)}% compared to the previous period.`,
+    whatHappened: `Total leads ${isDrop ? 'decreased' : 'increased'} ${Math.abs(delta).toFixed(0)}% compared to ${input.leadsPeriod || 'the previous period'}.`,
     why,
     impact,
     actions,
@@ -455,8 +466,8 @@ function bestWorstPropertyInsight(input) {
     severity,
     category: 'Risk',
     title: `${worst.name} is converting far below ${best.name}`,
-    whatHappened: `${worst.name} converts ${worst.rate.toFixed(0)}% of leads to move-ins vs. ${best.rate.toFixed(0)}% at ${best.name} - a ${gap.toFixed(0)}-point gap.`,
-    why: 'Both properties are drawing from similar channels, so a gap this wide usually points to differences in follow-up speed, tour experience, or local pricing rather than lead quality.',
+    whatHappened: `${worst.name} converts ${worst.rate.toFixed(0)}% of leads to move-ins vs. ${best.rate.toFixed(0)}% at ${best.name}${input.propertyPeriod ? ` over ${input.propertyPeriod}` : ''} - a ${gap.toFixed(0)}-point gap.`,
+    why: 'A gap this wide usually points to differences in follow-up speed, the visit, or local pricing - check the lead sources too, in case one property draws lower-intent leads.',
     impact: `Closing even half this gap at ${worst.name} would meaningfully increase move-ins without spending more on lead generation.`,
     actions: [`Review lead follow-up speed and tour process at ${worst.name}`, `Compare pricing and promotions between ${worst.name} and ${best.name}`, 'Shadow the higher-converting property\'s process for a quick audit'],
     metrics: [
@@ -528,10 +539,14 @@ function leadResponseTimeInsight(input) {
     severity,
     category: 'Risk',
     title: `${staleLeads.count} new lead${staleLeads.count === 1 ? '' : 's'} still waiting on first contact`,
-    whatHappened: `${staleLeads.count} lead${staleLeads.count === 1 ? '' : 's'} in the "New" stage ${staleLeads.count === 1 ? 'has' : 'have'} gone ${staleLeads.oldestDays}+ days without a stage change.`,
+    whatHappened: staleLeads.cubby
+      ? `${staleLeads.count} lead${staleLeads.count === 1 ? ' is' : 's are'} still marked New in Cubby ${staleLeads.days}+ days after coming in - the oldest ${staleLeads.oldestDays} days.`
+      : `${staleLeads.count} lead${staleLeads.count === 1 ? '' : 's'} in the "New" stage ${staleLeads.count === 1 ? 'has' : 'have'} gone ${staleLeads.oldestDays}+ days without a stage change.`,
     why: 'Leads that sit untouched lose interest quickly - response speed is one of the strongest predictors of whether a lead converts.',
     impact: 'Every day of delay lowers the odds this lead tours or moves in, and raises the odds a competitor reaches them first.',
-    actions: ['Contact the oldest unattended leads today', 'Set an internal SLA for first response time', 'Consider auto-assigning new leads to reduce delay'],
+    actions: staleLeads.cubby
+      ? ['Contact the oldest New leads today', 'Move each lead out of New in Cubby once someone has reached them', 'Agree a first-reply time for new leads']
+      : ['Contact the oldest unattended leads today', 'Set an internal SLA for first response time', 'Consider auto-assigning new leads to reduce delay'],
     metrics: [
       { label: 'Leads awaiting contact', value: String(staleLeads.count) },
       { label: 'Oldest lead', value: `${staleLeads.oldestDays} days` },
@@ -625,14 +640,19 @@ function buildSummary(draft) {
 // (buildAccountWideInsightInput). Everything else still rests on sample data.
 const REAL_WITH_GBP = ['review-rating', 'sentiment', 'gbp-engagement', 'review-backlog', 'platform-rating-gap']
 const REAL_WITH_ADS = ['budget-pacing', 'campaign-efficiency']
+// Cubby's leads (GET /marketing/insights/summary): leads, the property gap and
+// leads waiting; cost per lead needs Google Ads too.
+const REAL_WITH_LEADS = ['leads', 'property-gap', 'lead-response-time']
 
-export function realInsights(insights, { gbp = null, ads = null } = {}) {
-  const ids = new Set([...(gbp?.connected ? REAL_WITH_GBP : []), ...(ads?.connected ? REAL_WITH_ADS : [])])
+export function realInsights(insights, { gbp = null, ads = null, leads = null } = {}) {
+  const ids = new Set([...(gbp?.connected ? REAL_WITH_GBP : []), ...(ads?.connected ? REAL_WITH_ADS : []),
+    ...(leads?.connected ? REAL_WITH_LEADS : []), ...(leads?.connected && ads?.connected ? ['cost-per-lead'] : [])])
   return insights.filter((i) => ids.has(i.id))
 }
 
 export function generateInsights(input) {
-  const generatedAt = `${ANCHOR_DATE}T00:00:00Z`
+  // Real figures are today's; the samples run on their frozen clock.
+  const generatedAt = `${input.generatedOn || ANCHOR_DATE}T00:00:00Z`
   return RULES.map((rule) => rule(input))
     .filter((draft) => draft !== null)
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])

@@ -146,7 +146,7 @@ export default function DailyBriefingSettings({ toastOk, toastErr }) {
         {[['settings', 'Settings'], ['log', 'Delivery Log']].map(([k, lab]) => (
           <button key={k} onClick={() => setTab(k)} style={{
             ...btn('ghost'), fontSize: 13, fontWeight: 600, padding: '8px 12px', borderRadius: 0,
-            color: tab === k ? NX.blue : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}`,
+            color: tab === k ? NX.blueInk : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}`,
           }}>{lab}</button>
         ))}
       </div>
@@ -154,7 +154,7 @@ export default function DailyBriefingSettings({ toastOk, toastErr }) {
       {tab === 'log' ? <DeliveryLog /> : (
       <>
       {notice && (
-        <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.red }}>{notice.text}</div>
+        <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.redInk }}>{notice.text}</div>
       )}
       <div style={{ marginBottom: 16 }}>
         <label style={fieldLabel}>Mode</label>
@@ -266,7 +266,7 @@ export default function DailyBriefingSettings({ toastOk, toastErr }) {
           </div>
         )}
 
-        {err && <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.red, margin: '12px 0 0' }}>
+        {err && <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.redInk, margin: '12px 0 0' }}>
           <AlertTriangle size={13} /> {err}
         </div>}
 
@@ -402,7 +402,7 @@ function DeliveryLog() {
           onKeyDown={(e) => { if (e.key === 'Enter') { setOffset(0); load(); } }}
           placeholder="Filter by employee email…" style={{ ...inputStyle, width: 260 }} />
         <button style={btn('ghost')} onClick={() => { setOffset(0); load(); }} title="Refresh"><RefreshCw size={14} /></button>
-        {err && <span style={{ fontSize: 13, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk }}>{err}</span>}
         <span style={{ flex: 1 }} />
         {selected.size > 0 && !bulk?.total && (
           <button style={btn('ghost')} onClick={() => setSelected(new Set())}>Clear</button>
@@ -414,7 +414,7 @@ function DeliveryLog() {
       </div>
       {bulk?.summary && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12,
-          color: bulk.failed ? NX.red : 'var(--nx-tag-green-fg)', fontWeight: 600 }}>
+          color: bulk.failed ? NX.redInk : 'var(--nx-tag-green-fg)', fontWeight: 600 }}>
           {bulk.failed ? <XCircle size={14} /> : <CheckCircle2 size={14} />} {bulk.summary}
           <button style={{ ...btn('ghost'), fontSize: 12, padding: '2px 8px' }} onClick={() => setBulk(null)}>Dismiss</button>
         </div>

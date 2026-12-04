@@ -156,3 +156,52 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
             "ads": bool(ads_rows) or bool(camp), "gbp": bool(gbp_rows) or any(not x.excluded for x in locs.values()),
         },
     }
+
+
+# ── The Marketing Analyst and the alerts bell ─────────────────────────────────
+
+STALE_NEW_DAYS = 3      # a lead still New this long has waited for its first contact
+PROPERTY_DAYS = 90      # the conversion gap between properties needs a long enough window
+
+
+def summary(db: Session, today: date | None = None, now=None) -> dict:
+    """Cubby's lead figures for the Analyst's lead rules and the bell, account
+    wide: this month so far against the same days of last month, leads and
+    move-ins per property over the last 90 days, and the leads still New
+    after STALE_NEW_DAYS. `connected` is False until Cubby has a facility."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    today = today or datetime.now(ZoneInfo("America/Los_Angeles")).date()
+    enabled = {f.facility_id for f in db.query(models.CubbyFacility.facility_id).filter(models.CubbyFacility.enabled.is_(True))}
+    if not enabled:
+        return {"connected": False}
+    m0 = today.replace(day=1)
+    p1 = m0 - timedelta(days=1)
+    p0 = p1.replace(day=1)
+    p_end = min(p0 + timedelta(days=(today - m0).days), p1)   # the same days of last month
+    cur = report(db, m0.isoformat(), today.isoformat())["totals"]
+    prev = report(db, p0.isoformat(), p_end.isoformat())["totals"]
+    props = report(db, (today - timedelta(days=PROPERTY_DAYS - 1)).isoformat(), today.isoformat())["properties"]
+
+    now = now or datetime.now(timezone.utc)
+    ages = []
+    for fid, created in (db.query(models.CubbyLead.facility_id, models.CubbyLead.created_at)
+                         .filter(models.CubbyLead.status == "NEW")):
+        if fid not in enabled:
+            continue
+        try:
+            age = (now - datetime.fromisoformat(str(created or "").replace("Z", "+00:00"))).days
+        except ValueError:
+            continue
+        if age >= STALE_NEW_DAYS:
+            ages.append(age)
+    return {
+        "connected": True, "today": today.isoformat(), "from": m0.isoformat(), "prevFrom": p0.isoformat(), "prevTo": p_end.isoformat(),
+        "leads": {"current": cur["leads"], "previous": prev["leads"]},
+        "moveIns": {"current": cur["moveIns"], "previous": prev["moveIns"]},
+        "spend": {"current": cur["spend"], "previous": prev["spend"]},
+        "propertyDays": PROPERTY_DAYS,
+        "propertyRows": [{"name": p["name"], "leads": p["leads"], "moveIns": p["moveIns"]}
+                         for p in props if p["name"] != google_ads.UNASSIGNED and p["leads"]],
+        "staleNew": {"count": len(ages), "oldestDays": max(ages) if ages else 0, "days": STALE_NEW_DAYS},
+    }

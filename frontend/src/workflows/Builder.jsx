@@ -353,14 +353,14 @@ export default function Builder({ id, go, runId = '' }) {
         <StatusLabel label={statusMeta.label} color={statusMeta.color} />
         {workflow?.version > 0 && <span style={{ ...chip, fontSize: 12 }}>Version {workflow.version}</span>}
         {dirty && <span style={{ ...chip, fontSize: 12, color: 'hsl(var(--color-orange))', borderColor: 'hsl(var(--color-orange))' }}>Unsaved</span>}
-        {notice && <span style={{ ...hint, color: 'var(--nx-primary)' }}>{notice}</span>}
+        {notice && <span style={{ ...hint, color: 'var(--wk-brand-ink)' }}>{notice}</span>}
         <span style={{ flex: 1 }} />
         {!isMobile && (
           <span role="group" aria-label="Builder view" style={{ display: 'inline-flex', border: '1px solid var(--nx-border)', borderRadius: 9, overflow: 'hidden' }}>
             {[['canvas', 'Canvas', Waypoints], ['recipe', 'Recipe', List]].map(([key, label, Icon]) => (
               <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)} style={{
                 display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 11px', border: 0, cursor: 'pointer', font: 'inherit', fontSize: 13, fontWeight: 600,
-                background: view === key ? 'var(--wk-brand-tint, var(--nx-hover))' : 'transparent', color: view === key ? 'var(--nx-primary)' : 'var(--nx-dim)',
+                background: view === key ? 'var(--wk-brand-tint, var(--nx-hover))' : 'transparent', color: view === key ? 'var(--wk-brand-ink)' : 'var(--nx-dim)',
               }}><Icon size={13} /> {label}</button>
             ))}
           </span>

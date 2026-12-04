@@ -93,7 +93,7 @@ function RowActions({ u, done, onChanged }) {
         {c && !replying && <button disabled={busy} onClick={() => setReplying(true)} style={small}><CornerDownRight size={13} />Reply</button>}
         {c && <button disabled={busy} aria-pressed={liked} title={liked ? 'Remove Thumbs Up' : 'Thumbs Up'}
           onClick={() => run(() => api.reactTaskComment(c.id, '👍'), () => setLiked((v) => !v))}
-          style={{ ...small, color: liked ? NX.blue : NX.dim }}><ThumbsUp size={13} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button>}
+          style={{ ...small, color: liked ? NX.blueInk : NX.dim }}><ThumbsUp size={13} fill={liked ? 'currentColor' : 'none'} />{liked ? 'Liked' : 'Like'}</button>}
         {c?.canResolve && !done && <button disabled={busy} onClick={() => run(() => api.editTaskComment(c.id, { resolved: true }))} style={{ ...small, color: NX.green }}><Check size={13} />Resolve</button>}
       </div>
       {replying && (
@@ -108,14 +108,14 @@ function RowActions({ u, done, onChanged }) {
           </div>
         </div>
       )}
-      {error && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{error}</div>}
     </div>
   );
 }
 
 const tabStyle = (on) => ({
   border: 'none', background: 'transparent', cursor: 'pointer', padding: '0 0 6px', fontFamily: FONT,
-  fontSize: 13, fontWeight: 600, color: on ? NX.blue : NX.dim,
+  fontSize: 13, fontWeight: 600, color: on ? NX.blueInk : NX.dim,
   borderBottom: `2px solid ${on ? NX.blue : 'transparent'}`,
 });
 
@@ -247,7 +247,7 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
                     <div style={{ fontSize: 13, color: NX.dim, lineHeight: 1.4, marginTop: 1 }}>
                       <span style={{ fontWeight: 600, color: NX.ink }}>{who}</span>{' '}
                       {joinPhrases(phrases).map((p, k) => (typeof p === 'string' ? p
-                        : <span key={k} style={p.forYou && !done ? { color: NX.blue, fontWeight: 600 }
+                        : <span key={k} style={p.forYou && !done ? { color: NX.blueInk, fontWeight: 600 }
                           : p.slip ? { color: NX.amber, fontWeight: 600 } : undefined}>{p.text}</span>))}
                       {u.relation === 'collaborator' && <span style={{ color: NX.faint }}> · Following</span>}
                       {u.relation === 'owner' && <span style={{ color: NX.faint }}> · You Own This</span>}
@@ -266,12 +266,12 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
           </section>
         ))}
         {!fill && list.length > UPDATES_SHOWN && (
-          <button onClick={() => setExpanded((a) => !a)} style={{ ...btn('ghost'), padding: '10px 0 0', color: NX.blue, fontSize: 13 }}>
+          <button onClick={() => setExpanded((a) => !a)} style={{ ...btn('ghost'), padding: '10px 0 0', color: NX.blueInk, fontSize: 13 }}>
             {expanded ? 'Show Fewer' : `Show All ${list.length}`}
           </button>
         )}
         {onLoadMore && filter === 'all' && (fill || expanded || list.length <= UPDATES_SHOWN) && (
-          <button onClick={onLoadMore} style={{ ...btn('ghost'), padding: '10px 0 0', marginLeft: !fill && list.length > UPDATES_SHOWN ? 16 : 0, color: NX.blue, fontSize: 13 }}>
+          <button onClick={onLoadMore} style={{ ...btn('ghost'), padding: '10px 0 0', marginLeft: !fill && list.length > UPDATES_SHOWN ? 16 : 0, color: NX.blueInk, fontSize: 13 }}>
             Load More
           </button>
         )}
@@ -287,11 +287,11 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         {/* The Home cards' one header (homeWidgets.WidgetHeader): a soft chip, then the title. */}
         <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${NX.blue}1f`, color: NX.blue }}><Activity size={15} /></span>
+          <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${NX.blue}1f`, color: NX.blueInk }}><Activity size={15} /></span>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Updates</h2>
         </span>
         <span style={{ fontSize: 13, color: NX.faint, fontWeight: 600 }}>
-          {newCount > 0 && <span style={{ color: NX.blue, fontWeight: 600 }}>{newCount} New · </span>}
+          {newCount > 0 && <span style={{ color: NX.blueInk, fontWeight: 600 }}>{newCount} New · </span>}
           On your tasks, last 14 days
         </span>
       </div>
@@ -303,7 +303,7 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
           </button>
         </div>
       )}
-      {keyError && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 6 }}>{keyError}</div>}
+      {keyError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{keyError}</div>}
       {body}
     </div>
   );

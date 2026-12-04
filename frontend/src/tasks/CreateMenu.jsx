@@ -115,7 +115,7 @@ export default function CreateMenu({ onNavigate, taskDefaults = {}, bottom = 60,
           {ITEMS.map(({ key, label: l, icon: Icon }) => (
             <button key={key} role="menuitem" className="nx-menu-row" onClick={() => pick(key)}
               style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', gap: 9 }}
-            ><Icon size={15} style={{ color: NX.primary, flexShrink: 0 }} /> {l}</button>
+            ><Icon size={15} style={{ color: NX.primaryInk, flexShrink: 0 }} /> {l}</button>
           ))}
         </div>
       ) : (
@@ -129,7 +129,7 @@ export default function CreateMenu({ onNavigate, taskDefaults = {}, bottom = 60,
               // Staggered from the button outwards, so the menu reads as coming
               // OUT of the "+" rather than appearing all at once.
               style={{ animationDelay: `${(ITEMS.length - 1 - i) * 40}ms` }}
-            ><Icon size={16} style={{ color: NX.primary, flexShrink: 0 }} /> {l}</button>
+            ><Icon size={16} style={{ color: NX.primaryInk, flexShrink: 0 }} /> {l}</button>
           ))}
         </div>
       ))}

@@ -71,7 +71,7 @@ export function FieldHistoryList({ taskId, field, nameOf }) {
   }
   return (
     <div data-testid="field-history-list" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {error && <div role="alert" style={{ fontSize: 12, color: NX.red, padding: '6px 8px' }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, padding: '6px 8px' }}>{error}</div>}
       {!error && items.length === 0 && (
         <div style={{ fontSize: 13, color: NX.faint, padding: '14px 8px', textAlign: 'center' }}>No changes recorded yet.</div>
       )}

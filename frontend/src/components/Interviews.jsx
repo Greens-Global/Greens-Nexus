@@ -594,7 +594,7 @@ export function LeaderboardModal({ onClose, toastOk, toastErr }) {
             <div key={iv.id} style={{ borderBottom: '1px solid var(--line)', padding: '10px 0' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={{ width: 30, height: 30, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 13,
-                  background: i === 0 ? 'hsla(45,90%,50%,0.18)' : 'var(--mist)', color: i === 0 ? '#b45309' : 'var(--muted)' }}>
+                  background: i === 0 ? 'hsla(45,90%,50%,0.18)' : 'var(--mist)', color: i === 0 ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)' }}>
                   {i + 1}
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>

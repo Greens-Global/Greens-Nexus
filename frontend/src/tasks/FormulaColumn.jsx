@@ -125,7 +125,7 @@ export function FormulaEditor({ formula, onFormula, format, onFormat, fieldNames
             ))}
           </div>
         )}
-        <div id="nx-formula-status" role="status" style={{ marginTop: 6, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, color: problem ? NX.red : NX.green, minHeight: 18 }}>
+        <div id="nx-formula-status" role="status" style={{ marginTop: 6, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, color: problem ? NX.redInk : NX.green, minHeight: 18 }}>
           {!formula.trim() ? <span style={{ color: NX.faint }}>Type {'{'} to pick a field.</span>
             : problem ? <><AlertCircle size={13} />{problem}</>
             : <><CheckCircle2 size={13} />Looks good.</>}
@@ -261,7 +261,7 @@ export function FormulaFieldModal({ field = null, store, lockedProjectId = '', p
             <label style={label} htmlFor="nx-formula-name">Column Name</label>
             <input id="nx-formula-name" autoFocus={!field} value={name} readOnly={readOnly} onChange={(e) => setName(e.target.value)} style={inputStyle}
               aria-invalid={!!nameProblem || undefined} />
-            {nameProblem && !readOnly && <div style={{ marginTop: 4, fontSize: 12, color: NX.red }}>{nameProblem}</div>}
+            {nameProblem && !readOnly && <div style={{ marginTop: 4, fontSize: 12, color: NX.redInk }}>{nameProblem}</div>}
           </div>
           <div style={{ flex: '2 1 280px' }}>
             <label style={label} htmlFor="nx-formula-desc">Description</label>
@@ -270,7 +270,7 @@ export function FormulaFieldModal({ field = null, store, lockedProjectId = '', p
         </div>
         <FormulaEditor formula={formula} onFormula={setFormula} format={format} onFormat={setFormat}
           fieldNames={suggest} formulaFields={ctx.formulaFields} selfName={name.trim()} preview={preview} readOnly={readOnly} />
-        {saveError && <div role="alert" style={{ fontSize: 13, color: NX.red }}>{saveError}</div>}
+        {saveError && <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>{saveError}</div>}
       </div>
     </Modal>
   );

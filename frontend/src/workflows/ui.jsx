@@ -31,10 +31,10 @@ export function Chip({ on, onClick, children, count, ...rest }) {
     <button type="button" role="tab" aria-selected={!!on} onClick={onClick}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 13px', borderRadius: 999,
         border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--line)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)',
-        color: on ? 'var(--wk-brand)' : 'var(--ink)', fontFamily: FONT, fontSize: 13, fontWeight: on ? 700 : 600,
+        color: on ? 'var(--wk-brand-ink)' : 'var(--ink)', fontFamily: FONT, fontSize: 13, fontWeight: on ? 700 : 600,
         cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }} {...rest}>
       {children}
-      {count != null && <span style={{ fontSize: 12, fontWeight: 700, color: on ? 'var(--wk-brand)' : 'var(--muted)' }}>{count}</span>}
+      {count != null && <span style={{ fontSize: 12, fontWeight: 700, color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{count}</span>}
     </button>
   );
 }
@@ -43,7 +43,7 @@ export function Chip({ on, onClick, children, count, ...rest }) {
 export function LinkButton({ children, onClick, title, style, className, 'aria-label': ariaLabel }) {
   return (
     <button type="button" className={className} aria-label={ariaLabel} onClick={onClick} title={title}
-      style={{ background: 'none', border: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand)', fontWeight: 600, cursor: 'pointer', textAlign: 'left', fontFamily: FONT, ...style }}>
+      style={{ background: 'none', border: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand-ink)', fontWeight: 600, cursor: 'pointer', textAlign: 'left', fontFamily: FONT, ...style }}>
       {children}
     </button>
   );

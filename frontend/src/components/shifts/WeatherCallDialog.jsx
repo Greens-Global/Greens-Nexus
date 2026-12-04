@@ -154,7 +154,7 @@ export default function WeatherCallDialog({ groupId, date, place = '', onClose, 
               return (
                 <button key={p.key || 'team'} type="button" role="tab" aria-selected={on} data-place={p.key} onClick={() => pickPlace(p.key)}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, padding: '5px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 700,
-                    border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--line)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand)' : 'var(--ink)' }}>
+                    border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--line)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>
                   {p.band !== 'quiet' && <Icon size={12} style={{ color: BAND_COLOR[p.band] }} aria-label={BAND_LABEL[p.band] || ''} />}
                   {p.name} ({p.people})
                 </button>
@@ -232,7 +232,7 @@ export default function WeatherCallDialog({ groupId, date, place = '', onClose, 
                 <div>
                   <div style={{ ...LBL, display: 'flex', alignItems: 'center' }}>
                     <span style={{ flex: 1 }}>Who this applies to - uncheck anyone who can still work with pay</span>
-                    <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(people.map((p) => p.email)))} style={{ border: 'none', background: 'none', color: 'var(--wk-brand)', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: 0 }}>
+                    <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(people.map((p) => p.email)))} style={{ border: 'none', background: 'none', color: 'var(--wk-brand-ink)', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: 0 }}>
                       {allPicked ? 'Clear All' : 'Pick All'}
                     </button>
                   </div>

@@ -41,9 +41,9 @@ export function DuePicker({ value, onPick, today = todayISO() }) {
       <div role="group" aria-label="Quick Dates">
         {presets.map((p) => (
           <button key={p.iso} type="button" onClick={() => onPick(p.iso)} aria-pressed={value === p.iso}
-            style={{ ...rowStyle, color: value === p.iso ? NX.primary : NX.ink, fontWeight: value === p.iso ? 600 : 400 }}>
+            style={{ ...rowStyle, color: value === p.iso ? NX.primaryInk : NX.ink, fontWeight: value === p.iso ? 600 : 400 }}>
             {p.label}
-            <span style={sideText}>{formatWeekday(p.iso, 'short')} {formatDate(p.iso)}{value === p.iso && <Check size={16} style={{ color: NX.primary }} />}</span>
+            <span style={sideText}>{formatWeekday(p.iso, 'short')} {formatDate(p.iso)}{value === p.iso && <Check size={16} style={{ color: NX.primaryInk }} />}</span>
           </button>
         ))}
       </div>
@@ -113,7 +113,7 @@ export function PeoplePicker({ people, value, onChange, myEmail }) {
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: on ? 600 : 400 }}>{p.email === myEmail ? `${p.name} (You)` : p.name}</span>
                 <span style={{ fontSize: 12, color: NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.email}</span>
               </span>
-              <span style={sideText}>{on && <Check size={18} style={{ color: NX.primary }} />}</span>
+              <span style={sideText}>{on && <Check size={18} style={{ color: NX.primaryInk }} />}</span>
             </button>
           );
         })}
@@ -137,7 +137,7 @@ export function ProjectPicker({ projects, value, onPick }) {
             style={{ ...rowStyle, color: !p.id ? NX.dim : NX.ink, fontWeight: value === p.id ? 600 : 400 }}>
             <FolderKanban size={18} style={{ color: p.id ? (p.color || NX.dim) : NX.faint, flexShrink: 0 }} aria-hidden="true" />
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
-            <span style={sideText}>{value === p.id && <Check size={18} style={{ color: NX.primary }} />}</span>
+            <span style={sideText}>{value === p.id && <Check size={18} style={{ color: NX.primaryInk }} />}</span>
           </button>
         ))}
       </div>
@@ -153,7 +153,7 @@ export function PriorityPicker({ value, onPick }) {
           style={{ ...rowStyle, fontWeight: value === k ? 600 : 400 }}>
           <Flag size={18} style={{ color: PRIORITY_META[k].color, flexShrink: 0 }} aria-hidden="true" />
           {PRIORITY_META[k].label}
-          <span style={sideText}>{value === k && <Check size={18} style={{ color: NX.primary }} />}</span>
+          <span style={sideText}>{value === k && <Check size={18} style={{ color: NX.primaryInk }} />}</span>
         </button>
       ))}
     </div>

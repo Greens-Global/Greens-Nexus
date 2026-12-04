@@ -233,7 +233,7 @@ export default function EmailSettingsPanel({ onUnavailable }) {
             </div>
           </>
         )}
-        {err && <div style={{ fontSize: 13, color: NX.red, marginTop: 8 }}>{err}</div>}
+        {err && <div style={{ fontSize: 13, color: NX.redInk, marginTop: 8 }}>{err}</div>}
       </div>
   );
 }

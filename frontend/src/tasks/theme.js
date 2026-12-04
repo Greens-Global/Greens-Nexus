@@ -24,6 +24,14 @@ export const NX = {
   purple:   '#7c3aed',
   teal:     '#0d9488',
   pink:     '#db2777',
+  // The same accents as TEXT (Dark Mode contrast pass, 12/03/2026): the hex
+  // above in light mode, a lifted shade in dark (style.css --nx-*-ink), so a
+  // blue link or a red "Overdue" clears 4.5:1 on the dark card. Keep the hex
+  // ones for fills, borders, SVG and `${NX.blue}1a` tints.
+  blueInk:    'var(--nx-blue-ink)',
+  redInk:     'var(--nx-red-ink)',
+  purpleInk:  'var(--nx-purple-ink)',
+  primaryInk: 'var(--wk-brand-ink)',
 };
 
 export const FONT = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";

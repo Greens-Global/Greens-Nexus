@@ -115,7 +115,7 @@ function Editor({ draft, setDraft, canShare, topics, companies, onCancel, onSave
           <Save size={14} /> {saving ? 'Saving…' : 'Save Reply'}
         </button>
         <button type="button" onClick={onCancel} disabled={saving} style={btn('ghost')}>Cancel</button>
-        {err && <span style={{ fontSize: 13, color: NX.red, fontWeight: 600 }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk, fontWeight: 600 }}>{err}</span>}
       </div>
     </div>
   );
@@ -198,7 +198,7 @@ export default function TicketSavedRepliesSettings({ onChanged }) {
         for that ticket and dropped into your reply to edit, never sent on its own.
         {access.canManageDesk ? '' : ' Shared replies are managed by ticket supervisors.'}
       </div>
-      {loadErr && <div style={{ fontSize: 13, color: NX.red, marginBottom: 10 }}>{loadErr}</div>}
+      {loadErr && <div style={{ fontSize: 13, color: NX.redInk, marginBottom: 10 }}>{loadErr}</div>}
       {groups.map((g) => (
         <div key={g.key} style={{ ...card, padding: 14, marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
@@ -224,7 +224,7 @@ export default function TicketSavedRepliesSettings({ onChanged }) {
                     onClick={() => setDraft({ id: r.id, title: r.title, body: r.body, helpTopic: r.helpTopic || '', shared: r.shared, companyId: r.companyId || '' })}
                     style={{ ...btn('ghost'), padding: 5 }}><Pencil size={14} /></button>
                   <button type="button" aria-label={`Delete ${r.title}`} title="Delete" onClick={() => remove(r)}
-                    style={{ ...btn('ghost'), padding: 5, color: NX.red }}><Trash2 size={14} /></button>
+                    style={{ ...btn('ghost'), padding: 5, color: NX.redInk }}><Trash2 size={14} /></button>
                 </>
               )}
             </div>

@@ -31,7 +31,7 @@ export { deriveMyTime, fmtH };
 
 const ACTION_ICON = { in: Play, out: LogOut, break_start: Coffee, break_end: Play };
 const lineStyle = { display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 12, lineHeight: 1.45 };
-const linkBtn = { border: 'none', background: 'none', padding: 0, color: 'var(--wk-brand, hsl(var(--color-blue)))', fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'inherit' };
+const linkBtn = { border: 'none', background: 'none', padding: 0, color: 'var(--wk-brand-ink, hsl(var(--color-blue)))', fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'inherit' };
 const stop = (e) => e.stopPropagation();
 
 export default function MyTime({ phone }) {

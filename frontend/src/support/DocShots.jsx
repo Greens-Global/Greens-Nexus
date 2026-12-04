@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 
 const BRAND = 'var(--wk-brand, #2b45e1)';
+// Brand as TEXT: the brand in light mode, lifted to read on the dark card (style.css --wk-brand-ink).
+const BRAND_INK = 'var(--wk-brand-ink)';
 const soft = (c, a = 0.14) => `hsla(var(--color-${c}),${a})`;
 const solid = (c) => `hsl(var(--color-${c}))`;
 const pill = (c) => ({ fontSize: 9, fontWeight: 700, color: '#fff', background: solid(c), padding: '2px 7px', borderRadius: 4, whiteSpace: 'nowrap' });
@@ -97,7 +99,7 @@ function Frame({ title, tabs = [], active, activeRail, headerMark, railMark, tab
         <div style={{ width: 34, flexShrink: 0, background: 'var(--card)', borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 13, paddingTop: 10 }}>
           <span style={{ width: 18, height: 18, borderRadius: 5, background: 'var(--ink)', color: 'var(--card)', fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>N</span>
           {RAIL.map((I, i) => {
-            const icon = <I key={i} size={13} style={{ color: i === activeRail ? BRAND : 'var(--muted)', opacity: i === activeRail ? 1 : 0.6 }} />;
+            const icon = <I key={i} size={13} style={{ color: i === activeRail ? BRAND_INK : 'var(--muted)', opacity: i === activeRail ? 1 : 0.6 }} />;
             return i === activeRail && railMark ? <Mark key={i} n={railMark}>{icon}</Mark> : icon;
           })}
         </div>
@@ -279,7 +281,7 @@ const SHOTS = {
             <Col gap={6}><Line /><Line w="90%" o={0.7} /><Line w="75%" o={0.7} /><Line w="85%" o={0.7} /></Col>
             <div style={{ marginTop: 14 }}>
               <Mark n={4}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9.5, fontWeight: 700, color: BRAND, border: `1.5px solid ${BRAND}`, borderRadius: 5, padding: '4px 10px', background: 'var(--mist)' }}><PenTool size={10} /> Signature</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9.5, fontWeight: 700, color: BRAND_INK, border: `1.5px solid ${BRAND}`, borderRadius: 5, padding: '4px 10px', background: 'var(--mist)' }}><PenTool size={10} /> Signature</span>
               </Mark>
             </div>
           </Card>
@@ -324,7 +326,7 @@ const SHOTS = {
           <Card style={{ flex: 1, minWidth: 0 }}>
             <Col gap={10}>
               <Mark n={3} block><Col gap={5}><Line w="45%" /><div style={{ height: 16, borderRadius: 5, border: '1px solid var(--line)' }} /><Line w="35%" /><div style={{ height: 16, borderRadius: 5, border: '1px solid var(--line)' }} /></Col></Mark>
-              <Mark n={4} block><div style={{ height: 20, borderRadius: 5, border: `1.5px solid ${BRAND}`, fontSize: 9.5, color: BRAND, fontWeight: 700, display: 'flex', alignItems: 'center', padding: '0 7px', whiteSpace: 'nowrap' }}>Choose a Job Role</div></Mark>
+              <Mark n={4} block><div style={{ height: 20, borderRadius: 5, border: `1.5px solid ${BRAND}`, fontSize: 9.5, color: BRAND_INK, fontWeight: 700, display: 'flex', alignItems: 'center', padding: '0 7px', whiteSpace: 'nowrap' }}>Choose a Job Role</div></Mark>
             </Col>
           </Card>
         </Row>

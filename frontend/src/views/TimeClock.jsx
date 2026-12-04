@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useIsMobile } from '../lib/useIsMobile';
 import {
   LogIn, LogOut, Coffee, Play, MapPin, MapPinOff, AlertTriangle,
@@ -30,6 +30,7 @@ import { leaveRequestDays, clockToday } from '../lib/workdayStats';
 import { formatHM, formatHoursHM } from '../lib/hoursText';
 import { timeOffLabel } from '../components/shiftScheduleLib';
 import { DateField } from '../tasks/components';
+import ProtectedLeaveFields from '../components/ProtectedLeaveFields';
 import WorkdayShiftRequests from '../components/shifts/WorkdayShiftRequests';
 import { formatDistance, formatAccuracy } from '../lib/distance';
 import { LeaveBalanceCard, RequestBalanceHint, useMyLeaveBalance } from '../components/LeaveBalances';
@@ -151,7 +152,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-clock--in .wd-clock-main { background: radial-gradient(circle at 16% 50%, color-mix(in srgb, var(--wk-brand) 8%, transparent) 0, transparent 60%); }
     .wd-clock--break .wd-clock-main { background: radial-gradient(circle at 16% 50%, rgba(180,83,9,.08) 0, transparent 60%); }
     .wd-state { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
-    .wd-state--in { color: var(--wk-brand); background: color-mix(in srgb, var(--wk-brand) 12%, transparent); }
+    .wd-state--in { color: var(--wk-brand-ink); background: color-mix(in srgb, var(--wk-brand) 12%, transparent); }
     .wd-state--break { color: #b45309; background: rgba(180,83,9,.1); }
     .wd-state--out { color: var(--muted); background: var(--mist); }
     .wd-since { margin-top: 6px; font-size: 13px; color: var(--muted); }
@@ -163,14 +164,14 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-clock-side { padding: 14px 22px 16px; border-left: 1px solid var(--line); background: var(--wk-hover); display: flex; flex-direction: column; min-width: 0; }
     .wd-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: none; }
     .wd-side-head > span:first-child { color: var(--ink); font-size: 13px; font-weight: 600; }
-    .wd-link, .wd-flag { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--wk-brand); }
+    .wd-link, .wd-flag { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--wk-brand-ink); }
     .wd-flag { color: #b45309; font-weight: 700; }
     .wd-empty { font-size: 13px; color: var(--muted); padding: 8px 0 2px; }
     .wd-hp-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .wd-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--card); border: 1px solid var(--wk-line2); }
     .wd-seg button { border: none; background: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
     .wd-seg button:hover { color: var(--ink); }
-    .wd-seg button.on { background: color-mix(in srgb, var(--wk-brand) 12%, transparent); color: var(--wk-brand); }
+    .wd-seg button.on { background: color-mix(in srgb, var(--wk-brand) 12%, transparent); color: var(--wk-brand-ink); }
     .wd-seg button:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 1px; }
     .wd-hp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 14px 0 12px; }
     .wd-hp-total { font-size: 32px; font-weight: 800; color: var(--ink); letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -195,7 +196,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-bars-x { display: flex; gap: 8px; margin-top: 6px; }
     .wd-bars-x span { flex: 1; min-width: 0; text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; }
     .wd-bars-x b { display: block; font-weight: 500; font-size: 11px; color: var(--wk-faint); }
-    .wd-bars-x span.is-today, .wd-bars-x span.is-today b { color: var(--wk-brand); font-weight: 800; }
+    .wd-bars-x span.is-today, .wd-bars-x span.is-today b { color: var(--wk-brand-ink); font-weight: 800; }
     .wd-metric { background: var(--card); border: 1px solid var(--wk-line2); border-radius: 10px; padding: 8px 11px; min-width: 0; }
     .wd-metric-l { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .wd-metric-v { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -216,7 +217,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-actions .wd-askhr-sub { font-size: 12px; margin-top: 1px; }
     .wd-actions .wd-askhr-cta { display: none; }
     .wd-actions .wd-askhr-go { margin-left: auto; flex-shrink: 0; color: var(--muted); transition: transform .15s ease, color .15s ease; }
-    .wd-actions .wd-askhr:hover .wd-askhr-go { color: var(--wk-brand, #2b45e1); transform: translateX(2px); }
+    .wd-actions .wd-askhr:hover .wd-askhr-go { color: var(--wk-brand-ink, #2b45e1); transform: translateX(2px); }
     @media (max-width: 1000px) { .wd-actions { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 600px) { .wd-actions { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
     /* Ask HR tile (Oct 15 2026): a light echo of the hero's gradient so it reads
@@ -229,7 +230,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .dk-stat.wd-stat.wd-askhr:hover { border-color: rgba(43, 69, 225, .35); box-shadow: 0 10px 24px rgba(43, 69, 225, .18); transform: translateY(-1px); }
     .wd-askhr-badge { position: relative; flex-shrink: 0; width: 38px; height: 38px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
       color: #fff; background: linear-gradient(135deg, #4256e8, #16a34a); box-shadow: 0 4px 12px rgba(43, 69, 225, .30); }
-    .wd-askhr-dot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: hsl(var(--color-red)); box-shadow: 0 0 0 2px var(--card); }
+    .wd-askhr-dot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: hsl(var(--color-red-solid)); box-shadow: 0 0 0 2px var(--card); }
     .wd-askhr-title { display: block; font-size: 15px; font-weight: 800; color: var(--ink); letter-spacing: -.01em; }
     .wd-askhr-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .wd-askhr-sub--new { color: hsl(var(--color-red)); font-weight: 700; }
@@ -513,7 +514,7 @@ function GeoChip({ p }) {
       <MapPin size={12} /> at {p.workSiteName || 'site'}
     </span>);
   if (p.geoStatus === 'out_of_fence') return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: '#b45309' }}
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)' }}
       title={`Not inside any of your company's locations${p.workSiteName ? ` (nearest: ${p.workSiteName}, ${formatDistance(p.distanceM)} away)` : ''}. Recorded and flagged for review - this never blocks your punch.`}>
       <AlertTriangle size={12} /> Out of Location · Flagged for Review
     </span>);
@@ -791,7 +792,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // calendar day(s), no time fields; off = a specific window, which the
   // backend only accepts on a single day, so start/end date stay locked
   // together while it's off.
-  const [toForm, setToForm] = useState({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false });
+  const [toForm, setToForm] = useState({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '' });
   // Past dates are grayed out by default (Neil, Oct 18 2026); "Request for a
   // Past Date" opens them for a request someone missed filing on time.
   const [toPast, setToPast] = useState(false);
@@ -813,6 +814,17 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // reasons themselves are the fixed REQUEST_TIMEOFF_TYPES list (Neil, Oct 1).
   const [toTypes, setToTypes] = useState(null);
   useEffect(() => { api.timeOffTypes().then(setToTypes).catch(() => setToTypes(null)); }, []);
+  // California protected leave (Neil, 12/03/2026, backend/bereavement.py):
+  // Bereavement and Reproductive Loss join the fixed list for California
+  // employees only - the server says who (protectedKinds) - and stay open
+  // even when other requests are switched off.
+  const toProtected = useMemo(() => (toTypes?.protectedKinds || []).map(k => [k.key, k.key]), [toTypes]);
+  const toRequestsOff = toTypes?.requestsOn === false;
+  const toOptions = toRequestsOff ? toProtected : [...REQUEST_TIMEOFF_TYPES, ...toProtected];
+  // With other requests off, the reason shown is the first protected kind.
+  const toType = toRequestsOff && toProtected.length && !toProtected.some(([k]) => k === toForm.type)
+    ? toProtected[0][0] : toForm.type;
+  const toKind = (toTypes?.protectedKinds || []).find(k => k.key === toType)?.kind || '';
   const toPartialOk = !toForm.allDay && toForm.start && toForm.end && toForm.start === toForm.end;
   // Live preview of what "Total" will show - same math as the year-at-a-
   // glance sidebar's approved-days tally, so the two numbers always agree.
@@ -841,14 +853,21 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     const et = toPartialOk ? toForm.endTime : '';
     if (!toForm.allDay && (!st || !et)) { toast(false, 'Set the start and end times, or switch All day back on.'); return; }
     if (st && et && et <= st) { toast(false, 'The end time has to be after the start time.'); return; }
+    if (toKind) {
+      if (!toForm.lossDate) { toast(false, 'Add the date of the loss.'); return; }
+      if (toKind === 'bereavement' && !toForm.relationship) { toast(false, 'Pick who died.'); return; }
+      if (toForm.start < toForm.lossDate) { toast(false, 'The leave starts on or after the date of the loss.'); return; }
+    }
     // The Reason picker always says why; the Note under it is optional
     // (Neil, Oct 1 - "optional in terms of logic", but never labeled so).
     setToBusy(true);
     try {
-      await api.timeOffCreate({ type: toForm.type, start_date: toForm.start, end_date: toForm.end,
-        start_time: st, end_time: et, note: toForm.note.trim(), confidential: !!toForm.confidential });
-      toast(true, 'Time-off request sent - your manager gets a notification.');
-      setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false });
+      await api.timeOffCreate({ type: toType, start_date: toForm.start, end_date: toForm.end,
+        start_time: st, end_time: et, note: toForm.note.trim(), confidential: !!toForm.confidential || !!toKind,
+        ...(toKind ? { relationship: toKind === 'bereavement' ? toForm.relationship : '', loss_date: toForm.lossDate,
+          pay_with: toForm.payWith } : {}) });
+      toast(true, toKind ? 'Sent - your manager gets a notification to acknowledge it.' : 'Time-off request sent - your manager gets a notification.');
+      setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '' });
       api.timeOffMine().then(setTimeoff).catch(() => {});
       reloadLeaveBal();
     } catch (e) { toast(false, e?.message || 'Could not send the request.'); }
@@ -1326,8 +1345,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     <div className="wd-clock-wrap" style={{ marginBottom: 18 }}>
       {showLongBanner && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12, padding: '12px 16px', borderRadius: 12, background: 'rgba(180,83,9,0.09)', border: '1.5px solid rgba(180,83,9,0.4)' }}>
-          <AlertTriangle size={17} style={{ color: '#b45309', flexShrink: 0 }} />
-          <span style={{ fontSize: 13, fontWeight: 600, color: '#b45309', flex: 1, minWidth: 220 }}>
+          <AlertTriangle size={17} style={{ color: 'var(--dk-amber-ink, #b45309)', flexShrink: 0 }} />
+          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--dk-amber-ink, #b45309)', flex: 1, minWidth: 220 }}>
             You've been clocked in for {Math.floor(sessionHours)} hours - still working, or did you forget to punch out?
           </span>
           <button className="secondary-btn" style={{ fontSize: 12 }}
@@ -1381,7 +1400,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                 {onBreak && (
                   <div style={{ display: 'inline-flex', alignSelf: 'flex-start', alignItems: 'center', gap: 7, padding: '7px 13px', borderRadius: 10,
                     background: showAllowance && breakLeftMin < 0 ? 'hsla(var(--color-red),0.1)' : 'rgba(180,83,9,0.09)',
-                    color: showAllowance && breakLeftMin < 0 ? 'hsl(var(--color-red))' : '#b45309', fontSize: 13, fontWeight: 700 }}>
+                    color: showAllowance && breakLeftMin < 0 ? 'hsl(var(--color-red))' : 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700 }}>
                     <Coffee size={14} />
                     {!showAllowance
                       ? `On break for ${breakUsedMin} min today`
@@ -1516,7 +1535,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       {msg && (
         <div role={msg.ok ? 'status' : 'alert'} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 10, marginBottom: 14,
           background: msg.ok ? 'hsla(var(--color-green),0.1)' : 'rgba(220,38,38,0.08)',
-          color: msg.ok ? 'hsl(var(--color-green))' : '#b91c1c', fontSize: 13, fontWeight: 600,
+          color: msg.ok ? 'hsl(var(--color-green))' : 'var(--dk-red-ink, #b91c1c)', fontSize: 13, fontWeight: 600,
           ...(bodMode || monGate || (parked && lostModal) ? MSG_OVER_PROMPT : null) }}>
           {msg.ok ? <CheckCircle size={15} /> : <AlertTriangle size={15} />} {msg.text}
         </div>
@@ -1626,7 +1645,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                           filed by mistake blocked the right one as "already asked"). */}
                       <button onClick={() => cancelReq(r)} disabled={reqBusy === r.id} title="Cancel this request"
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', flexShrink: 0,
-                          cursor: reqBusy === r.id ? 'default' : 'pointer', fontSize: 11, fontWeight: 700, color: '#b91c1c',
+                          cursor: reqBusy === r.id ? 'default' : 'pointer', fontSize: 11, fontWeight: 700, color: 'var(--dk-red-ink, #b91c1c)',
                           padding: '2px 6px', opacity: reqBusy === r.id ? 0.5 : 1 }}>
                         {reqBusy === r.id ? <Spinner size={11} /> : <X size={11} />} Cancel
                       </button>
@@ -1675,14 +1694,17 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
             be Reason"), From, To, All day; the hours row when it is part of
             a day; then a free-text Note - optional, not labeled optional
             ("it's always in our interest to get details"). */}
-        {toTypes && toTypes.requestsOn === false ? (
+        {toRequestsOff && !toProtected.length ? (
           <div style={{ fontSize: 13, color: 'var(--muted)' }}>Time-off requests are turned off. Ask your manager to add your time off.</div>
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
+            {toRequestsOff && (
+              <div style={{ fontSize: 13, color: 'var(--muted)' }}>Only Bereavement and Reproductive Loss can be requested here. Ask your manager to add other time off.</div>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, alignItems: 'end' }}>
               <div style={{ display: 'grid', gap: 5, minWidth: 0 }}>
                 <span style={TO_LBL}>Reason</span>
-                <ReasonPicker value={toForm.type} options={REQUEST_TIMEOFF_TYPES} onChange={type => setToForm(f => ({ ...f, type }))} />
+                <ReasonPicker value={toType} options={toOptions} onChange={type => setToForm(f => ({ ...f, type }))} />
               </div>
               {/* DateField, never a native date box (11/17/2026): that one follows
                   the computer's region and read 20-11-2026 on an Indian laptop.
@@ -1710,11 +1732,15 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               </label>
             </div>
             <button type="button" onClick={() => setToPast(p => !p)}
-              style={{ justifySelf: 'start', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand)' }}>
+              style={{ justifySelf: 'start', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink)' }}>
               {toPast ? 'Only Upcoming Dates' : 'Request for a Past Date'}
             </button>
 
-            <RequestBalanceHint balance={leaveBal} type={toForm.type}
+            {toKind && (
+              <ProtectedLeaveFields kind={toKind} form={toForm} setForm={setToForm} relationships={toTypes?.relationships || []} today={toToday} />
+            )}
+
+            <RequestBalanceHint balance={leaveBal} type={toKind ? (toForm.payWith || toType) : toType}
               hours={toPartialOk ? toTotalHours : toTotalDays * (Number(leaveBal?.policy?.hoursPerDay) || 8)} />
 
             {/* Specific hours: only offered on a one-day range, since that's
@@ -1744,7 +1770,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
               {/* Confidential (Neil, Sep 29/30): the team sees that you're out
                   and the type ("Time off - Medical"); the note stays between
-                  you and your approver. */}
+                  you and your approver. Protected leave is always confidential. */}
+              {toKind ? <span style={{ flex: '1 1 320px' }} /> : (
               <label style={{ flex: '1 1 320px', display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer', color: 'var(--ink)' }}>
                 <input type="checkbox" checked={!!toForm.confidential} onChange={e => setToForm(f => ({ ...f, confidential: e.target.checked }))}
                   style={{ marginTop: 2 }} />
@@ -1755,11 +1782,12 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   </span>
                 </span>
               </label>
+              )}
               {/* Total: a live read of what this request will count as.
                   Specific hours count in hours (Neil, Sep 30: 8:30 AM - 5:30 PM
                   is "9 hours", not "1.13 days"); whole days in working days. */}
               {(toTotalHours > 0 || (!toPartialOk && toTotalDays > 0)) && (
-                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)', display: 'flex', alignItems: 'baseline', gap: 5, whiteSpace: 'nowrap', paddingBottom: 9 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)', display: 'flex', alignItems: 'baseline', gap: 5, whiteSpace: 'nowrap', paddingBottom: 9 }}>
                   Total
                   {toPartialOk ? (
                     <>
@@ -1861,7 +1889,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   still pending until HR approves. */}
               <span style={{ fontSize: 12, fontWeight: 600, minWidth: 74, textAlign: 'right', color: TO_STATUS[r.status] || 'var(--muted)' }}
                 title={r.awaitingHr ? 'Your manager approved it - HR approves next' : undefined}>
-                {r.awaitingHr ? 'Awaiting HR Approval' : (TO_STATUS_LABEL[r.status] || r.status)}
+                {r.awaitingHr ? 'Awaiting HR Approval' : r.statusLabel === 'Acknowledged' ? 'Acknowledged' : (TO_STATUS_LABEL[r.status] || r.status)}
               </span>
             </div>
           );

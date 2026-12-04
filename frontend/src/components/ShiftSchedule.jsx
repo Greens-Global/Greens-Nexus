@@ -1376,7 +1376,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const teamName = mode === 'none' ? 'People Without a Team' : soleSection?.name || '';
   const emptyNote = teamIsEmpty ? (
     <div style={{ position: 'sticky', left: 0, display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px', flexWrap: 'wrap', maxWidth: 'min(100%, 92vw)' }}>
-      <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+      <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         <CalendarPlus size={17} />
       </span>
       <span style={{ minWidth: 0, flex: '1 1 260px' }}>
@@ -1587,7 +1587,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
         <section aria-label="To review" data-conflict-list="" style={{ marginBottom: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px 14px', flexWrap: 'wrap', fontSize: 13, minHeight: phone ? 44 : undefined }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--ink)' }}>
-              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: 'hsl(var(--color-orange))' }} />
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: 'hsl(var(--color-orange-solid))' }} />
               {conflictList.length} To Review
             </span>
             {!phone && reviewKinds.map((g) => (
@@ -1595,7 +1595,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
                 style={{ ...LINK_BTN, color: 'var(--ink)' }}>{g.label} <span style={{ color: 'var(--muted)', fontWeight: 600 }}>{g.items.length}</span></button>
             ))}
             <button type="button" aria-expanded={reviewOpen} onClick={() => setReviewOpen((o) => !o)}
-              style={{ ...LINK_BTN, color: 'var(--wk-brand)', display: 'inline-flex', alignItems: 'center', gap: 3, minHeight: phone ? 44 : undefined, marginLeft: phone ? 'auto' : undefined }}>
+              style={{ ...LINK_BTN, color: 'var(--wk-brand-ink)', display: 'inline-flex', alignItems: 'center', gap: 3, minHeight: phone ? 44 : undefined, marginLeft: phone ? 'auto' : undefined }}>
               Review List {reviewOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </button>
           </div>

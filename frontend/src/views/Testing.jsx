@@ -256,7 +256,7 @@ function CaseRunner({ caseObj, runId, existing, onSaved, onFileBug, onClose, toa
               style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px', borderBottom: i < steps.length - 1 ? '1px solid var(--line)' : 'none', cursor: 'pointer', background: activeStep === i ? 'hsla(var(--color-blue),0.06)' : 'transparent' }}>
               <button onClick={e => { e.stopPropagation(); setStepState(p => p.map((st, j) => j === i ? { ...st, done: !st.done } : st)); setActiveStep(i); }}
                 aria-label={`Mark step ${i + 1} done`}
-                style={{ width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${stepState[i]?.done ? 'hsl(var(--color-green))' : 'var(--line-strong,rgba(0,0,0,0.25))'}`, background: stepState[i]?.done ? 'hsl(var(--color-green))' : 'transparent', color: '#fff', cursor: 'pointer', display: 'grid', placeItems: 'center', flexShrink: 0, marginTop: 1 }}>
+                style={{ width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${stepState[i]?.done ? 'hsl(var(--color-green))' : 'var(--line-strong,rgba(0,0,0,0.25))'}`, background: stepState[i]?.done ? 'hsl(var(--color-green-solid))' : 'transparent', color: '#fff', cursor: 'pointer', display: 'grid', placeItems: 'center', flexShrink: 0, marginTop: 1 }}>
                 {stepState[i]?.done && <Check size={13} />}
               </button>
               <div style={{ flex: 1, fontSize: 13, textDecoration: stepState[i]?.done ? 'none' : 'none', color: 'var(--ink)' }}>
@@ -994,7 +994,7 @@ export default function Testing() {
                     {failed > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: 'hsl(var(--color-red))' }}>{failed} failed</span>}
                     <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>{done}/{list.length}</span>
                     <span style={{ width: 90, height: 6, borderRadius: 4, background: 'var(--mist)', overflow: 'hidden', flexShrink: 0 }}>
-                      <span style={{ display: 'block', width: `${(done / list.length) * 100}%`, height: '100%', background: failed ? 'hsl(var(--color-orange))' : 'hsl(var(--color-green))' }} />
+                      <span style={{ display: 'block', width: `${(done / list.length) * 100}%`, height: '100%', background: failed ? 'hsl(var(--color-orange-solid))' : 'hsl(var(--color-green-solid))' }} />
                     </span>
                   </button>
                   {open && list.map(c => {
@@ -1125,7 +1125,7 @@ export default function Testing() {
       )}
 
       {toast && (
-        <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red))' : 'hsl(var(--color-green))', color: '#fff', borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: '90vw' }}>{toast.m}</div>
+        <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red-solid))' : 'hsl(var(--color-green-solid))', color: '#fff', borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: '90vw' }}>{toast.m}</div>
       )}
     </div>
   );

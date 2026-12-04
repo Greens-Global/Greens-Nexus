@@ -68,7 +68,7 @@ export function EquipmentPicker({ params, takenIds = [], onPick, onClose, busy =
       </div>
       <div role="listbox" aria-label="Equipment" style={{ maxHeight: 240, overflowY: 'auto', marginTop: 6 }}>
         {loading && items.length === 0 && <SkeletonBlocks count={3} height={34} />}
-        {error && <div style={{ fontSize: 13, color: NX.red, padding: 8 }}>{error}</div>}
+        {error && <div style={{ fontSize: 13, color: NX.redInk, padding: 8 }}>{error}</div>}
         {!loading && !error && shown.length === 0 && (
           <div style={{ fontSize: 13, color: NX.faint, padding: 8 }}>
             {q ? 'No equipment matches that search.' : 'No equipment you can link. Equipment assigned to you or checked out by you shows here.'}
@@ -154,7 +154,7 @@ export function TicketEquipmentIntake({ value = [], onChange, requester = '', co
           <Plus size={13} /> Add Equipment
         </button>
       )}
-      {error && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{error}</div>}
       {!error && seen.cleared && !picked.length && hint('The requester or company changed, so the equipment was cleared - pick it again.')}
       {hint('Optional - the laptop, phone or tool this is about. Yours are listed first.')}
     </div>
@@ -173,7 +173,7 @@ function OtherTickets({ item }) {
   return (
     <div style={{ marginLeft: 4 }}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
-        style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 12, color: NX.primary }}>
+        style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 12, color: NX.primaryInk }}>
         Other Tickets for This Item ({n})
       </button>
       {open && (
@@ -228,7 +228,7 @@ export function TicketEquipment({ ticketId }) {
     return (
       <div style={{ fontSize: 13, color: NX.faint }}>
         <span>{error}</span>{' '}
-        <button type="button" onClick={retry} style={{ ...btn('ghost'), padding: '0 4px', fontSize: 13, color: NX.primary }}>Try Again</button>
+        <button type="button" onClick={retry} style={{ ...btn('ghost'), padding: '0 4px', fontSize: 13, color: NX.primaryInk }}>Try Again</button>
       </div>
     );
   }

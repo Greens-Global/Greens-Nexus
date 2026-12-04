@@ -61,7 +61,7 @@ export const NOTIFY_OPTIONS = [
   { value: 'email', label: 'Bell and Email' },
 ];
 
-const linkBtn = { background: 'none', border: 'none', padding: 0, color: 'var(--wk-brand, var(--brand, #2563eb))', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' };
+const linkBtn = { background: 'none', border: 'none', padding: 0, color: 'var(--wk-brand-ink, var(--brand, #2563eb))', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' };
 const fieldStyle = { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: 13, padding: '8px 10px', border: '1px solid var(--line, #e5e7eb)', borderRadius: 8, background: 'var(--card, #fff)', color: 'var(--ink)' };
 const labelStyle = { display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginBottom: 4 };
 
@@ -265,7 +265,7 @@ function AnnouncementRow({ a, expanded, isAdmin, isMobile, onToggle, onAck, onEd
         onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--mist)'; }}
         onMouseLeave={(e) => { e.currentTarget.style.background = 'none'; }}>
         <span style={{ width: 8, flexShrink: 0, paddingTop: 6 }}>
-          {unread && <span aria-label="Unread" style={{ display: 'block', width: 7, height: 7, borderRadius: 99, background: 'hsl(var(--color-blue))' }} />}
+          {unread && <span aria-label="Unread" style={{ display: 'block', width: 7, height: 7, borderRadius: 99, background: 'hsl(var(--color-blue-solid))' }} />}
         </span>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

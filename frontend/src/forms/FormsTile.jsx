@@ -48,7 +48,7 @@ export function FormPicker({ forms, onPick, onClose }) {
               {g.forms.map((f) => (
                 <button key={f.id} type="button" onClick={() => onPick(f)}
                   style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', padding: '12px 14px', borderRadius: 12, border: `1px solid ${NX.border}`, background: NX.surface, cursor: 'pointer', fontFamily: 'inherit', color: NX.ink }}>
-                  <span style={{ width: 34, height: 34, borderRadius: 10, background: 'hsla(var(--color-blue),0.10)', color: NX.blue, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><ClipboardList size={17} /></span>
+                  <span style={{ width: 34, height: 34, borderRadius: 10, background: 'hsla(var(--color-blue),0.10)', color: NX.blueInk, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><ClipboardList size={17} /></span>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>{f.title}</span>
                     {f.description && <span style={{ display: 'block', fontSize: 12, color: NX.dim, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.description}</span>}

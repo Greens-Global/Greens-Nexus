@@ -87,7 +87,7 @@ export default function OutboxPanel({ onClose }) {
                   <SyncState entry={e} />
                 </div>
                 {e.error && e.state !== 'parked' && e.state !== 'sent' && (
-                  <div role="alert" style={{ fontSize: 12, color: e.state === 'failed' ? NX.red : NX.amber, fontWeight: 600 }}>{e.error}</div>
+                  <div role="alert" style={{ fontSize: 12, color: e.state === 'failed' ? NX.redInk : NX.amber, fontWeight: 600 }}>{e.error}</div>
                 )}
                 {e.state !== 'sent' && e.state !== 'sending' && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

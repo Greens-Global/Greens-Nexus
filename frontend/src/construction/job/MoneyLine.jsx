@@ -13,7 +13,7 @@ const ActualLines = lazy(() => import('./ActualLines'));
 
 const linkBtn = {
   background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
-  fontWeight: 600, color: 'var(--wk-brand, #2b45e1)',
+  fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)',
 };
 const figureBtn = {
   background: 'none', border: 'none', padding: 0, margin: 0, cursor: 'pointer', fontFamily: 'inherit', font: 'inherit',

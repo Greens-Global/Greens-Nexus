@@ -446,7 +446,7 @@ export default function BoardView({
           {proj && (
             <span style={{ padding: '2px 8px', borderRadius: 5, fontSize: 11, fontWeight: 600, background: `${projColor}1a`, color: projColor, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 130 }}>{proj.name}</span>
           )}
-          {t.isMilestone && <Diamond size={11} style={{ color: NX.purple }} />}
+          {t.isMilestone && <Diamond size={11} style={{ color: NX.purpleInk }} />}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2 }}>
             {editable && (
               <MoveToMenu groups={moveGroups(t)} title={t.title} what={colKind === 'status' ? 'status' : 'column'} />
@@ -464,7 +464,7 @@ export default function BoardView({
             {parent ? (
               <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(parent.id); }} onMouseDown={(e) => e.stopPropagation()}
                 title={`Open ${parent.title}`}
-                style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 12, fontWeight: 600, color: NX.blue, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
+                style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 12, fontWeight: 600, color: NX.blueInk, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
                 {parent.title}
               </button>
             ) : <span style={{ fontWeight: 600 }}>Private Task</span>}
@@ -478,7 +478,7 @@ export default function BoardView({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button onClick={(e) => { e.stopPropagation(); setDraft(''); setCommentError(''); setCommentOpenId((id) => (id === t.id ? null : t.id)); }} onMouseDown={(e) => e.stopPropagation()}
               aria-label={t.commentIds?.length ? `Comments (${t.commentIds.length})` : 'Add Comment'} title={t.commentIds?.length ? `${t.commentIds.length} Comments` : 'Add Comment'}
-              style={{ ...btn('ghost'), padding: 2, gap: 2, fontSize: 11, color: commentOpenId === t.id ? NX.blue : NX.faint }}>
+              style={{ ...btn('ghost'), padding: 2, gap: 2, fontSize: 11, color: commentOpenId === t.id ? NX.blueInk : NX.faint }}>
               <MessageSquare size={11} />{t.commentIds?.length > 0 ? t.commentIds.length : ''}
             </button>
             {t.checklistTotal > 0 && (
@@ -503,7 +503,7 @@ export default function BoardView({
             <textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); postComment(t.id); } }}
               placeholder="Add a comment…" rows={2} style={{ ...inputStyle, resize: 'none', fontSize: 12, fontFamily: FONT }} />
-            {commentError && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{commentError}</div>}
+            {commentError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{commentError}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 6 }}>
               <button onClick={() => setCommentOpenId(null)} style={{ ...btn('ghost'), fontSize: 11, padding: '4px 8px' }}>Cancel</button>
               <button onClick={() => postComment(t.id)} disabled={!draft.trim() || commentBusy} style={{ ...btn('primary'), fontSize: 11, padding: '5px 10px', opacity: draft.trim() && !commentBusy ? 1 : 0.4 }}>{commentBusy ? 'Posting…' : 'Post'}</button>
@@ -523,7 +523,7 @@ export default function BoardView({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span style={{ width: 10, height: 10, borderRadius: '50%', background: col.color, flexShrink: 0 }} />
           <span style={{ fontSize: 13, fontWeight: 700, color: NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{col.label}</span>
-          <span style={{ fontSize: 12, fontWeight: 600, padding: '0 4px', borderRadius: 4, color: over ? NX.red : NX.faint, background: over ? 'rgba(220,38,38,0.14)' : 'transparent' }}>{count}{limit != null ? ` / ${limit}` : ''}</span>
+          <span style={{ fontSize: 12, fontWeight: 600, padding: '0 4px', borderRadius: 4, color: over ? NX.redInk : NX.faint, background: over ? 'rgba(220,38,38,0.14)' : 'transparent' }}>{count}{limit != null ? ` / ${limit}` : ''}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
           {isStatus && <WipMenu limit={limit} onSet={(v) => setLimit(col.key, v)} />}
@@ -570,14 +570,14 @@ export default function BoardView({
         {onToggleSubtasks && (
           <button type="button" onClick={onToggleSubtasks} aria-pressed={!!showSubtasks}
             title={showSubtasks ? 'Hide the subtask cards' : 'Show each subtask as a card of its own'}
-            style={{ ...btn('outline'), fontSize: 13, color: showSubtasks ? NX.blue : NX.dim }}>
+            style={{ ...btn('outline'), fontSize: 13, color: showSubtasks ? NX.blueInk : NX.dim }}>
             <ListTree size={14} /> Show Subtasks {showSubtasks && <Check size={13} />}
           </button>
         )}
         {togglePreviews && (
           <button type="button" onClick={togglePreviews} aria-pressed={showPreviews}
             title={showPreviews ? 'Hide the image, checklist or description under each card title' : 'Show an image, checklist or description under each card title'}
-            style={{ ...btn('outline'), fontSize: 13, color: showPreviews ? NX.blue : NX.dim }}>
+            style={{ ...btn('outline'), fontSize: 13, color: showPreviews ? NX.blueInk : NX.dim }}>
             <ImageIcon size={14} /> Card Previews {showPreviews && <Check size={13} />}
           </button>
         )}
@@ -608,7 +608,7 @@ export default function BoardView({
               <div key={col.key} data-board-column={col.key} {...dropZone(col.key, col, null)}
                 style={{ display: 'flex', flexDirection: 'column', width: 300, maxWidth: 'calc(100vw - 64px)', flexShrink: 0, alignSelf: 'stretch', minHeight: 0, borderRadius: 16, border: `1px solid ${over ? 'rgba(220,38,38,0.5)' : isOver ? NX.blue : NX.border}`, background: NX.surface2, padding: 10 }}>
                 <ColumnHeader col={col} count={tasks.length} />
-                {over && <div style={{ marginBottom: 8, borderRadius: 8, background: 'rgba(220,38,38,0.14)', color: NX.red, padding: '4px 8px', fontSize: 11, fontWeight: 700 }}>Over WIP limit ({tasks.length}/{limit})</div>}
+                {over && <div style={{ marginBottom: 8, borderRadius: 8, background: 'rgba(220,38,38,0.14)', color: NX.redInk, padding: '4px 8px', fontSize: 11, fontWeight: 700 }}>Over WIP limit ({tasks.length}/{limit})</div>}
                 <div className="nx-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
                   {addIn === `all:${col.key}` && <AddCard onAdd={(title) => addTask(col, null, title)} onCancel={() => setAddIn(null)} />}
                   {tasks.slice(0, MAX_BOARD_CARDS).map((t) => renderCard(t))}
@@ -675,7 +675,7 @@ function BoardMenu({ icon: Icon, label, ariaLabel, options, current, onPick }) {
       <AnchoredMenu anchorRef={ref} open={open} onClose={() => setOpen(false)} aria-label={ariaLabel}
         style={{ width: 176, background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 4 }}>
         {options.map((o) => (
-          <button key={o.key} type="button" role="menuitem" onClick={() => { onPick(o.key); setOpen(false); }} style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', color: current === o.key ? NX.blue : NX.ink, background: current === o.key ? NX.hover : 'transparent' }}>{o.label}</button>
+          <button key={o.key} type="button" role="menuitem" onClick={() => { onPick(o.key); setOpen(false); }} style={{ ...btn('ghost'), width: '100%', justifyContent: 'flex-start', color: current === o.key ? NX.blueInk : NX.ink, background: current === o.key ? NX.hover : 'transparent' }}>{o.label}</button>
         ))}
       </AnchoredMenu>
     </div>
@@ -783,7 +783,7 @@ function WipMenu({ limit, onSet }) {
   // scroller, which clipped the in-place panel.
   return (
     <div>
-      <button ref={ref} onClick={() => { setVal(limit ?? ''); setOpen((o) => !o); }} title="Set WIP limit" style={{ ...btn('ghost'), padding: 4, color: limit != null ? NX.blue : NX.faint }}><Gauge size={14} /></button>
+      <button ref={ref} onClick={() => { setVal(limit ?? ''); setOpen((o) => !o); }} title="Set WIP limit" style={{ ...btn('ghost'), padding: 4, color: limit != null ? NX.blueInk : NX.faint }}><Gauge size={14} /></button>
       <AnchoredMenu anchorRef={ref} open={open} onClose={() => setOpen(false)} align="end" role="dialog"
         style={{ width: 176, background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 10 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 6 }}>WIP limit</div>

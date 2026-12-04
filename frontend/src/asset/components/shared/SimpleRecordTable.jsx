@@ -196,7 +196,7 @@ export function SimpleRecordTable({ title, rows, cols, query, onQueryChange, hig
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                           <span style={{ fontSize: 13, fontWeight: 600 }}>Delete this row?</span>
                           <button type="button" className="secondary-btn" onClick={() => setConfirmIdx(null)} style={{ padding: '4px 10px', fontSize: 12 }}>Keep</button>
-                          <button type="button" className="primary-btn" onClick={() => { setConfirmIdx(null); onDelete(idx); }} style={{ padding: '4px 10px', fontSize: 12, backgroundColor: 'hsl(var(--color-red))' }}>Delete</button>
+                          <button type="button" className="primary-btn" onClick={() => { setConfirmIdx(null); onDelete(idx); }} style={{ padding: '4px 10px', fontSize: 12, backgroundColor: 'hsl(var(--color-red-solid))' }}>Delete</button>
                         </span>
                       ) : (
                         <span style={{ display: 'inline-flex', gap: 4, opacity: shown ? 1 : 0, transition: 'opacity .12s' }}>

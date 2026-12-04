@@ -51,7 +51,7 @@ export function BatchDeleteConfirmModal({ selectedItems, blockedItems, onClose, 
           <button className="secondary-btn" onClick={onClose} disabled={deleting}>Cancel</button>
           {deletable.length > 0 && (
             <button onClick={onConfirm} disabled={deleting || !armed}
-              style={{ display:'inline-flex', alignItems:'center', gap:6, background:'hsl(var(--color-red))', color:'#fff', border:'none', borderRadius:9, padding:'9px 18px', fontWeight:700, fontSize:13, cursor: (deleting || !armed) ? 'default' : 'pointer', fontFamily:'Inter,sans-serif', opacity: (deleting || !armed) ? 0.5 : 1 }}>
+              style={{ display:'inline-flex', alignItems:'center', gap:6, background:'hsl(var(--color-red-solid))', color:'#fff', border:'none', borderRadius:9, padding:'9px 18px', fontWeight:700, fontSize:13, cursor: (deleting || !armed) ? 'default' : 'pointer', fontFamily:'Inter,sans-serif', opacity: (deleting || !armed) ? 0.5 : 1 }}>
               {deleting ? <Spinner size={14} /> : <Trash2 size={14} />}
               Delete {deletable.length} item{deletable.length !== 1 ? 's' : ''}
             </button>

@@ -87,7 +87,7 @@ function RecordUploadButtons({ onFile, disabled, showRecord = true, onRecordingC
               ...btn('ghost'), fontSize: 13, fontWeight: 600, color: NX.ink, padding: '5px 8px',
               display: 'inline-flex', alignItems: 'center', gap: 6,
             } : compact ? {
-              ...btn('outline'), fontSize: 13, fontWeight: 600, color: NX.red,
+              ...btn('outline'), fontSize: 13, fontWeight: 600, color: NX.redInk,
               borderColor: 'rgba(220,38,38,0.45)', display: 'inline-flex', alignItems: 'center', gap: 6,
             } : {
               ...btn('primary'), background: NX.red, borderColor: NX.red,
@@ -95,7 +95,7 @@ function RecordUploadButtons({ onFile, disabled, showRecord = true, onRecordingC
               boxShadow: recording ? 'none' : '0 2px 8px rgba(220,38,38,0.28)',
               display: 'inline-flex', alignItems: 'center', gap: 8,
             }}>
-            {recording ? <Spinner size="inline" /> : <CircleDot size={compact || quiet ? 14 : 17} style={quiet ? { color: NX.red } : undefined} />}
+            {recording ? <Spinner size="inline" /> : <CircleDot size={compact || quiet ? 14 : 17} style={quiet ? { color: NX.redInk } : undefined} />}
             {recording ? 'Recording…' : 'Record Screen'}
           </button>
           <AnchoredMenu anchorRef={recordBtnRef} open={menu} onClose={() => setMenu(false)}

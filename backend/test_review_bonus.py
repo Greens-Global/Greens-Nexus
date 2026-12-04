@@ -130,6 +130,11 @@ class View(Case):
         with self.assertRaises(rb.BonusError):
             self.confirm("r1")
 
+    def test_a_review_naming_someone_left_out_says_so(self):
+        self.review("r1", "Morgan was great, so was Bos")   # Morgan is in Management; a near spelling never counts
+        self.assertEqual(self.view()["others"][0]["notEligible"], ["Morgan Lee"])
+        self.assertEqual(self.view()["rows"], [])
+
     def test_someone_hired_later_is_not_suggested(self):
         self.db.get(models.NexusEmployee, "e1").start_date = "2026-11-20"
         self.db.commit()

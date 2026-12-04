@@ -1427,6 +1427,7 @@ def _run_migrations():
             "ALTER TABLE vault_personal_credentials ADD COLUMN blob VARCHAR DEFAULT ''",
             "ALTER TABLE vault_personal_auth ADD COLUMN vault_keys JSON",
             "ALTER TABLE vault_personal_auth ADD COLUMN recovery_hash VARCHAR DEFAULT ''",
+            "ALTER TABLE vault_personal_auth ADD COLUMN passkeys JSON",
             # Credentials security pass (Oct 29 2026): authenticator key, where a reveal came from.
             "ALTER TABLE vault_credentials ADD COLUMN totp_enc VARCHAR DEFAULT ''",
             "ALTER TABLE vault_access_logs ADD COLUMN ip VARCHAR DEFAULT ''",
@@ -1693,6 +1694,18 @@ def _run_migrations():
             "ALTER TABLE accounting_ama_threads ADD COLUMN doc_no VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN new_memo VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN field_changes JSON DEFAULT '{}'",
+            # California protected leave (Neil, 12/03/2026) - see the Postgres list.
+            "ALTER TABLE time_off_requests ADD COLUMN leave_kind VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN relationship VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN loss_date VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN pay_with VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN protected INTEGER DEFAULT 0",
+            "ALTER TABLE time_off_requests ADD COLUMN protected_why VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_asked_at VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_asked_by VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_received_at VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_received_by VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -3601,6 +3614,7 @@ def _run_migrations():
         "ALTER TABLE vault_personal_credentials ADD COLUMN IF NOT EXISTS blob VARCHAR DEFAULT ''",
         "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS vault_keys JSON",
         "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS recovery_hash VARCHAR DEFAULT ''",
+        "ALTER TABLE vault_personal_auth ADD COLUMN IF NOT EXISTS passkeys JSON",
         # Credentials security pass (Oct 29 2026): the authenticator key a shared
         # login carries (vault_totp.py) and where a reveal came from.
         # models.VaultCredential / VaultAccessLog.
@@ -4083,6 +4097,20 @@ def _run_migrations():
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS new_memo VARCHAR DEFAULT ''",
         # ... and every other field of the line (department, vendor, customer, employee, project, item).
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS field_changes JSON DEFAULT '{}'",
+        # California protected leave (Neil, 12/03/2026, bereavement.py): Bereavement
+        # and Reproductive Loss - the kind, relative, day of the loss, how it is paid,
+        # whether it was protected when filed, and HR's proof request.
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS leave_kind VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS relationship VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS loss_date VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS pay_with VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS protected INTEGER DEFAULT 0",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS protected_why VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_asked_at VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_asked_by VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_at VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_by VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_kind VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6114,6 +6142,8 @@ from routers import review_bonus as review_bonus_router  # noqa: E402
 app.include_router(review_bonus_router.router)     # Marketing > Review Bonus (12/02/2026)
 from routers import marketing_insights as marketing_insights_router  # noqa: E402
 app.include_router(marketing_insights_router.router)  # Marketing > Insights: Cubby leads and move-ins, Ads, Business Profile (12/03/2026)
+from routers import marketing_leads as marketing_leads_router  # noqa: E402
+app.include_router(marketing_leads_router.router)  # Marketing > Leads: Cubby's leads, read-only (12/03/2026)
 from routers import property_tickets  # noqa: E402
 app.include_router(property_tickets.router)        # Tickets <-> Asset Management properties: the ticket property picker (Neil, 10/05)
 app.include_router(site_models_router.router)      # Site Models: to-scale 3D property models, public unit finder, owner markup pins (Neil, 10/11)

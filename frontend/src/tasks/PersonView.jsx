@@ -230,7 +230,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
                       <span title={t.projectName} style={{ ...chip(NX.dim, NX.border2), display: 'inline-block', flexShrink: 0, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: 6 }}>{t.projectName}</span>
                     )}
                     {t.dueOn && (
-                      <span style={{ fontSize: 12, color: overdue ? NX.red : NX.faint, flexShrink: 0, fontWeight: overdue ? 700 : 500 }}>
+                      <span style={{ fontSize: 12, color: overdue ? NX.redInk : NX.faint, flexShrink: 0, fontWeight: overdue ? 700 : 500 }}>
                         {formatDate(t.dueOn)}
                       </span>
                     )}
@@ -243,7 +243,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
                   style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%',
                     padding: '10px 16px', border: 'none', background: 'transparent', cursor: 'pointer',
-                    fontFamily: FONT, fontSize: 13, fontWeight: 700, color: NX.primary,
+                    fontFamily: FONT, fontSize: 13, fontWeight: 700, color: NX.primaryInk,
                     borderTop: `1px solid ${NX.border2}`,
                   }}>
                   Show {Math.min(more, PAGE)} More <span style={{ fontWeight: 600, color: NX.faint }}>· {more} left</span>
@@ -291,7 +291,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
 function DeadlineRecord({ record: r, onOpen }) {
   const stats = [
     { label: 'On Time', value: r.onTimePct == null ? '-' : `${r.onTimePct}%`,
-      color: r.onTimePct == null ? NX.faint : r.onTimePct >= 85 ? NX.green : r.onTimePct >= 70 ? NX.amber : NX.red,
+      color: r.onTimePct == null ? NX.faint : r.onTimePct >= 85 ? NX.green : r.onTimePct >= 70 ? NX.amber : NX.redInk,
       hint: `${r.completedWithDueDate - r.completedLate} of ${r.completedWithDueDate} dated tasks finished by their due date` },
     { label: 'Finished Late', value: r.completedLate, color: r.completedLate ? NX.amber : NX.ink },
     { label: 'Overdue Now', value: r.openOverdue, color: r.openOverdue ? NX.red : NX.ink },
@@ -315,7 +315,7 @@ function DeadlineRecord({ record: r, onOpen }) {
       {r.flags.length > 0 && (
         <div style={{ borderTop: `1px solid ${NX.border2}`, padding: '10px 16px', display: 'grid', gap: 5 }}>
           {r.flags.map((f) => (
-            <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.red, fontWeight: 600 }}>
+            <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.redInk, fontWeight: 600 }}>
               <AlertTriangle size={13} style={{ flexShrink: 0 }} /> {f}
             </div>
           ))}

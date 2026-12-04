@@ -59,7 +59,7 @@ export function MonthStepper() {
   const { period, fromKey, setPeriod, setRange, periodOptions, lastClosed } = useDash();
   const options = periodOptions.includes(period) ? periodOptions : [period, ...periodOptions];
   const btn = { ...input, padding: '4px 6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' };
-  const active = { borderColor: 'var(--wk-brand, #2b45e1)', color: 'var(--wk-brand, #2b45e1)', fontWeight: 600 };
+  const active = { borderColor: 'var(--wk-brand, #2b45e1)', color: 'var(--wk-brand-ink, #2b45e1)', fontWeight: 600 };
   const preset = presetOf(fromKey, period);
   const fromOptions = periodOptions.filter((k) => k <= period);
   return (

@@ -74,7 +74,7 @@ export const punchTime = (iso, tzOffsetMin, workday) => {
 export function WorkLogButton({ onClick, title = 'View work log' }) {
   return (
     <button type="button" className="worklog-btn" onClick={onClick} title={title} aria-label={title}
-      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand, var(--pine))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 2 }}>
+      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand-ink, var(--pine))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 2 }}>
       <FileText size={15} />
     </button>
   );
@@ -95,7 +95,7 @@ export function WorkLogContent({ data, err }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em', flex: 1 }}>{label}</span>
             {punchAt && (
-              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--wk-brand, var(--ink))' }}>{punchLabel} {punchTime(punchAt, punchTz, data.date)}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--wk-brand-ink, var(--ink))' }}>{punchLabel} {punchTime(punchAt, punchTz, data.date)}</span>
             )}
           </div>
           {slot ? (<>
@@ -138,7 +138,7 @@ export default function WorkLogDrawer({ email, date, name = '', onClose }) {
       style={{ position: 'fixed', inset: 0, background: 'rgba(17,24,39,0.45)', zIndex: 3500, display: 'flex', justifyContent: 'flex-end' }}>
       <aside style={{ width: 460, maxWidth: '100%', height: '100%', background: 'var(--card)', borderLeft: '1px solid var(--wk-line2)', boxShadow: '-8px 0 40px rgba(0,0,0,0.18)', display: 'flex', flexDirection: 'column', fontFamily: 'var(--wk-font, Inter, sans-serif)' }}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <FileText size={17} style={{ color: 'var(--wk-brand, var(--pine))', flexShrink: 0 }} />
+          <FileText size={17} style={{ color: 'var(--wk-brand-ink, var(--pine))', flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 800 }}>Work Log</div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>{name ? `${name} · ` : ''}{niceDate}</div>

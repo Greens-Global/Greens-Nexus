@@ -355,7 +355,7 @@ export default function ProjectsView({ onNavigate, actions }) {
                       <button title="Save as Template" onClick={() => setTemplating(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><LayoutTemplate size={13} /></button>
                       <button title="Duplicate Project" onClick={() => setDuplicating(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Copy size={13} /></button>
                       <button title="Edit Project" onClick={() => startEdit(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>
-                      <button title="Delete Project" onClick={() => remove(p)} style={{ ...btn('ghost'), padding: 5, color: NX.red, borderRadius: 7 }}><Trash2 size={13} /></button>
+                      <button title="Delete Project" onClick={() => remove(p)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
@@ -386,7 +386,7 @@ export default function ProjectsView({ onNavigate, actions }) {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: NX.dim, marginBottom: 5 }}>
                     <span>{stats.completed}/{stats.total} done</span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {stats.overdue > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: NX.red, fontWeight: 600 }}><AlertTriangle size={12} />{stats.overdue}</span>}
+                      {stats.overdue > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: NX.redInk, fontWeight: 600 }}><AlertTriangle size={12} />{stats.overdue}</span>}
                       <span style={{ fontWeight: 700, color: NX.ink }}>{stats.pct}%</span>
                     </span>
                   </div>
@@ -542,7 +542,7 @@ export function ProjectList({ cards, isMobile, nameOf, portfolioById, onOpen, on
                 <button title="Duplicate Project" onClick={() => onDuplicate(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Copy size={13} /></button>
               )}
               <button title="Edit Project" onClick={() => onEdit(p)} style={{ ...btn('ghost'), padding: 5, borderRadius: 7 }}><Pencil size={13} /></button>
-              <button title="Delete Project" onClick={() => onDelete(p)} style={{ ...btn('ghost'), padding: 5, color: NX.red, borderRadius: 7 }}><Trash2 size={13} /></button>
+              <button title="Delete Project" onClick={() => onDelete(p)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk, borderRadius: 7 }}><Trash2 size={13} /></button>
             </div>
           );
           return (
@@ -591,7 +591,7 @@ export function ProjectList({ cards, isMobile, nameOf, portfolioById, onOpen, on
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: NX.dim, marginBottom: 4 }}>
                       <span>{stats.completed}/{stats.total} done</span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                        {stats.overdue > 0 && <span title={`${stats.overdue} overdue`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: NX.red, fontWeight: 600 }}><AlertTriangle size={11} />{stats.overdue}</span>}
+                        {stats.overdue > 0 && <span title={`${stats.overdue} overdue`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: NX.redInk, fontWeight: 600 }}><AlertTriangle size={11} />{stats.overdue}</span>}
                         <span style={{ fontWeight: 700, color: NX.ink }}>{stats.pct}%</span>
                       </span>
                     </div>
@@ -627,7 +627,7 @@ export function ProjectList({ cards, isMobile, nameOf, portfolioById, onOpen, on
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: NX.dim, marginBottom: 4 }}>
                       <span>{stats.completed}/{stats.total} done</span>
-                      {stats.overdue > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: NX.red, fontWeight: 600 }}><AlertTriangle size={11} />{stats.overdue}</span>}
+                      {stats.overdue > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: NX.redInk, fontWeight: 600 }}><AlertTriangle size={11} />{stats.overdue}</span>}
                       <span style={{ fontWeight: 700, color: NX.ink, marginLeft: 'auto' }}>{stats.pct}%</span>
                     </div>
                     <div style={{ height: 5, borderRadius: 999, background: NX.border2, overflow: 'hidden' }}>
@@ -784,7 +784,7 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
           <button
             style={{
               ...btn('outline'), marginRight: 'auto',
-              color: form.archived ? NX.green : NX.red,
+              color: form.archived ? NX.green : NX.redInk,
               borderColor: form.archived ? NX.border : NX.red,
               opacity: saving ? 0.5 : 1, pointerEvents: saving ? 'none' : 'auto',
             }}
@@ -802,7 +802,7 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {template && (
           <div style={{ display: 'flex', gap: 10, padding: '10px 12px', borderRadius: 10, background: NX.surface2, border: `1px solid ${NX.border2}` }}>
-            <LayoutTemplate size={16} style={{ color: NX.purple, marginTop: 1, flexShrink: 0 }} />
+            <LayoutTemplate size={16} style={{ color: NX.purpleInk, marginTop: 1, flexShrink: 0 }} />
             <div style={{ fontSize: 13, color: NX.dim, lineHeight: 1.5 }}>
               <strong style={{ color: NX.ink }}>{template.name}</strong> brings the structure -{' '}
               {template.taskCount} task{template.taskCount === 1 ? '' : 's'}
@@ -1194,7 +1194,7 @@ export function ProjectCreateModal({ onClose, onCreated, defaults }) {
               onMouseLeave={(e) => { e.currentTarget.style.borderColor = NX.border; e.currentTarget.style.background = NX.surface; }}>
               <span style={{
                 width: 34, height: 34, borderRadius: 9, flexShrink: 0, display: 'inline-flex',
-                alignItems: 'center', justifyContent: 'center', background: `${NX.blue}14`, color: NX.blue,
+                alignItems: 'center', justifyContent: 'center', background: `${NX.blue}14`, color: NX.blueInk,
               }}><m.icon size={17} /></span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: NX.ink }}>{m.label}</span>

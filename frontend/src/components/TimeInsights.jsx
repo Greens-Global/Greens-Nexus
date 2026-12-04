@@ -418,7 +418,7 @@ export default function TimeInsights({ start, end, people = [] }) {
                   color: `hsl(${hueOf(l.app)},55%,32%)`, background: `hsl(${hueOf(l.app)},70%,93%)` }}>{initials(l.app)}</span>
                 <span style={{ flex: 1, minWidth: 0, paddingTop: 1 }}>
                   <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-                    {isTeam && <span style={{ fontWeight: 700, color: 'var(--wk-brand)' }}>{l.name}</span>}
+                    {isTeam && <span style={{ fontWeight: 700, color: 'var(--wk-brand-ink)' }}>{l.name}</span>}
                     <span style={{ fontWeight: 800, color: 'var(--ink)' }}>{l.app}</span>
                     <span style={{ fontSize: 11, fontWeight: 700, color: R.c }}>{R.label}</span>
                   </span>

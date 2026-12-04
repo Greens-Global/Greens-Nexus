@@ -90,7 +90,7 @@ export function TicketAiSummary({ ticketId, canWorkQueue }) {
   return (
     <div data-testid="ticket-ai-summary" style={{ ...card, padding: '12px 14px', marginTop: 12, fontFamily: FONT }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Sparkles size={15} style={{ color: NX.purple, flexShrink: 0 }} />
+        <Sparkles size={15} style={{ color: NX.purpleInk, flexShrink: 0 }} />
         <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink }}>AI Summary</div>
         {s && data.generatedAt && (
           <span style={{ fontSize: 12, color: NX.faint }}>Updated {formatDateTime(data.generatedAt)}</span>
@@ -135,7 +135,7 @@ export function TicketAiSummary({ ticketId, canWorkQueue }) {
           {data.generatedBy ? ` for ${data.generatedBy}` : ''}. Check it against the conversation before acting on it.
         </div>
       )}
-      {err && <div role="alert" style={{ fontSize: 12, color: NX.red, fontWeight: 600, marginTop: 8 }}>{err}</div>}
+      {err && <div role="alert" style={{ fontSize: 12, color: NX.redInk, fontWeight: 600, marginTop: 8 }}>{err}</div>}
     </div>
   );
 }
@@ -147,7 +147,7 @@ function TopicChips({ suggestions, onPick, value, label = 'Suggested Help Topic'
   return (
     <div data-testid="suggested-topics" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6, fontFamily: FONT }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: NX.dim }}>
-        <Sparkles size={12} style={{ color: NX.purple }} />{label}:
+        <Sparkles size={12} style={{ color: NX.purpleInk }} />{label}:
       </span>
       {shown.map((s) => (
         <button key={s.topic} type="button" title={s.reason || ''} onClick={() => onPick(s.topic)}

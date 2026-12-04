@@ -656,7 +656,7 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
   const readOnlyFacts = [['Entity', rec.entity], ['Updated In Intacct', rec.updatedAt ? formatDate(rec.updatedAt) : ''], ['Ledger Lines', Number.isFinite(rec.lines) ? rec.lines.toLocaleString('en-US') : a ? a.total.toLocaleString('en-US') : '']];
   const badges = (
     <>
-      {rec.status && <Chip s={{ color: isInactive(rec) ? '#dc2626' : '#16a34a' }} label={isInactive(rec) ? 'Inactive' : rec.status[0].toUpperCase() + rec.status.slice(1)} />}
+      {rec.status && <Chip s={{ color: isInactive(rec) ? 'var(--dk-red-ink, #dc2626)' : 'var(--dk-green-ink, #16a34a)' }} label={isInactive(rec) ? 'Inactive' : rec.status[0].toUpperCase() + rec.status.slice(1)} />}
       {rec.awaitingIntacct && <Chip s={STATUS.approved} label="Awaiting Intacct" />}
       {rec.pendingChange && <Chip s={STATUS.pending} />}
       {Object.keys(rec.intacctChanged || {}).length > 0 && <Chip s={STATUS.intacct_changed} />}

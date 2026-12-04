@@ -63,7 +63,7 @@ export default function TimeSheetView({ onOpen }) {
         {!thisWeek && <button type="button" onClick={() => setStart(weekStart(new Date()))} style={{ ...btn('outline'), padding: '4px 10px', fontSize: 12 }}>This Week</button>}
         <div style={{ marginLeft: 'auto', fontSize: 13, color: NX.dim }}>Week total <b style={{ color: NX.ink }}>{fmtMinutes(total)}</b></div>
       </div>
-      {err && <div style={{ fontSize: 12, color: NX.red, marginBottom: 8 }}>{err}</div>}
+      {err && <div style={{ fontSize: 12, color: NX.redInk, marginBottom: 8 }}>{err}</div>}
       {rows === null ? <LoadingState />
         : groups.length === 0 ? <EmptyState icon={Clock} title="No Time This Week" hint="Start a timer or log time from any task's Time Tracking section." />
           : groups.map((g) => (

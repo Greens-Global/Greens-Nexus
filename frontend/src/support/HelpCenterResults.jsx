@@ -42,7 +42,7 @@ export default function HelpCenterResults({ query, onAsk, onClose }) {
       style={{ position: 'absolute', top: 56, left: 0, right: 0, zIndex: 30, background: 'var(--card)', border: '1px solid var(--line)',
         borderRadius: 12, boxShadow: '0 12px 32px rgba(15,23,42,0.14)', padding: 6, maxHeight: 'min(60vh, 460px)', overflowY: 'auto' }}>
       <button type="button" role="option" aria-selected="false" onClick={onAsk} style={row} className="hc-result">
-        <Sparkles size={16} style={{ color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }} />
+        <Sparkles size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>Ask Nexus: "{q}"</span>
           <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)' }}>A written answer from the guides and the Knowledge Base</span>

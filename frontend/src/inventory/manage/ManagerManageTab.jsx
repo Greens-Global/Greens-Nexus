@@ -242,7 +242,7 @@ export const ManagerManageTab = memo(function ManagerManageTab({ items, itemsLoa
         style={{ textAlign:'left', padding:'10px 14px', fontWeight:600, color: active ? 'var(--ink)' : 'var(--muted)', whiteSpace:'nowrap', fontSize:13, cursor:'pointer', userSelect:'none', background:'var(--mist)' }}>
         <span style={{ display:'inline-flex', alignItems:'center', gap:3 }}>
           {label}
-          <ArrowUpDown size={11} style={{ opacity: active ? 1 : 0.35, color: active ? 'var(--wk-brand)' : 'inherit', transform: active && sortDir === 'desc' ? 'scaleY(-1)' : 'none' }} />
+          <ArrowUpDown size={11} style={{ opacity: active ? 1 : 0.35, color: active ? 'var(--wk-brand-ink)' : 'inherit', transform: active && sortDir === 'desc' ? 'scaleY(-1)' : 'none' }} />
         </span>
       </th>
     );

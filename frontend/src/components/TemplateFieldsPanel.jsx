@@ -29,7 +29,7 @@ const rowStyle = { display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'cent
 const selectStyle = { fontSize: 13, fontFamily: 'inherit', border: '1px solid var(--line)', borderRadius: 7, padding: '6px 8px', background: 'var(--card)', color: 'var(--ink)', width: '100%', cursor: 'pointer' };
 const sectionHead = { fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--muted)', margin: '14px 0 2px' };
 const chip = (warn) => ({ fontSize: 11, fontWeight: 600, padding: '2px 7px', borderRadius: 999,
-  color: warn ? '#92400e' : 'var(--muted)', background: warn ? 'rgba(245,158,11,0.13)' : 'var(--mist)' });
+  color: warn ? 'var(--dk-amber-ink, #92400e)' : 'var(--muted)', background: warn ? 'rgba(245,158,11,0.13)' : 'var(--mist)' });
 const WHERE = Object.fromEntries(FILLED_WHEN.map(([k, , where]) => [k, where]));
 
 const nameCell = (label, token, extra) => (

@@ -94,7 +94,7 @@ export default function TimeTracking({ task, canLog = true }) {
     <div style={{ fontSize: 13 }} data-testid="time-tracking">
       <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
         <div><div style={{ color: NX.faint }}>Estimate</div><div style={{ fontWeight: 700, color: NX.ink }}>{fmtHours(estimate)}</div></div>
-        <div><div style={{ color: NX.faint }}>Tracked</div><div style={{ fontWeight: 700, color: tracked > estimate && estimate ? NX.red : NX.blue }}>{fmtHours(tracked)}</div></div>
+        <div><div style={{ color: NX.faint }}>Tracked</div><div style={{ fontWeight: 700, color: tracked > estimate && estimate ? NX.redInk : NX.blueInk }}>{fmtHours(tracked)}</div></div>
         {estimate > 0 && (
           <div style={{ flex: 1, minWidth: 120 }}>
             <div style={{ height: 6, borderRadius: 999, background: NX.border2 || NX.border, overflow: 'hidden' }}>
@@ -143,7 +143,7 @@ export default function TimeTracking({ task, canLog = true }) {
           <button type="button" onClick={addManual} disabled={busy || ((Number(hrs) || 0) * 60 + (Number(mins) || 0)) < 1} style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12 }}>Log Time</button>
         </div>
       )}
-      {error && <div style={{ fontSize: 12, color: NX.red, marginTop: 6 }}>{error}</div>}
+      {error && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{error}</div>}
 
       {entries === null ? <div style={{ fontSize: 12, color: NX.faint, marginTop: 10 }}>Loading time entries…</div>
         : closed.length === 0 ? <div style={{ fontSize: 12, color: NX.faint, marginTop: 10 }}>No time logged yet.</div>

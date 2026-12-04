@@ -172,7 +172,7 @@ export default function PublicIntake({ token, preview }) {
 
       {SECTIONS.map(([title, Icon, list]) => list.some(k => keys.has(k)) && (
         <div key={title}>
-          <div style={head}><Icon size={16} style={{ color: '#15803d' }} /> {title}</div>
+          <div style={head}><Icon size={16} style={{ color: 'var(--dk-green-ink, #15803d)' }} /> {title}</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0 14px' }}>
             {list.map(field)}
             {title === 'Your Address' && keys.has('permanent_address') && (
@@ -187,7 +187,7 @@ export default function PublicIntake({ token, preview }) {
 
       {docForm.length > 0 && (
         <div>
-          <div style={head}><FileText size={16} style={{ color: '#15803d' }} /> For Your Documents</div>
+          <div style={head}><FileText size={16} style={{ color: 'var(--dk-green-ink, #15803d)' }} /> For Your Documents</div>
           <div style={{ fontSize: 13, color: muted, marginTop: 2 }}>
             Your documents need these too.{docForm.some(f => f.sensitive) && <> <Lock size={11} style={{ verticalAlign: 'middle' }} /> Private answers are seen only by the payroll team.</>}
           </div>

@@ -431,7 +431,7 @@ export default function TicketTaxonomySettings() {
         </>
       )}
 
-      {err && <div role="alert" style={{ color: NX.red, fontSize: 13, fontWeight: 600, marginTop: 14 }}>{err}</div>}
+      {err && <div role="alert" style={{ color: NX.redInk, fontSize: 13, fontWeight: 600, marginTop: 14 }}>{err}</div>}
       <SaveRow dirty={dirty} busy={saving} onSave={save} onDiscard={reset}
         note="Saves the SLA hours, the type labels and hints, and the intake questions." />
     </div>

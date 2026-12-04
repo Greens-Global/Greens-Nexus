@@ -44,7 +44,7 @@ function TreeRow({ depth, active, hasChildren, expanded, loading, label, icon, o
           flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8,
           background: 'none', border: 'none', cursor: 'pointer', padding: '7px 6px 7px 0',
           fontFamily: 'inherit', fontSize: 13, fontWeight: active ? 700 : 500,
-          color: active ? 'var(--wk-brand)' : 'var(--wk-ink)', textAlign: 'left',
+          color: active ? 'var(--wk-brand-ink)' : 'var(--wk-ink)', textAlign: 'left',
         }}
       >
         {icon}

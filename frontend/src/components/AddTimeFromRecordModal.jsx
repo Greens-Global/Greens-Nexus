@@ -167,7 +167,7 @@ export default function AddTimeFromRecordModal({ email, name = '', start, end, o
   const resultRows = (list) => list.map((r) => (
     <div key={r.date} data-rec-result={r.action} style={{ display: 'flex', gap: 10, padding: '7px 12px', borderTop: '1px solid var(--line)', fontSize: 13, alignItems: 'baseline' }}>
       <span style={{ width: 130, flexShrink: 0, fontWeight: 700 }}>{weekday(r.date)} {formatDate(r.date)}</span>
-      <span style={{ flex: 1, color: r.action === 'skip' ? 'hsl(var(--color-red))' : r.action === 'replace' || r.action === 'clear' ? '#b45309' : 'var(--ink)' }}>{dupPlanText(r)}</span>
+      <span style={{ flex: 1, color: r.action === 'skip' ? 'hsl(var(--color-red))' : r.action === 'replace' || r.action === 'clear' ? 'var(--dk-amber-ink, #b45309)' : 'var(--ink)' }}>{dupPlanText(r)}</span>
     </div>
   ));
 
@@ -176,7 +176,7 @@ export default function AddTimeFromRecordModal({ email, name = '', start, end, o
       <div role="dialog" aria-modal="true" aria-label={`Add time from a record for ${who || email}`} onClick={(e) => e.stopPropagation()} onPaste={onPaste} className="nx-popup"
         style={{ background: 'var(--card)', color: 'var(--ink)', borderRadius: 16, display: 'flex', flexDirection: 'column', boxShadow: '0 24px 64px rgba(0,0,0,0.28)', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
-          <ClipboardList size={18} style={{ color: 'var(--wk-brand, #15803d)' }} />
+          <ClipboardList size={18} style={{ color: 'var(--wk-brand-ink, #15803d)' }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 800 }}>Add Time From Record for {who || email}</div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>HR only. Key in a time sheet kept outside Nexus: set one day, lay it over the range, then adjust any row.{zone ? ` Times in ${zone}.` : ''}</div>

@@ -89,7 +89,7 @@ export default function PublicVaultShare({ token }) {
           <strong style={{ fontSize: 18, color: ink }}>{info?.name || 'Shared Login'}</strong>
         </div>
         {!info && !error && <div style={{ padding: 24, display: 'flex', justifyContent: 'center' }}><Spinner /></div>}
-        {error && !info && <p style={{ color: '#b91c1c', display: 'flex', gap: 8 }}><AlertTriangle size={18} /> {error}</p>}
+        {error && !info && <p style={{ color: 'var(--dk-red-ink, #b91c1c)', display: 'flex', gap: 8 }}><AlertTriangle size={18} /> {error}</p>}
         {info && (
           <p style={{ color: muted, margin: '0 0 14px', fontSize: 14 }}>
             {info.sharedBy} at {info.company} shared this login with you{info.until ? ` until ${formatDateTime(new Date(info.until))}` : ''}.
@@ -139,7 +139,7 @@ export default function PublicVaultShare({ token }) {
           <Field label="Link" value={shown.url} href={shown.url} />
           <p style={{ fontSize: 12, color: muted, marginTop: 16 }}>Do not save this password anywhere else. Every view is recorded.</p>
         </>)}
-        {error && info && <p style={{ color: '#b91c1c', fontSize: 13, marginTop: 10 }} role="alert">{error}</p>}
+        {error && info && <p style={{ color: 'var(--dk-red-ink, #b91c1c)', fontSize: 13, marginTop: 10 }} role="alert">{error}</p>}
       </div>
     </div>
   );

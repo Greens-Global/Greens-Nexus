@@ -71,7 +71,7 @@ function DepartmentCard({ c, subs }) {
 function NoDepartments({ me }) {
   return (
     <div className="kb-card soft" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8, padding: '36px 24px' }}>
-      <span className="kb-ico" style={{ background: 'var(--kb-green-soft)', color: 'var(--kb-green)', width: 44, height: 44 }} aria-hidden="true"><FolderOpen size={22} /></span>
+      <span className="kb-ico" style={{ background: 'var(--kb-green-soft)', color: 'var(--kb-green-ink)', width: 44, height: 44 }} aria-hidden="true"><FolderOpen size={22} /></span>
       <div className="kb-title" style={{ fontSize: 15 }}>No departments yet</div>
       <div className="kb-meta" style={{ maxWidth: 440 }}>Each department gets a collection that holds its how-tos, SOPs, policies and references. {me?.can_manage ? 'Create the first one, or bring the old library in and the departments come with it.' : 'A Knowledge Base manager sets them up.'}</div>
       {me?.can_manage && (

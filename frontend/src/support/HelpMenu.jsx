@@ -70,7 +70,7 @@ class WidgetBoundary extends Component {
       <div className="help-widget" role="dialog" aria-label="Help" style={{ padding: 18, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
         Help could not load right now. Refresh the page, or{' '}
         <button type="button" onClick={this.props.onContact}
-          style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand, #2b45e1)', fontWeight: 600, cursor: 'pointer' }}>
+          style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', fontWeight: 600, cursor: 'pointer' }}>
           go to the Help Center
         </button>.
       </div>

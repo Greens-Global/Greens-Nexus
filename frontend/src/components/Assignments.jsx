@@ -184,7 +184,7 @@ export function AssignItemModal({ item, userEmail = '', locations = [], onClose,
   const dirty = !!pick || locChanged || skipAccept;
   const seg = (k, l) => (
     <button key={k} type="button" onClick={() => { setTab(k); setError(''); }} aria-pressed={tab === k}
-      style={{ flex: 1, padding: '8px 0', borderRadius: 8, border: 'none', background: tab === k ? 'var(--wk-brand-tint)' : 'transparent', boxShadow: 'none', color: tab === k ? 'var(--wk-brand)' : 'var(--muted)', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>
+      style={{ flex: 1, padding: '8px 0', borderRadius: 8, border: 'none', background: tab === k ? 'var(--wk-brand-tint)' : 'transparent', boxShadow: 'none', color: tab === k ? 'var(--wk-brand-ink)' : 'var(--muted)', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>
   );
 
   return (
@@ -439,7 +439,7 @@ export function AssignmentsQueue({ assignments, userEmail = '', refresh, toast, 
         <div className="scroll-tabs" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {chips.map(([k, l, n]) => (
             <button key={k} onClick={() => setChip(k)} aria-pressed={chip === k}
-              style={{ padding: '6px 12px', borderRadius: 8, border: `1px solid ${chip === k ? 'var(--wk-brand)' : 'var(--wk-line, var(--line))'}`, background: chip === k ? 'var(--wk-brand-tint)' : 'var(--card)', color: chip === k ? 'var(--wk-brand)' : 'var(--ink)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+              style={{ padding: '6px 12px', borderRadius: 8, border: `1px solid ${chip === k ? 'var(--wk-brand)' : 'var(--wk-line, var(--line))'}`, background: chip === k ? 'var(--wk-brand-tint)' : 'var(--card)', color: chip === k ? 'var(--wk-brand-ink)' : 'var(--ink)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
               {l}{n ? <span style={{ marginLeft: 6, color: 'var(--muted)', fontWeight: 600 }}>{n}</span> : null}
             </button>
           ))}

@@ -104,7 +104,7 @@ export default function ScreenshotsAdmin({ onClose, onBack, embedded = false, in
                         <span style={{ fontSize: 11, color: 'var(--muted)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.activeView}</span>
                         {s.idleSec >= 300 && (
                           <span title={`No input for ${Math.round(s.idleSec / 60)} min at capture`}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 800, color: '#b45309' }}>
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 800, color: 'var(--dk-amber-ink, #b45309)' }}>
                             <MoonStar size={10} /> idle {Math.round(s.idleSec / 60)}m
                           </span>
                         )}

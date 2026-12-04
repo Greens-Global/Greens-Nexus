@@ -479,7 +479,7 @@ export default function AuditLog() {
               </label>
             )}
             {nActive > 0 && (
-              <button type="button" onClick={clear} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand, var(--pine))', fontWeight: 600, fontSize: 13, fontFamily: 'inherit' }}>
+              <button type="button" onClick={clear} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand-ink, var(--pine))', fontWeight: 600, fontSize: 13, fontFamily: 'inherit' }}>
                 Clear Filters
               </button>
             )}
@@ -525,7 +525,7 @@ export default function AuditLog() {
             No activity matches these filters.
             {nActive > 0 && (
               <div style={{ marginTop: 8 }}>
-                <button type="button" onClick={clear} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand, var(--pine))', fontWeight: 600, fontSize: 13, fontFamily: 'inherit' }}>Clear Filters</button>
+                <button type="button" onClick={clear} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand-ink, var(--pine))', fontWeight: 600, fontSize: 13, fontFamily: 'inherit' }}>Clear Filters</button>
               </div>
             )}
           </div>

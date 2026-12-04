@@ -112,7 +112,7 @@ export function OpenInEgnyte({ url, label = 'Open in Egnyte', iconOnly = false }
       onClick={e => e.stopPropagation()}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0,
-        color: 'var(--wk-brand)', fontSize: 12, fontWeight: 600, textDecoration: 'none',
+        color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 600, textDecoration: 'none',
         padding: iconOnly ? 4 : '4px 8px', borderRadius: 6,
       }}
     >

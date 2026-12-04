@@ -14,7 +14,8 @@ import { docUrl } from './openDoc';
 import { showHelpToast } from './helpToast';
 
 const KIND_ICON = { module: BookOpen, walkthrough: ListChecks, feature: Layers, tip: Lightbulb, manager: ShieldCheck };
-const BRAND = 'var(--wk-brand, #2b45e1)';
+// Brand as TEXT: the brand in light mode, lifted to read on the dark card (style.css --wk-brand-ink).
+const BRAND_INK = 'var(--wk-brand-ink)';
 export const DEFLECT_DEBOUNCE_MS = 250;
 
 function useDebounced(value, ms) {
@@ -89,7 +90,7 @@ export default function TicketDeflection({ subject, description, onSolved, onRes
       style={{ border: '1px solid var(--line)', borderRadius: 10, background: 'var(--mist)', padding: 12, margin: '2px 0 14px' }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
-          <BookOpen size={14} style={{ color: BRAND }} /> Suggested Articles
+          <BookOpen size={14} style={{ color: BRAND_INK }} /> Suggested Articles
         </span>
         <span style={{ fontSize: 12, color: 'var(--muted)' }}>These might solve it before you submit.</span>
       </div>
@@ -118,7 +119,7 @@ export default function TicketDeflection({ subject, description, onSolved, onRes
                 <div id={panelId} style={{ padding: '2px 12px 11px 34px', display: 'flex', flexDirection: 'column', gap: 9 }}>
                   {r.kind !== 'tip' && <ArticleBody r={r} />}
                   <a href={docUrl(r.docId, r.anchor)} target="_blank" rel="noopener noreferrer"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: BRAND, textDecoration: 'none', alignSelf: 'flex-start' }}>
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: BRAND_INK, textDecoration: 'none', alignSelf: 'flex-start' }}>
                     Open Full Article <ExternalLink size={12} />
                   </a>
                 </div>

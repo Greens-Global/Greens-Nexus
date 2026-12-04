@@ -107,7 +107,7 @@ export default function PolicyGate({ children }) {
             <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ marginTop: 2, flexShrink: 0 }} />
             <span>I have read and understood the policies above, including the monitoring disclosure, and I agree to comply.</span>
           </label>
-          {err && <div style={{ fontSize: 12, color: '#b91c1c', marginBottom: 10 }}>{err}</div>}
+          {err && <div style={{ fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)', marginBottom: 10 }}>{err}</div>}
           <button className="primary-btn" onClick={accept} disabled={!agree || busy}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14, padding: '11px 24px',
               opacity: (!agree || busy) ? 0.55 : 1 }}>

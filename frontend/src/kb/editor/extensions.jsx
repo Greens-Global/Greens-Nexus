@@ -232,7 +232,7 @@ export const Video = Node.create({
 function EmbedView({ node, deleteNode }) {
   return (
     <NodeViewWrapper className="kb-embed" data-embed-page="" contentEditable={false} style={{ cursor: 'default' }}>
-      <BookOpen size={18} style={{ color: 'var(--kb-green)', flex: '0 0 auto' }} />
+      <BookOpen size={18} style={{ color: 'var(--kb-green-ink)', flex: '0 0 auto' }} />
       <span className="kb-grow"><span className="kb-title" style={{ display: 'block' }}>{node.attrs.title || 'A page'}</span><span className="kb-meta">Embedded page. Readers see its title and summary and open it in one tap.</span></span>
       <button type="button" className="kb-ibtn" style={{ width: 28, height: 28 }} aria-label="Remove" onClick={deleteNode}><X size={14} /></button>
     </NodeViewWrapper>
@@ -259,7 +259,7 @@ export const fileSize = (n) => (!n ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.
 function FileView({ node, deleteNode }) {
   return (
     <NodeViewWrapper className="kb-embed" data-file="" contentEditable={false} style={{ cursor: 'default' }}>
-      <Paperclip size={18} style={{ color: 'var(--kb-green)', flex: '0 0 auto' }} />
+      <Paperclip size={18} style={{ color: 'var(--kb-green-ink)', flex: '0 0 auto' }} />
       <span className="kb-grow"><span className="kb-title" style={{ display: 'block' }}>{node.attrs.name || 'File'}</span><span className="kb-meta">Attachment{node.attrs.size ? ` · ${fileSize(node.attrs.size)}` : ''}. Readers download it.</span></span>
       <button type="button" className="kb-ibtn" style={{ width: 28, height: 28 }} aria-label="Remove" onClick={deleteNode}><X size={14} /></button>
     </NodeViewWrapper>
@@ -304,7 +304,7 @@ function FigureView({ node, updateAttributes, deleteNode }) {
         <div className="kb-card soft" style={{ marginTop: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div className="kb-meta">The figure's data. Keys: title, caption, items (label, note, at, tone, value, low, text, name, w, h), columns (name, note, facts), regions (label, note, x, y, w, h, tone), unit, max, cols, rows.</div>
           <textarea className="kb-textarea" style={{ minHeight: 220, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13 }} value={text} onChange={(e) => setText(e.target.value)} aria-label="Figure JSON" />
-          {err && <div className="kb-meta" style={{ color: '#b91c1c' }}>{err}</div>}
+          {err && <div className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>{err}</div>}
           <div style={{ display: 'flex', gap: 8 }}><button type="button" className="kb-btn sm pri" onClick={save}>Apply</button><button type="button" className="kb-btn sm" onClick={() => setOpen(false)}>Cancel</button></div>
         </div>
       )}

@@ -62,6 +62,17 @@ describe('Review Bonus', () => {
     for (const t of ['Settings', 'Close and Email', 'Email Me a Copy']) expect(screen.queryByText(t)).toBeNull()
   })
 
+  it('with nobody eligible it points to Settings and names who a review is about', async () => {
+    api.getReviewBonus.mockResolvedValue({ ...open, people: [], rows: [], undecided: 0,
+      others: [{ ...review, id: 'r2', text: 'Vicki was great', mentions: [], notEligible: ['Vicki Hale'] }] })
+    render(<ReviewBonusPage {...props} />)
+    expect(await screen.findByText(/No one is eligible yet/)).toBeTruthy()
+    fireEvent.click(screen.getByText('Show 1 Other 5-Star Review'))
+    expect(screen.getByText(/Names Vicki Hale, who is not eligible/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Who Is Eligible' }))
+    expect(await screen.findByLabelText('Operations')).toBeTruthy()
+  })
+
   it('shows the error and retries', async () => {
     api.getReviewBonus.mockRejectedValueOnce(new Error('no access'))
     render(<ReviewBonusPage {...props} />)

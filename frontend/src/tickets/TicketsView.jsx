@@ -816,7 +816,7 @@ export default function TicketsView() {
           </div>
         ) : firstLoad === 'failed' ? (
           <div role="alert" data-testid="tickets-failed" style={{ textAlign: 'center', padding: '56px 20px' }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: NX.red }}>Tickets Could Not Be Loaded</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: NX.redInk }}>Tickets Could Not Be Loaded</div>
             <div style={{ fontSize: 13, color: NX.dim, marginTop: 5 }}>Nothing is lost - the list just did not arrive. Check your connection and try again.</div>
             <button type="button" onClick={retryLoad} style={{ ...btn('outline'), marginTop: 14 }}>Try Again</button>
           </div>

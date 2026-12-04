@@ -97,7 +97,7 @@ function DayCols({ days, tight = false, beside = false }) {
             <ds.Icon size={18} style={{ color: `rgb(${TONE[ds.tone]})`, margin: '4px auto 2px', display: 'block' }} strokeWidth={1.8} />
             <div style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{deg(d.high)}</div>
             {!tight && <div style={{ fontSize: 12, color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{deg(d.low)}</div>}
-            {!tight && <div style={{ fontSize: 11, fontWeight: 600, color: '#2563eb', minHeight: 12 }}>{(d.precipChance ?? 0) >= 20 ? `${d.precipChance}%` : ''}</div>}
+            {!tight && <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--dk-blue-ink, #2563eb)', minHeight: 12 }}>{(d.precipChance ?? 0) >= 20 ? `${d.precipChance}%` : ''}</div>}
           </div>
         );
       })}
@@ -266,7 +266,7 @@ export default function WeatherWidget({ config = {}, updateConfig, phone = false
   const rain = rainStart(data.hourly);
   // "Rain now · 60%" / "Rain from 2 PM · 60%" - the one line a crew reads.
   const rainLine = rain && (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: '#2563eb', minWidth: 0, maxWidth: '100%' }} aria-label="Rain">
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--dk-blue-ink, #2563eb)', minWidth: 0, maxWidth: '100%' }} aria-label="Rain">
       <Umbrella size={12} style={{ flexShrink: 0 }} />
       <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
         {rain === data.hourly[0] ? 'Rain now' : `Rain from ${hourLabel(rain.time)}`}{rain.precipChance != null ? ` · ${rain.precipChance}%` : ''}
@@ -389,7 +389,7 @@ export default function WeatherWidget({ config = {}, updateConfig, phone = false
               <div style={{ fontSize: 11, fontWeight: i === 0 ? 800 : 700, color: i === 0 ? 'var(--ink)' : 'var(--muted)', whiteSpace: 'nowrap' }}>{i === 0 ? 'Now' : hourLabel(h.time)}</div>
               <hs.Icon size={17} style={{ color: `rgb(${TONE[hs.tone]})`, margin: '4px auto 2px', display: 'block' }} strokeWidth={1.8} />
               <div style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{deg(h.temp)}</div>
-              <div style={{ fontSize: 11, fontWeight: 600, color: '#2563eb', minHeight: 12 }}>{h.precipChance >= 20 ? `${h.precipChance}%` : ''}</div>
+              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--dk-blue-ink, #2563eb)', minHeight: 12 }}>{h.precipChance >= 20 ? `${h.precipChance}%` : ''}</div>
             </div>
           );
         })}
@@ -828,7 +828,7 @@ export function WeatherConfigFields({ config, onChange }) {
           {[['imperial', '°F · mph'], ['metric', '°C · km/h']].map(([k, label]) => (
             <button key={k} type="button" role="radio" aria-checked={cfg.units === k} onClick={() => onChange({ units: k })}
               style={{ padding: '7px 14px', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 700, fontFamily: 'inherit',
-                background: cfg.units === k ? 'hsl(var(--color-blue))' : 'var(--card)', color: cfg.units === k ? '#fff' : 'var(--ink)' }}>{label}</button>
+                background: cfg.units === k ? 'hsl(var(--color-blue-solid))' : 'var(--card)', color: cfg.units === k ? '#fff' : 'var(--ink)' }}>{label}</button>
           ))}
         </div>
       </div>

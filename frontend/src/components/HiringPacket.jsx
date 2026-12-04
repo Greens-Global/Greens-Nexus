@@ -314,7 +314,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
             )}
             {ev?.key === 'hire' && needing.length > 0 && (
               <div role="status" style={{ border: '1px solid rgba(180,83,9,0.35)', background: 'rgba(180,83,9,0.07)', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: '#b45309' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)' }}>
                   <AlertTriangle size={14} /> {needing.length === 1 ? 'A role added while hiring has no packet yet' : `${needing.length} roles added while hiring have no packet yet`}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 }}>Each was typed in as Other on Add Candidate. Until it has a packet of its own, the company's "Every role" packet goes out for it (if there is one).</div>

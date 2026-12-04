@@ -111,7 +111,7 @@ export function SiteModelSection({ p, site = null }) {
         {error ? <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{error}</div>
           : !model ? <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '40px 0', textAlign: 'center' }}>Loading the site model…</div>
           : <>
-              {pinError && <div role="alert" style={{ fontSize: 12, color: '#c43d2f', marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}>{pinError}<button type="button" onClick={() => setPinError('')} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'inherit' }} aria-label="Dismiss">×</button></div>}
+              {pinError && <div role="alert" style={{ fontSize: 12, color: 'var(--dk-red-ink, #c43d2f)', marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}>{pinError}<button type="button" onClick={() => setPinError('')} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'inherit' }} aria-label="Dismiss">×</button></div>}
               <SiteModelPanel model={model} mode="owner" images={siteModelImages(match.id)} pins={shownPins} tickets={allTickets}
                 modelId={match.id} spots={marked.spots} onOpenSpot={(sp) => openTicket({ id: sp.ticketId })} markResetKey={markReset}
                 onMarkIssue={marked.property || pid ? (spot, snapshot) => setMark({ spot, snapshot }) : null}

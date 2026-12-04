@@ -279,7 +279,7 @@ export default function HolidayPolicyEditor({ policy = null, entities: entitiesP
             )}
           </div>
           {unmatched && unmatched.names.length > 0 && (
-            <p style={{ ...HINT, color: '#b45309' }} role="note">
+            <p style={{ ...HINT, color: 'var(--dk-amber-ink, #b45309)' }} role="note">
               Not found for {unmatched.year} - add these by hand: {unmatched.names.join(', ')}.
             </p>
           )}
@@ -299,7 +299,7 @@ export default function HolidayPolicyEditor({ policy = null, entities: entitiesP
                     <span style={{ fontSize: 11, color: 'var(--muted)' }}>Holiday is {dateWithWeekday(h.actualDate)}</span>
                   )}
                   {sameDay[i] && (
-                    <span role="note" style={{ fontSize: 11, color: '#b45309' }}>{sameDay[i]}</span>
+                    <span role="note" style={{ fontSize: 11, color: 'var(--dk-amber-ink, #b45309)' }}>{sameDay[i]}</span>
                   )}
                 </div>
                 <input className="form-input" aria-label="Holiday name" value={h.name} disabled={readOnly}

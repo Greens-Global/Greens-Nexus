@@ -79,11 +79,11 @@ function AdminDayRow({ date, email, d, timeZone }) {
         style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', fontFamily: 'var(--wk-font)' }}>
         <span style={{ fontSize: 12, fontWeight: 700, width: 92, flexShrink: 0, color: 'var(--ink)' }}>{new Date(date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
         <DayTimeline punches={d.punches} height={18} date={date} />
-        {d.flags.length > 0 && <AlertTriangle size={12} style={{ color: '#b45309', flexShrink: 0 }} />}
+        {d.flags.length > 0 && <AlertTriangle size={12} style={{ color: 'var(--dk-amber-ink, #b45309)', flexShrink: 0 }} />}
         <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink)', width: 58, textAlign: 'right', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmtMin(d.workedMin)}</span>
       </button>
       {d.flags.length > 0 && (
-        <div style={{ fontSize: 11, fontWeight: 700, color: '#b45309', marginTop: 3, marginLeft: 102 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)', marginTop: 3, marginLeft: 102 }}>
           {d.flags.map(f => f.replace(/_/g, ' ')).join(' · ')}
         </div>
       )}
@@ -432,16 +432,23 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
 
   async function decideTimeoff(id, status) {
     let note = '';
+    const row = timeoff.find(r => r.id === id);
+    // Bereavement / Reproductive Loss (12/03/2026): only HR declines one,
+    // always saying why, through HR's own route.
+    const protectedKind = !!row?.leaveKind;
     if (status === 'rejected') {
-      note = await dialog.prompt('', { title: 'Reject time-off request', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
+      note = await dialog.prompt('', protectedKind
+        ? { title: `Decline ${row.type} Leave`, message: 'Sent to the employee. Say why.', placeholder: 'Reason', confirmText: 'Decline', danger: true }
+        : { title: 'Reject time-off request', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
       if (note === null) return;   // cancelled - do NOT reject (was the cancel-still-rejects bug)
+      if (protectedKind && !note.trim()) { toastErr('Say why - the employee reads it.'); return; }
     }
     try {
-      const row = timeoff.find(r => r.id === id);
-      const out = row?.awaitingHr
+      const out = row?.awaitingHr || (protectedKind && status === 'rejected')
         ? await api.timeOffHrDecide(id, { status, note: note || '' })
         : await api.timeOffDecide(id, { status, note: note || '' });
-      toastOk(out?.awaitingHr ? 'Approved - it now waits for HR approval.' : `Request ${status}.`);
+      toastOk(out?.awaitingHr ? 'Approved - it now waits for HR approval.'
+        : out?.protected && status === 'approved' ? 'Acknowledged.' : `Request ${status}.`);
       loadTimeoff();
     } catch (e) { toastErr(e?.message || 'Could not update the request.'); }
   }
@@ -581,7 +588,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
             <button key={key} onClick={() => setView(key)}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 14px', border: 'none', background: 'none',
                 cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: 13, fontWeight: on ? 700 : 600,
-                color: on ? 'var(--wk-brand)' : 'var(--muted)', whiteSpace: 'nowrap', marginBottom: -1,
+                color: on ? 'var(--wk-brand-ink)' : 'var(--muted)', whiteSpace: 'nowrap', marginBottom: -1,
                 borderBottom: on ? '2.5px solid var(--wk-brand)' : '2.5px solid transparent',
                 transition: 'color .12s, border-color .12s' }}>
               <Icon size={15} /> {label}
@@ -654,19 +661,19 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
             <button onClick={e => { e.stopPropagation(); setPerson(r); }} title="Open their time profile"
               style={{ fontSize: 13, fontWeight: 700, flex: '0 0 200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0, fontFamily: 'var(--wk-font)',
-                color: 'var(--wk-brand)', textDecoration: 'underline', textDecorationColor: 'transparent', textUnderlineOffset: 3 }}
+                color: 'var(--wk-brand-ink)', textDecoration: 'underline', textDecorationColor: 'transparent', textUnderlineOffset: 3 }}
               onMouseEnter={e => { e.currentTarget.style.textDecorationColor = 'var(--wk-brand)'; }}
               onMouseLeave={e => { e.currentTarget.style.textDecorationColor = 'transparent'; }}>{r.name}</button>
             <span style={{ fontSize: 12, color: 'var(--muted)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.email}</span>
             {r.flagCount > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 800, color: '#b45309' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 800, color: 'var(--dk-amber-ink, #b45309)' }}>
                 <AlertTriangle size={11} /> {r.flagCount}
               </span>
             )}
             {r.pendingEdits > 0 && (
               <button onClick={e => { e.stopPropagation(); setPayrollEmail(r.email); setView('payroll'); }}
                 title={`${r.pendingEdits} time edit${r.pendingEdits === 1 ? '' : 's'} from this employee awaiting your review - click to open their Payroll time sheet and approve or reject each`}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 800, color: 'var(--wk-brand)', background: 'var(--wk-brand-tint)', border: 'none', padding: '3px 9px', borderRadius: 999, cursor: 'pointer', fontFamily: 'var(--wk-font)' }}>
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 800, color: 'var(--wk-brand-ink)', background: 'var(--wk-brand-tint)', border: 'none', padding: '3px 9px', borderRadius: 999, cursor: 'pointer', fontFamily: 'var(--wk-font)' }}>
                 <Pencil size={10} /> {r.pendingEdits} to review
               </button>
             )}
@@ -683,7 +690,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 12, fontWeight: 800 }}>{new Date(date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
                       <span style={{ fontSize: 12, color: 'var(--muted)' }}>{fmtMin(d.workedMin)}{d.breakMin ? ` · ${d.breakMin}m break` : ''}</span>
-                      {d.flags.map(f => <span key={f} style={{ fontSize: 11, fontWeight: 700, color: '#b45309' }}>{f.replace(/_/g, ' ')}</span>)}
+                      {d.flags.map(f => <span key={f} style={{ fontSize: 11, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)' }}>{f.replace(/_/g, ' ')}</span>)}
                     </div>
                     <div style={{ margin: '5px 0 4px', maxWidth: 560 }}><DayTimeline punches={d.punches} height={18} date={date} /></div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
@@ -693,15 +700,15 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                           border: '1px solid var(--line)', color: p.voided ? 'var(--line)' : 'var(--ink)',
                           textDecoration: p.voided ? 'line-through' : 'none' }}>
                           <b>{KIND_LABEL[p.kind]}</b> {localTime(p.at, r.timeZone)}
-                          {p.originalAt && <span title={`Originally ${localTime(p.originalAt, r.timeZone)} - adjusted by ${p.adjustedBy}`} style={{ color: '#b45309', fontWeight: 700 }}>✎</span>}
+                          {p.originalAt && <span title={`Originally ${localTime(p.originalAt, r.timeZone)} - adjusted by ${p.adjustedBy}`} style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 700 }}>✎</span>}
                           {p.lat && (
                             <a href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noopener noreferrer"
                               title={`${p.geoStatus === 'in_fence' ? `At ${p.workSiteName}` : `${formatDistance(p.distanceM)} from ${p.workSiteName || 'nearest site'}`} (${formatAccuracy(p.accuracyM)})`}
-                              style={{ display: 'inline-flex', color: p.geoStatus === 'out_of_fence' ? '#b45309' : p.geoStatus === 'in_fence' ? 'hsl(var(--color-green))' : 'var(--muted)' }}>
+                              style={{ display: 'inline-flex', color: p.geoStatus === 'out_of_fence' ? 'var(--dk-amber-ink, #b45309)' : p.geoStatus === 'in_fence' ? 'hsl(var(--color-green))' : 'var(--muted)' }}>
                               <MapPin size={11} />
                             </a>
                           )}
-                          {p.source !== 'web' && <span title={p.source === 'self_manual' ? `Self-corrected: ${p.note}` : p.source === 'offline' ? `Recorded offline: ${p.note}` : `Added by ${p.createdBy}`} style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>M</span>}
+                          {p.source !== 'web' && <span title={p.source === 'self_manual' ? `Self-corrected: ${p.note}` : p.source === 'offline' ? `Recorded offline: ${p.note}` : `Added by ${p.createdBy}`} style={{ fontSize: 11, fontWeight: 800, color: 'var(--dk-amber-ink, #b45309)' }}>M</span>}
                           <button onClick={() => setEdit({ ...p, timeZone: r.timeZone, atInput: utcToInput(p.at, r.timeZone), adjustNote: '' })} title="Adjust / void"
                             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 1 }}>
                             <Pencil size={11} />
@@ -1203,7 +1210,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                     <span style={{ color: 'var(--muted)', flex: 1 }}>{formatDate(t.startDate, t.startDate)} - {formatDate(t.endDate, t.endDate)}{t.note ? ` · Reason: ${t.note}` : ''}</span>
                     <span style={{ fontWeight: 700, fontSize: 11, textTransform: 'capitalize', padding: '2px 10px', borderRadius: 999,
                       background: t.status === 'approved' ? 'hsla(var(--color-green),0.1)' : t.status === 'rejected' ? 'rgba(220,38,38,0.08)' : 'rgba(180,83,9,0.1)',
-                      color: t.status === 'approved' ? 'hsl(var(--color-green))' : t.status === 'rejected' ? 'hsl(var(--color-red))' : '#b45309' }}>{t.status}</span>
+                      color: t.status === 'approved' ? 'hsl(var(--color-green))' : t.status === 'rejected' ? 'hsl(var(--color-red))' : 'var(--dk-amber-ink, #b45309)' }}>{t.status}</span>
                   </div>
                 ))}
                 <p style={{ margin: '14px 0 0', fontSize: 11, color: 'var(--muted)' }}>
@@ -1227,7 +1234,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
             </div>
             <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0, overflowY: 'auto' }}>
               {edit.originalAt && (
-                <p style={{ margin: 0, fontSize: 12, color: '#b45309' }}>Original time on record: {localTime(edit.originalAt, edit.timeZone)} (adjusted by {edit.adjustedBy})</p>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--dk-amber-ink, #b45309)' }}>Original time on record: {localTime(edit.originalAt, edit.timeZone)} (adjusted by {edit.adjustedBy})</p>
               )}
               <div><label style={FL}>Time{zoneTag(edit.timeZone) ? ` (${zoneTag(edit.timeZone)}, the employee's clock)` : ''}</label>
                 <input className="form-input" type="datetime-local" value={edit.atInput}

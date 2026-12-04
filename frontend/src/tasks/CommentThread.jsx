@@ -34,7 +34,7 @@ export function CommentReactions({ reactions = {}, myEmail, nameOf, onToggle, co
             aria-pressed={mine}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px', borderRadius: 999, fontSize: 12, cursor: 'pointer', fontFamily: FONT,
               border: `1px solid ${mine ? NX.blue : NX.border}`, background: mine ? `${NX.blue}14` : 'transparent', color: NX.ink }}>
-            <span>{emoji}</span><span style={{ fontWeight: 600, color: mine ? NX.blue : NX.dim }}>{who.length}</span>
+            <span>{emoji}</span><span style={{ fontWeight: 600, color: mine ? NX.blueInk : NX.dim }}>{who.length}</span>
           </button>
         );
       })}
@@ -123,7 +123,7 @@ function CommentBody({ c, nameOf, editing, text, setText, onSave, onCancel, atta
       <div style={{ marginTop: 6, display: 'flex', gap: 6 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <RichDescription value={text} onChange={setText} minHeight={56} recordLinks={recordLinks} />
-          {error && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{error}</div>}
+          {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{error}</div>}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <button onClick={onSave} style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12 }}>Save</button>
@@ -193,7 +193,7 @@ function CommentRow({ c, taskId = '', isReply, nameOf, myEmail, people, attachme
           {!isReply && c.assigneeId && (
             <span title={resolved ? `Resolved by ${nameOf(c.resolvedBy)} on ${fmtDateTime(c.resolvedAt)}` : `Assigned to ${nameOf(c.assigneeId)}`}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 999,
-                color: resolved ? NX.green : NX.blue, background: resolved ? `${NX.green}14` : `${NX.blue}14` }}>
+                color: resolved ? NX.green : NX.blueInk, background: resolved ? `${NX.green}14` : `${NX.blue}14` }}>
               {resolved ? <CheckCircle2 size={11} /> : <Avatar email={c.assigneeId} name={nameOf(c.assigneeId)} size={13} card={false} />}
               {resolved ? 'Resolved' : assignedToMe ? 'Assigned to you' : nameOf(c.assigneeId)}
             </span>
@@ -242,7 +242,7 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
   return (
     <div style={{ marginLeft: 28, marginTop: 4, paddingLeft: 10, borderLeft: `2px solid ${NX.border}` }} data-testid="reply-composer">
       <RichDescription value={body} onChange={setBody} onSubmit={post} mentionPeople={people} minHeight={48} autoFocus recordLinks={recordLinks} />
-      {error && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
         <span style={{ fontSize: 11, color: NX.faint }}>Everyone in this thread is told. ⌘/Ctrl+Enter to post.</span>
         <button onClick={() => { clearDraft(); onCancel(); }} style={{ ...btn('ghost'), marginLeft: 'auto', padding: '5px 10px', fontSize: 12 }}>Cancel</button>
@@ -293,7 +293,7 @@ export default function CommentThread({ thread, taskId = '', nameOf, myEmail, pe
       ))}
       {replying && onReply && <ReplyComposer taskId={taskId} rootId={root.id} people={people} recordLinks={recordLinks} onPost={(html) => onReply(root, html)} onCancel={() => setReplying(false)} />}
       {!replying && !resolved && onReply && replies.length > 0 && (
-        <button type="button" onClick={() => setReplying(true)} style={{ ...btn('ghost'), marginLeft: 36, padding: '2px 6px', fontSize: 12, color: NX.primary || NX.blue }}>
+        <button type="button" onClick={() => setReplying(true)} style={{ ...btn('ghost'), marginLeft: 36, padding: '2px 6px', fontSize: 12, color: NX.primaryInk || NX.blueInk }}>
           <CornerDownRight size={12} /> Reply
         </button>
       )}

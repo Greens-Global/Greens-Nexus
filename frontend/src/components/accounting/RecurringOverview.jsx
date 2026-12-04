@@ -5,14 +5,14 @@ import { SkeletonBlocks } from '../AsyncState';
 import Amount, { formatAmount } from './Amount';
 import { ColumnResizer } from './reportControls';
 import { useColumnWidths } from './tableHooks';
-import { attention, byEntity } from './recurringOverview';
+import { attention, byEntity } from './recurringOverviewModel';
 
 // Accounting > Trackers > Recurring Overview (12/01/2026, Neil: "give it a
 // full pass" - MRI and MRE read as one picture). What should have come in,
 // what should have gone out, what did, by entity, and ONE list of what needs
 // a person across both screens: missed months, a price that moved, a lease
 // behind, ended or about to end. Every figure is added up from the two
-// screens' own answers (recurringOverview.js) - nothing is worked out a
+// screens' own answers (recurringOverviewModel.js) - nothing is worked out a
 // second way. A received or posted figure opens its screen, where each month
 // opens its ledger lines; expected and net figures are worked out, not
 // posted, and stay plain.
@@ -21,7 +21,7 @@ const SHOWN = 30;
 const TONE = { bad: 'var(--bad-fg, #dc2626)', warn: 'var(--warn-fg)' };
 const WIDTHS = { entity: 260, a: 130, b: 130, c: 130, d: 130, e: 130, f: 130 };
 const go = (sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'accounting', sub } }));
-const textButton = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer' };
+const textButton = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' };
 const drill = { border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textDecoration: 'underline dotted', textUnderlineOffset: 3 };
 const heading = { margin: '22px 0 6px', fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' };
 

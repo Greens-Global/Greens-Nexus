@@ -168,7 +168,7 @@ function RequestDetail({ r, meta, onClose, onChanged, onEdit, onOpenOpening, toa
       {r.canEdit && <button className="primary-btn" onClick={submit} disabled={busy} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Send size={14} /> {r.status === 'declined' ? 'Send Again' : 'Send For Approval'}</button>}
       {r.canDecide && !declining && <button className="secondary-btn" onClick={() => setDeclining(true)} disabled={busy} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><XCircle size={14} /> Decline</button>}
       {r.canDecide && declining && <button className="secondary-btn" onClick={() => setDeclining(false)} disabled={busy}>Cancel</button>}
-      {r.canDecide && declining && <button className="primary-btn" onClick={decline} disabled={busy || !note.trim()} style={{ background: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}>Decline Request</button>}
+      {r.canDecide && declining && <button className="primary-btn" onClick={decline} disabled={busy || !note.trim()} style={{ background: 'hsl(var(--color-red-solid))', borderColor: 'hsl(var(--color-red-solid))' }}>Decline Request</button>}
       {r.canDecide && !declining && <button className="primary-btn" onClick={approve} disabled={busy} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>{busy ? <Spinner size={14} /> : <CheckCircle size={14} />} Approve</button>}
       {r.openingId && meta.isHr && <button className="secondary-btn" onClick={() => {
         onClose();

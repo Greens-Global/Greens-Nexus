@@ -116,7 +116,7 @@ export default function SavedReportsManager({ reports, activeId, nameOf, onOpen,
                       {r.mine ? (
                         <button type="button" onClick={() => run(r.id, () => onShare(r, !r.shared))} disabled={busy === r.id} aria-pressed={r.shared}
                           title={r.shared ? 'Shared with the accounting team - click to make it yours only' : 'Only you - click to share with the team'}
-                          style={{ ...control, height: 26, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: r.shared ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', borderColor: r.shared ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)' }}>
+                          style={{ ...control, height: 26, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: r.shared ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', borderColor: r.shared ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)' }}>
                           <Users size={12} /> {r.shared ? 'Shared with the team' : 'Only you'}
                         </button>
                       ) : <span style={{ color: 'var(--text-secondary)' }}>Shared by {nameOf ? nameOf(r.owner) : 'a teammate'}</span>}

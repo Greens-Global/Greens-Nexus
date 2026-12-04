@@ -7,10 +7,10 @@ import { frequencyLabel } from './recurringShared';
 import { openTaskAnywhere } from '../../tasks/openTask';
 import {
   REASONS, REASON, exceptionsSentence, fixButton, fixText, itemText, kindLabel, money, monthText, monthsText, reasonHeadline, taskText, waitingText,
-} from './mreExceptions';
+} from './mreExceptionsModel';
 
 // MRE > Exceptions, the screen (Neil, 12/02/2026). The rules are
-// mreExceptions.js; this draws them, by the 11/17 design rule: type and
+// mreExceptionsModel.js; this draws them, by the 11/17 design rule: type and
 // hairlines, a state as plain colored words on the row's own line - no boxes
 // around the groups, no pills, no colored bars, no eyebrows.
 //
@@ -25,9 +25,10 @@ import {
 const BAD = 'var(--bad-fg, #dc2626)';
 const OK = 'var(--ok-fg, #15803d)';
 const WARN = 'var(--warn-fg)';
-const BRAND = 'var(--wk-brand, #2b45e1)';
+// Brand as TEXT: the brand in light mode, lifted to read on the dark card (style.css --wk-brand-ink).
+const BRAND_INK = 'var(--wk-brand-ink)';
 const TONE = { over: BAD, missed: BAD, overdue: BAD, short: WARN };
-const link = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: BRAND, cursor: 'pointer', textAlign: 'left' };
+const link = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: BRAND_INK, cursor: 'pointer', textAlign: 'left' };
 const quiet = { fontSize: 12, color: 'var(--text-muted)' };
 const field = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 };
 const day = (stamp) => (stamp ? formatDate(String(stamp).slice(0, 10)) : '');

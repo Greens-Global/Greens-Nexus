@@ -45,6 +45,10 @@
 .nt-text-btn:hover { background: var(--wk-hover); }
 .nt-text-btn.is-primary { background: var(--wk-green); border-color: var(--wk-green); color: #fff; }
 .nt-text-btn.is-primary:hover { filter: brightness(0.95); }
+/* Dark Mode: --wk-green turns light there (#4ade80), and white on it was
+   1.7:1 - the primary buttons take the brand fill, like every other one. */
+[data-theme="dark"] .nt-text-btn.is-primary,
+[data-theme="dark"] .nt-rec-btn.is-primary { background: var(--wk-brand); border-color: var(--wk-brand); }
 .nt-text-btn.is-danger { color: var(--wk-red, #e2445c); }
 .nt-text-btn:disabled { opacity: .55; cursor: default; }
 

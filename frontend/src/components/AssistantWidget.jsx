@@ -163,7 +163,7 @@ function AssistantWidgetInner() {
             <div key={i} style={{
               alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
               maxWidth: '85%', padding: '8px 12px', borderRadius: 12,
-              background: m.role === 'user' ? 'hsl(var(--color-blue))' : 'var(--mist)',
+              background: m.role === 'user' ? 'hsl(var(--color-blue-solid))' : 'var(--mist)',
               color: m.role === 'user' ? '#fff' : 'var(--ink)',
               fontSize: 13, lineHeight: 1.5,
             }}>

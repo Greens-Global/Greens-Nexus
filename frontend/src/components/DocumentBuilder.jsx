@@ -3122,7 +3122,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
               onChange={e => { const f = e.target.files?.[0]; if (f) uploadLhLogo(f); e.target.value = ''; }} />
           </label>
           <button disabled={newLhBusy || newLhLogoBusy} onClick={createLetterhead}
-            style={{ width: '100%', background: 'var(--ink)', color: '#fff', border: 'none', borderRadius: 7, padding: '8px 0', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            style={{ width: '100%', background: 'var(--ink)', color: 'var(--card)', border: 'none', borderRadius: 7, padding: '8px 0', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             {newLhBusy ? <Spinner size={13} /> : <Check size={13} />} Add & Use
           </button>
         </div>
@@ -3537,8 +3537,8 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
             padding: '9px 14px', marginBottom: 10, borderRadius: 9,
             background: 'rgba(251,191,36,0.14)', border: '1px solid rgba(217,119,6,0.35)',
           }}>
-            <Lock size={14} style={{ color: '#b45309', flexShrink: 0 }} />
-            <span style={{ fontSize: 13, color: '#92400e', flex: 1, minWidth: 180 }}>
+            <Lock size={14} style={{ color: 'var(--dk-amber-ink, #b45309)', flexShrink: 0 }} />
+            <span style={{ fontSize: 13, color: 'var(--dk-amber-ink, #92400e)', flex: 1, minWidth: 180 }}>
               This document is final. It carries the approved template language with the values it was
               generated from, so it is read-only.
             </span>
@@ -3637,7 +3637,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
                 <SmallBtn icon={AlignRight} title="Align Right" active={activeEditor.isActive({ textAlign: 'right' })} onClick={() => activeEditor.chain().focus().setTextAlign('right').run()} />
                 <SmallBtn icon={AlignJustify} title="Justify" active={activeEditor.isActive({ textAlign: 'justify' })} onClick={() => activeEditor.chain().focus().setTextAlign('justify').run()} />
                 <Menu icon={AlignVerticalSpaceAround} title="Line and Paragraph Spacing" items={[
-                  // The editor's multiple is Word's x 1.2 (lib/docxToTiptap.js LINE_NORMAL).
+                  // The editor's multiple is Word's x 1.2 (lib/wordFonts.js lineFactor with no font).
                   { label: '1.0', onClick: () => setLineHeight('1.2'), active: activeEditor.getAttributes(currentBlockType()).lineHeight === '1.2' },
                   { label: '1.15', onClick: () => setLineHeight('1.38'), active: activeEditor.getAttributes(currentBlockType()).lineHeight === '1.38' },
                   { label: '1.5', onClick: () => setLineHeight('1.8'), active: activeEditor.getAttributes(currentBlockType()).lineHeight === '1.8' },

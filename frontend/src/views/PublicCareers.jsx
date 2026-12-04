@@ -209,7 +209,7 @@ export function ApplyForm({ opening, company, consentText }) {
         <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} style={{ marginTop: 3, accentColor: brand }} />
         <span>{consentText || `I agree that ${company.name} may keep my application to consider me for this job.`} *</span>
       </label>
-      {problem && <div role="alert" style={{ marginTop: 12, color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>{problem}</div>}
+      {problem && <div role="alert" style={{ marginTop: 12, color: 'var(--dk-red-ink, #b91c1c)', fontSize: 13, fontWeight: 600 }}>{problem}</div>}
       <button type="submit" disabled={busy} style={{ marginTop: 18, width: '100%', padding: '13px 18px', borderRadius: 10, border: 'none', background: brand, color: '#fff', fontSize: 15, fontWeight: 700, cursor: busy ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: busy ? 0.75 : 1 }}>
         {busy && <Spinner size={16} color="#fff" />} Send Application
       </button>

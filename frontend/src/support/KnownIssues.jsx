@@ -70,7 +70,7 @@ function IssueEditor({ issues, onClose }) {
     <Modal title="Known Issues" onClose={onClose} isDirty={dirty} onSave={save}
       footer={(
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
-          {error && <span role="alert" style={{ fontSize: 13, color: '#dc2626', flex: 1 }}>{error}</span>}
+          {error && <span role="alert" style={{ fontSize: 13, color: 'var(--dk-red-ink, #dc2626)', flex: 1 }}>{error}</span>}
           <span style={{ flex: error ? 0 : 1 }} />
           <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
           <button type="button" className="primary-btn" onClick={save} disabled={busy || !dirty}>{busy ? 'Saving...' : 'Save'}</button>
@@ -101,7 +101,7 @@ function IssueEditor({ issues, onClose }) {
                   <DateField value={r.until || ''} onChange={(v) => setRow(idx, { until: v || '' })} placeholder="Until cleared" noPast />
                   {r.until && <button type="button" className="secondary-btn" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => setRow(idx, { until: '' })}>Clear Date</button>}
                 </span>
-                {r.expired && <span style={{ color: '#b45309', fontWeight: 600 }}>Expired - hidden from everyone</span>}
+                {r.expired && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 600 }}>Expired - hidden from everyone</span>}
               </div>
             </div>
             <button type="button" aria-label="Remove this issue" title="Remove" onClick={() => setRows((x) => x.filter((_, i) => i !== idx))}

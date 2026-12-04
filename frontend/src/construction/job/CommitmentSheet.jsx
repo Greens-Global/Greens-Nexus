@@ -39,7 +39,7 @@ function FileAttach({ projectId, url, name, onChange, label }) {
       onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); take(e.dataTransfer.files?.[0]); }}
       tabIndex={0} aria-label={label} style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {url && <a href={url} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>{name || 'Open File'}</a>}
+        {url && <a href={url} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>{name || 'Open File'}</a>}
         <label className="secondary-btn" style={{ padding: '6px 10px', fontSize: 13, cursor: 'pointer', margin: 0 }}>
           <Paperclip size={13} />{busy ? 'Attaching…' : url ? 'Replace' : 'Attach'}
           <input type="file" accept="application/pdf,image/*" hidden disabled={busy} onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} />
@@ -109,7 +109,7 @@ function Waivers({ c, projectId, onChanged }) {
                 <b>{WAIVER_KIND[x.kind] || x.kind}</b> through {formatDate(x.throughOn, x.throughOn)}{x.amount ? ` - ${usd(x.amount)}` : ''}
                 <span style={quiet}>{x.receivedOn ? ` · received ${formatDate(x.receivedOn, x.receivedOn)}` : ''}</span>
               </span>
-              {x.fileUrl && <a href={x.fileUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>{x.fileName || 'Open'}</a>}
+              {x.fileUrl && <a href={x.fileUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>{x.fileName || 'Open'}</a>}
               <HoldButton label="Remove" ariaLabel="Remove this waiver" doneLabel="Removed" holdMs={HOLD_RECORD_MS} size="sm"
                 onConfirm={() => api.removeCommitmentWaiver(c.id, x.id).then(onChanged)} fallbackMessage="Remove this waiver? It stays on the record as removed." />
             </div>

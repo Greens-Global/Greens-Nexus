@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildExceptions, exceptionsSentence, exceptionsTable, fixBody, fixButton, fixText, insight, isReviewed, itemText, lineItems, mergeMonthNotes, monthNotesText,
   monthsText, noteLine, reasonHeadline, reasonOf, suggestFix, summarizeNotes, taskDefaults, taskText, waitingText, withMonthNotes,
-} from './mreExceptions';
+} from './mreExceptionsModel';
 
 // MRE > Exceptions, the rules (Neil, 12/02/2026): the months that are off,
 // sorted by what there is to do - Fix The Line, Needs A Look, Waiting On The

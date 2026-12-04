@@ -128,7 +128,7 @@ export function ApprovalsPanel({ phone = false }) {
                 </button>
                 {rejectingId !== req.id && (
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green))' }}
+                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green-solid))' }}
                       onClick={() => approveRequisition(req.id, myName)}>
                       <CheckCircle size={13} /> Approve
                     </button>
@@ -153,7 +153,7 @@ export function ApprovalsPanel({ phone = false }) {
                   <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
                     <button className="secondary-btn" style={actBtn}
                       onClick={() => { setRejectingId(null); setRejectReason(''); }}>Cancel</button>
-                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-red))' }}
+                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-red-solid))' }}
                       onClick={() => { if (rejectReason.trim()) { rejectRequisition(req.id, myName, rejectReason.trim()); setRejectingId(null); setRejectReason(''); } }}
                       disabled={!rejectReason.trim()}>Confirm Reject</button>
                   </div>
@@ -190,7 +190,7 @@ export function ApprovalsPanel({ phone = false }) {
                 </div>
                 {rejectingInvId !== req.id && approvingInvId !== req.id && (
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green))' }}
+                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green-solid))' }}
                       onClick={() => { setApprovingInvId(req.id); setPickedAllocator(''); }}>
                       <CheckCircle size={13} /> Approve
                     </button>
@@ -222,7 +222,7 @@ export function ApprovalsPanel({ phone = false }) {
                   <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
                     <button className="secondary-btn" style={actBtn}
                       onClick={() => { setApprovingInvId(null); setPickedAllocator(''); }} disabled={approvingBusy}>Cancel</button>
-                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green))' }}
+                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green-solid))' }}
                       onClick={() => handleApproveInv(req)} disabled={!pickedAllocator || approvingBusy}>
                       {approvingBusy ? <><Spinner size={13} /> Approving…</> : 'Confirm Approval'}
                     </button>
@@ -237,7 +237,7 @@ export function ApprovalsPanel({ phone = false }) {
                     value={rejectInvReason} onChange={e => setRejectInvReason(e.target.value)} autoFocus />
                   <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
                     <button className="secondary-btn" style={actBtn} onClick={() => setRejectingInvId(null)}>Cancel</button>
-                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-red))' }}
+                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-red-solid))' }}
                       onClick={() => { rejectInvReq(req.id, myName, rejectInvReason); setRejectingInvId(null); setRejectInvReason(''); }}
                       disabled={!rejectInvReason.trim()}>Confirm Reject</button>
                   </div>
@@ -423,7 +423,7 @@ export function TeamTimePanel() {
       {tmsg && (
         <div style={{ padding: '9px 14px', borderRadius: 10, marginBottom: 12, fontSize: 13, fontWeight: 600,
           background: tmsg.ok ? 'hsla(var(--color-green),0.1)' : 'rgba(220,38,38,0.08)',
-          color: tmsg.ok ? 'hsl(var(--color-green))' : '#b91c1c' }}>{tmsg.t}</div>
+          color: tmsg.ok ? 'hsl(var(--color-green))' : 'var(--dk-red-ink, #b91c1c)' }}>{tmsg.t}</div>
       )}
       <TimeAdmin
         toastOk={(t) => toast(true, t, 5000)}
@@ -698,7 +698,7 @@ export function CalendarPanel({ phone = false }) {
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
                       padding: cellPad, minHeight: stackedLayout ? 36 : undefined, justifyContent: 'center',
                       border: 'none', borderRadius: 8, cursor: 'pointer',
-                      background: isSelected ? 'hsl(var(--color-blue))' : 'transparent',
+                      background: isSelected ? 'hsl(var(--color-blue-solid))' : 'transparent',
                       fontFamily: 'var(--wk-font)',
                     }}>
                     <span style={{
@@ -707,13 +707,13 @@ export function CalendarPanel({ phone = false }) {
                     }}>{d.getDate()}</span>
                     <span style={{ display: 'inline-flex', gap: 3, height: 4 }}>
                       {count > 0 && (
-                        <span style={{ width: 4, height: 4, borderRadius: '50%', background: isSelected ? '#fff' : 'hsl(var(--color-blue))' }} />
+                        <span style={{ width: 4, height: 4, borderRadius: '50%', background: isSelected ? '#fff' : 'hsl(var(--color-blue-solid))' }} />
                       )}
                       {hasBirthday && (
                         <span style={{ width: 4, height: 4, borderRadius: '50%', background: isSelected ? '#fff' : 'hsl(var(--color-gold))' }} />
                       )}
                       {hasHoliday && (
-                        <span style={{ width: 4, height: 4, borderRadius: '50%', background: isSelected ? '#fff' : 'hsl(var(--color-red))' }} />
+                        <span style={{ width: 4, height: 4, borderRadius: '50%', background: isSelected ? '#fff' : 'hsl(var(--color-red-solid))' }} />
                       )}
                     </span>
                   </button>

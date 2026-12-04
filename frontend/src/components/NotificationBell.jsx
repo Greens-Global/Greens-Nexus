@@ -666,7 +666,7 @@ export default function NotificationBell({ onNavigate }) {
           <span className="nx-bell-count" style={{
             position: 'absolute', top: -3, right: -5,
             minWidth: 18, height: 18, padding: '0 5px', boxSizing: 'border-box',
-            background: 'hsl(var(--color-red))', color: '#fff',
+            background: 'hsl(var(--color-red-solid))', color: '#fff',
             borderRadius: 999, fontSize: 11, fontWeight: 700,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             lineHeight: '18px', fontFamily: 'Inter, sans-serif', whiteSpace: 'nowrap',
@@ -871,7 +871,7 @@ export default function NotificationBell({ onNavigate }) {
                                 </select>
                                 <div style={{ display: 'flex', gap: 8 }}>
                                   <button onClick={() => submitApprove(n)} disabled={!pickedAllocator || approvingBusy} className="nx-ntf-tap"
-                                    style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '9px 0', borderRadius: 8, border: 'none', background: 'hsl(var(--color-green))', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif', opacity: pickedAllocator && !approvingBusy ? 1 : 0.4 }}>
+                                    style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '9px 0', borderRadius: 8, border: 'none', background: 'hsl(var(--color-green-solid))', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif', opacity: pickedAllocator && !approvingBusy ? 1 : 0.4 }}>
                                     {approvingBusy ? <><Spinner size={14} /> Approving…</> : 'Confirm Approval'}
                                   </button>
                                   <button onClick={() => { setApprovingId(null); setPickedAllocator(''); }} disabled={approvingBusy} className="nx-ntf-tap"
@@ -900,7 +900,7 @@ export default function NotificationBell({ onNavigate }) {
                             />
                             <div style={{ display: 'flex', gap: 8 }}>
                               <button onClick={() => submitReject(n)} disabled={!rejectReason.trim()} className="nx-ntf-tap"
-                                style={{ flex: 1, padding: '9px 0', borderRadius: 8, border: 'none', background: 'hsl(var(--color-red))', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif', opacity: rejectReason.trim() ? 1 : 0.4 }}>
+                                style={{ flex: 1, padding: '9px 0', borderRadius: 8, border: 'none', background: 'hsl(var(--color-red-solid))', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif', opacity: rejectReason.trim() ? 1 : 0.4 }}>
                                 Confirm Reject
                               </button>
                               <button onClick={() => { setRejectingId(null); setRejectReason(''); }} className="nx-ntf-tap"
@@ -1050,7 +1050,7 @@ export default function NotificationBell({ onNavigate }) {
                       {n.body && <p style={{ fontSize: 13, color: 'var(--muted)', margin: '2px 0 0', lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{renderNotifBody(n.body)}</p>}
                     </div>
                     <button onClick={() => restore(n.id)} title="Put it back in the list" className="nx-ntf-tap"
-                      style={{ background: 'none', border: '1px solid var(--line)', cursor: 'pointer', color: 'var(--wk-brand)', padding: '5px 10px', borderRadius: 8, flexShrink: 0, fontSize: 13, fontWeight: 600, fontFamily: 'Inter, sans-serif' }}>
+                      style={{ background: 'none', border: '1px solid var(--line)', cursor: 'pointer', color: 'var(--wk-brand-ink)', padding: '5px 10px', borderRadius: 8, flexShrink: 0, fontSize: 13, fontWeight: 600, fontFamily: 'Inter, sans-serif' }}>
                       Restore
                     </button>
                   </div>

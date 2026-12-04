@@ -60,7 +60,7 @@ export default function FederalFormsStatus() {
                 {describe(f)}
                 {' '}
                 {http
-                  ? <a href={f.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--wk-brand, var(--pine))', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}>Source <ExternalLink size={11} aria-hidden="true" /></a>
+                  ? <a href={f.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--wk-brand-ink, var(--pine))', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}>Source <ExternalLink size={11} aria-hidden="true" /></a>
                   : <span>Built in Nexus.</span>}
               </>
             )}

@@ -11,7 +11,7 @@ vi.mock('../../api', () => ({ api: { getMreGrid: vi.fn(), getLeasingRentRoll: vi
 
 import UntrackedRecurring, { untrackedQueries, untrackedText } from './UntrackedRecurring';
 import RecurringOverview from './RecurringOverview';
-import { attention, baseEntity, byEntity, mriToDate } from './recurringOverview';
+import { attention, baseEntity, byEntity, mriToDate } from './recurringOverviewModel';
 import { untrackedLine } from './MreTab';
 import { untrackedSource } from './LeasingTab';
 import { api } from '../../api';

@@ -2986,6 +2986,25 @@ class TimeOffRequest(Base):
     first_approver   = Column(String, default="")     # the manager who approved the first level
     first_decided_at = Column(String, default="")
     first_note       = Column(String, default="")
+    # California protected leave (Neil, 12/03/2026, bereavement.py):
+    # Bereavement (Gov. Code 12945.7) and Reproductive Loss (12945.6). The
+    # kind, the relative and the day of the loss; how the person chose to be
+    # paid ('' = unpaid, or 'vacation' / 'sick' from their own balance - the
+    # employee's choice, never the company's); whether the request was
+    # protected when it was filed (then it is acknowledged, never refused)
+    # and, when it was not, why. Proof is HR's to ask for, within 30 days,
+    # Bereavement only, and is never required.
+    leave_kind        = Column(String, default="")   # '' | bereavement | reproductive_loss
+    relationship      = Column(String, default="")
+    loss_date         = Column(String, default="")   # YYYY-MM-DD
+    pay_with          = Column(String, default="")   # '' (unpaid) | vacation | sick
+    protected         = Column(Integer, default=0)
+    protected_why     = Column(String, default="")   # sentences, newline-joined, when not protected
+    proof_asked_at    = Column(String, default="")
+    proof_asked_by    = Column(String, default="")
+    proof_received_at = Column(String, default="")
+    proof_received_by = Column(String, default="")
+    proof_kind        = Column(String, default="")   # what HR saw: death certificate, obituary, ...
 
 
 class DashboardView(Base):
@@ -4563,6 +4582,10 @@ class VaultPersonalAuth(Base):
     # recovery_hash the same for the recovery key.
     vault_keys    = Column(JSON, nullable=True)
     recovery_hash = Column(String, default="")
+    # Passkey unlock (12/03/2026): [{id, salt, wrapped, hash, label, createdAt,
+    # lastUsed}] - per passkey the vault key wrapped under its PRF output and a
+    # hash of its verifier, never bits that unwrap. Emptied when the vault starts over.
+    passkeys      = Column(JSON, nullable=True)
 
 
 class VaultPersonalUnlockSession(Base):

@@ -311,7 +311,7 @@ export function OneOnOneModal({ seriesId, onClose, onChanged, toastOk, toastErr 
                 {list.map(m => (
                   <button key={m.id} type="button" onClick={() => setPick(m.id)} aria-current={m.id === pick ? 'true' : undefined}
                     style={{ textAlign: 'left', padding: '7px 9px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
-                      background: m.id === pick ? 'var(--wk-brand-tint)' : 'transparent', color: m.id === pick ? 'var(--wk-brand)' : 'var(--ink)', fontWeight: m.id === pick ? 700 : 500 }}>
+                      background: m.id === pick ? 'var(--wk-brand-tint)' : 'transparent', color: m.id === pick ? 'var(--wk-brand-ink)' : 'var(--ink)', fontWeight: m.id === pick ? 700 : 500 }}>
                     {formatDateTime(m.at)}{m.status !== 'scheduled' ? ` · ${MEETING_STATUS[m.status]?.label || m.status}` : ''}
                   </button>
                 ))}

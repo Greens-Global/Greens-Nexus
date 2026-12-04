@@ -17,7 +17,7 @@ import { useManagerInbox } from './useManagerInbox';
 const KIND = { swap: 'Swap', offer: 'Offer', open: 'Open Shift', release: 'Release' };
 const SHOW = 4;
 const span = (a, b) => (!b || b === a ? formatDate(a) : `${formatDate(a)} - ${formatDate(b)}`);
-const LINK = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 700, color: 'var(--wk-brand)' };
+const LINK = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink)' };
 
 // The requests that touch [start, end]: [{ key, group, who, what, wait }],
 // needs-you first, then soonest. `wait` = '' when it is yours to decide.
