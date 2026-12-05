@@ -11977,6 +11977,9 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 
 .tk-move-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0 4px; flex-wrap: wrap; }
 .tk-move-keys { display: flex; align-items: center; gap: 16px; margin-left: auto; border: 0; background: none; padding: 2px 0; color: var(--nx-faint); cursor: pointer; border-radius: 6px; }
+.tk-move-week { border: 0; background: none; padding: 2px 0; color: var(--nx-faint); cursor: pointer; border-radius: 6px; text-align: left; }
+.tk-move-week:hover { color: var(--nx-dim); text-decoration: underline; text-underline-offset: 3px; }
+.tk-move-week:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
 .tk-move-keys:hover { color: var(--nx-dim); }
 .tk-move-keys:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
 .tk-move-keys kbd, .tk-keys kbd {

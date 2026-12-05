@@ -612,6 +612,12 @@ export default function TicketsView() {
   const weekWords = useMemo(() => (movesOn && queue === 'mine' ? weekLine(tickets, moveCtx) : ''), [movesOn, queue, tickets, moveCtx]);
   // Drawn only once there is something to draw - loading, a failed load and
   // an empty queue keep the page's ordinary states.
+  // The week line opens Reports for this person's own tickets (the report
+  // takes the list's assignee filter; Reports is a computer's tab).
+  const openMyReports = useCallback(() => {
+    if (myEmail) setAssigneeFilter(myEmail.toLowerCase());
+    setView('reports');
+  }, [myEmail, setView]);
   const movesShown = movesOn && !firstLoad && visible.length > 0;
   const onPage = movesShown || view === 'reports';
 
@@ -977,7 +983,7 @@ export default function TicketsView() {
           <MoveList groups={moveGroups} summary={moveSummary(moveGroups, moveCtx)} ctx={moveCtx} only={onlyMove} onOnly={setOnlyMove}
             focusedId={ringId} openId={pane ? openId : null} compact={pane} mobile={isMobile}
             onOpen={openTicketFor} onHighlight={pane ? undefined : setFocusId} onNudge={nudge} canAct={canWork}
-            foot={weekWords} onKeys={() => setKeysSheet(true)} />
+            foot={weekWords} onFoot={isMobile ? null : openMyReports} onKeys={() => setKeysSheet(true)} />
         ) : ownerless ? (
           <OwnerlessList rows={ownerless} summary={ownerlessSummary(ownerless, moveCtx)} ctx={moveCtx}
             focusedId={ringId} openId={pane ? openId : null} compact={pane} mobile={isMobile}

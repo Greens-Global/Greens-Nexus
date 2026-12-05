@@ -213,4 +213,18 @@ describe('Unassigned', () => {
     await act(async () => { fireEvent.click(jordan); });
     expect(updateTicket).toHaveBeenCalledWith('u', { assigneeId: 'jordan@example.com', handoffNote: 'Storm damage - Luis is on site until 3.' });
   });
+  it('says the week in one line at the foot and opens Reports for this person from it', async () => {
+    TICKETS = [...DESK,
+      { ...base, id: 'r', code: '000020', subject: 'Reset a badge', status: 'resolved', needsReply: false, createdAt: ago(3), firstResponseAt: ago(2.5), resolvedAt: ago(0), latestComment: null }];   // resolved this instant: in this week on any day
+    render(<TicketsView />);
+    await screen.findByTestId('ticket-moves');
+    const week = document.querySelector('.tk-move-week');
+    expect(week.textContent).toMatch(/^This week: 1 resolved/);
+    fireEvent.click(week);
+    expect(await screen.findByTestId('ticket-reports')).toBeTruthy();
+    expect(activeTab()).toBe('Reports');
+    // The report is this person's: the list's assignee filter went with it.
+    expect(await screen.findByText('Assignee: Avery Cole')).toBeTruthy();
+  });
+
 });

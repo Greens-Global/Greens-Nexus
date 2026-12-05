@@ -197,11 +197,15 @@ const OWNERLESS_KEYS = [['↑ ↓', 'Move'], ['Enter', 'Open'], ['T', 'Take It']
 
 /** The line under a list: what was done this week on the left, the keys on
  *  the right (a computer only - a phone has no keyboard to hint at). */
-export function MoveFoot({ words = '', keys = false, onKeys = null, ownerless = false }) {
+export function MoveFoot({ words = '', onWords = null, keys = false, onKeys = null, ownerless = false }) {
   if (!words && !keys) return null;
   return (
     <div className="tk-move-foot" style={{ fontSize: FS.label, color: NX.faint }}>
-      <span>{words}</span>
+      {/* The week in one quiet line; where Reports is on screen it opens them
+          for this person. */}
+      {words && onWords
+        ? <button type="button" className="tk-move-week" onClick={onWords} title="Open Reports for your tickets" style={{ fontFamily: FONT, fontSize: FS.label }}>{words}</button>
+        : <span>{words}</span>}
       {keys && (
         <button type="button" className="tk-move-keys" onClick={onKeys || undefined} aria-label="Keyboard shortcuts" style={{ fontFamily: FONT, fontSize: FS.label }}>
           {(ownerless ? OWNERLESS_KEYS : KEYS).map(([k, label]) => <span key={k}><kbd>{k}</kbd> {label}</span>)}
@@ -232,7 +236,7 @@ function useRowInView(focusedId) {
  */
 export default function MoveList({
   groups, summary, ctx, only = null, onOnly, focusedId = null, openId = null, compact = false, mobile = false,
-  onOpen, onHighlight, onNudge, canAct = () => true, foot = '', onKeys = null,
+  onOpen, onHighlight, onNudge, canAct = () => true, foot = '', onFoot = null, onKeys = null,
 }) {
   const ref = useRowInView(focusedId);
   const nameOf = ctx.nameOf || (() => '');
@@ -263,7 +267,7 @@ export default function MoveList({
           {groups[m].length > 200 && <div style={{ padding: '8px 0', fontSize: FS.label, color: NX.faint }}>+ {groups[m].length - 200} more - search to narrow down</div>}
         </MoveSection>
       ))}
-      <MoveFoot words={foot} keys={!mobile && !compact} onKeys={onKeys} />
+      <MoveFoot words={foot} onWords={onFoot} keys={!mobile && !compact} onKeys={onKeys} />
     </div>
   );
 }

@@ -138,6 +138,26 @@ describe('My Work tile', () => {
     expect(screen.getAllByLabelText('Unread reply')).toHaveLength(1);
   });
 
+  it('a ticket that is mine to work says whose move it is, in the Tickets list\'s words', async () => {
+    apiMock.getMyWork.mockResolvedValue(shape({ today: [
+      ticket('a', '2026-10-08', { working: true, needsReply: true, view: 'tickets' }),
+      ticket('b', '2026-10-08', { working: true, needsReply: false, status: 'in_progress', statusLabel: 'In Progress', view: 'tickets' }),
+      ticket('c', '2026-10-08', { working: true, needsReply: false, status: 'waiting_user', statusLabel: 'Waiting for User', followUpDue: false, view: 'tickets' }),
+      ticket('d', '2026-10-08', { working: true, needsReply: false, status: 'waiting_user', statusLabel: 'Waiting for User', followUpDue: true, view: 'tickets' }),
+      // One I only raised keeps its status word.
+      ticket('e', '2026-10-08', { working: false, needsReply: true }),
+    ] }));
+    render(<MyWork />);
+    const words = async (id) => (await screen.findByRole('button', { name: `Open Ticket ${id}` })).textContent;
+    expect(await words('a')).toContain('Your Move');
+    expect(await words('b')).toContain('In Progress');
+    expect(await words('c')).toContain('Waiting');
+    expect(await words('c')).not.toContain('Waiting for User');
+    expect(await words('d')).toContain('Your Move');
+    expect(await words('e')).toContain('Open');
+    expect(await words('e')).not.toContain('Your Move');
+  });
+
   it('opens a task in Tasks and a ticket where it lives, leaving the pending note', async () => {
     apiMock.getMyWork.mockResolvedValue(shape({
       today: [task('t1', '2026-10-08'), ticket('k1', '2026-10-08', { view: 'tickets' })],
