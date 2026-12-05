@@ -6382,3 +6382,5 @@ from routers import records as records_router  # noqa: E402 - no table: reads ov
 app.include_router(records_router.router)  # GET /records/search, /records/resolve: the one list of record kinds (Neil, 12/05/2026, One Record Reference)
 from routers import vendor_book as vendor_book_router  # noqa: E402 - no table: Intacct's vendors for the pickers
 app.include_router(vendor_book_router.router)  # GET /vendor-book/find, /papers, /{id}/work: one vendor picker for tickets, properties and purchase requests (Neil, 12/05/2026, One Vendor)
+from routers import person_holds as person_holds_router  # noqa: E402 - no table: reads over person_holds.py
+app.include_router(person_holds_router.router)  # GET /person-holds/{id}, /me, /away: one list of what a person holds (Neil, 12/05/2026, One Person)

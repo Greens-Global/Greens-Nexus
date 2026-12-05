@@ -15,6 +15,7 @@ import { NX, FONT, chip, btn, input as inputStyle } from '../tasks/theme';
 import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
 import { Avatar, PriorityChip, Modal, PersonSelect, usePeople, useIsMobile } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
+import AwayHint from '../components/AwayHint';
 import { dialog as appDialog } from '../ui/dialog';
 import {
   fmtDate, TICKET_TYPE_META, TICKET_TYPE_ORDER, TYPE_FIELDS,
@@ -34,7 +35,7 @@ import {
 } from './TicketAtoms';
 import TicketOpening, { TicketNotFound } from './TicketOpening';
 import { PropertySelect } from './PropertySelect';
-import { TicketPropertyDetail } from './TicketPropertyFields';
+import { TicketPropertyDetail, alsoOpenHere } from './TicketPropertyFields';
 import { TicketMapSpotCard } from './TicketMapSpot';
 import { uploadTicketEvidence } from './evidenceUpload';
 import { groupTakesProperty } from './propertyMeta';
@@ -55,6 +56,7 @@ import { TicketActionDialog } from './TicketActionDialog';
 import { TicketTasks, TicketLinks, SatisfactionCard, CsatWidget } from './TicketDrawerCards';
 import { TicketConversation } from './TicketConversation';
 import { STOP_VOICE_FIRST } from '../lib/voice';
+import { openRecord } from '../lib/recordKinds';
 import { TicketAttachments } from './TicketAttachments';
 import { TicketActivity } from './TicketActivity';
 import TicketJobAction from './TicketJobAction';
@@ -755,6 +757,8 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
                   external={!!personById.get((v.assigneeId || '').toLowerCase())?.external} myEmail={myEmail} size="sm" />
               )}
             </div>
+            {/* "Priya is away through 12/12" - approved time off, the dates only, never a block (12/05/2026). */}
+            {canWorking && !['resolved', 'closed'].includes(v.status) && <AwayHint emails={v.assigneeId} me={myEmail} nameOf={nameOf} />}
           </div>
         )}
         </>)}
@@ -865,7 +869,8 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           </div>
         )}
         {/* Unit + View Property (Ops review, Oct 20) - TicketPropertyFields.jsx. */}
-        {!confidential && <TicketPropertyDetail v={v} canEdit={fullAccess} stage={stage} style={sel} />}
+        {!confidential && <TicketPropertyDetail v={v} canEdit={fullAccess} stage={stage} style={sel}
+          others={alsoOpenHere(v, tickets)} onOpenTicket={(id) => openRecord(`ticket:${id}`)} />}
         {/* Derived from the application by the server, and re-derived whenever
             it changes. A manager can still override it here for an app the
             directory has mapped wrongly - correcting the mapping itself is a

@@ -71,6 +71,7 @@ import { FieldHistoryContext, useHistoryCtx } from './fieldHistoryContext';
 import { groupFieldChanges, historyFieldName } from './fieldHistory';
 import { STOP_VOICE_FIRST } from '../lib/voice';
 import LocalTimeHint from '../components/LocalTimeHint';
+import AwayHint from '../components/AwayHint';
 
 // A box someone types in - what Escape is looked at against (the drawer below).
 const TYPING_BOX = 'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
@@ -1565,6 +1566,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
             onChange={(list) => patch({ assigneeIds: list })} placeholder="Unassigned" />
           {/* "It is 9:40 PM for Priya" - only when it is outside their hours (11/13/2026). */}
           <LocalTimeHint emails={taskAssignees(task)} me={myEmail} />
+          <AwayHint emails={taskAssignees(task)} due={task.completed ? '' : task.dueOn} me={myEmail} />
           {/* Message / Call each assignee on Teams (Frontline Reach, 11/02/2026):
               the first name before each pair, so three assignees are not six
               identical icons; only people in Nexus People, never yourself. */}

@@ -4137,3 +4137,13 @@ api.vendorBookMe = () => cachedGet('/vendor-book/me', 300_000);
 api.findVendors = (q) => req(`/vendor-book/find?q=${encodeURIComponent(q)}`);
 api.getVendorPapers = (ids = []) => req(`/vendor-book/papers?ids=${encodeURIComponent((ids || []).join(','))}`);
 api.getVendorWork = (id) => req(`/vendor-book/${encodeURIComponent(id)}/work`);
+
+// One Person (Neil, 12/05/2026, the integration pass - backend/person_holds.py).
+// What Nexus has handed a person, each row from its own module: read by the
+// person, HR for them and their manager line. `leavePersonGroups` is
+// Offboard's Remove From Access Groups (an Administrator's press and hold);
+// `getAwayOn` says who has approved time off over a day - the dates only.
+api.getPersonHolds = (eid) => req(`/person-holds/${encodeURIComponent(eid)}`);
+api.getMyHolds = () => req('/person-holds/me');
+api.leavePersonGroups = (eid) => req(`/person-holds/${encodeURIComponent(eid)}/leave-groups`, { method: 'POST' });
+api.getAwayOn = (emails = [], day = '') => req(`/person-holds/away?emails=${encodeURIComponent((emails || []).join(','))}&on=${encodeURIComponent(day)}`);

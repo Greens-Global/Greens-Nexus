@@ -9,6 +9,8 @@ import { STAGE_FORM, baseStage } from '../../lib/stages.js';
 import { editGuard } from '../../lib/editGuard.js';
 import { deriveType } from '../../lib/portfolioCards.js';
 import { ContactCell } from '../shared/ContactCell.jsx';
+import { isManagerLabel } from '../../lib/managerPeople.js';
+import { api } from '../../../api.js';
 import { MultiDateInput, toIsoDay } from '../shared/FieldInput.jsx';
 import { companyIdOf, companyName, companyOptions } from '../../lib/companies.js';
 import { egnyteFolderOf } from '../../lib/egnyteFolder.js';
@@ -66,6 +68,14 @@ const listWords = (items) => (items.length <= 1 ? items.join('') : `${items.slic
 export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveContact, onOpenLead, onFlag, onFillIn, companies = [], canClearCompany = false, egnyteLocked = false, places = null }) {
   const flagMap = new Map((asset.reviewFlags || []).map((x) => [(x.g || '') + '~#~' + (x.f || ''), x.reason || '']));
   const isProperty = inferAssetKind(asset) === 'property';
+  // Nexus People, for the manager field alone (One Person, 12/05/2026): who the typed name is, and the
+  // names offered while one is typed. The pickers' own cached list; no list, no offer.
+  const [people, setPeople] = useState(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.getPeopleDirectory?.()).then((rows) => { if (live && Array.isArray(rows)) setPeople(rows); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   // Data Gaps chips name the completeness check, not always the row label.
   const FIELD_ALIASES = { 'insurance carrier': 'carrier', 'lot size': 'lot size (sf / acres)' };
   const SECTION_TARGETS = { photos: 'media' };
@@ -272,6 +282,12 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
     <div className="form-input" role="group" aria-label={f.l} style={{ ...inputStyle, display: 'flex', alignItems: 'center' }}>
       <DateField value={toIsoDay(draft[f.l])} onChange={(v) => setField(f.l, v || '')} title={f.l} style={{ flex: 1 }} />
     </div>
+  ) : isManagerLabel(f.l) && people ? (
+    // A typed name, as before - with the names in People offered under it (confirmed on the saved field).
+    <>
+      <input className="form-input" type="text" aria-label={f.l} list="gt-manager-people" value={draft[f.l] ?? ''} onChange={(e) => setField(f.l, e.target.value)} style={inputStyle} />
+      <datalist id="gt-manager-people">{people.filter((x) => !x.external).map((x) => <option key={x.email} value={x.name} />)}</datalist>
+    </>
   ) : (
     <input className="form-input" type="text" aria-label={f.l} value={draft[f.l] ?? ''} onChange={(e) => setField(f.l, e.target.value)} style={inputStyle} />
   );
@@ -436,7 +452,7 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
                     {f.t === 'egnyte' && !empty
                       ? <span style={{ fontSize: 13, color: 'var(--text-primary)', wordBreak: 'break-word' }}>{f.value}</span>
                       : f.contact && !empty
-                        ? <ContactCell name={f.value} label={f.l} contacts={asset.contacts} onSave={onSaveContact} />
+                        ? <ContactCell name={f.value} label={f.l} contacts={asset.contacts} onSave={onSaveContact} people={isManagerLabel(f.l) ? people : null} />
                         : empty
                           ? <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Not filled</span>
                           : <span style={{ fontSize: 13, color: 'var(--text-primary)', wordBreak: 'break-word', fontVariantNumeric: 'tabular-nums' }}>{f.unitLabel ? `${f.value} ${String(f.unitRaw || '').toLowerCase() === 'sf' ? 'sf' : 'acres'}` : f.value}</span>}

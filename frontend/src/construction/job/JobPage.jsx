@@ -19,6 +19,7 @@ import ViewErrorBoundary from '../../components/ViewErrorBoundary';
 import { openNotificationTarget } from '../../lib/openTarget';
 import { formatDate } from '../../lib/datetime';
 import { CARD, LOG_STATUS, PROJECT_STATUS, personName } from '../ui';
+import PersonLink from '../../components/PersonLink';
 import HealthRow from '../HealthRow';
 import EditJobSheet from '../EditJobSheet';
 import Registers from '../Registers';
@@ -262,7 +263,7 @@ function Overview({ project, onTab, money }) {
             {team.map(([label, list]) => (
               <div key={label} style={{ fontSize: 13 }}>
                 <span style={{ fontWeight: 600, color: 'var(--text-secondary)', marginRight: 6 }}>{label}</span>
-                {(list || []).length ? list.map((e) => personName(e, names)).join(', ')
+                {(list || []).length ? list.map((e, i) => <span key={e}>{i > 0 && ', '}<PersonLink email={e}>{personName(e, names)}</PersonLink></span>)
                   : <span style={{ color: 'var(--text-secondary)' }}>{label === 'Managers' ? "None named - the company's managers review" : 'None yet'}</span>}
               </div>
             ))}

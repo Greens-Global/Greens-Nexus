@@ -78,6 +78,7 @@ import { LetterRequestsPanel } from '../components/HrLetters';
 // The person record's tabs (Neil, 11/03/2026) - each edited in place.
 import OverviewTab from '../people/OverviewTab';
 import JobTab from '../people/JobTab';
+import PersonHolds from '../components/PersonHolds';
 import TimeTab from '../people/TimeTab';
 import PayTab from '../people/PayTab';
 import ComplianceTab from '../people/ComplianceTab';
@@ -1196,6 +1197,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
                   <ChecklistSection employee={e} canEdit={canEditChecklist && !isRemoved} myEmail={viewerEmail} toastOk={toastOk} toastErr={toastErr} />
                 </>
               )}
+              {/* One Person (Neil, 12/05/2026): what Nexus has handed them, each row from its own module. */}
+              {!isRemoved && <PersonHolds employeeId={e.id} title="What They Hold" refreshKey={`${eventsKey}-${e.updatedAt || ''}`} />}
             </>
           )}
 

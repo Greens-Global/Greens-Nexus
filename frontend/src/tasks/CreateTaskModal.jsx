@@ -26,6 +26,7 @@ import AddSeveralModal from './AddSeveralModal';
 import { pastedTaskList } from './batchPaste';
 import { labelsInUse } from './labels';
 import LocalTimeHint from '../components/LocalTimeHint';
+import AwayHint from '../components/AwayHint';
 import { NX, FONT, input, btn, PRIORITY_META, PRIORITY_ORDER } from './theme';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -430,6 +431,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       </div>
       {/* "It is 9:40 PM for Priya" - only when it is outside their hours (11/13/2026). */}
       <LocalTimeHint emails={form.assigneeIds} me={myEmail} />
+      {/* "Priya is away 12/08 to 12/12, over this due date" - approved time off only, never a block (12/05/2026). */}
+      <AwayHint emails={form.assigneeIds} due={form.dueOn} me={myEmail} />
     </div>
   );
   const collaboratorsField = (

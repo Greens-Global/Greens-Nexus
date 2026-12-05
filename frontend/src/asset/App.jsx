@@ -21,6 +21,7 @@ import { exportPortfolioCsv } from './lib/portfolioCsv.js';
 import { useTabSignals } from './lib/tabSignals.js';
 import { useOpenAtTop } from './lib/openAtTop.js';
 import { patchAssetRow } from './lib/assetPatch.js';
+import { isManagerLabel } from './lib/managerPeople.js';
 import { unlinkedProperties } from './lib/ledgerMatch.js';
 import { facilityIdOf, facilityName, joinIds, siteIdsOf, siteNames, splitIds, useAssetPlaces } from './lib/places.js';
 import { usePropertyPlace } from './lib/propertyPlace.js';
@@ -362,7 +363,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
   /** The register's bulk line: Set Company / Set Asset Manager / Set Stage on the selected
    *  properties (and their linked parcels) - one row save and one Activity entry per asset. */
-  const bulkSet = useCallback((ids, field, value) => {
+  const bulkSet = useCallback((ids, field, value, person = null) => {
     const names = companyList.companies;
     // [{ id, patch, change }] for every asset the choice would change.
     const plan = (props) => {
@@ -371,7 +372,17 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       return props.filter((p) => pick.has(p.id) && !p.deleted).map((p) => {
         const isProp = inferAssetKind(p) === 'property';
         if (field === 'company') return companyIdOf(p) === value ? null : { id: p.id, patch: { companyId: value }, change: { field: 'Company', from: companyName(names, companyIdOf(p)), to: companyName(names, value) } };
-        if (field === 'manager') return String(p.manager || '') === value ? null : { id: p.id, patch: { manager: value }, change: { field: isProp ? 'PM / Asset Manager' : 'Assigned to / Operator', from: p.manager || '', to: value } };
+        if (field === 'manager') {
+          // A person picked from People (One Person, 12/05/2026) goes on with their email on the
+          // manager's contact, so the asset names a person and not only a name.
+          const label = isProp ? 'PM / Asset Manager' : 'Assigned to / Operator';
+          const key = normLabel(label);
+          const had = String(p.contacts?.[key]?.email || '').toLowerCase();
+          const email = String(person?.email || '').toLowerCase();
+          if (String(p.manager || '') === value && (!email || had === email)) return null;
+          const contacts = email ? { ...(p.contacts || {}), [key]: { ...(p.contacts?.[key] || {}), email: person.email } } : null;
+          return { id: p.id, patch: { manager: value, ...(contacts ? { contacts } : {}) }, change: { field: label, from: p.manager || '', to: value } };
+        }
         return String(p.devStage || '') === value ? null : { id: p.id, patch: { devStage: value }, change: { field: isProp ? 'Development Stage' : 'Status', from: p.devStage || '', to: value } };
       }).filter(Boolean);
     };
@@ -584,14 +595,19 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
   // --- Field-level operations (spec sheet, contacts, flags, privacy, multi-tenant units) -----
 
-  const saveContact = (label, info) => {
+  // `name` comes only from the manager field's Pick From People (One Person, 12/05/2026): the
+  // person's name goes on the asset with their email on the contact, in one row save.
+  const saveContact = (label, info, name) => {
     setStore((s) => {
       const props = [...s.properties];
       const idx = props.findIndex((p) => p.id === activeId);
       if (idx < 0) return s;
       const asset = props[idx];
-      props[idx] = { ...asset, contacts: { ...(asset.contacts || {}), [normLabel(label)]: info } };
-      return appendLog({ ...s, properties: props }, makeLogEntry({ section: 'Property', property: asset.name, propertyId: activeId, action: 'edited', item: `Contact - ${label}`, changes: [] }));
+      const renamed = name && isManagerLabel(label) && String(asset.manager || '') !== name;
+      const base = renamed ? patchAssetRow(asset, { manager: name }) : asset;
+      props[idx] = { ...base, contacts: { ...(asset.contacts || {}), [normLabel(label)]: info } };
+      return appendLog({ ...s, properties: props }, makeLogEntry({ section: 'Property', property: asset.name, propertyId: activeId, action: 'edited', item: `Contact - ${label}`,
+        changes: renamed ? [{ field: label, from: asset.manager || '', to: name }] : [] }));
     });
   };
 

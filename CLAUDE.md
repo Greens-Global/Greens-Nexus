@@ -307,6 +307,38 @@ keep the diff minimal.
   expected cost and property (the ticket picker's properties,
   `property_links.require_linkable`). A new place that names a vendor uses
   `VendorPick` and `clean_pick` - never a second picker or a typed-only box.
+- **One Person (Neil, 12/05/2026, `backend/person_holds.py`,
+  `components/PersonHolds.jsx`, plan
+  https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** What Nexus has handed
+  a person is ONE list, each row from its own module: direct reports, the
+  settings that name them (the 11/14 `roles_held`), open tasks, tickets
+  ASSIGNED to them (never an Ask HR ticket, never the ones they raised),
+  assigned training, items, the assets that name them Asset Manager
+  (`equipment_reminders.asset_manager_email`, the row's own answer), live
+  construction jobs, workflows that run as them, Knowledge Base pages they
+  own and access groups. A new kind of thing a person can hold registers a
+  `@holds` there - never a second "what does this person have" query. A row
+  is a count in words and a way in; a thing is NAMED only where the reader
+  could open it in its own module (a job behind the wall is counted, not
+  named; a private asset is not there). Never in it: logins, pay. Read by the
+  person, HR for them and their manager line (`may_read`; anyone else gets
+  "not found"), on the person record's Job tab and in Offboard's review -
+  the same component, so the two never disagree; a source that fails is
+  named ("Couldn't load Tickets"). Nothing changes by itself: Offboard's
+  Remove From Access Groups is an Administrator's press and hold, one group
+  at a time through Roles & Access's own route and checks, never a job role
+  (Change Role), never under Act As. The away line
+  (`components/AwayHint.jsx`, `GET /person-holds/away`) sits under a task's
+  and a ticket's assignee beside the local-time line: approved whole-day time
+  off or leave over the due date (today when there is none), the DATES only -
+  never the type or the note - muted, never a block. An asset's PM / Asset
+  Manager stays a typed name; the contact beside it carries the person's
+  email once someone presses Confirm It Is Them or picks from People
+  (`asset/lib/managerPeople.js`, `ContactCell`, the bulk Set Asset Manager) -
+  the match is offered, never applied by itself. A name that opens a person's
+  card is `components/PersonLink.jsx` (plain words unless People knows the
+  email). A ticket's property shows "Also open here" from the tickets already
+  in hand (`alsoOpenHere`) - never a new read.
 - **Live tickets and kept replies** (11/13/2026): a ticket change pings
   `task_events` with `kind="ticket"` and nothing else (`ticket_events.py`,
   SessionLocal hooks in `database.py`, after commit, in a thread, one a
