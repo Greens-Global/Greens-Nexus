@@ -1,0 +1,177 @@
+/* The ticket screen on a computer (Neil, 12/05/2026): the conversation on the
+   left, the details in a column on the right, ONE raised surface - the reply
+   box. No boxes around sections, no pills around a state, no colored bars:
+   hierarchy is type size and weight, whitespace and hairlines (the 11/17/2026
+   rule). Every size is on the type scale (--fs-*).
+   `.tks` is the popup; `.tks.is-pane` the desk's side pane (smaller title,
+   narrower details); `.tks.is-narrow` a pane too narrow for two columns - the
+   details sit under a Details toggle. */
+.tks { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: var(--nx-surface); color: var(--nx-ink); font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+.tks button { font-family: inherit; }
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+.tks-head { flex: none; padding: 14px 20px 18px 32px; border-bottom: 1px solid var(--nx-border); }
+.tks-meta { display: flex; align-items: center; gap: 4px; min-height: 30px; font-size: var(--fs-body); color: var(--nx-dim); }
+.tks-meta-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-meta-words b { font-weight: 500; color: var(--nx-dim); }
+.tks-pos { color: var(--nx-dim); white-space: nowrap; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.tks-ico { width: 30px; height: 30px; display: inline-grid; place-items: center; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--nx-dim); cursor: pointer; }
+.tks-ico:hover:not(:disabled), .tks-ico[aria-expanded="true"] { background: var(--nx-hover); color: var(--nx-ink); }
+.tks-ico:disabled { opacity: .4; cursor: default; }
+.tks-title { margin: 6px 0 0; font-size: var(--fs-page); line-height: 1.22; font-weight: 700; letter-spacing: -.022em; color: var(--nx-ink); overflow-wrap: anywhere; }
+.tks-state { margin: 8px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-read); line-height: 1.45; color: var(--nx-dim); }
+.tks-state b { font-weight: 600; color: var(--nx-ink); }
+.tks-state .tks-ok { color: var(--ok-fg); font-weight: 600; }
+.tks-state .tks-now { color: var(--wk-live-ink); font-weight: 600; }
+.tks-state .tks-late { color: var(--bad-fg); font-weight: 600; }
+.tks-quiet { margin: 6px 0 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); color: var(--nx-dim); }
+.tks-quiet b { font-weight: 600; color: var(--nx-ink); }
+
+/* ── The two columns ────────────────────────────────────────────────────── */
+.tks-body { flex: 1; min-height: 0; display: flex; }
+.tks-thread { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.tks-msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 32px 8px; display: flex; flex-direction: column; gap: 20px; }
+.tks-lead { display: flex; flex-direction: column; gap: 12px; }
+.tks-lead:empty { display: none; }
+
+.tks-day { display: flex; align-items: center; gap: 14px; font-size: var(--fs-label); color: var(--nx-faint); }
+.tks-day::before, .tks-day::after { content: ""; flex: 1; height: 1px; background: var(--nx-border2); }
+.tks-day.is-new { color: var(--ok-fg); font-weight: 600; }
+.tks-day.is-new::before, .tks-day.is-new::after { background: color-mix(in srgb, var(--ok-fg) 35%, transparent); }
+
+.tks-msg { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 14px; }
+.tks-msg-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-height: 20px; }
+.tks-who { font-size: var(--fs-body); font-weight: 600; color: var(--nx-ink); }
+.tks-when { font-size: var(--fs-label); color: var(--nx-faint); }
+.tks-note-mark { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-label); color: var(--nx-dim); }
+.tks-msg-x { margin-left: auto; border: 0; background: transparent; padding: 2px; color: var(--nx-faint); cursor: pointer; border-radius: 6px; opacity: 0; align-self: center; }
+.tks-msg:hover .tks-msg-x, .tks-msg-x:focus-visible { opacity: 1; }
+.tks-msg-x:hover { color: var(--nx-ink); background: var(--nx-hover); }
+@media (hover: none) { .tks-msg-x { opacity: 1; } }
+.tks-msg-body { margin-top: 2px; font-size: var(--fs-read); line-height: 1.6; color: var(--nx-ink); max-width: 68ch; overflow-wrap: anywhere; }
+.tks-msg-body > :first-child { margin-top: 0; }
+.tks-msg-body > :last-child { margin-bottom: 0; }
+.tks-msg.is-note .tks-msg-body { color: var(--nx-dim); }
+.tks-shots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tks-shots a { display: block; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid var(--nx-border); }
+.tks-shots img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tks-textlink { border: 0; background: transparent; padding: 0; font-size: var(--fs-body); font-weight: 600; color: var(--ok-fg); cursor: pointer; }
+.tks-textlink:hover { text-decoration: underline; }
+.tks-textlink.is-quiet { color: var(--nx-dim); font-weight: 500; }
+
+.tks-ev { display: flex; align-items: center; gap: 8px; padding-left: 46px; font-size: var(--fs-label); color: var(--nx-faint); }
+.tks-ev svg { flex: none; }
+.tks-empty { padding-left: 46px; font-size: var(--fs-body); color: var(--nx-faint); }
+
+/* After Send and Wait / Resolve: one quiet line under the new message. */
+.tks-sent { padding-left: 46px; font-size: var(--fs-body); line-height: 1.6; color: var(--nx-dim); }
+.tks-sent b { color: var(--ok-fg); font-weight: 600; }
+.tks-sent svg { vertical-align: -3px; color: var(--ok-fg); margin-right: 6px; }
+.tks-sent-next { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.tks-sent-next button { border: 0; background: transparent; padding: 0; font-size: var(--fs-body); font-weight: 600; color: var(--nx-ink); cursor: pointer; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-sent-next button:hover { text-decoration: underline; }
+.tks-kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px solid var(--nx-border); border-bottom-width: 2px; border-radius: 5px; background: var(--nx-surface); color: var(--nx-dim); font-size: var(--fs-meta); font-weight: 500; line-height: 15px; text-align: center; }
+
+/* The resolution, as the thread's last word. */
+.tks-res { padding-left: 46px; font-size: var(--fs-body); line-height: 1.55; color: var(--nx-dim); }
+.tks-res-head { color: var(--ok-fg); font-weight: 600; }
+.tks-res-head svg { vertical-align: -3px; margin-right: 6px; }
+.tks-res-note { margin: 4px 0 0; font-size: var(--fs-read); line-height: 1.6; color: var(--nx-ink); white-space: pre-wrap; max-width: 68ch; }
+.tks-res-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+/* ── The reply box: the one raised surface ──────────────────────────────── */
+.tks-compw { flex: none; padding: 10px 32px 22px; }
+.tks-comp { border: 1px solid var(--nx-border); border-radius: 12px; background: var(--nx-surface); box-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 14px 30px -20px rgba(16, 24, 40, .28); transition: border-color .13s, box-shadow .13s; }
+.tks-comp:focus-within { border-color: var(--nx-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--nx-primary) 14%, transparent), 0 14px 30px -20px rgba(16, 24, 40, .28); }
+.tks-modes { display: flex; align-items: center; gap: 20px; padding: 10px 14px 0; }
+.tks-mode { border: 0; background: transparent; padding: 4px 0 6px; font-size: var(--fs-body); font-weight: 500; color: var(--nx-dim); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.tks-mode:hover { color: var(--nx-ink); }
+.tks-mode[aria-pressed="true"] { color: var(--nx-ink); font-weight: 600; border-bottom-color: var(--nx-ink); }
+.tks-to { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); color: var(--nx-dim); }
+.tks-to b { font-weight: 500; color: var(--nx-ink); }
+.tks-box { padding: 0 2px; }
+.tks-box .nx-rich { font-size: var(--fs-read); line-height: 1.6; }
+.tks-status { padding: 4px 14px 0; font-size: var(--fs-label); color: var(--nx-dim); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tks-status.is-bad { color: var(--bad-fg); }
+.tks-crow { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 8px 8px; }
+.tks-tool { height: 32px; min-width: 32px; padding: 0 7px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--nx-dim); font-size: var(--fs-body); font-weight: 500; cursor: pointer; }
+.tks-tool:hover:not(:disabled), .tks-tool[aria-pressed="true"], .tks-tool[aria-expanded="true"] { background: var(--nx-hover); color: var(--nx-ink); }
+.tks-tool:disabled { opacity: .5; cursor: default; }
+.tks-tool.is-on { color: var(--bad-fg); }
+.tks-grow { flex: 1; min-width: 8px; }
+.tks-btn { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; border: 1px solid var(--nx-border); background: var(--nx-surface); color: var(--nx-ink); font-size: var(--fs-body); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tks-btn:hover:not(:disabled) { background: var(--nx-hover); }
+.tks-btn.is-primary { background: var(--nx-primary); border-color: var(--nx-primary); color: #fff; }
+.tks-btn.is-primary:hover:not(:disabled) { background: var(--nx-primary); filter: brightness(.94); }
+.tks-btn:disabled { opacity: .5; cursor: default; }
+.tks-btn .tks-hint { font-size: var(--fs-meta); font-weight: 500; opacity: .8; }
+.tks-outcome { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-body); color: var(--nx-dim); margin-right: 6px; }
+.tks-resolve-extra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 14px 4px; font-size: var(--fs-label); color: var(--nx-dim); }
+.tks-resolve-extra input { height: 30px; padding: 0 9px; border: 1px solid var(--nx-border); border-radius: 8px; background: var(--nx-surface); color: var(--nx-ink); font: inherit; font-size: var(--fs-body); min-width: 0; }
+.tks-menu { min-width: 220px; padding: 4px; background: var(--nx-surface); border: 1px solid var(--nx-border); border-radius: 10px; box-shadow: 0 2px 6px rgba(16, 24, 40, .06), 0 24px 48px -16px rgba(16, 24, 40, .24); }
+.tks-menu-row { width: 100%; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--nx-ink); font-family: inherit; font-size: var(--fs-body); font-weight: 500; text-align: left; cursor: pointer; text-decoration: none; }
+.tks-menu-row:hover { background: var(--nx-hover); }
+.tks-menu-row svg { color: var(--nx-dim); flex: none; }
+.tks-menu-sep { height: 1px; margin: 4px 6px; background: var(--nx-border2); }
+
+/* ── The details column: no boxes, hairlines between its parts ───────────── */
+.tks-det { flex: none; width: 284px; min-height: 0; overflow-y: auto; border-left: 1px solid var(--nx-border); padding: 20px 24px 28px 22px; font-size: var(--fs-body); }
+.tks-f { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.tks-f.is-top { align-items: flex-start; }
+.tks-f.is-top > .tks-fl { padding-top: 9px; }
+.tks-fl { flex: none; width: 88px; font-size: var(--fs-label); color: var(--nx-dim); }
+.tks-fv { flex: 1; min-width: 0; font-weight: 500; color: var(--nx-ink); }
+.tks-fv.is-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* A field reads as its value - words, not a row of boxes. The picker's frame
+   comes up when the pointer or the keyboard reaches it. (The pickers style
+   themselves inline, hence the !important.) */
+.tks-det > .tks-f > .tks-fv > div > button,
+.tks-det > .tks-f > .tks-fv > div > div > button { width: 100%; border-color: transparent !important; background: transparent !important; box-shadow: none !important; transition: border-color .12s var(--ease-out, ease), background-color .12s var(--ease-out, ease); }
+.tks-det > .tks-f > .tks-fv > div > button:hover,
+.tks-det > .tks-f > .tks-fv > div > div > button:hover,
+.tks-det > .tks-f > .tks-fv > div > button:focus-visible,
+.tks-det > .tks-f > .tks-fv > div > div > button:focus-visible,
+.tks-det > .tks-f > .tks-fv > div > button[aria-expanded="true"],
+.tks-det > .tks-f > .tks-fv > div > div > button[aria-expanded="true"] { border-color: var(--nx-border) !important; background: var(--nx-surface) !important; }
+.tks-plain { display: flex; align-items: center; gap: 7px; min-height: 34px; overflow-wrap: anywhere; }
+.tks-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.tks-due { padding: 2px 0 6px 96px; }
+.tks-due-cap { margin-top: 5px; font-size: var(--fs-label); color: var(--nx-dim); }
+.tks-sep { height: 1px; background: var(--nx-border2); margin: 14px 0; }
+.tks-who2 { display: flex; align-items: center; gap: 12px; }
+.tks-who2-words { flex: 1; min-width: 0; }
+.tks-who2-name { font-size: var(--fs-title); font-weight: 600; color: var(--nx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-who2-role { font-size: var(--fs-label); color: var(--nx-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-dl { margin-top: 8px; font-size: var(--fs-label); line-height: 1.55; color: var(--nx-dim); }
+.tks-dl b { font-weight: 600; color: var(--nx-ink); }
+.tks-dl button { border: 0; background: transparent; padding: 0; font: inherit; color: var(--nx-dim); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--nx-border); text-underline-offset: 3px; }
+.tks-dl button:hover { color: var(--nx-ink); }
+.tks-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; border: 0; background: transparent; padding: 6px 0; font-size: var(--fs-body); font-weight: 500; color: var(--nx-dim); cursor: pointer; }
+.tks-more:hover { color: var(--nx-ink); }
+.tks-more svg { transition: transform .13s; }
+.tks-more[aria-expanded="true"] svg { transform: rotate(90deg); }
+.tks-morebody { padding-top: 8px; }
+.tks-h { margin: 18px 0 8px; font-size: var(--fs-body); font-weight: 600; color: var(--nx-ink); }
+.tks-h:first-child { margin-top: 4px; }
+.tks-solved-title { font-size: var(--fs-body); font-weight: 600; color: var(--nx-ink); margin: 0 0 8px; }
+.tks-solved-subject { font-size: var(--fs-body); font-weight: 600; color: var(--nx-ink); line-height: 1.45; }
+.tks-solved-note { margin: 2px 0 6px; font-size: var(--fs-label); line-height: 1.55; color: var(--nx-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ── The side pane: the same screen, smaller ─────────────────────────────── */
+.tks.is-pane .tks-head { padding: 10px 12px 14px 20px; }
+.tks.is-pane .tks-title { font-size: var(--fs-section); letter-spacing: -.012em; }
+.tks.is-pane .tks-state { font-size: var(--fs-body); margin-top: 6px; }
+.tks.is-pane .tks-msgs { padding: 18px 20px 8px; }
+.tks.is-pane .tks-compw { padding: 8px 20px 16px; }
+.tks.is-pane .tks-det { width: 264px; padding: 16px 18px 24px 18px; }
+.tks.is-pane .tks-to, .tks.is-pane .tks-hint, .tks.is-pane .tks-tool-word { display: none; }
+.tks-details-toggle { display: none; }
+.tks.is-narrow .tks-details-toggle { display: inline-flex; }
+.tks.is-narrow .tks-body { flex-direction: column; }
+.tks.is-narrow .tks-det { display: none; width: auto; border-left: 0; flex: 1; padding: 16px 20px 24px; }
+.tks.is-narrow.show-details .tks-det { display: block; }
+.tks.is-narrow.show-details .tks-thread { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tks-comp, .tks-more svg { transition: none; }
+}

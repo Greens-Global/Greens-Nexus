@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 // A computer: the browser can record a screen (Record Screen hides where it cannot - a phone, Oct 30 2026).
 if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: { getDisplayMedia: () => {} }, configurable: true });
@@ -65,18 +65,22 @@ describe('Ticket list width', () => {
   });
 });
 
+// On the 12/05/2026 ticket screen the reply box is always there and its
+// paperclip opens one menu: a file, a screen recording, a voice note.
 describe('Conversation can record and attach again', () => {
-  it('offers Record Screen and Upload Attachment under the reply', async () => {
+  it('offers Record Screen and Attach File from the reply box', async () => {
     render(<TicketDrawer ticketId="t1" onClose={vi.fn()} initialTab="conversation" />);
-    expect(await screen.findByRole('button', { name: /Record Screen/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Upload Attachment/ })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Attach' }));
+    expect(await screen.findByRole('menuitem', { name: /^Record Screen$/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /Attach File/ })).toBeTruthy();
     expect(screen.getByText(/Saved to Attachments and linked in your reply/)).toBeTruthy();
   });
 
   it('follows the type: a feature request attaches files but does not record', async () => {
     render(<TicketDrawer ticketId="t2" onClose={vi.fn()} initialTab="conversation" />);
-    expect(await screen.findByRole('button', { name: /Upload Attachment/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Record Screen/ })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Attach' }));
+    expect(await screen.findByRole('menuitem', { name: /Attach File/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Record Screen/ })).toBeNull();
   });
 });
 
