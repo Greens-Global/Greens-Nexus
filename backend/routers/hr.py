@@ -6241,6 +6241,11 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             m365["nexusSessions"] = dropped
         except Exception as e:
             print(f"[hr] Nexus session revoke failed for {row.id}: {e}")
+    # Leaving shuts the door at the next request, coming back opens it - not
+    # a minute later (auth._external_record keeps its answer for 60 seconds).
+    if did_change and row.work_email and "offboarded" in (body.status, prev_status):
+        import auth
+        auth.invalidate_external_cache(row.work_email)
     if did_change and row.m365_id and body.status in ("active", "onboarding") \
             and prev_status in ("inactive", "offboarded"):
         # Coming back from inactive/left - restore sign-in (best-effort). Only

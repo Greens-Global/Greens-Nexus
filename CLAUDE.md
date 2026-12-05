@@ -158,6 +158,12 @@ keep the diff minimal.
   or 424, never 401: a 401 the app does not recognize is sent again with a
   fresh token and then leaves the page for Microsoft sign-in.
   `test_session_401.py` pins the wording.
+- **A person who left cannot sign in** (12/05/2026, `auth.apply_external_policy`,
+  `test_left_person_sign_in.py`): Offboard ends a leaver's sessions, and the
+  identity gate now refuses the NEXT Microsoft sign-in too - a 403, never a
+  401 - when EVERY People row for the address says Left (a rehire's new row
+  lets them in). Inactive is unchanged, and so is an address with no People
+  row. An Act As session already running on them stays the actor's to end.
 - Photo URLs from clients must pass `_validate_photo_url` (Supabase storage only).
 - **Evidence buckets are PRIVATE** (Sep 22): `checkout-photos`, `item-photos`,
   `return-photos`, `ticket-evidence`, `qa-evidence`, `task-files`,
