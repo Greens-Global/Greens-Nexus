@@ -25,6 +25,8 @@ never re-derives it:
              kb_core.signoff_state             policies waiting for sign-off
   passwords  vault_review.due_for              logins whose yearly "who can open
                                                it - still right?" check is due
+  dailylog   construction_field.owed_logs      yesterday's daily log on a job,
+                                               the morning reminder's own rule
 
 Left out on purpose: a decision on someone ELSE's request stays in Approvals
 (a manager's queue is not a to-do list), and a form is something a person
@@ -239,3 +241,24 @@ def _passwords(db: Session, user: dict, me: str, ctx: dict) -> list:
                  link={"view": "credvault", "sub": f"cred-{c.id}"}, cta="Check Access",
                  detail="Once a year the owner checks who can open each login.")
             for c in vault_review.due_for(db, me, ctx.get("today"))]
+
+
+# ── Construction (construction_field.owed_logs - the morning reminder's rule) ─
+
+_daily_log_cache = cache.TTLCache("my_work_daily_log", ttl=300)
+
+
+@source("dailylog", "Daily Logs")
+def _daily_log(db: Session, user: dict, me: str, ctx: dict) -> list:
+    """Yesterday's daily log on a job where the caller is the one the morning
+    reminder asks (Neil, 12/04/2026, construction plan Round Two). Gone as
+    soon as a log is filed (within the cache's five minutes)."""
+    import construction_field
+
+    def load():
+        return [item("dailylog", f"{p.id}:{day}", title=f"File the Daily Log for {construction_field._us(day)}",
+                     where=p.name or "Job", due_on=day, status="todo", status_label="Not Filed", priority="high",
+                     link={"view": "ops", "sub": f"activity:{p.id}"}, cta="File the Log",
+                     detail="The crew worked here and no daily log was filed.")
+                for p, day in construction_field.owed_logs(db, me)]
+    return [dict(r) for r in _daily_log_cache.get_or_load(me, load)]

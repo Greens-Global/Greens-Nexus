@@ -28,6 +28,8 @@ import { JOB_TYPE, PUNCH_STATE, jobTabs, tabFor, useLoad } from '../lib/job';
 import PunchTab from './PunchTab';
 import FieldTab from './FieldTab';
 import MoneyLine from './MoneyLine';
+import StageOffer from './StageOffer';
+import FactsOffer from './FactsOffer';
 import { useJobMoney } from '../lib/money';
 import { prefetchJob } from '../constructionOffline';
 import PageTrail, { useTrailCrumbs } from '../../components/PageTrail';
@@ -48,6 +50,9 @@ const MoneyTab = lazy(() => import('./MoneyTab'));
 const FillForm = lazy(() => import('../../forms/FillForm'));
 const tabWait = <SkeletonBlocks count={3} height={120} borderRadius={12} />;
 
+const PropertyTicketComposer = lazy(() => import('../../asset/components/maintenance/ticketMounts.jsx')
+  .then((m) => ({ default: m.PropertyTicketComposer })));
+const PRIORITY_WORDS = { urgent: ['Urgent', 'hsl(var(--color-red))'], high: ['High', 'hsl(var(--color-red))'], medium: ['Medium', 'var(--text-secondary)'], low: ['Low', 'var(--text-secondary)'] };
 const go = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -92,6 +97,7 @@ function Overview({ project, onTab, money }) {
   const { data, error, reload } = useLoad(() => api.getJobConnected(project.id), project.id);
   const [filling, setFilling] = useState('');
   const [starting, setStarting] = useState(false);
+  const [filing, setFiling] = useState(false);
   const newMeeting = async () => {
     setStarting(true);
     try {
@@ -123,6 +129,8 @@ function Overview({ project, onTab, money }) {
           end={project.targetFinishOn ? `Target ${formatDate(project.targetFinishOn, project.targetFinishOn)}` : undefined}
           note={<><b>{pct}% complete</b>{project.phase ? ` - ${project.phase}` : ''}</>} />
         <MoneyLine money={money} onOpen={() => onTab('money')} />
+        {isProject && project.propertyId && <StageOffer jobId={project.id} closedOut={!!project.closeout?.closedOutAt} />}
+        {isProject && project.propertyId && <FactsOffer jobId={project.id} closedOut={!!project.closeout?.closedOutAt} />}
       </div>
       {error && <ErrorBanner message={error} onRetry={reload} />}
       {!data && !error ? <SkeletonBlocks count={3} height={120} borderRadius={12} /> : data && (
@@ -192,6 +200,28 @@ function Overview({ project, onTab, money }) {
               )}
             </Card>
           )}
+          {project.propertyId && data.siteTickets && (
+            // Open tickets at the jobsite (Round Two, Tickets - 12/04/2026):
+            // the desk's own walls, so only tickets the caller could open.
+            <Card icon={Ticket} title="Open Tickets Here" count={data.siteTickets.total || null} testId="site-tickets">
+              {(data.siteTickets.tickets || []).length === 0
+                ? <div style={quiet}>No open tickets at this property that you can see.</div>
+                : data.siteTickets.tickets.map((t) => {
+                  const pr = PRIORITY_WORDS[t.priority];
+                  return (
+                    <Line key={t.id} left={<>{t.code ? `${t.code} · ` : ''}{t.subject}</>}
+                      right={<>{pr && <span style={{ color: pr[1], fontWeight: pr[1].includes('red') ? 600 : 400 }}>{pr[0]}</span>}{t.assigneeEmail ? ` · ${personName(t.assigneeEmail, names)}` : ' · Unassigned'}</>}
+                      onClick={() => { go(data.siteTickets.desk ? 'tickets' : 'support'); openNotificationTarget({ ticketId: t.id }); }} />
+                  );
+                })}
+              {data.siteTickets.total > (data.siteTickets.tickets || []).length && (
+                <div style={quiet}>and {data.siteTickets.total - data.siteTickets.tickets.length} more</div>
+              )}
+              {data.property && (
+                <div><button type="button" style={linkBtn} onClick={() => setFiling(true)}>New Ticket Here</button></div>
+              )}
+            </Card>
+          )}
           <Card icon={Building2} title="Property" testId="property">
             {data.property ? (
               <>
@@ -239,6 +269,11 @@ function Overview({ project, onTab, money }) {
         </div>
       )}
       <SiteWeatherCard project={project} />
+      {filing && data?.property && (
+        <Suspense fallback={<ModalLoading zIndex={4100} />}>
+          <PropertyTicketComposer property={{ id: data.property.id, name: data.property.name }} onClose={() => { setFiling(false); reload(); }} />
+        </Suspense>
+      )}
       {filling && (
         <Suspense fallback={<ModalLoading zIndex={4100} />}>
           <FillForm templateId={filling} projectId={project.id} onClose={() => setFilling('')} onSent={() => reload()} />

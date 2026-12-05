@@ -48,6 +48,7 @@ import auth
 import construction_company
 import construction_labor
 import construction_notify
+import construction_property
 import construction_tasks
 import construction_weather
 import models
@@ -525,6 +526,9 @@ def create_job(body: ProjectBody, user: dict, db: Session, company_id: str = Non
         company_id=(company_id if company_id is not None else
                     (auth.company_of(user, db) or construction_company.company_from_property(db, body.property_id or ""))),
     )
+    # A job on a property with no jobsite of its own stands where the
+    # property does (12/04/2026, construction_property.py) - no second typing.
+    construction_property.fill_place(db, p)
     # Project-based weather (Neil, 10/30/2026): the address is the jobsite's
     # weather point, found now so the first look at the project has a sky.
     if not construction_weather.has_point(p):
@@ -532,6 +536,8 @@ def create_job(body: ProjectBody, user: dict, db: Session, company_id: str = Non
     db.add(p)
     _log_activity(db, project_id=p.id, entity_kind="project", entity_id=p.id,
                   type="created", actor_email=user["email"], detail="created this project")
+    if p.property_id:
+        construction_property.log_linked(db, p, user["email"])
     _emit(db, "job.created", p, user)
     db.commit()
     db.refresh(p)
@@ -599,6 +605,7 @@ def update_project(project_id: str, body: ProjectBody,
     if moved and not reason:
         raise HTTPException(422, "Say why the target finish moved.")
     address_was = p.address or ""
+    property_was = p.property_id or ""
     status_was, phase_was = p.status or "active", p.phase or ""
     for k, v in data.items():
         if v is not None:
@@ -613,6 +620,13 @@ def update_project(project_id: str, body: ProjectBody,
     if (p.address or "") != address_was and "latitude" not in data and "longitude" not in data:
         p.latitude, p.longitude = 0.0, 0.0
         construction_weather.geocode(p)
+    if (p.property_id or "") != property_was and p.property_id:
+        # Linked to a property: its place when the job has none, and one line
+        # on the property's Activity Log (construction_property.py).
+        construction_property.fill_place(db, p)
+        construction_property.log_linked(db, p, user["email"], how="Linked in Construction")
+    if moved and p.property_id:
+        construction_property.log_target_moved(db, p, user["email"], target_was, p.target_finish_on or "", reason)
     if "latitude" in data or "longitude" in data or (p.address or "") != address_was:
         p.time_zone = ""   # a new point: its forecast says its zone again
     p.modified_at = now_iso()
@@ -1864,9 +1878,15 @@ def health_for(db: Session, projects: list) -> dict:
     last = dict(db.query(L.project_id, func.max(L.log_date))
                 .filter(L.project_id.in_(ids), L.deleted_at == "", L.status != "draft")
                 .group_by(L.project_id).all())
+    # No Property (12/04/2026): linked to a property that is live in Asset
+    # Management - one read for the page, never a guess from the name.
+    pids = sorted({p.property_id for p in projects if (p.property_id or "")})
+    live_props = {a.id for a in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(pids)).all()
+                  if not (a.payload or {}).get("deleted")} if pids else set()
     return {p.id: construction_health.health(p, milestones=ms.get(p.id, []), rfis=rf.get(p.id, []),
                                              last_log_date=last.get(p.id) or "",
-                                             today=construction_company.local_today(db, p))
+                                             today=construction_company.local_today(db, p),
+                                             property_ok=(p.property_id or "") in live_props)
             for p in projects}
 
 

@@ -661,6 +661,16 @@ class BellTests(_Base):
 class HealthTests(unittest.TestCase):
     T = date(2026, 11, 3)
 
+    def test_no_property_is_a_fact_that_never_moves_the_state(self):
+        h = construction_health.health(self._p(), today=self.T)
+        self.assertTrue(h["noProperty"])
+        self.assertEqual(h["state"], "on_track")
+        self.assertFalse(construction_health.health(self._p(property_id="a1"), today=self.T)["noProperty"])
+        # a property id whose asset is gone (Trash) still reads as No Property
+        self.assertTrue(construction_health.health(self._p(property_id="a1"), today=self.T, property_ok=False)["noProperty"])
+        # a finished job is left alone
+        self.assertFalse(construction_health.health(self._p(status="complete"), today=self.T)["noProperty"])
+
     def _p(self, **kw):
         base = dict(status="active", percent_complete=50, start_on="2026-06-01", target_finish_on="2026-12-31")
         base.update(kw)

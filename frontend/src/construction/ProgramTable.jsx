@@ -157,6 +157,7 @@ export default function ProgramTable({ projects, flags = {}, onOpen }) {
                 health: (
                   <>
                     <StatusLabel size="sm" label={meta.label} color={meta.color} />
+                    {h.noProperty && <span title="Link a property on Edit Job" style={{ ...SUB, ...red, marginTop: 4 }}>No Property</span>}
                     {h.overdueRfis > 0 && <span style={{ ...SUB, ...red, marginTop: 4 }}>{h.overdueRfis} overdue RFI{h.overdueRfis === 1 ? '' : 's'}</span>}
                     <span style={{ ...SUB, marginTop: 4 }}>{lastLogWords(h)}</span>
                   </>

@@ -17,6 +17,12 @@ themselves - nothing is guessed:
 
 Plus the facts a manager acts on: the next milestone and the days to it,
 how many RFIs are overdue, and the last daily log ("No log in 3 days").
+
+No Property (Neil, 12/04/2026, construction plan
+https://claude.ai/artifact/42b1pfYfdYoDoRzycPSDBX): a job that is not linked
+to a property in Asset Management - or whose property is gone - says so on
+the row from day one, long before Close Out refuses to write its records.
+It is a fact to fix, not a schedule state: it never moves Late / At Risk.
 Pure functions - the router passes the rows and the jobsite's today.
 """
 from __future__ import annotations
@@ -44,8 +50,11 @@ def expected_progress(project, today: date):
     return min(1.0, max(0.0, (today - start).days / (finish - start).days))
 
 
-def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: date) -> dict:
-    """The health row for one project (see the module docstring)."""
+def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: date,
+           property_ok: bool | None = None) -> dict:
+    """The health row for one project (see the module docstring).
+    `property_ok` is whether the job's property is live in Asset Management;
+    left out, a job with a property id counts as linked."""
     complete = (project.status or "active") == "complete" or (project.percent_complete or 0) >= 100
     finish = _day(project.target_finish_on)
     upcoming = sorted((m for m in milestones
@@ -69,8 +78,11 @@ def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: d
             reasons.append(f"{len(overdue_rfis)} RFI{'s' if len(overdue_rfis) != 1 else ''} overdue")
         state = "at_risk" if reasons else "on_track"
     last = _day(last_log_date)
+    if property_ok is None:
+        property_ok = bool((getattr(project, "property_id", "") or "").strip())
     return {
         "state": state,
+        "noProperty": not complete and not property_ok,
         "reasons": reasons,
         "nextMilestone": ({"id": nxt.id, "name": nxt.name or "", "targetDate": nxt.target_date,
                            "days": (_day(nxt.target_date) - today).days} if nxt else None),

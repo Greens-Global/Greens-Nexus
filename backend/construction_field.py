@@ -493,6 +493,38 @@ def remind_one(db: Session, p, now: datetime | None = None, marks: dict | None =
     return bool(to)
 
 
+def owed_logs(db: Session, me: str, now: datetime | None = None) -> list:
+    """[(job, day)] - the daily logs `me` is the one asked for right now:
+    the morning reminder's own rule (Neil, 12/04/2026, construction plan
+    Round Two - Tasks: "yesterday's daily log in My Work"). The same job,
+    the same day, the same people (reminder_recipients), from the same hour
+    of the jobsite's morning, and gone the moment a log is filed - never a
+    second rule. My Work reads it (my_work_sources._daily_log)."""
+    me = (me or "").strip().lower()
+    if not me:
+        return []
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    P = models.ConstructionProject
+    out = []
+    for p in db.query(P).filter(P.deleted_at == "", P.status == "active").all():
+        if p.archived:
+            continue
+        sup = (getattr(p, "superintendent_email", "") or "").strip().lower()
+        if sup and sup != me:
+            continue     # cheap: a named superintendent is the only one asked
+        local = now.astimezone(_zone(db, p))
+        if local.hour < REMIND_FROM_HOUR:
+            continue
+        yday = (local.date() - timedelta(days=1)).isoformat()
+        if me not in reminder_recipients(db, p):
+            continue
+        if worked_day(db, p, yday) and not has_log(db, p, yday):
+            out.append((p, yday))
+    return out
+
+
 def close_reminder(db: Session, p, day: str) -> int:
     """A log filed for the day a missing-log bell asked about: that bell is
     done (rewritten in place, never a new one). Other days' bells stay."""

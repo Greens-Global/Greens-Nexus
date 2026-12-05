@@ -739,3 +739,45 @@ def schedule_options(property_id: str, user: dict = Depends(require_asset_read),
             "units": ticket_property_link.unit_options(db, prop),
             "canAssign": ticket_roles.can_assign(user, db)}
 
+
+
+# ── Live warranties on a ticket (Neil, 12/04/2026, construction plan Round
+# Two - Tickets; ticket_warranties.py) ─────────────────────────────────────
+
+@router.get("/task-tickets/{ticket_id}/warranties")
+def ticket_warranties_read(ticket_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The warranties in force on the ticket's property and machine, for
+    whoever may open the ticket - and its warranty-work mark. Never an Ask HR
+    ticket (it is 404 here, as everywhere outside HR)."""
+    import ticket_roles
+    import ticket_warranties
+    t = T._ticket_or_404(db, ticket_id)
+    T._require_ticket_participant(db, user, t)
+    if not ticket_warranties.asset_ids(t):
+        return {"warranties": [], "warrantyWork": {}, "canMark": False}
+    return {"warranties": ticket_warranties.live(db, user, t), "warrantyWork": dict(t.warranty_work or {}),
+            "canMark": ticket_roles.can_work_queue(user, db)}
+
+
+class WarrantyWorkBody(BaseModel):
+    source: Optional[str] = ""
+    id: Optional[str] = ""     # '' clears the mark
+
+
+@router.put("/task-tickets/{ticket_id}/warranty-work")
+def ticket_warranty_work(ticket_id: str, body: WarrantyWorkBody, user: dict = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    """Mark (or clear) the ticket's work as warranty work - the desk's call,
+    made by a person on Resolve; nothing marks it by itself."""
+    import ticket_roles
+    import ticket_warranties
+    t = T._ticket_or_404(db, ticket_id, lock=True)
+    T._require_ticket_participant(db, user, t)
+    if not ticket_roles.can_work_queue(user, db):
+        raise HTTPException(403, "Only the desk marks warranty work.")
+    try:
+        out = ticket_warranties.mark(db, user, t, (body.source or "").strip(), (body.id or "").strip())
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    db.commit()
+    return {"warrantyWork": out}

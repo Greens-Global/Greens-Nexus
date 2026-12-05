@@ -4062,3 +4062,37 @@ api.reviewMreMonths = (id, months, reviewed = true) => req(`${mreLine(id)}/month
 api.setMreMonthTask = (id, months, taskId) => req(`${mreLine(id)}/months/task`, { method: 'POST', body: JSON.stringify({ months, taskId }) });
 api.getMreAssignees = (id) => req(`${mreLine(id)}/assignees`);
 api.fixMreLine = (id, body) => req(`${mreLine(id)}/fix`, { method: 'POST', body: JSON.stringify(body) });
+
+// A job and its property (Neil, 12/04/2026, backend/construction_property.py):
+// what Edit Job offers from the job's property - its address and map point,
+// units, square feet and ledger entity. Offered, never copied by itself.
+api.getPropertyFacts = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/facts`);
+
+// The property's stage (Round Two item 5, 12/04/2026): the move a job offers
+// its property in Asset Management (start -> Construction, close out ->
+// Lease-Up / Stabilized). Offered, never made by itself; `action` is move or
+// decline, with the move the person saw.
+api.getJobPropertyStage = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`);
+api.decideJobPropertyStage = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`, { method: 'POST', body: JSON.stringify(body) });
+
+// Fleet and heavy equipment on a job (Round Two item 7, 12/04/2026,
+// backend/construction_fleet.py): a manager puts a machine on the job; anyone
+// on the job logs its hours or miles, which become the asset's own reading.
+api.linkJobFleet = (jobId, data) => req(`/construction/projects/${encodeURIComponent(jobId)}/fleet`, { method: 'POST', body: JSON.stringify(data) });
+api.logFleetReading = (linkId, data) => req(`/construction/fleet-links/${encodeURIComponent(linkId)}/reading`, { method: 'POST', body: JSON.stringify(data) });
+// Make a Task from a failed inspection or a permit waiting on us (Round Two,
+// Tasks): the task made through New Task's one door is kept on the record.
+api.linkCloseoutFollowTask = (recordId, taskId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/follow-task`, { method: 'POST', body: JSON.stringify({ task_id: taskId }) });
+// Live warranties on a ticket and the warranty-work mark (Construction Round
+// Two - Tickets, 12/04/2026; backend/ticket_warranties.py).
+api.getTicketWarranties = (ticketId) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranties`);
+api.markTicketWarrantyWork = (ticketId, data) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranty-work`, { method: 'PUT', body: JSON.stringify(data) });
+// Start a Preventive Schedule from a closeout warranty or O&M document (Round
+// Two, Tickets): the schedule made in the property's own form, kept on the record.
+api.linkCloseoutSchedule = (recordId, serviceId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/schedule`, { method: 'POST', body: JSON.stringify({ service_id: serviceId }) });
+// The property's new units and square feet, offered at close out (plan item 9).
+api.getJobPropertyFacts = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`);
+api.decideJobPropertyFacts = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`, { method: 'POST', body: JSON.stringify(body) });
+// The subs who worked on a property's jobs, for its Vendors in Asset
+// Management (12/04/2026) - read only.
+api.getPropertySubs = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/subs`);

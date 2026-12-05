@@ -7,9 +7,14 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 vi.mock('../../api', () => ({ api: {
   getJobTimeline: vi.fn(), makePhotoPair: vi.fn(), removePhotoPair: vi.fn(), updateMediaMeta: vi.fn(), photoReportPdf: vi.fn(),
   addJobMedia: vi.fn(), getJobChanges: vi.fn(), sendChangeOrder: vi.fn(), approveChangeOrder: vi.fn(), createChangeOrder: vi.fn(),
-  getJobCloseout: vi.fn(), addCloseoutRecord: vi.fn(), closeOutJob: vi.fn(), sendOwnerSignoff: vi.fn(),
+  getJobCloseout: vi.fn(), addCloseoutRecord: vi.fn(), linkCloseoutFollowTask: vi.fn(), linkCloseoutSchedule: vi.fn(), closeOutJob: vi.fn(), sendOwnerSignoff: vi.fn(),
 } }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ can: () => true, myEmail: 'mgr2@greensglobal.com' }) }));
+const taskCreate = vi.fn();
+vi.mock('../../tasks/TaskCreate', () => ({ default: (p) => { taskCreate(p); return <button type="button" onClick={() => p.onCreated({ id: 'tNew' })}>Create It</button>; } }));
+const scheduleSheet = vi.fn();
+vi.mock('../../asset/components/maintenance/PreventiveScheduleSheet.jsx', () => ({ default: (p) => { scheduleSheet(p); return <button type="button" onClick={() => p.onSaved({ serviceId: 'svc9' })}>Save It</button>; } }));
+vi.mock('../../tasks/openTask', () => ({ openTaskAnywhere: vi.fn() }));
 vi.mock('../../ui/dialog', () => ({ dialog: { confirm: vi.fn(async () => true), prompt: vi.fn(), undo: vi.fn() } }));
 
 const { api } = await import('../../api');
@@ -92,5 +97,53 @@ describe('Closeout', () => {
     expect(container.querySelector('[data-closeout-record="r1"]').textContent).toContain('Not Handed Over');
     expect(screen.getByText(/do not have edit access to Asset Management/)).toBeInTheDocument();
     expect(container.querySelector('[aria-label="Close Out"] .nx-hold')).toBeTruthy();
+  });
+
+  it('a warranty offers Start a Preventive Schedule in the property form; a made one shows on the row', async () => {
+    api.getJobCloseout.mockResolvedValue({
+      checklist: [], closeout: {}, property: { id: 'prop1', name: 'Escondido Yard', canWrite: false }, canAdd: true, canClose: true, canSchedule: true,
+      records: [
+        { id: 'w1', kind: 'warranty', title: 'Gate operator', vendor: 'LiftMaster', endOn: '2028-11-01', written: {} },
+        { id: 'w2', kind: 'warranty', title: 'Roof', written: {}, schedule: { id: 'svc2', subject: 'Roof Service', active: true, label: 'Every 6 months' } },
+        { id: 'd1', kind: 'document', title: 'Survey', category: 'other', written: {} },
+      ],
+    });
+    api.linkCloseoutSchedule.mockResolvedValue({});
+    const { container } = render(<CloseoutTab project={project} />);
+    await waitFor(() => expect(container.querySelector('[data-start-schedule="w1"]')).toBeTruthy());
+    expect(container.querySelector('[data-start-schedule="d1"]')).toBeNull();
+    expect(container.querySelector('[data-record-schedule="svc2"]').textContent).toContain('Roof Service - Every 6 months');
+    fireEvent.click(container.querySelector('[data-start-schedule="w1"]'));
+    const btn = await screen.findByRole('button', { name: 'Save It' });
+    const p = scheduleSheet.mock.calls.at(-1)[0];
+    expect(p.propertyId).toBe('prop1');
+    expect(p.seed.subject).toBe('Gate operator Service');
+    expect(p.seed.description).toContain('Warranty by LiftMaster until 11/01/2028');
+    fireEvent.click(btn);
+    await waitFor(() => expect(api.linkCloseoutSchedule).toHaveBeenCalledWith('w1', 'svc9'));
+  });
+
+  it('a failed inspection offers Make a Task in the job schedule; a made one shows on the row', async () => {
+    api.getJobCloseout.mockResolvedValue({
+      checklist: [], closeout: {}, property: null, canAdd: true, canClose: true, taskProjectId: 'tp1',
+      records: [
+        { id: 'r2', kind: 'inspection', title: 'Footing', ahj: 'City of Austin', result: 'failed', waitingOnUs: true, written: {} },
+        { id: 'r3', kind: 'permit', title: 'Building', result: 'partial', waitingOnUs: true, written: {}, followTask: { id: 't7', title: 'Clear the Permit: Building', completed: true } },
+        { id: 'r4', kind: 'inspection', title: 'Final', result: 'passed', waitingOnUs: false, written: {} },
+      ],
+    });
+    api.linkCloseoutFollowTask.mockResolvedValue({});
+    const { container } = render(<CloseoutTab project={project} />);
+    await waitFor(() => expect(container.querySelector('[data-make-task="r2"]')).toBeTruthy());
+    expect(container.querySelector('[data-make-task="r4"]')).toBeNull();
+    expect(container.querySelector('[data-follow-task="t7"]').textContent).toMatch(/Clear the Permit: Building - Done/);
+    fireEvent.click(container.querySelector('[data-make-task="r2"]'));
+    const btn = await screen.findByRole('button', { name: 'Create It' });
+    const p = taskCreate.mock.calls.at(-1)[0];
+    expect(p.lockedProjectId).toBe('tp1');
+    expect(p.defaults).toMatchObject({ title: 'Schedule the Re-Inspection: Footing', projectId: 'tp1' });
+    expect(p.defaults.description).toContain('came back Failed on the job Gate Motor Repair');
+    fireEvent.click(btn);
+    await waitFor(() => expect(api.linkCloseoutFollowTask).toHaveBeenCalledWith('r2', 'tNew'));
   });
 });

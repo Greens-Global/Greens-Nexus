@@ -11,18 +11,54 @@
 // words. `variant="rail"` is the overview rail's Work block: the open jobs
 // only, no heading of its own; `onLoaded(data)` tells the block what came back
 // so it can say "No open tickets or construction jobs" in one line.
+//
+// Where the job stands (Neil, 12/04/2026, plan
+// https://claude.ai/artifact/42b1pfYfdYoDoRzycPSDBX, Round One item 4): each
+// open row says its percent complete, and - for people who already see the
+// job's money (managers with Accounting access to its entity; the server's
+// GET /construction/money/flags, the Program table's same figures) - what
+// has been spent against the budget. Everyone else sees the row without
+// figures.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { useRole } from '../contexts/RoleContext';
 import { SkeletonBlocks } from './AsyncState';
 import { formatDate } from '../lib/datetime';
+import { lateText, milestoneText, percentText, spendText } from './propertyJobsText';
 
 const HEALTH = { late: ['Late', 'hsl(var(--color-red))'], at_risk: ['At Risk', 'hsl(var(--color-orange))'], on_track: ['On Track', 'hsl(var(--color-green))'], complete: ['Complete', 'hsl(var(--color-blue))'] };
 const TYPE = { work_order: 'Work Order', project: 'Project' };
 const open = (id) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'ops', sub: `project:${id}` } }));
 
-function Row({ j, done, rail }) {
+/** The Program table's money figures, for managers only - the server answers
+ *  nothing for anyone who may not see a job's money, and a failed read shows none. */
+function useMoneyFlags(want) {
+  const { can } = useRole() || {};
+  const manager = !!can?.('manager');
+  const [flags, setFlags] = useState({});
+  useEffect(() => {
+    if (!want || !manager) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.getJobMoneyFlags?.())
+      .then((r) => { if (live) setFlags(r?.flags || {}); })
+      .catch(() => { if (live) setFlags({}); });
+    return () => { live = false; };
+  }, [want, manager]);
+  return flags;
+}
+
+function Row({ j, done, rail, flag }) {
   const h = HEALTH[j.health?.state];
   const state = done ? [j.status === 'archived' ? 'Archived' : 'Complete', 'var(--text-muted)'] : h;
+  const pct = done ? '' : percentText(j);
+  const spend = done ? '' : spendText(flag);
+  const next = done ? '' : milestoneText(j, formatDate);
+  const late = done ? '' : lateText(j);
+  const plan = (next || late) && (
+    <span data-job-schedule="" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+      {next}{next && late ? ' · ' : ''}{late && <span style={{ color: 'hsl(var(--color-red))', fontWeight: 600 }}>{late}</span>}
+    </span>
+  );
   return (
     <button type="button" onClick={() => open(j.id)} data-property-job={j.id}
       style={{ display: 'flex', width: '100%', alignItems: rail ? 'flex-start' : 'baseline', flexDirection: rail ? 'column' : 'row', justifyContent: 'space-between', gap: rail ? 2 : 10, padding: rail ? '6px 0' : '9px 0',
@@ -32,11 +68,22 @@ function Row({ j, done, rail }) {
         {!rail && <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}> · {TYPE[j.jobType] || 'Project'}{j.targetFinishOn ? ` · Target ${formatDate(j.targetFinishOn, j.targetFinishOn)}` : ''}</span>}
       </span>
       {rail ? (
-        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          {TYPE[j.jobType] || 'Project'}{j.targetFinishOn ? ` · Target ${formatDate(j.targetFinishOn, j.targetFinishOn)}` : ''}
-          {state && <> · <span style={{ color: state[1], fontWeight: 600 }}>{state[0]}</span></>}
+        <>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+            {TYPE[j.jobType] || 'Project'}{j.targetFinishOn ? ` · Target ${formatDate(j.targetFinishOn, j.targetFinishOn)}` : ''}
+            {pct ? ` · ${pct}` : ''}
+            {state && <> · <span style={{ color: state[1], fontWeight: 600 }}>{state[0]}</span></>}
+          </span>
+          {plan}
+          {spend && <span data-job-spend="" style={{ fontSize: 12, color: flag?.overBudget ? 'hsl(var(--color-red))' : 'var(--text-secondary)' }}>{spend}</span>}
+        </>
+      ) : (
+        <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+          {state && <span style={{ fontSize: 13, fontWeight: 500, color: state[1], whiteSpace: 'nowrap' }}>{state[0]}{pct ? <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}> · {pct}</span> : null}</span>}
+          {plan}
+          {spend && <span data-job-spend="" style={{ fontSize: 12, color: flag?.overBudget ? 'hsl(var(--color-red))' : 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{spend}</span>}
         </span>
-      ) : state && <span style={{ fontSize: 13, fontWeight: 500, color: state[1], whiteSpace: 'nowrap' }}>{state[0]}</span>}
+      )}
     </button>
   );
 }
@@ -54,12 +101,13 @@ export default function PropertyJobs({ property, variant = 'full', onLoaded = nu
   }, [id]);
   const data = state.id === id ? state.data : null;
   useEffect(() => { if (data && onLoaded) onLoaded(data); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (data?.unavailable) return null;
   const openJobs = data?.open || [];
   const recent = data?.recent || [];
+  const flags = useMoneyFlags(!data?.unavailable && openJobs.length > 0);
+  if (data?.unavailable) return null;
   if (variant === 'rail') {
     if (!data) return <SkeletonBlocks count={1} height={32} borderRadius={8} />;
-    return openJobs.length ? <div aria-label="Open jobs" role="group" data-property-jobs="">{openJobs.map((j) => <Row key={j.id} j={j} rail />)}</div> : null;
+    return openJobs.length ? <div aria-label="Open jobs" role="group" data-property-jobs="">{openJobs.map((j) => <Row key={j.id} j={j} rail flag={flags[j.id]} />)}</div> : null;
   }
   return (
     <section style={{ margin: '24px 0 0' }} aria-label="Jobs" data-property-jobs="">
@@ -72,7 +120,7 @@ export default function PropertyJobs({ property, variant = 'full', onLoaded = nu
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No construction or maintenance jobs on this property.</div>
         ) : (
           <>
-            {openJobs.map((j) => <Row key={j.id} j={j} />)}
+            {openJobs.map((j) => <Row key={j.id} j={j} flag={flags[j.id]} />)}
             {recent.length > 0 && (
               <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', margin: '12px 0 2px' }}>Recent</div>
             )}

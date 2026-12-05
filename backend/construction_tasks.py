@@ -548,3 +548,30 @@ def job_for_task_project(db: Session, project_id: str):
         return None
     P = models.ConstructionProject
     return db.query(P).filter(P.task_project_id == project_id, P.deleted_at == "").first()
+
+
+# ── Done needs a photo, from any door (Round Two, 12/04/2026) ────────────────
+# The construction punch route always asked for a photo of the finished work
+# before Done. Ticking the same task done from Tasks (the list, the board, a
+# bulk edit, an Outlook button) did not - the known gap. Tasks' one completion
+# path (routers.tasks._land_completion) now asks this, so every door is the
+# same: a punch item with no Done photo stays open and the person is sent to
+# the job's Punch tab, where the camera is.
+
+PUNCH_PHOTO_NEEDED = ("Add a photo of the finished work to mark this punch item Done - "
+                      "open it on the job's Punch tab in Construction.")
+
+
+def punch_needs_photo(db: Session, t) -> bool:
+    """True for a task in a live job's Punch section that has no Done photo."""
+    if not (t.project_id or "") or not (t.section_id or ""):
+        return False
+    P = models.ConstructionProject
+    job = db.query(P).filter(P.task_project_id == t.project_id, P.deleted_at == "").first()
+    if job is None:
+        return False
+    sec = db.get(models.TaskSection, t.section_id)
+    if sec is None or (sec.name or "").strip().lower() != PUNCH.lower():
+        return False
+    m = db.get(models.ConstructionPunchMeta, t.id)
+    return not (m and (m.done_media_id or m.done_photo_url))

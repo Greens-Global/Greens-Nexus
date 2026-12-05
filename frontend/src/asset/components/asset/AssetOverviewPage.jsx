@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import ProgressTrack from '../../../ui/ProgressTrack.jsx';
 import PropertyJobs from '../../../components/PropertyJobs.jsx';
+import { useRole } from '../../../contexts/RoleContext';
 import PropertyLoans from '../../../components/PropertyLoans.jsx';
 import { formatDateTime } from '../../../lib/datetime';
 import { assetCompleteness, assetSignals } from '../../lib/assetMetrics.js';
@@ -186,15 +187,30 @@ function Units({ asset, site }) {
   );
 }
 
+// New Job on the property (Neil, 12/04/2026, plan Round One item 2): opens
+// Construction's own New Job form with this property picked (the sub
+// `new-job:<id>`, construction/lib/navigation.js) - never a second form here.
+// Managers only, as the create route demands.
+const startJobOn = (propertyId) => window.dispatchEvent(new CustomEvent('nexus:navigate',
+  { detail: { view: 'ops', sub: `new-job:${propertyId}` } }));
+
 function Work({ asset, onTab }) {
   const tickets = usePropertyTickets(asset.id);
   const [jobs, setJobs] = useState(null);       // what PropertyJobs read: { open: [] } once loaded
   const [composing, setComposing] = useState(false);
+  const { can } = useRole() || {};
+  const mayStartJob = !!can?.('manager') && !jobs?.unavailable && inferAssetKind(asset) === 'property';
   const open = tickets.data?.open || [];
   const loaded = !!tickets.data || !!tickets.error;
   const jobsOpen = jobs?.unavailable ? 0 : (jobs?.open || []).length;
+  const actions = (
+    <span style={{ display: 'inline-flex', gap: 14, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      {mayStartJob && <button type="button" style={link} onClick={() => startJobOn(asset.id)}>New Job</button>}
+      <button type="button" style={link} onClick={() => setComposing(true)}>Report a Problem</button>
+    </span>
+  );
   return (
-    <RailBlock title="Work" action={<button type="button" style={link} onClick={() => setComposing(true)}>Report a Problem</button>}>
+    <RailBlock title="Work" action={actions}>
       {open.slice(0, 3).map((t) => {
         const [label, tone] = TICKET_STATUS[t.status] || [t.status, 'mut'];
         return (
