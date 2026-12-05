@@ -238,7 +238,7 @@ export default function MoveList({
   const nameOf = ctx.nameOf || (() => '');
   const shown = MOVES.filter((m) => (!only || m === only) && groups[m].length > 0);
   return (
-    <div ref={ref} className="tk-move" data-testid="ticket-moves" style={{ fontFamily: FONT, color: NX.ink }}>
+    <div ref={ref} className={`tk-move${mobile ? ' is-phone' : ''}`} data-testid="ticket-moves" style={{ fontFamily: FONT, color: NX.ink }}>
       <MineSay summary={summary} only={only} onOnly={onOnly} compact={compact || mobile} />
       {shown.map((m) => (
         <MoveSection key={m} label={MOVE_LABEL[m]} count={groups[m].length} hint={mobile ? '' : MOVE_HINT[m]}>
@@ -281,7 +281,7 @@ export function OwnerlessList({
 }) {
   const ref = useRowInView(focusedId);
   return (
-    <div ref={ref} className="tk-move" data-testid="ticket-ownerless" style={{ fontFamily: FONT, color: NX.ink }}>
+    <div ref={ref} className={`tk-move${mobile ? ' is-phone' : ''}`} data-testid="ticket-ownerless" style={{ fontFamily: FONT, color: NX.ink }}>
       <OwnerlessSay summary={summary} compact={compact || mobile} />
       <MoveSection label="Unassigned" count={rows.length} hint={mobile ? '' : 'most urgent first'}>
         {rows.slice(0, 200).map((t) => (

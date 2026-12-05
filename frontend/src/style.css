@@ -11892,6 +11892,9 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    soft wash on the row under the pointer or the keyboard. Motion is the
    house's: background and opacity only, ease-out, nothing loops. */
 .tk-move { max-width: 1160px; }
+/* A phone's page gutter is zero (the shared .nx-gutter rule), so the list
+   brings its own sides - the same 16px the phone's other lists read at. */
+.tk-move.is-phone { padding: 10px 16px 0; }
 .tk-move-say { padding-bottom: 2px; }
 .tk-move-phrase {
   border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--nx-ink); font-weight: 500;
@@ -11917,11 +11920,14 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    with the group's own rule above it; the washed row and the one over it drop theirs. */
 .tk-move-row::before { content: ""; position: absolute; left: 8px; right: 12px; bottom: 0; height: 1px; background: var(--nx-border2); }
 .tk-move-row.is-compact::before { right: 10px; }
-.tk-move-row.is-phone::before { left: 4px; right: 0; }
+.tk-move-row.is-phone::before { left: 12px; right: 0; }
 .tk-move-row.is-compact { grid-template-columns: 8px 30px minmax(0, 1fr) auto; column-gap: 10px; padding: 10px 10px 10px 8px; margin: 0 -10px 0 -8px; }
-.tk-move-row.is-phone { grid-template-columns: 8px 36px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 13px 0; margin: 0 0 0 -4px; border-radius: 0; }
+/* The unread dot sits in the page's own margin, so the faces line up under
+   the headings. */
+.tk-move-row.is-phone { grid-template-columns: 12px 36px minmax(0, 1fr); column-gap: 0; align-items: start; padding: 13px 0; margin: 0 0 0 -12px; border-radius: 0; }
+.tk-move-row.is-phone > :nth-child(3) { padding-left: 12px; }
 .tk-move-dot { width: 7px; height: 7px; border-radius: 50%; justify-self: center; }
-.tk-move-row.is-phone .tk-move-dot { margin-top: 15px; }
+.tk-move-row.is-phone .tk-move-dot { margin-top: 15px; justify-self: start; margin-left: 1px; }
 .tk-move-open {
   display: block; width: 100%; border: 0; background: none; padding: 0; margin: 0; text-align: left; cursor: pointer;
   letter-spacing: -0.006em; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none;
