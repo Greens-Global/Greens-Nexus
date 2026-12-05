@@ -337,5 +337,50 @@ class ScanTests(_Base):
         self.assertIn("asyncio.to_thread(_ticket_scan_once)", inspect.getsource(ticket_notify.ticket_notify_loop))
 
 
+class BackfillTests(_Base):
+    """The tickets that were already waiting when the follow-up day arrived."""
+
+    def setUp(self):
+        super().setUp()
+        self.db.query(models.NexusSetting).filter(models.NexusSetting.key == ticket_followup.BACKFILL_MARK).delete()
+        self.db.commit()
+
+    def test_once_every_parked_ticket_gets_a_day_and_no_bell(self):
+        now = _utc(2026, 12, 7, 18)                               # a Monday
+        self._ticket("old", status="waiting_user")                # parked before the day existed
+        self._ticket("held", status="on_hold")
+        picked = ticket_sla.iso(now + timedelta(days=9))
+        self._ticket("picked", status="waiting_vendor", follow_up_at=picked)
+        self._ticket("live", status="in_progress")
+        self.assertEqual(ticket_followup.backfill_once(self.db, now=now), 2)
+        old = self._get("old")
+        # Two business days from the pass, 9:00 AM California: Wednesday.
+        self.assertEqual(ticket_sla.parse(old.follow_up_at).astimezone(ZoneInfo("America/Los_Angeles")).strftime("%m/%d/%Y %H:%M"),
+                         "12/09/2026 09:00")
+        self.assertEqual(self._get("held").follow_up_at, old.follow_up_at)
+        self.assertEqual(self._get("picked").follow_up_at, picked)      # somebody's own day is kept
+        self.assertEqual(self._get("live").follow_up_at or "", "")
+        self.assertEqual((old.status, self._get("held").status), ("waiting_user", "on_hold"))
+        # The day comes: it is due (Your Move), and nobody is belled for it.
+        after = ticket_sla.parse(old.follow_up_at) + timedelta(hours=1)
+        self.assertTrue(ticket_followup.due(old, after))
+        self.assertEqual(ticket_followup.scan(self.db, now=after), 0)
+        self.assertEqual(self._bells(), [])
+        # Once: a second boot does nothing, even with a new parked ticket about.
+        self._ticket("later", status="waiting_user")
+        self.assertIsNone(ticket_followup.backfill_once(self.db, now=now))
+        self.assertEqual(self._get("later").follow_up_at or "", "")
+
+    def test_a_day_picked_after_the_pass_is_told_as_usual(self):
+        self._ticket("old", status="waiting_user",
+                     sla_paused_at=ticket_sla.iso(datetime.now(timezone.utc) - timedelta(days=3)))
+        ticket_followup.backfill_once(self.db)
+        t = self._get("old")
+        t.follow_up_at = ticket_sla.iso(datetime.now(timezone.utc) - timedelta(minutes=5))
+        self.db.commit()
+        self.assertEqual(ticket_followup.scan(self.db), 1)
+        self.assertEqual(len(self._bells()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

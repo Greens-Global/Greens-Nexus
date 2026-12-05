@@ -162,6 +162,35 @@ def words(db: Session, t) -> str:
     return f"{local.strftime('%m/%d/%Y')} at {local.strftime('%I:%M %p').lstrip('0')}"
 
 
+# ── The tickets that were already waiting ────────────────────────────────────
+BACKFILL_MARK = "tickets.follow_up_backfill_2026_12_05"
+
+
+def backfill_once(db: Session, now: datetime | None = None) -> int | None:
+    """Once (BACKFILL_MARK): a ticket that was parked BEFORE the follow-up day
+    existed has none, so it would never come back - the very thing this is
+    for. Each gets the ordinary default, counted from this pass (two business
+    days, 9:00 AM on its company's clock), and is marked as already told, so
+    the day brings it back to Your Move WITHOUT a bell: a release must not
+    ring every assignee once per old ticket. A day picked afterwards is told
+    as usual. Ask HR tickets get a day too (a date, nothing of the request;
+    their bell is refused elsewhere regardless). Changes no status.
+    Returns how many tickets got a day, or None when the pass already ran."""
+    from routers.task_util import now_iso
+    if db.get(models.NexusSetting, BACKFILL_MARK):
+        return None
+    T = models.TaskTicket
+    rows = (db.query(T).execution_options(include_confidential=True)
+            .filter(T.status.in_(PARKED_STATUSES), func.coalesce(T.follow_up_at, "") == "").all())
+    for t in rows:
+        t.follow_up_at = default_at(db, t, now)
+        t.follow_up_notified_for = t.follow_up_at
+    stamp = now_iso()
+    db.add(models.NexusSetting(key=BACKFILL_MARK, value=stamp, updated_by="startup", updated_at=stamp))
+    db.commit()
+    return len(rows)
+
+
 # ── The bell ─────────────────────────────────────────────────────────────────
 
 def _days(n: int) -> str:

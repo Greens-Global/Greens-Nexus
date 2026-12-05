@@ -5129,6 +5129,21 @@ def _startup_seeds():
             db.close()
     except Exception as e:
         print(f"[startup] construction milestone move skipped: {e}")
+    # A waiting ticket comes back (Neil, 12/05/2026): once, every ticket that
+    # was already parked before the follow-up day existed gets one, quietly
+    # (ticket_followup.backfill_once - its nexus_settings mark, no bells).
+    try:
+        import ticket_followup
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            n = ticket_followup.backfill_once(db)
+            if n is not None:
+                print(f"[startup] tickets: {n} waiting ticket(s) given a follow-up day (one-time pass)")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] ticket follow-up backfill skipped: {e}")
 
 
 @asynccontextmanager
