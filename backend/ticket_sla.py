@@ -226,9 +226,13 @@ def sync(t, now: datetime | None = None) -> None:
 def set_status(t, status: str, now: datetime | None = None) -> None:
     """THE way a ticket's status changes: the write plus the clock - entering
     a waiting / resolved / closed status pauses it, leaving one resumes it
-    with the paused time added to the deadlines."""
+    with the paused time added to the deadlines. A ticket that leaves
+    Waiting for User / Waiting for Vendor / On Hold also loses its follow-up
+    day here (ticket_followup.py, 12/05/2026), so every path clears it."""
     t.status = status
     _sync_pause(t, now)
+    import ticket_followup
+    ticket_followup.on_status(t)
 
 
 # ── First response ───────────────────────────────────────────────────────────
