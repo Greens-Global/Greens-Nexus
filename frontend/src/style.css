@@ -11895,6 +11895,8 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 /* A phone's page gutter is zero (the shared .nx-gutter rule), so the list
    brings its own sides - the same 16px the phone's other lists read at. */
 .tk-move.is-phone { padding: 10px 16px 0; }
+/* Reports reads on the page too (no cards), so it needs the same sides. */
+@media (max-width: 640px) { .tk-report { padding: 10px 16px 0; } }
 .tk-move-say { padding-bottom: 2px; }
 .tk-move-phrase {
   border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--nx-ink); font-weight: 500;

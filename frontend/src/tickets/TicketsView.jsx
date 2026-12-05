@@ -613,6 +613,7 @@ export default function TicketsView() {
   // Drawn only once there is something to draw - loading, a failed load and
   // an empty queue keep the page's ordinary states.
   const movesShown = movesOn && !firstLoad && visible.length > 0;
+  const onPage = movesShown || view === 'reports';
 
   // Compact controls for the floating bulk-action pill - smaller than the
   // standard form idiom so a handful of them fit in one tight row.
@@ -934,32 +935,27 @@ export default function TicketsView() {
       )}
 
       {deskFilter === 'hr' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 16px 0', flexWrap: 'wrap' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: NX.ink,
-            background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.28)', borderRadius: 999, padding: '4px 6px 4px 11px' }}>
-            HR Requests
-            <button type="button" aria-label="Show All Tickets" title="Show All Tickets" onClick={() => setDeskFilter('all')}
-              style={{ ...btn('ghost'), padding: 2, borderRadius: 999 }}><X size={13} /></button>
-          </span>
-          <span style={{ fontSize: 12, color: NX.faint }}>Confidential Ask HR requests - only their people and HR see them.</span>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '12px 16px 0', flexWrap: 'wrap', fontSize: 13 }}>
+          {/* Words and one plain button, never a tinted pill (Neil, 11/17/2026). */}
+          <span style={{ fontWeight: 600, color: NX.ink }}>HR Requests</span>
+          <span style={{ color: NX.dim }}>Confidential Ask HR requests - only their people and HR see them.</span>
+          <button type="button" onClick={() => setDeskFilter('all')}
+            style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 13, fontWeight: 600, color: NX.primary }}>Show All Tickets</button>
         </div>
       )}
 
-      {/* Body. Desktop: paddingBottom leaves room under the last row. Phones:
-          a small paddingBottom only - the ticket-bar-spacer at the end of the
-          body clears the floating MobileTaskBar, so a larger value here would
-          stack on top of it. */}
       {/* With the pane on, the body is two columns: the list's scroller and
           the open ticket beside it (never under it). Each scrolls on its own. */}
       <div style={{ flex: 1, minHeight: 0, display: pane ? 'grid' : 'flex', flexDirection: 'column', gridTemplateColumns: pane ? (movesShown ? 'minmax(340px, 38%) minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(420px, 45%)') : undefined, background: NX.canvas }}>
-      {/* The whose-move lists sit on the page itself - one surface, no card
-          (Neil, 12/05/2026) - with a reading margin on a computer. */}
-      <div data-tour="ticket-body" className="nx-scroll nx-gutter" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: movesShown ? NX.surface : NX.canvas,
+      {/* The whose-move lists and Reports sit on the page itself - one
+          surface, no card (Neil, 12/05/2026) - with a reading margin on a
+          computer. */}
+      <div data-tour="ticket-body" className="nx-scroll nx-gutter" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: onPage ? NX.surface : NX.canvas,
         // Longhands only: React warns when a shorthand and its longhand
         // both change on one re-render (rotating the phone, List <-> Board).
-        paddingTop: movesShown ? (isMobile ? 18 : 22) : view === 'board' ? 12 : 16,
-        paddingLeft: movesShown ? (isMobile ? 18 : pane ? 24 : 32) : view === 'board' ? 12 : 16,
-        paddingRight: movesShown ? (isMobile ? 18 : pane ? 20 : 32) : view === 'board' ? 12 : 16, paddingBottom: isMobile ? 8 : 76 }}>
+        paddingTop: onPage ? (isMobile ? 18 : 22) : view === 'board' ? 12 : 16,
+        paddingLeft: onPage ? (isMobile ? 18 : pane ? 24 : 32) : view === 'board' ? 12 : 16,
+        paddingRight: onPage ? (isMobile ? 18 : pane ? 20 : 32) : view === 'board' ? 12 : 16, paddingBottom: isMobile ? 8 : 76 }}>
         {view === 'reports' ? (
           <TicketReports listFilters={reportFilters} filterLabels={reportFilterLabels} companies={companies} />
         ) : firstLoad === 'loading' ? (

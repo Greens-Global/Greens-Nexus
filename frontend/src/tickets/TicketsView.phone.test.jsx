@@ -116,7 +116,7 @@ describe('Tickets - rotating across the phone breakpoint', () => {
     await flip(false);
     expect(screen.queryByText('1 selected')).toBeNull();
   });
-  it('rotates mid-tour (6 desktop steps -> 3 phone steps) without throwing', async () => {
+  it('rotates mid-tour (7 desktop steps -> 4 phone steps) without throwing', async () => {
     PHONE = false;
     TOURS_SEEN = false;
     renderOn();
@@ -125,10 +125,10 @@ describe('Tickets - rotating across the phone breakpoint', () => {
     for (let n = 0; n < 4; n += 1) {
       await act(async () => { fireEvent.click(within(tour).getByRole('button', { name: /Next/ })); });
     }
-    expect(within(tour).getByText(/step 5 of 6/)).toBeTruthy();
+    expect(within(tour).getByText(/step 5 of 7/)).toBeTruthy();
     await flip(true);
     const after = screen.getByRole('dialog', { name: 'Guided walkthrough' });
-    expect(within(after).getByText(/step 3 of 3/)).toBeTruthy();
+    expect(within(after).getByText(/step 4 of 4/)).toBeTruthy();
     expect(within(after).getByRole('button', { name: /Done/ })).toBeTruthy();
   });
 });
@@ -267,7 +267,7 @@ describe('Tickets on a phone', () => {
     expect(container.querySelector('[data-tour="ticket-scope"]')).toBeTruthy();
     const tour = await screen.findByRole('dialog', { name: 'Guided walkthrough' });
     expect(tour.classList.contains('guided-tour')).toBe(true);
-    expect(within(tour).getByText(/Needs Reply is where a day starts/)).toBeTruthy();
+    expect(within(tour).getByText(/Mine sorts your tickets by whose move it is/)).toBeTruthy();
     expect(within(tour).queryByText(/My Requests/)).toBeNull();
   });
 });
