@@ -1411,6 +1411,15 @@ keep the diff minimal.
   `workflow_events`, `workflow_runs`, `workflow_run_steps`,
   `workflow_waits`, `workflow_approvals`, `workflow_subject_marks`) need RLS
   on dev and prod - run `get_advisors` after each release.
+  The integration pass (12/05/2026) added four events - `envelope.signed`
+  (emitted in `esign._finalize`, never for a Time Sheet or a performance
+  review), `course.completed` (`kb_training._finish`),
+  `purchase_request.decided` and `reimbursement.decided` - and three
+  actions that call the module's own function as the owner: Post An
+  Announcement (Administrators), Assign An Item (one named free permanent
+  item) and Ask For A Form (a bell that opens the form; it assigns nothing).
+  Sending a Nexus Sign envelope stays NOT offered: the excluded-record
+  acknowledgment and the signing order are a person's call.
   The builder's canvas (Blueprint, Neil, 10/30/2026) is a computed layout of
   the definition - `frontend/src/workflows/canvas/layout.js`; never store
   node coordinates, and the list's `shape` (`workflows/shape.py`,

@@ -5858,6 +5858,11 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
     req.final_pdf_path = path
     req.final_sha256 = hashlib.sha256(final).hexdigest()
     _log(db, req.id, "completed", f"sealed · sha256 {req.final_sha256[:16]}…")
+    # Workflows hears it here, the one place an envelope completes (12/05/2026).
+    # Never a signed Time Sheet or a performance review - each has its own trail.
+    if (req.link_kind or "") not in ("timesheet", "perf_review"):
+        import workflows
+        workflows.emit(db, "envelope.signed", subject=req, actor="", changes={"status": ("pending", "completed")})
     egnyte_ok, egnyte_note = _egnyte_push(db, req, final)
     if egnyte_note:  # 'archived' only when the copy actually landed
         _log(db, req.id, "archived" if egnyte_ok else "archive_failed", egnyte_note)

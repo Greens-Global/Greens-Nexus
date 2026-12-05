@@ -343,6 +343,9 @@ def approve_requisition(req_id: str, body: RequisitionApprove, user: dict = Depe
                  + (f"\nReason: {req.reason}" if (req.reason or "").strip() else ""),
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
+    import workflows
+    workflows.emit(db, "purchase_request.decided", subject=req, actor=user["email"],
+                   changes={"status": ("pending_manager", "manager_approved")}, extra={"decision": "approve", "note": ""})
     db.commit()
     db.refresh(req)
     return req
@@ -438,6 +441,10 @@ def reject_requisition(req_id: str, body: RequisitionReject, user: dict = Depend
             body=f"Your purchase request for {req.quantity}× {req.item} was not approved. Reason: {body.rejection_reason or 'No reason given.'}",
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
+    import workflows
+    workflows.emit(db, "purchase_request.decided", subject=req, actor=user["email"],
+                   changes={"status": ("pending_manager", "rejected")},
+                   extra={"decision": "reject", "note": body.rejection_reason or ""})
     db.commit()
     db.refresh(req)
     return req
