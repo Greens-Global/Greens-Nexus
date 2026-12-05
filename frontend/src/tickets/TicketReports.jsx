@@ -386,7 +386,8 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
           isEmpty={!!data && !data.hasTickets}
           emptyContent={<div style={{ fontSize: 13, color: NX.faint, textAlign: 'center', padding: 32 }}>No tickets in this range.</div>}
           skeleton={<SkeletonBlocks count={6} height={28} />}>
-          {data && (
+          {/* Only a report with tickets is drawn: an empty one shows the line above, and nothing below is read from it. */}
+          {data?.hasTickets && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 26, opacity: state.loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
               <Summary k={k} />
 

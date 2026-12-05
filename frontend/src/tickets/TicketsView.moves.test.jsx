@@ -19,7 +19,10 @@ vi.mock('../api', () => {
     : k === 'getMyTicketAccess' ? access
       : k === 'getPeopleDirectory' ? [{ email: 'jordan@example.com', name: 'Jordan Blake' }, { email: 'agent@example.com', name: 'Avery Cole' }]
         : k === 'getTicketAssigneeLoad' ? [{ email: 'jordan@example.com', open: 3, yours: 1, offUntil: '' }]
-          : []);
+          // Reports' own answers, in the server's shape (an empty range still carries its range).
+          : k === 'getTicketReport' ? { hasTickets: false, range: { start: '2026-11-29', end: '2026-12-05', label: '11/29/2026 - 12/05/2026', zone: 'America/Los_Angeles', granularity: 'day' } }
+            : k === 'getTicketReportMeta' ? {}
+              : []);
   return { api: new Proxy({}, { get: (_, k) => () => Promise.resolve(answer(k)) }) };
 });
 // The ticket itself is not under test here - only what the list hands it.
@@ -225,6 +228,8 @@ describe('Unassigned', () => {
     expect(activeTab()).toBe('Reports');
     // The report is this person's: the list's assignee filter went with it.
     expect(await screen.findByText('Assignee: Avery Cole')).toBeTruthy();
+    // Wait for the report itself, so its load never lands after the test is over.
+    expect(await screen.findByText('No tickets in this range.')).toBeTruthy();
   });
 
 });
