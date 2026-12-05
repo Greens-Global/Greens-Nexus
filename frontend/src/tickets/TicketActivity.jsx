@@ -52,12 +52,12 @@ function CreatedSnapshotCard({ snapshot, nameOf, companies, allDepts }) {
         <ClipboardList size={13} /> Original request (unedited)
       </div>
       <div style={{ marginBottom: snapshot.description ? 8 : 4 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Title</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim }}>Title</div>
         <div style={{ fontSize: 13, fontWeight: 600, color: NX.ink }}>{snapshot.subject || '-'}</div>
       </div>
       {hasRichText(snapshot.description) && (
         <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Description</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim }}>Description</div>
           <div className="nx-rich-body" style={{ fontSize: 13, color: NX.dim }}
             dangerouslySetInnerHTML={{ __html: richBodyHtml(snapshot.description, nameOf) }} />
         </div>
