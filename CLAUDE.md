@@ -1339,6 +1339,14 @@ keep the diff minimal.
   email logo chain (`email_theme.logo_for`): the recipient's company logo,
   else the module's own logo setting, else Email Appearance, else the
   wordmark - a mail with no recipient at hand keeps the theme's.
+  Copy that sends someone into Settings names the subject in full
+  ("Settings > Hiring & Onboarding", never "Settings > Hiring"):
+  `scripts/check-settings-paths.mjs` (in `npm run lint`) reads the subjects
+  from `SUBJECTS` and fails any other name. A link from the server names the
+  place as the screen reads it - view `admin-console`, sub
+  `<subject>[:<group>]` - and `test_automation_setting_links.py` fails an
+  Automations job whose link names a subject or group Settings does not have
+  (12/05/2026: all 43 opened People & Access).
 
 - **India Contractor pay (Neil, Oct 27 2026, docs/India-Contractor-Pay.md -
   never change these numbers without Neil).** Contractors on fixed monthly

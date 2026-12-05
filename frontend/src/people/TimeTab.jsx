@@ -132,7 +132,7 @@ function ClockExemptions({ employee, ex, canEdit, onSaved, toastOk, toastErr }) 
     const s = ex?.[o.key] || {};
     return (
       <SwitchRow key={o.key} id={`exempt-${o.key}-${employee.id}`} title={o.title}
-        desc={s.via ? `${o.desc} On for everyone in ${s.via} - change it in Settings > Access.` : o.desc}
+        desc={s.via ? `${o.desc} On for everyone in ${s.via} - change it in Settings > People & Access.` : o.desc}
         checked={!!(s.own || s.via)} onChange={(next) => save(o, next)}
         disabled={!canEdit || !!busy || !!s.via} />
     );

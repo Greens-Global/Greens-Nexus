@@ -144,7 +144,7 @@ export function BrandColorPanel({ toastOk, toastErr }) {
           );
         })}
       </div>
-      <div style={{ ...HINT, marginBottom: 14 }}>How the left navigation moves when people hover and click - the default for everyone; a person can choose their own under My Profile &gt; Appearance.</div>
+      <div style={{ ...HINT, marginBottom: 14 }}>How the left navigation moves when people hover and click - the default for everyone; a person can choose their own under Profile &gt; Appearance.</div>
 
       <label style={LABEL}>Preview</label>
       <div style={{ ...ROW, padding: 12, border: '1px solid var(--line)', borderRadius: 10, marginBottom: 14 }}>

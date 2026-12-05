@@ -253,7 +253,7 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
               </optgroup>
               <option value={OTHER}>Other (not a role yet)</option>
             </select>
-            {f.company && !optsBusy && opts.roles.length === 0 && <div style={hint}>{companyName || 'This company'} has no roles yet - pick Other, or add roles in Settings &gt; Access.</div>}
+            {f.company && !optsBusy && opts.roles.length === 0 && <div style={hint}>{companyName || 'This company'} has no roles yet - pick Other, or add roles in Settings &gt; People &amp; Access.</div>}
           </div>
 
           {isOther ? (
