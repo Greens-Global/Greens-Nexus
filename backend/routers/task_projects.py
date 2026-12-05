@@ -877,6 +877,20 @@ def backfill_task_teams(apply: bool = False, user: dict = Depends(get_current_us
 # did not run, which left the tasks assigned to an account that no longer
 # signs in - work nobody could see, on a person nobody could reach.
 HANDOVER_FALLBACK_EMAIL = "neil@greensglobal.com"
+# The backstop is a setting (12/05/2026: Settings > Hiring & Onboarding >
+# Offboarding Handover, routers/hr_handover.py); the address above is only its
+# default, so an organization that never opens the setting behaves as before.
+HANDOVER_FALLBACK_KEY = "offboarding.handover_fallback"
+
+
+def handover_fallback(db: Session) -> str:
+    """The backstop for a leaver's work: the person picked in Settings, else the default."""
+    try:
+        import scoped_settings
+        saved = str(scoped_settings.saved(db, HANDOVER_FALLBACK_KEY).get("email") or "").strip().lower()
+    except Exception:   # noqa: BLE001 - a setting that cannot be read never strands the work
+        saved = ""
+    return saved or HANDOVER_FALLBACK_EMAIL
 
 
 def _handover_candidate(db: Session, candidate: str, leaving: str) -> str:
@@ -897,14 +911,16 @@ def _handover_candidate(db: Session, candidate: str, leaving: str) -> str:
 
 def resolve_handover_target(db: Session, email: str, requested: str = "") -> str:
     """Who inherits `email`'s work: whoever the offboarding form named, else
-    their supervisor (manager_email), else HANDOVER_FALLBACK_EMAIL."""
+    their supervisor (manager_email), else the backstop picked in Settings
+    (handover_fallback), else the default address - so a backstop who has
+    since left never strands the work."""
     leaving = (email or "").strip().lower()
     if not leaving:
         return ""
     who = (db.query(models.NexusEmployee)
              .filter(func.lower(models.NexusEmployee.work_email) == leaving).first())
     supervisor = (getattr(who, "manager_email", "") or "") if who is not None else ""
-    for candidate in (requested, supervisor, HANDOVER_FALLBACK_EMAIL):
+    for candidate in (requested, supervisor, handover_fallback(db), HANDOVER_FALLBACK_EMAIL):
         ok = _handover_candidate(db, candidate, leaving)
         if ok:
             return ok

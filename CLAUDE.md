@@ -366,6 +366,16 @@ keep the diff minimal.
   title, who, when and state - never the answers; nothing drawn when there
   are none; never on an Ask HR ticket). Never a second filing rule, a second
   "about" store or a per-record documents list.
+- **Offboarding handover backstop is a setting** (12/05/2026,
+  `routers/hr_handover.py`, Settings > Hiring & Onboarding > Offboarding
+  Handover): a leaver's open work goes to the person named on the Offboard
+  form, else their supervisor, else the person picked there
+  (`task_projects.handover_fallback`, nexus_settings
+  `offboarding.handover_fallback`); the address in the code
+  (`HANDOVER_FALLBACK_EMAIL`) is only the default and the last resort when
+  the picked person has left. Only someone on the People list who works here
+  can be picked. Never write another person's address into a rule - make it
+  a setting.
 - **Live tickets and kept replies** (11/13/2026): a ticket change pings
   `task_events` with `kind="ticket"` and nothing else (`ticket_events.py`,
   SessionLocal hooks in `database.py`, after commit, in a thread, one a

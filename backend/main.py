@@ -6384,3 +6384,5 @@ from routers import vendor_book as vendor_book_router  # noqa: E402 - no table: 
 app.include_router(vendor_book_router.router)  # GET /vendor-book/find, /papers, /{id}/work: one vendor picker for tickets, properties and purchase requests (Neil, 12/05/2026, One Vendor)
 from routers import person_holds as person_holds_router  # noqa: E402 - no table: reads over person_holds.py
 app.include_router(person_holds_router.router)  # GET /person-holds/{id}, /me, /away: one list of what a person holds (Neil, 12/05/2026, One Person)
+from routers import hr_handover as hr_handover_router  # noqa: E402 - no new table: one nexus_settings row
+app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)

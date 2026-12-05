@@ -4147,3 +4147,6 @@ api.getPersonHolds = (eid) => req(`/person-holds/${encodeURIComponent(eid)}`);
 api.getMyHolds = () => req('/person-holds/me');
 api.leavePersonGroups = (eid) => req(`/person-holds/${encodeURIComponent(eid)}/leave-groups`, { method: 'POST' });
 api.getAwayOn = (emails = [], day = '') => req(`/person-holds/away?emails=${encodeURIComponent((emails || []).join(','))}&on=${encodeURIComponent(day)}`);
+// Settings > Hiring & Onboarding > Offboarding Handover (12/05/2026): who a leaver's work goes to when nobody is named.
+api.offboardHandover = () => req('/hr/offboard-handover');
+api.offboardHandoverSave = (email) => req('/hr/offboard-handover', { method: 'PUT', body: JSON.stringify({ email }) });

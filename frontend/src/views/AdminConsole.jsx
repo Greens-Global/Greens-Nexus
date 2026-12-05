@@ -142,6 +142,8 @@ const EmployeeCustomFieldsSettings = lazy(() => import('../components/EmployeeCu
 const ProbationSettings = lazy(() => import('../components/HrProbation').then(m => ({ default: m.ProbationSettings })));
 // Employee Handbook (Neil, 12/02/2026): the link California employees open from Workday > My Documents.
 const EmployeeHandbookSettings = lazy(() => import('../components/EmployeeHandbookSettings'));
+// Offboarding Handover (12/05/2026): who a leaver's open work goes to when nobody is named.
+const OffboardHandoverSettings = lazy(() => import('../components/OffboardHandoverSettings'));
 // Headcount Requests: off per company until turned on (Neil, Oct 30 2026).
 const HeadcountSwitch = lazy(() => import('../components/hiring/HeadcountSwitch'));
 // Federal Forms (Neil, 11/02/2026): the edition of each form built into Nexus, read-only.
@@ -570,6 +572,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'The handbook link California employees open from Workday > My Documents. Contractors, and employees in any other state or country, never see it.',
     keywords: 'employee handbook california link folder my documents workday policy manual egnyte' },
+  { id: 'offboard-handover', subject: 'hiring', face: 'org', scope: 'org', icon: Users, title: 'Offboarding Handover', flush: true,
+    needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
+    sub: 'Who takes over a leaver\'s open tasks when the Offboard form names nobody and they have no supervisor.',
+    keywords: 'offboarding offboard handover hand over leaver tasks work fallback backstop supervisor reassign' },
   { id: 'company-checklists', subject: 'hiring', face: 'company', scope: 'company', icon: ListChecks, title: 'Checklists',
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'This company\'s baseline steps, which departments own steps, and the steps its onboarding, promotion, offboarding and leave checklists add, role by role.',
@@ -2183,6 +2189,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'interview-questionnaires': return <HiringSetupSection key={key} id={id} Modal={QuestionnairesModal} label="Open Questionnaires" chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'checklist-library':    return <LazyPanelSection key={key} id={id} Panel={ChecklistLibrary} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'employee-handbook':    return <LazyPanelSection key={key} id={id} Panel={EmployeeHandbookSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
+      case 'offboard-handover':    return <LazyPanelSection key={key} id={id} Panel={OffboardHandoverSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'probation':            return <LazyPanelSection key={key} id={id} Panel={ProbationSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-types':          return <LazyPanelSection key={key} id={id} Panel={ShiftTypesPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-groups':         return <LazyPanelSection key={key} id={id} Panel={ShiftGroupsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;

@@ -526,7 +526,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px', lineHeight: 1.55 }}>
               Creates the Microsoft 365 account (with a temp password shown once to you), assigns the license - which
               is what creates the Outlook mailbox - sets the Entra reporting line, and emails a welcome note to their
-              personal address. Asana and Ignite stay manual checklist items for now.
+              personal address. Ignite stays a manual checklist item for now.
             </p>
             <label style={FL}>WORK EMAIL (becomes their sign-in) *</label>
             <input className="form-input" style={{ width: '100%', marginBottom: 14 }} value={email} onChange={ev => setEmail(ev.target.value)} />

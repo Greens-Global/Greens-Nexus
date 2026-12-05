@@ -2476,7 +2476,9 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
                          started_by=user["email"], started_at=now)
     db.add(run)
     steps = {}
-    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "asana", "ignite", "welcome_email"]):
+    # No Asana step (12/05/2026): the workspace is gone (Sep 2026). Runs made
+    # before this keep their "asana" row as a record.
+    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "ignite", "welcome_email"]):
         s = HrProvisionStep(id=str(uuid.uuid4()), run_id=run.id, step=name, status="pending", ordinal=i)
         db.add(s)
         steps[name] = s
@@ -2559,9 +2561,7 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     else:
         steps["m365_manager"].status = "skipped"
 
-    # 4/5) Asana + Ignite - manual until tier/API access is confirmed
-    steps["asana"].status = "manual"
-    steps["asana"].detail = "Invite to the Asana workspace by email"
+    # 4) Ignite - manual until tier/API access is confirmed
     steps["ignite"].status = "manual"
     steps["ignite"].detail = "Create the Ignite account per role template"
 

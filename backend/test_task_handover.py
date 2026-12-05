@@ -315,6 +315,37 @@ class ResolveHandoverTargetTests(unittest.TestCase):
         self._emp(LEAVER, status="offboarded", manager_email=LEAVER)
         self.assertEqual(resolve_handover_target(self.db, LEAVER, LEAVER), HANDOVER_FALLBACK_EMAIL)
 
+    # The backstop is a setting (12/05/2026, routers/hr_handover.py); the
+    # address in the code is only its default.
+    def _backstop(self, email):
+        import scoped_settings
+        from routers.task_projects import HANDOVER_FALLBACK_KEY
+        scoped_settings.save(self.db, HANDOVER_FALLBACK_KEY, "", {"email": email}, "test")
+        self.db.commit()
+
+    def test_the_backstop_picked_in_settings_takes_the_work(self):
+        self._emp(LEAVER, status="offboarded")
+        self._emp(KEEPER)
+        self._backstop(KEEPER)
+        try:
+            self.assertEqual(resolve_handover_target(self.db, LEAVER, ""), KEEPER)
+            self._emp(BOSS)
+            lv = self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == LEAVER).one()
+            lv.manager_email = BOSS
+            self.db.commit()
+            self.assertEqual(resolve_handover_target(self.db, LEAVER, ""), BOSS)     # the supervisor still comes first
+        finally:
+            self._backstop("")
+
+    def test_a_backstop_who_left_falls_to_the_default(self):
+        self._emp(LEAVER, status="offboarded")
+        self._emp(KEEPER, status="offboarded")
+        self._backstop(KEEPER)
+        try:
+            self.assertEqual(resolve_handover_target(self.db, LEAVER, ""), HANDOVER_FALLBACK_EMAIL)
+        finally:
+            self._backstop("")
+
 
 if __name__ == "__main__":
     unittest.main()
