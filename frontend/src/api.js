@@ -4093,3 +4093,6 @@ api.linkCloseoutSchedule = (recordId, serviceId) => req(`/construction/closeout/
 // The property's new units and square feet, offered at close out (plan item 9).
 api.getJobPropertyFacts = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`);
 api.decideJobPropertyFacts = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`, { method: 'POST', body: JSON.stringify(body) });
+// The subs who worked on a property's jobs, for its Vendors in Asset
+// Management (12/04/2026) - read only.
+api.getPropertySubs = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/subs`);

@@ -1182,6 +1182,47 @@ def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: 
             "recent": [project_to_dict(j, with_cost=False, db=db) for j in done]}
 
 
+@router.get("/properties/{property_id}/subs")
+def property_subs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The subs who worked on this property's jobs, for its Vendors in Asset
+    Management (Neil, 12/04/2026, construction plan
+    https://claude.ai/artifact/42b1pfYfdYoDoRzycPSDBX) - READ ONLY. One row
+    per Intacct VENDORID: its trades, the jobs here it was on (on the job
+    now or not) and its papers' state by vendor_compliance's one rule.
+    Only jobs the caller may read count (a sub is read the way the job's
+    Subs tab reads it); the papers are kept on the Subs tab or the vendor's
+    Compliance tab in Accounting, never here. 404 for a property the caller
+    may not see (_seen_property)."""
+    import property_links
+    import vendor_compliance as vc
+    prop, allowed = _seen_property(db, property_id, user)
+    ids = set(property_links.group_ids(db, prop, user) or [property_id])
+    if allowed is not None:
+        ids = {i for i in ids if i in allowed} | {property_id}
+    P, L = models.ConstructionProject, models.ConstructionJobLink
+    jobs = {j.id: j for j in db.query(P).filter(P.property_id.in_(sorted(ids)), P.deleted_at == "").all()
+            if _may_read(db, user, j)}
+    links = db.query(L).filter(L.kind == "sub", L.project_id.in_(sorted(jobs) or [""])).all() if jobs else []
+    papers = {r.vendor_id: r for r in db.query(models.VendorCompliance)
+              .filter(models.VendorCompliance.vendor_id.in_(sorted({lk.ref_id for lk in links}) or [""])).all()}
+    today = construction_company.local_today(db, next(iter(jobs.values()), None))
+    by_vendor: dict = {}
+    for lk in sorted(links, key=lambda x: x.created_at or ""):
+        row = by_vendor.setdefault(lk.ref_id, {"vendorId": lk.ref_id, "trades": [], "jobs": []})
+        if (lk.note or "") and lk.note not in row["trades"]:
+            row["trades"].append(lk.note)
+        j = jobs[lk.project_id]
+        row["jobs"].append({"id": j.id, "name": j.name or "", "onJob": not (lk.ended_at or ""),
+                            "since": lk.created_at or "", "ended": lk.ended_at or ""})
+    out = []
+    for vid, row in by_vendor.items():
+        c = vc.to_dict(papers.get(vid), today, vid)
+        out.append({**row, "name": c["vendorName"] or vid,
+                    "compliance": {"state": c["state"], "issues": c["issues"]}})
+    out.sort(key=lambda r: (not any(j["onJob"] for j in r["jobs"]), r["name"].lower()))
+    return {"subs": out, "today": today.isoformat()}
+
+
 @router.get("/my-jobs")
 def my_jobs(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The jobs the caller is on, those they are placed at today first (Fill

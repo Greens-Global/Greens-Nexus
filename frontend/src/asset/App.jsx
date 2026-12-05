@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { MoreHorizontal, Download, Trash2, Upload, Plus, Building2, Truck, Wrench, Landmark } from 'lucide-react';
+import PropertySubs from '../components/PropertySubs.jsx';
 
 import { PT } from './lib/propertyFields.js';
 import { ASSET_SCHEMAS, inferAssetKind } from './lib/vehicleFields.js';
@@ -1175,6 +1176,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
               />
             )
           ))}
+          {/* The subs from the property's construction jobs, read only (12/04/2026). */}
+          {view === 'vendors' && <PropertySubs propertyId={active.id} />}
 
           {view === 'maintenance' && (
             <PropertyMaintenanceSection p={active} rows={recordsFor('maintenance')} filters={filters} setFilters={setFilters} highlightItem={highlight?.tab === 'maintenance' ? highlight.item : ''} onAdd={() => setModal({ type: 'row', coll: 'maintenance', id: null })} onEdit={(id) => setModal({ type: 'row', coll: 'maintenance', id })} onSaveUnits={(units) => setTenantUnits(active.id, units)} onQuickAdd={(patch) => saveRecord('maintenance', null, patch)} ticketFocus={ticketFocus} />

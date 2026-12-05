@@ -499,3 +499,52 @@ class NewFacts(_OnTheProperty):
         self.assertEqual(self.client.post("/construction/projects/pa/property-facts", json={"action": "decline"}).status_code, 200)
         self.assertIsNone(self.facts())
         self.assertEqual(self.fresh(models.PropertyAsset, "austin").payload["unitsTotal"], "1,204")
+
+
+class PropertySubs(Base):
+    """The property's Vendors shows the subs from its jobs (12/04/2026) -
+    read only, one row per VENDORID, only jobs the caller may read, the
+    papers' state by vendor_compliance's one rule."""
+
+    def setUp(self):
+        super().setUp()
+        for pid in ("pa", "pb"):
+            self.db.get(models.ConstructionProject, pid).property_id = "austin"
+        L = models.ConstructionJobLink
+        self.db.query(models.VendorCompliance).delete()
+        self.db.add_all([
+            L(id="l1", project_id="pa", kind="sub", ref_id="V100", note="Electrical", created_at="2026-11-01T00:00:00Z", ended_at=""),
+            L(id="l2", project_id="pa", kind="sub", ref_id="V200", note="Paving", created_at="2026-10-01T00:00:00Z",
+              ended_at="2026-10-20T00:00:00Z"),
+            L(id="l3", project_id="pb", kind="sub", ref_id="V300", note="Roofing", created_at="2026-11-02T00:00:00Z", ended_at=""),
+            models.VendorCompliance(vendor_id="V100", vendor_name="Bright Electric", coi_expires_on="2020-01-01"),
+        ])
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.query(models.ConstructionJobLink).delete()
+        self.db.query(models.VendorCompliance).delete()
+        self.db.commit()
+        super().tearDown()
+
+    def test_subs_on_the_jobs_here_the_caller_may_read(self):
+        self.as_(MGR_A)
+        r = self.client.get("/construction/properties/austin/subs")
+        self.assertEqual(r.status_code, 200, r.text)
+        subs = r.json()["subs"]
+        self.assertEqual([s["vendorId"] for s in subs], ["V100", "V200"])   # Job B is not MGR_A's
+        bright, paving = subs
+        self.assertEqual(bright["name"], "Bright Electric")
+        self.assertEqual(bright["trades"], ["Electrical"])
+        self.assertEqual(bright["compliance"]["state"], "expired")
+        self.assertTrue(bright["jobs"][0]["onJob"])
+        self.assertEqual(paving["compliance"]["state"], "missing")
+        self.assertFalse(paving["jobs"][0]["onJob"])
+        self.as_(ADMIN)
+        self.assertEqual(len(self.client.get("/construction/properties/austin/subs").json()["subs"]), 3)
+
+    def test_a_property_the_caller_may_not_see_is_404(self):
+        self.as_(ADMIN)
+        self.assertEqual(self.client.get("/construction/properties/nope/subs").status_code, 404)
+        self.as_(CREW)
+        self.assertEqual(self.client.get("/construction/properties/secret/subs").status_code, 404)
