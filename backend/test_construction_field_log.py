@@ -272,6 +272,23 @@ class Reminder(Base):
         self.assertEqual(bells[0].title, "Daily Log Filed")
 
 
+    def test_my_work_asks_the_same_person_for_the_same_day_until_it_is_filed(self):
+        """owed_logs - the reminder's own rule, read by My Work (Round Two)."""
+        import my_work_sources
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.superintendent_email = MGR_A2
+        self.db.commit()
+        self._worked_day()
+        early = datetime(2026, 11, 3, 13, 0, tzinfo=timezone.utc)
+        self.assertEqual(construction_field.owed_logs(self.db, MGR_A2, now=early), [])
+        self.assertEqual([(p.id, d) for p, d in construction_field.owed_logs(self.db, MGR_A2, now=self.NOW)], [("pa", DAY)])
+        self.assertEqual(construction_field.owed_logs(self.db, MGR_A, now=self.NOW), [])   # the superintendent is asked
+        self.db.add(models.ConstructionDailyLog(id="l9", project_id="pa", log_date=DAY, author_email=CREW,
+                                                status="submitted", deleted_at=""))
+        self.db.commit()
+        self.assertEqual(construction_field.owed_logs(self.db, MGR_A2, now=self.NOW), [])
+        self.assertIn("dailylog", [s.key for s in my_work_sources.SOURCES])
+
 
 class ReviewFixes(Base):
     def test_l9_one_job_failing_never_takes_another_jobs_bell(self):
