@@ -1708,6 +1708,12 @@ def _run_migrations():
             "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
             # Warranty work on a ticket (Construction Round Two, 12/04/2026) - see the Postgres list.
             "ALTER TABLE task_tickets ADD COLUMN warranty_work JSON DEFAULT '{}'",
+            # Tickets redesign (Neil, 12/05/2026): follow-up day and hand-off note - see the Postgres list.
+            "ALTER TABLE task_tickets ADD COLUMN follow_up_at VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN follow_up_notified_for VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN handoff_note VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN handoff_by_email VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN handoff_at VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4116,6 +4122,17 @@ def _run_migrations():
         # Warranty work on a ticket (Neil, 12/04/2026, construction plan Round
         # Two - Tickets): models.TaskTicket.warranty_work, ticket_warranties.py.
         "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS warranty_work JSON DEFAULT '{}'",
+        # Tickets redesign (Neil, 12/05/2026). The follow-up day of a parked
+        # ticket and the bell sent for it (ticket_followup.py), and the
+        # hand-off note that rides an assignee change. models.TaskTicket.
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS follow_up_at VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS follow_up_notified_for VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS handoff_note VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS handoff_by_email VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS handoff_at VARCHAR DEFAULT ''",
+        # ... and when each person last opened a ticket - a new table: explicit
+        # RLS on top of the _enable_rls_everywhere sweep. models.TaskTicketSeen.
+        "ALTER TABLE task_ticket_seen ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
