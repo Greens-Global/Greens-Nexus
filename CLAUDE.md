@@ -1886,6 +1886,29 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   Construction files go to the pinned folder FIRST; a pinned folder Egnyte
   says is missing never falls back to a name match or the root - the sweep
   HOLDS the files (`egnyte_status='held'`) until it is back or re-pinned.
+- **One Place (Neil, 12/05/2026, `backend/place_links.py`, plan
+  https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** A property CARRIES
+  its connections on its own row: `companyId`, `entityCode`,
+  `cubbyFacilityId` (one Cubby facility) and `workSiteIds` (work sites from
+  the Location Library). `place_links.py` is the ONE rule every module reads
+  (`property_for_facility`, `facility_for_property`, `property_for_site`,
+  `sites_for_property`, `entity_code`, `deals_for`, `marketing_site`) - never
+  a second match, in any module. A confirmed connection always wins; the old
+  match (the ticket rules' override map, the site model, the exact name)
+  answers only for a facility nobody has confirmed, so a release changes no
+  ticket, unit list or map by itself. Nothing connects by itself: Nexus only
+  SUGGESTS (plain rules, no AI) and a person confirms, under Settings >
+  Companies > Property Connections (`routers/place_connections.py`,
+  `asset/settings/PropertyConnections.jsx`) or on the property's own Details.
+  One facility is one property and one work site is one property; a parcel
+  with nothing of its own reads its lead property's. Connections are written
+  ONLY through Asset Management's per-row save (`place_links.check_row`
+  inside `_apply_changes`; a row saved without the keys keeps what it has) -
+  never a second write path. A private property, or one outside the caller's
+  asset scope, is never named ("a property you cannot open"). An investor
+  deal's property stays on the deal (Investor Relations' own save); Google
+  listings and ads campaigns stay matched in Marketing and a property reads
+  them through its facility - never store either twice.
 - **Files are URLs**: photos and documents go browser -> the PRIVATE
   `asset-files` bucket (`lib/upload.js`) and the record keeps the canonical
   URL; the save refuses a new data: URL. `asset_files_migrate.py` moves the

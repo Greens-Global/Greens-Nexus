@@ -106,7 +106,7 @@ export const MODULE_CAPABILITIES = {
   },
   'property-asset': {
     viewer: 'The properties, vehicles and equipment they may see.',
-    editor: 'Add and edit them, their records and files.',
+    editor: 'Add and edit them, their records and files, and say which Cubby facility and work sites a property is.',
     full:   'Also change or clear a connected Egnyte folder.',
     tiers:  { administrator: "every company's assets", super: 'private assets and the Private switch' },
   },

@@ -12,6 +12,7 @@ import { ContactCell } from '../shared/ContactCell.jsx';
 import { MultiDateInput, toIsoDay } from '../shared/FieldInput.jsx';
 import { companyIdOf, companyName, companyOptions } from '../../lib/companies.js';
 import { egnyteFolderOf } from '../../lib/egnyteFolder.js';
+import { facilityIdOf, facilityName, facilityOptions, joinIds, siteChoices, siteIdsOf, siteNames, splitIds } from '../../lib/places.js';
 import { EgnyteFolderInput } from './EgnyteFolderField.jsx';
 import { AssetMapLinkField } from './AssetMapLinkField.jsx';
 import { pinFor, linkOf, linkUnreadable } from '../../lib/geo.js';
@@ -28,6 +29,11 @@ const sectionTitle = { margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--t
 const IN_TITLE_BAND = new Set(['Project Name', 'Development Stage']);
 // A long "Not filled" list names this many, then "and N more".
 const MISSING_SHOWN = 8;
+// Fields that are a pick from a list, not typed words: nothing to flag on them.
+const PICKED = new Set(['company', 'egnyte', 'facility', 'worksites']);
+// A connection only some properties have (One Place, 12/05/2026): empty, it is
+// neither counted nor listed as "Not filled" - land has no Cubby facility.
+const OPTIONAL = new Set(['facility', 'worksites']);
 
 /** "a, b and c" */
 const listWords = (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -57,7 +63,7 @@ const listWords = (items) => (items.length <= 1 ? items.join('') : `${items.slic
  * the On This Page rail beside it. `onFillIn(label?)` starts editing at a field (the page's
  * own start-edit, which also scrolls there); without it Fill In starts editing here.
  */
-export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveContact, onOpenLead, onFlag, onFillIn, companies = [], canClearCompany = false, egnyteLocked = false }) {
+export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveContact, onOpenLead, onFlag, onFillIn, companies = [], canClearCompany = false, egnyteLocked = false, places = null }) {
   const flagMap = new Map((asset.reviewFlags || []).map((x) => [(x.g || '') + '~#~' + (x.f || ''), x.reason || '']));
   const isProperty = inferAssetKind(asset) === 'property';
   // Data Gaps chips name the completeness check, not always the row label.
@@ -199,6 +205,40 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
         {options.map((o) => <option key={o.v || 'none'} value={o.v}>{o.l}</option>)}
       </select>
     );
+  })() : f.t === 'facility' ? (
+    // The Cubby facility this property is (One Place, 12/05/2026): its own, or one
+    // no other property holds - the server refuses a second holder on save.
+    <select className="form-input" aria-label="Cubby Facility" value={draft[f.l] ?? ''} onChange={(e) => setField(f.l, e.target.value)} style={inputStyle}>
+      {facilityOptions(places, f.raw, asset.id).map((o) => <option key={o.v || 'none'} value={o.v}>{o.l}</option>)}
+    </select>
+  ) : f.t === 'worksites' ? (() => {
+    // The Location Library sites at this property: the chosen ones as a list, one more from the select.
+    const chosen = splitIds(draft[f.l]);
+    const more = siteChoices(places, chosen, asset.id);
+    const nameOf = (id) => siteNames(places, [id]);
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+        {chosen.map((id) => (
+          <div key={id} style={{ display: 'flex', alignItems: 'baseline', gap: 10, fontSize: 13, color: 'var(--text-primary)' }}>
+            <span style={{ minWidth: 0, wordBreak: 'break-word' }}>{nameOf(id)}</span>
+            <button type="button" style={linkBtn} aria-label={`Remove ${nameOf(id)}`} onClick={() => setField(f.l, joinIds(chosen.filter((x) => x !== id)))}>Remove</button>
+          </div>
+        ))}
+        {more.length > 0 && (
+          <select className="form-input" aria-label="Add a Work Site" value="" onChange={(e) => { if (e.target.value) setField(f.l, joinIds([...chosen, e.target.value])); }} style={inputStyle}>
+            <option value="">{chosen.length ? 'Add Another Work Site' : 'Add a Work Site'}</option>
+            {more.map((s) => <option key={s.id} value={s.id}>{s.address ? `${s.name} - ${s.address}` : s.name}</option>)}
+          </select>
+        )}
+        {!chosen.length && !more.length && (
+          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+            {(places?.workSites || []).length
+              ? 'Every work site in the Location Library is on another property.'
+              : 'No work sites yet - they are added under Settings > Locations.'}
+          </span>
+        )}
+      </div>
+    );
   })() : f.t === 'egnyte' ? (
     // Connecting is one time (Neil, 11/05/2026): a connected folder is read only below an Owner.
     egnyteLocked ? (
@@ -259,7 +299,7 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
   // flagged one clears on click. Company is a picker and the Egnyte Folder a
   // pin: nothing to flag on either.
   const flagButton = (f, sectionKey) => {
-    if (!onFlag || f.t === 'company' || f.t === 'egnyte') return <span />;
+    if (!onFlag || PICKED.has(f.t)) return <span />;
     const isFlagged = flagMap.has(f.flagKey);
     const menuOpen = flagMenu?.key === f.flagKey;
     return (
@@ -304,9 +344,10 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
   };
 
   const prepared = sections.map((sec, si) => {
-    const all = sec.fields.map((f) => ({ ...f, value: f.t === 'company' ? companyName(companies, f.raw) : formatFieldValue(f.raw, f.t), flagKey: (f.g || sec.title || '') + '~#~' + f.l }));
-    const countable = editing ? all : all.filter((f) => !IN_TITLE_BAND.has(f.l));
+    const all = sec.fields.map((f) => ({ ...f, flagKey: (f.g || sec.title || '') + '~#~' + f.l,
+      value: f.t === 'company' ? companyName(companies, f.raw) : f.t === 'facility' ? facilityName(places, f.raw) : f.t === 'worksites' ? siteNames(places, f.raw) : formatFieldValue(f.raw, f.t) }));
     const hasValue = (f) => String(f.value ?? '').trim() !== '' && !(f.t === 'company' && !f.raw);
+    const countable = editing ? all : all.filter((f) => !IN_TITLE_BAND.has(f.l) && !(OPTIONAL.has(f.t) && !hasValue(f)));
     const lc = (f) => String(f.l).toLowerCase();
     // Read mode: the filled fields, plus any empty one that is flagged or deep-linked.
     const shown = countable.filter((f) => hasValue(f) || (onFlag && flagMap.has(f.flagKey)) || revealed.has(lc(f)) || (highlightField && lc(f) === highlightField));
@@ -512,6 +553,8 @@ function buildSections(asset, isProperty, editing) {
     if (field.type === 'stage') return asset.devStage || snapshotValues[normLabel(field.label)] || '';
     if (field.type === 'company') return companyIdOf(asset);
     if (field.type === 'egnyte') return egnyteFolderOf(asset);
+    if (field.type === 'facility') return facilityIdOf(asset);
+    if (field.type === 'worksites') return joinIds(siteIdsOf(asset));
     if (field.key && asset[field.key] != null && String(asset[field.key]).trim() !== '') return String(asset[field.key]);
     const v = snapshotValues[normLabel(field.label)];
     return v !== undefined && v !== '' ? v : '';
@@ -554,7 +597,7 @@ function buildSections(asset, isProperty, editing) {
       title: group.group,
       fields: group.fields
         // The Google Maps Link is edited here; read mode shows the map instead (never the URL).
-        .filter((f) => (editing || !(stabilized && f.dev) || hasValue(f)) && classAllowed(f.cls) && (editing || f.key !== 'mapUrl') && !f.hidden)
+        .filter((f) => (editing || !(stabilized && f.dev) || hasValue(f)) && (classAllowed(f.cls) || (f.type === 'facility' && hasValue(f))) && (editing || f.key !== 'mapUrl') && !f.hidden)
         .map((f) => ({ l: f.label, raw: resolveValue(f), t: f.type, contact: f.contact, key: f.key, options: f.options, g: group.group, ...withUnit(f) })),
     }));
 }

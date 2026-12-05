@@ -4096,3 +4096,13 @@ api.decideJobPropertyFacts = (jobId, body) => req(`/construction/projects/${enco
 // The subs who worked on a property's jobs, for its Vendors in Asset
 // Management (12/04/2026) - read only.
 api.getPropertySubs = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/subs`);
+
+// One Place (Neil, 12/05/2026): which property each Cubby facility, work site
+// and investor deal is (backend/place_links.py, routers/place_connections.py).
+// A pick is one confirmed connection, written through the asset's own row
+// save; `expect` is the property the screen showed it on, so a pick made on
+// a stale list is refused.
+api.getPlaceConnections = () => req('/property-assets/connections');
+api.getPlaceOptions = () => req('/property-assets/connections/options');
+api.pickPlaceFacility = (body) => req('/property-assets/connections/facility', { method: 'POST', body: JSON.stringify(body) });
+api.pickPlaceWorkSite = (body) => req('/property-assets/connections/work-site', { method: 'POST', body: JSON.stringify(body) });

@@ -22,6 +22,7 @@ import { useTabSignals } from './lib/tabSignals.js';
 import { useOpenAtTop } from './lib/openAtTop.js';
 import { patchAssetRow } from './lib/assetPatch.js';
 import { unlinkedProperties } from './lib/ledgerMatch.js';
+import { facilityIdOf, facilityName, joinIds, siteIdsOf, siteNames, splitIds, useAssetPlaces } from './lib/places.js';
 import { LedgerLinkPanel } from './components/portfolio/LedgerLinkPanel.jsx';
 import AnchoredMenu from '../components/AnchoredMenu';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
@@ -77,6 +78,8 @@ const NEW_ITEMS = [
 ];
 const ADD_NOUN = { warranties: 'Warranty', inspections: 'Inspection', documents: 'Plan or Document', utilities: 'Utility', ahj: 'Authority', vendors: 'Vendor', permit: 'Permit', vservice: 'Service Record', odometer: 'Odometer Reading', vdocs: 'Document' };
 const NOOP = () => {};
+// Fields kept as ids on the asset's row, never as snapshot values.
+const ROW_ONLY = new Set(['company', 'egnyte', 'facility', 'worksites']);
 const freshView = () => ({ ...DEFAULT_VIEW, filters: normalizeFilters({}), mode: '' });
 
 export default function App({ activeSub = null, onSubChange = null } = {}) {
@@ -201,6 +204,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
   // The Company picker's list and whether this person may leave an asset with none.
   const companyList = useAssetCompanies();
+  const places = useAssetPlaces();
   // The panel opened in place under a portfolio tab's first row: Trash, Data Gaps, Flagged.
   const [panel, setPanel] = useState(null);
   const { open: moreOpen, setOpen: setMoreOpen, btn: moreBtn, panel: morePanel, close: closeMore } = useMenu();
@@ -631,10 +635,30 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
         }
       }
 
+      // One Place (12/05/2026): the Cubby facility and the work sites are ids on
+      // the row, never snapshot values; the log names them. The server checks
+      // the change on the row save (one facility, one work site = one property).
+      if ('Cubby Facility' in draft) {
+        const from = facilityIdOf(asset);
+        const to = String(draft['Cubby Facility'] || '').trim();
+        if (from !== to) {
+          flat.cubbyFacilityId = to;
+          changes.push({ field: 'Cubby Facility', from: facilityName(places, from), to: facilityName(places, to) });
+        }
+      }
+      if ('Work Sites' in draft) {
+        const from = siteIdsOf(asset);
+        const to = splitIds(draft['Work Sites']);
+        if (joinIds(from) !== joinIds(to)) {
+          flat.workSiteIds = to;
+          changes.push({ field: 'Work Sites', from: siteNames(places, from), to: siteNames(places, to) });
+        }
+      }
+
       if (kind === 'property') {
         snapshot = PT.map((group) => ({
           group: group.group,
-          fields: group.fields.filter((f) => f.type !== 'company' && f.type !== 'egnyte').map((f) => {
+          fields: group.fields.filter((f) => !ROW_ONLY.has(f.type)).map((f) => {
             const hasDraftValue = f.label in draft;
             let value = hasDraftValue ? draft[f.label]
               : existing[normLabel(f.label)] !== undefined ? existing[normLabel(f.label)]
@@ -1145,7 +1169,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
               detailFormProps={{
                 p: active, onSaveImages: saveImages, onSaveDetail: saveDetail, onSaveContact: saveContact,
                 highlight: highlight?.tab === 'property' ? highlight : null, onOpenLead: (id) => openAsset(id, 'property'), onFlag: toggleFlag,
-                companies: companyList.companies, canClearCompany: companyList.canClear, egnyteLocked: !!egnyteFolderOf(active) && !mayRepinEgnyte,
+                companies: companyList.companies, canClearCompany: companyList.canClear, egnyteLocked: !!egnyteFolderOf(active) && !mayRepinEgnyte, places,
               }} />
           )}
 

@@ -6347,3 +6347,5 @@ from routers import nexus_mcp as nexus_mcp_router  # noqa: E402 - new table nexu
 app.include_router(nexus_mcp_router.router)  # Nexus MCP: a person's own AI assistant reads Nexus as them; read only, off until NEXUS_MCP=true (11/30/2026)
 from routers import hr_handbook as hr_handbook_router  # noqa: E402 - no new table: one nexus_settings row
 app.include_router(hr_handbook_router.router)  # Settings > Hiring & Onboarding > Employee Handbook: the link California employees open from My Documents (Neil, 12/02/2026)
+from routers import place_connections as place_connections_router  # noqa: E402 - no new table: connections live on the property's own row
+app.include_router(place_connections_router.router)  # Settings > Companies > Property Connections: which property each Cubby facility, work site and deal is (Neil, 12/05/2026, One Place)
