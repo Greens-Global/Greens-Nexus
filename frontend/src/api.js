@@ -4106,3 +4106,7 @@ api.getPlaceConnections = () => req('/property-assets/connections');
 api.getPlaceOptions = () => req('/property-assets/connections/options');
 api.pickPlaceFacility = (body) => req('/property-assets/connections/facility', { method: 'POST', body: JSON.stringify(body) });
 api.pickPlaceWorkSite = (body) => req('/property-assets/connections/work-site', { method: 'POST', body: JSON.stringify(body) });
+// The whole place on a property's page (One Place, merge 2 - backend/place_view.py):
+// { connected, operations, onSite, tasks, marketing }. Each section is read by
+// its own module's rule; null = not this person's to see, so it is not drawn.
+api.getPropertyPlace = (id) => req(`/property-assets/${encodeURIComponent(id)}/place`);

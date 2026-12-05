@@ -23,6 +23,7 @@ import { useOpenAtTop } from './lib/openAtTop.js';
 import { patchAssetRow } from './lib/assetPatch.js';
 import { unlinkedProperties } from './lib/ledgerMatch.js';
 import { facilityIdOf, facilityName, joinIds, siteIdsOf, siteNames, splitIds, useAssetPlaces } from './lib/places.js';
+import { usePropertyPlace } from './lib/propertyPlace.js';
 import { LedgerLinkPanel } from './components/portfolio/LedgerLinkPanel.jsx';
 import AnchoredMenu from '../components/AnchoredMenu';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
@@ -968,6 +969,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   // ---------------------------------------------------------------------------------------
 
   const assetKind = active ? inferAssetKind(active) : null;
+  // The whole place for the open property (One Place, merge 2): one read, re-read when its own connections change.
+  const place = usePropertyPlace(assetKind === 'property' ? active.id : '',
+    active ? `${facilityIdOf(active)}|${joinIds(siteIdsOf(active))}|${active.entityCode || ''}|${active.companyId || ''}` : '');
   const recordViews = active ? recordViewsFor(assetKind) : [];
   const onRecords = recordViews.includes(view);
   const recCount = (key) => (!active ? 0 : key === 'permit' ? (active.permits || []).length : recordsFor(key).length);
@@ -1137,7 +1141,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       {/* ---------------- An open asset ---------------- */}
       {active && (
         <>
-          <AssetTitleBand asset={active} all={visibleProperties} companies={companyList.companies} metric={metrics[active.id]} phone={phone}
+          <AssetTitleBand asset={active} all={visibleProperties} companies={companyList.companies} metric={metrics[active.id]} phone={phone} place={place}
             position={position} canEdit={view === 'property'} editing={editState.editing} dirty={editState.dirty} serverOk={serverOk}
             onEdit={() => editGuard.startEdit?.()} onCancel={() => editGuard.cancel?.()} onSave={() => editGuard.save?.()}
             onTogglePrivate={() => togglePrivate(active.id)} onDuplicate={() => duplicateAsset(false)}
@@ -1163,7 +1167,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
           {onRecords && recordHint(view) && <div className="at-hint">{recordLabel(view)} - {recordHint(view)}</div>}
 
           {view === 'property' && (
-            <AssetOverviewPage asset={active} store={store} editing={editState.editing} onTab={navigate} onGoTo={goToLogEntry}
+            <AssetOverviewPage asset={active} store={store} editing={editState.editing} onTab={navigate} onGoTo={goToLogEntry} place={place}
               onStartEdit={(field) => { if (field) setHighlight({ tab: 'property', section: '', field: String(field).toLowerCase(), item: '', at: Date.now() }); editGuard.startEdit?.(); }}
               onSaveEntityCode={(code) => setEntityCode(active.id, code)} onOpenAsset={(id) => openAsset(id, 'property')}
               detailFormProps={{

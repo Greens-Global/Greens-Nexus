@@ -37,6 +37,9 @@ from database import get_db
 from routers import property_assets as PA
 
 router = APIRouter(prefix="/property-assets/connections", tags=["Asset Management"])
+# The place lines of one property's page (place_view.py). Its own router: the
+# path sits beside the asset's other single-record reads.
+place_router = APIRouter(prefix="/property-assets", tags=["Asset Management"])
 
 HIDDEN = {"id": "", "name": "A property you cannot open", "hidden": True}
 
@@ -167,6 +170,20 @@ def options(db: Session = Depends(get_db), user=Depends(PA.require_asset_read)):
               "holder": v.ref(place_links.property_for_site(db, s.id, v.props))}
              for s in db.query(models.HrWorkSite).order_by(models.HrWorkSite.name).all()]
     return {"facilities": facs, "workSites": sites}
+
+
+@place_router.get("/{pid}/place")
+def place_of(pid: str, db: Session = Depends(get_db), user=Depends(PA.require_asset_read)):
+    """What the property is connected to, and one line per module that knows
+    the place (Operations, who is on site today, the tasks filed there,
+    Marketing) - each read by that module's own access rule and left out
+    (null) for a caller it would not let in. An asset outside the caller's
+    privacy or scope answers 404, as if it were not there."""
+    import place_view
+    prop = db.get(models.PropertyAsset, (pid or "").strip())
+    if prop is None or prop.id not in PA._visible_ids(db, user) or property_links.asset_kind(prop) != "property":
+        raise HTTPException(404, "That property is not here.")
+    return place_view.for_property(db, user, prop)
 
 
 # ── One confirmed pick ───────────────────────────────────────────────────────

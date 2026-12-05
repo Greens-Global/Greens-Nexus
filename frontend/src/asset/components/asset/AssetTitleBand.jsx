@@ -7,6 +7,7 @@ import { streetCityStateZip, typeLabel } from '../../lib/portfolioCards.js';
 import { companyName, companyIdOf } from '../../lib/companies.js';
 import { measuresOf, fmtInt, stageInk, managerLabel } from '../../lib/portfolioQuery.js';
 import { toNumber, formatNumber } from '../../lib/format.js';
+import { ConnectedTo } from './PlaceLines.jsx';
 
 const MENU = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, boxShadow: 'var(--shadow-menu, var(--shadow-lg))', padding: 6 };
 
@@ -50,7 +51,7 @@ function fleetFacts(asset) {
  * full width, with Report a Problem and Find a Unit right under the name.
  */
 export function AssetTitleBand({
-  asset, all = [], companies = [], metric = null, phone = false, position = null,
+  asset, all = [], companies = [], metric = null, phone = false, position = null, place = null,
   canEdit = false, editing = false, dirty = false, serverOk = true,
   onEdit, onCancel, onSave, onTogglePrivate, onDuplicate, onExportPdf, onExportCsv, onReportProblem, onFindUnit,
 }) {
@@ -137,6 +138,7 @@ export function AssetTitleBand({
           {meta.map((node, i) => <span key={node.key}>{i > 0 && <span className="pt-sep" aria-hidden="true">·</span>}{node}</span>)}
         </div>
         {facts && !phone && <p className="at-facts">{facts}</p>}
+        {isProperty && place && <ConnectedTo connected={place.connected} mayOpenOperations={!!place.operations} />}
         {phone && (
           <>
             {isProperty && (onReportProblem || onFindUnit) && (

@@ -30,6 +30,7 @@ import FacilityPicker, { StatePicker } from '../operations/FacilityPicker';
 import { CUSTOM, CustomizeDashboard, DashFilterBar } from '../operations/DashFilterBar';
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
 import { useOpsDashboard } from '../operations/opsPrefs';
+import { readFacility, saveFacility } from '../operations/facilityChoice';
 import { useRole } from '../contexts/RoleContext';
 import FullScreenButton, { useFullScreen } from '../components/FullScreenButton';
 import '../operations/ops.css';
@@ -163,10 +164,8 @@ const findMenu = (tabs, key) => {
   return null;
 };
 
-// The facility choice is remembered per viewer on this device and kept across tabs.
-const FACILITY_KEY = 'nexus.ops.facility';
-const readFacility = () => { try { return localStorage.getItem(FACILITY_KEY) || 'all'; } catch { return 'all'; } };
-const saveFacility = (id) => { try { localStorage.setItem(FACILITY_KEY, id); } catch { /* not remembered */ } };
+// The facility choice is remembered per viewer on this device and kept across
+// tabs: operations/facilityChoice.js (another module opens Operations on a facility through it).
 // The State filter (Neil, Oct 21: CA vs TX), remembered the same way. '' = All States.
 const STATE_KEY = 'nexus.ops.state';
 const readState = () => { try { return localStorage.getItem(STATE_KEY) || ''; } catch { return ''; } };

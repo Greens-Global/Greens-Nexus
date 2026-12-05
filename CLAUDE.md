@@ -1909,6 +1909,16 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   deal's property stays on the deal (Investor Relations' own save); Google
   listings and ads campaigns stay matched in Marketing and a property reads
   them through its facility - never store either twice.
+  The property's page shows the whole place from ONE read, `GET
+  /property-assets/{id}/place` (`place_view.for_property`): Connected To under
+  the name, then Operations (unit counts only - never a dollar figure or a
+  tenant), On Site Today, the tasks in the facility's Tasks project and
+  Marketing on the rail (`asset/components/asset/PlaceLines.jsx`). Each
+  section is read by ITS OWN MODULE'S access rule and is null - not drawn,
+  never "you may not see this" - for anyone that rule would not let in; a new
+  section does the same and never widens what a person could already open.
+  Another module opens Operations on a facility through
+  `operations/facilityChoice.js openFacility`.
 - **Files are URLs**: photos and documents go browser -> the PRIVATE
   `asset-files` bucket (`lib/upload.js`) and the record keeps the canonical
   URL; the save refuses a new data: URL. `asset_files_migrate.py` moves the
