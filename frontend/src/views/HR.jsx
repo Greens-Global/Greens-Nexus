@@ -79,6 +79,7 @@ import { LetterRequestsPanel } from '../components/HrLetters';
 import OverviewTab from '../people/OverviewTab';
 import JobTab from '../people/JobTab';
 import PersonHolds from '../components/PersonHolds';
+import PapersLink from '../components/PapersLink';
 import TimeTab from '../people/TimeTab';
 import PayTab from '../people/PayTab';
 import ComplianceTab from '../people/ComplianceTab';
@@ -1228,6 +1229,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             <>
               <ComplianceTab e={e} canEdit={canEdit} paperworkKey={eventsKey} onSaved={onEmployeeUpdated} toastErr={toastErr} />
               <h3 className="pr-h3">Documents</h3>
+              {/* Everything in Documents about this person - envelopes and documents - in one list (12/05/2026). */}
+              {!isRemoved && <div style={{ fontSize: 13, margin: '-4px 0 8px' }}><PapersLink refKey={`person:${e.id}`}>See Their Papers in Documents</PapersLink></div>}
               {/* Signed offer / packet / letters, one line each with their filing (off the header - Neil, Oct 22). */}
               <PersonLifeEvents signed employeeId={e.id} workEmail={e.workEmail} refreshKey={eventsKey} onSignNow={setSignParty} onChanged={onReload} toastOk={toastOk} toastErr={toastErr} />
               <DocumentsSection employeeId={e.id} employee={e} onSent={onReload} toastOk={toastOk} toastErr={toastErr} />

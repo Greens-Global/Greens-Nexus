@@ -31,6 +31,7 @@ import { PropertyTicketComposer } from '../maintenance/ticketMounts.jsx';
 import { MarketingLines, OnSiteLines, OpenMarketing, OpenOperations, OperationsLines, PlaceTasks } from './PlaceLines.jsx';
 import { TONE_COLOR } from '../shared/StatusBadge.jsx';
 import MentionedIn from '../../../components/MentionedIn';
+import RecordForms from '../../../components/RecordForms';
 
 // The layout's only media rule: one column under 1100px. Scoped to this page's classes.
 const CSS = `
@@ -161,6 +162,10 @@ export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo
               <MentionedIn refKey={`property:${asset.id}`}
                 frame={(title, body) => <RailBlock title={title}>{body}</RailBlock>} />
             )}
+            {/* The form entries filed against this asset (12/05/2026) - a vehicle check, an
+                inspection - by the Forms reach rule; nothing drawn when there are none. */}
+            <RecordForms refKey={`property:${asset.id}`} papers
+              frame={(title, body) => <RailBlock title={title}>{body}</RailBlock>} />
             <RecentChanges asset={asset} logs={store.logs} onGoTo={onGoTo} onTab={onTab} />
           </aside>
         )}

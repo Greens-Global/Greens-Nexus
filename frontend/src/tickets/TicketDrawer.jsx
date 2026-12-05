@@ -65,6 +65,7 @@ import TicketKudos, { kudosOffered } from './TicketKudos';
 import TicketBuildAction from './TicketBuildAction';
 import TicketPhoneCard from './TicketPhoneCard';
 import MentionedIn from '../components/MentionedIn';
+import RecordForms from '../components/RecordForms';
 
 // The drawer's Help With field: a pick saves at once, a typed "Other" answer
 // saves when the field loses focus - never one save per keystroke (each save
@@ -996,6 +997,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       {/* Record links (11/07/2026): the notes, tasks and tickets that link here with [[. */}
       <MentionedIn refKey={`ticket:${t.id}`} nameOf={nameOf}
         frame={(title, body) => <div style={field}><label style={label}>{title}</label>{body}</div>} />
+      {/* The form entries this ticket was made from or linked to (12/05/2026) - never on an Ask HR ticket. */}
+      {!confidential && (
+        <RecordForms refKey={`ticket:${t.id}`}
+          frame={(title, body) => <div style={field}><label style={label}>{title}</label>{body}</div>} />
+      )}
   </>);
   // The public-reply / internal-note switch is the desk's. The person
   // who raised the ticket just replies (Neil, Sep 30: "they should

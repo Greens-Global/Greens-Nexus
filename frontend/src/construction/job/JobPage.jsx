@@ -36,6 +36,7 @@ import { prefetchJob } from '../constructionOffline';
 import PageTrail, { useTrailCrumbs } from '../../components/PageTrail';
 import { formatHoursWords } from '../../lib/hoursText';
 import MentionedIn from '../../components/MentionedIn';
+import PapersLink from '../../components/PapersLink';
 
 const ScheduleTab = lazy(() => import('./ScheduleTab'));
 // Field and Closeout (11/03/2026, phase 3): each its own chunk, beyond the
@@ -280,6 +281,9 @@ function Overview({ project, onTab, money }) {
             {body}
           </section>
         )} />
+      {/* Filing that follows the record (12/05/2026): the signed change orders, documents and
+          form entries about this job, in Documents - for someone who has Documents. */}
+      <div data-job-papers style={{ fontSize: 13 }}><PapersLink refKey={`job:${project.id}`} /></div>
       {filing && data?.property && (
         <Suspense fallback={<ModalLoading zIndex={4100} />}>
           <PropertyTicketComposer property={{ id: data.property.id, name: data.property.name }} onClose={() => { setFiling(false); reload(); }} />

@@ -339,6 +339,33 @@ keep the diff minimal.
   card is `components/PersonLink.jsx` (plain words unless People knows the
   email). A ticket's property shows "Also open here" from the tickets already
   in hand (`alsoOpenHere`) - never a new read.
+- **Filing follows the record (Neil, 12/05/2026, plan
+  https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** A sealed Nexus Sign
+  copy is filed by what it is ABOUT - ONE rule, `esign._signed_folder`: a
+  folder frozen at send, then the special kinds as before (a Time Sheet's
+  own folder; life events, HR letters and reviews file themselves), then a
+  signed CHANGE ORDER to its job's folder (`construction_changes.signed_folder`
+  = `<job folder>/Change Orders`, the job folder by
+  `construction_worker.media_folder`, so a pinned property folder leads), then
+  an envelope about an employee WHO SIGNED IT to that person's folder
+  (`_subject_signer`), then the sender's, then the default. A folder that
+  cannot be worked out falls to the next step - a paper is never filed
+  nowhere and never held. The envelope panel says what it is about and opens
+  it (`about` on `GET /esign/requests/{id}`, `esign._about`, by
+  `record_kinds.resolve`); a signed change order opens its signed copy in
+  Nexus Sign. The Documents library rows carry `aboutRefs` (record refs,
+  `documents._stamp_about`: a change order's job, a document's or
+  envelope's person; an HR packet row its `employeeId`; a form entry its own
+  links) - each there only for someone who could open that record - and
+  `lib/papersAbout.js openPapers(ref)` opens the library on the papers of one
+  record ("Papers about <name>", Show All Documents); the way in is
+  `components/PapersLink.jsx` (a job's Overview, a person's Documents tab, an
+  asset's Forms), drawn only for someone with Documents. Form entries show ON
+  the record they are linked to (`components/RecordForms.jsx` over
+  `GET /forms/entries?ticket=|asset=|project=`, the ONE form reach rule;
+  title, who, when and state - never the answers; nothing drawn when there
+  are none; never on an Ask HR ticket). Never a second filing rule, a second
+  "about" store or a per-record documents list.
 - **Live tickets and kept replies** (11/13/2026): a ticket change pings
   `task_events` with `kind="ticket"` and nothing else (`ticket_events.py`,
   SessionLocal hooks in `database.py`, after commit, in a thread, one a

@@ -75,6 +75,17 @@ describe('Changes', () => {
     await waitFor(() => expect(api.approveChangeOrder).toHaveBeenCalledWith('co1'));
   });
 
+  it('a signed change order opens its signed copy in Nexus Sign', async () => {
+    api.getJobChanges.mockResolvedValue({
+      fieldTickets: [], changeOrders: [{ id: 'co2', number: 'CO-002', title: 'Footings', amount: 900, scheduleImpactDays: 0, status: 'signed',
+        signedAt: '2026-12-04T18:00:00Z', contractBefore: 1000, contractAfter: 1900, esignRequestId: 'r 9' }],
+      totals: { signed: 900, pending: 0, signedDays: 0, pendingDays: 0 }, contractValue: 1000, canWrite: true, canPrice: true, reasons: [], today: '2026-12-05',
+    });
+    const { container } = render(<ChangesTab project={project} />);
+    await waitFor(() => expect(container.querySelector('[data-co-signed-copy]')).toBeTruthy());
+    expect(container.querySelector('[data-co-signed-copy]').getAttribute('href')).toBe('/files/documents-esign-requests?request=r%209');
+  });
+
   it('the crew sees field tickets and no money', async () => {
     api.getJobChanges.mockResolvedValue({ fieldTickets: [], changeOrders: [], totals: null, contractValue: null, canWrite: true, canPrice: false, reasons: [] });
     render(<ChangesTab project={project} />);
