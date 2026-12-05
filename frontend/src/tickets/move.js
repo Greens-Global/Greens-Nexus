@@ -160,7 +160,6 @@ export function moveSummary(groups, ctx = {}) {
 /** The sentence under an open ticket's title.
  *  -> { strong, rest, tone: 'yours' | 'progress' | 'waiting' | 'done' } */
 export function ticketSentence(t, ctx = {}) {
-  const now = ctx.now ?? Date.now();
   const me = lower(ctx.me);
   const move = moveOf(t, ctx);
   const r = moveReason(t, ctx);
@@ -184,4 +183,66 @@ export function ticketSentence(t, ctx = {}) {
   if (r.kind === 'mine') return { strong: `${r.lead}.`, rest, tone: 'progress' };
   if (r.kind === 'other') return { strong: `${name(r.who)} ${r.lead}.`, rest, tone: 'progress' };
   return { strong: 'In progress.', rest, tone: 'progress' };
+}
+
+/** The ids in the order the grouped list shows them - the keyboard's order.
+ *  `only` narrows it to one group (the sentence's phrases are filters). */
+export function moveOrder(groups, only = null) {
+  return MOVES.filter((m) => !only || m === only).flatMap((m) => groups[m].map((t) => t.id));
+}
+
+/** A queue with no owner yet, most urgent first (the next clock, then age). */
+export function byUrgency(tickets, ctx = {}) {
+  const now = ctx.now ?? Date.now();
+  return [...(tickets || [])].sort((a, b) => clockAt(a, now) - clockAt(b, now) || msOf(a.createdAt) - msOf(b.createdAt));
+}
+
+/** The numbers behind the Unassigned sentence: how many, how many are late,
+ *  how many are urgent, and how long the oldest has waited. */
+export function ownerlessSummary(tickets, ctx = {}) {
+  const now = ctx.now ?? Date.now();
+  const rows = tickets || [];
+  const born = rows.map((t) => msOf(t.createdAt)).filter((n) => !Number.isNaN(n));
+  return {
+    count: rows.length,
+    overdue: rows.filter((t) => nextClock(t, now).state === 'overdue').length,
+    urgent: rows.filter((t) => t.priority === 'urgent').length,
+    oldest: born.length ? spanWords(now - Math.min(...born)) : '',
+  };
+}
+
+// Sunday 12:00 AM of the caller's own week.
+function weekStart(now) {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - d.getDay());
+  return d.getTime();
+}
+
+/** What the caller got done this week, as one quiet line under the list:
+ *  "This week: 6 resolved, first reply in 42m." A middle value, not an
+ *  average, so one ticket left over a weekend does not speak for the week.
+ *  '' when there is nothing to say - never a zero, never a score. */
+export function weekLine(tickets, ctx = {}) {
+  const now = ctx.now ?? Date.now();
+  const me = lower(ctx.me);
+  if (!me) return '';
+  const from = weekStart(now);
+  let resolved = 0;
+  const replies = [];
+  for (const t of tickets || []) {
+    if (lower(t.assigneeId) !== me) continue;
+    const done = msOf(t.resolvedAt);
+    if (CLOSED_STATES.includes(t.status) && !Number.isNaN(done) && done >= from) resolved += 1;
+    const first = msOf(t.firstResponseAt);
+    const born = msOf(t.createdAt);
+    if (!Number.isNaN(first) && !Number.isNaN(born) && first >= from && first >= born) replies.push(first - born);
+  }
+  if (!resolved && !replies.length) return '';
+  replies.sort((a, b) => a - b);
+  const mid = replies.length ? replies[Math.floor((replies.length - 1) / 2)] : null;
+  const parts = [];
+  if (resolved) parts.push(`${resolved} resolved`);
+  if (mid != null) parts.push(`first reply in ${spanWords(Math.max(60000, mid))}`);
+  return `This week: ${parts.join(', ')}.`;
 }

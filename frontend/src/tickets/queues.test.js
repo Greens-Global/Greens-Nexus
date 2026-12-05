@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  QUEUES, DEFAULT_QUEUE, queueMatches, queueCounts, queueDefaultSort,
+  QUEUES, DEFAULT_QUEUE, landingQueue, queueMatches, queueCounts, queueDefaultSort,
   queueFromLegacyScope, queueFromFilterEvent,
 } from './queues';
 
@@ -18,11 +18,19 @@ const base = (over = {}) => ({
 });
 
 describe('queue list', () => {
-  it('runs Needs Reply first and Raised by Me last, Needs Reply the default', () => {
-    expect(QUEUES[0].key).toBe('needs_reply');
+  // Neil, 12/05/2026: Mine is the first tab and where the desk lands.
+  it('runs Mine first and Raised by Me last, Mine the default', () => {
+    expect(QUEUES[0].key).toBe('mine');
     expect(QUEUES[QUEUES.length - 1].key).toBe('raised');
-    expect(DEFAULT_QUEUE).toBe('needs_reply');
-    expect(QUEUES.map((q) => q.key)).toEqual(['needs_reply', 'unassigned', 'mine', 'due_soon', 'waiting', 'open', 'done', 'route', 'approve', 'preventive', 'raised']);
+    expect(DEFAULT_QUEUE).toBe('mine');
+    expect(QUEUES.map((q) => q.key)).toEqual(['mine', 'unassigned', 'needs_reply', 'due_soon', 'waiting', 'open', 'done', 'route', 'approve', 'preventive', 'raised']);
+  });
+  it('lands on Mine for anyone who works tickets, on Raised by Me for someone who only raises them', () => {
+    expect(landingQueue({ mine: 2, raised: 5 }, false)).toBe('mine');
+    expect(landingQueue({ mine: 0, raised: 5 }, true)).toBe('mine');
+    expect(landingQueue({ mine: 0, raised: 3 }, false)).toBe('raised');
+    expect(landingQueue({ mine: 0, raised: 0 }, false)).toBe('mine');
+    expect(landingQueue(undefined, false)).toBe('mine');
   });
   it('labels are Title Case and Unassigned carries the alarm tone', () => {
     for (const q of QUEUES) expect(q.label).toMatch(/^[A-Z]/);

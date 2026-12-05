@@ -49,6 +49,7 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 const { __setTablePrefsCache } = await import('../tasks/tableCols');
 
 const key = (k, target = document.body) => fireEvent.keyDown(target, { key: k });
@@ -67,7 +68,7 @@ const prioritySelect = () => screen.getAllByRole('combobox').find((el) => [...el
 
 describe('Tickets desk - side pane', () => {
   it('opens a clicked row beside the list, not as a popup, and Escape clears it', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     expect(screen.getByText('Pick a Ticket')).toBeTruthy();
     fireEvent.click(screen.getByText('Printer jam'));
@@ -84,7 +85,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('↓ opens tickets as it moves, and Next / Previous step through the queue', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     key('ArrowDown');
     let pane = await screen.findByTestId('ticket-drawer');
@@ -104,7 +105,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('is a checkbox in the View menu, on here, and the Board ignores the pane', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: 'View: List' }));
     const sw = screen.getByLabelText('Open Tickets in a Side Pane');
@@ -116,7 +117,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('asks before ↓ replaces a ticket with unsaved edits; Keep Editing leaves it and the highlight in place', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByText('Printer jam'));
     await screen.findByTestId('ticket-drawer');
@@ -135,7 +136,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('closes the pane ticket on the way to the Board (asking first when dirty) - never a popup over it', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByText('Printer jam'));
     await screen.findByTestId('ticket-drawer');
@@ -152,7 +153,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('turning the pane off closes the open ticket instead of popping it up', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByText('Printer jam'));
     await screen.findByTestId('ticket-drawer');
@@ -168,7 +169,7 @@ describe('Tickets desk - side pane', () => {
 // Reports switch, and on Reports only Filters and Create remain.
 describe('Reports as a tab, List / Board in View', () => {
   it('opens Reports from its tab and comes back to the Board from a queue', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     expect(screen.queryByRole('button', { name: /^List$/ })).toBeNull();
     await showAs('Board');

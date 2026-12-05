@@ -39,6 +39,7 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 
 // ── controllable matchMedia ────────────────────────────────────────────────
 let PHONE = true;
@@ -78,7 +79,7 @@ const rowOrder = () => screen.getAllByText(/^(Printer jam|VPN down)$/).map((n) =
 
 describe('Tickets - rotating across the phone breakpoint', () => {
   it('flips phone -> desktop -> phone without throwing', async () => {
-    render(<TicketsView />);
+    renderOn();
     expect(await screen.findByText('Printer jam')).toBeTruthy();
     expect(screen.getByLabelText('Search tickets')).toBeTruthy();   // phone chrome
 
@@ -93,7 +94,7 @@ describe('Tickets - rotating across the phone breakpoint', () => {
 
   it('flips desktop -> phone -> desktop without throwing', async () => {
     PHONE = false;
-    render(<TicketsView />);
+    renderOn();
     expect(await screen.findByText('Latest Comment')).toBeTruthy();
     await flip(true);
     expect(screen.getByText('Printer jam')).toBeTruthy();
@@ -103,7 +104,7 @@ describe('Tickets - rotating across the phone breakpoint', () => {
 
   it('clears a desktop bulk selection on the way into the phone layout', async () => {
     PHONE = false;
-    const { container } = render(<TicketsView />);
+    const { container } = renderOn();
     await screen.findByText('Printer jam');
     const box = container.querySelector('.nx-row-hover input[type="checkbox"]');
     await act(async () => { fireEvent.click(box); });
@@ -118,7 +119,7 @@ describe('Tickets - rotating across the phone breakpoint', () => {
   it('rotates mid-tour (6 desktop steps -> 3 phone steps) without throwing', async () => {
     PHONE = false;
     TOURS_SEEN = false;
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     const tour = await screen.findByRole('dialog', { name: 'Guided walkthrough' });
     for (let n = 0; n < 4; n += 1) {
@@ -134,7 +135,7 @@ describe('Tickets - rotating across the phone breakpoint', () => {
 
 describe('Tickets on a phone', () => {
   it('searches from the row under the scope tabs, and clears it', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     const box = screen.getByLabelText('Search tickets');
     expect(box.style.fontSize).toBe('16px');   // no iOS focus zoom
@@ -153,7 +154,7 @@ describe('Tickets on a phone', () => {
   // Needs Reply (the queue the desk opens on) sorts by its clock; the sheet
   // can switch to any other order.
   it('sorts from the filter sheet - the Next Clock order by default', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     // Printer jam's clock is overdue; VPN down has no clock, so it comes last.
     expect(rowOrder()).toEqual(['Printer jam', 'VPN down']);
@@ -167,7 +168,7 @@ describe('Tickets on a phone', () => {
   });
 
   it('sorting by Next Clock puts tickets with no SLA clock last', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: 'Filters & sort' }));
     fireEvent.click(screen.getByRole('button', { name: /Next Clock/ }));
@@ -182,7 +183,7 @@ describe('Tickets on a phone', () => {
   });
 
   it('hides Sort By outside the list, where nothing is sorted', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: /^List/ }));
     fireEvent.click(screen.getByRole('button', { name: /Board/ }));
@@ -193,7 +194,7 @@ describe('Tickets on a phone', () => {
   });
 
   it('pins Done in a sticky footer and offers Clear All once a filter is on', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: 'Filters & sort' }));
     const done = sheetDone();
@@ -209,7 +210,7 @@ describe('Tickets on a phone', () => {
   });
 
   it('spells out the next SLA clock and the needs-a-comment state on the card', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     const due = screen.getByTestId('ticket-row-due');
     expect(due.textContent).toMatch(/^Overdue \d+d$/);           // words, not a timestamp (10/31/2026)
@@ -219,7 +220,7 @@ describe('Tickets on a phone', () => {
   });
 
   it('leaves room under the list for the floating bar', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     expect(screen.getByTestId('ticket-bar-spacer')).toBeTruthy();
     // The spacer does the clearing; the body's own phone padding stays small
@@ -229,13 +230,13 @@ describe('Tickets on a phone', () => {
 
   it('empty state points at the + button the phone actually shows', async () => {
     TICKETS = [];
-    render(<TicketsView />);
+    renderOn();
     expect(await screen.findByText(/Tap \+ below to report a problem/)).toBeTruthy();
     expect(screen.queryByText(/New Ticket/)).toBeNull();
   });
 
   it('the board has no dragging and moves cards through the guarded update', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: /^List/ }));
     fireEvent.click(screen.getByRole('button', { name: /Board/ }));
@@ -261,7 +262,7 @@ describe('Tickets on a phone', () => {
 
   it('the tour spotlights the phone scope tabs and names them as the phone does', async () => {
     TOURS_SEEN = false;
-    const { container } = render(<TicketsView />);
+    const { container } = renderOn();
     await screen.findByText('Printer jam');
     expect(container.querySelector('[data-tour="ticket-scope"]')).toBeTruthy();
     const tour = await screen.findByRole('dialog', { name: 'Guided walkthrough' });

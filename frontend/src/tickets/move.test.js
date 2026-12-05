@@ -148,3 +148,41 @@ describe('ticketSentence', () => {
     expect(s.strong).toBe('No answer from Elena in 6 days.');
   });
 });
+
+describe('the list helpers', () => {
+  it('moveOrder is the order on screen, and one group when narrowed', async () => {
+    const { moveOrder } = await import('./move');
+    const groups = { yours: [{ id: 'a' }, { id: 'b' }], progress: [{ id: 'c' }], waiting: [{ id: 'd' }] };
+    expect(moveOrder(groups)).toEqual(['a', 'b', 'c', 'd']);
+    expect(moveOrder(groups, 'waiting')).toEqual(['d']);
+  });
+
+  it('ownerlessSummary counts the late and the urgent and says how long the oldest has waited', async () => {
+    const { ownerlessSummary, byUrgency } = await import('./move');
+    const now = Date.parse('2026-12-05T18:00:00Z');
+    const rows = [
+      { id: 'x', status: 'open', priority: 'urgent', createdAt: '2026-12-05T17:00:00Z', firstResponseDueAt: '2026-12-05T21:00:00Z' },
+      { id: 'y', status: 'open', priority: 'medium', createdAt: '2026-12-03T18:00:00Z', firstResponseDueAt: '2026-12-04T18:00:00Z' },
+    ];
+    expect(ownerlessSummary(rows, { now })).toEqual({ count: 2, overdue: 1, urgent: 1, oldest: '2d' });
+    expect(byUrgency(rows, { now }).map((t) => t.id)).toEqual(['y', 'x']);   // the late one first
+  });
+
+  it('weekLine says what was done this week, a middle value for the first reply, and nothing when there is nothing', async () => {
+    const { weekLine } = await import('./move');
+    const now = new Date(2026, 11, 4, 15, 0, 0).getTime();   // a Friday
+    const at = (d, h, m = 0) => new Date(2026, 11, d, h, m, 0).toISOString();
+    const me = 'me@example.com';
+    const mine = (over) => ({ assigneeId: me, status: 'in_progress', ...over });
+    const rows = [
+      mine({ status: 'resolved', resolvedAt: at(1, 10), createdAt: at(1, 9), firstResponseAt: at(1, 9, 20) }),
+      mine({ status: 'closed', resolvedAt: at(3, 10), createdAt: at(3, 9), firstResponseAt: at(3, 9, 40) }),
+      mine({ createdAt: at(2, 9), firstResponseAt: at(2, 12) }),
+      mine({ status: 'resolved', resolvedAt: new Date(2026, 10, 20, 10).toISOString(), createdAt: new Date(2026, 10, 20, 9).toISOString() }),   // an earlier week
+      { assigneeId: 'other@example.com', status: 'resolved', resolvedAt: at(2, 10), createdAt: at(2, 9), firstResponseAt: at(2, 9, 5) },
+    ];
+    expect(weekLine(rows, { me, now })).toBe('This week: 2 resolved, first reply in 40m.');
+    expect(weekLine([], { me, now })).toBe('');
+    expect(weekLine(rows, { me: '', now })).toBe('');
+  });
+});
