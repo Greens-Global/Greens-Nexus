@@ -576,7 +576,7 @@ const GROUPS = [
   // HR letters (Neil, Oct 27 2026): an organization default a company may override.
   { id: 'hr-letters', subject: 'hiring', face: 'both', scope: 'layered', icon: FileText, title: 'HR Letters',
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
-    sub: 'The letters employees request from My HR - employment verification, salary certificate, experience letter, address proof, visa NOC: which ones a company offers, the Documents template each prints from, and the letterhead.',
+    sub: 'The letters employees request from Workday - employment verification, salary certificate, experience letter, address proof, visa NOC: which ones a company offers, the Documents template each prints from, and the letterhead.',
     keywords: 'hr letters employment verification salary certificate experience letter address proof visa noc no objection certificate request my hr template letterhead signatory' },
   // Federal Forms (Neil, 11/02/2026): read-only - which edition of the W-4,
   // the I-9 and the Direct Deposit Authorization Nexus holds and when it
@@ -1097,7 +1097,7 @@ function ServiceDeskSection({ chrome, company = '' }) {
   const tabs = company ? SERVICE_DESK_TABS.filter(t => t.key === 'routing') : SERVICE_DESK_TABS;
   return (
     <Group {...GROUP_META['service-desk']} {...chrome}>
-      <div role="tablist" aria-label="Ticket Manager" className="scroll-tabs"
+      <div role="tablist" aria-label="Ticket Manager" className="scroll-tabs nx-tabs-wrap"
         style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--line)', marginBottom: 16 }}>
         {tabs.map(({ key, label, Icon }) => {
           const active = key === tab;

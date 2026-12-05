@@ -771,7 +771,7 @@ function EmployeeRequestsPanel({ toastOk, toastErr }) {
             {resolving === r.id && (
               <div style={{ marginTop: 8 }}>
                 <textarea className="form-input" rows={2} style={{ width: '100%', resize: 'vertical', fontSize: 13 }}
-                  placeholder="Reply to the employee (they see this on My HR)…" value={response}
+                  placeholder="Reply to the employee (they see this in Workday)…" value={response}
                   onChange={e => setResponse(e.target.value)} autoFocus />
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
                   <button className="secondary-btn" style={{ fontSize: 12, padding: '5px 12px' }} onClick={() => setResolving(null)} disabled={busy}>Cancel</button>
@@ -1506,7 +1506,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
         {viewTabs}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {/* Neil, Oct 14: the questionnaires and the documents are settings -
-              set up in Settings > Hiring, never edited on the board. */}
+              set up in Settings > Hiring & Onboarding, never edited on the board. */}
           <button className="secondary-btn"
             onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'hiring' } }))}
             title={needPackets.length ? `${needPackets.map(r => r.name).join(', ')} - added while hiring, no hiring documents yet` : 'Hiring documents and interview questionnaires, in Settings'}
@@ -1617,7 +1617,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
         onSaved={c => {
           setCandidates(prev => [c, ...prev]);
           toastOk(c.roleCreated
-            ? `${candName(c)} added. "${c.roleCreated}" is now a role of the company - add its hiring documents in Settings > Hiring.`
+            ? `${candName(c)} added. "${c.roleCreated}" is now a role of the company - add its hiring documents in Settings > Hiring & Onboarding.`
             : `${candName(c)} added to the pipeline.`);
           refreshBoard();
           if (c.roleCreated) loadNeedPackets();

@@ -310,7 +310,7 @@ export function diffWords(before = '', after = '') {
 // Older rows were logged as raw HTTP ("PUT /myhr") - translated into plain
 // English (carried over from the old Logs table, components/AdminPanel.jsx).
 const LEGACY_MAP = [
-  [/PUT myhr profile/, 'Updated their own profile (My HR)'],
+  [/PUT myhr profile/, 'Updated their own profile (Workday)'],
   [/POST myhr requests/, 'Sent a request to HR'],
   [/POST timeclock punch/, 'Punched the time clock'],
   [/POST timeclock screenshot/, 'Desktop agent saved a screenshot'],

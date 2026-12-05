@@ -198,7 +198,7 @@ export function PacketEditor({ packet, event, eventLabel, companyId, companyName
 
           <label style={lbl}>Egnyte Subfolder</label>
           <input className="form-input" style={{ width: '100%' }} value={t.egnyteSubfolder} onChange={e => set('egnyteSubfolder', e.target.value)} placeholder={defaultSubfolder || 'Hiring Documents'} />
-          <div style={hint}>Inside the {who}'s own folder (Human Resources &gt; Employees &gt; their name), which they see in My HR &gt; My Documents. Blank uses "{defaultSubfolder || 'Hiring Documents'}".</div>
+          <div style={hint}>Inside the {who}'s own folder (Human Resources &gt; Employees &gt; their name), which they see in Workday &gt; My Documents. Blank uses "{defaultSubfolder || 'Hiring Documents'}".</div>
 
           {showLetter ? (
             <>

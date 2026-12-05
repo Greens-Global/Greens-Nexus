@@ -190,7 +190,7 @@ class KbReminderSettingsCase(unittest.TestCase):
         self.assertTrue(run["at"])
         self.assertIn({"label": "Training reminders", "count": 1}, run["items"])
         self.assertEqual(run["errors"], ["Assigned by rules: RuntimeError: boom"])
-        self.assertEqual(job["settingLink"], {"view": "admin", "sub": "emails:kb-reminders"})
+        self.assertEqual(job["settingLink"], {"view": "admin-console", "sub": "emails:kb-reminders"})
 
 
 if __name__ == "__main__":

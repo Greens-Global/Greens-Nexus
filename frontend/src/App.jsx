@@ -547,7 +547,10 @@ const DEFAULT_SUBS = {
   // activeSub sync for that half).
   myhr:              "overview",
   timeclock:         "overview",   // the Clock tab is a widget on Overview (Oct 2)
-  "admin-console":   "companies",   // Settings opens on Companies (one tab, Oct 23 2026)
+  // Settings opens on its home: Companies on a computer, the list of subjects
+  // on a phone (AdminConsole resolveSub). "companies" here sent phones past
+  // their list, straight into Companies (12/05/2026).
+  "admin-console":   "settings",
   workflows:         "overview",    // Workflows opens on Overview (Oct 28 2026)
 };
 const getDefaultSub = view => DEFAULT_SUBS[view] ?? null;
@@ -818,8 +821,11 @@ function MainApp() {
     // Team > Requests -> Dashboard > Approvals, Shifts (Neil, 11/04/2026; see parsePath).
     if (view === 'shifts' && sub === 'requests') { view = 'dashboard'; sub = 'approvals:shifts'; }
     if (view === 'dashboard' && sub === 'external-links') sub = 'links';
-    // Retired Nexus Access Manager -> Settings > Access (see parsePath).
-    if (view === 'admin') { view = 'admin-console'; sub = 'access'; }
+    // Retired Nexus Access Manager -> Settings > Access (see parsePath). A link
+    // that names its own place in Settings keeps it (12/05/2026: the server's
+    // "Open Settings" bells and company links send view 'admin' with a subject,
+    // and every one of them landed on People & Access).
+    if (view === 'admin') { view = 'admin-console'; sub = sub || 'access'; }
     // A module tab's obvious address ({ view: 'notes' } -> Dashboard > Notes, see parsePath).
     const tab = tabAddress(view, sub);
     if (tab) ({ view, sub } = tab);

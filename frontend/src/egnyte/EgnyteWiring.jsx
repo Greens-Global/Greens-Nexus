@@ -34,7 +34,7 @@ const FRIENDLY = {
   },
   'people.my-documents-excluded-subfolder-names': {
     title: 'My Documents (what employees see)',
-    plain: 'When someone opens My HR - My Documents, they see their whole person folder - every subfolder - except the ones named here. Add a company\'s name for its Confidential folder here if it files under something different - no developer needed.',
+    plain: 'When someone opens Workday - My Documents, they see their whole person folder - every subfolder - except the ones named here. Add a company\'s name for its Confidential folder here if it files under something different - no developer needed.',
   },
   'property.roots': {
     title: "Where property folders are found",
