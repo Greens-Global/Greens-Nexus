@@ -26,12 +26,14 @@ export function useLineDrill() {
     const my = (iso) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
     const ents = scope === 'ALL' ? [] : entities.filter((e) => inScope(ix, e.code, scope)).map((e) => e.code);
     const both = book === 'all' ? 'both' : book;
+    // `line.gls`: several accounts read together (the Other row of Income / Expenses).
+    const gls = line.gls?.length ? line.gls : [line.gl];
     setOpen({
-      key: `${line.gl}|${from}|${to}|${scope}|${book}`,
-      title: `${line.gl} ${line.name}`,
+      key: `${gls.join(',')}|${from}|${to}|${scope}|${book}`,
+      title: line.gls?.length ? line.name : `${line.gl} ${line.name}`,
       caption: from ? `${my(from)} - ${my(to)}` : `Balance through ${my(to)}`,
-      queries: [lineQuery({ account: line.gl, drill: { from, to, book: both }, entities: ents })],
-      report: { account: line.gl, accountName: line.name, from, to, book: both, entities: ents },
+      queries: gls.map((gl) => lineQuery({ account: gl, drill: { from, to, book: both }, entities: ents })),
+      report: line.gls?.length ? null : { account: line.gl, accountName: line.name, from, to, book: both, entities: ents },
     });
   };
   const panel = open ? (
