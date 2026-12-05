@@ -58,6 +58,7 @@ import { STOP_VOICE_FIRST } from '../lib/voice';
 import { TicketAttachments } from './TicketAttachments';
 import { TicketActivity } from './TicketActivity';
 import TicketJobAction from './TicketJobAction';
+import TicketWarranties from './TicketWarranties';
 import TicketKudos, { kudosOffered } from './TicketKudos';
 import TicketBuildAction from './TicketBuildAction';
 import TicketPhoneCard from './TicketPhoneCard';
@@ -972,6 +973,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         <label style={label}>Equipment</label>
         <TicketEquipment ticketId={t.id} />
       </div>
+
+      {/* Live warranties at the ticket's property or machine (12/04/2026). */}
+      <TicketWarranties ticket={t} />
       </>)}
 
       {CLOSED_STATES.includes(t.status) && !(t.csatRating > 0) && (

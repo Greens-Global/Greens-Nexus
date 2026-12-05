@@ -3999,6 +3999,11 @@ class TaskTicket(Base):
     # schedule on that asset sets it.
     pm_due_on             = Column(String, default="", index=True)
     equipment_asset_id    = Column(String, default="", index=True)
+    # Warranty work (Neil, 12/04/2026, construction plan Round Two -
+    # Tickets; ticket_warranties.py): {} or the warranty a resolved ticket's
+    # work was claimed under - {source, id, scope, party, expiration, by, at}.
+    # Marked by a person on Resolve, never by itself.
+    warranty_work         = Column(JSON, default=dict)
 
 
 class TicketEmailLog(Base):

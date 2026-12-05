@@ -4083,3 +4083,7 @@ api.logFleetReading = (linkId, data) => req(`/construction/fleet-links/${encodeU
 // Make a Task from a failed inspection or a permit waiting on us (Round Two,
 // Tasks): the task made through New Task's one door is kept on the record.
 api.linkCloseoutFollowTask = (recordId, taskId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/follow-task`, { method: 'POST', body: JSON.stringify({ task_id: taskId }) });
+// Live warranties on a ticket and the warranty-work mark (Construction Round
+// Two - Tickets, 12/04/2026; backend/ticket_warranties.py).
+api.getTicketWarranties = (ticketId) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranties`);
+api.markTicketWarrantyWork = (ticketId, data) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranty-work`, { method: 'PUT', body: JSON.stringify(data) });
