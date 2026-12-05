@@ -4026,6 +4026,22 @@ class TaskTicket(Base):
     # work was claimed under - {source, id, scope, party, expiration, by, at}.
     # Marked by a person on Resolve, never by itself.
     warranty_work         = Column(JSON, default=dict)
+    # Follow-up day (Neil, 12/05/2026, ticket_followup.py - "Nothing Rots"):
+    # the moment a ticket parked in Waiting for User / Waiting for Vendor /
+    # On Hold comes back to its assignee as their move. ISO UTC like the SLA
+    # datetimes; '' on a ticket that is not parked. Leaving those states by
+    # any path clears both (ticket_sla.set_status). follow_up_notified_for is
+    # the follow_up_at value the assignee's bell went out for - one bell a
+    # follow-up day, never a status change.
+    follow_up_at            = Column(String, default="")
+    follow_up_notified_for  = Column(String, default="")
+    # Hand-off note (Neil, 12/05/2026): what the person handing a ticket over
+    # told the next assignee - plain text, 500 characters. Stamped with who
+    # and when by the server; a later assignee change without a note clears
+    # all three.
+    handoff_note            = Column(String, default="")
+    handoff_by_email        = Column(String, default="")
+    handoff_at              = Column(String, default="")
 
 
 class TicketEmailLog(Base):
@@ -10925,3 +10941,20 @@ class RecurringExpenseMonthNote(Base):
     reviewed_paid    = Column(Float, default=0)                  # what the month had posted when it was reviewed
     task_id          = Column(String, default="")                # the task made for this month from Exceptions
     __table_args__ = (UniqueConstraint("line_id", "month", name="ux_recurring_expense_month_note"),)
+
+
+class TaskTicketSeen(Base):
+    """When a person last opened a ticket (Neil, 12/05/2026 - "Nothing Is
+    Missed"): one row per ticket and person, stamped by POST
+    /task-tickets/{id}/seen. The list hands each caller their OWN seen_at
+    (`seenAt`) so the browser can mark what changed since. Never another
+    person's, never under Act As.
+    New table - create_all builds it; RLS by main.py's migration line and the
+    startup sweep (_enable_rls_everywhere); enable it on dev and prod at
+    release."""
+    __tablename__ = "task_ticket_seen"
+    id        = Column(String, primary_key=True)          # uuid
+    ticket_id = Column(String, default="", index=True)    # task_tickets.id
+    email     = Column(String, default="", index=True)    # lowercased
+    seen_at   = Column(String, default="")                # ISO UTC
+    __table_args__ = (UniqueConstraint("ticket_id", "email", name="ux_task_ticket_seen"),)

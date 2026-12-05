@@ -456,7 +456,7 @@ export function LocCell({ seg, onOpen }) {
     chip = <><MapPin size={12} style={{ flexShrink: 0 }} /> <span className="loc-chip-text">Out of Location</span>{outTail}</>;
   } else if (geo === 'no_site') {
     style = { ...style, color: 'var(--muted)' };
-    title = 'Location was shared, but none of their locations is on the map yet. Map it under Settings - Companies - Locations.';
+    title = 'Location was shared, but none of their locations is on the map yet. Map it under Settings > Locations.';
     chip = <><MapPin size={12} style={{ flexShrink: 0 }} /> <span className="loc-chip-text">No Site Mapped</span>{outTail}</>;
   } else if (geo === 'low_accuracy') {
     // A rough location (no GPS - a desktop's IP/Wi-Fi fix, worse than ±500 m) is

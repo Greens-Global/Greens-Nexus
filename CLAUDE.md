@@ -771,6 +771,11 @@ keep the diff minimal.
   `--nx-actas-h`, the news bar's `--nx-news-h`, and style.css adds the two
   into `--nx-announce-h`, which everything under them follows - never set
   `--nx-announce-h` directly, and never move Act As back under the header.
+  The yellow priority notice (`components/PriorityBar.jsx`) stands in the
+  page, not over it: it writes its own measured height to `--nx-notice-h`
+  and `.viewport-flush` takes that off too (12/05/2026: with a notice up,
+  Tickets and Tasks ran 54px past the window and a ticket's reply box in
+  the side pane was cut off).
 - **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
   https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
   door - the sign-in gradient (`--wk-hero-*`, `heroStops` in
@@ -911,17 +916,20 @@ keep the diff minimal.
   memo). Full Details on a phone groups the form (When, People, Where...)
   and turns a missing field red only after Create is pressed.
 - **The Tickets desk is queues, not tiles** (Neil, 10/31/2026): the main
-  page's tabs (`tickets/queues.js`, in this order: Needs Reply, Unassigned,
-  Mine, Due Soon, Waiting, All Open, Done, then To Route / To Approve /
+  page's tabs (`tickets/queues.js`, in this order: Mine, Unassigned, Needs
+  Reply, Due Soon, Waiting, All Open, Done, then To Route / To Approve /
   Preventive when non-empty (Preventive, 11/03/2026: the live tickets a
   preventive schedule filed, its count the overdue ones in red when any),
   then the person's saved views, then Raised by Me, then "+ View")
   are filter presets over the tickets TasksContext holds, counted over the
   WHOLE workspace (no count pill on Done, All Open or Raised by Me).
-  Only Needs Reply, Unassigned, Mine and All Open stand as tabs (Neil,
-  11/06/2026: the bar was "too cluttered"); the rest, in the order above,
-  sit in ONE "Other Queues" dropdown, and Save View is in the ... menu (no
-  "+ View" tab). Create is the last control in the toolbar.
+  Only Mine, Unassigned, Needs Reply and All Open stand as tabs, in that
+  order, and the desk OPENS on Mine (Neil, 12/05/2026 - it replaces his
+  11/06/2026 order, which led with Needs Reply; four tabs because the bar
+  was "too cluttered"); the rest, in the order above, sit in ONE "Other
+  Queues" dropdown, and Save View is in the ... menu (no "+ View" tab). A
+  tab's count is a plain number, red only when something in it is late -
+  never a pill. Create is the last control in the toolbar.
   The bar, calmer (Neil, 11/13/2026): Reports is the header's LAST tab (a
   place, not a way to show the queue; a queue tab returns to List or Board,
   whichever was on screen); the toolbar is search and Filters on the left,
@@ -937,6 +945,72 @@ keep the diff minimal.
   Previous / Next step the queue) is a per-person layout stored with the
   list's columns (`useTableValue('tickets-v3', 'layout')`), desktop List
   view only; phones, the Board, Reports and Support keep the popup drawer.
+- **Tickets: whose move is it (Neil, 12/05/2026, plan
+  https://claude.ai/artifact/CRsnsLqUareskwDQJKTinx).** ONE derived rule,
+  `tickets/move.js` `moveOf` - no new status, nothing stored: a live ticket
+  is Your Move (the desk owes an answer - the server's `needsReply` - or it
+  was reopened, or a waiting ticket's follow-up day has come), In Progress,
+  or Waiting (Waiting for User / Vendor, On Hold, an approval pending). Mine
+  and Unassigned read as people and sentences grouped by it
+  (`tickets/MoveList.jsx`: the requester's face, the reason in the row's own
+  line, the Next Clock words, three quiet buttons on hover; the 11/17 look -
+  hairlines, no card, no pill; "Show This Queue as a Table" under View keeps
+  the table), the ticket's header line says it, the phone rows and My Work
+  on the Dashboard read it. Never write a second "does this need me" test:
+  add a case to `moveOf`. The server reads it in ONE place, the assign
+  picker's count (`routers.tickets._is_their_move`); both run
+  `backend/ticket_move_cases.json` (`test_ticket_move_parity.py`,
+  `move.parity.test.js`) - change the rule, add the case, change both.
+  Neil's five calls: (1) Mine leads and is where the desk lands (someone off
+  the desk with nothing assigned lands on Raised by Me - `landingQueue`);
+  (2) a ticket has no Done button - every field saves at once, with Undo;
+  (3) **a waiting ticket comes back**: `task_tickets.follow_up_at`
+  (`ticket_followup.py`) - two business days out at 9:00 AM on the ticket
+  company's clock unless a person picks another day; when it comes the
+  ticket is Your Move again and its assignee gets ONE bell; leaving the
+  waiting states by any path clears it (`ticket_sla.set_status`). NOTHING
+  is ever closed, resolved or reopened by code. Tickets already waiting
+  got a day once, without a bell (`backfill_once`); (4) **a requester's
+  reply rings the main bell and the phone** with its first words, and a
+  ticket taken or handed away tells whoever had it - one
+  `nexus_notifications` row per kind, ticket and person, rewritten in place
+  (`ticket_bells.upsert`), never for an Ask HR ticket (it refuses one
+  itself); these three bells do not read the per-person ticket notification
+  preferences; (5) the popup stays the default, the side pane one click
+  away. Unread is per person: `task_ticket_seen` (RLS on dev and prod), the
+  caller's own `seenAt` on every row, stamped by `POST /task-tickets/{id}/seen`,
+  never under Act As. Assign shows who is carrying what and who is away
+  (`GET /task-tickets/assignees/load`, the caller's own list scope, dates
+  only for time off) and takes one optional hand-off note - desk-side like
+  an internal note, never shown to the requester. `GET
+  /task-tickets/{id}/context` is the requester's other open tickets and
+  Solved Before by RULES (the same stored help topic, no AI), every row one
+  the caller's own list would show. A row's quick actions and Nudge OPEN
+  the ticket ready to act (Nudge fills a draft) - nothing is sent in one
+  click from the list. The keys (R, N, E, T, A, /, ?) go through
+  `useListKeys.listOwnsKey`; `TicketKeysSheet.jsx` is the one list of them.
+  Reports follows the 11/17 rule: a sentence and plain rows
+  (`ticketReportRange.reportWords`), sections as titles over hairlines -
+  never bring the tiles back.
+  The ticket itself, on a computer, is the conversation (`TicketDrawer.jsx`):
+  one thread (`TicketThread.jsx`: the request, replies and events, a "New
+  since you last looked" line) over ONE reply box (`TicketComposer.jsx`:
+  Reply / Internal Note / Resolve; Send keeps the ticket open, Send and Wait
+  sends and sets Waiting for User), the details in a column beside it
+  (`TicketDetails.jsx`), every other action under "...". No tabs, no footer
+  row, no second reply box; a resolution is written in the reply box, never
+  a popup. The phone keeps its card (`TicketPhoneCard.jsx`) with the same
+  sentence under the subject and Send and Wait under its reply box.
+  A note's words and a reply's words are TWO drafts in the one kept draft
+  (`ticketDrafts.toLane`: `body` is the side on screen, `other` the side
+  that is not): the switch SWAPS them and never carries a note across, on
+  the computer and the phone alike, so a note for the desk cannot go out to
+  the requester; Reply and Resolve share theirs. The ticket's own Assignee
+  field is the list's `AssignPicker` (the load, the hand-off note,
+  Unassign) - never a plain people picker there. The requester's "N tickets
+  this year" line opens them in place from the list already held.
+  `tickets.restyle.test.js` fails an uppercase label or a colored bar in
+  any ticket screen.
 - **Boards are notes** (Neil, 11/02/2026): a whiteboard is a `nexus_notes`
   row with `kind='board'`, its drawing JSON in `scene` (2 MB cap, type
   `nexus-board`, never through the HTML sanitizer), a PNG `thumb_url`, and an
@@ -1468,6 +1542,14 @@ keep the diff minimal.
   email logo chain (`email_theme.logo_for`): the recipient's company logo,
   else the module's own logo setting, else Email Appearance, else the
   wordmark - a mail with no recipient at hand keeps the theme's.
+  Copy that sends someone into Settings names the subject in full
+  ("Settings > Hiring & Onboarding", never "Settings > Hiring"):
+  `scripts/check-settings-paths.mjs` (in `npm run lint`) reads the subjects
+  from `SUBJECTS` and fails any other name. A link from the server names the
+  place as the screen reads it - view `admin-console`, sub
+  `<subject>[:<group>]` - and `test_automation_setting_links.py` fails an
+  Automations job whose link names a subject or group Settings does not have
+  (12/05/2026: all 43 opened People & Access).
 
 - **India Contractor pay (Neil, Oct 27 2026, docs/India-Contractor-Pay.md -
   never change these numbers without Neil).** Contractors on fixed monthly

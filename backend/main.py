@@ -1708,6 +1708,12 @@ def _run_migrations():
             "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
             # Warranty work on a ticket (Construction Round Two, 12/04/2026) - see the Postgres list.
             "ALTER TABLE task_tickets ADD COLUMN warranty_work JSON DEFAULT '{}'",
+            # Tickets redesign (Neil, 12/05/2026): follow-up day and hand-off note - see the Postgres list.
+            "ALTER TABLE task_tickets ADD COLUMN follow_up_at VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN follow_up_notified_for VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN handoff_note VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN handoff_by_email VARCHAR DEFAULT ''",
+            "ALTER TABLE task_tickets ADD COLUMN handoff_at VARCHAR DEFAULT ''",
             # A lease's property (One Place, 12/05/2026) - see the Postgres list.
             "ALTER TABLE leases ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
             # The record a task was made from (12/05/2026). models.Task.origin_ref.
@@ -4129,6 +4135,17 @@ def _run_migrations():
         # Warranty work on a ticket (Neil, 12/04/2026, construction plan Round
         # Two - Tickets): models.TaskTicket.warranty_work, ticket_warranties.py.
         "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS warranty_work JSON DEFAULT '{}'",
+        # Tickets redesign (Neil, 12/05/2026). The follow-up day of a parked
+        # ticket and the bell sent for it (ticket_followup.py), and the
+        # hand-off note that rides an assignee change. models.TaskTicket.
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS follow_up_at VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS follow_up_notified_for VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS handoff_note VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS handoff_by_email VARCHAR DEFAULT ''",
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS handoff_at VARCHAR DEFAULT ''",
+        # ... and when each person last opened a ticket - a new table: explicit
+        # RLS on top of the _enable_rls_everywhere sweep. models.TaskTicketSeen.
+        "ALTER TABLE task_ticket_seen ENABLE ROW LEVEL SECURITY",
         # A lease's property in Asset Management (Neil, 12/05/2026, One Place):
         # models.Lease.property_asset_id, place_links.property_for_lease.
         "ALTER TABLE leases ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
@@ -5139,6 +5156,21 @@ def _startup_seeds():
             db.close()
     except Exception as e:
         print(f"[startup] construction milestone move skipped: {e}")
+    # A waiting ticket comes back (Neil, 12/05/2026): once, every ticket that
+    # was already parked before the follow-up day existed gets one, quietly
+    # (ticket_followup.backfill_once - its nexus_settings mark, no bells).
+    try:
+        import ticket_followup
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            n = ticket_followup.backfill_once(db)
+            if n is not None:
+                print(f"[startup] tickets: {n} waiting ticket(s) given a follow-up day (one-time pass)")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] ticket follow-up backfill skipped: {e}")
 
 
 @asynccontextmanager

@@ -1031,6 +1031,14 @@ def _ticket_scan_once() -> None:
         except Exception as e:   # breach alerts must never stop the rest either
             db.rollback()
             print(f"[ticket-sla] breach scan failed: {e}")
+        try:
+            # A parked ticket's follow-up day (12/05/2026): one bell to its
+            # assignee, never a status change.
+            import ticket_followup
+            ticket_followup.scan(db)
+        except Exception as e:   # nor must a follow-up bell
+            db.rollback()
+            print(f"[ticket-followup] scan failed: {e}")
     finally:
         db.close()
 

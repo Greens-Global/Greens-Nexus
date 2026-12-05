@@ -40,6 +40,7 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView, TicketActionDialog } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 const { TICKET_STATUS_META } = await import('./ticketMeta');
 
 afterEach(() => { cleanup(); updateTicket.mockClear(); ME = 'agent@example.com'; LEVEL = 3; VIEWS = []; });
@@ -49,7 +50,7 @@ const activeTab = () => (document.querySelector('.module-tab-inline-btn.active')
 
 describe('Ticket list - Latest Comment column', () => {
   it('shows the newest reply at the end of the row, author first', async () => {
-    render(<TicketsView />);
+    renderOn();
     expect(await screen.findByText('Latest Comment')).toBeTruthy();
     const cell = screen.getByRole('button', { name: /Latest comment by Ava Agent, 2h ago/ });
     expect(within(cell).getByText(/Swapping the toner now/)).toBeTruthy();
@@ -61,14 +62,14 @@ describe('Ticket list - Latest Comment column', () => {
   });
 
   it('opens the ticket on its Conversation when clicked', async () => {
-    render(<TicketsView />);
+    renderOn();
     const cell = await screen.findByRole('button', { name: /Latest comment by Ava Agent/ });
     await act(async () => { fireEvent.click(cell); });
     expect(await screen.findByText('No comments yet.')).toBeTruthy();   // the Conversation tab's own empty thread
   });
 
   it('every list row carries the whole-row hover class', async () => {
-    const { container } = render(<TicketsView />);
+    const { container } = renderOn();
     await screen.findByText('Printer jam');
     expect(container.querySelectorAll('.nx-row-hover').length).toBeGreaterThanOrEqual(2);
   });
@@ -109,7 +110,7 @@ describe('Requester resolves their own ticket', () => {
   // from inside it, with a comment.
   it('the list row has no Mark Resolved button', async () => {
     ME = 'req@example.com'; LEVEL = 1;
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     expect(screen.queryByRole('button', { name: /^Mark #?0*\d+ Resolved$/ })).toBeNull();
   });
@@ -123,7 +124,7 @@ describe('Ticket list - Oct 14 column and queue words', () => {
   // columns; Created (and Company while every ticket is one company) ship
   // hidden and come back from the More menu's Show Columns.
   it('heads the columns Assignee, Next Clock and Updated; Created is one click away', async () => {
-    render(<TicketsView />);
+    renderOn();
     expect(await screen.findByText('Assignee')).toBeTruthy();
     expect(screen.getByText('Next Clock')).toBeTruthy();
     expect(screen.getByText('Updated')).toBeTruthy();
@@ -138,7 +139,7 @@ describe('Ticket list - Oct 14 column and queue words', () => {
   });
 
   it('reads the next SLA clock in words, red only when overdue', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     // No deadline on these fixtures: the cell is a quiet dash, never red.
     const cells = document.querySelectorAll('[data-clock-state]');
@@ -146,7 +147,7 @@ describe('Ticket list - Oct 14 column and queue words', () => {
   });
 
   it('shows the commenter as a picture, their name only on hover', async () => {
-    render(<TicketsView />);
+    renderOn();
     const cell = await screen.findByRole('button', { name: /Latest comment by Ava Agent/ });
     expect(cell.getAttribute('title')).toMatch(/^Ava Agent/);
     expect(within(cell).queryByText(/Ava Agent/)).toBeNull();          // not as text...
@@ -156,15 +157,18 @@ describe('Ticket list - Oct 14 column and queue words', () => {
     expect(within(cell).getByText(/Swapping the toner now/)).toBeTruthy();
   });
 
-  it('colors the Unassigned tab\'s count amber while a ticket has no owner', async () => {
-    // The tiles became queue tabs (Neil, 10/31/2026); the call to act is the
-    // amber count on Unassigned, the same word the row's Assignee cell uses.
-    render(<TicketsView />);
+  it('gives the Unassigned tab a plain red number while a ticket has no owner - never a pill', async () => {
+    // The tiles became queue tabs (Neil, 10/31/2026); the call to act was an
+    // amber pill on Unassigned. A count is a plain number now (the 11/17/2026
+    // rule; Neil, 12/05/2026) - red, because a ticket nobody owns asks to be acted on.
+    renderOn();
     await screen.findByText('Printer jam');
     const tab = screen.getByRole('button', { name: /^Unassigned/ });
-    const badge = tab.querySelector('.hdr-tab-badge--alarm');
-    expect(badge).toBeTruthy();
-    expect(badge.textContent).toBe('1');
+    expect(tab.querySelector('.hdr-tab-badge')).toBeNull();
+    const count = tab.querySelector('.hdr-tab-count');
+    expect(count).toBeTruthy();
+    expect(count.textContent).toBe('1');
+    expect(count.style.fontWeight).toBe('600');   // the red, call-to-act tone
   });
 });
 
@@ -174,7 +178,7 @@ describe('Ticket list - Oct 14 column and queue words', () => {
 describe('Landing on a desk list', () => {
   it('Unassigned from the live event, Assigned to Me from the pending note', async () => {
     const { setPendingOpen } = await import('../lib/pendingOpen');
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     await act(async () => { window.dispatchEvent(new CustomEvent('nexus:ticket-filter', { detail: { filter: 'unassigned' } })); });
     expect(screen.queryByText('Printer jam')).toBeNull();          // assigned to Ava
@@ -190,7 +194,7 @@ describe('Landing on a desk list', () => {
 
   it('a view saved before the queues (filters.scope) still lands on its queue when its tab is clicked', async () => {
     VIEWS = [{ id: 'v1', name: 'My Desk', view: 'list', filters: { scope: 'assigned', sort: { key: 'due', dir: 'asc' } } }];
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: /^Other Queues/ }));   // saved views sit under Other Queues (11/06/2026)
     fireEvent.click(screen.getByRole('menuitem', { name: 'My Desk' }));
@@ -211,17 +215,20 @@ describe('Landing on a desk list', () => {
 describe('The desk bar', () => {
   it('shows four queues and puts the rest, saved views included, under Other Queues', async () => {
     VIEWS = [{ id: 'v1', name: 'My Desk', view: 'list', filters: {} }];
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     const labels = [...document.querySelectorAll('.module-tab-inline-btn')].map((b) => {
       const c = b.cloneNode(true);
-      c.querySelectorAll('.hdr-tab-badge, .tab-group-current').forEach((n) => n.remove());
+      c.querySelectorAll('.hdr-tab-badge, .hdr-tab-count, .tab-group-current').forEach((n) => n.remove());
       return c.textContent.trim();
     });
-    expect(labels).toEqual(['Needs Reply', 'Unassigned', 'Mine', 'All Open', 'Other Queues', 'Reports']);
-    const pill = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) }).querySelector('.hdr-tab-badge');
-    expect(pill('Unassigned')).toBeTruthy();
-    expect(pill('All Open')).toBeNull();
+    // Mine leads (Neil, 12/05/2026 - it replaced his 11/06/2026 order).
+    expect(labels).toEqual(['Mine', 'Unassigned', 'Needs Reply', 'All Open', 'Other Queues', 'Reports']);
+    // A count is a plain number, never a pill.
+    expect(document.querySelector('.module-tab-inline-btn .hdr-tab-badge')).toBeNull();
+    const number = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) }).querySelector('.hdr-tab-count');
+    expect(number('Unassigned')).toBeTruthy();
+    expect(number('All Open')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^Other Queues/ }));
     const rows = screen.getAllByRole('menuitem');
     expect(rows.map((r) => r.textContent.replace(/\d+$/, '').trim())).toEqual(['Due Soon', 'Waiting', 'Done', 'My Desk', 'Raised by Me']);

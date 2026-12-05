@@ -119,9 +119,8 @@ function SatisfactionCard({ ticket, nameOf }) {
   const tone = rating >= 4 ? NX.green : rating === 3 ? NX.amber : NX.red;
   const who = ticket.requesterId ? (nameOf?.(ticket.requesterId) || ticket.requesterId) : 'The requester';
   return (
-    <div data-testid="satisfaction-card" style={{ border: `1px solid ${NX.border}`, borderLeft: `4px solid ${tone}`, borderRadius: 10,
-      background: NX.surface2, padding: '10px 14px', marginBottom: 14 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: NX.dim, marginBottom: 6 }}>
+    <div data-testid="satisfaction-card" style={{ borderTop: `1px solid ${NX.border}`, padding: '12px 0', marginBottom: 14 }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: NX.ink, marginBottom: 6 }}>
         Satisfaction Survey
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>

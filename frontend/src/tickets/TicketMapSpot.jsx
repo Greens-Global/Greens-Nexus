@@ -17,8 +17,9 @@ import { requestMapFocus, shapeWord } from '../sitemodel/mapFocus.js';
 import { openProperty } from './ticketPropertyLink';
 import { openFacility } from '../operations/facilityChoice';
 
-const card = { border: `1px solid ${NX.border}`, borderRadius: 10, background: NX.surface2, padding: 12, display: 'flex', gap: 12, flexWrap: 'wrap' };
-const head = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: NX.dim };
+// A titled part between hairlines - no box, no tint, no uppercase label (the 11/17/2026 rule).
+const card = { borderTop: `1px solid ${NX.border}`, padding: '12px 0', display: 'flex', gap: 12, flexWrap: 'wrap' };
+const head = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: NX.ink };
 const coords = (s) => (s?.lat != null && s?.lng != null ? `${(+s.lat).toFixed(5)}, ${(+s.lng).toFixed(5)}` : '');
 
 /** A data: URL as a File (the map picture goes up like any other photo). */

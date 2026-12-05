@@ -31,7 +31,8 @@ const { TicketDrawer } = await import('./TicketsView');
 afterEach(() => { cleanup(); updateTicket.mockClear(); });
 
 describe('ticket collaborators', () => {
-  it('shows who is on it, and an added one is saved on Done', async () => {
+  // On a computer a field saves the moment it changes (12/05/2026) - no Done.
+  it('shows who is on it, and an added one is saved at once', async () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
     expect(screen.getByText('Collaborators')).toBeTruthy();
     expect(await screen.findByText('Sai Kumar')).toBeTruthy();
@@ -39,16 +40,16 @@ describe('ticket collaborators', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Collaborators' }));
     expect(screen.getByPlaceholderText('Search people…')).toBeTruthy();
     expect(screen.getByText('urmi@example.com')).toBeTruthy();
-    fireEvent.click(screen.getByText('Urmi Patel'));
-    expect(updateTicket).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    await act(async () => { fireEvent.click(screen.getByText('Urmi Patel')); });
+    expect(updateTicket).toHaveBeenCalledTimes(1);
     expect(updateTicket).toHaveBeenCalledWith('t1', { watcherIds: ['sai@example.com', 'urmi@example.com'] });
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
   });
 
   it('one can be taken off', async () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    fireEvent.click(await screen.findByTitle('Remove Sai Kumar'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    const remove = await screen.findByTitle('Remove Sai Kumar');
+    await act(async () => { fireEvent.click(remove); });
     expect(updateTicket).toHaveBeenCalledWith('t1', { watcherIds: [] });
   });
 });

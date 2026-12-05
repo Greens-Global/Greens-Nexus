@@ -8,11 +8,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, ArrowUp, ArrowDown, ArrowUpDown, Mail } from 'lucide-react';
 import { api } from '../api';
 import { dialog as appDialog } from '../ui/dialog';
-import { NX, FONT, btn, input as inputStyle, chip, PRIORITY_META } from '../tasks/theme';
-import { Card } from '../tasks/views/charts';
+import { NX, FONT, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
+import { FS } from '../lib/typeScale';
 import AsyncSection, { SkeletonBlocks } from '../components/AsyncState';
 import { formatDate, formatMonthDay } from '../lib/datetime';
-import { presetRange, fmtHours, weeklyHint } from './ticketReportRange';
+import { presetRange, fmtHours, weeklyHint, reportWords } from './ticketReportRange';
 
 const PRESETS = [
   ['this_week', 'This Week'], ['last_week', 'Last Week'], ['last_30', 'Last 30 Days'],
@@ -47,12 +47,51 @@ function ScrollTable({ minWidth = 480, children }) {
   );
 }
 
-function Tile({ label, value, hint, color }) {
+// The 11/17 look: a section is a title over a hairline, never a box.
+function Section({ title, children }) {
   return (
-    <div style={{ borderRadius: 14, border: `1px solid ${NX.border}`, background: NX.surface, padding: '14px 16px', minWidth: 0 }}>
-      <div style={{ fontSize: 24, fontWeight: 800, color: color || NX.ink, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
-      <div style={{ fontSize: 12, color: NX.dim, marginTop: 2 }}>{label}</div>
-      {hint && <div style={{ fontSize: 11, color: NX.faint, marginTop: 2 }}>{hint}</div>}
+    <section style={{ borderTop: `1px solid ${NX.border2}`, paddingTop: 18, minWidth: 0 }}>
+      <h3 style={{ margin: '0 0 12px', fontSize: FS.title, fontWeight: 650, color: NX.ink, letterSpacing: '-0.005em' }}>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+const TONE = { late: NX.red, good: NX.green };
+
+// The period in words, then the four measures as plain rows - the figure in
+// ink, what it is measured against in a quiet tail. No tiles.
+function Summary({ k }) {
+  const { lead, lines } = reportWords(k);
+  const met = (pct) => (pct == null ? NX.ink : pct < 80 ? NX.red : NX.ink);
+  const rows = [
+    ['First Reply', fmtHours(k.firstResponseMedianHours), `at the median, ${fmtHours(k.firstResponseAvgHours)} on average`,
+      fmtPct(k.firstResponseMetPct), `within target, ${k.firstResponseMeasured} measured`, met(k.firstResponseMetPct)],
+    ['Resolution', fmtHours(k.resolutionMedianHours), 'at the median, paused time left out',
+      fmtPct(k.slaMetPct), `within SLA, ${k.slaMeasured} resolved with a target`, met(k.slaMetPct)],
+    ['Reopened', String(k.reopened ?? 0), k.reopened ? 'came back after being resolved' : 'none came back', '', '', NX.ink],
+    ['Satisfaction', fmtCsat(k.csatAvg), `${k.csatCount} rated`, '', '', NX.ink],
+  ];
+  const fig = { fontWeight: 650, color: NX.ink, fontVariantNumeric: 'tabular-nums' };
+  return (
+    <div data-testid="ticket-report-summary" style={{ marginTop: 10 }}>
+      <h2 style={{ margin: 0, fontSize: FS.page, fontWeight: 700, color: NX.ink, letterSpacing: '-0.02em', lineHeight: 1.2 }}>{lead}</h2>
+      <p style={{ margin: '8px 0 0', fontSize: FS.read, color: NX.dim, lineHeight: 1.5 }}>
+        {lines.map((l, i) => (
+          <span key={l.text} style={TONE[l.tone] ? { color: TONE[l.tone], fontWeight: 600 } : undefined}>{i ? ' ' : ''}{l.text}</span>
+        ))}
+      </p>
+      <dl style={{ margin: '20px 0 0', maxWidth: 860 }}>
+        {rows.map(([label, a, aTail, b, bTail, bColor]) => (
+          <div key={label} style={{ display: 'grid', gridTemplateColumns: 'minmax(96px, 150px) minmax(0, 1fr)', columnGap: 16, padding: '10px 0', borderTop: `1px solid ${NX.border2}`, fontSize: FS.read, lineHeight: 1.5 }}>
+            <dt style={{ color: NX.dim }}>{label}</dt>
+            <dd style={{ margin: 0, color: NX.dim, display: 'flex', flexWrap: 'wrap', columnGap: 28, rowGap: 2 }}>
+              <span><span style={fig}>{a}</span> {aTail}</span>
+              {b && <span><span style={{ ...fig, color: bColor }}>{b}</span> {bTail}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
@@ -100,7 +139,7 @@ function AgingTable({ aging }) {
         </tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.key} style={r.key === 'paused' ? { background: NX.surface2 } : undefined}>
+            <tr key={r.key}>
               <td style={{ ...td, fontWeight: r.key === 'paused' ? 700 : 500 }}>{r.label}</td>
               <td style={{ ...td, ...num, fontWeight: 700 }}>{r.total}</td>
               {PRIORITIES.map((p) => <td key={p} style={{ ...td, ...num, color: r.byPriority[p] ? (PRIORITY_META[p]?.color || NX.ink) : NX.faint }}>{r.byPriority[p]}</td>)}
@@ -294,7 +333,7 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
   const customBad = preset === 'custom' && (!custom[0] || !custom[1] || custom[1] < custom[0]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: FONT, minWidth: 0 }} data-testid="ticket-reports">
+    <div className="tk-report" style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: FONT, minWidth: 0, maxWidth: 1160 }} data-testid="ticket-reports">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <div className="scroll-tabs" role="tablist" aria-label="Date range"
           style={{ display: 'flex', gap: 2, background: NX.border2, borderRadius: 9, padding: 2, maxWidth: '100%' }}>
@@ -327,13 +366,16 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 12, color: NX.dim }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 12, color: NX.dim }}>
         <span>{data?.range?.label || `${formatDate(start)} - ${formatDate(end)}`}</span>
-        {filterLabels.map((l) => <span key={l} style={chip(NX.blue, 'rgba(37,99,235,0.12)')}>{l}</span>)}
-        {filterLabels.length > 0 && <span style={{ color: NX.faint }}>From the list&apos;s filters</span>}
+        {filterLabels.map((l) => <span key={l} style={{ color: NX.ink, fontWeight: 600 }}>{l}</span>)}
+        {filterLabels.length > 0 && <span style={{ color: NX.faint }}>from the list&apos;s filters</span>}
       </div>
       {meta?.weeklyEmail?.eligible && (
-        <div style={{ fontSize: 12, color: NX.faint, marginTop: -8 }}>{weeklyHint(meta.weeklyEmail)}</div>
+        // Says what it is about: on its own line the hint read as a stray sentence.
+        <div data-testid="ticket-weekly-hint" style={{ fontSize: 12, color: NX.faint, marginTop: -8 }}>
+          <span style={{ fontWeight: 600, color: NX.dim }}>Weekly Email:</span> {weeklyHint(meta.weeklyEmail)}
+        </div>
       )}
 
       {customBad ? (
@@ -343,54 +385,40 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
           errorMessage="The report couldn't be loaded right now - please try again."
           isEmpty={!!data && !data.hasTickets}
           emptyContent={<div style={{ fontSize: 13, color: NX.faint, textAlign: 'center', padding: 32 }}>No tickets in this range.</div>}
-          skeleton={<div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <SkeletonBlocks count={8} height={74} gridTemplateColumns="repeat(auto-fit, minmax(150px, 1fr))" />
-            <SkeletonBlocks count={2} height={200} />
-          </div>}>
-          {data && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, opacity: state.loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-                <Tile label="Created" value={k.created} />
-                <Tile label="Resolved" value={k.resolved} />
-                <Tile label="Open Now" value={k.openNow} color={NX.blue} />
-                <Tile label="Backlog Change" value={k.backlogChange > 0 ? `+${k.backlogChange}` : k.backlogChange} color={k.backlogChange > 0 ? NX.amber : k.backlogChange < 0 ? NX.green : NX.ink} hint="Created minus resolved" />
-                <Tile label="Median First Response" value={fmtHours(k.firstResponseMedianHours)} hint={`Average ${fmtHours(k.firstResponseAvgHours)}`} />
-                <Tile label="Median Resolution" value={fmtHours(k.resolutionMedianHours)} hint="Paused time left out" />
-                <Tile label="SLA Met" value={fmtPct(k.slaMetPct)} color={k.slaMetPct != null && k.slaMetPct < 80 ? NX.red : k.slaMetPct != null ? NX.green : NX.ink} hint={`${k.slaMeasured} resolved with a target`} />
-                <Tile label="First Response Met" value={fmtPct(k.firstResponseMetPct)} color={k.firstResponseMetPct != null && k.firstResponseMetPct < 80 ? NX.red : k.firstResponseMetPct != null ? NX.green : NX.ink} hint={`${k.firstResponseMeasured} measured`} />
-                <Tile label="Breached Now" value={k.breachedNow} color={k.breachedNow ? NX.red : NX.ink} />
-                <Tile label="Reopened" value={k.reopened} color={k.reopened ? NX.amber : NX.ink} />
-                <Tile label="Avg CSAT" value={fmtCsat(k.csatAvg)} hint={`${k.csatCount} rated`} />
-              </div>
+          skeleton={<SkeletonBlocks count={6} height={28} />}>
+          {/* Only a report with tickets is drawn: an empty one shows the line above, and nothing below is read from it. */}
+          {data?.hasTickets && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 26, opacity: state.loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
+              <Summary k={k} />
 
-              <Card title={data.range.granularity === 'week' ? 'Trend by Week' : 'Trend by Day'}>
+              <Section title={data.range.granularity === 'week' ? 'Trend by Week' : 'Trend by Day'}>
                 <TrendChart trend={data.trend} granularity={data.range.granularity} />
-              </Card>
+              </Section>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 14 }}>
-                <Card title="Open Tickets by Age"><AgingTable aging={data.aging} /></Card>
-                <Card title="Recurring Subjects">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: '26px 40px' }}>
+                <Section title="Open Tickets by Age"><AgingTable aging={data.aging} /></Section>
+                <Section title="Recurring Subjects">
                   {data.recurring.length === 0
-                    ? <div style={{ padding: '20px 0', textAlign: 'center', fontSize: 12, color: NX.faint }}>No repeats in this range - every subject is unique.</div>
+                    ? <div style={{ fontSize: 13, color: NX.faint }}>No repeats in this range - every subject is unique.</div>
                     : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div>
                         {data.recurring.map((g) => (
-                          <div key={g.label} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                            <span style={{ ...chip(NX.red, 'rgba(220,38,38,0.14)'), flexShrink: 0 }}>×{g.count}</span>
-                            <span style={{ fontSize: 13, color: NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.label}</span>
+                          <div key={g.label} style={{ display: 'flex', alignItems: 'baseline', gap: 16, minWidth: 0, padding: '8px 0', borderBottom: `1px solid ${NX.border2}` }}>
+                            <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.label}</span>
+                            <span style={{ flexShrink: 0, fontSize: 13, fontWeight: 600, color: NX.dim, fontVariantNumeric: 'tabular-nums' }}>{g.count} times</span>
                           </div>
                         ))}
-                        <div style={{ fontSize: 11, color: NX.faint, marginTop: 2 }}>Repeats often signal a fix-once or replacement opportunity, not more repairs.</div>
+                        <div style={{ fontSize: 12, color: NX.faint, marginTop: 8 }}>Repeats often signal a fix-once or replacement opportunity, not more repairs.</div>
                       </div>
                     )}
-                </Card>
+                </Section>
               </div>
 
-              <Card title="By Agent"><AgentTable agents={data.agents} /></Card>
+              <Section title="By Agent"><AgentTable agents={data.agents} /></Section>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '26px 40px' }}>
                 {BREAKDOWNS.map(([dim, title]) => (
-                  <Card key={dim} title={title}><BreakdownTable rows={data.breakdowns[dim] || []} /></Card>
+                  <Section key={dim} title={title}><BreakdownTable rows={data.breakdowns[dim] || []} /></Section>
                 ))}
               </div>
             </div>

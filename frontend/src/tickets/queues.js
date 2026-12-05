@@ -11,10 +11,13 @@
 // older API, a fixture) and must stay identical to `_needs_reply`.
 import { CLOSED_STATES, FIRST_RESPONSE_HOURS, slaPaused, slaState } from './ticketMeta';
 
+// Mine leads and is where the desk lands (Neil, 12/05/2026 - it replaces his
+// 11/06/2026 order, which opened on Needs Reply): Mine, Unassigned, Needs
+// Reply, All Open stand as tabs; the rest sit under Other Queues as before.
 export const QUEUES = [
-  { key: 'needs_reply', label: 'Needs Reply', sort: { key: 'clock', dir: 'asc' } },
-  { key: 'unassigned',  label: 'Unassigned',  tone: 'alarm' },
   { key: 'mine',        label: 'Mine' },
+  { key: 'unassigned',  label: 'Unassigned',  tone: 'alarm' },
+  { key: 'needs_reply', label: 'Needs Reply', sort: { key: 'clock', dir: 'asc' } },
   { key: 'due_soon',    label: 'Due Soon',    sort: { key: 'clock', dir: 'asc' } },
   { key: 'waiting',     label: 'Waiting' },
   { key: 'open',        label: 'All Open' },
@@ -48,7 +51,15 @@ export function preventiveOverdue(t, now = Date.now()) {
   if (typeof t.pmOverdue === 'boolean') return t.pmOverdue;
   return t.pmDueOn < dayOf(now);
 }
-export const DEFAULT_QUEUE = 'needs_reply';
+export const DEFAULT_QUEUE = 'mine';
+
+/** Where the desk opens. Mine for anyone who works tickets (something is
+ *  assigned to them, or they are on the desk); a person who only RAISES
+ *  tickets lands on Raised by Me rather than on an empty Mine. */
+export function landingQueue(counts, onDesk) {
+  if (onDesk || (counts?.mine || 0) > 0) return 'mine';
+  return (counts?.raised || 0) > 0 ? 'raised' : 'mine';
+}
 const WAITING_STATES = ['waiting_user', 'waiting_vendor', 'on_hold', 'waiting'];
 const DEFAULT_SORT = { key: 'updated', dir: 'desc' };
 

@@ -377,7 +377,7 @@ export default function CandidateDetailModal({
       // No offer letter set up: say so here, not by silently moving the stage
       // (Pranshu, Oct 15). The hiring packet follows a signed offer.
       const go = await dialog.confirm(
-        `No offer letter is set up for ${companyName || 'this company'} yet. The offer letter comes first - once ${c.firstName ? `${c.firstName} has` : 'they have'} signed it, the hiring packet goes out by itself.\n\nAdd one under Settings > Hiring > Hiring Documents > Offer Letter, then click Move To Offer again.`,
+        `No offer letter is set up for ${companyName || 'this company'} yet. The offer letter comes first - once ${c.firstName ? `${c.firstName} has` : 'they have'} signed it, the hiring packet goes out by itself.\n\nAdd one under Settings > Hiring & Onboarding > Hiring Documents > Offer Letter, then click Move To Offer again.`,
         { title: 'Set Up an Offer Letter First', confirmText: 'Open Hiring Documents' });
       if (go) goHiringSettings();
       return;
@@ -557,14 +557,14 @@ export default function CandidateDetailModal({
           {noOfferLetter ? (
             <span style={{ color: 'var(--warn-fg)' }}>
               No offer letter is set up for {companyName || 'this company'} yet. The offer letter comes first - add one under
-              Settings &gt; Hiring &gt; Hiring Documents &gt; Offer Letter (Set Up Offer Letter, above), then Make Offer.
+              Settings &gt; Hiring &amp; Onboarding &gt; Hiring Documents &gt; Offer Letter (Set Up Offer Letter, above), then Make Offer.
             </span>
           ) : offerErr ? (
             <span style={{ color: 'hsl(var(--color-red))' }}>Could not check the offer letters for this company - close and reopen the card to try again.</span>
           ) : onMakeOffer ? 'No offer made yet - click Make Offer above. The hiring packet goes out by itself once they have signed it.'
             : packetPick?.picked
               ? <><b style={{ color: 'var(--ink)' }}>Hiring packet:</b> {packetPick.picked.templateName} <span>- {packetPick.picked.why}</span></>
-              : <span style={{ color: 'var(--warn-fg)' }}>No hiring packet is set up for this company and role - add one in Settings &gt; Hiring &gt; Hiring Documents before sending.</span>}
+              : <span style={{ color: 'var(--warn-fg)' }}>No hiring packet is set up for this company and role - add one in Settings &gt; Hiring &amp; Onboarding &gt; Hiring Documents before sending.</span>}
         </div>
       )}
       {c.stage === 'offer' && c.email && onSendForSignature && (
