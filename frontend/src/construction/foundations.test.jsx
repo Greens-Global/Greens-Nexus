@@ -241,6 +241,12 @@ describe('Health row', () => {
     expect(healthFacts(health).some((f) => f.key === 'moved')).toBe(false);
   });
 
+  it('a job with no property says so first, in red (12/04/2026)', () => {
+    const facts = healthFacts({ ...health, noProperty: true });
+    expect(facts[0]).toMatchObject({ key: 'property', text: 'No Property', tone: 'bad' });
+    expect(healthFacts(health).some((f) => f.key === 'property')).toBe(false);
+  });
+
   it('every project card carries it, and the progress track turns red past the target', async () => {
     const { container } = render(<ConstructionDashboard />);
     await waitFor(() => expect(container.querySelector('[data-project-card="p1"] [data-health-row]')).toBeTruthy());

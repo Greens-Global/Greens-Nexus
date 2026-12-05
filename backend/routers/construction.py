@@ -1878,9 +1878,15 @@ def health_for(db: Session, projects: list) -> dict:
     last = dict(db.query(L.project_id, func.max(L.log_date))
                 .filter(L.project_id.in_(ids), L.deleted_at == "", L.status != "draft")
                 .group_by(L.project_id).all())
+    # No Property (12/04/2026): linked to a property that is live in Asset
+    # Management - one read for the page, never a guess from the name.
+    pids = sorted({p.property_id for p in projects if (p.property_id or "")})
+    live_props = {a.id for a in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(pids)).all()
+                  if not (a.payload or {}).get("deleted")} if pids else set()
     return {p.id: construction_health.health(p, milestones=ms.get(p.id, []), rfis=rf.get(p.id, []),
                                              last_log_date=last.get(p.id) or "",
-                                             today=construction_company.local_today(db, p))
+                                             today=construction_company.local_today(db, p),
+                                             property_ok=(p.property_id or "") in live_props)
             for p in projects}
 
 
