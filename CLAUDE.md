@@ -213,6 +213,17 @@ keep the diff minimal.
   read by `routers/action_counts.py`. A new approval kind registers an
   `@source` in `approvals_inbox.py` - never a separate count query, or the
   badge and the inbox disagree.
+  The stray work is registered too (12/05/2026, the integration pass): a
+  schedule to confirm, a weather call and an announcement to acknowledge, an
+  interview to give (today, tomorrow or never ended) and a sub's papers
+  expired or expiring for the job's managers are `acts=True` sources, so
+  they stand in Yours To Do, My Work, the badge and the Daily Briefing
+  (`daily_briefing._yours_to_do_rows` reads `yours_to_do` for every kind the
+  briefing does not word itself - `_OWN_TODO_SOURCES` lists those it does).
+  The Dashboard's own announcements count is gone - it would count the same
+  thing twice. Left out on purpose: form entries to review (a form has no
+  "needs review" switch yet) and recurring-expense exceptions (worked out
+  from the ledger in the browser).
   On a phone Approvals is `approvals/ApprovalsPhone.jsx`: one card, two
   decisions, the Filter sheet; the desktop list is unchanged; no bulk
   approve on a phone (Neil, 11/02/2026).
