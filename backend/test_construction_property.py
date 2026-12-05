@@ -403,3 +403,37 @@ class Permits(Base):
         cols = __import__("construction_permits").columns([{"Permit Type": "x", "Permit No.": "", "Expires": ""}])
         self.assertEqual((cols["type"], cols["number"], cols["expiration"], cols["status"]),
                          ("Permit Type", "Permit No.", "Expires", "Permit Status"))
+
+
+class Schedules(Base):
+    """Round Two, Tickets: closeout offers a preventive schedule for a
+    warranty or a document - the property's own form, its own rule for who."""
+
+    def setUp(self):
+        super().setUp()
+        self.fresh(models.ConstructionProject, "pa").property_id = "austin"
+        self.db.add(models.ConstructionCloseoutRecord(id="cr-gate", project_id="pa", kind="warranty", title="Gate operator",
+                                                      vendor="LiftMaster", end_on="2099-01-01", written={}, deleted_at="",
+                                                      created_at="2026-12-01", modified_at="2026-12-01"))
+        self.db.add(models.ConstructionCloseoutRecord(id="cr-insp", project_id="pa", kind="inspection", title="Final",
+                                                      written={}, deleted_at="", created_at="2026-12-01", modified_at="2026-12-01"))
+        for sid, prop in (("svc-1", "austin"), ("svc-other", "secret")):
+            from sqlalchemy import null
+            self.db.add(models.PropertyMaintenanceService(id=sid, property_asset_id=prop, parent_ticket_id=null(), kind="calendar",
+                                                          template={"subject": "Gate operator service"}, next_due="2027-03-01",
+                                                          recurrence_unit="month", recurrence_every=6, active=1))
+        self.db.commit()
+
+    def test_only_the_property_keepers_are_offered_and_the_schedule_stays_on_the_record(self):
+        self.as_(CREW)
+        self.assertFalse(self.client.get("/construction/projects/pa/closeout").json()["canSchedule"])
+        self.as_(ADMIN)
+        self.assertTrue(self.client.get("/construction/projects/pa/closeout").json()["canSchedule"])
+        url = "/construction/closeout/records/{}/schedule"
+        self.assertEqual(self.client.post(url.format("cr-insp"), json={"service_id": "svc-1"}).status_code, 422)
+        self.assertEqual(self.client.post(url.format("cr-gate"), json={"service_id": "svc-other"}).status_code, 422)
+        self.assertEqual(self.client.post(url.format("cr-gate"), json={"service_id": "svc-1"}).status_code, 200)
+        row = next(x for x in self.client.get("/construction/projects/pa/closeout").json()["records"] if x["id"] == "cr-gate")
+        self.assertEqual((row["schedule"]["id"], row["schedule"]["subject"], row["schedule"]["active"]),
+                         ("svc-1", "Gate operator service", True))
+        self.assertTrue(row["schedule"]["label"])

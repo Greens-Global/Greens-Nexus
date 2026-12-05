@@ -613,6 +613,20 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
             asset_write = True
         except HTTPException:
             asset_write = False
+    # Start a Preventive Schedule (Round Two, Tickets - 12/04/2026): the
+    # property's own schedule form, for whoever keeps its maintenance
+    # (property_tickets._require_manage - the asset manager, Asset Management
+    # editors, administrators). Its occurrences file tickets by the daily scan.
+    can_schedule = False
+    if prop is not None:
+        try:
+            from routers import property_assets as pa
+            from routers import property_tickets as ptk
+            pa.require_asset_read(user=user, db=db)
+            ptk._require_manage(db, user, prop.id)
+            can_schedule = True
+        except HTTPException:
+            can_schedule = False
     items = {}
     ids = [r.item_id for r in recs if r.item_id]
     if ids:
@@ -624,10 +638,19 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
     tasks = ({t.id: {"id": t.id, "title": t.title or "", "completed": bool(t.completed)}
               for t in db.query(models.Task).filter(models.Task.id.in_(tids), models.Task.deleted_at == "").all()}
              if tids else {})
+    sids = [(r.written or {}).get("schedule", {}).get("id") for r in recs]
+    sids = [x for x in sids if x]
+    M = models.PropertyMaintenanceService
+    import maintenance_services
+    schedules = ({s.id: {"id": s.id, "subject": (s.template or {}).get("subject") or "", "active": bool(s.active),
+                         "label": maintenance_services.schedule_label(s)}
+                  for s in db.query(M).filter(M.id.in_(sids)).all()} if sids else {})
     return {
         "checklist": cx.checklist(db, p),
         "records": [{**cx.record_to_dict(r), "itemName": items.get(r.item_id, ""),
-                     "followTask": tasks.get((r.written or {}).get("followTask", {}).get("id") or "")} for r in recs],
+                     "followTask": tasks.get((r.written or {}).get("followTask", {}).get("id") or ""),
+                     "schedule": schedules.get((r.written or {}).get("schedule", {}).get("id") or "")} for r in recs],
+        "canSchedule": can_schedule,
         "taskProjectId": getattr(p, "task_project_id", "") or "",
         "closeout": dict(p.closeout or {}),
         "property": ({"id": prop.id, "name": property_links.display_name(prop), "canWrite": asset_write}
@@ -772,6 +795,39 @@ def link_follow_task(record_id: str, body: FollowTaskBody, user: dict = Depends(
     r.modified_at = cx.now()
     _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="follow_task",
                   actor_email=_me(user), detail=f"made a task for the {r.kind}: {t.title or ''}".strip())
+    db.commit()
+    return cx.record_to_dict(r)
+
+
+class ScheduleLinkBody(BaseModel):
+    service_id: str
+
+
+SCHEDULE_KINDS = ("warranty", "document")
+
+
+@router.post("/closeout/records/{record_id}/schedule")
+def link_schedule(record_id: str, body: ScheduleLinkBody, user: dict = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """A warranty or an as-built / O&M document handed over with upkeep that
+    repeats (filters, a roof check, a gate operator's service): Start a
+    Preventive Schedule opens the PROPERTY's own schedule form (Asset
+    Management's, its own rule for who may) and the schedule it made is kept
+    on the record so the row says it. Offered, never made by itself; its
+    occurrences file tickets through the same daily scan as every schedule."""
+    r, p = _record(db, record_id, user)
+    if r.kind not in SCHEDULE_KINDS:
+        raise HTTPException(422, "Only a warranty or a document takes a preventive schedule here.")
+    s = db.get(models.PropertyMaintenanceService, (body.service_id or "").strip())
+    if s is None or not p.property_id or (s.property_asset_id or "") != p.property_id:
+        raise HTTPException(422, "Pick a schedule on this job's property.")
+    w = dict(r.written or {})
+    w["schedule"] = {"id": s.id, "at": cx.now(), "by": _me(user)}
+    r.written = w
+    r.modified_at = cx.now()
+    _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="schedule_started",
+                  actor_email=_me(user),
+                  detail=f"started a preventive schedule for the {r.kind}: {(s.template or {}).get('subject') or ''}".strip())
     db.commit()
     return cx.record_to_dict(r)
 

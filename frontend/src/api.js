@@ -4087,3 +4087,6 @@ api.linkCloseoutFollowTask = (recordId, taskId) => req(`/construction/closeout/r
 // Two - Tickets, 12/04/2026; backend/ticket_warranties.py).
 api.getTicketWarranties = (ticketId) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranties`);
 api.markTicketWarrantyWork = (ticketId, data) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranty-work`, { method: 'PUT', body: JSON.stringify(data) });
+// Start a Preventive Schedule from a closeout warranty or O&M document (Round
+// Two, Tickets): the schedule made in the property's own form, kept on the record.
+api.linkCloseoutSchedule = (recordId, serviceId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/schedule`, { method: 'POST', body: JSON.stringify({ service_id: serviceId }) });

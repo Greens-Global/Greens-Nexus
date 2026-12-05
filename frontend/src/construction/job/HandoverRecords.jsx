@@ -18,6 +18,7 @@ import { clientId } from '../lib/job';
 import { openTaskAnywhere } from '../../tasks/openTask';
 
 const TaskCreate = lazy(() => import('../../tasks/TaskCreate'));
+const PreventiveScheduleSheet = lazy(() => import('../../asset/components/maintenance/PreventiveScheduleSheet.jsx'));
 
 export const KIND_LABEL = { warranty: 'Warranty', permit: 'Permit', inspection: 'Inspection', document: 'Document' };
 export const RESULT = { passed: ['Passed', TONE.green], failed: ['Failed', TONE.red], partial: ['Partial', TONE.yellow], pending: ['Pending', TONE.slate] };
@@ -82,6 +83,52 @@ function FollowUp({ r, project, taskProjectId, canAdd, reload }) {
       {making && (
         <Suspense fallback={null}>
           <TaskCreate defaults={making} lockedProjectId={taskProjectId} onCreated={made} onClose={() => setMaking(null)} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+// Upkeep that repeats (Round Two, Tickets - 12/04/2026): a warranty or an
+// as-built / O&M document offers Start a Preventive Schedule - the property's
+// own schedule form in Asset Management, for whoever keeps its maintenance
+// (data.canSchedule). Its occurrences file tickets through the same daily
+// scan as every schedule; the one made stays on the row. Never made by itself.
+const SCHEDULE_DOCS = ['as_built', 'om_manual'];
+function scheduleSeed(r, project) {
+  const what = r.title || KIND_LABEL[r.kind];
+  const lines = [`From the ${project.name || 'job'} closeout.`];
+  if (r.kind === 'warranty') lines.push([r.vendor && `Warranty by ${r.vendor}`, r.endOn && `until ${formatDate(r.endOn, r.endOn)}`].filter(Boolean).join(' ') || 'Under warranty.');
+  return { kind: 'calendar', subject: `${what} Service`, description: lines.join(' '), checklist: [''] };
+}
+function ScheduleOffer({ r, project, property, canSchedule, reload }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const s = r.schedule;
+  if (s) {
+    return (
+      <div data-record-schedule={s.id} style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+        Preventive schedule: {s.subject || 'Service'}{s.active ? (s.label ? ` - ${s.label}` : '') : <span style={{ color: 'hsl(var(--color-red))' }}> - Stopped</span>}
+      </div>
+    );
+  }
+  const fits = r.kind === 'warranty' || (r.kind === 'document' && SCHEDULE_DOCS.includes(r.category));
+  if (!fits || !canSchedule || !property) return null;
+  const saved = (res) => {
+    setOpen(false);
+    if (!res?.serviceId) return;
+    api.linkCloseoutSchedule(r.id, res.serviceId).then(reload).catch((e) => setError(e.message || 'The schedule was made but not kept on this row.'));
+  };
+  return (
+    <div style={{ fontSize: 13 }}>
+      <button type="button" data-start-schedule={r.id} onClick={() => setOpen(true)}
+        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+        Start a Preventive Schedule
+      </button>
+      {error && <div role="alert" style={{ color: 'hsl(var(--color-red))' }}>{error}</div>}
+      {open && (
+        <Suspense fallback={null}>
+          <PreventiveScheduleSheet propertyId={property.id} seed={scheduleSeed(r, project)} onClose={() => setOpen(false)} onSaved={saved} />
         </Suspense>
       )}
     </div>
@@ -173,6 +220,7 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
                 <div style={quiet}>{describe(r).filter(Boolean).join(' · ')}</div>
                 {r.written?.error && <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{r.written.error}</div>}
                 {(r.kind === 'permit' || r.kind === 'inspection') && permitListLine(r)}
+                <ScheduleOffer r={r} project={project} property={data.property} canSchedule={data.canSchedule} reload={reload} />
                 {(r.kind === 'permit' || r.kind === 'inspection') && (
                   <FollowUp r={r} project={project} taskProjectId={data.taskProjectId || project.taskProjectId || ''} canAdd={data.canAdd} reload={reload} />
                 )}
