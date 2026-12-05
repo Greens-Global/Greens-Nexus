@@ -759,8 +759,14 @@ export const api = {
   updateTaskTicket: (id, data) => req(`/task-tickets/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteTaskTicket: (id) => req(`/task-tickets/${id}`, { method: "DELETE" }),
   getTicketComments: (id) => req(`/task-tickets/${id}/comments`),
-  // The requester opened their ticket - clears its unread dot on Support.
+  // The caller opened the ticket: stamps their own seenAt (every ticket row
+  // carries it back) and, for the requester, clears the unread dot on
+  // Support. Answers { seenAt, requesterSeenAt }; nothing is kept under Act As.
   markTicketSeen: (id) => req(`/task-tickets/${id}/seen`, { method: "POST" }),
+  // Beside the ticket: { otherOpen: [{ id, code, subject, status }], yearCount, solvedBefore }.
+  getTicketContext: (id) => req(`/task-tickets/${id}/context`),
+  // The assign picker: [{ email, open, yours, offUntil }].
+  getTicketAssigneeLoad: () => req("/task-tickets/assignees/load"),
   deleteTicketComment: (cid) => req(`/task-tickets/comments/${cid}`, { method: "DELETE" }),
   getTicketAttachments: (id) => req(`/task-tickets/${id}/attachments`),
   addTicketAttachment: (id, data) => req(`/task-tickets/${id}/attachments`, { method: "POST", body: JSON.stringify(data) }),
