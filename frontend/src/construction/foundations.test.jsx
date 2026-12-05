@@ -42,7 +42,12 @@ vi.mock('../api', () => ({ api: {
   getJobTimeline: vi.fn(async () => ({ photos: [], pairs: [] })),
   // The Job page (phase 2): its Overview reads what the job is connected to.
   getJobConnected: vi.fn(),
+  // The fleet on the job, for an Equipment delay's Report It.
+  getJobEquipment: vi.fn(async () => ({ fleet: [] })),
 } }));
+vi.mock('../asset/components/maintenance/ticketMounts.jsx', () => ({
+  PropertyTicketComposer: ({ property }) => <div data-testid="composer">New ticket on {property.name}</div>,
+}));
 vi.mock('../components/WorkSiteAddressMap', () => ({ default: () => null }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: () => true, myEmail: 'marcus.reed@greensglobal.com' }) }));
 
@@ -317,6 +322,32 @@ describe('Removing a filed photo (review L7)', () => {
     render(<DailyLogCapture log={draft} project={project} onClose={() => {}} onSubmitted={() => {}} />);
     await holdRemove();
     await waitFor(() => expect(api.deleteConstructionMedia).toHaveBeenCalledWith('m1'));
+  });
+});
+
+describe('An Equipment delay offers Report It (Round Two)', () => {
+  const draft = { id: 'l1', projectId: 'p1', logDate: '2026-11-03', status: 'draft', notes: '', tags: [],
+    delays: [{ cause: 'equipment', hours: 2, note: 'Hydraulics' }] };
+  const fleet = [{ linkId: 'k1', assetId: 'a-ex', name: 'CAT 308 Excavator' }, { linkId: 'k2', assetId: 'a-sk', name: 'Bobcat S650' }];
+
+  it('opens the machine\'s own ticket composer, picked from the job\'s fleet', async () => {
+    api.getConstructionMedia.mockResolvedValue([]);
+    api.getJobEquipment.mockResolvedValue({ fleet });
+    render(<DailyLogCapture log={draft} project={project} onClose={() => {}} onSubmitted={() => {}} />);
+    fireEvent.change(await screen.findByLabelText('Which machine'), { target: { value: 'a-sk' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Report a problem with Bobcat S650' }));
+    expect(await screen.findByTestId('composer')).toHaveTextContent('New ticket on Bobcat S650');
+  });
+
+  it('a weather delay, or a job with no fleet, offers nothing', async () => {
+    api.getConstructionMedia.mockResolvedValue([]);
+    api.getJobEquipment.mockResolvedValue({ fleet: [fleet[0]] });
+    const { unmount } = render(<DailyLogCapture log={{ ...draft, delays: [{ cause: 'weather', hours: 1 }] }} project={project} onClose={() => {}} onSubmitted={() => {}} />);
+    await waitFor(() => expect(api.getJobEquipment).toHaveBeenCalled());
+    expect(screen.queryByText('Machine down?')).toBeNull();
+    unmount();
+    render(<DailyLogCapture log={draft} project={project} onClose={() => {}} onSubmitted={() => {}} />);
+    expect(await screen.findByRole('button', { name: 'Report a problem with CAT 308 Excavator' })).toHaveTextContent('Report It on CAT 308 Excavator');
   });
 });
 
