@@ -27,6 +27,7 @@ import { VENDOR_OPEN_EVENT, VENDOR_OPEN_KIND } from '../../lib/recordKinds';
 // A vendor's papers (Construction Round Two item 7, 11/05/2026): the same form
 // the job's Subs tab draws, on the vendor's own record - one row per VENDORID.
 const VendorCompliance = lazy(() => import('../../construction/VendorCompliance'));
+const VendorWork = lazy(() => import('./VendorWork'));
 
 // Accounting > Vendors & Customers (Charmi and Neil, 10/01: "edit a vendor,
 // change all the details and get pushed to manager for approval"). The
@@ -100,7 +101,7 @@ const GROUPS = [
   { title: 'Billing', caption: 'Payment terms and tax ID.', fields: ['terms', 'taxId'] },
 ];
 const PANEL_TABS = [{ key: 'details', label: 'Details' }, { key: 'lines', label: 'Ledger Lines' }, { key: 'history', label: 'Change History' }];
-const VENDOR_TABS = [...PANEL_TABS, { key: 'compliance', label: 'Compliance' }];
+const VENDOR_TABS = [...PANEL_TABS, { key: 'compliance', label: 'Compliance' }, { key: 'work', label: 'Work' }];
 const DEFAULT_PAGE_SIZE = 100;
 const STATUS = {
   pending: { label: 'Pending Approval', color: 'var(--info-fg)' },      // waiting, not live: never orange
@@ -784,6 +785,12 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
       {tab === 'compliance' && kind === 'vendor' && (
         <PanelSection title="Compliance" caption="Insurance, workers comp, license and W-9 - kept once here and on the job's Subs tab in Construction. Nothing goes to Intacct.">
           <Suspense fallback={<SkeletonBlocks count={1} />}><VendorCompliance vendorId={rec.id} /></Suspense>
+        </PanelSection>
+      )}
+
+      {tab === 'work' && kind === 'vendor' && (
+        <PanelSection title="Work" caption="The tickets, jobs and properties this vendor is on in Nexus - only the ones you can open.">
+          <Suspense fallback={<SkeletonBlocks count={2} />}><VendorWork vendorId={rec.id} /></Suspense>
         </PanelSection>
       )}
 

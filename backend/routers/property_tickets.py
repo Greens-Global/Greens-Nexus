@@ -109,6 +109,7 @@ def _summary(t, prop_names: dict, lead_id: str, photos: dict, names: dict, desk:
         # record - a read-only asset viewer gets the summary only.
         "resolution": t.resolution or "", "resolutionNote": (t.resolution_note or "") if full else "",
         "vendor": (t.maintenance_vendor or "") if full else "", "cost": (t.maintenance_cost or "") if full else "",
+        "vendorId": (t.maintenance_vendor_id or "") if full else "",
         "photoCount": photos.get(t.id, 0), "batchId": t.batch_id or "",
         # Worked (not Duplicate / Won't Fix / rejected) - eligible for the record.
         "maintenanceRecord": worked,
@@ -154,6 +155,7 @@ def _record_out(r, by_id: dict) -> dict:
     return {"id": r.id, "ticketId": r.ticket_id, "codeLabel": ticket_no(t.code) if t else "",
             "subject": t.subject if t else "", "propertyId": r.property_asset_id,
             "date": r.service_date, "system": r.system, "description": r.description, "vendor": r.vendor,
+            "vendorId": r.vendor_id or "",
             "cost": r.cost, "currency": r.currency or "USD", "docUrl": r.doc_url, "docName": r.doc_name, "notes": r.notes,
             "parentTicketId": r.parent_ticket_id or "", "parentCodeLabel": ticket_no(parent.code) if parent else ""}
 
@@ -342,6 +344,7 @@ class MaintenanceRecordBody(BaseModel):
     system: Optional[str] = None
     description: Optional[str] = ""
     vendor: Optional[str] = ""
+    vendor_id: Optional[str] = ""            # Intacct VENDORID when picked from the books (12/05/2026)
     cost: Optional[str] = ""
     currency: Optional[str] = "USD"
     notes: Optional[str] = ""
@@ -470,15 +473,19 @@ def add_maintenance_record(property_id: str, ticket_id: str, body: MaintenanceRe
     now = now_iso()
     cost = property_links.normalize_cost(body.cost)
     vendor = " ".join((body.vendor or "").split())[:200]
+    from routers import vendor_book
+    # No id sent with the ticket's own vendor = the pick made at Resolve stands.
+    vendor_id = vendor_book.clean_pick(db, user, body.vendor_id, vendor) or (
+        (t.maintenance_vendor_id or "") if vendor and vendor == (t.maintenance_vendor or "") else "")
     rec = models.TicketMaintenanceRecord(
         id=gen_id(), ticket_id=t.id, property_asset_id=t.property_asset_id,
         parent_ticket_id=t.parent_ticket_id or (t.id if schedule else ""),
         service_date=sdate.isoformat(), system=system, description=(body.description or "").strip()[:2000],
-        vendor=vendor, cost=cost, currency=currency, doc_url=doc_url, doc_name=(body.doc_name or "").strip()[:200],
+        vendor=vendor, vendor_id=vendor_id, cost=cost, currency=currency, doc_url=doc_url, doc_name=(body.doc_name or "").strip()[:200],
         notes=(body.notes or "").strip()[:2000], created_by_email=me, created_at=now, updated_at=now)
     db.add(rec)
     # The ticket carries what was paid, and logging it is the sign-off: closed.
-    t.maintenance_vendor, t.maintenance_cost = vendor, cost
+    t.maintenance_vendor, t.maintenance_cost, t.maintenance_vendor_id = vendor, cost, vendor_id
     if t.status != "closed":
         import ticket_sla
         ticket_sla.set_status(t, "closed")   # stops the SLA clock

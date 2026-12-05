@@ -224,6 +224,17 @@ def _pr_visible(db, user, row) -> bool:
     return sc is None or auth.company_ok(getattr(row, "company_id", ""), sc)
 
 
+def _est_amount(row):
+    """The request's expected cost as a number (None when none was given), so
+    a rule can say "over 500"."""
+    try:
+        return float(row.est_amount) if (row.est_amount or "").strip() else None
+    except (TypeError, ValueError):
+        return None
+
+
+attach_property(models.Requisition, "wf_est_amount", _est_amount)
+
 entity("purchase_request", label="Purchase Request", model=models.Requisition, module=MODULE,
        company=lambda row: row.company_id or "",
        link=lambda row: {"view": "myhr", "sub": "purchase"},      # Workday > Purchase Requests, as its bells open
@@ -246,6 +257,10 @@ entity("purchase_request", label="Purchase Request", model=models.Requisition, m
            F("rejection_reason", "Rejection Reason", "text"),
            F("allocator_email", "Buyer", "person"),
            F("created_at", "Requested At", "datetime"),
+           # What it should cost, who from and where (12/05/2026) - each optional on the request.
+           F("amount", "Expected Cost", "money", path="wf_est_amount"),
+           F("vendor_name", "Vendor", "text"),
+           F("property_name", "Property", "text"),
        ],
        label_of=lambda row: f"{row.item} - {row.employee_name or row.employee_email}",
        visible_to=_pr_visible)
@@ -255,6 +270,7 @@ SAMPLE_PURCHASE = {
     "employee_email": "priya.shah@greensglobal.com", "employee_name": "Priya Shah", "employee_dept": "Operations",
     "company_id": "", "submitted_by_email": "priya.shah@greensglobal.com", "manager_name": "",
     "rejection_reason": "", "allocator_email": "", "created_at": "2026-12-01T16:00:00+00:00",
+    "amount": 289.0, "vendor_name": "Harbor Supply", "property_name": "",
 }
 
 event("purchase_request.decided", entity="purchase_request", label="Purchase Request Is Decided", module=MODULE,

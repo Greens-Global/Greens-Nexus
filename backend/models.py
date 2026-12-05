@@ -465,6 +465,18 @@ class Requisition(Base):
     # a job the requester may read (construction_money.check_job_tag). The
     # job's Money tab lists it as "Requested, Not Yet Billed".
     job_id = Column(String, default="", index=True)
+    # What it is expected to cost, who it would be bought from and the
+    # property it is for (Neil, 12/05/2026, the integration pass - each
+    # optional). `est_amount` is a normalized decimal string like a ticket's
+    # maintenance cost; `vendor_id` is Intacct's VENDORID when the vendor was
+    # picked from the books ('' = a typed name, routers/vendor_book.py); the
+    # property is one the ticket picker would offer the requester
+    # (property_links.require_linkable), its name copied like a ticket's.
+    est_amount        = Column(String, default="")
+    vendor_name       = Column(String, default="")
+    vendor_id         = Column(String, default="")
+    property_asset_id = Column(String, default="", index=True)
+    property_name     = Column(String, default="")
 
 
 class HardwareAsset(Base):
@@ -3947,6 +3959,9 @@ class TaskTicket(Base):
     # log's own cost field, so Total Spend adds both the same way.
     maintenance_vendor  = Column(String, default="")
     maintenance_cost    = Column(String, default="")
+    # The vendor's Intacct VENDORID when it was picked from the books (One
+    # Vendor, 12/05/2026, routers/vendor_book.py); '' = a typed name.
+    maintenance_vendor_id = Column(String, default="", index=True)
     # Raised from the property itself in Asset Management (its Create New
     # Ticket / Start Walkthrough, or opened by a recurring service): the
     # property is fixed for the ticket's life (Pranshu, 10/06).
@@ -6307,6 +6322,7 @@ class TicketMaintenanceRecord(Base):
     system            = Column(String, default="")   # the Maintenance Log's System / Area
     description       = Column(String, default="")   # work performed
     vendor            = Column(String, default="")
+    vendor_id         = Column(String, default="")   # Intacct VENDORID when picked from the books (12/05/2026)
     cost              = Column(String, default="")   # normalized decimal, "1250.00"
     currency          = Column(String, default="USD")   # ISO 4217 code of `cost` (any world currency)
     doc_url           = Column(String, default="")   # invoice / report (private ticket-evidence bucket)

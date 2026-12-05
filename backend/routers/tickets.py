@@ -268,6 +268,7 @@ def ticket_to_dict(t: models.TaskTicket) -> dict:
             "propertyAssetId": _nz(t.property_asset_id), "propertyName": _nz(t.property_name),
             "batchId": _nz(t.batch_id),
             "maintenanceVendor": _nz(t.maintenance_vendor), "maintenanceCost": _nz(t.maintenance_cost),
+            "maintenanceVendorId": _nz(t.maintenance_vendor_id),
             "propertyLocked": bool(t.property_locked), "parentTicketId": _nz(t.parent_ticket_id),
             "serviceId": _nz(t.service_id),
             "propertyUnit": _nz(getattr(t, "property_unit", "")),
@@ -703,6 +704,9 @@ class TicketUpdate(BaseModel):
     property_asset_id: Optional[str] = None
     maintenance_vendor: Optional[str] = None
     maintenance_cost: Optional[str] = None
+    # The vendor's Intacct VENDORID when it was picked from the books (One
+    # Vendor, 12/05/2026). It only ever travels with maintenance_vendor.
+    maintenance_vendor_id: Optional[str] = None
     property_unit: Optional[str] = None
 
 
@@ -1828,6 +1832,9 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     if not _may_patch_ticket(db, t, user):
         raise HTTPException(403, "You don't have access to this screen")
     data = body.model_dump(exclude_unset=True)
+    # Not a field of its own: it rides with the vendor's name (below), so the
+    # edit scope asks about the name only.
+    vendor_pick = data.pop("maintenance_vendor_id", None)
     reopen_reason = data.pop("reopen_reason", "") or ""   # not a column - see TicketUpdate
     comment_body = data.pop("comment", None) or ""         # nor these - see TicketUpdate
     comment_internal = bool(data.pop("comment_internal", None))
@@ -1972,6 +1979,8 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
         data["maintenance_cost"] = property_links.normalize_cost(data["maintenance_cost"])
     if "maintenance_vendor" in data:
         data["maintenance_vendor"] = " ".join((data["maintenance_vendor"] or "").split())[:200]
+        from routers import vendor_book
+        data["maintenance_vendor_id"] = vendor_book.clean_pick(db, user, vendor_pick, data["maintenance_vendor"])
     prev_property = t.property_asset_id or ""
     prev_vendor, prev_cost = (t.maintenance_vendor or ""), (t.maintenance_cost or "")
     prev_status, prev_assignee, prev_priority = t.status, (t.assignee_email or "").strip().lower(), t.priority

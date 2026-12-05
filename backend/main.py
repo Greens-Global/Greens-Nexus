@@ -1712,6 +1712,15 @@ def _run_migrations():
             "ALTER TABLE leases ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
             # The record a task was made from (12/05/2026). models.Task.origin_ref.
             "ALTER TABLE tasks ADD COLUMN origin_ref VARCHAR DEFAULT ''",
+            # One Vendor (12/05/2026): the VENDORID beside a typed vendor name; a
+            # purchase request's amount, vendor and property. routers/vendor_book.py.
+            "ALTER TABLE task_tickets ADD COLUMN maintenance_vendor_id VARCHAR DEFAULT ''",
+            "ALTER TABLE ticket_maintenance_records ADD COLUMN vendor_id VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN est_amount VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN vendor_name VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN vendor_id VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN property_name VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4125,6 +4134,15 @@ def _run_migrations():
         "ALTER TABLE leases ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
         # The record a task was made from (12/05/2026). models.Task.origin_ref.
         "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS origin_ref VARCHAR DEFAULT ''",
+        # One Vendor (12/05/2026): the VENDORID beside a typed vendor name; a
+        # purchase request's amount, vendor and property. routers/vendor_book.py.
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS maintenance_vendor_id VARCHAR DEFAULT ''",
+        "ALTER TABLE ticket_maintenance_records ADD COLUMN IF NOT EXISTS vendor_id VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS est_amount VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS vendor_name VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS vendor_id VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6362,3 +6380,5 @@ app.include_router(place_connections_router.place_router)  # GET /property-asset
 app.include_router(place_connections_router.ops_place_router)  # GET /facility-ops/places: a facility's way out of Operations (One Place, merge 3)
 from routers import records as records_router  # noqa: E402 - no table: reads over record_kinds.py
 app.include_router(records_router.router)  # GET /records/search, /records/resolve: the one list of record kinds (Neil, 12/05/2026, One Record Reference)
+from routers import vendor_book as vendor_book_router  # noqa: E402 - no table: Intacct's vendors for the pickers
+app.include_router(vendor_book_router.router)  # GET /vendor-book/find, /papers, /{id}/work: one vendor picker for tickets, properties and purchase requests (Neil, 12/05/2026, One Vendor)

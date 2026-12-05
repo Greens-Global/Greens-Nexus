@@ -3528,6 +3528,24 @@
           "label": "Requested At",
           "type": "datetime",
           "visibility": "all"
+        },
+        {
+          "key": "amount",
+          "label": "Expected Cost",
+          "type": "money",
+          "visibility": "all"
+        },
+        {
+          "key": "vendor_name",
+          "label": "Vendor",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "property_name",
+          "label": "Property",
+          "type": "text",
+          "visibility": "all"
         }
       ],
       "key": "purchase_request",

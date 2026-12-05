@@ -4125,3 +4125,15 @@ api.getPlaceIndex = () => cachedGet('/property-assets/place-index', 300_000);
 // kind answers by its own module's access rule).
 api.searchRecords = (q, kinds = [], limit = 5) => req(`/records/search?q=${encodeURIComponent(q)}&kinds=${encodeURIComponent((kinds || []).join(','))}&limit=${limit}`);
 api.resolveRecords = (refs = []) => req(`/records/resolve?refs=${encodeURIComponent((refs || []).join(','))}`);
+
+// One Vendor (Neil, 12/05/2026 - backend/routers/vendor_book.py): Intacct's
+// vendors for the ONE picker a ticket, a property's vendor and warranty rows
+// and a purchase request share. A row is a name, an id, active or not and the
+// papers in words (the one rule, vendor_compliance.state) - never a contact.
+// `vendorBookMe` says whether this person may pick at all (everyone else
+// types a name, as before); `getVendorWork` is where a vendor has worked,
+// each section read by its own module's rule (null = not drawn).
+api.vendorBookMe = () => cachedGet('/vendor-book/me', 300_000);
+api.findVendors = (q) => req(`/vendor-book/find?q=${encodeURIComponent(q)}`);
+api.getVendorPapers = (ids = []) => req(`/vendor-book/papers?ids=${encodeURIComponent((ids || []).join(','))}`);
+api.getVendorWork = (id) => req(`/vendor-book/${encodeURIComponent(id)}/work`);
