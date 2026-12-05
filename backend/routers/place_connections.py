@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 import models
 import place_links
 import property_links
+from auth import get_current_user, require_level_or_module
 from database import get_db
 from routers import property_assets as PA
 
@@ -172,6 +173,15 @@ def options(db: Session = Depends(get_db), user=Depends(PA.require_asset_read)):
     return {"facilities": facs, "workSites": sites}
 
 
+@place_router.get("/place-index")
+def place_index(db: Session = Depends(get_db), user=Depends(PA.require_asset_read)):
+    """Which facility, work site, Marketing site and ledger entity each
+    property the caller may open is - what makes a place's name a link in
+    another module (`place_view.index`)."""
+    import place_view
+    return place_view.index(db, user)
+
+
 @place_router.get("/{pid}/place")
 def place_of(pid: str, db: Session = Depends(get_db), user=Depends(PA.require_asset_read)):
     """What the property is connected to, and one line per module that knows
@@ -297,3 +307,20 @@ def pick_site(body: PickIn, db: Session = Depends(get_db), user=Depends(PA.requi
         rows.append((target, {place_links.SITES_KEY: place_links.site_ids(target) + [site.id]}, "", label))
     _apply(db, user, rows, "Work Site")
     return _overview(db, user)
+
+
+# ── From Operations: a facility's place (One Place, merge 3) ─────────────────
+# Operations' own door, then `ops_access.reach` per facility inside place_view.
+
+
+ops_place_router = APIRouter(prefix="/facility-ops", tags=["Operations"],
+                             dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))])
+
+
+@ops_place_router.get("/places")
+def facility_places(ids: str = "", db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """For each facility asked for (comma separated): its property, open
+    tickets and jobs, tasks and who is on site - each by its own module's
+    rule, null when the caller could not open it there."""
+    import place_view
+    return {"places": place_view.for_facilities(db, user, [x for x in (ids or "").split(",")][:400])}

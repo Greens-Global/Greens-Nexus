@@ -5666,6 +5666,10 @@ class Lease(Base):
     # documents" in MRI): the lease's Egnyte folder, the same idea as MRE's
     # per-vendor egnyte_folder. A path only - the documents stay in Egnyte.
     egnyte_folder    = Column(String, default="")
+    # One Place (Neil, 12/05/2026): the property in Asset Management this space is
+    # at, picked on the lease ('' = not picked - the lease's ledger entity then
+    # answers when exactly one property keeps those books, place_links.property_for_lease).
+    property_asset_id = Column(String, default="", index=True)
 
 
 class LeaseRate(Base):

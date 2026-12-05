@@ -16,6 +16,15 @@ export function openTaskAnywhere(taskId) {
   setTimeout(() => window.dispatchEvent(new CustomEvent('nexus:open-task', { detail: { taskId } })), 0);
 }
 
+/** Open a project's task list from another module (One Place, 12/05/2026: a
+ *  property's page, Operations). The id is left for the Tasks view, which
+ *  seeds its project from it as it mounts (views/Tasks.jsx). */
+export function openTaskProject(projectId) {
+  if (!projectId) return;
+  setPendingOpen('task-project', projectId);
+  window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'tasks', sub: 'tasks' } }));
+}
+
 /** A row that shows the new task lights up for a moment (style.css .nx-just-added). */
 export function flashTaskRow(taskId) {
   if (!taskId || typeof document === 'undefined') return;

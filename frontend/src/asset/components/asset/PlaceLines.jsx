@@ -7,7 +7,7 @@
 // (backend/place_view.py) and the page draws nothing for it. Every line opens
 // the module that owns it - nothing here is a second copy of a module's screen.
 import { openFacility } from '../../../operations/facilityChoice.js';
-import { openTaskAnywhere } from '../../../tasks/openTask.js';
+import { openTaskAnywhere, openTaskProject } from '../../../tasks/openTask.js';
 import {
   adsOver, adsWords, hasConnections, listingWords, onSiteState, onSiteSummary, operationsWords, siteWords, taskDue,
 } from '../../lib/propertyPlace.js';
@@ -110,7 +110,8 @@ export function PlaceTasks({ tasks }) {
       })}
       {rest > 0 && (
         <p style={small}>
-          and {rest} more open {rest === 1 ? 'task' : 'tasks'} in {tasks.projectName || 'its project'}
+          and {rest} more open {rest === 1 ? 'task' : 'tasks'} in{' '}
+          <button type="button" style={{ ...link, fontSize: 12 }} onClick={() => openTaskProject(tasks.projectId)}>{tasks.projectName || 'its project'}</button>
           {tasks.overdue > items.filter((t) => t.overdue).length ? <>{' - '}<span style={red}>{tasks.overdue} overdue in all</span></> : null}
         </p>
       )}

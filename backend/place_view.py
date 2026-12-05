@@ -23,6 +23,11 @@ this". Nothing here widens what a person could already open:
 The books stay where they were: the page's Financing block reads the loans
 and the trailing NOI through Accounting's own entity scope.
 
+From Operations the same rule runs the other way (`for_facility`): the
+facility's property, its open tickets and jobs, its tasks and who is on site,
+each None for a caller who could not open it where it lives - a property a
+person cannot open is never named.
+
 Every function is plain reads on the caller's session; the routes that call
 them are sync `def`s, so they run in the thread pool, never on the loop.
 """
@@ -298,3 +303,145 @@ def for_property(db, user: dict, prop) -> dict:
         "tasks": tasks(db, user, fid),
         "marketing": marketing(db, user, prop),
     }
+
+
+# ── From Operations: a facility's place ──────────────────────────────────────
+
+def may_open_assets(db, user: dict) -> bool:
+    """Asset Management's own gate (require_asset_read: an Administrator, or the grant)."""
+    return _level(user) >= 4 or _grant(db, user, "property-asset")
+
+
+def _open_property(db, user: dict, facility_id: str):
+    """The property this facility is, when THIS caller could open it: not a
+    private one they cannot see, not one outside their asset scope rows."""
+    prop = place_links.property_for_facility(db, facility_id)
+    if prop is None or not property_links.viewable(prop, user):
+        return None
+    if not property_links.in_scope(prop, property_links.asset_scope(db, user)):
+        return None
+    return prop
+
+
+def tickets(db, user: dict, prop):
+    """Open tickets on the property (and the parcels the caller could open),
+    as the property's own Maintenance tab counts them: Asset Management's
+    gate and the caller's company wall. Counts only. None = not theirs."""
+    if prop is None or not may_open_assets(db, user):
+        return None
+    T = models.TaskTicket
+    ids = property_links.group_ids(db, prop, user)
+    rows = (db.query(T.id, T.status, T.assignee_email, T.priority, T.company_id)
+            .filter(T.property_asset_id.in_(ids)).all())
+    scope = _company_scope(db, user)
+    live = [r for r in rows if (r.status or "") not in property_links.CLOSED_STATES
+            and (scope is None or (r.company_id or "") in scope)]
+    return {"open": len(live),
+            "unassigned": sum(1 for r in live if not (r.assignee_email or "").strip()),
+            "urgent": sum(1 for r in live if (r.priority or "") == "urgent")}
+
+
+def jobs(db, user: dict, prop):
+    """The open Construction jobs on the property that the caller may read
+    (Construction's own rule: on the job, or a manager inside its company).
+    None = no property; an empty list = none they may read."""
+    if prop is None or (user or {}).get("external"):
+        return None
+    from routers.construction import _may_read
+    P = models.ConstructionProject
+    ids = property_links.group_ids(db, prop, user)
+    rows = [j for j in db.query(P).filter(P.property_id.in_(ids), P.deleted_at == "").all()
+            if (j.status or "active") in ("active", "on_hold") and not j.archived and _may_read(db, user, j)]
+    rows.sort(key=lambda j: (j.name or "").lower())
+    return {"open": len(rows), "items": [{"id": j.id, "name": j.name or "Job"} for j in rows[:MAX_TASKS]]}
+
+
+def for_facility(db, user: dict, facility_id: str):
+    """One facility's way out of Operations. None = the facility is outside
+    the caller's Operations reach (`ops_access`), or is not a facility."""
+    import ops_access
+    fid = (facility_id or "").strip()
+    if not fid or not may_open_operations(db, user) or not ops_access.sees(ops_access.reach(user, db), fid):
+        return None
+    if db.get(models.CubbyFacility, fid) is None:
+        return None
+    prop = _open_property(db, user, fid)
+    # Asset Management is where a property opens: without its gate the
+    # property is not a link, though its work (jobs, tasks) may still be read.
+    named = prop is not None and may_open_assets(db, user)
+    return {
+        "facilityId": fid,
+        "property": {"id": prop.id, "name": property_links.display_name(prop)} if named else None,
+        "tickets": tickets(db, user, prop),
+        "jobs": jobs(db, user, prop),
+        "tasks": tasks(db, user, fid),
+        "onSite": on_site(db, user, prop) if prop is not None else None,
+    }
+
+
+MAX_FACILITIES = 80
+
+
+def for_facilities(db, user: dict, facility_ids) -> list:
+    """`for_facility` for several, in the order asked, leaving out the ones
+    the caller does not reach."""
+    out, seen = [], set()
+    for fid in facility_ids or []:
+        fid = (fid or "").strip()
+        if not fid or fid in seen or len(seen) >= MAX_FACILITIES:
+            continue
+        seen.add(fid)
+        row = for_facility(db, user, fid)
+        if row is not None:
+            out.append(row)
+    return out
+
+
+# ── The place index: what turns a place's name into a link ───────────────────
+
+def index(db, user: dict) -> dict:
+    """For the properties THIS caller may open: which Cubby facility, work
+    site, Marketing site and ledger entity each one is, so a module that shows
+    a place's name (a shift card, a lease, a listing, a deal) can make it a
+    link. Anything that resolves to a property the caller cannot open is left
+    out, so a name stays plain words for them. The route carries Asset
+    Management's own gate."""
+    import google_ads
+    allowed = property_links.asset_scope(db, user)
+    props = place_links.live_properties(db)
+    mine = {p.id: p for p in props if property_links.asset_kind(p) == "property"
+            and property_links.viewable(p, user) and property_links.in_scope(p, allowed)}
+
+    def lead(p):
+        up = place_links.lead_id(p)
+        return mine.get(up) if up else p
+
+    by_facility, by_marketing, by_site, by_entity = {}, {}, {}, {}
+    for fac in db.query(models.CubbyFacility).all():
+        p = place_links.facility_owner(db, fac.facility_id, props) or place_links.matched_property(db, fac.facility_id, props)[0]
+        p = lead(p) if p is not None and p.id in mine else None
+        if p is not None:
+            by_facility[fac.facility_id] = p.id
+            site = google_ads.site_name(fac.name or "")
+            if site:
+                by_marketing[site] = p.id
+    for s in db.query(models.HrWorkSite.id).all():
+        p = place_links.property_for_site(db, s.id, props)
+        if p is not None and p.id in mine:
+            by_site[s.id] = p.id
+    codes = {}
+    for p in mine.values():
+        if place_links.lead_id(p):
+            continue
+        code = place_links.entity_code(db, p)
+        if code:
+            codes.setdefault(code, []).append(p.id)
+    # An entity is a link only when one place keeps those books - and only when
+    # no property the caller cannot open shares them (that would point wrong).
+    for code, ids in codes.items():
+        everyone = [p for p in place_links.properties_for_entity(db, code, props) if not place_links.lead_id(p)]
+        if len(ids) == 1 and len(everyone) == 1:
+            by_entity[code] = ids[0]
+    return {"properties": sorted(({"id": p.id, "name": property_links.display_name(p)} for p in mine.values()),
+                                 key=lambda x: x["name"].lower()),
+            "byFacility": by_facility, "byWorkSite": by_site, "byMarketingSite": by_marketing, "byEntity": by_entity}

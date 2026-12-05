@@ -12,7 +12,14 @@ and GET /property-assets/{id}/place.
   * the tasks are the facility's own Tasks project, by Tasks' visibility rule;
   * Marketing reads only what the Google syncs stored;
   * a deal is named only to someone Investor Relations lets in;
-  * the route answers 404 for a private property, a vehicle and a stranger.
+  * the route answers 404 for a private property, a vehicle and a stranger;
+  * from Operations (GET /facility-ops/places): a facility names its property
+    only to someone who could open it, counts its open tickets and jobs by
+    their own rules, and is left out for a caller outside its reach;
+  * the place index (GET /property-assets/place-index) maps a facility, a
+    work site, a Marketing site and a ledger entity to a property only when
+    the caller may open that property; a lease's property is the one picked
+    on it, else the one place that keeps its books.
 
 Throwaway sqlite file, no network. Run: python -m pytest test_place_view.py -q
 """
@@ -75,7 +82,8 @@ class PlaceViewTests(unittest.TestCase):
                   models.NexusGroup, models.NexusGroupMember, models.OpsAccessRule, models.TimePunch,
                   models.ScheduledShift, models.ShiftGroup, models.TaskProject, models.Task,
                   models.MarketingGbpLocation, models.MarketingAdsCampaign, models.MarketingAdsDaily,
-                  models.MarketingAdBudget):
+                  models.MarketingAdBudget, models.TaskTicket, models.ConstructionProject, models.Lease,
+                  models.LeaseRate):
             db.query(m).execution_options(include_deleted=True).delete()
         db.add(models.HrEntity(id="co-greens", name="Greens Storage, LLC"))
         for u in PEOPLE:
@@ -371,6 +379,164 @@ class PlaceViewTests(unittest.TestCase):
             self.assertEqual(self._client(STAFF).get(f"/property-assets/{pid}/place").status_code, 404, pid)
         stranger = {"email": "nobody@greensglobal.com", "role": "employee", "level": 1}
         self.assertIn(self._client(stranger).get("/property-assets/tem/place").status_code, (401, 403, 404))
+
+    # ── From Operations: a facility's place ───────────────────────────────
+
+    def _work(self):
+        db = self.db
+        for tid, status, who, pri, co in (("k1", "open", "", "urgent", "co-greens"), ("k2", "in_progress", STAFF["email"], "medium", "co-greens"),
+                                          ("k3", "resolved", "", "high", "co-greens"), ("k4", "open", "", "low", "co-other")):
+            db.add(models.TaskTicket(id=tid, code=tid, subject=f"Ticket {tid}", status=status, assignee_email=who, priority=pri,
+                                     company_id=co, property_asset_id="tem", requester_email=STAFF["email"]))
+        db.add(models.TaskTicket(id="k9", code="k9", subject="Somewhere else", status="open", property_asset_id="bare"))
+        for jid, name, status, extra in (("j1", "Roof Replacement", "active", {}), ("j2", "Gate Upgrade", "on_hold", {}),
+                                         ("j3", "Finished Paving", "complete", {}),
+                                         ("j4", "In the Trash", "active", {"deleted_at": "2026-12-01T00:00:00Z"})):
+            db.add(models.ConstructionProject(id=jid, name=name, status=status, property_id="tem", company_id="co-greens",
+                                              manager_emails=[], worker_emails=[PLANNER["email"]] if jid == "j1" else [], **extra))
+        db.commit()
+
+    def test_a_facility_names_its_property_and_counts_its_work(self):
+        self._work()
+        self._project()
+        self._punch(STAFF["email"], "in", "08:00")
+        self.db.commit()
+        v = PV.for_facility(self.db, SUPER, "fac_TEM")
+        self.assertEqual(v["property"], {"id": "tem", "name": "Greens Storage Temecula"})
+        self.assertEqual(v["tickets"], {"open": 3, "unassigned": 2, "urgent": 1})
+        self.assertEqual((v["jobs"]["open"], [j["name"] for j in v["jobs"]["items"]]), (2, ["Gate Upgrade", "Roof Replacement"]))
+        self.assertEqual(v["tasks"]["open"], 4)
+        self.assertEqual(v["onSite"]["here"], 1)
+
+    def test_tickets_keep_the_company_wall(self):
+        self._work()
+        real = PV._company_scope
+        PV._company_scope = lambda db, user: {"co-greens"}
+        try:
+            t = PV.tickets(self.db, MANAGER, self._p())
+        finally:
+            PV._company_scope = real
+        self.assertEqual(t, {"open": 2, "unassigned": 1, "urgent": 1})
+
+    def test_a_property_is_a_link_only_for_asset_management(self):
+        self._work()
+        lead = {"email": "ops.only@greensglobal.com", "role": "supervisor", "level": 2}   # Operations, no Asset Management
+        v = PV.for_facility(self.db, lead, "fac_TEM")
+        self.assertIsNone(v["property"])
+        self.assertIsNone(v["tickets"])
+        self.assertEqual(v["jobs"], {"open": 0, "items": []})     # not on a job, not a manager
+        self.assertIsNone(v["onSite"])
+        self.assertEqual(PV.for_facility(self.db, SUPERVISOR, "fac_TEM")["property"]["id"], "tem")
+
+    def test_jobs_follow_constructions_own_rule(self):
+        self._work()
+        self.assertEqual([j["id"] for j in PV.jobs(self.db, PLANNER, self._p())["items"]], ["j1"])   # on that job's crew
+        self.assertEqual(PV.jobs(self.db, MANAGER, self._p())["open"], 2)
+        self.assertIsNone(PV.jobs(self.db, GUEST, self._p()))
+        self.assertIsNone(PV.jobs(self.db, MANAGER, None))
+
+    def test_a_private_property_is_never_named_from_operations(self):
+        p = self._p("vault")
+        p.payload = {**p.payload, "cubbyFacilityId": "fac_ELS"}
+        self.db.add(models.TaskTicket(id="kv", code="kv", subject="Hidden", status="open", property_asset_id="vault"))
+        self.db.commit()
+        v = PV.for_facility(self.db, MANAGER, "fac_ELS")     # a manager with Asset Management, not an officer
+        self.assertEqual((v["property"], v["tickets"], v["jobs"], v["onSite"]), (None, None, None, None))
+        self.assertEqual(PV.for_facility(self.db, SUPER, "fac_ELS")["property"]["id"], "vault")
+
+    def test_a_facility_outside_the_reach_is_left_out(self):
+        self.db.add(models.OpsAccessRule(id="r1", subject_type="person", subject_id=SUPERVISOR["email"],
+                                         facility_ids=["fac_ELS"], tenant_details=False))
+        self.db.commit()
+        self.assertIsNone(PV.for_facility(self.db, SUPERVISOR, "fac_TEM"))
+        self.assertIsNone(PV.for_facility(self.db, STAFF, "fac_TEM"))          # not in Operations at all
+        self.assertIsNone(PV.for_facility(self.db, ADMIN, "fac_GONE"))
+        rows = PV.for_facilities(self.db, SUPERVISOR, ["fac_TEM", "fac_ELS", "fac_ELS", "", "fac_GONE"])
+        self.assertEqual([r["facilityId"] for r in rows], ["fac_ELS"])
+
+    def test_the_operations_route(self):
+        self._work()
+        app = FastAPI()
+        app.include_router(PC.ops_place_router)
+        app.dependency_overrides[get_current_user] = lambda: dict(SUPERVISOR)
+        r = TestClient(app).get("/facility-ops/places", params={"ids": "fac_TEM,fac_ELS"})
+        self.assertEqual(r.status_code, 200, r.text)
+        places = r.json()["places"]
+        self.assertEqual([x["facilityId"] for x in places], ["fac_TEM", "fac_ELS"])
+        self.assertEqual(places[0]["property"]["name"], "Greens Storage Temecula")
+        self.assertIsNone(places[1]["property"])
+        app.dependency_overrides[get_current_user] = lambda: dict(STAFF)
+        self.assertIn(TestClient(app).get("/facility-ops/places", params={"ids": "fac_TEM"}).status_code, (401, 403))
+
+    # ── The place index, and a lease's property ───────────────────────────
+
+    def test_the_index_maps_each_connection_to_its_property(self):
+        import place_links
+        site = place_links.marketing_site(self.db, self._p())
+        ix = PV.index(self.db, SUPER)
+        self.assertEqual([p["id"] for p in ix["properties"]], ["bare", "tem", "vault"])     # by name; never the truck
+        self.assertEqual(ix["byFacility"], {"fac_TEM": "tem"})
+        self.assertEqual(ix["byWorkSite"], {"ws-tem": "tem"})
+        self.assertEqual(ix["byMarketingSite"], {site: "tem"})
+        self.assertEqual(ix["byEntity"], {"61000": "tem"})
+
+    def test_the_index_never_points_at_a_property_the_caller_cannot_open(self):
+        p = self._p("vault")
+        p.payload = {**p.payload, "cubbyFacilityId": "fac_ELS", "workSiteIds": ["ws-hq"], "entityCode": "62000"}
+        self.db.commit()
+        ix = PV.index(self.db, MANAGER)
+        self.assertEqual([x["id"] for x in ix["properties"]], ["bare", "tem"])
+        self.assertNotIn("fac_ELS", ix["byFacility"])
+        self.assertNotIn("ws-hq", ix["byWorkSite"])
+        self.assertNotIn("62000", ix["byEntity"])
+        self.assertEqual(PV.index(self.db, SUPER)["byFacility"]["fac_ELS"], "vault")
+
+    def test_an_entity_two_places_share_is_not_a_link(self):
+        p = self._p("bare")
+        p.payload = {**p.payload, "entityCode": "61000"}
+        self.db.commit()
+        self.assertEqual(PV.index(self.db, SUPER)["byEntity"], {})
+        # ... and never because the other place is one the caller cannot see
+        p.payload = {k: v for k, v in p.payload.items() if k != "entityCode"}
+        v = self._p("vault")
+        v.payload = {**v.payload, "entityCode": "61000"}
+        self.db.commit()
+        self.assertEqual(PV.index(self.db, MANAGER)["byEntity"], {})
+
+    def test_the_index_route_carries_asset_managements_gate(self):
+        app = FastAPI()
+        app.include_router(PC.place_router)
+        app.dependency_overrides[get_current_user] = lambda: dict(STAFF)
+        self.assertEqual(TestClient(app).get("/property-assets/place-index").json()["byFacility"], {"fac_TEM": "tem"})
+        app.dependency_overrides[get_current_user] = lambda: {"email": "nobody@greensglobal.com", "role": "employee", "level": 1}
+        self.assertEqual(TestClient(app).get("/property-assets/place-index").status_code, 403)
+
+    def test_a_leases_property_is_the_one_picked_else_the_one_on_its_books(self):
+        import place_links
+        lease = models.Lease(id="l1", property_name="41605 Elm - Ste 100", entity_code="61000")
+        self.assertEqual([getattr(x, "id", x) for x in place_links.property_for_lease(self.db, lease)], ["tem", "entity"])
+        lease.property_asset_id = "bare"
+        self.assertEqual([getattr(x, "id", x) for x in place_links.property_for_lease(self.db, lease)], ["bare", "confirmed"])
+        lease.property_asset_id = "gone"
+        self.assertEqual(place_links.property_for_lease(self.db, lease), (None, ""))
+        self.assertEqual(place_links.property_for_lease(self.db, models.Lease(id="l2", property_name="x", entity_code="99999")), (None, ""))
+        self.assertEqual(place_links.property_for_lease(self.db, None), (None, ""))
+
+    def test_saving_a_lease_checks_the_property_picked(self):
+        from fastapi import HTTPException
+        from routers import leasing
+        base = {"property_name": "Ste 100", "entity_code": "61000", "tenant_name": "Acme", "status": "active"}
+        out = leasing._save_lease(None, {**base, "property_asset_id": "tem"}, None, MANAGER)
+        self.assertEqual(out["propertyAssetId"], "tem")
+        with self.assertRaises(HTTPException) as bad:
+            leasing._save_lease(out["id"], {**base, "property_asset_id": "vault"}, None, MANAGER)   # private to a manager
+        self.assertEqual(bad.exception.status_code, 400)
+        kept = leasing._save_lease(out["id"], dict(base), None, MANAGER)        # an older screen sends no key
+        self.assertEqual(kept["propertyAssetId"], "tem")
+        again = leasing._save_lease(out["id"], {**base, "property_asset_id": "tem", "notes": "same pick"}, None, STAFF)
+        self.assertEqual(again["propertyAssetId"], "tem")                       # already on the lease: not re-checked
+        cleared = leasing._save_lease(out["id"], {**base, "property_asset_id": ""}, None, MANAGER)
+        self.assertEqual(cleared["propertyAssetId"], "")
 
 
 if __name__ == "__main__":

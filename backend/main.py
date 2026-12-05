@@ -1708,6 +1708,8 @@ def _run_migrations():
             "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
             # Warranty work on a ticket (Construction Round Two, 12/04/2026) - see the Postgres list.
             "ALTER TABLE task_tickets ADD COLUMN warranty_work JSON DEFAULT '{}'",
+            # A lease's property (One Place, 12/05/2026) - see the Postgres list.
+            "ALTER TABLE leases ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4116,6 +4118,9 @@ def _run_migrations():
         # Warranty work on a ticket (Neil, 12/04/2026, construction plan Round
         # Two - Tickets): models.TaskTicket.warranty_work, ticket_warranties.py.
         "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS warranty_work JSON DEFAULT '{}'",
+        # A lease's property in Asset Management (Neil, 12/05/2026, One Place):
+        # models.Lease.property_asset_id, place_links.property_for_lease.
+        "ALTER TABLE leases ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6350,3 +6355,4 @@ app.include_router(hr_handbook_router.router)  # Settings > Hiring & Onboarding 
 from routers import place_connections as place_connections_router  # noqa: E402 - no new table: connections live on the property's own row
 app.include_router(place_connections_router.router)  # Settings > Companies > Property Connections: which property each Cubby facility, work site and deal is (Neil, 12/05/2026, One Place)
 app.include_router(place_connections_router.place_router)  # GET /property-assets/{id}/place: the property page's place lines (One Place, merge 2)
+app.include_router(place_connections_router.ops_place_router)  # GET /facility-ops/places: a facility's way out of Operations (One Place, merge 3)

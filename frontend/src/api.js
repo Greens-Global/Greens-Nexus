@@ -4110,3 +4110,12 @@ api.pickPlaceWorkSite = (body) => req('/property-assets/connections/work-site', 
 // { connected, operations, onSite, tasks, marketing }. Each section is read by
 // its own module's rule; null = not this person's to see, so it is not drawn.
 api.getPropertyPlace = (id) => req(`/property-assets/${encodeURIComponent(id)}/place`);
+// A facility's way out of Operations (One Place, merge 3): for each id its
+// property, open tickets and jobs, tasks and who is on site - null where the
+// person could not open it in its own module.
+api.getFacilityPlaces = (ids) => req(`/facility-ops/places?ids=${encodeURIComponent((ids || []).join(','))}`);
+// The place index (One Place, merge 3 - backend/place_view.py index): for the
+// properties this person may open, which facility, work site, Marketing site
+// and ledger entity each one is - what makes a place's name a link elsewhere.
+// Asset Management's own gate; lib/placeIndex.js reads a refusal as "no links".
+api.getPlaceIndex = () => cachedGet('/property-assets/place-index', 300_000);

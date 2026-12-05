@@ -31,6 +31,8 @@ import { CUSTOM, CustomizeDashboard, DashFilterBar } from '../operations/DashFil
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
 import { useOpsDashboard } from '../operations/opsPrefs';
 import { readFacility, saveFacility } from '../operations/facilityChoice';
+import FacilityPlaceLine from '../operations/FacilityPlaceLine';
+import { placeAttention, useFacilityPlaces } from '../operations/facilityPlaces';
 import { useRole } from '../contexts/RoleContext';
 import FullScreenButton, { useFullScreen } from '../components/FullScreenButton';
 import '../operations/ops.css';
@@ -373,6 +375,11 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const single = shownScope.length === 1 ? shownScope[0] : null;
   const data = useMemo(() => combine(shownScope), [shownScope]);
   const many = shownScope.length > 1;
+  // The same places in the rest of Nexus (One Place, merge 3): one read for the
+  // facilities on screen - the line under the filters and Needs Attention's extra rows.
+  const placeIds = useMemo(() => shownScope.filter((f) => !isThirdParty(f)).map((f) => f.id), [shownScope]);
+  const places = useFacilityPlaces(placeIds);
+  const placeRows = useMemo(() => placeAttention(shownScope, places), [shownScope, places]);
   const range = useMemo(() => {
     const asOf = facilities[0]?.asOf;
     if (!isDash) return periodRange(period, asOf);
@@ -474,6 +481,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           {isDash && dashPeriod === CUSTOM && !customOk && (
             <p className="ops-note" role="status">Pick both days of the custom range; until then the figures cover this month.</p>
           )}
+          {single && !isThirdParty(single) && <FacilityPlaceLine place={places[single.id]} />}
           {!NO_PERIOD.has(screen) && (
             <p className="ops-note">
               Occupancy, rent and balances are as of today. Move-ins, collections and failed payments cover {range.label.toLowerCase()} ({formatDate(range.from)} - {formatDate(range.to)}).
@@ -482,7 +490,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
 
           {screen === 'overview' && (
             <Overview data={data} scope={dashScope} many={many} range={range} focus={focus} go={go} onJump={jump} hours={storeHours}
-              trend={state.data.trend} cards={dashCards}
+              trend={state.data.trend} cards={dashCards} attentionExtra={placeRows}
               onPick={(id) => patchDash({ ids: [id] })}
               tpm={dashScope.some(isThirdParty) ? <ThirdPartyPanel facilities={dashScope.filter(isThirdParty)} canUpload={canSeeKeyHint} onSaved={loadThirdParty} /> : null} />
           )}

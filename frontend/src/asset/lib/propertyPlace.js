@@ -14,7 +14,7 @@ export function usePropertyPlace(propertyId, stamp = '') {
   const load = useCallback(() => {
     if (!propertyId) return undefined;
     let alive = true;
-    Promise.resolve(api.getPropertyPlace?.(propertyId))
+    Promise.resolve().then(() => api.getPropertyPlace(propertyId))
       .then((data) => { if (alive) setState({ id: propertyId, data: data || null, error: null }); })
       .catch((error) => { if (alive) setState({ id: propertyId, data: null, error }); });
     return () => { alive = false; };

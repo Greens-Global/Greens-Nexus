@@ -315,6 +315,24 @@ def deals_for(db, prop) -> list:
             .order_by(models.IrFund.name).all())
 
 
+# ── Leases ────────────────────────────────────────────────────────────────────
+
+def property_for_lease(db, lease, props=None):
+    """(property, how) for a lease: the property picked on it ('confirmed'),
+    else - until someone picks one - the ONE lead property that keeps the
+    lease's ledger entity ('entity'). Two places on one set of books is not
+    an answer."""
+    if lease is None:
+        return None, ""
+    props = live_properties(db) if props is None else props
+    pid = str(getattr(lease, "property_asset_id", "") or "").strip()
+    if pid:
+        hit = next((p for p in props if p.id == pid), None)
+        return (hit, "confirmed") if hit is not None else (None, "")
+    leads = [p for p in properties_for_entity(db, getattr(lease, "entity_code", "") or "", props) if not lead_id(p)]
+    return (leads[0], "entity") if len(leads) == 1 else (None, "")
+
+
 # ── Suggestions (rules, no AI - a person confirms each one) ───────────────────
 
 def _collapse(hits: list, by_id: dict) -> list:

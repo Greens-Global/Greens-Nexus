@@ -1919,6 +1919,25 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   section does the same and never widens what a person could already open.
   Another module opens Operations on a facility through
   `operations/facilityChoice.js openFacility`.
+  The same read from the other side: Operations with one facility picked
+  shows ONE line under its filters - the property, its open tickets, the
+  facility project's tasks, its jobs, who is on site, Report a Problem -
+  from `GET /facility-ops/places?ids=` (`place_view.for_facility`,
+  `operations/FacilityPlaceLine.jsx`), and Needs Attention adds unassigned
+  tickets and, only when Cubby's own count shows none, overdue Nexus tasks
+  (`facilityPlaces.placeAttention`) - never a second count of the same work.
+  A place's NAME is a link wherever it appears (leases, the shift card's
+  site, Marketing's picked property, an investor deal): ONE index, `GET
+  /property-assets/place-index` (`place_view.index`, only the properties
+  the caller may open; asked only by someone with Asset Management), read
+  through `lib/placeIndex.js` (`PlaceIndexProvider` at the screen's root,
+  `usePlaces()` in a row) and drawn by `components/PlaceLink.jsx` - plain
+  words when there is no answer. Never match a name in a screen. A lease
+  carries its property (`leases.property_asset_id`, picked on the lease
+  form); until one is picked it opens the one property on its ledger
+  entity, and nothing when two keep those books
+  (`place_links.property_for_lease`). A Tasks project opens from anywhere
+  through `tasks/openTask.js openTaskProject`.
 - **Files are URLs**: photos and documents go browser -> the PRIVATE
   `asset-files` bucket (`lib/upload.js`) and the record keeps the canonical
   URL; the save refuses a new data: URL. `asset_files_migrate.py` moves the
