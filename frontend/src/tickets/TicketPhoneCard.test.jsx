@@ -268,15 +268,22 @@ describe('phonePrimary', () => {
 });
 
 describe('Ticket drawer on a desktop', () => {
-  it('is the drawer it always was', async () => {
+  // The 12/05/2026 screen: a computer never gets the phone card - it gets the
+  // thread, the reply box and the details column, with the list position and
+  // Previous / Next in the header and Delete under More Actions.
+  it('is the computer screen, never the phone card', async () => {
     PHONE = false;
     render(<TicketDrawer ticketId="t45" onClose={() => {}} onPrev={null} onNext={() => {}} navPosition={{ index: 3, total: 12 }} />);
     await settle();
     expect(document.querySelector('[data-layout="phone"]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Previous/ })).toBeTruthy();
-    expect(screen.queryByText('3 of 12')).toBeNull();
-    expect(screen.getByText('Requester', { selector: 'label' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Delete/ })).toBeTruthy();
+    expect(screen.getByTestId('ticket-thread')).toBeTruthy();
+    expect(screen.getByTestId('ticket-composer')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Previous/ }).disabled).toBe(true);   // first in the list
+    expect(screen.getByRole('button', { name: /^Next/ }).disabled).toBe(false);
+    expect(screen.getByText('3 of 12')).toBeTruthy();
+    expect(screen.getByTestId('ticket-requester')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'More Actions' }));
+    expect(within(await screen.findByRole('menu')).getByRole('button', { name: /Delete/ })).toBeTruthy();
   });
 });

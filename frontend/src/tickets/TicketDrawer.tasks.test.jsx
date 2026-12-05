@@ -3,7 +3,8 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 
 // Tasks from tickets (Oct 14 2026): Create Task from Ticket is one server
 // call that links both sides; the new task opens straight away, and closing
-// it comes back to the ticket's Overview.
+// it comes back to the ticket. On the 12/05/2026 screen Tasks sits under More
+// Details in the details column (there are no tabs on a computer).
 
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
@@ -39,22 +40,30 @@ const { TicketDrawer } = await import('./TicketsView');
 
 afterEach(() => { cleanup(); createTaskFromTicket.mockClear(); });
 
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: /More Details/ }));
+
 describe('Create Task from Ticket', () => {
-  it('makes the task in one call and opens it', async () => {
+  it('sits under More Details, makes the task in one call and opens it', async () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
+    expect(screen.queryByRole('button', { name: /Create Task from Ticket/ })).toBeNull();
+    openMore();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Create Task from Ticket/ })); });
     expect(createTaskFromTicket).toHaveBeenCalledWith('t1');
     expect(screen.getByRole('dialog', { name: 'task' }).textContent).toContain('task9');
   });
 
-  it('closing the task comes back to the ticket Overview', async () => {
-    render(<TicketDrawer ticketId="t1" initialTab="activity" onClose={() => {}} />);
-    expect(screen.queryByText('Tasks')).toBeNull();          // the Activity tab is showing
-    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+  it('closing the task comes back to the ticket as it was left', async () => {
+    const onClose = vi.fn();
+    // A bell that lands on Activity opens More Details, where Tasks also is.
+    render(<TicketDrawer ticketId="t1" initialTab="activity" onClose={onClose} />);
+    expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull();   // no tabs on a computer
+    expect(screen.queryByRole('button', { name: 'Activity' })).toBeNull();
+    expect(screen.getByRole('button', { name: /More Details/ }).getAttribute('aria-expanded')).toBe('true');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Create Task from Ticket/ })); });
-    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close Task' }));
     expect(screen.queryByRole('dialog', { name: 'task' })).toBeNull();
-    expect(screen.getByText('Tasks')).toBeTruthy();         // back on the Overview
+    expect(onClose).not.toHaveBeenCalled();                  // the ticket itself stays open
+    expect(screen.getByText('Tasks')).toBeTruthy();         // More Details is still open
+    expect(screen.getByTestId('ticket-thread')).toBeTruthy();
   });
 });

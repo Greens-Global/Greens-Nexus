@@ -105,11 +105,12 @@ describe('Submit a Ticket - departments and Which One?', () => {
 });
 
 describe('Ticket drawer - Which One?', () => {
-  it('shows the topic\'s sub-options and saves the pick on Done', async () => {
+  it('shows the topic\'s sub-options and saves the pick at once', async () => {
     render(<TicketDrawer ticketId="t1" onClose={vi.fn()} />);
     await waitFor(() => expect(selectWith('Outlook')).toBeTruthy());
-    fireEvent.change(selectWith('Outlook'), { target: { value: 'Teams' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    await act(async () => { fireEvent.change(selectWith('Outlook'), { target: { value: 'Teams' } }); });
+    // A computer saves a field the moment it changes (12/05/2026) - no Done.
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
     expect(updateTicket).toHaveBeenCalledWith('t1', { typeFields: { svc_helpSubtopic: 'Teams' } });
   });
 });

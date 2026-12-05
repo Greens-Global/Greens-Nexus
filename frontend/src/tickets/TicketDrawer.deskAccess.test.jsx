@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 // The drawer's desk controls follow the role the SERVER gives (my-access,
 // backend/ticket_roles.py), not the raw module grants: the internal-note
@@ -39,12 +39,18 @@ describe('TicketDrawer desk controls follow the server role', () => {
     access = { role: 'agent', canWorkQueue: true, canReadInternal: true, canDelete: false, canManageDesk: false };
     render(<TicketDrawer ticketId="t1" onClose={() => {}} initialTab="conversation" />);
     expect(await screen.findByRole('button', { name: /Internal Note/ })).toBeTruthy();
+    // Delete lives in the header's "..." menu on a computer (12/05/2026).
+    fireEvent.click(screen.getByRole('button', { name: 'More Actions' }));
+    expect(await screen.findByRole('menuitem', { name: /Copy Link/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Delete$/ })).toBeNull();
   });
 
   it('a supervisor also gets Delete', async () => {
     access = { role: 'supervisor', canWorkQueue: true, canReadInternal: true, canDelete: true, canManageDesk: true };
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
+    await screen.findByText('Printer jam');
+    expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();   // not on the screen itself
+    fireEvent.click(screen.getByRole('button', { name: 'More Actions' }));
     expect(await screen.findByRole('button', { name: /Delete/ })).toBeTruthy();
   });
 
@@ -53,6 +59,8 @@ describe('TicketDrawer desk controls follow the server role', () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} initialTab="conversation" />);
     await Promise.resolve();
     expect(screen.queryByRole('button', { name: /Internal Note/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More Actions' }));
+    expect(await screen.findByRole('menuitem', { name: /Copy Link/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Delete$/ })).toBeNull();
   });
 });

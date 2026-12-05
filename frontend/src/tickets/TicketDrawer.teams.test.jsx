@@ -47,7 +47,9 @@ describe('Teams actions on a ticket', () => {
   it('shows nothing for a requester who is not in Nexus People (a ticket mailed in from outside)', async () => {
     store.tickets = [{ ...TICKET, requesterId: 'vendor@outside.com' }];
     render(<TicketDrawer ticketId="t27" onClose={() => {}} />);
-    await screen.findByText('vendor@outside.com');
+    // The email stands in for the name: on the request and in the details column.
+    expect((await screen.findAllByText('vendor@outside.com')).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('ticket-requester').textContent).toContain('vendor@outside.com');
     expect(screen.queryByRole('link', { name: /on Teams/ })).toBeNull();
     store.tickets = [TICKET];
   });

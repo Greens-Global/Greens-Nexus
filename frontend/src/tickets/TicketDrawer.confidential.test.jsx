@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 // Ask HR runs through Tickets (Oct 27 2026): an HR ticket says it is
 // confidential, HR works it whatever their desk role (the server's per-ticket
@@ -45,10 +45,17 @@ describe('TicketDrawer on a confidential HR ticket', () => {
     ticket = { ...HR_TICKET, hrCanWork: true };
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
     expect(await screen.findByText(/Confidential HR Request\./)).toBeTruthy();
+    // The rest of the fields are under More Details; the footer's actions
+    // are in the header's "..." menu (12/05/2026).
+    fireEvent.click(screen.getByRole('button', { name: /More Details/ }));
+    expect(await screen.findByText('Company')).toBeTruthy();
     expect(screen.queryByText('Tasks')).toBeNull();
     expect(screen.queryByText('Linked Tickets')).toBeNull();
     expect(screen.queryByText('Equipment')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More Actions' }));
+    expect(await screen.findByRole('menuitem', { name: /Copy Link/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Delete$/ })).toBeNull();
+    expect(screen.queryByText(/Start Job|Send To Claude Code/)).toBeNull();
   });
 
   it('HR gets the internal-note switch; the requester does not', async () => {
@@ -68,6 +75,7 @@ describe('TicketDrawer on a confidential HR ticket', () => {
     me = 'hr@example.com';
     ticket = { ...HR_TICKET, confidentialDesk: undefined, hrCanWork: undefined };
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: /More Details/ }));
     expect(await screen.findByText('Linked Tickets')).toBeTruthy();
     expect(screen.queryByText(/Confidential HR Request\./)).toBeNull();
   });

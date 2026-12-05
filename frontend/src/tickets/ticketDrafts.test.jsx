@@ -193,42 +193,64 @@ describe('leaving a ticket that holds unsaved work', () => {
 });
 
 describe('the ticket drawer', () => {
-  it('opens on the Conversation, holding the reply left unsent last time', async () => {
+  // The 12/05/2026 screen: the reply box is always on screen on a computer, so
+  // a kept reply is simply there on open - no tab to land on, no Done.
+  it('opens holding the reply left unsent last time', async () => {
     setReplyDraft('t1', AGENT, { body: HALF, internal: false });
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
     expect(await screen.findByText('Half a reply')).toBeTruthy();
-    expect(screen.getByText('Unsaved Changes')).toBeTruthy();
+    const box = screen.getByTestId('ticket-composer');
+    expect(box.textContent).toContain('Half a reply');
+    expect(box.getAttribute('data-mode')).toBe('reply');
+    expect(screen.queryByText('Unsaved Changes')).toBeNull();   // fields save at once: nothing is ever "unsaved"
   });
 
-  it('opens on Overview as before when nothing was left unsent', async () => {
+  it('a kept internal note opens as a note, never as a public reply', async () => {
+    setReplyDraft('t1', AGENT, { body: HALF, internal: true });
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    expect(await screen.findByText('Linked Tickets')).toBeTruthy();
-    expect(screen.queryByText('Unsaved Changes')).toBeNull();
+    await screen.findByText('Half a reply');
+    expect(screen.getByTestId('ticket-composer').getAttribute('data-mode')).toBe('note');
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add Note' })).toBeTruthy();
   });
 
-  it('Done sends the kept reply and clears the draft', async () => {
+  it('opens with an empty reply box when nothing was left unsent', async () => {
+    render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
+    await screen.findByText(/No comments yet\./);
+    const box = screen.getByTestId('ticket-composer');
+    expect(box.getAttribute('data-mode')).toBe('reply');
+    expect(box.textContent).not.toContain('Half a reply');
+    expect(screen.queryByText('Unsaved Changes')).toBeNull();
+    // What the Overview tab held is under More Details.
+    fireEvent.click(screen.getByRole('button', { name: /More Details/ }));
+    expect(await screen.findByText('Linked Tickets')).toBeTruthy();
+  });
+
+  it('Add Note sends the kept note and clears the draft', async () => {
     setReplyDraft('t1', AGENT, { body: HALF, internal: true });
     const onClose = vi.fn();
     render(<TicketDrawer ticketId="t1" onClose={onClose} />);
     await screen.findByText('Half a reply');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(updateTicket).toHaveBeenCalledWith('t1', { comment: HALF, comment_internal: true });
-    expect(getReplyDraft('t1', AGENT)).toEqual({ body: '', internal: false });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add Note' })); });
+    await waitFor(() => expect(updateTicket).toHaveBeenCalledWith('t1', { comment: HALF, comment_internal: true }));
+    await waitFor(() => expect(getReplyDraft('t1', AGENT)).toEqual({ body: '', internal: false }));
     expect(localStorage.getItem('nexus.taskDrafts')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();   // the ticket stays open
   });
 
   it('keeps the draft when the save fails', async () => {
     setReplyDraft('t1', AGENT, { body: HALF, internal: false });
     updateTicket.mockImplementation(() => Promise.reject(new Error('offline')));
-    vi.spyOn(dialog, 'alert').mockResolvedValue(undefined);
+    const told = vi.spyOn(dialog, 'alert').mockResolvedValue(undefined);
     const onClose = vi.fn();
     render(<TicketDrawer ticketId="t1" onClose={onClose} />);
     await screen.findByText('Half a reply');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
     await waitFor(() => expect(updateTicket).toHaveBeenCalled());
+    await waitFor(() => expect(told).toHaveBeenCalled());
     expect(onClose).not.toHaveBeenCalled();
     expect(getReplyDraft('t1', AGENT).body).toBe(HALF);
+    expect(screen.getByTestId('ticket-composer').textContent).toContain('Half a reply');
   });
 
   it('closing without Done says the reply is kept - and it is, for the next open', async () => {
