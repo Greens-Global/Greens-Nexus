@@ -19,14 +19,13 @@ import LiveView from '../components/LiveView';
 import { externalizeInlineImages } from '../tasks/lib';
 import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
 import { setOpenTicketId, clearOpenTicketId } from './recordingDraft';
-import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion } from './ticketDrafts';
+import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion, toLane, afterSent, hasParked } from './ticketDrafts';
 import { NX, FONT, chip, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
 import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
-import { Avatar, Modal, PersonSelect, DateField, usePeople, useIsMobile } from '../tasks/components';
+import { Avatar, Modal, DateField, usePeople, useIsMobile } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
 import AnchoredMenu from '../components/AnchoredMenu';
 import HoldButton from '../ui/HoldButton';
-import { unlinkRecords } from '../lib/recordRef';
 import { formatDate } from '../lib/datetime';
 import { dialog as appDialog } from '../ui/dialog';
 import {
@@ -66,6 +65,7 @@ import { ApprovalPanel } from './TicketApproval';
 import { TicketActionDialog } from './TicketActionDialog';
 import { TicketTasks, TicketLinks, SatisfactionCard, CsatWidget } from './TicketDrawerCards';
 import { TicketConversation } from './TicketConversation';
+import AssignPicker from './AssignPicker';
 import { TicketAttachments } from './TicketAttachments';
 import { TicketActivity } from './TicketActivity';
 import TicketJobAction from './TicketJobAction';
@@ -215,7 +215,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // was an internal note opens as one; `initialMode` wins, and takes the
   // cursor. Which modes this person may use is decided below, where the
   // permissions are - a mode they may not use falls back to Reply.
-  const [modeState, setModeState] = useState(() => (initialMode ? startMode(initialMode) : reply.internal ? 'note' : 'reply'));
+  const [modeState, setModeState] = useState(() => (initialMode ? startMode(initialMode) : reply.internal && !isEmptyDoc(reply.body) ? 'note' : 'reply'));
   const [focusAsk, setFocusAsk] = useState(initialMode ? 1 : 0);
   const [seenInitialMode, setSeenInitialMode] = useState(initialMode);
   if (initialMode !== seenInitialMode) {
@@ -227,6 +227,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // A computer saves each field the moment it changes: what is on its way
   // shows at once and is taken back if the save fails.
   const [optimistic, setOptimistic] = useState({});
+  // The Assignee field's picker (a computer).
+  const [assigning, setAssigning] = useState(false);
+  const assignBtn = useRef(null);
   // A reply, a note or a resolution on its way (the reply box's buttons wait).
   const [busy, setBusy] = useState(false);
   // The quiet line under the thread after Send and Wait / Resolve.
@@ -735,7 +738,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       }
       return next;
     });
-    setReply((r) => (sentBodies.has(r.body) || isEmptyDoc(r.body) ? { body: '', internal: false } : r));
+    setReply((r) => (sentBodies.has(r.body) || isEmptyDoc(r.body) ? afterSent(r) : r));
     return true;
   };
   // The held fields someone else changed since this visit started (or since
@@ -1156,6 +1159,19 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     markupSource={{ kind: 'ticket', id: t.id, label: [ticketNo(t.code), t.subject].filter(Boolean).join(' ').slice(0, 200) || 'Ticket', url: `/tickets?ticket=${encodeURIComponent(t.id)}` }} />;
   const activityBody = <TicketActivity ticketId={t.id} nameOf={nameOf} companies={companies} allDepts={allDepts} plain={!phone} />;
 
+  // The requester's other tickets of the last year, newest first, from the
+  // list this person already holds - never an Ask HR ticket. (Plain work, no
+  // hook: `if (!t) return` sits above.)
+  const requesterYear = (() => {
+    const who = String(t.requesterId || '').trim().toLowerCase();
+    if (!who || phone) return [];
+    const cutoff = Date.now() - 365 * 86400000;
+    return (tickets || [])
+      .filter((x) => x.id !== t.id && !x.confidentialDesk && String(x.requesterId || '').trim().toLowerCase() === who
+        && new Date(x.createdAt || 0).getTime() >= cutoff)
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  })();
+
   // ── The reply box's saves ────────────────────────────────────────────────
   const closedNow = CLOSED_STATES.includes(t.status);
   const requesterName = t.requesterId ? (nameOf(t.requesterId) || t.requesterId) : '';
@@ -1170,33 +1186,48 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // desk's access had not loaded yet, or because the ticket was opened with
   // another mode asked for. (The server decides who may post one, as before.)
   const keptNote = !!reply.internal && hasReply;
-  const modes = ['reply', ...(canInternal || keptNote ? ['note'] : []), ...(canResolveMode ? ['resolve'] : [])];
+  // A note waiting on the other side of the switch keeps Internal Note on offer.
+  const noteWaiting = keptNote || (!reply.internal && hasParked(reply));
+  const modes = ['reply', ...(canInternal || noteWaiting ? ['note'] : []), ...(canResolveMode ? ['resolve'] : [])];
   const mode = keptNote ? 'note' : modes.includes(modeState) ? modeState : 'reply';
   const focusComposer = () => setTimeout(() => composerApi.current?.focus?.(), 0);
   const setMode = (m) => {
     if (!modes.includes(m)) return false;
     setModeState(m);
     if (m !== 'resolve') setResolveTarget('resolved');
-    // The draft remembers a note is a note; a [[ record link is for internal
-    // notes only (11/07/2026) - in a public reply it becomes its words.
-    setReply((r) => ({ ...r, internal: m === 'note', body: m === 'note' || !r.body ? r.body : unlinkRecords(r.body) }));
+    // A note's words and a reply's words are two drafts (ticketDrafts.toLane):
+    // the switch swaps them and never carries a note across, so what was
+    // written for the desk cannot go out to the requester. Reply and Resolve
+    // share theirs - both are read by the requester.
+    setReply((r) => toLane(r, m === 'note'));
     setShowDetails(false);
     return true;
   };
-  // Whatever writes into the box, the draft's note flag follows the mode.
-  const setComposerReply = (u) => setReply((r) => ({ ...(typeof u === 'function' ? u(r) : u), internal: mode === 'note' }));
+  // The box shows its own side of the draft, and whatever writes into the
+  // box writes that side.
+  const noteMode = mode === 'note';
+  const shown = toLane(reply, noteMode);
+  const setComposerReply = (u) => setReply((r) => {
+    const v = toLane(r, noteMode);
+    return { ...v, ...(typeof u === 'function' ? u(v) : u), internal: noteMode };
+  });
   // One comment: the words in the box, public or internal. Returns once it
   // is posted; throws when it is not (the words stay in the box).
   const postComment = async (internal) => {
     // Crisis support (11/02/2026): the resources card first; the reply still goes out.
-    await crisisCheck(textOf(reply.body));
-    const body = await externalizeInlineImages(reply.body, uploadPasted);
-    if (body !== reply.body) setReply((r) => ({ ...r, body }));
-    const sent = new Set([reply.body, body]);
+    // Only ever the side on screen: a note button never posts the reply's
+    // words, and Send never posts the note's.
+    if (!!internal !== noteMode) throw new Error('the reply box changed while this was being sent. Check the words and send again.');
+    const words = shown.body;
+    await crisisCheck(textOf(words));
+    const body = await externalizeInlineImages(words, uploadPasted);
+    if (body !== words) setComposerReply((r) => ({ ...r, body }));
+    const sent = new Set([words, body]);
     await updateTicket(t.id, { comment: body, comment_internal: !!internal });
     fileStoredImages();
-    // Sent: no draft at all (the box keeps its mode through `modeState`).
-    setReply((r) => (sent.has(r.body) || isEmptyDoc(r.body) ? { body: '', internal: false } : r));
+    // Sent: nothing left on this side (the box keeps its mode through
+    // `modeState`); words waiting on the other side stay where they are.
+    setReply((r) => { const v = toLane(r, noteMode); return sent.has(v.body) || isEmptyDoc(v.body) ? afterSent(v) : r; });
     setThreadKey((k) => k + 1);
   };
   const runBusy = async (fn) => {
@@ -1223,7 +1254,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // Resolve: the note, the outcome and the status in ONE save.
   const resolveNow = (p) => runBusy(async () => {
     await updateTicket(t.id, p);
-    setReply({ body: '', internal: false });
+    setReply((r) => afterSent(toLane(r, false)));
     setModeState('reply'); setResolveTarget('resolved');
     setSentNote({ kind: 'resolved' });
     setThreadKey((k) => k + 1);
@@ -1505,11 +1536,21 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           {/* Locked until the request is approved - the backend refuses it
               anyway. Message / Call on Teams sit right of the picker, which
               already shows the name (11/02/2026). */}
+          {/* The list's Assign picker, here too: who is carrying what, who is
+              away, and one optional note for the person taking it. */}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <PersonSelect value={v.assigneeId || null} people={people}
-              onChange={(val) => saveField({ assigneeId: val || '' }, { undo: val ? `Assigned to ${nameOf(val) || val}.` : 'Unassigned.' })}
-              disabled={!canWorking || t.approvalStatus === 'pending'}
-              placeholder={t.approvalStatus === 'pending' ? 'Awaiting approval' : 'Unassigned'} />
+            <button ref={assignBtn} type="button" className="tks-assignee" aria-haspopup="dialog" aria-expanded={assigning}
+              aria-label={v.assigneeId ? `Assignee: ${nameOf(v.assigneeId) || v.assigneeId}. Change` : 'Assign this ticket'}
+              disabled={!canWorking || t.approvalStatus === 'pending'} onClick={() => setAssigning((o) => !o)}>
+              {v.assigneeId ? (<>
+                <Avatar email={v.assigneeId} name={nameOf(v.assigneeId) || v.assigneeId} size={22} />
+                <span>{nameOf(v.assigneeId) || v.assigneeId}</span>
+              </>) : <span className="is-none">{t.approvalStatus === 'pending' ? 'Awaiting approval' : 'Unassigned'}</span>}
+            </button>
+            <AssignPicker anchorRef={assignBtn} open={assigning} onClose={() => setAssigning(false)} people={people} me={myEmail}
+              ticketId={t.id} current={v.assigneeId || ''}
+              onPick={(email, note) => saveField({ assigneeId: email, ...(note ? { handoffNote: note } : {}) }, { undo: `Assigned to ${nameOf(email) || email}.` })}
+              onUnassign={() => saveField({ assigneeId: '' }, { undo: 'Unassigned.' })} />
           </div>
           {v.assigneeId && (
             <PersonActions email={v.assigneeId} name={nameOf(v.assigneeId)} known={personById.has(lower(v.assigneeId))}
@@ -1533,7 +1574,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       )}
 
       <div className="tks-sep" role="separator" />
-      <RequesterBlock t={t} nameOf={nameOf} personById={personById} myEmail={myEmail} context={context} onOpenTicket={openOther}
+      <RequesterBlock t={t} nameOf={nameOf} personById={personById} myEmail={myEmail} context={context} onOpenTicket={openOther} history={requesterYear}
         extra={canRequestControl ? (
           <button type="button" className="tks-textlink is-quiet" style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={() => setRequestingControl(true)}
@@ -1579,7 +1620,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         <SolvedBefore solved={context.solvedBefore} nameOf={nameOf} onOpenTicket={openOther}
           onUse={canResolveMode ? (note) => {
             // Into the reply box, in Resolve mode, to be edited - never sent.
-            setReply({ body: textToHtml(note), internal: false });
+            setReply((r) => ({ ...toLane(r, false), body: textToHtml(note) }));
             setModeState('resolve'); setShowDetails(false); focusComposer();
           } : null} />
       </>)}
@@ -1603,7 +1644,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           </TicketThread>
           <TicketComposer ticket={t} nameOf={nameOf} myEmail={myEmail}
             modes={modes} mode={mode} onMode={setMode}
-            reply={reply} onReplyChange={setComposerReply}
+            reply={shown} onReplyChange={setComposerReply} parked={hasParked(shown) ? (noteMode ? 'reply' : 'note') : ''}
             busy={busy} voiceRec={voiceRec} onVoiceRecordingChange={setVoiceRec}
             onSend={sendReply} onSendAndWait={canSendAndWait ? sendAndWait : null} onAddNote={addNote} onResolve={resolveNow}
             resolveTarget={resolveTarget} recipients={recipients} requesterFirst={meIsRequester ? '' : requesterFirst}

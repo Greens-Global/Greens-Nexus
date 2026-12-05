@@ -43,7 +43,7 @@ import MoveList, { OwnerlessList } from './MoveList';
 import AssignPicker from './AssignPicker';
 import { TicketAssignSheet } from './TicketAssignSheet';
 import TicketKeysSheet from './TicketKeysSheet';
-import { draftOwner, getReplyDraft, setReplyDraft } from './ticketDrafts';
+import { draftOwner, getReplyDraft, setReplyDraft, toLane } from './ticketDrafts';
 import { useTicketAccess } from './ticketAccess';
 import { registerTour } from '../lib/tours';
 import TicketReports from './TicketReports';
@@ -735,9 +735,11 @@ export default function TicketsView() {
   // already being written there is left alone.
   const nudge = useCallback((t) => {
     const owner = draftOwner({ myEmail, realEmail, actingAs });
-    if (owner && !getReplyDraft(t.id, owner)?.body) {
+    // The reply's side of the draft only: a note waiting for the desk stays a note.
+    const kept = owner ? toLane(getReplyDraft(t.id, owner), false) : null;
+    if (kept && !kept.body) {
       const first = String(nameOf(t.requesterId) || '').trim().split(/\s+/)[0] || '';
-      setReplyDraft(t.id, owner, { body: nudgeWords(first), internal: false });
+      setReplyDraft(t.id, owner, { ...kept, body: nudgeWords(first) });
     }
     openTicketFor(t.id, 'wait');
   }, [myEmail, realEmail, actingAs, nameOf, openTicketFor]);

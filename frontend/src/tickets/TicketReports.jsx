@@ -372,7 +372,10 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
         {filterLabels.length > 0 && <span style={{ color: NX.faint }}>from the list&apos;s filters</span>}
       </div>
       {meta?.weeklyEmail?.eligible && (
-        <div style={{ fontSize: 12, color: NX.faint, marginTop: -8 }}>{weeklyHint(meta.weeklyEmail)}</div>
+        // Says what it is about: on its own line the hint read as a stray sentence.
+        <div data-testid="ticket-weekly-hint" style={{ fontSize: 12, color: NX.faint, marginTop: -8 }}>
+          <span style={{ fontWeight: 600, color: NX.dim }}>Weekly Email:</span> {weeklyHint(meta.weeklyEmail)}
+        </div>
       )}
 
       {customBad ? (

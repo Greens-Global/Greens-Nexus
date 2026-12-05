@@ -275,6 +275,85 @@ describe('the ticket screen on a computer', () => {
   });
 });
 
+// A note for the desk must never reach the requester because the switch was
+// flipped: the note's words and the reply's words are two drafts.
+describe('a note and a reply are two drafts', () => {
+  const clear = async () => (await import('./ticketDrafts')).clearReplyDraft('t1', 'agent@example.com');
+  afterEach(clear);
+
+  it('a note being written does not follow the switch to Reply, and is there on the way back', async () => {
+    await open();
+    fireEvent.click(modeButton('Internal Note'));
+    type('<p>Do not tell them about the recall yet</p>');
+    fireEvent.click(modeButton('Reply'));
+    expect(box().value).toBe('');
+    expect(within(composer()).getByRole('button', { name: 'Send' }).disabled).toBe(true);
+    // Ctrl+Enter in Reply sends nothing either.
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true }); });
+    expect(updateTicket).not.toHaveBeenCalled();
+    // The mode that holds the words says so.
+    expect(modeButton(/^Internal Note.*draft waiting$/)).toBeTruthy();
+    fireEvent.click(modeButton(/^Internal Note/));
+    expect(box().value).toBe('<p>Do not tell them about the recall yet</p>');
+  });
+
+  it('a reply sent while a note waits posts the reply only, and the note is still there', async () => {
+    await open();
+    fireEvent.click(modeButton('Internal Note'));
+    type('<p>Vendor quote is $400</p>');
+    fireEvent.click(modeButton('Reply'));
+    type('<p>A technician is on the way.</p>');
+    await act(async () => { fireEvent.click(within(composer()).getByRole('button', { name: 'Send' })); });
+    expect(updateTicket.mock.calls).toEqual([['t1', { comment: '<p>A technician is on the way.</p>', comment_internal: false }]]);
+    expect(box().value).toBe('');
+    fireEvent.click(modeButton(/^Internal Note/));
+    expect(box().value).toBe('<p>Vendor quote is $400</p>');
+    await act(async () => { fireEvent.click(within(composer()).getByRole('button', { name: 'Add Note' })); });
+    expect(updateTicket.mock.calls[1]).toEqual(['t1', { comment: '<p>Vendor quote is $400</p>', comment_internal: true }]);
+  });
+
+  it('Resolve reads the reply\'s words, never the note\'s', async () => {
+    await open();
+    fireEvent.click(modeButton('Internal Note'));
+    type('<p>Internal only</p>');
+    fireEvent.click(modeButton('Resolve'));
+    expect(box().value).toBe('');
+    expect(within(composer()).getAllByRole('button', { name: 'Resolve' }).find((b) => !b.hasAttribute('aria-pressed')).disabled).toBe(true);
+  });
+
+  it('both drafts come back with the ticket', async () => {
+    const first = await open();
+    fireEvent.click(modeButton('Internal Note'));
+    type('<p>For the desk</p>');
+    fireEvent.click(modeButton('Reply'));
+    type('<p>For Elena</p>');
+    first.unmount();
+    await open();
+    expect(composer().getAttribute('data-mode')).toBe('reply');
+    expect(box().value).toBe('<p>For Elena</p>');
+    fireEvent.click(modeButton(/^Internal Note/));
+    expect(box().value).toBe('<p>For the desk</p>');
+  });
+});
+
+// The ticket's own Assignee field is the list's Assign picker.
+describe('handing the ticket over from its Assignee field', () => {
+  it('assigns with the optional note in one save, and can take it off its owner', async () => {
+    await open();
+    const field = screen.getByRole('button', { name: /^Assignee: Ava Agent/ });
+    fireEvent.click(field);
+    const picker = await screen.findByRole('dialog', { name: 'Assign To' });
+    fireEvent.change(within(picker).getByLabelText('A note for the person taking it'), { target: { value: 'Roller is on order, due Tuesday.' } });
+    await act(async () => { fireEvent.click(await within(picker).findByRole('option', { name: /Elena Park/ })); });
+    expect(updateTicket.mock.calls).toEqual([['t1', { assigneeId: 'elena@example.com', handoffNote: 'Roller is on order, due Tuesday.' }]]);
+    expect(screen.queryByRole('dialog', { name: 'Assign To' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Assignee: Elena Park/ }));
+    await act(async () => { fireEvent.click(within(await screen.findByRole('dialog', { name: 'Assign To' })).getByRole('button', { name: 'Unassign' })); });
+    expect(updateTicket.mock.calls[1]).toEqual(['t1', { assigneeId: '' }]);
+    expect(screen.getByRole('button', { name: 'Assign this ticket' })).toBeTruthy();
+  });
+});
+
 describe('"New since you last looked"', () => {
   it('stands before the first message from somebody else that is newer than seenAt', async () => {
     await open();
@@ -409,6 +488,35 @@ describe('what the requester has going on, and Solved Before', () => {
     expect(opened.mock.calls[0][0].detail).toEqual({ ticketId: 't9' });
     window.removeEventListener('nexus:open-ticket', opened);
     expect(screen.queryByTestId('ticket-solved-before')).toBeNull();
+  });
+
+  it('the year line opens the requester\'s tickets in place, newest first - never an Ask HR ticket', async () => {
+    apiMock.getTicketContext.mockImplementation(() => Promise.resolve({ otherOpen: [], yearCount: 4, solvedBefore: null }));
+    const recent = new Date(Date.now() - 20 * 86400000).toISOString();
+    const older = new Date(Date.now() - 90 * 86400000).toISOString();
+    const longAgo = new Date(Date.now() - 500 * 86400000).toISOString();
+    store.tickets = [BASE,
+      { ...BASE, id: 'y1', code: '000101', subject: 'Scanner will not pair', status: 'resolved', createdAt: older },
+      { ...BASE, id: 'y2', code: '000102', subject: 'Laptop fan is loud', status: 'in_progress', createdAt: recent },
+      { ...BASE, id: 'y3', code: '000103', subject: 'Two years back', status: 'closed', createdAt: longAgo },
+      { ...BASE, id: 'y4', code: '000104', subject: 'A private matter', status: 'open', createdAt: recent, confidentialDesk: 'hr' },
+      { ...BASE, id: 'y5', code: '000105', subject: 'Somebody else', status: 'open', createdAt: recent, requesterId: 'sam@example.com' },
+    ];
+    const opened = vi.fn();
+    window.addEventListener('nexus:open-ticket', opened);
+    await open();
+    const year = await screen.findByTestId('ticket-requester-year');
+    const line = within(year).getByRole('button', { name: '4 tickets from Elena this year' });
+    expect(line.getAttribute('aria-expanded')).toBe('false');
+    expect(within(year).queryByText('Laptop fan is loud')).toBeNull();
+    fireEvent.click(line);
+    const rows = within(year).getAllByRole('button').slice(1).map((b) => b.textContent);
+    expect(rows).toEqual(['Laptop fan is loud', 'Scanner will not pair']);
+    expect(year.textContent).toMatch(/In Progress, \d{2}\/\d{2}\/\d{4}/);
+    expect(year.textContent).toMatch(/Resolved, \d{2}\/\d{2}\/\d{4}/);
+    fireEvent.click(within(year).getByRole('button', { name: 'Scanner will not pair' }));
+    expect(opened.mock.calls[0][0].detail).toEqual({ ticketId: 'y1' });
+    window.removeEventListener('nexus:open-ticket', opened);
   });
 
   it('Use This Fix puts the old fix in the reply box in Resolve mode - it never sends', async () => {

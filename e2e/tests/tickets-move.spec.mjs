@@ -62,6 +62,16 @@ test('a ticket is answered, waits and is resolved from the reply box', async ({ 
   await expect(page.getByTestId('ticket-thread')).toContainText('The keypad at Gate 2 does not light up.');
   await expect(page.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
 
+  // A note for the desk never follows the switch to Reply: the box is empty
+  // there, Send has nothing to send, and the note is still under its own mode.
+  const composer = page.getByTestId('ticket-composer');
+  await composer.getByRole('button', { name: /^Internal Note/ }).click();
+  await write(page, 'Vendor quote is not approved yet.');
+  await composer.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(composer.locator('[contenteditable="true"]').first()).toHaveText('');
+  await expect(composer.getByRole('button', { name: /^Send/ }).last()).toBeDisabled();
+  await expect(composer.getByRole('button', { name: /^Internal Note.*draft waiting/ })).toBeVisible();
+
   // Send and Wait: the reply goes out and the ticket waits, with a day to come back.
   await write(page, 'A technician is booked for tomorrow morning.');
   await page.getByTestId('ticket-composer').getByRole('button', { name: 'Send and Wait', exact: true }).click();
@@ -70,6 +80,13 @@ test('a ticket is answered, waits and is resolved from the reply box', async ({ 
   const waiting = await read(request, ticket.id);
   expect(waiting.followUpAt).toBeTruthy();
   expect(new Date(waiting.followUpAt).getTime()).toBeGreaterThan(Date.now());
+  // Only the reply went out; the note is still a note, waiting to be added.
+  const said = await (await request.get(`${API}/task-tickets/${ticket.id}/comments`)).json();
+  expect(said.map((c) => c.body).join(' ')).not.toContain('Vendor quote is not approved yet.');
+  await composer.getByRole('button', { name: /^Internal Note/ }).click();
+  await expect(composer.locator('[contenteditable="true"]').first()).toContainText('Vendor quote is not approved yet.');
+  await composer.getByRole('button', { name: 'Add Note', exact: true }).click();
+  await expect(page.getByTestId('ticket-thread')).toContainText('Vendor quote is not approved yet.', { timeout: 15_000 });
 
   // Back on the list it sits under Waiting and says when it returns.
   await page.goto('/tickets');

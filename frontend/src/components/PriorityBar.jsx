@@ -82,6 +82,21 @@ export default function PriorityBar({ onNavigate }) {
     document.addEventListener('mousedown', onDown);
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
   }, [layer]);
+  // The bar stands in the page, above the module: the full-height modules
+  // (Tickets, Tasks - `.viewport-flush`) take its height off their own, or
+  // their foot (a ticket's reply box in the side pane) falls under the
+  // window's edge. Measured, with the 8px under it; gone when the bar is.
+  const shown = !!ctx && open.length > 0;
+  useEffect(() => {
+    const el = barRef.current;
+    const root = document.documentElement;
+    if (!shown || !el) return undefined;
+    const set = () => root.style.setProperty('--nx-notice-h', `${Math.round(el.getBoundingClientRect().height) + 8}px`);
+    set();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(set) : null;
+    ro?.observe(el);
+    return () => { ro?.disconnect(); root.style.removeProperty('--nx-notice-h'); };
+  }, [shown, phone]);
   if (!ctx) return null;
   const n = open[Math.min(at, Math.max(0, open.length - 1))];
   if (!n) return null;

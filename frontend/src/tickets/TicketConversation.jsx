@@ -22,6 +22,7 @@ import {
 } from './ticketViewShared';
 import { RecordUploadButtons } from './TicketEvidence';
 import { unlinkRecords } from '../lib/recordRef';
+import { toLane } from './ticketDrafts';
 
 // ── Conversation thread ──────────────────────────────────────────────────────
 // The same editor the task module's comments use (RichDescription), not a bare
@@ -76,7 +77,8 @@ function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, 
   const setBody = (b) => onReplyChange((r) => ({ ...r, body: b }));
   // A [[ record link is for internal notes only (11/07/2026): switched to a
   // public reply, which is mailed to the requester, a chip becomes its words.
-  const setInternal = (i) => onReplyChange((r) => ({ ...r, internal: i, body: i ? r.body : unlinkRecords(r.body) }));
+  // The two are separate drafts (ticketDrafts.toLane): the switch swaps them.
+  const setInternal = (i) => onReplyChange((r) => { const v = toLane(r, i); return i || !v.body ? v : { ...v, body: unlinkRecords(v.body) }; });
   const people = usePeople();
   const [zoomImage, zoomViewer] = useImageZoom();
   // A comment updates the ticket row itself (last_comment_at, which drives

@@ -1074,7 +1074,9 @@ h1,h2,h3,h4,h5,h6,
    .top-header) so height:100% cascades correctly through the module. */
 /* --nx-announce-h: the weekly New Feature bar's height while it shows
    (components/FeatureBanner.jsx), 0 otherwise. */
-.viewport-flush { padding: 0; overflow: hidden; display: flex; flex-direction: column; height: calc(100vh - 64px - var(--nx-announce-h, 0px)); }
+/* --nx-notice-h: the yellow priority notice's height while it stands in the
+   page above the module (components/PriorityBar.jsx), 0 otherwise. */
+.viewport-flush { padding: 0; overflow: hidden; display: flex; flex-direction: column; height: calc(100vh - 64px - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); }
 /* A phone: dvh (the part of the page on screen, as .nx-modal-sheet does), and
    the room .main-content keeps at its foot for the bottom tab bar, a .fab or
    the Time Clock capsule (the "content must never hide behind the bar" rule
@@ -1082,10 +1084,10 @@ h1,h2,h3,h4,h5,h6,
    that 64px under it, so Tasks stood 72px taller than the screen and the page
    scrolled behind the module. */
 @media (max-width: 900px) {
-  .viewport-flush { height: calc(100dvh - 64px - var(--nx-announce-h, 0px)); }
+  .viewport-flush { height: calc(100dvh - 64px - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); }
   .mobile-nav ~ .main-content .viewport-flush,
   .main-content:has(.fab) .viewport-flush,
-  body:has(.tc-capsule) .viewport-flush { height: calc(100vh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px)); height: calc(100dvh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px)); }
+  body:has(.tc-capsule) .viewport-flush { height: calc(100vh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); height: calc(100dvh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); }
 }
 /* Two classes (0,2,0) so this wins over every single-class `.viewport { padding: … }`
    rule regardless of source order - there are seven of them across the responsive

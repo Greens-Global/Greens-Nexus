@@ -71,6 +71,30 @@ describe('the kept reply', () => {
     expect(getReplyDraft('t3', AGENT)).toEqual({ body: '', internal: false });
   });
 
+  // 12/05/2026: a note's words and a reply's words are two drafts in one.
+  it('swaps the two sides and never carries words across', () => {
+    const { toLane, afterSent, hasParked } = drafts;
+    const note = { body: '<p>For the desk</p>', internal: true };
+    expect(toLane(note, true)).toBe(note);
+    const reply = toLane(note, false);
+    expect(reply).toEqual({ body: '', internal: false, other: '<p>For the desk</p>' });
+    expect(hasParked(reply)).toBe(true);
+    expect(toLane({ ...reply, body: HALF }, true)).toEqual({ body: '<p>For the desk</p>', internal: true, other: HALF });
+    // Sent: this side is empty, the other side's words stay.
+    expect(afterSent({ ...reply, body: HALF })).toEqual({ body: '', internal: false, other: '<p>For the desk</p>' });
+    expect(afterSent({ body: HALF, internal: true })).toEqual({ body: '', internal: false });
+    expect(hasParked({ body: HALF, internal: false })).toBe(false);
+  });
+
+  it('keeps both sides, and drops the draft only when both are empty', () => {
+    setReplyDraft('t1', AGENT, { body: HALF, internal: false, other: '<p>For the desk</p>' });
+    expect(getReplyDraft('t1', AGENT)).toEqual({ body: HALF, internal: false, other: '<p>For the desk</p>' });
+    setReplyDraft('t1', AGENT, { body: '', internal: false, other: '<p>For the desk</p>' });
+    expect(getReplyDraft('t1', AGENT)).toEqual({ body: '', internal: false, other: '<p>For the desk</p>' });
+    setReplyDraft('t1', AGENT, { body: '', internal: false });
+    expect(stored()[replyDraftKey('t1', AGENT)]).toBeUndefined();
+  });
+
   it('takes an updater, like the state it replaced', () => {
     setReplyDraft('t1', AGENT, { body: HALF, internal: false });
     setReplyDraft('t1', AGENT, (r) => ({ ...r, internal: true }));

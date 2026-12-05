@@ -10,7 +10,10 @@
 //
 // The words being written are the drawer's kept draft (ticketDrafts.js), so
 // a reply left unsent - or put there by the list before the ticket opened -
-// is in the box when it opens. Nothing here saves: every button calls back
+// is in the box when it opens. A note's words and a reply's words are TWO
+// drafts: Internal Note shows the note, Reply and Resolve show the reply, and
+// switching never carries a note across (`parked` names the mode whose words
+// are waiting, marked with a dot). Nothing here saves: every button calls back
 // (`onSend`, `onSendAndWait`, `onAddNote`, `onResolve`) and the drawer does
 // the save.
 //
@@ -51,7 +54,7 @@ export const nameList = (names) => {
 export function TicketComposer({
   ticket, nameOf, myEmail = '',
   modes = ['reply'], mode = 'reply', onMode,
-  reply, onReplyChange,
+  reply, onReplyChange, parked = '',
   busy = false, voiceRec = false, onVoiceRecordingChange,
   onSend, onSendAndWait = null, onAddNote, onResolve,
   resolveTarget = 'resolved',
@@ -150,7 +153,10 @@ export function TicketComposer({
       <div className="tks-comp" ref={wrapRef} data-mode={mode} data-testid="ticket-composer" onKeyDownCapture={onKeyDownCapture}>
         <div className="tks-modes">
           {modes.length > 1 && modes.map((m) => (
-            <button key={m} type="button" className="tks-mode" aria-pressed={mode === m} onClick={() => { onMode?.(m); setTimeout(focus, 0); }}>{MODE_LABEL[m]}</button>
+            <button key={m} type="button" className="tks-mode" aria-pressed={mode === m} onClick={() => { onMode?.(m); setTimeout(focus, 0); }}
+              title={parked === m ? 'Words you wrote here are waiting' : undefined}>
+              {MODE_LABEL[m]}{parked === m && (<><span className="tks-mode-kept" aria-hidden="true" /><span className="nx-sr">, draft waiting</span></>)}
+            </button>
           ))}
           <span className="tks-to">
             {mode === 'note' ? 'Only the desk sees this'
@@ -159,8 +165,8 @@ export function TicketComposer({
           </span>
         </div>
         <div className="tks-box">
-          {/* Keyed by mode: the editor takes its placeholder and its record
-              links once, when it is made - the words carry over in `body`. */}
+          {/* Keyed by mode: the editor takes its placeholder, its record
+              links and its side of the draft once, when it is made. */}
           <RichDescription key={mode} value={body} onChange={setBody} mentionPeople={people} recordLinks={mode === 'note'}
             minHeight={78} placeholder={placeholder} toolbar={format} short bare dictateButton={false}
             handleRef={editorHandle} onDictationChange={setDictating} />

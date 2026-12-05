@@ -18,7 +18,7 @@ import { useAssigneeLoad, assignChoices, loadWords } from './assignLoad';
 // The picker's own state lives in PickerBody, which mounts with the menu -
 // so every opening starts clean (no search left over, no note carried from
 // the last ticket) without an effect to reset it.
-function PickerBody({ people, me, onPick, onClose }) {
+function PickerBody({ people, me, onPick, onClose, current = '', onUnassign = null }) {
   const load = useAssigneeLoad(true);
   const [q, setQ] = useState('');
   const [note, setNote] = useState('');
@@ -48,13 +48,14 @@ function PickerBody({ people, me, onPick, onClose }) {
         {choices.map((p, i) => {
           const w = loadWords(load?.[p.email]);
           const mine = p.email === (me || '').toLowerCase();
+          const has = !!current && p.email === String(current).toLowerCase();
           return (
             <button key={p.email} type="button" role="option" aria-selected={i === at} data-on={i === at ? 'true' : undefined}
               className="tk-assign-row" onMouseEnter={() => setAt(i)} onClick={() => pick(p)} style={{ fontFamily: FONT }}>
               <Face email={p.email} name={p.name} size={30} />
               <span style={{ minWidth: 0, flex: 1 }}>
                 <span style={{ display: 'block', fontSize: FS.body, fontWeight: 600, color: w.off ? NX.dim : NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{mine ? ' (You)' : ''}</span>
-                {w.off && <span style={{ display: 'block', fontSize: FS.label, color: NX.faint, marginTop: 1 }}>{w.off}</span>}
+                {(w.off || has) && <span style={{ display: 'block', fontSize: FS.label, color: NX.faint, marginTop: 1 }}>{[has ? 'Has it now' : '', w.off].filter(Boolean).join(' - ')}</span>}
               </span>
               {w.open && (
                 <span style={{ fontSize: FS.label, color: w.off ? NX.faint : NX.dim, textAlign: 'right', fontVariantNumeric: 'tabular-nums', lineHeight: 1.4 }}>
@@ -65,19 +66,26 @@ function PickerBody({ people, me, onPick, onClose }) {
           );
         })}
       </div>
-      <div style={{ borderTop: `1px solid ${NX.border2}`, margin: '6px 0 0', padding: '8px 9px 3px' }}>
+      <div style={{ borderTop: `1px solid ${NX.border2}`, margin: '6px 0 0', padding: '8px 9px 3px', display: 'flex', alignItems: 'center', gap: 10 }}>
         <input value={note} onChange={(e) => setNote(e.target.value.slice(0, 500))} onKeyDown={onKey}
-          placeholder="Add a note for them (optional)" aria-label="A note for the person taking it" className="tk-assign-input" style={field} />
+          placeholder="Add a note for them (optional)" aria-label="A note for the person taking it" className="tk-assign-input" style={{ ...field, flex: 1, minWidth: 0, width: 'auto' }} />
+        {/* The ticket's own Assignee field (the drawer) can also take it off its owner. */}
+        {current && onUnassign && (
+          <button type="button" className="tk-assign-un" onClick={() => { onUnassign(); onClose?.(); }}
+            style={{ border: 0, background: 'transparent', padding: 0, flexShrink: 0, fontFamily: FONT, fontSize: FS.label, fontWeight: 600, color: NX.dim, cursor: 'pointer' }}>
+            Unassign
+          </button>
+        )}
       </div>
     </>
   );
 }
 
 /** `ticketId` keys the body, so the picker opened for another ticket starts clean. */
-export default function AssignPicker({ anchorRef, open, onClose, people, me = '', onPick, ticketId = null }) {
+export default function AssignPicker({ anchorRef, open, onClose, people, me = '', onPick, ticketId = null, current = '', onUnassign = null, align = 'end' }) {
   return (
-    <AnchoredMenu anchorRef={anchorRef} open={open} onClose={onClose} align="end" role="dialog" aria-label="Assign To" className="tk-assign">
-      <PickerBody key={ticketId || 'one'} people={people} me={me} onPick={onPick} onClose={onClose} />
+    <AnchoredMenu anchorRef={anchorRef} open={open} onClose={onClose} align={align} role="dialog" aria-label="Assign To" className="tk-assign">
+      <PickerBody key={ticketId || 'one'} people={people} me={me} onPick={onPick} onClose={onClose} current={current} onUnassign={onUnassign} />
     </AnchoredMenu>
   );
 }

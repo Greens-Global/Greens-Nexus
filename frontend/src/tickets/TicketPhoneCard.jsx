@@ -42,6 +42,7 @@ import { TicketStatusChip, TicketTypeIcon, SlaBadge, FirstResponseIndicator } fr
 import { TicketAssignSheet } from './TicketAssignSheet';
 import { ApprovalChip } from './TicketApproval';
 import { useReplyAttach } from './TicketConversation';
+import { toLane } from './ticketDrafts';
 import { RecordUploadButtons } from './TicketEvidence';
 import SavedReplyPicker from './SavedReplyPicker';
 import TicketJobAction, { useTicketJobState, jobActionShown } from './TicketJobAction';
@@ -171,7 +172,8 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
   const photoRef = useRef(null);
   const { body, internal } = reply;
   const empty = isEmptyDoc(body);
-  const setInternal = (i) => onReplyChange((r) => ({ ...r, internal: i }));
+  // A note's words and a reply's words are two drafts: the switch swaps them.
+  const setInternal = (i) => onReplyChange((r) => toLane(r, i));
   const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: isEmptyDoc(r.body) ? html : `${r.body || ''}${html}` }));
   const canSend = !empty && !sending && !voiceRec;
   const pill = (on, isInt) => ({

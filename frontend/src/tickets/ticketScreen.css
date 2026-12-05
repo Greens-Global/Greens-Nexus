@@ -88,6 +88,8 @@
 .tks-mode { border: 0; background: transparent; padding: 4px 0 6px; font-size: var(--fs-body); font-weight: 500; color: var(--nx-dim); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
 .tks-mode:hover { color: var(--nx-ink); }
 .tks-mode[aria-pressed="true"] { color: var(--nx-ink); font-weight: 600; border-bottom-color: var(--nx-ink); }
+/* Words waiting on the side of the switch that is not on screen. */
+.tks-mode-kept { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--nx-dim); vertical-align: middle; }
 .tks-to { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); color: var(--nx-dim); }
 .tks-to b { font-weight: 500; color: var(--nx-ink); }
 .tks-box { padding: 0 2px; }
@@ -153,7 +155,15 @@
 .tks-dl button { border: 0; background: transparent; padding: 0; font: inherit; color: var(--nx-dim); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--nx-border); text-underline-offset: 3px; }
 .tks-dl button:hover { color: var(--nx-ink); }
 .tks-dl .tks-dl-row { display: block; max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A name in a picker stays on one line and ends in "..." - never two lines in a narrow column. */
+/* One of the requester's tickets: its subject, then its state and day under it. */
+.tks-dl .tks-dl-pair { margin-top: 5px; }
+.tks-dl .tks-dl-pair button { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-dl .tks-dl-pair span { display: block; color: var(--nx-faint); font-variant-numeric: tabular-nums; }
+/* The Assignee field: the person, and a click away the Assign picker. */
+.tks-det .tks-assignee { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; margin-left: -8px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-weight: 500; color: var(--nx-ink); cursor: pointer; text-align: left; }
+.tks-det .tks-assignee > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-det .tks-assignee .is-none { color: var(--nx-faint); }
+.tks-det .tks-assignee:disabled { cursor: default; }
 .tks-det .tks-fv button > span { min-width: 0; }
 .tks-det .tks-fv button > span > span { white-space: nowrap; text-align: left; }
 .tks-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; border: 0; background: transparent; padding: 6px 0; font-size: var(--fs-body); font-weight: 500; color: var(--nx-dim); cursor: pointer; }

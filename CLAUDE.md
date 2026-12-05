@@ -642,6 +642,11 @@ keep the diff minimal.
   `--nx-actas-h`, the news bar's `--nx-news-h`, and style.css adds the two
   into `--nx-announce-h`, which everything under them follows - never set
   `--nx-announce-h` directly, and never move Act As back under the header.
+  The yellow priority notice (`components/PriorityBar.jsx`) stands in the
+  page, not over it: it writes its own measured height to `--nx-notice-h`
+  and `.viewport-flush` takes that off too (12/05/2026: with a notice up,
+  Tickets and Tasks ran 54px past the window and a ticket's reply box in
+  the side pane was cut off).
 - **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
   https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
   door - the sign-in gradient (`--wk-hero-*`, `heroStops` in
@@ -867,6 +872,14 @@ keep the diff minimal.
   row, no second reply box; a resolution is written in the reply box, never
   a popup. The phone keeps its card (`TicketPhoneCard.jsx`) with the same
   sentence under the subject and Send and Wait under its reply box.
+  A note's words and a reply's words are TWO drafts in the one kept draft
+  (`ticketDrafts.toLane`: `body` is the side on screen, `other` the side
+  that is not): the switch SWAPS them and never carries a note across, on
+  the computer and the phone alike, so a note for the desk cannot go out to
+  the requester; Reply and Resolve share theirs. The ticket's own Assignee
+  field is the list's `AssignPicker` (the load, the hand-off note,
+  Unassign) - never a plain people picker there. The requester's "N tickets
+  this year" line opens them in place from the list already held.
   `tickets.restyle.test.js` fails an uppercase label or a colored bar in
   any ticket screen.
 - **Boards are notes** (Neil, 11/02/2026): a whiteboard is a `nexus_notes`

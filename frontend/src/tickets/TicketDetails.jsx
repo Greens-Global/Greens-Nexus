@@ -23,7 +23,7 @@ import LocalTimeHint from '../components/LocalTimeHint';
 import ProgressTrack from '../ui/ProgressTrack';
 import { formatDate, formatTime, formatWeekday, toDateInputValue } from '../lib/datetime';
 import {
-  CLOSED_STATES, SLA_TARGET_HOURS, slaPaused, spanWords, ticketNoShort, richToPlain,
+  CLOSED_STATES, SLA_TARGET_HOURS, TICKET_STATUS_META, slaPaused, spanWords, ticketNoShort, richToPlain,
 } from './ticketMeta';
 import { FirstResponseIndicator } from './TicketAtoms';
 
@@ -151,9 +151,15 @@ function useDirectoryRow(email) {
 
 const openTicket = (id) => window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: id } }));
 
-export function RequesterBlock({ t, nameOf, personById, myEmail = '', context = null, onOpenTicket = openTicket, extra = null }) {
+// `history`: the requester's tickets of the last year the list already holds
+// (the drawer filters them - nothing new is asked of the server). The year
+// line opens them in place, newest first; without any it stays plain words.
+const HISTORY_SHOWN = 8;
+
+export function RequesterBlock({ t, nameOf, personById, myEmail = '', context = null, onOpenTicket = openTicket, extra = null, history = [] }) {
   const email = t.requesterId || '';
   const row = useDirectoryRow(email);
+  const [showYear, setShowYear] = useState(false);
   if (!email) return <div className="tks-plain" style={{ color: 'var(--nx-faint)' }}>No requester</div>;
   const name = nameOf(email) || email;
   const known = personById.has(lower(email));
@@ -184,7 +190,21 @@ export function RequesterBlock({ t, nameOf, personById, myEmail = '', context = 
         </div>
       )}
       {!mine && year > 1 && (
-        <div className="tks-dl">{year} tickets from {first || 'them'} this year.</div>
+        <div className="tks-dl" data-testid="ticket-requester-year">
+          {history.length > 0 ? (
+            <button type="button" aria-expanded={showYear} onClick={() => setShowYear((o) => !o)}
+              title={showYear ? 'Hide them' : `See ${first ? `${first}'s` : 'their'} other tickets from the last year`}>
+              {year} tickets from {first || 'them'} this year
+            </button>
+          ) : <>{year} tickets from {first || 'them'} this year.</>}
+          {showYear && history.slice(0, HISTORY_SHOWN).map((o) => (
+            <div key={o.id} className="tks-dl-pair">
+              <button type="button" onClick={() => onOpenTicket(o.id)} title={`Open ${ticketNoShort(o.code) || 'this ticket'}: ${o.subject || ''}`}>{o.subject || ticketNoShort(o.code) || 'Ticket'}</button>
+              <span>{TICKET_STATUS_META[o.status]?.label || 'Open'}, {formatDate(o.createdAt)}</span>
+            </div>
+          ))}
+          {showYear && history.length > HISTORY_SHOWN && <div>and {history.length - HISTORY_SHOWN} more</div>}
+        </div>
       )}
     </div>
   );
