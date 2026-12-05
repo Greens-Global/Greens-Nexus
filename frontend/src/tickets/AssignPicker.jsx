@@ -35,7 +35,7 @@ function PickerBody({ people, me, onPick, onClose }) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); pick(choices[Math.min(at, choices.length - 1)]); }
   };
-  const field = { width: '100%', boxSizing: 'border-box', border: 0, outline: 'none', background: 'transparent', fontFamily: FONT, fontSize: FS.body, color: NX.ink };
+  const field = { width: '100%', boxSizing: 'border-box', border: 0, background: 'transparent', fontFamily: FONT, fontSize: FS.body, color: NX.ink };
   return (
     <>
       <label className="tk-assign-search" style={{ display: 'flex', alignItems: 'center', gap: 8, height: 34, padding: '0 10px', marginBottom: 6, border: `1px solid ${NX.primary}`, borderRadius: 9, boxShadow: '0 0 0 3px color-mix(in srgb, var(--nx-primary) 14%, transparent)' }}>
