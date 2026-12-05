@@ -131,6 +131,41 @@ describe('Ticket card on a phone - an agent', () => {
     expect(screen.queryByTestId('ticket-phone-composer')).toBeNull();
   });
 
+  it('says whose move it is in one sentence under the subject', async () => {
+    render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
+    await settle();
+    const line = screen.getByTestId('ticket-sentence');
+    expect(line.textContent).toMatch(/^Rex opened this/);
+    // Under the subject, above the chips.
+    const subject = screen.getByText('GM03 Takes Forever to Sign In');
+    expect(subject.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(screen.getByTestId('ticket-phone-chips')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('offers Send and Wait once there are words: the reply goes, then Waiting for User', async () => {
+    const { setReplyDraft, clearReplyDraft } = await import('./ticketDrafts');
+    render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
+    await settle();
+    expect(screen.queryByTestId('ticket-phone-send-wait')).toBeNull();   // nothing to send yet
+    cleanup();
+    setReplyDraft('t45', 'agent@example.com', { body: '<p>A technician is booked for tomorrow.</p>', internal: false });
+    try {
+      render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
+      await settle();
+      const wait = screen.getByTestId('ticket-phone-send-wait');
+      expect(wait.textContent).toBe('Send and Wait');
+      await act(async () => { fireEvent.click(wait); });
+      await settle();
+      expect(updateTicket).toHaveBeenLastCalledWith('t45', { status: 'waiting_user' });
+      // An internal note never waits on the requester.
+      cleanup(); updateTicket.mockClear();
+      setReplyDraft('t45', 'agent@example.com', { body: '<p>Vendor says Tuesday.</p>', internal: true });
+      render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
+      await settle();
+      expect(screen.queryByTestId('ticket-phone-send-wait')).toBeNull();
+    } finally { clearReplyDraft('t45', 'agent@example.com'); }
+  });
+
   it('keeps one primary; Escalate and Delete live in More, Delete as a hold', async () => {
     render(<TicketDrawer ticketId="t45" onClose={() => {}} />);
     await settle();

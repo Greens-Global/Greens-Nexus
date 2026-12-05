@@ -166,7 +166,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   initialMode = null, nextTicket = null, onOpenNext = undefined }) {
   const { tickets, ticketsLoaded, tasks, projects = [], loading: tasksLoading,
     addTicketLink, removeTicketLink, escalateTicket, createTaskFromTicket, myEmail, nameOf, updateTicket, deleteTicket,
-    reloadTickets } = useTasks();
+    reloadTickets, markTicketSeen } = useTasks();
   // An approval decision changes status/resolution server-side, so pull the
   // ticket list rather than patching one field locally - the tickets only,
   // not the whole task workspace.
@@ -414,9 +414,12 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   const liveId = t?.id || '';
   const lastCommentAt = t?.lastCommentAt || '';
   useEffect(() => {
-    if (!liveId || actingAs || typeof api.markTicketSeen !== 'function') return;
-    Promise.resolve().then(() => api.markTicketSeen(liveId)).catch(() => { /* an older server: nothing to mark */ });
-  }, [liveId, lastCommentAt, actingAs]);
+    // Through the shared ticket state where it offers the call, so the
+    // list's unread dot clears with the same answer.
+    const mark = typeof markTicketSeen === 'function' ? markTicketSeen : api.markTicketSeen;
+    if (!liveId || actingAs || typeof mark !== 'function') return;
+    Promise.resolve().then(() => mark(liveId)).catch(() => { /* an older server: nothing to mark */ });
+  }, [liveId, lastCommentAt, actingAs, markTicketSeen]);
   // The cursor goes to the reply box when the caller asked for a mode.
   const hasTicket = !!t;
   useEffect(() => {
@@ -1513,6 +1516,14 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
               external={!!personById.get(lower(v.assigneeId))?.external} myEmail={myEmail} size="sm" />
           )}
         </DetailField>
+      )}
+      {/* The note left when the ticket was handed over - desk-side only (the
+          server sends it to nobody else), until the next hand-off replaces it. */}
+      {canSeeAssignSla && t.handoffNote && (
+        <div className="tks-dl" data-testid="ticket-handoff-note" style={{ paddingLeft: 96 }}>
+          <b>Hand-off note{t.handoffById ? ` from ${firstNameOf(nameOf(t.handoffById) || '') || nameOf(t.handoffById) || t.handoffById}` : ''}{t.handoffAt ? `, ${formatDate(t.handoffAt)}` : ''}:</b>{' '}
+          {t.handoffNote}
+        </div>
       )}
       <DueBlock t={v} now={nowTick} canSetFollowUp={canWorking} onFollowUp={(iso) => saveField({ followUpAt: iso })} />
       {/* "Needs a comment": nobody has said anything in longer than this

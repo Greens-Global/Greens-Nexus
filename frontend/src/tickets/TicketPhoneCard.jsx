@@ -162,7 +162,7 @@ function PersonRow({ role, email, name, placeholder, onPick, actions, extra }) {
 // The reply box pinned to the foot of the card. The reply is still the
 // drawer's held reply (one save with every other change); Send is that save,
 // without closing the ticket, so the reply shows up in the thread.
-function PhoneComposer({ ticket, reply, onReplyChange, onSend, sending, canInternal, savedReplies, myEmail, nameOf,
+function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = null, sending, canInternal, savedReplies, myEmail, nameOf,
   voiceRec, onVoiceRecordingChange, onFocusChange }) {
   const people = usePeople();
   const { attaching, attach } = useReplyAttach(ticket.id, onReplyChange);
@@ -236,6 +236,18 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, sending, canInter
           <Send size={17} />
         </button>
       </div>
+      {/* Send and Wait (Neil, 12/05/2026): the reply, then Waiting for User -
+          one tap, offered once there are words to send. Plain words under
+          the box; pointerdown keeps the keyboard up, like Send. */}
+      {onSendAndWait && !internal && !empty && (
+        <button type="button" data-testid="ticket-phone-send-wait" disabled={!canSend}
+          onPointerDown={(e) => e.preventDefault()} onClick={onSendAndWait}
+          title="Send the reply and wait for an answer"
+          style={{ alignSelf: 'flex-end', border: 'none', background: 'transparent', padding: '6px 4px', minHeight: 32, fontFamily: FONT,
+            fontSize: 13, fontWeight: 600, color: NX.ink, opacity: canSend ? 1 : 0.4, cursor: canSend ? 'pointer' : 'default' }}>
+          Send and Wait
+        </button>
+      )}
       {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk, padding: '0 4px' }}>{STOP_VOICE_FIRST}</span>}
       {pickingReply && (
         <SavedReplyPicker ticket={ticket} agentEmail={myEmail} nameOf={nameOf}
@@ -307,6 +319,7 @@ export default function TicketPhoneCard(p) {
     stage, setStatus, statusOpts, priorityOpts, typeOpts,
     pending, reply, setReply, hasReply, saving, voiceRec, setVoiceRec, send, done,
     openResolve, openConfirm, reopen, escalate, requestControl, removeTicket,
+    sentence = null, sendAndWait = null,
   } = p;
   const [picker, setPicker] = useState(null);   // 'status' | 'priority' | 'type' | 'sla' | 'assign' | 'more'
   const [composing, setComposing] = useState(false);
@@ -421,7 +434,7 @@ export default function TicketPhoneCard(p) {
   const footer = (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
       {onConversation && (
-        <PhoneComposer ticket={t} reply={reply} onReplyChange={setReply} onSend={send} sending={saving}
+        <PhoneComposer ticket={t} reply={reply} onReplyChange={setReply} onSend={send} onSendAndWait={sendAndWait} sending={saving}
           canInternal={conversationProps.canInternal} savedReplies={conversationProps.savedReplies} myEmail={myEmail} nameOf={nameOf}
           voiceRec={voiceRec} onVoiceRecordingChange={setVoiceRec} onFocusChange={setComposing} />
       )}
@@ -473,6 +486,8 @@ export default function TicketPhoneCard(p) {
             </div>
           )}
           {t.source === 'email' && <div style={{ fontSize: 12, color: NX.faint, marginTop: 2 }}>Via Email</div>}
+          {/* Whose move it is, in one sentence - the same words as the list. */}
+          {!editing && sentence && <div style={{ marginTop: 6 }}>{sentence}</div>}
 
           {/* The one meta line. */}
           <div data-testid="ticket-phone-chips" style={{ display: 'flex', alignItems: 'center', columnGap: 12, rowGap: 0, flexWrap: 'wrap', margin: '8px 0 2px' }}>

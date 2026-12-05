@@ -142,7 +142,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('a field changed in the pane saves at once, so ↓ moves on without asking', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByText('Printer jam'));
     await screen.findByTestId('ticket-drawer');
