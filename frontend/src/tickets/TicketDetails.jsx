@@ -175,11 +175,12 @@ export function RequesterBlock({ t, nameOf, personById, myEmail = '', context = 
       <LocalTimeHint emails={email} me={myEmail} style={{ marginTop: 8 }} />
       {!mine && others.length > 0 && (
         <div className="tks-dl">
-          <b>{others.length} other {others.length === 1 ? 'ticket' : 'tickets'} open with {first || 'them'}:</b>{' '}
-          {others.slice(0, 3).map((o, i) => (
-            <span key={o.id}>{i > 0 && ', '}<button type="button" onClick={() => onOpenTicket(o.id)} title={`Open ${ticketNoShort(o.code) || 'this ticket'}`}>{o.subject || ticketNoShort(o.code) || 'Ticket'}</button></span>
+          <b>{others.length} other {others.length === 1 ? 'ticket' : 'tickets'} open with {first || 'them'}</b>
+          {/* One to a line: a subject is long, and a list reads faster than a run-on. */}
+          {others.slice(0, 3).map((o) => (
+            <button key={o.id} type="button" className="tks-dl-row" onClick={() => onOpenTicket(o.id)} title={`Open ${ticketNoShort(o.code) || 'this ticket'}`}>{o.subject || ticketNoShort(o.code) || 'Ticket'}</button>
           ))}
-          {others.length > 3 ? ` and ${others.length - 3} more` : ''}.
+          {others.length > 3 && <div>and {others.length - 3} more</div>}
         </div>
       )}
       {!mine && year > 1 && (

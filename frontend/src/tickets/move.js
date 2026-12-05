@@ -182,7 +182,7 @@ export function ticketSentence(t, ctx = {}) {
   }
   if (r.kind === 'mine') return { strong: `${r.lead}.`, rest, tone: 'progress' };
   if (r.kind === 'other') return { strong: `${name(r.who)} ${r.lead}.`, rest, tone: 'progress' };
-  return { strong: 'In progress.', rest, tone: 'progress' };
+  return { strong: 'In Progress.', rest, tone: 'progress' };
 }
 
 /** The ids in the order the grouped list shows them - the keyboard's order.

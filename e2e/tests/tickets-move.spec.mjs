@@ -13,10 +13,19 @@ async function skipTour(page) {
   if (await skip.count()) await skip.first().click().catch(() => {});
 }
 
+// A person on the Nexus People list (a ticket names only those). Already
+// there on a rerun: the refusal is fine.
+async function person(request, email, first, last) {
+  await request.post(`${API}/hr/employees`, { data: { first_name: first, last_name: last, work_email: email, job_title: 'Site Manager' } });
+}
+
 async function fileTicket(request, subject) {
   const me = await (await request.get(`${API}/roles/me`)).json();
+  const requester = 'e2e.requester@greensglobal.com';
+  await person(request, me.email, 'Desk', 'Agent');
+  await person(request, requester, 'Erin', 'Requester');
   const res = await request.post(`${API}/task-tickets`, {
-    data: { subject, description: 'The keypad at Gate 2 does not light up.', assignee_email: me.email },
+    data: { subject, description: 'The keypad at Gate 2 does not light up.', requester_email: requester, assignee_email: me.email },
   });
   expect(res.ok()).toBeTruthy();
   return res.json();
@@ -55,7 +64,7 @@ test('a ticket is answered, waits and is resolved from the reply box', async ({ 
 
   // Send and Wait: the reply goes out and the ticket waits, with a day to come back.
   await write(page, 'A technician is booked for tomorrow morning.');
-  await page.getByRole('button', { name: 'Send and Wait', exact: true }).click();
+  await page.getByTestId('ticket-composer').getByRole('button', { name: 'Send and Wait', exact: true }).click();
   await expect(page.getByTestId('ticket-thread')).toContainText('A technician is booked for tomorrow morning.', { timeout: 15_000 });
   await expect.poll(async () => (await read(request, ticket.id))?.status, { timeout: 15_000 }).toBe('waiting_user');
   const waiting = await read(request, ticket.id);

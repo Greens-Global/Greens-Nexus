@@ -858,6 +858,17 @@ keep the diff minimal.
   Reports follows the 11/17 rule: a sentence and plain rows
   (`ticketReportRange.reportWords`), sections as titles over hairlines -
   never bring the tiles back.
+  The ticket itself, on a computer, is the conversation (`TicketDrawer.jsx`):
+  one thread (`TicketThread.jsx`: the request, replies and events, a "New
+  since you last looked" line) over ONE reply box (`TicketComposer.jsx`:
+  Reply / Internal Note / Resolve; Send keeps the ticket open, Send and Wait
+  sends and sets Waiting for User), the details in a column beside it
+  (`TicketDetails.jsx`), every other action under "...". No tabs, no footer
+  row, no second reply box; a resolution is written in the reply box, never
+  a popup. The phone keeps its card (`TicketPhoneCard.jsx`) with the same
+  sentence under the subject and Send and Wait under its reply box.
+  `tickets.restyle.test.js` fails an uppercase label or a colored bar in
+  any ticket screen.
 - **Boards are notes** (Neil, 11/02/2026): a whiteboard is a `nexus_notes`
   row with `kind='board'`, its drawing JSON in `scene` (2 MB cap, type
   `nexus-board`, never through the HTML sanitizer), a PNG `thumb_url`, and an

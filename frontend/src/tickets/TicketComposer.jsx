@@ -159,7 +159,9 @@ export function TicketComposer({
           </span>
         </div>
         <div className="tks-box">
-          <RichDescription value={body} onChange={setBody} mentionPeople={people} recordLinks={mode === 'note'}
+          {/* Keyed by mode: the editor takes its placeholder and its record
+              links once, when it is made - the words carry over in `body`. */}
+          <RichDescription key={mode} value={body} onChange={setBody} mentionPeople={people} recordLinks={mode === 'note'}
             minHeight={78} placeholder={placeholder} toolbar={format} short bare dictateButton={false}
             handleRef={editorHandle} onDictationChange={setDictating} />
         </div>

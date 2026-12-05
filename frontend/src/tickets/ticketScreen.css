@@ -22,7 +22,8 @@
 .tks-state { margin: 8px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-read); line-height: 1.45; color: var(--nx-dim); }
 .tks-state b { font-weight: 600; color: var(--nx-ink); }
 .tks-state .tks-ok { color: var(--ok-fg); font-weight: 600; }
-.tks-state .tks-now { color: var(--wk-live-ink); font-weight: 600; }
+/* Close to its time is said by weight; red is for late alone (the Next Clock rule). */
+.tks-state .tks-now { color: var(--nx-ink); font-weight: 600; }
 .tks-state .tks-late { color: var(--bad-fg); font-weight: 600; }
 .tks-quiet { margin: 6px 0 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); color: var(--nx-dim); }
 .tks-quiet b { font-weight: 600; color: var(--nx-ink); }
@@ -94,6 +95,11 @@
 .tks-status { padding: 4px 14px 0; font-size: var(--fs-label); color: var(--nx-dim); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tks-status.is-bad { color: var(--bad-fg); }
 .tks-crow { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 8px 8px; }
+/* The row fits its box: in a narrow conversation column the tool's word
+   goes first, then the key hint - the buttons never drop to a second line. */
+.tks-compw { container-type: inline-size; }
+@container (max-width: 600px) { .tks-crow .tks-tool-word { display: none; } }
+@container (max-width: 470px) { .tks-crow .tks-hint { display: none; } }
 .tks-tool { height: 32px; min-width: 32px; padding: 0 7px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--nx-dim); font-size: var(--fs-body); font-weight: 500; cursor: pointer; }
 .tks-tool:hover:not(:disabled), .tks-tool[aria-pressed="true"], .tks-tool[aria-expanded="true"] { background: var(--nx-hover); color: var(--nx-ink); }
 .tks-tool:disabled { opacity: .5; cursor: default; }
@@ -115,11 +121,11 @@
 .tks-menu-sep { height: 1px; margin: 4px 6px; background: var(--nx-border2); }
 
 /* ── The details column: no boxes, hairlines between its parts ───────────── */
-.tks-det { flex: none; width: 284px; min-height: 0; overflow-y: auto; border-left: 1px solid var(--nx-border); padding: 20px 24px 28px 22px; font-size: var(--fs-body); }
+.tks-det { flex: none; width: 320px; min-height: 0; overflow-y: auto; border-left: 1px solid var(--nx-border); padding: 20px 24px 28px 22px; font-size: var(--fs-body); }
 .tks-f { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .tks-f.is-top { align-items: flex-start; }
 .tks-f.is-top > .tks-fl { padding-top: 9px; }
-.tks-fl { flex: none; width: 88px; font-size: var(--fs-label); color: var(--nx-dim); }
+.tks-fl { flex: none; width: 84px; font-size: var(--fs-label); color: var(--nx-dim); }
 .tks-fv { flex: 1; min-width: 0; font-weight: 500; color: var(--nx-ink); }
 .tks-fv.is-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 /* A field reads as its value - words, not a row of boxes. The picker's frame
@@ -146,6 +152,10 @@
 .tks-dl b { font-weight: 600; color: var(--nx-ink); }
 .tks-dl button { border: 0; background: transparent; padding: 0; font: inherit; color: var(--nx-dim); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--nx-border); text-underline-offset: 3px; }
 .tks-dl button:hover { color: var(--nx-ink); }
+.tks-dl .tks-dl-row { display: block; max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name in a picker stays on one line and ends in "..." - never two lines in a narrow column. */
+.tks-det .tks-fv button > span { min-width: 0; }
+.tks-det .tks-fv button > span > span { white-space: nowrap; text-align: left; }
 .tks-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; border: 0; background: transparent; padding: 6px 0; font-size: var(--fs-body); font-weight: 500; color: var(--nx-dim); cursor: pointer; }
 .tks-more:hover { color: var(--nx-ink); }
 .tks-more svg { transition: transform .13s; }
@@ -163,7 +173,7 @@
 .tks.is-pane .tks-state { font-size: var(--fs-body); margin-top: 6px; }
 .tks.is-pane .tks-msgs { padding: 18px 20px 8px; }
 .tks.is-pane .tks-compw { padding: 8px 20px 16px; }
-.tks.is-pane .tks-det { width: 264px; padding: 16px 18px 24px 18px; }
+.tks.is-pane .tks-det { width: 288px; padding: 16px 18px 24px 18px; }
 .tks.is-pane .tks-to, .tks.is-pane .tks-hint, .tks.is-pane .tks-tool-word { display: none; }
 .tks-details-toggle { display: none; }
 .tks.is-narrow .tks-details-toggle { display: inline-flex; }
