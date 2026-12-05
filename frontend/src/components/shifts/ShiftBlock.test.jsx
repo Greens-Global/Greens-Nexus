@@ -145,7 +145,7 @@ describe('ShiftBlock', () => {
 // One Place (Neil, 12/05/2026): on a card that is read (Workday's own shift),
 // the site's name opens its property; the planner's block stays one click target.
 describe('ShiftBlock - the site opens its property', () => {
-  const at = { ...shift, jobsite: 'ws-tem', jobsiteName: 'Temecula Yard' };
+  const at = { ...shift, jobsite: 'site-ws-tem', jobsiteName: 'Temecula Yard' };
   const index = { properties: [{ id: 'tem', name: 'Temecula Self Storage' }], byFacility: {}, byWorkSite: { 'ws-tem': 'tem' }, byMarketingSite: {}, byEntity: {} };
 
   it('links the site on a read-only card, and only when the site is a property the person may open', async () => {
@@ -155,12 +155,14 @@ describe('ShiftBlock - the site opens its property', () => {
     const seen = [];
     const on = (e) => seen.push(e.detail);
     window.addEventListener('nexus:navigate', on);
-    const view = render(<PlaceIndexProvider><ShiftBlock shift={at} /><ShiftBlock shift={{ ...at, id: 's2', jobsite: 'ws-other', jobsiteName: 'Elsinore Yard' }} /></PlaceIndexProvider>);
+    const view = render(<PlaceIndexProvider><ShiftBlock shift={at} /><ShiftBlock shift={{ ...at, id: 's2', jobsite: 'site-ws-other', jobsiteName: 'Elsinore Yard' }} /><ShiftBlock shift={{ ...at, id: 's3', jobsite: 'project-ws-tem', jobsiteName: 'Roof Job' }} /></PlaceIndexProvider>);
     const link = await view.findByRole('button', { name: 'Temecula Yard' });
     fireEvent.click(link);
     expect(seen).toEqual([{ view: 'property-asset', sub: 'a:tem:property' }]);
     expect(view.queryByRole('button', { name: 'Elsinore Yard' })).toBeNull();
     expect(view.getByText('Elsinore Yard')).toBeTruthy();
+    // A job is not a work site, whatever its id reads like.
+    expect(view.queryByRole('button', { name: 'Roof Job' })).toBeNull();
     window.removeEventListener('nexus:navigate', on);
     read.mockRestore();
   });

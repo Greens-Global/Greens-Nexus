@@ -30,6 +30,7 @@ import { AssetLocationMap, mapTargets } from './PropertyMapLink.jsx';
 import { PropertyTicketComposer } from '../maintenance/ticketMounts.jsx';
 import { MarketingLines, OnSiteLines, OpenMarketing, OpenOperations, OperationsLines, PlaceTasks } from './PlaceLines.jsx';
 import { TONE_COLOR } from '../shared/StatusBadge.jsx';
+import MentionedIn from '../../../components/MentionedIn';
 
 // The layout's only media rule: one column under 1100px. Scoped to this page's classes.
 const CSS = `
@@ -153,6 +154,12 @@ export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo
                 </RailBlock>
                 <ServiceAndPapers asset={asset} store={store} onTab={onTab} />
               </>
+            )}
+            {/* One Record Reference (12/05/2026): the notes, tasks and tickets that link to this
+                property with [[ - only places this person may open; no heading when there are none. */}
+            {isProperty && (
+              <MentionedIn refKey={`property:${asset.id}`}
+                frame={(title, body) => <RailBlock title={title}>{body}</RailBlock>} />
             )}
             <RecentChanges asset={asset} logs={store.logs} onGoTo={onGoTo} onTab={onTab} />
           </aside>

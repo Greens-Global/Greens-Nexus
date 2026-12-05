@@ -4119,3 +4119,9 @@ api.getFacilityPlaces = (ids) => req(`/facility-ops/places?ids=${encodeURICompon
 // and ledger entity each one is - what makes a place's name a link elsewhere.
 // Asset Management's own gate; lib/placeIndex.js reads a refusal as "no links".
 api.getPlaceIndex = () => cachedGet('/property-assets/place-index', 300_000);
+
+// One Record Reference (12/05/2026): the records a few words find, grouped by
+// kind, and each ref as its record is now (backend/record_kinds.py - every
+// kind answers by its own module's access rule).
+api.searchRecords = (q, kinds = [], limit = 5) => req(`/records/search?q=${encodeURIComponent(q)}&kinds=${encodeURIComponent((kinds || []).join(','))}&limit=${limit}`);
+api.resolveRecords = (refs = []) => req(`/records/resolve?refs=${encodeURIComponent((refs || []).join(','))}`);

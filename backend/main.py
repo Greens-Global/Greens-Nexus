@@ -6356,3 +6356,5 @@ from routers import place_connections as place_connections_router  # noqa: E402 
 app.include_router(place_connections_router.router)  # Settings > Companies > Property Connections: which property each Cubby facility, work site and deal is (Neil, 12/05/2026, One Place)
 app.include_router(place_connections_router.place_router)  # GET /property-assets/{id}/place: the property page's place lines (One Place, merge 2)
 app.include_router(place_connections_router.ops_place_router)  # GET /facility-ops/places: a facility's way out of Operations (One Place, merge 3)
+from routers import records as records_router  # noqa: E402 - no table: reads over record_kinds.py
+app.include_router(records_router.router)  # GET /records/search, /records/resolve: the one list of record kinds (Neil, 12/05/2026, One Record Reference)

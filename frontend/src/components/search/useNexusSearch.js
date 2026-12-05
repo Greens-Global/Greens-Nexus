@@ -15,6 +15,7 @@ import { formatDate } from '../../lib/datetime';
 import { visibleActions, findActions, runQuickAction } from '../../lib/quickCreate';
 import { api } from '../../api';
 import { useTableValue } from '../../tasks/tableCols';
+import { KIND, FOUND_KINDS, findRecords, openRecord, safeRef } from '../../lib/recordKinds';
 
 // ONE search for the whole app (Neil, Oct 14 2026). The header bar on every
 // module and the phone sheet both draw from this hook, so what a search
@@ -32,6 +33,11 @@ import { useTableValue } from '../../tasks/tableCols';
 //                ticket's leads the results), notes and boards (own and
 //                shared), the Documents library by title. Asked only of a
 //                module the person can open.
+//   Properties / Facilities / Vendors - every record kind the server finds
+//                by words (12/05/2026, One Record Reference: lib/recordKinds.js
+//                over GET /records/search), each answered by its own module's
+//                access rule. They LEAD: a place's name is typed to get to
+//                the place. People and Documents keep their own groups below.
 //   Items / Checkouts / Purchase Requests - from the data the app already
 //                holds in its contexts (local, instant).
 //   Links      - the company links and the person's Personal Links
@@ -190,7 +196,10 @@ function useQaEnabled(enabled) {
 const FAV_MAX = 12;
 const RECENT_MAX = 8;
 const EMPTY_SAVED = { favorites: [], recents: [] };
-const SAVED_ICON = { task: Check, job: HardHat, person: User, item: Package, checkout: ClipboardList, request: ShoppingCart, kb: BookOpen, page: LayoutDashboard, link: Link2, ticket: TicketToken, note: StickyNote, board: BoardIcon, document: FileText };
+// Record kinds the header asks the one list for: every found kind but the two it already groups itself.
+const HEADER_OWN = new Set(['person', 'document']);
+const RECORD_GROUPS = FOUND_KINDS.filter((k) => !HEADER_OWN.has(k));
+const SAVED_ICON = { ...Object.fromEntries(RECORD_GROUPS.map((k) => [k, KIND[k].icon])), task: Check, job: HardHat, person: User, item: Package, checkout: ClipboardList, request: ShoppingCart, kb: BookOpen, page: LayoutDashboard, link: Link2, ticket: TicketToken, note: StickyNote, board: BoardIcon, document: FileText };
 // What the store hands back is the person's own JSON: only well-formed entries count.
 const cleanTo = (to) => {
   if (!to || typeof to !== 'object') return null;
@@ -198,6 +207,7 @@ const cleanTo = (to) => {
   if (typeof to.person === 'string' && to.person.includes('@')) return { person: to.person.slice(0, 200), name: String(to.name || '').slice(0, 200) };
   if (typeof to.ticket === 'string' && to.ticket) return { ticket: to.ticket.slice(0, 100), view: to.view === 'tickets' ? 'tickets' : 'support' };
   if (typeof to.doc === 'string' && to.doc) return { doc: to.doc.slice(0, 120) };
+  if (typeof to.record === 'string' && safeRef(to.record)) return { record: to.record };
   if (typeof to.view === 'string' && /^[a-z0-9-]{1,40}$/i.test(to.view)) return { view: to.view, sub: typeof to.sub === 'string' ? to.sub.slice(0, 300) : undefined };
   if (typeof to.url === 'string' && /^https?:\/\//i.test(to.url)) return { url: to.url.slice(0, 2000), link: typeof to.link === 'string' ? to.link.slice(0, 40) : undefined };
   return null;
@@ -340,8 +350,10 @@ export function useNexusSearch(query, { enabled = true } = {}) {
     (t) => api.searchDocumentLibrary(t, 5));
   const directory = useSource(term, wantContent && !isExternal,
     (t) => api.getPeopleDirectory().then((r) => matchPeople(r, t)));
+  // Record kinds from the one list - the server answers each by its module's own rule.
+  const records = useSource(term, wantContent, (t) => findRecords(t, RECORD_GROUPS, 4));
   const searching = wantContent && (answer.term !== term || kbAnswer.term !== term || jobAnswer.term !== term
-    || !tickets.ready || !notes.ready || !docs.ready || !directory.ready);
+    || !tickets.ready || !notes.ready || !docs.ready || !directory.ready || !records.ready);
 
   const groups = useMemo(() => {
     if (!live) return [];
@@ -350,6 +362,15 @@ export function useNexusSearch(query, { enabled = true } = {}) {
     // A group's `note` is information ("and 4 more projects"); a "See all"
     // line is a ROW (more: true) so the keyboard reaches it too.
     const add = (key, label, rows, note = '') => { if (rows.length) out.push({ key, label, rows, note }); };
+
+    // Places and vendors first, one group per kind in the list's order.
+    for (const kind of RECORD_GROUPS) {
+      add(`rec-${kind}`, KIND[kind].plural, records.rows.filter((r) => r.kind === kind).map((r) => ({
+        key: r.key, Icon: KIND[kind].icon, title: r.title || `Untitled ${KIND[kind].label}`, detail: r.detail || '',
+        save: { kind, to: { record: r.key } },
+        run: () => openRecord(r.key, r),
+      })));
+    }
 
     const toTasks = (sub) => navigate('tasks', sub);
     // People: the Task module's answer as it came, then the directory's
@@ -520,7 +541,7 @@ export function useNexusSearch(query, { enabled = true } = {}) {
     if (tickets.rows[0]?.exact) lead('tickets');
     if (actions[0]?.starts) lead('actions');
     return out;
-  }, [live, q, query, term, screens, hits, kbRows, items, checkouts, requisitions, isManager, myEmail, canTasks, links, tickets.rows, notes.rows, docs.rows, directory.rows, onDesk, myRole, isExternal, myGrantedModules]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, q, query, term, screens, hits, kbRows, items, checkouts, requisitions, isManager, myEmail, canTasks, links, tickets.rows, notes.rows, docs.rows, directory.rows, records.rows, onDesk, myRole, isExternal, myGrantedModules]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Favorites and Recents ────────────────────────────────────────────────
   const [savedRaw, setSaved] = useTableValue('search', 'data', EMPTY_SAVED);
@@ -536,6 +557,8 @@ export function useNexusSearch(query, { enabled = true } = {}) {
       openTicket(to.ticket, to.view === 'tickets' && onDesk ? 'tickets' : 'support');
     } else if (to.doc) {
       openDocument(to.doc);
+    } else if (to.record) {
+      openRecord(to.record);
     } else if (to.url) {
       openSite(to.url, to.link);
     } else navigate(to.view, to.sub);

@@ -247,6 +247,29 @@ keep the diff minimal.
   Actions (`quickCreate.findActions`, run by the bolt's own `pick`). Each
   source reuses its module's access rule and fails quietly by itself; a new
   source never widens what a person could already open.
+- **One Record Reference (Neil, 12/05/2026, `backend/record_kinds.py`,
+  `frontend/src/lib/recordKinds.js`, plan
+  https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** A record is named
+  `<kind>:<id>` everywhere, and the kinds are ONE list, the same on the
+  server and in the browser (`test_record_kinds.py` keeps the two in step):
+  note, task, job, kb, ticket, property, facility, person, document, vendor.
+  That list feeds the [[ links, header search, Mentioned In and a From line.
+  A new kind = one `_add` in `record_kinds.py` (its `get`, and a `find` when
+  it has no search route of its own) and one row in `lib/recordKinds.js`
+  (name, icon, how it opens) - never a second pattern, a second "open this"
+  switch or a per-screen search. `GET /records/search` finds the kinds with a
+  `find`; `GET /records/resolve?refs=` names a record for a chip or a From
+  line. Each kind is read by ITS OWN MODULE'S access rule - a property by
+  Asset Management's, a facility by `ops_access.reach`, a person from the
+  curated directory (never for an outside guest), a document by the library's
+  rule, a vendor by the Accounting grant and the caller's entity access - and
+  a record the caller may not open is simply not there (no name, no "you may
+  not see this"). The PLACES a link is written in stay notes, tasks, tickets
+  and their comments (`record_links.py`); a link may POINT at any kind, and
+  Mentioned In (`components/MentionedIn.jsx`) now also stands on a job, a
+  Knowledge Base page and a property. A vendor opened from elsewhere lands on
+  its record in Accounting > Vendors (`nexus:open-vendor`, pending kind
+  `accounting-vendor`).
 - **Live tickets and kept replies** (11/13/2026): a ticket change pings
   `task_events` with `kind="ticket"` and nothing else (`ticket_events.py`,
   SessionLocal hooks in `database.py`, after commit, in a thread, one a

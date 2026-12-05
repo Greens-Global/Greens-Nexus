@@ -21,6 +21,8 @@ import { AvatarName } from '../../tasks/components';
 import { StatusLabel } from '../StatusLabel';
 import { WarnMark } from './warnMark';
 import { pill } from './dashboard/Bits';
+import { takePendingOpen } from '../../lib/pendingOpen';
+import { VENDOR_OPEN_EVENT, VENDOR_OPEN_KIND } from '../../lib/recordKinds';
 
 // A vendor's papers (Construction Round Two item 7, 11/05/2026): the same form
 // the job's Subs tab draws, on the vendor's own record - one row per VENDORID.
@@ -306,6 +308,28 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
       if (r.windowY) window.scrollTo(0, r.windowY);
     });
   }, [records, setPage]);
+
+  // One Record Reference (12/05/2026): a vendor opened from somewhere else - a
+  // [[ link, header search, a ticket - arrives as a note (this screen was still
+  // loading) or an event (it was already open). The record opens once the
+  // list is here; a vendor that is not on this person's list says so.
+  const [wanted, setWanted] = useState(() => takePendingOpen(VENDOR_OPEN_KIND) || '');
+  useEffect(() => {
+    const onOpen = (e) => {
+      takePendingOpen(VENDOR_OPEN_KIND);
+      const id = String(e?.detail?.id || '');
+      if (id) { setKind('vendor'); setSection('records'); setWanted(id); }
+    };
+    window.addEventListener(VENDOR_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(VENDOR_OPEN_EVENT, onOpen);
+  }, []);
+  useEffect(() => {
+    if (!wanted || kind !== 'vendor' || records === null || recState.loading) return;
+    const row = records.find((x) => String(x.id) === wanted);
+    setWanted('');
+    if (row) setOpened(row);
+    else if (!recState.error && !recState.notReady) setNotice(`Vendor ${wanted} is not on the list you can open.`);
+  }, [wanted, kind, records, recState, setOpened]);
 
   // Item 06 (Viral, 10/23: "if we write control F, it will open. Otherwise,
   // there is only one icon"): Ctrl+F opens the search on this list.

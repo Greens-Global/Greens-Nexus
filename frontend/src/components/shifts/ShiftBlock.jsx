@@ -83,6 +83,8 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
   // The site's name opens its property (One Place, 12/05/2026) on a card that
   // is read, not worked - the planner's block is one click target already.
   const places = usePlaces();
+  // A jobsite is "site-<work site id>" or "project-<job id>" (backend/jobsites.py); only a work site is a place.
+  const siteId = String(s.jobsite || '').startsWith('site-') ? s.jobsite.slice(5) : '';
   const slots = open ? Math.max(1, Number(s.openSlots) || 1) : 0;
   const warn = showConflicts && s.conflicts?.length > 0;
   // One word per kind of flag, at most two on the block ("+1" says more).
@@ -130,7 +132,7 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
           {parts.map((p, i) => <span key={i}>{i > 0 && sep}{p}</span>)}
         </div>
       )}
-      {s.jobsiteName && !compact && <div data-jobsite="" style={{ ...LINE, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, display: 'flex', alignItems: 'center', gap: 3 }}><MapPin size={9} style={{ flexShrink: 0 }} /><span style={LINE}>{interactive ? s.jobsiteName : <PlaceLink propertyId={places.forWorkSite(s.jobsite)}>{s.jobsiteName}</PlaceLink>}</span></div>}
+      {s.jobsiteName && !compact && <div data-jobsite="" style={{ ...LINE, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, display: 'flex', alignItems: 'center', gap: 3 }}><MapPin size={9} style={{ flexShrink: 0 }} /><span style={LINE}>{interactive ? s.jobsiteName : <PlaceLink propertyId={places.forWorkSite(siteId)}>{s.jobsiteName}</PlaceLink>}</span></div>}
       {sheet && act && <ActualSheet at={sheet} shift={s} actual={act} text={actText} onClose={() => setSheet(null)} />}
       {children}
     </div>

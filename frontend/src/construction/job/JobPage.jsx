@@ -34,6 +34,7 @@ import { useJobMoney } from '../lib/money';
 import { prefetchJob } from '../constructionOffline';
 import PageTrail, { useTrailCrumbs } from '../../components/PageTrail';
 import { formatHoursWords } from '../../lib/hoursText';
+import MentionedIn from '../../components/MentionedIn';
 
 const ScheduleTab = lazy(() => import('./ScheduleTab'));
 // Field and Closeout (11/03/2026, phase 3): each its own chunk, beyond the
@@ -269,6 +270,15 @@ function Overview({ project, onTab, money }) {
         </div>
       )}
       <SiteWeatherCard project={project} />
+      {/* One Record Reference (12/05/2026): the notes, tasks and tickets that link to this
+          job with [[ - only the ones this person may open, and nothing at all when none do. */}
+      <MentionedIn refKey={`job:${project.id}`} nameOf={(e) => personName(e, names)}
+        frame={(title, body) => (
+          <section aria-label="Mentioned In" data-job-mentions style={{ borderTop: '1px solid var(--border-color)', paddingTop: 14 }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{title}</h3>
+            {body}
+          </section>
+        )} />
       {filing && data?.property && (
         <Suspense fallback={<ModalLoading zIndex={4100} />}>
           <PropertyTicketComposer property={{ id: data.property.id, name: data.property.name }} onClose={() => { setFiling(false); reload(); }} />
