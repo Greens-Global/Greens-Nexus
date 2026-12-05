@@ -243,6 +243,7 @@ def _my_open_tickets(db: Session, user: dict, me: str, tz_offset_min: int = 0) -
     # Whose move a ticket I am WORKING is (Neil, 12/05/2026) - the facts the
     # Tickets list reads (frontend tickets/move.js is the one rule; nothing is
     # decided here): the desk's own needs-reply answer, from the public thread.
+    import ticket_followup
     from routers.tickets import _latest_comments, _needs_reply
     working = [t.id for t in rows if (t.assignee_email or "").lower() == me]
     public_latest = _latest_comments(db, internal_ok=False, ticket_ids=working) if working else {}
@@ -275,6 +276,8 @@ def _my_open_tickets(db: Session, user: dict, me: str, tz_offset_min: int = 0) -
             "working": (t.assignee_email or "").lower() == me,
             "needsReply": (t.assignee_email or "").lower() == me and _needs_reply(t, public_latest.get(t.id)),
             "approvalStatus": t.approval_status or "none",
+            # A parked ticket whose follow-up day has come (ticket_followup).
+            "followUpDue": ticket_followup.due(t),
             # navigate(view) then nexus:open-ticket {ticketId} - lib/openTarget.js.
             "view": view, "sub": "", "ticketId": t.id,
         })
