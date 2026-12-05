@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { api } from '../../../api';
-import { incomeStatement, incomeStatementWindow, isPl, isRevenue, plGroup, priorRange } from '../../../accounting/dashboard/model/ledger';
+import { incomeStatement, isPl, isRevenue, plGroup } from '../../../accounting/dashboard/model/ledger';
 import { monthLabel, monthsBetween, mShort, shiftKey } from '../../../accounting/dashboard/model/months';
 import { pctTxt } from '../../../accounting/dashboard/model/money';
 import { Dot, EmptyBox, Eyebrow, Footnote, LoadingBox, Meter, RTh, SERIES_2, mono, num, seriesColor, toneColor, useDashCols } from './Bits';
 import { Bars, Donut } from './Charts';
 import { useDash } from './DashContext';
 import { usePerf, useTrend } from './hooks';
-import { FOLD_COLORS, FOLD_MIN_SHARE, foldSmall, isAmaRow } from './foldSmall';
+import { FOLD_COLORS, FOLD_MIN_SHARE, breakdownRows, foldSmall, isAmaRow } from './foldSmall';
 import { useDashNav } from './nav';
 import { DrillFigure, useLineDrill, useStatementOpen, useWindow } from './LineDrill';
 
@@ -146,12 +146,10 @@ function useBreakdown(kind) {
   const amaCodes = useAmaCodes();
   return useMemo(() => {
     if (!ledger) return null;
-    const pick = (ls) => (kind === 'income' ? ls.filter((l) => l.actual > 0) : ls.filter((l) => l.actual < 0));
-    // Over the selected range; `prior` is the preceding run of the same length.
-    const cur = incomeStatementWindow(ledger, fromKey, period);
+    // Over the selected range, placed by account type (foldSmall.js); `prev` is the preceding run of the same length.
+    const { rows, hasPrev } = breakdownRows(ledger, fromKey, period, kind);
     const pk = shiftKey(period, 1);
-    const hasPrev = ledger.months.includes(priorRange(fromKey, period).to);
-    const rows = pick(cur).map((l) => ({ ...l, amt: Math.abs(l.actual), prev: hasPrev ? Math.abs(l.prior) : 0 })).sort((a, b) => b.amt - a.amt);
+    const sign = kind === 'income' ? 1 : -1;
     const tot = rows.reduce((t, r) => t + r.amt, 0);
     const ptot = rows.reduce((t, r) => t + r.prev, 0);
     // The accounts that stand on their own, each with its one color; the rest is Other.
@@ -159,7 +157,7 @@ function useBreakdown(kind) {
     const lead = [...fold.shown.map((r, i) => ({ ...r, color: i < FOLD_COLORS ? seriesColor(i) : TAIL_COLOR })), ...fold.pinned.map((r) => ({ ...r, color: AMA_COLOR, ama: true }))];
     const keys = monthsBetween(shiftKey(period, 5), period).filter((k) => ledger.months.includes(k));
     const trend = keys.map((k) => {
-      const ls = new Map(incomeStatement(ledger, k).map((l) => [l.id, Math.abs(l.actual)]));
+      const ls = new Map(incomeStatement(ledger, k).map((l) => [l.id, sign * l.actual]));
       const o = { label: monthLabel(k) };
       let other = 0;
       for (const [id, v] of ls.entries()) { const a = ledger.accounts.get(id); if (!a || !isPl(a)) continue; if ((kind === 'income') !== isRevenue(a)) continue; if (!lead.some((t) => t.id === id)) other += v; }
@@ -167,7 +165,7 @@ function useBreakdown(kind) {
       o.other = other;
       return o;
     });
-    return { rows, lead, other: fold.other, tot, ptot, ch: ptot ? (tot - ptot) / ptot : null, trend, pk: fromKey === period && ledger.months.includes(pk) ? pk : null, hasPrev };
+    return { rows, lead, other: fold.other, tot, ptot, ch: ptot > 0 ? (tot - ptot) / ptot : null, trend, pk: fromKey === period && ledger.months.includes(pk) ? pk : null, hasPrev };
   }, [ledger, period, fromKey, kind, amaCodes]);
 }
 
@@ -189,8 +187,10 @@ function Breakdown({ kind }) {
   if (!d.rows.length) return <EmptyBox title={kind === 'income' ? 'No income for this scope and month.' : 'No expenses for this scope and month.'} />;
   const inc = kind === 'income';
   const chGood = d.ch == null ? true : inc ? d.ch >= 0 : d.ch <= 0;
-  const mx = d.rows[0].amt || 1;
-  const groups = ['Cost of Revenue', 'Operating Expenses', 'Other'].map((g) => ({ g: g === 'Other' ? 'Interest & Depreciation' : g, v: d.rows.filter((r) => plGroup(r.account) === g).reduce((t, r) => t + r.amt, 0) })).filter((x) => x.v > 0);
+  const mx = Math.max(...d.rows.map((r) => Math.abs(r.amt))) || 1;
+  // % of the side's total; a side that nets to nothing or less has no meaningful share.
+  const share = (v) => (d.tot > 0 ? pctTxt(v / d.tot, 0) : '-');
+  const groups = ['Cost of Revenue', 'Operating Expenses', 'Other'].map((g) => ({ g: g === 'Other' ? 'Interest & Depreciation' : g, v: d.rows.filter((r) => plGroup(r.account) === g).reduce((t, r) => t + r.amt, 0) })).filter((x) => Math.abs(x.v) >= 0.005);
   const otherName = inc ? 'Other Income' : 'Other Expenses';
   const diffCell = (cur, prev) => {
     if (!prev) return <td style={{ ...num, color: 'var(--text-muted)' }}>-</td>;
@@ -206,16 +206,17 @@ function Breakdown({ kind }) {
           <button type="button" onClick={() => nav('ama')} style={{ marginLeft: 8, border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)' }}>Waiting on the accountant - Open AMA</button>
         ) : null}
       </td>
-      <td><Meter height={6} segments={[{ share: r.amt / mx, color: inner ? OTHER_COLOR : color }]} /></td>
-      <td style={num}><DrillFigure onOpen={() => drill(r)}>{m(r.amt, { report: true })}</DrillFigure></td>
-      <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{pctTxt(r.amt / d.tot, 0)}</td>
+      <td><Meter height={6} segments={[{ share: Math.abs(r.amt) / mx, color: inner ? OTHER_COLOR : color }]} /></td>
+      <td style={num}>{r.amt ? <DrillFigure onOpen={() => drill(r)}>{m(r.amt, { report: true })}</DrillFigure> : <span style={{ color: 'var(--text-muted)' }}>-</span>}</td>
+      <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{share(r.amt)}</td>
       <td style={{ ...num, color: 'var(--text-muted)' }}>{r.prev ? <DrillFigure onOpen={() => drill(r, { monthsAgo: back })}>{m(r.prev, { report: true })}</DrillFigure> : '-'}</td>
       {diffCell(r.amt, r.prev)}
     </tr>
   );
   const o = d.other;
   const otherLine = o ? { gl: '', name: `${otherName} (${o.rows.length} accounts)`, gls: o.rows.map((r) => r.gl) } : null;
-  const slices = [...d.lead.map((r) => ({ name: r.name, value: r.amt, color: r.color })), ...(o ? [{ name: otherName, value: o.amt, color: OTHER_COLOR }] : [])];
+  // A ring draws parts of a whole: a credit (negative) row is in the table and the total, not a slice.
+  const slices = [...d.lead.map((r) => ({ name: r.name, value: r.amt, color: r.color })), ...(o ? [{ name: otherName, value: o.amt, color: OTHER_COLOR }] : [])].filter((x) => x.value > 0);
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 24 }}>
@@ -229,7 +230,7 @@ function Breakdown({ kind }) {
             </>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
-              {groups.map((g) => <div key={g.g} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>{g.g}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}><span style={{ fontWeight: 600 }}>{m(g.v)}</span><span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>{pctTxt(g.v / d.tot, 0)}</span></span></div>)}
+              {groups.map((g) => <div key={g.g} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>{g.g}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}><span style={{ fontWeight: 600 }}>{m(g.v)}</span><span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>{share(g.v)}</span></span></div>)}
             </div>
           )}
         </div>
@@ -251,9 +252,9 @@ function Breakdown({ kind }) {
                     {open ? <ChevronUp size={14} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />}
                   </button>
                 </td>
-                <td><Meter height={6} segments={[{ share: o.amt / mx, color: OTHER_COLOR }]} /></td>
+                <td><Meter height={6} segments={[{ share: Math.abs(o.amt) / mx, color: OTHER_COLOR }]} /></td>
                 <td style={num}><DrillFigure onOpen={() => drill(otherLine)} title={`See the ledger lines of the ${o.rows.length} accounts`}>{m(o.amt, { report: true })}</DrillFigure></td>
-                <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{pctTxt(o.amt / d.tot, 0)}</td>
+                <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{share(o.amt)}</td>
                 <td style={{ ...num, color: 'var(--text-muted)' }}>{o.prev ? <DrillFigure onOpen={() => drill(otherLine, { monthsAgo: back })} title={`See the ledger lines of the ${o.rows.length} accounts`}>{m(o.prev, { report: true })}</DrillFigure> : '-'}</td>
                 {diffCell(o.amt, o.prev)}
               </tr>
@@ -272,7 +273,9 @@ function Breakdown({ kind }) {
           </div>
         </div>
       ) : null}
-      <Footnote>{inc ? 'Entity figures are revenue posted against each Intacct location; income with no location is corporate.' : 'Includes cost of revenue, operating expenses, interest and depreciation. Increases show in red.'}</Footnote>
+      <Footnote>{inc
+        ? 'Revenue and other income accounts, as on the Income Statement: a return or concession shows in parentheses and lowers income. Entity figures are revenue posted against each Intacct location; income with no location is corporate.'
+        : 'Cost of revenue, operating expenses, interest and depreciation, as on the Income Statement: a refund or credit shows in parentheses and lowers expenses. Increases show in red.'}</Footnote>
     </div>
   );
 }
