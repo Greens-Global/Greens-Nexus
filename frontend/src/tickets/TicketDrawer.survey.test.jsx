@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 
-// The requester's Confirm Resolution is held like any other edit; Done asks
-// how satisfied they are, and the answer then sits at the top of Overview
-// (Oct 1).
+// The requester's Confirm Resolution asks how satisfied they are (Oct 1), and
+// the answer then sits with the resolution at the end of the thread. On the
+// 12/05/2026 screen nothing is held for a Done: the question comes up the
+// moment Confirm Resolution is pressed, the rating and the close save in one
+// go, and the ticket stays on screen.
 
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
@@ -32,15 +34,12 @@ const { TicketDrawer } = await import('./TicketsView');
 
 afterEach(() => { cleanup(); updateTicket.mockClear(); current = RESOLVED; globalThis.__surveyLevel = undefined; });
 
-describe('Confirm Resolution asks for a satisfaction survey on Done', () => {
-  it('holds the confirm, then Done opens the survey, which saves the rating and closes', async () => {
+describe('Confirm Resolution asks for a satisfaction survey', () => {
+  it('opens the survey at once, which saves the rating and the close in one go', async () => {
     const onClose = vi.fn();
     render(<TicketDrawer ticketId="t1" onClose={onClose} />);
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Confirm Resolution/ }));
-    expect(updateTicket).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /Resolution Confirmed/ })).toBeTruthy();
-
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
     expect(updateTicket).not.toHaveBeenCalled();
     expect(screen.getByText('How Satisfied Are You?')).toBeTruthy();
 
@@ -53,25 +52,26 @@ describe('Confirm Resolution asks for a satisfaction survey on Done', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Submit and Close Ticket' })); });
     expect(updateTicket).toHaveBeenCalledTimes(1);
     expect(updateTicket).toHaveBeenCalledWith('t1', expect.objectContaining({ status: 'closed', csatRating: 4 }));
-    expect(onClose).toHaveBeenCalled();
+    // The question is gone and the ticket is still on screen.
+    expect(screen.queryByRole('button', { name: 'Submit and Close Ticket' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('clicking Confirm Resolution again undoes it, and Done then just closes', async () => {
+  it('backing out of the survey saves nothing and leaves the ticket Resolved', async () => {
     const onClose = vi.fn();
     render(<TicketDrawer ticketId="t1" onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: /Confirm Resolution/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Resolution Confirmed/ }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
     expect(screen.queryByText('How Satisfied Are You?')).toBeNull();
     expect(updateTicket).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Confirm Resolution/ })).toBeTruthy();
   });
 
   it('asks a manager too when it is their own ticket someone else worked', async () => {
     globalThis.__surveyLevel = 3;
     render(<TicketDrawer ticketId="t1" onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Confirm Resolution/ }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
     expect(screen.getByText('How Satisfied Are You?')).toBeTruthy();
     expect(updateTicket).not.toHaveBeenCalled();
   });
@@ -86,7 +86,7 @@ describe('Confirm Resolution asks for a satisfaction survey on Done', () => {
     expect(screen.getByText(/if the problem is back, submit a new ticket/)).toBeTruthy();
   });
 
-  it('shows the survey result at the top of Overview once rated', () => {
+  it('shows the survey result with the resolution once rated', () => {
     current = RATED;
     render(<TicketDrawer ticketId="t1" onClose={vi.fn()} />);
     const card = screen.getByTestId('satisfaction-card');

@@ -63,13 +63,25 @@ describe('buildTicketTourSteps', () => {
     // The same queue strip renders on desktop and phone (10/31/2026), so the
     // copy names the queues; a phone step must not say "click a row".
     const desk = build({ isMobile: false });
-    expect(desk[0].body).toMatch(/Needs Reply is where a day starts/);
-    expect(desk[desk.length - 1].body).toMatch(/Needs Reply, Unassigned or Mine/);
+    // Mine leads since 12/05/2026 (Neil): the tour starts and ends there.
+    expect(desk[0].title).toBe('Mine is where a day starts');
+    expect(desk[0].body).toMatch(/Your Move needs you now/);
+    expect(desk[desk.length - 1].body).toMatch(/in Mine, working down Your Move/);
     const phone = build({ isMobile: true });
-    expect(phone[0].body).toMatch(/Needs Reply is where a day starts/);
+    expect(phone[0].title).toBe('Mine is where a day starts');
     for (const step of phone) {
       expect(step.body).not.toMatch(/My Requests|Assigned to Me|Click a row|click Status/);
     }
+  });
+
+  it('says once what changed, and leaves no reader looking for Done', () => {
+    const steps = build();
+    const changed = steps.find((s) => s.title === 'What Changed');
+    expect(changed).toBeTruthy();
+    expect(changed.target).toBeNull();
+    expect(changed.body).toMatch(/no Done button/);
+    expect(changed.body).toMatch(/two business days/);
+    for (const step of steps) expect(step.body).not.toMatch(/live under Done/);
   });
 
   it('resets the queue and view before pointing at a screen', () => {
@@ -80,7 +92,7 @@ describe('buildTicketTourSteps', () => {
     const steps = buildTicketTourSteps({ setQueue, setView, isMobile: false });
     const first = steps[0];
     first.before();
-    expect(setQueue).toHaveBeenCalledWith('needs_reply');
+    expect(setQueue).toHaveBeenCalledWith('mine');
     expect(setView).toHaveBeenCalledWith('list');
   });
 });

@@ -1074,7 +1074,9 @@ h1,h2,h3,h4,h5,h6,
    .top-header) so height:100% cascades correctly through the module. */
 /* --nx-announce-h: the weekly New Feature bar's height while it shows
    (components/FeatureBanner.jsx), 0 otherwise. */
-.viewport-flush { padding: 0; overflow: hidden; display: flex; flex-direction: column; height: calc(100vh - 64px - var(--nx-announce-h, 0px)); }
+/* --nx-notice-h: the yellow priority notice's height while it stands in the
+   page above the module (components/PriorityBar.jsx), 0 otherwise. */
+.viewport-flush { padding: 0; overflow: hidden; display: flex; flex-direction: column; height: calc(100vh - 64px - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); }
 /* A phone: dvh (the part of the page on screen, as .nx-modal-sheet does), and
    the room .main-content keeps at its foot for the bottom tab bar, a .fab or
    the Time Clock capsule (the "content must never hide behind the bar" rule
@@ -1082,10 +1084,10 @@ h1,h2,h3,h4,h5,h6,
    that 64px under it, so Tasks stood 72px taller than the screen and the page
    scrolled behind the module. */
 @media (max-width: 900px) {
-  .viewport-flush { height: calc(100dvh - 64px - var(--nx-announce-h, 0px)); }
+  .viewport-flush { height: calc(100dvh - 64px - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); }
   .mobile-nav ~ .main-content .viewport-flush,
   .main-content:has(.fab) .viewport-flush,
-  body:has(.tc-capsule) .viewport-flush { height: calc(100vh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px)); height: calc(100dvh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px)); }
+  body:has(.tc-capsule) .viewport-flush { height: calc(100vh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); height: calc(100dvh - 128px - env(safe-area-inset-bottom) - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px)); }
 }
 /* Two classes (0,2,0) so this wins over every single-class `.viewport { padding: … }`
    rule regardless of source order - there are seven of them across the responsive
@@ -11890,3 +11892,116 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
   .top-header, .top-header .header-left, .top-header .header-right { gap: 6px; }
   .top-header .header-brand { letter-spacing: .08em; font-size: 12px; padding: 8px 0 8px .08em; }
 }
+
+/* ── Tickets: whose move (Neil, 12/05/2026, tickets/MoveList.jsx) ──────────
+   Mine and Unassigned as people and sentences. The 11/17 look: no card, no
+   pill, no colored bar - rows parted by hairlines, a state as words, and ONE
+   soft wash on the row under the pointer or the keyboard. Motion is the
+   house's: background and opacity only, ease-out, nothing loops. */
+.tk-move { max-width: 1160px; }
+/* A phone's page gutter is zero (the shared .nx-gutter rule), so the list
+   brings its own sides - the same 16px the phone's other lists read at. */
+.tk-move.is-phone { padding: 10px 16px 0; }
+/* Reports reads on the page too (no cards), so it needs the same sides. */
+@media (max-width: 640px) { .tk-report { padding: 10px 16px 0; } }
+.tk-move-say { padding-bottom: 2px; }
+.tk-move-phrase {
+  border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--nx-ink); font-weight: 500;
+  cursor: pointer; text-decoration: underline; text-decoration-color: var(--nx-border); text-decoration-thickness: 1px;
+  text-underline-offset: 3px; border-radius: 3px; transition: text-decoration-color .14s var(--ease-out, ease-out);
+}
+.tk-move-phrase:hover { text-decoration-color: var(--nx-faint); }
+.tk-move-phrase[aria-pressed="true"] { font-weight: 600; text-decoration-color: var(--nx-ink); }
+.tk-move-phrase:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+
+.tk-move-head {
+  display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 20px 0 7px;
+  font-weight: 650; letter-spacing: -0.005em; color: var(--nx-ink); border-bottom: 1px solid var(--nx-border);
+}
+.tk-move-head em { font-style: normal; font-weight: 400; color: var(--nx-faint); margin-left: auto; letter-spacing: 0; }
+
+.tk-move-row {
+  position: relative; display: grid; grid-template-columns: 8px 34px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
+  padding: 9px 12px 9px 8px; margin: 0 -12px 0 -8px; border-radius: 10px;
+  transition: background-color .12s var(--ease-out, ease-out);
+}
+/* The hairline between rows is drawn inside the row's margins, so it lines up
+   with the group's own rule above it; the washed row and the one over it drop theirs. */
+.tk-move-row::before { content: ""; position: absolute; left: 8px; right: 12px; bottom: 0; height: 1px; background: var(--nx-border2); }
+.tk-move-row.is-compact::before { right: 10px; }
+.tk-move-row.is-phone::before { left: 12px; right: 0; }
+.tk-move-row.is-compact { grid-template-columns: 8px 30px minmax(0, 1fr) auto; column-gap: 10px; padding: 10px 10px 10px 8px; margin: 0 -10px 0 -8px; }
+/* The unread dot sits in the page's own margin, so the faces line up under
+   the headings. */
+.tk-move-row.is-phone { grid-template-columns: 12px 36px minmax(0, 1fr); column-gap: 0; align-items: start; padding: 13px 0; margin: 0 0 0 -12px; border-radius: 0; }
+.tk-move-row.is-phone > :nth-child(3) { padding-left: 12px; }
+.tk-move-dot { width: 7px; height: 7px; border-radius: 50%; justify-self: center; }
+.tk-move-row.is-phone .tk-move-dot { margin-top: 15px; justify-self: start; margin-left: 1px; }
+.tk-move-open {
+  display: block; width: 100%; border: 0; background: none; padding: 0; margin: 0; text-align: left; cursor: pointer;
+  letter-spacing: -0.006em; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none;
+}
+/* The title is the row's one way in: its hit area is the whole row. */
+.tk-move-open::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.tk-move-why { margin-top: 2px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-move-row.is-phone .tk-move-open,
+.tk-move-row.is-phone .tk-move-why { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.tk-move-row.is-phone .tk-move-why { margin-top: 3px; }
+.tk-move-end { display: flex; align-items: center; gap: 16px; padding-left: 16px; white-space: nowrap; }
+.tk-move-row.is-compact .tk-move-end { padding-left: 8px; gap: 10px; }
+.tk-move-qa, .tk-move-trail { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; }
+.tk-move-trail { gap: 8px; }
+.tk-move-qa { display: none; }
+
+.tk-move-row[data-focused="true"], .tk-move-row[data-open="true"], .tk-move-row:has(.tk-move-open:focus-visible) { background: var(--nx-hover); }
+.tk-move-row[data-focused="true"]::before, .tk-move-row[data-open="true"]::before, .tk-move-row:has(.tk-move-open:focus-visible)::before,
+.tk-move-row:has(+ .tk-move-row[data-focused="true"])::before, .tk-move-row:has(+ .tk-move-row[data-open="true"])::before,
+.tk-move-row:has(+ .tk-move-row .tk-move-open:focus-visible)::before { background: transparent; }
+.tk-move-row[data-focused="true"] .tk-move-qa, .tk-move-row:focus-within .tk-move-qa { display: flex; }
+.tk-move-row:has(.tk-move-open:focus-visible) { box-shadow: inset 0 0 0 2px var(--wk-brand); }
+@media (hover: hover) {
+  .tk-move-row:hover { background: var(--nx-hover); }
+  .tk-move-row:hover::before, .tk-move-row:has(+ .tk-move-row:hover)::before { background: transparent; }
+  .tk-move-row:hover .tk-move-qa { display: flex; }
+}
+
+.tk-move-ib {
+  width: 32px; height: 32px; display: inline-grid; place-items: center; padding: 0; cursor: pointer;
+  border: 1px solid var(--nx-border); border-radius: 9px; background: var(--nx-surface); color: var(--nx-dim);
+  transition: color .12s var(--ease-out, ease-out), border-color .12s var(--ease-out, ease-out);
+}
+.tk-move-ib:hover { color: var(--nx-ink); border-color: var(--nx-faint); }
+.tk-move-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--nx-border); border-radius: 9px; background: var(--nx-surface); color: var(--nx-ink); font-weight: 600; line-height: 1;
+  transition: background-color .12s var(--ease-out, ease-out), border-color .12s var(--ease-out, ease-out);
+}
+.tk-move-btn:hover { border-color: var(--nx-faint); }
+.tk-move-btn.is-primary { background: var(--nx-primary); border-color: var(--nx-primary); color: #fff; }
+.tk-move-btn.is-primary:hover { filter: brightness(.94); }
+.tk-move-ib:focus-visible, .tk-move-btn:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.tk-move-row.is-phone .tk-move-btn { height: 40px; padding: 0 14px; border-radius: 10px; }
+
+.tk-move-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0 4px; flex-wrap: wrap; }
+.tk-move-keys { display: flex; align-items: center; gap: 16px; margin-left: auto; border: 0; background: none; padding: 2px 0; color: var(--nx-faint); cursor: pointer; border-radius: 6px; }
+.tk-move-week { border: 0; background: none; padding: 2px 0; color: var(--nx-faint); cursor: pointer; border-radius: 6px; text-align: left; }
+.tk-move-week:hover { color: var(--nx-dim); text-decoration: underline; text-underline-offset: 3px; }
+.tk-move-week:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.tk-move-keys:hover { color: var(--nx-dim); }
+.tk-move-keys:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.tk-move-keys kbd, .tk-keys kbd {
+  display: inline-block; min-width: 18px; padding: 1px 5px; margin-right: 2px; text-align: center; box-sizing: border-box;
+  font: 600 11px/1.5 'Inter', sans-serif; color: var(--nx-dim); background: var(--nx-surface);
+  border: 1px solid var(--nx-border); border-bottom-width: 2px; border-radius: 5px;
+}
+@media (hover: none) { .tk-move-keys { display: none; } }
+
+/* The assign picker (tickets/AssignPicker.jsx): one of the three raised
+   surfaces the desk has (the ticket, the reply box, a menu). */
+.tk-assign { width: 328px; max-width: calc(100vw - 24px); padding: 8px; box-sizing: border-box; background: var(--nx-surface);
+  border: 1px solid var(--nx-border); border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.06), 0 18px 44px -10px rgba(16,24,40,.28); }
+.tk-assign-row { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 9px; border: 0; border-radius: 9px;
+  background: none; text-align: left; cursor: pointer; color: var(--nx-ink); }
+.tk-assign-row[data-on="true"], .tk-assign-row:hover { background: var(--nx-hover); }
+.tk-assign-row:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: -2px; }
+.tk-assign .tk-assign-input, .tk-assign .tk-assign-input:focus, .tk-assign .tk-assign-input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }

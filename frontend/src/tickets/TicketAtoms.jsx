@@ -118,7 +118,7 @@ export function TicketPeopleMultiSelect({ value, onChange, options, placeholder 
     },
   });
   const pickTeam = (next, adding) => { onChange(next); if (adding) { setQ(''); queryRef.current?.focus(); } };
-  const caption = (text) => <div style={{ padding: '9px 12px 4px', fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: NX.faint }}>{text}</div>;
+  const caption = (text) => <div style={{ padding: '9px 12px 4px', fontSize: 12, fontWeight: 600, color: NX.faint }}>{text}</div>;
   const row = (o, keyPrefix, navIndex) => {
     const on = picked.includes(o.id);
     return (

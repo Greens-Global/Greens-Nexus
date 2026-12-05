@@ -1,20 +1,32 @@
-// TicketDrawer - split out of TicketsView.jsx (Oct 2026); the code below
-// moved verbatim, see TicketsView.jsx for the module overview.
+// TicketDrawer - the open ticket. Split out of TicketsView.jsx (Oct 2026).
+//
+// On a COMPUTER (the popup and the desk's side pane) it is the ticket screen
+// Neil approved 12/05/2026: the conversation on the left with ONE reply box
+// (Reply / Internal Note / Resolve - TicketComposer.jsx), the details in a
+// column on the right, every field saving the moment it changes. No tab
+// strip, no footer row, no Done: the rest of the old footer lives in the
+// header's "..." menu.
+// On a PHONE it is TicketPhoneCard.jsx, exactly as before: edits are held and
+// go out as one save (Send / Save Changes / Done).
+// This file holds every permission and every save for both.
 import { crisisCheck, textOf } from '../lib/crisisSupport';
 import { useMemo, useEffect, useRef, useState } from 'react';
-import { Plus, Pencil, Trash2, CheckCircle2, ClipboardList, Paperclip, MessageSquare, History, ArrowUp, MousePointer2, Lock, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Pencil, CheckCircle2, ArrowUp, MousePointer2, Lock, X, ChevronLeft, ChevronRight, MoreHorizontal, Link2, Check, PanelRight } from 'lucide-react';
 import { api } from '../api';
 import { useTasks } from '../tasks/TasksContext';
 import { useRole } from '../contexts/RoleContext';
 import LiveView from '../components/LiveView';
-import { richBodyHtml, externalizeInlineImages } from '../tasks/lib';
+import { externalizeInlineImages } from '../tasks/lib';
 import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
 import { setOpenTicketId, clearOpenTicketId } from './recordingDraft';
-import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion } from './ticketDrafts';
-import { NX, FONT, chip, btn, input as inputStyle } from '../tasks/theme';
+import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion, toLane, afterSent, hasParked } from './ticketDrafts';
+import { NX, FONT, chip, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
 import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
-import { Avatar, PriorityChip, Modal, PersonSelect, usePeople, useIsMobile } from '../tasks/components';
+import { Avatar, Modal, DateField, usePeople, useIsMobile } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
+import AnchoredMenu from '../components/AnchoredMenu';
+import HoldButton from '../ui/HoldButton';
+import { formatDate } from '../lib/datetime';
 import { dialog as appDialog } from '../ui/dialog';
 import {
   fmtDate, TICKET_TYPE_META, TICKET_TYPE_ORDER, TYPE_FIELDS,
@@ -30,7 +42,7 @@ import {
 // The help topic's optional "Which one?" level (Neil, Oct 1 2026).
 import { HELP_SUBTOPIC_KEY, helpWithLabel } from './ticketMeta';
 import {
-  TypeFieldInput, SlaBadge, FirstResponseIndicator, TicketStatusChip, TicketSelect, TicketPeopleMultiSelect,
+  TypeFieldInput, SlaBadge, FirstResponseIndicator, TicketSelect, TicketPeopleMultiSelect,
 } from './TicketAtoms';
 import TicketOpening, { TicketNotFound } from './TicketOpening';
 import { PropertySelect } from './PropertySelect';
@@ -38,7 +50,6 @@ import { TicketPropertyDetail } from './TicketPropertyFields';
 import { TicketMapSpotCard } from './TicketMapSpot';
 import { uploadTicketEvidence } from './evidenceUpload';
 import { groupTakesProperty } from './propertyMeta';
-import { MobileAssignField } from './TicketAssignSheet';
 import { useTicketAccess } from './ticketAccess';
 import { TicketEquipment } from './TicketEquipment';
 import { TicketAiSummary, DrawerSuggestedTopic } from './TicketAi';
@@ -47,14 +58,14 @@ import {
   statusOptions, priorityOptions, typeIntakeOptions,
   serviceAreaOptions,
   attachFailed, hasRichText, useCollaboratorExtras, collaboratorOptions,
-  needsResolution, readOnlyFieldValue,
+  needsResolution, readOnlyFieldValue, textToHtml,
 } from './ticketViewShared';
 import { HelpTopicField } from './HelpTopicField';
-import { ApprovalChip, ApprovalPanel } from './TicketApproval';
+import { ApprovalPanel } from './TicketApproval';
 import { TicketActionDialog } from './TicketActionDialog';
 import { TicketTasks, TicketLinks, SatisfactionCard, CsatWidget } from './TicketDrawerCards';
 import { TicketConversation } from './TicketConversation';
-import { STOP_VOICE_FIRST } from '../lib/voice';
+import AssignPicker from './AssignPicker';
 import { TicketAttachments } from './TicketAttachments';
 import { TicketActivity } from './TicketActivity';
 import TicketJobAction from './TicketJobAction';
@@ -62,6 +73,14 @@ import TicketWarranties from './TicketWarranties';
 import TicketKudos, { kudosOffered } from './TicketKudos';
 import TicketBuildAction from './TicketBuildAction';
 import TicketPhoneCard from './TicketPhoneCard';
+import { TicketThread } from './TicketThread';
+import { TicketComposer } from './TicketComposer';
+import { TicketSentence, useMinuteClock } from './TicketHeaderLine';
+import {
+  DetailField, DueBlock, RequesterBlock, SolvedBefore, MoreToggle, useTicketContext,
+  followUpDay, followUpIso, followUpWords,
+} from './TicketDetails';
+import './ticketScreen.css';
 import MentionedIn from '../components/MentionedIn';
 
 // The drawer's Help With field: a pick saves at once, a typed "Other" answer
@@ -87,37 +106,34 @@ function DrawerHelpTopic({ value, deptName, onCommit, subValue = '', onCommitSub
   );
 }
 
-// The drawer's frame (Oct 31 2026). As a popup it is the shared Modal; as a
-// pane (`inline`, the desk's side pane) it is the same header / scrolling
-// body / footer as a plain column that fills whatever the caller gives it -
+// The computer's frame (12/05/2026). As a popup it is the shared Modal - the
+// 60% sheet from the right - with the ticket's own header in the Modal's
+// header slot; as a pane (`inline`, the desk's side pane) it is the same
+// header and body as a plain column that fills whatever the caller gives it:
 // no overlay, no Escape layer of its own (the desk owns Escape there), no
-// dialog role. `nav` is the Previous / Next pair: in the pane it sits in the
-// header beside Close; in the popup, whose header is the Modal's, it leads
-// the body so it is in the same corner of the eye.
-function DrawerShell({ inline, title, nav, onClose, footer, children }) {
+// dialog role. `header(titleId, requestClose)` draws the header; `rootRef`
+// is measured to know when the screen is too narrow for two columns.
+function DeskShell({ inline, header, onClose, rootRef, className, children }) {
   if (!inline) {
     return (
-      <Modal title={title} onClose={onClose} footer={footer}>
-        {nav && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>{nav}</div>}
-        {children}
+      <Modal title="Ticket" onClose={onClose} header={header} bodyStyle={{ padding: 0, overflow: 'hidden' }}>
+        <div ref={rootRef} className={className} data-testid="ticket-screen">{children}</div>
       </Modal>
     );
   }
   return (
-    <div data-testid="ticket-drawer" style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, background: NX.surface, fontFamily: FONT, color: NX.ink }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: `1px solid ${NX.border2}`, flexShrink: 0 }}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: NX.ink, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
-        {nav}
-        <button type="button" onClick={onClose} style={{ ...btn('ghost'), padding: 6, borderRadius: 8 }} aria-label="Close"><X size={18} /></button>
-      </div>
-      <div className="nx-scroll" style={{ padding: 20, overflowY: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{children}</div>
-      {footer && (
-        <div style={{ padding: '12px 20px', borderTop: `1px solid ${NX.border2}`, background: NX.surface2, flexShrink: 0,
-          display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>{footer}</div>
-      )}
+    <div ref={rootRef} className={className} data-testid="ticket-drawer" data-layout="desk">
+      {header(undefined, onClose)}
+      {children}
     </div>
   );
 }
+
+const lower = (s) => String(s || '').trim().toLowerCase();
+const firstNameOf = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+const sameValue = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+// The reply box's modes; `initialMode` 'wait' is Reply with the cursor in it.
+const startMode = (m) => (m === 'note' || m === 'resolve' ? m : 'reply');
 
 // Exported so the Support page (requester-facing, no module grant needed -
 // see views/Support.jsx) can mount this exact drawer directly, the same way
@@ -129,19 +145,28 @@ function DrawerShell({ inline, title, nav, onClose, footer, children }) {
 // module for someone without the desk grant.
 // `startEditing` opens straight into the title/description editor - the
 // Support list's pencil (Neil, Sep 30) lands here.
-// `inline` (Oct 31 2026): the desk's side pane - see DrawerShell. `onPrev` /
+// `inline` (Oct 31 2026): the desk's side pane - see DeskShell. `onPrev` /
 // `onNext`: when either is given (null = nothing to step to) the header shows
 // Previous / Next, and the [ and ] keys step while nobody is typing; the
 // caller decides the order (the list's) and asks about unsaved edits first.
-// `navPosition` ({ index, total }, optional): where this ticket sits in the
-// caller's order - the phone card says "3 of 12" beside Previous / Next.
+// `navPosition` ({ index, total }, optional, index counted from 1): where this ticket sits in the
+// caller's order - "3 of 12" beside Previous / Next.
+// `initialTab`: 'conversation' is the thread (where a computer always opens);
+// 'attachments' / 'activity' open More Details and bring that part into view.
+// `initialMode` ('reply' | 'note' | 'resolve' | 'wait', optional): the reply
+// box starts in that mode with the cursor in it ('wait' = Reply; nothing is
+// sent by itself). Ignored when the person may not do that.
+// `nextTicket` ({ id, subject } | null) and `onOpenNext(id)` (optional): the
+// next ticket in the caller's Your Move - the "Next in Your Move" line after
+// Send and Wait / Resolve, and the ] key when no `onNext` is given.
 // On a phone (and not the pane) the drawer is drawn by TicketPhoneCard.jsx:
 // the same rules, values and saves below, a layout made for a thumb.
 export function TicketDrawer({ ticketId, onClose, startEditing = false, initialTab = null, dirtyRef = null,
-  inline = false, onPrev = undefined, onNext = undefined, navPosition = null }) {
+  inline = false, onPrev = undefined, onNext = undefined, navPosition = null,
+  initialMode = null, nextTicket = null, onOpenNext = undefined }) {
   const { tickets, ticketsLoaded, tasks, projects = [], loading: tasksLoading,
     addTicketLink, removeTicketLink, escalateTicket, createTaskFromTicket, myEmail, nameOf, updateTicket, deleteTicket,
-    reloadTickets } = useTasks();
+    reloadTickets, markTicketSeen } = useTasks();
   // An approval decision changes status/resolution server-side, so pull the
   // ticket list rather than patching one field locally - the tickets only,
   // not the whole task workspace.
@@ -174,10 +199,54 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // would throw held edits away. Adjusted during render (React's "storing
   // information from previous renders" pattern), not in an effect.
   const [seenInitialTab, setSeenInitialTab] = useState(initialTab);
+  // On a computer there are no tabs: 'attachments' / 'activity' open More
+  // Details at that part, 'conversation' is the thread.
+  const [moreOpen, setMoreOpen] = useState(initialTab === 'attachments' || initialTab === 'activity');
+  const [moreGoto, setMoreGoto] = useState(initialTab === 'attachments' || initialTab === 'activity' ? initialTab : '');
+  // A pane too narrow for two columns keeps the details under a toggle.
+  const [showDetails, setShowDetails] = useState(initialTab === 'attachments' || initialTab === 'activity');
   if (initialTab !== seenInitialTab) {
     setSeenInitialTab(initialTab);
     if (initialTab) setTab(initialTab);
+    if (initialTab === 'attachments' || initialTab === 'activity') { setMoreOpen(true); setMoreGoto(initialTab); setShowDetails(true); }
+    else if (initialTab === 'conversation') setShowDetails(false);
   }
+  // The reply box's mode (Reply / Internal Note / Resolve). A kept draft that
+  // was an internal note opens as one; `initialMode` wins, and takes the
+  // cursor. Which modes this person may use is decided below, where the
+  // permissions are - a mode they may not use falls back to Reply.
+  const [modeState, setModeState] = useState(() => (initialMode ? startMode(initialMode) : reply.internal && !isEmptyDoc(reply.body) ? 'note' : 'reply'));
+  const [focusAsk, setFocusAsk] = useState(initialMode ? 1 : 0);
+  const [seenInitialMode, setSeenInitialMode] = useState(initialMode);
+  if (initialMode !== seenInitialMode) {
+    setSeenInitialMode(initialMode);
+    if (initialMode) { setModeState(startMode(initialMode)); setFocusAsk((n) => n + 1); setShowDetails(false); }
+  }
+  // Resolve mode's target (Resolved, or Closed when that was picked in Status).
+  const [resolveTarget, setResolveTarget] = useState('resolved');
+  // A computer saves each field the moment it changes: what is on its way
+  // shows at once and is taken back if the save fails.
+  const [optimistic, setOptimistic] = useState({});
+  // The Assignee field's picker (a computer).
+  const [assigning, setAssigning] = useState(false);
+  const assignBtn = useRef(null);
+  // A reply, a note or a resolution on its way (the reply box's buttons wait).
+  const [busy, setBusy] = useState(false);
+  // The quiet line under the thread after Send and Wait / Resolve.
+  const [sentNote, setSentNote] = useState(null);   // { kind: 'wait' | 'resolved', changing }
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const menuBtn = useRef(null);
+  const rootRef = useRef(null);
+  const detRef = useRef(null);
+  const composerApi = useRef(null);
+  const [narrow, setNarrow] = useState(false);
+  // The satisfaction rating being given on a computer (saved by its button).
+  const [csat, setCsat] = useState({ rating: 0, comment: '' });
+  const nowTick = useMinuteClock();
+  // What the requester has open and what solved a ticket like this before
+  // (GET /task-tickets/{id}/context) - a computer's details column only.
+  const context = useTicketContext(phone ? '' : ticketId);
   // Up here with the other hooks, and NOT next to canRequestControl where it is
   // used, because `if (!t) return null` sits between the two: a hook after that
   // return runs on some renders and not others, which is the one thing React
@@ -208,11 +277,17 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // overlay (a linked task, the Resolve dialog, LiveView) is open on top.
   // Read through a ref so the one listener never goes stale.
   const hasNav = onPrev !== undefined || onNext !== undefined;
-  const navRef = useRef({ onPrev, onNext });
-  useEffect(() => { navRef.current = { onPrev, onNext }; });
+  // ] with no `onNext` goes to the caller's next ticket in Your Move.
+  const stepNext = onNext || (nextTicket?.id && onOpenNext ? () => onOpenNext(nextTicket.id) : undefined);
+  // R / N / E on a computer: Reply, Internal Note, Resolve - set below, once
+  // the permissions say which of them this person has.
+  const modeKeyRef = useRef(null);
+  const navRef = useRef({ onPrev, onNext: stepNext });
+  useEffect(() => { navRef.current = { onPrev, onNext: stepNext }; });
   const navBlocked = !!openTaskId || !!dialog || requestingControl;
+  const keysOn = hasNav || !!stepNext || !phone;
   useEffect(() => {
-    if (!hasNav || navBlocked) return undefined;
+    if (!keysOn || navBlocked) return undefined;
     const onKey = (e) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
@@ -222,15 +297,27 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       if (inline && e.target?.closest?.('[role="dialog"]')) return;
       if (e.key === ']' && navRef.current.onNext) { e.preventDefault(); navRef.current.onNext(); }
       else if (e.key === '[' && navRef.current.onPrev) { e.preventDefault(); navRef.current.onPrev(); }
+      else if (!e.shiftKey && modeKeyRef.current) {
+        const m = { r: 'reply', n: 'note', e: 'resolve' }[String(e.key || '').toLowerCase()];
+        if (m && modeKeyRef.current(m)) e.preventDefault();
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [hasNav, navBlocked, inline]);
+    // Before the list's own letter keys (R / N / E on the highlighted row,
+    // TicketsView): with a ticket open in the pane the key belongs to the
+    // ticket, once - the list sees it already handled and leaves it.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [keysOn, navBlocked, inline]);
   const [seenBefore, setSeenBefore] = useState(undefined);
+  // When THIS person last looked, as it stood before this open - the thread's
+  // "New since you last looked" line. undefined = not known.
+  const [seenAtOpen, setSeenAtOpen] = useState(undefined);
+  const [seenTaken, setSeenTaken] = useState(false);
   const [newReplies, setNewReplies] = useState(0);
   const [companies, setCompanies] = useState([]);
   const [allDepts, setAllDepts] = useState([]);
-  // Nothing here saves on its own. Every field edit, and the reply being
+  // ON A PHONE nothing saves on its own (a computer saves each field as it
+  // changes - `saveField` below). Every field edit, and the reply being
   // written on Conversation, is held until Done - then goes out as ONE save,
   // so the requester gets one email and one Teams message for the whole visit
   // instead of one per field (Pranshu, Oct 1: "till the time I click on Done
@@ -266,6 +353,13 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // held here (Oct 2026 review) - see changedUnderneath below.
   const baseRef = useRef(null);
   useEffect(() => { if (t && !baseRef.current) baseRef.current = t; }, [t]);
+  // On a computer only the title and description are held (their editor has
+  // Save); this is the ticket as it was when that editor opened.
+  const editBaseRef = useRef(null);
+  useEffect(() => {
+    if (!editing) editBaseRef.current = null;
+    else if (t && !editBaseRef.current) editBaseRef.current = t;
+  }, [editing, t]);
   // Pasted images already stored by a Done whose save then failed - filed
   // under Attachments by the save that lands (see commit).
   const storedImagesRef = useRef([]);
@@ -280,7 +374,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   }, [t, ticketsLoaded, refetch, reloadTickets]);
   // Tells the screen that opened this drawer whether closing it now would
   // throw edits away (a bell click opening another ticket asks first).
-  const heldEdits = Object.keys(pending).length > 0;
+  // On a computer a field saves as it changes, so the only edit that can be
+  // held is a title or description still open in its editor.
+  const editDirty = !phone && editing && !!draft && !!t
+    && ((draft.subject ?? t.subject ?? '') !== (t.subject || '') || (draft.description ?? t.description ?? '') !== (t.description || ''));
+  const heldEdits = Object.keys(pending).length > 0 || editDirty;
   const heldReply = !isEmptyDoc(reply.body);
   const dirtyNow = heldEdits || heldReply;
   useEffect(() => {
@@ -299,7 +397,6 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     if (!t || !meIsRequester || seenBefore !== undefined) return;
     const before = t.requesterSeenAt || '';
     setSeenBefore(before);
-    api.markTicketSeen(t.id).catch(() => {});
     if (t.requesterUpdateAt && t.requesterUpdateAt > before) {
       api.getTicketComments(t.id).then((rows) => {
         const me = (myEmail || '').toLowerCase();
@@ -307,6 +404,56 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       }).catch(() => {});
     }
   }, [t, meIsRequester, seenBefore, myEmail]);
+  // What this person had seen before this open, taken once: the server's
+  // `seenAt` where the API has it, the requester's own stamp where it does not.
+  useEffect(() => {
+    if (!t || seenTaken) return;
+    setSeenTaken(true);
+    setSeenAtOpen('seenAt' in t ? (t.seenAt || '') : meIsRequester ? (t.requesterSeenAt || '') : undefined);
+  }, [t, seenTaken, meIsRequester]);
+  // Seen: once on open, and again when a comment arrives while it is open
+  // (the row is live, so lastCommentAt moves). Never under Act As - what
+  // somebody has seen is their own.
+  const liveId = t?.id || '';
+  const lastCommentAt = t?.lastCommentAt || '';
+  useEffect(() => {
+    // Through the shared ticket state where it offers the call, so the
+    // list's unread dot clears with the same answer.
+    const mark = typeof markTicketSeen === 'function' ? markTicketSeen : api.markTicketSeen;
+    if (!liveId || actingAs || typeof mark !== 'function') return;
+    Promise.resolve().then(() => mark(liveId)).catch(() => { /* an older server: nothing to mark */ });
+  }, [liveId, lastCommentAt, actingAs, markTicketSeen]);
+  // The cursor goes to the reply box when the caller asked for a mode.
+  const hasTicket = !!t;
+  useEffect(() => {
+    if (!focusAsk || !hasTicket || phone) return undefined;
+    const id = setTimeout(() => composerApi.current?.focus?.(), 0);
+    return () => clearTimeout(id);
+  }, [focusAsk, hasTicket, phone]);
+  // Two columns need room: under ~720px the details go under their toggle.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (phone || !hasTicket || !el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width || 0;
+      if (w > 0) setNarrow(w < 720);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [phone, hasTicket]);
+  // More Details opened at Attachments or Activity: bring that part into view.
+  useEffect(() => {
+    if (!moreGoto || !moreOpen || !hasTicket || phone) return;
+    const el = detRef.current?.querySelector?.(`[data-more="${moreGoto}"]`);
+    if (el?.scrollIntoView) el.scrollIntoView({ block: 'start' });
+    setMoreGoto('');
+  }, [moreGoto, moreOpen, hasTicket, phone]);
+  // "Link Copied" goes back to "Copy Link" after a moment.
+  useEffect(() => {
+    if (!copied) return undefined;
+    const id = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(id);
+  }, [copied]);
   // Live fields always; a retired one only when this ticket actually holds an
   // answer for it. Rendering retired fields unconditionally would give new
   // tickets permanently empty rows for questions nobody was asked.
@@ -476,7 +623,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // The ticket as it will be once Done is clicked: what is saved, with the
   // held edits on top. Permissions above still read the SAVED ticket - that
   // is what the server checks the save against.
-  const v = { ...t, ...pending };
+  // On a computer nothing is held: it is what is saved, with a save that is
+  // on its way on top.
+  const v = phone ? { ...t, ...pending } : { ...t, ...optimistic };
   // Hold an edit for Done. Putting a field back the way it was drops it, so
   // Done with nothing really changed saves (and sends) nothing.
   const stage = (p) => setPending((cur) => {
@@ -486,9 +635,52 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     }
     return next;
   });
+  // A computer: the change saves at once. What was picked shows straight
+  // away; a save the server refuses puts the old value back and says why.
+  // `undo` (Status, Priority, Assignee): the words for the Undo toast.
+  // Resolves true when it saved (or there was nothing to save).
+  const saveField = async (p, { undo = '' } = {}) => {
+    const changed = Object.fromEntries(Object.entries(p).filter(([k, val]) => !sameValue(val, t[k])));
+    const keys = Object.keys(changed);
+    if (!keys.length) return true;
+    const before = Object.fromEntries(keys.map((k) => [k, t[k] ?? (Array.isArray(changed[k]) ? [] : '')]));
+    setOptimistic((o) => ({ ...o, ...changed }));
+    let ok = true;
+    try {
+      const r = await updateTicket(t.id, changed);
+      if (baseRef.current && r?.id) baseRef.current = { ...baseRef.current, ...Object.fromEntries(keys.map((k) => [k, r[k]])), modifiedAt: r.modifiedAt };
+      if (undo) {
+        appDialog.undo(undo, () => updateTicket(t.id, before)
+          .catch((e) => appDialog.alert(`Could not undo that: ${e.message || e}`, { title: 'Not Undone' })));
+      }
+    } catch (e) {
+      ok = false;
+      appDialog.alert(`That change was not saved, so it has been put back: ${e.message || e}`, { title: 'Not Saved' });
+    }
+    // The saved row is the store's now (or the old one, after a refusal).
+    setOptimistic((o) => {
+      const next = { ...o };
+      for (const k of keys) if (sameValue(next[k], changed[k])) delete next[k];
+      return next;
+    });
+    return ok;
+  };
+  // A field edit: held for Send / Done on a phone, saved at once on a computer.
+  const edit = phone ? stage : saveField;
   const hasReply = !isEmptyDoc(reply.body);
   const dirty = Object.keys(pending).length > 0 || hasReply;
-  // Done: everything held, plus the reply, in one save. `extra` is a dialog's
+  // A screenshot pasted into a reply or the description is stored in the
+  // private ticket-evidence bucket before it goes out (see commit).
+  const uploadPasted = async (f) => {
+    const url = await uploadTicketEvidence(f, 'image');
+    storedImagesRef.current.push({ name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind: 'image', url });
+    return { url };
+  };
+  const fileStoredImages = () => {
+    for (const a of storedImagesRef.current) api.addTicketAttachment(t.id, a).catch(attachFailed(a.name));
+    storedImagesRef.current = [];
+  };
+  // The phone's one save (Send / Save Changes / Done): everything held, plus the reply. `extra` is a dialog's
   // own change (Confirm / Reopen) that goes out with the rest.
   // Returns false when nothing went out because the person chose not to
   // overwrite someone else's change.
@@ -512,11 +704,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     // - never worse. The stored copy goes straight back into the held edit,
     // so a save that fails and is retried does not upload the same images
     // again.
-    const upload = async (f) => {
-      const url = await uploadTicketEvidence(f, 'image');
-      storedImagesRef.current.push({ name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind: 'image', url });
-      return { url };
-    };
+    const upload = uploadPasted;
     let replyBody = reply.body;
     if (hasReply) {
       replyBody = await externalizeInlineImages(reply.body, upload);
@@ -540,8 +728,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     const sentPending = { ...pending, ...(description !== undefined ? { description } : {}) };
     const sentBodies = new Set([reply.body, replyBody]);
     const saved = await updateTicket(t.id, body);
-    for (const a of storedImagesRef.current) api.addTicketAttachment(t.id, a).catch(attachFailed(a.name));
-    storedImagesRef.current = [];
+    fileStoredImages();
     baseRef.current = saved && saved.id ? saved : null;
     const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
     setPending((cur) => {
@@ -551,7 +738,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       }
       return next;
     });
-    setReply((r) => (sentBodies.has(r.body) || isEmptyDoc(r.body) ? { body: '', internal: false } : r));
+    setReply((r) => (sentBodies.has(r.body) || isEmptyDoc(r.body) ? afterSent(r) : r));
     return true;
   };
   // The held fields someone else changed since this visit started (or since
@@ -575,11 +762,13 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       setSaving(false);
     } catch (e) { appDialog.alert(`Could not update ticket: ${e.message || e}`); setSaving(false); }
   };
-  // Closing without Done. Held field edits are discarded (asked first); the
-  // reply is not - it is a draft that stays with the ticket, and the
-  // question says so.
+  // Closing. On a phone held field edits are discarded (asked first). On a
+  // computer the fields are already saved, so the only edit there is to ask
+  // about is a title or description still open in its editor. The reply is
+  // never lost - it is a draft that stays with the ticket, and the question
+  // says so.
   const closeDrawer = async () => {
-    const q = leaveQuestion({ edits: Object.keys(pending).length > 0, reply: hasReply }, 'Close');
+    const q = leaveQuestion({ edits: heldEdits, reply: hasReply }, 'Close');
     if (q && !(await appDialog.confirm(q.message, q.opts))) return;
     onClose();
   };
@@ -592,7 +781,39 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // Title and description are the requester's while the ticket is still Open
   // (and the desk's always) - the same rule as every other Overview field.
   const canEditText = fullAccess;
-  const startEdit = () => { setDraft({ subject: v.subject || '', description: v.description || '' }); setEditing(true); };
+  const startEdit = () => { setDraft({ subject: v.subject || '', description: v.description || '' }); setEditing(true); setShowDetails(false); };
+  // A computer's Save on the title / description editor: it goes out at once.
+  // Pasted pictures are stored first and filed under Attachments once the
+  // save lands; a save that fails keeps the stored copies in the editor, so
+  // trying again uploads nothing twice.
+  const saveEditNow = async () => {
+    if (busy) return;
+    const d = { subject: t.subject || '', description: t.description || '', ...(draft || {}) };
+    if (!(d.subject || '').trim()) { appDialog.alert('The title cannot be empty.'); return; }
+    const p = {};
+    if (d.subject.trim() !== (t.subject || '')) p.subject = d.subject.trim();
+    if ((d.description || '') !== (t.description || '')) p.description = d.description || '';
+    if (!Object.keys(p).length) { setEditing(false); setDraft(null); return; }
+    // Someone else changed the same words while this editor was open.
+    const base = editBaseRef.current;
+    if (base && Object.keys(p).some((k) => !sameValue(base[k], t[k])) && !(await appDialog.confirm(
+      'This ticket was changed by someone else while you were editing. Save anyway?',
+      { title: 'Ticket Changed', confirmText: 'Save Anyway', cancelText: 'Keep Editing' }))) return;
+    setBusy(true);
+    try {
+      if (p.description) {
+        const stored = await externalizeInlineImages(p.description, uploadPasted);
+        if (stored !== p.description) {
+          p.description = stored;
+          setDraft((cur) => ({ subject: d.subject, ...(cur || {}), description: stored }));
+        }
+      }
+      await updateTicket(t.id, p);
+      fileStoredImages();
+      setEditing(false); setDraft(null);
+    } catch (e) { appDialog.alert(`Could not update ticket: ${e.message || e}`); }
+    setBusy(false);
+  };
   const saveEdit = () => {
     const d = draft || {};
     if (!(d.subject || '').trim()) { appDialog.alert('The title cannot be empty.'); return; }
@@ -629,11 +850,6 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   };
   const overdue = slaBreached && !CLOSED_STATES.includes(t.status);
 
-  const remove = async () => {
-    if (!(await appDialog.confirm(`Delete ${ticketNo(t.code) || 'this ticket'}? Its history is kept and a manager can restore it.`,
-      { title: 'Delete Ticket', confirmText: 'Delete', danger: true }))) return;
-    deleteTicket(t.id).then(onClose).catch((e) => appDialog.alert(`Could not delete ticket: ${e.message || e}`));
-  };
   // The phone card's Send / Save Changes: the same one save as Done, but the
   // ticket stays open so the reply lands in the thread in front of you. A
   // requester confirming a resolution still goes through the rating first.
@@ -649,8 +865,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   };
 
   const sel = { ...inputStyle, appearance: 'auto', cursor: 'pointer' };
-  // The title / description editor - the desktop's header and the phone
-  // card's title spot draw the same one.
+  // The title / description editor: a computer draws it in the request's own
+  // place in the thread (Save goes out at once), the phone card in its title
+  // spot (Apply holds it for Send / Done).
   const editorBlock = (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <input autoFocus value={(draft ?? { subject: v.subject }).subject ?? ''} placeholder="Title"
@@ -663,101 +880,58 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
               onChange={(html) => setDraft((d) => ({ ...(d || { subject: v.subject || '' }), description: html }))} />
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button style={btn('outline')} onClick={() => { setEditing(false); setDraft(null); }}>Cancel</button>
-              <button style={btn('primary')} onClick={saveEdit} title="Saved with everything else when you click Done">Apply</button>
+              {phone
+                ? <button style={btn('primary')} onClick={saveEdit} title="Saved with everything else when you send or tap Done">Apply</button>
+                : <button style={{ ...btn('primary'), opacity: busy ? 0.6 : 1 }} onClick={saveEditNow} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>}
             </div>
           </div>
   );
-  // The Overview tab's fields. `onPhone`: the phone card's Details tab, which
-  // leaves out what its header already shows.
+  // What the ticket is about. fullAccess, NOT canWorking: `application`
+  // is not one of the backend's _WORKING_FIELDS, so a triaging third
+  // party offered this control would get a 403 they cannot act on.
+  // Re-pointing a mis-filed ticket is the requester's, the assignee's
+  // or a manager's to do - which is exactly what fullAccess is.
+  const helpWith = (<>
+          {fullAccess && !confidential ? (
+            <DrawerHelpTopic key={`${t.id}:${v.hrDepartmentId || ''}`} value={v.application || ''}
+              deptName={allDepts.find((d) => d.id === v.hrDepartmentId)?.name || ''}
+              subValue={v.typeFields?.[HELP_SUBTOPIC_KEY] || ''}
+              onCommitSub={(sub) => edit({ typeFields: withHelpSubtopic(v.typeFields, sub) })}
+              onCommit={(name) => {
+                if (name === (v.application || '')) return;
+                // A different topic: its old "which one" no longer applies.
+                edit(v.typeFields?.[HELP_SUBTOPIC_KEY]
+                  ? { application: name, typeFields: withHelpSubtopic(v.typeFields, '') }
+                  : { application: name });
+              }} />
+          ) : (
+            <div style={{ fontSize: 13, color: NX.ink, minHeight: 34, display: 'flex', alignItems: 'center' }}>{helpWithLabel(v) || '-'}</div>
+          )}
+          {/* Suggested Help Topic for a ticket filed without one (TicketAi.jsx); held for Done like any edit. Hidden while a department change is held - its topics are another list. */}
+          {fullAccess && !confidential && !('hrDepartmentId' in pending) && (
+            <DrawerSuggestedTopic ticketId={t.id} hasTopic={!!(v.application || '').trim()} canWorkQueue={deskAccess.canWorkQueue}
+              onApply={(name) => edit({ application: name })} />
+          )}
+  </>);
+  // The rest of the ticket's fields. `onPhone`: the phone card's Details
+  // tab, which leaves out what its header already shows. Otherwise it is a
+  // computer's More Details, which leaves out what the details column shows
+  // above it (Status, Priority, Assignee, Due, the requester, Help With,
+  // Type, Collaborators) and the satisfaction lines (they end the thread).
   const overviewBody = (onPhone) => (<>
       {onPhone && <TicketMapSpotCard ticketId={t.id} propertyId={t.propertyAssetId} onOpenMap={onClose} />}
-      {(t.csatRating || 0) > 0 && <SatisfactionCard ticket={t} nameOf={nameOf} />}
+      {onPhone && (t.csatRating || 0) > 0 && <SatisfactionCard ticket={t} nameOf={nameOf} />}
       {/* Kudos for whoever worked it (11/12/2026): the requester's own quiet line after a 4-5 star rating. */}
-      {kudosOffered({ ticket: t, rating: t.csatRating, myEmail, assigneeExternal: !!personById.get((t.assigneeId || '').toLowerCase())?.external }) && (
+      {onPhone && kudosOffered({ ticket: t, rating: t.csatRating, myEmail, assigneeExternal: !!personById.get((t.assigneeId || '').toLowerCase())?.external }) && (
         <div style={{ marginTop: -8, marginBottom: 14 }}>
           <TicketKudos ticket={t} rating={t.csatRating} myEmail={myEmail} nameOf={nameOf}
             assigneeExternal={!!personById.get((t.assigneeId || '').toLowerCase())?.external} />
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
         {/* Type, Status, Priority, Requester and Assign To are the phone
-            card's chips and people rows - never drawn twice there. */}
-        {!onPhone && (<>
-        <div style={field}>
-          <label style={label}>Type</label>
-          <TicketSelect value={v.type || 'request'} onChange={(val) => stage({ type: val })}
-            options={TICKET_TYPE_ORDER.includes(v.type) ? typeIntakeOptions() : [...typeIntakeOptions(), { id: v.type, label: TICKET_TYPE_META[v.type]?.label || v.type }]}
-            style={sel} disabled={!canWorking || confidential} />
-        </div>
-        <div style={field}>
-          <label style={label}>Status</label>
-          {canEditStatus ? (
-            <TicketSelect value={v.status} onChange={setStatus} options={statusOptions()}
-              style={sel} />
-          ) : (
-            <div style={{ fontSize: 13, color: NX.ink, minHeight: 34, display: 'flex', alignItems: 'center' }}>
-              {TICKET_STATUS_META[v.status]?.label || v.status}
-            </div>
-          )}
-        </div>
-        <div style={field}>
-          <label style={label}>Priority</label>
-          <TicketSelect value={v.priority} onChange={(val) => stage({ priority: val })} options={priorityOptions()}
-            style={sel} disabled={!canWorking} />
-        </div>
-        <div style={field}>
-          <label style={label}>Requester</label>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34 }}>
-            {t.requesterId ? <><Avatar email={t.requesterId} name={nameOf(t.requesterId)} size={22} /><span style={{ fontSize: 13, color: NX.ink, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(t.requesterId)}</span></> : <span style={{ fontSize: 13, color: NX.faint }}>-</span>}
-            {/* Message / Call on Teams (11/02/2026) sit with Request Control at the
-                right - only for a requester who is in Nexus People (a ticket
-                mailed in from outside has no one to reach on Teams). */}
-            <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-              {t.requesterId && (
-                <PersonActions email={t.requesterId} name={nameOf(t.requesterId)} known={personById.has((t.requesterId || '').toLowerCase())}
-                  external={!!personById.get((t.requesterId || '').toLowerCase())?.external} myEmail={myEmail} size="sm" />
-              )}
-              {canRequestControl && (
-                <button type="button" onClick={() => setRequestingControl(true)}
-                  title={`Ask ${nameOf(t.requesterId) || 'them'} for permission to view and control their screen - nothing is visible until they accept`}
-                  style={{ ...btn('outline'), padding: '4px 9px', fontSize: 12, gap: 5 }}>
-                  <MousePointer2 size={13} /> Request Control
-                </button>
-              )}
-            </span>
-          </div>
-        </div>
-        {canSeeAssignSla && (
-          <div style={field}>
-            <label style={label}>Assign To</label>
-            {/* Locked until the request is approved - the backend refuses it anyway,
-                so showing an open picker would only produce a 409 the user can't act on. */}
-            {/* Phones get a bottom sheet (TicketAssignSheet) - the anchored
-                dropdown and its auto-focused search fought the keyboard. */}
-            {/* Message / Call the person working it - Teams, not a second inbox
-                (11/02/2026): the two icons sit right of the picker, which
-                already shows the name. */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                {isMobile ? (
-                  <MobileAssignField value={v.assigneeId || ''} people={people} nameOf={nameOf} onChange={(val) => stage({ assigneeId: val || '' })}
-                    disabled={!canWorking || t.approvalStatus === 'pending'}
-                    placeholder={t.approvalStatus === 'pending' ? 'Awaiting Approval' : 'Unassigned'} />
-                ) : (
-                  <PersonSelect value={v.assigneeId || null} people={people} onChange={(val) => stage({ assigneeId: val || '' })}
-                    disabled={!canWorking || t.approvalStatus === 'pending'}
-                    placeholder={t.approvalStatus === 'pending' ? 'Awaiting approval' : 'Unassigned'} />
-                )}
-              </div>
-              {v.assigneeId && (
-                <PersonActions email={v.assigneeId} name={nameOf(v.assigneeId)} known={personById.has((v.assigneeId || '').toLowerCase())}
-                  external={!!personById.get((v.assigneeId || '').toLowerCase())?.external} myEmail={myEmail} size="sm" />
-              )}
-            </div>
-          </div>
-        )}
-        </>)}
+            card's chips and people rows, and a computer's details column. */}
         {t.assignedById && (
           <div style={field}>
             <label style={label}>Assigned By</label>
@@ -771,10 +945,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
             pulled in to help. They are the ticket's watchers - they can open
             it, reply and hear about every change, and each one added gets a
             bell. Saved with the rest on Done. */}
+        {onPhone && (
         <div style={{ ...field, gridColumn: '1 / -1' }}>
           <label style={label}>Collaborators</label>
           {canEditCollaborators ? (
-            <TicketPeopleMultiSelect value={v.watcherIds || []} onChange={(list) => stage({ watcherIds: list })} {...collabExtras}
+            <TicketPeopleMultiSelect value={v.watcherIds || []} onChange={(list) => edit({ watcherIds: list })} {...collabExtras}
               options={collaboratorOptions(people, [t.requesterId, ...(v.watcherIds || [])], t.requesterId)} />
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minHeight: 34 }}>
@@ -787,10 +962,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           )}
           <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>They can open this ticket, reply and get its updates.</div>
         </div>
+        )}
         <div style={field}>
           <label style={label}>Company</label>
           {canEditCompany ? (
-            <TicketSelect value={v.companyId || ''} onChange={(val) => stage({ companyId: val, hrDepartmentId: '' })}
+            <TicketSelect value={v.companyId || ''} onChange={(val) => edit({ companyId: val, hrDepartmentId: '' })}
               style={sel} placeholder="Select company" searchPlaceholder="Search companies…"
               options={[['', 'Select company'], ...companies.map((c) => [c.id, c.name])]} />
           ) : (
@@ -801,7 +977,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         </div>
         <div style={field}>
           <label style={label}>Department</label>
-          <TicketSelect value={v.hrDepartmentId || ''} onChange={(val) => stage({ hrDepartmentId: val })} style={sel}
+          <TicketSelect value={v.hrDepartmentId || ''} onChange={(val) => edit({ hrDepartmentId: val })} style={sel}
             disabled={!v.companyId || !canWorking || confidential} searchPlaceholder="Search departments…"
             placeholder={v.companyId ? 'Select department' : 'Select a company first'}
             options={[['', v.companyId ? 'Select department' : 'Select a company first'],
@@ -814,34 +990,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
               ...(v.hrDepartmentId && allDepts.length && !allDepts.some((d) => d.id === v.hrDepartmentId)
                 ? [[v.hrDepartmentId, 'Removed department']] : [])]} />
         </div>
-        {/* What the ticket is about. fullAccess, NOT canWorking: `application`
-            is not one of the backend's _WORKING_FIELDS, so a triaging third
-            party offered this control would get a 403 they cannot act on.
-            Re-pointing a mis-filed ticket is the requester's, the assignee's
-            or a manager's to do - which is exactly what fullAccess is. */}
-        <div style={field}>
-          <label style={label}>Help With</label>
-          {fullAccess && !confidential ? (
-            <DrawerHelpTopic key={`${t.id}:${v.hrDepartmentId || ''}`} value={v.application || ''}
-              deptName={allDepts.find((d) => d.id === v.hrDepartmentId)?.name || ''}
-              subValue={v.typeFields?.[HELP_SUBTOPIC_KEY] || ''}
-              onCommitSub={(sub) => stage({ typeFields: withHelpSubtopic(v.typeFields, sub) })}
-              onCommit={(name) => {
-                if (name === (v.application || '')) return;
-                // A different topic: its old "which one" no longer applies.
-                stage(v.typeFields?.[HELP_SUBTOPIC_KEY]
-                  ? { application: name, typeFields: withHelpSubtopic(v.typeFields, '') }
-                  : { application: name });
-              }} />
-          ) : (
-            <div style={{ fontSize: 13, color: NX.ink, minHeight: 34, display: 'flex', alignItems: 'center' }}>{helpWithLabel(v) || '-'}</div>
-          )}
-          {/* Suggested Help Topic for a ticket filed without one (TicketAi.jsx); held for Done like any edit. Hidden while a department change is held - its topics are another list. */}
-          {fullAccess && !confidential && !('hrDepartmentId' in pending) && (
-            <DrawerSuggestedTopic ticketId={t.id} hasTopic={!!(v.application || '').trim()} canWorkQueue={deskAccess.canWorkQueue}
-              onApply={(name) => stage({ application: name })} />
-          )}
-        </div>
+        {onPhone && <div style={field}><label style={label}>Help With</label>{helpWith}</div>}
         {/* Property Tickets (Neil, 10/05). Same edit rule as Help With: the
             backend leaves property_asset_id out of _WORKING_FIELDS. A
             Resolved/Closed ticket is that property's maintenance record, so
@@ -852,7 +1001,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
             {fullAccess && !v.propertyLocked ? (<>
               <PropertySelect value={v.propertyAssetId || ''} fallbackName={v.propertyName || ''}
                 disabled={['resolved', 'closed'].includes(v.status)}
-                onChange={(id) => { if (id !== (v.propertyAssetId || '')) stage({ propertyAssetId: id }); }} />
+                onChange={(id) => { if (id !== (v.propertyAssetId || '')) edit({ propertyAssetId: id }); }} />
               {['resolved', 'closed'].includes(v.status) && v.propertyAssetId && (
                 <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>Part of this property's maintenance history - reopen the ticket to change it.</div>
               )}
@@ -865,7 +1014,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           </div>
         )}
         {/* Unit + View Property (Ops review, Oct 20) - TicketPropertyFields.jsx. */}
-        {!confidential && <TicketPropertyDetail v={v} canEdit={fullAccess} stage={stage} style={sel} />}
+        {!confidential && <TicketPropertyDetail v={v} canEdit={fullAccess} stage={edit} style={sel} />}
         {/* Derived from the application by the server, and re-derived whenever
             it changes. A manager can still override it here for an app the
             directory has mapped wrongly - correcting the mapping itself is a
@@ -873,7 +1022,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         <div style={field}>
           <label style={label}>Service Area</label>
           {fullAccess && !confidential ? (
-            <TicketSelect value={v.serviceArea || ''} onChange={(val) => stage({ serviceArea: val })} style={sel}
+            <TicketSelect value={v.serviceArea || ''} onChange={(val) => edit({ serviceArea: val })} style={sel}
               placeholder="Not Set" options={[['', 'Not Set'], ...serviceAreaOptions()]} />
           ) : (
             <div style={{ fontSize: 13, color: NX.ink, minHeight: 34, display: 'flex', alignItems: 'center' }}>{serviceAreaLabel(v.serviceArea) || '-'}</div>
@@ -884,7 +1033,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
             To a desk decision, not the requester's to make or see while a
             ticket is still Open, but the due date itself is informational
             for everyone regardless of who's viewing or what state it's in. */}
-        {!(onPhone && nextClock(t).kind !== 'none') && (
+        {onPhone && nextClock(t).kind === 'none' && (
         <div style={field}>
           <label style={label}>SLA Due Date</label>
           {/* Read-only always (Pranshu, Sep 17 2026) - it follows Priority
@@ -912,7 +1061,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         {CLOSED_STATES.includes(v.status) && (
           <div style={field}>
             <label style={label}>Resolution</label>
-            <TicketSelect value={v.resolution || ''} onChange={(val) => stage({ resolution: val })} style={sel}
+            <TicketSelect value={v.resolution || ''} onChange={(val) => edit({ resolution: val })} style={sel}
               disabled={!canWorking} placeholder="Select One"
               options={[['', 'Select One'], ...TICKET_RESOLUTION.map((r) => [r.key, r.label])]} />
           </div>
@@ -922,12 +1071,12 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       {shownTypeFields.length > 0 && (
         <div style={field}>
           <label style={label}>{TICKET_TYPE_META[t.type]?.label} Details</label>
-          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
             {shownTypeFields.map((f) => (
               <div key={f.key} style={{ gridColumn: (f.full || f.type === 'textarea' || f.type === 'checklist') ? '1 / -1' : 'auto' }}>
                 <div style={{ ...label, fontSize: 11 }}>{f.label}</div>
                 {fullAccess ? (
-                  <TypeFieldInput field={f} value={v.typeFields?.[f.key]} onChange={(val) => stage({ typeFields: { ...(v.typeFields || {}), [f.key]: val } })} people={people} projects={projects} />
+                  <TypeFieldInput field={f} value={v.typeFields?.[f.key]} onChange={(val) => edit({ typeFields: { ...(v.typeFields || {}), [f.key]: val } })} people={people} projects={projects} />
                 ) : (
                   <div style={{ fontSize: 13, color: NX.ink, whiteSpace: f.type === 'textarea' ? 'pre-wrap' : 'normal' }}>{readOnlyFieldValue(f, v.typeFields?.[f.key], nameOf)}</div>
                 )}
@@ -940,12 +1089,12 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       {shownSvcFields.length > 0 && (
         <div style={field}>
           <label style={label}>{serviceAreaLabel(t.serviceArea) || 'Help Topic'} Details</label>
-          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
             {withDynamicOptions(shownSvcFields, { sites }).map((f) => (
               <div key={f.key} style={{ gridColumn: (f.full || f.type === 'textarea') ? '1 / -1' : 'auto' }}>
                 <div style={{ ...label, fontSize: 11 }}>{f.label}</div>
                 {fullAccess ? (
-                  <TypeFieldInput field={f} value={v.typeFields?.[f.key]} onChange={(val) => stage({ typeFields: { ...(v.typeFields || {}), [f.key]: val } })} people={people} projects={projects} />
+                  <TypeFieldInput field={f} value={v.typeFields?.[f.key]} onChange={(val) => edit({ typeFields: { ...(v.typeFields || {}), [f.key]: val } })} people={people} projects={projects} />
                 ) : (
                   <div style={{ fontSize: 13, color: NX.ink }}>{readOnlyFieldValue(f, v.typeFields?.[f.key], nameOf)}</div>
                 )}
@@ -978,11 +1127,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       <TicketWarranties ticket={t} />
       </>)}
 
-      {CLOSED_STATES.includes(t.status) && !(t.csatRating > 0) && (
+      {onPhone && CLOSED_STATES.includes(t.status) && !(t.csatRating > 0) && (
         <div style={field}>
           <label style={label}>Satisfaction</label>
-          <CsatWidget ticket={v} canRate={!t.requesterId || t.requesterId === myEmail} onRate={(rating) => stage({ csatRating: rating })}
-            onComment={(comment) => stage({ csatComment: comment })} />
+          <CsatWidget ticket={v} canRate={!t.requesterId || t.requesterId === myEmail} onRate={(rating) => edit({ csatRating: rating })}
+            onComment={(comment) => edit({ csatComment: comment })} />
           <TicketKudos ticket={t} rating={v.csatRating} myEmail={myEmail} nameOf={nameOf}
             assigneeExternal={!!personById.get((t.assigneeId || '').toLowerCase())?.external} />
         </div>
@@ -996,38 +1145,164 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // who raised the ticket just replies (Neil, Sep 30: "they should
   // not see public reply versus an internal note").
   const canInternal = confidential ? (!!t.hrCanWork && !isRequester) : ((privileged || isAssignee || !isRequester) && deskAccess.canReadInternal);
+  // Saved Replies are the desk's (Oct 2026) - never the requester view.
+  const canSavedReplies = deskAccess.canWorkQueue && (privileged || isAssignee || !isRequester);
   const conversationProps = {
     ticketId: t.id, ticketType: t.type, nameOf, newSince: meIsRequester ? seenBefore : undefined,
     reply, onReplyChange: setReply, onDone: done, onVoiceRecordingChange: setVoiceRec,
     canInternal,
     canDelete: deskAccess.canDelete && !confidential,
-    // Saved Replies are the desk's (Oct 2026) - never the requester view.
-    savedReplies: deskAccess.canWorkQueue && (privileged || isAssignee || !isRequester),
+    savedReplies: canSavedReplies,
     ticket: t, myEmail,
   };
   const attachmentsBody = <TicketAttachments ticketId={t.id} ticketType={t.type} canDelete={deskAccess.canDelete && !confidential}
     markupSource={{ kind: 'ticket', id: t.id, label: [ticketNo(t.code), t.subject].filter(Boolean).join(' ').slice(0, 200) || 'Ticket', url: `/tickets?ticket=${encodeURIComponent(t.id)}` }} />;
-  const activityBody = <TicketActivity ticketId={t.id} nameOf={nameOf} companies={companies} allDepts={allDepts} />;
-  const navButton = { ...btn('outline'), padding: '5px 10px', fontSize: 13, gap: 4 };
-  const nav = hasNav ? (
-    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-      <button type="button" style={{ ...navButton, opacity: onPrev ? 1 : 0.5 }} disabled={!onPrev} onClick={() => onPrev?.()}
-        title="Previous ticket - press ["><ChevronLeft size={14} /> Previous</button>
-      <button type="button" style={{ ...navButton, opacity: onNext ? 1 : 0.5 }} disabled={!onNext} onClick={() => onNext?.()}
-        title="Next ticket - press ]">Next <ChevronRight size={14} /></button>
-    </div>
-  ) : null;
+  const activityBody = <TicketActivity ticketId={t.id} nameOf={nameOf} companies={companies} allDepts={allDepts} plain={!phone} />;
+
+  // The requester's other tickets of the last year, newest first, from the
+  // list this person already holds - never an Ask HR ticket. (Plain work, no
+  // hook: `if (!t) return` sits above.)
+  const requesterYear = (() => {
+    const who = String(t.requesterId || '').trim().toLowerCase();
+    if (!who || phone) return [];
+    const cutoff = Date.now() - 365 * 86400000;
+    return (tickets || [])
+      .filter((x) => x.id !== t.id && !x.confidentialDesk && String(x.requesterId || '').trim().toLowerCase() === who
+        && new Date(x.createdAt || 0).getTime() >= cutoff)
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  })();
+
+  // ── The reply box's saves ────────────────────────────────────────────────
+  const closedNow = CLOSED_STATES.includes(t.status);
+  const requesterName = t.requesterId ? (nameOf(t.requesterId) || t.requesterId) : '';
+  const requesterFirst = requesterName.includes('@') ? '' : firstNameOf(requesterName);
+  // Resolve is the desk's written resolution; the requester's own "a colleague
+  // helped me" stays its small dialog (Mark Resolved, below).
+  const canResolveMode = canEditStatus && !ownRequester && !closedNow;
+  // Waiting for User is a status move, and never the requester's own.
+  const canSendAndWait = canEditStatus && !closedNow && !meIsRequester;
+  // A kept draft that was written as an internal note stays a note until the
+  // person turns it into something else: never a public reply because the
+  // desk's access had not loaded yet, or because the ticket was opened with
+  // another mode asked for. (The server decides who may post one, as before.)
+  const keptNote = !!reply.internal && hasReply;
+  // A note waiting on the other side of the switch keeps Internal Note on offer.
+  const noteWaiting = keptNote || (!reply.internal && hasParked(reply));
+  const modes = ['reply', ...(canInternal || noteWaiting ? ['note'] : []), ...(canResolveMode ? ['resolve'] : [])];
+  const mode = keptNote ? 'note' : modes.includes(modeState) ? modeState : 'reply';
+  const focusComposer = () => setTimeout(() => composerApi.current?.focus?.(), 0);
+  const setMode = (m) => {
+    if (!modes.includes(m)) return false;
+    setModeState(m);
+    if (m !== 'resolve') setResolveTarget('resolved');
+    // A note's words and a reply's words are two drafts (ticketDrafts.toLane):
+    // the switch swaps them and never carries a note across, so what was
+    // written for the desk cannot go out to the requester. Reply and Resolve
+    // share theirs - both are read by the requester.
+    setReply((r) => toLane(r, m === 'note'));
+    setShowDetails(false);
+    return true;
+  };
+  // The box shows its own side of the draft, and whatever writes into the
+  // box writes that side.
+  const noteMode = mode === 'note';
+  const shown = toLane(reply, noteMode);
+  const setComposerReply = (u) => setReply((r) => {
+    const v = toLane(r, noteMode);
+    return { ...v, ...(typeof u === 'function' ? u(v) : u), internal: noteMode };
+  });
+  // One comment: the words in the box, public or internal. Returns once it
+  // is posted; throws when it is not (the words stay in the box).
+  const postComment = async (internal) => {
+    // Crisis support (11/02/2026): the resources card first; the reply still goes out.
+    // Only ever the side on screen: a note button never posts the reply's
+    // words, and Send never posts the note's.
+    if (!!internal !== noteMode) throw new Error('the reply box changed while this was being sent. Check the words and send again.');
+    const words = shown.body;
+    await crisisCheck(textOf(words));
+    const body = await externalizeInlineImages(words, uploadPasted);
+    if (body !== words) setComposerReply((r) => ({ ...r, body }));
+    const sent = new Set([words, body]);
+    await updateTicket(t.id, { comment: body, comment_internal: !!internal });
+    fileStoredImages();
+    // Sent: nothing left on this side (the box keeps its mode through
+    // `modeState`); words waiting on the other side stay where they are.
+    setReply((r) => { const v = toLane(r, noteMode); return sent.has(v.body) || isEmptyDoc(v.body) ? afterSent(v) : r; });
+    setThreadKey((k) => k + 1);
+  };
+  const runBusy = async (fn) => {
+    if (busy || voiceRec) return;
+    setBusy(true);
+    try { await fn(); } catch (e) { appDialog.alert(`Could not update ticket: ${e.message || e}`); }
+    setBusy(false);
+  };
+  // Send: the reply goes out and the ticket STAYS OPEN, the reply in front of you.
+  const sendReply = () => runBusy(async () => { await postComment(false); setSentNote(null); });
+  // Send and Wait: the reply, THEN Waiting for User - one action, two saves
+  // in that order (the server picks the day it comes back).
+  const sendAndWait = () => runBusy(async () => {
+    await postComment(false);
+    try {
+      await updateTicket(t.id, { status: 'waiting_user' });
+      setSentNote({ kind: 'wait', changing: false });
+    } catch (e) {
+      setSentNote(null);
+      appDialog.alert(`Your reply was sent, but the ticket could not be set to Waiting for User: ${e.message || e}`, { title: 'Reply Sent' });
+    }
+  });
+  const addNote = () => runBusy(async () => { await postComment(true); });
+  // Resolve: the note, the outcome and the status in ONE save.
+  const resolveNow = (p) => runBusy(async () => {
+    await updateTicket(t.id, p);
+    setReply((r) => afterSent(toLane(r, false)));
+    setModeState('reply'); setResolveTarget('resolved');
+    setSentNote({ kind: 'resolved' });
+    setThreadKey((k) => k + 1);
+  });
+  // The phone's Send and Wait: its one save (held edits and the reply), then
+  // Waiting for User.
+  const phoneSendAndWait = async () => {
+    if (saving || voiceRec || !hasReply) return;
+    setSaving(true);
+    try {
+      if (await commit()) {
+        await updateTicket(t.id, { status: 'waiting_user' });
+        setThreadKey((k) => k + 1);
+      }
+    } catch (e) { appDialog.alert(`Could not update ticket: ${e.message || e}`); }
+    setSaving(false);
+  };
+  // Status on a computer. A move into Resolved / Closed needs its written
+  // resolution: the reply box turns to Resolve (no popup). Reopening asks for
+  // its reason. Everything else saves at once, with Undo.
+  const pickStatus = (val) => {
+    if (val === t.status) return;
+    if (needsResolution(t, val)) {
+      if (canResolveMode) { setMode('resolve'); setResolveTarget(val); focusComposer(); }
+      else setDialog({ mode: 'resolve', targetStatus: val });
+      return;
+    }
+    if (val === 'reopened' && closedNow) { reopen(); return; }
+    saveField({ status: val }, { undo: `Status set to ${TICKET_STATUS_META[val]?.label || val}.` });
+  };
   const overlays = (<>
     {openTaskId && <TaskDetailDrawer taskId={openTaskId} onClose={closeTask} onBackToTicket={closeTask} zIndex={4100} />}
     {dialog && (
       <TicketActionDialog mode={dialog.mode} targetStatus={dialog.targetStatus} ticket={v}
-        // Resolving is a status change like any other - held for Done. Confirm
-        // and Reopen are the requester's own finishing moves, so they save
-        // (with anything else held) right away.
-        // Self-resolve is the requester's own finishing move too.
-        // The satisfaction survey raised by Done closes the drawer once saved.
-        onSubmit={(p) => (dialog.mode === 'resolve' ? stage(p)
-          : dialog.viaDone ? commit(p).then((ok) => { if (ok) onClose(); return ok; }) : commit(p))} onClose={() => setDialog(null)} />
+        // On a phone, resolving is a status change like any other - held for
+        // Send / Done; Confirm, Reopen and the requester's own Mark Resolved
+        // are finishing moves and save (with anything else held) right away,
+        // and the satisfaction survey raised by Done closes the card once saved.
+        // On a computer every one of them saves at once and the ticket stays open.
+        onSubmit={phone
+          ? (p) => (dialog.mode === 'resolve' ? stage(p)
+            : dialog.viaDone ? commit(p).then((ok) => { if (ok) onClose(); return ok; }) : commit(p))
+          : (p) => updateTicket(t.id, p).then(() => {
+            setThreadKey((k) => k + 1);
+            if (CLOSED_STATES.includes(p.status) && !closedNow) setSentNote({ kind: 'resolved' });
+            return true;
+          })}
+        onClose={() => setDialog(null)} />
     )}
     {requestingControl && (
       <LiveView assist email={t.requesterId} name={nameOf(t.requesterId) || t.requesterId} onClose={() => setRequestingControl(false)} />
@@ -1053,184 +1328,350 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           typeOpts={TICKET_TYPE_ORDER.includes(v.type) ? typeIntakeOptions() : [...typeIntakeOptions(), { id: v.type, label: TICKET_TYPE_META[v.type]?.label || v.type }]}
           pending={pending} reply={reply} setReply={setReply} hasReply={hasReply} saving={saving}
           voiceRec={voiceRec} setVoiceRec={setVoiceRec} send={send} done={done}
+          // The two phone lines of the 12/05/2026 screen: the sentence that
+          // goes under the subject, and Send and Wait for the pinned reply box
+          // (null when this person may not set Waiting for User).
+          sentence={<TicketSentence ticket={t} me={myEmail} nameOf={nameOf} avatar={false} />}
+          sendAndWait={canSendAndWait ? phoneSendAndWait : null}
           openResolve={() => setDialog({ mode: ownRequester ? 'self_resolve' : 'resolve', targetStatus: 'resolved' })}
           openConfirm={() => setDialog({ mode: 'confirm', viaDone: true })}
           reopen={reopen} escalate={escalate} requestControl={() => setRequestingControl(true)}
           // Delete is a hold on the phone (ui/HoldButton): the hold IS the
           // confirmation, so no second question. It closes the drawer itself,
-          // as the desktop's Delete does: once the store drops the ticket the
+          // as the computer's Delete does: once the store drops the ticket the
           // card is gone, and the HoldButton with it (its onDone never runs).
           removeTicket={() => deleteTicket(t.id).then(() => onClose())} />
         {overlays}
       </>
     );
   }
+
+  // ── A computer: the thread, the reply box, the details column ────────────
+  const requestClose = () => (openTaskId ? closeTask() : closeDrawer());
+  const typeLabel = TICKET_TYPE_META[v.type]?.label || v.type || 'Request';
+  const statusMeta = TICKET_STATUS_META[v.status] || { label: v.status, color: NX.dim };
+  const quietSelect = { height: 34, padding: '0 8px', fontSize: 13, fontWeight: 500 };
+  const assigneeExternal = !!personById.get(lower(t.assigneeId))?.external;
+  const canRate = !t.requesterId || lower(t.requesterId) === lower(myEmail);
+  const watcherNames = (v.watcherIds || []).filter((em) => lower(em) !== lower(myEmail) && lower(em) !== lower(t.requesterId)).map((em) => nameOf(em) || em);
+  // Who a public reply reaches: the requester and the collaborators (never yourself).
+  const recipients = [...(t.requesterId && !meIsRequester ? [requesterName] : []), ...watcherNames].slice(0, 4);
+  const openOther = (id) => window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: id } }));
+  const copyLink = () => {
+    // The same /support?ticket= link the ticket's emails carry.
+    const link = `${window.location.origin}/support?ticket=${t.id}`;
+    Promise.resolve().then(() => navigator.clipboard.writeText(link)).then(() => setCopied(true))
+      .catch(() => appDialog.alert(link, { title: 'Copy This Link' }));
+  };
+  const menuRow = { width: '100%', display: 'flex', alignItems: 'center', gap: 9, padding: '8px 10px', border: 0, borderRadius: 7, background: 'transparent',
+    color: NX.ink, fontFamily: FONT, fontSize: 13, fontWeight: 500, textAlign: 'left', cursor: 'pointer', justifyContent: 'flex-start' };
+
+  const header = (titleId, close) => (
+    <div className="tks-head">
+      <div className="tks-meta">
+        <span className="tks-meta-words">
+          <b>{ticketNo(t.code) || 'Ticket'}</b> · {typeLabel}{t.createdAt ? ` · Opened ${formatDate(t.createdAt)}` : ''}
+          {/* Raised by email (ticket_inbound.py) - a quiet note, not a chip. */}
+          {t.source === 'email' && <span title="Raised by an email to the support mailbox"> · Via Email</span>}
+        </span>
+        {navPosition && navPosition.total > 0 && <span className="tks-pos">{navPosition.index} of {navPosition.total}</span>}
+        {hasNav && (<>
+          <button type="button" className="tks-ico" aria-label="Previous" title="Previous ticket - press [" disabled={!onPrev} onClick={() => onPrev?.()}><ChevronLeft size={18} aria-hidden="true" /></button>
+          <button type="button" className="tks-ico" aria-label="Next" title="Next ticket - press ]" disabled={!onNext} onClick={() => onNext?.()}><ChevronRight size={18} aria-hidden="true" /></button>
+        </>)}
+        {narrow && (
+          <button type="button" className="tks-ico" aria-label="Details" title={showDetails ? 'Back to the conversation' : 'Details'} aria-pressed={showDetails}
+            onClick={() => setShowDetails((o) => !o)}><PanelRight size={17} aria-hidden="true" /></button>
+        )}
+        <button ref={menuBtn} type="button" className="tks-ico" aria-label="More Actions" title="More Actions" aria-haspopup="menu" aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((o) => !o)}><MoreHorizontal size={18} aria-hidden="true" /></button>
+        <AnchoredMenu anchorRef={menuBtn} open={menuOpen} onClose={() => setMenuOpen(false)} align="end" className="tks-menu">
+          {canEditText && !editing && (
+            <button type="button" role="menuitem" className="tks-menu-row" onClick={() => { setMenuOpen(false); startEdit(); }}>
+              <Pencil size={15} aria-hidden="true" /> Edit Title and Description
+            </button>
+          )}
+          <button type="button" role="menuitem" className="tks-menu-row" onClick={copyLink}>
+            {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />} {copied ? 'Link Copied' : 'Copy Link'}
+          </button>
+          {canEscalate && (
+            <button type="button" role="menuitem" className="tks-menu-row" title="Alert the department head this ticket needs instant care"
+              onClick={() => { setMenuOpen(false); escalate(); }}>
+              <ArrowUp size={15} aria-hidden="true" /> Escalate
+            </button>
+          )}
+          {/* Start Job / Open Job (Neil, 11/03/2026): a ticket that needs a crew,
+              materials or more than a day gets a construction Job. Never on Ask HR. */}
+          {!confidential && <TicketJobAction ticketId={t.id} style={menuRow} iconSize={15} onOpen={inline ? () => setMenuOpen(false) : requestClose} />}
+          {/* Send To Claude Code (Neil, 11/12/2026): Build Mode grant holders only; never on Ask HR. */}
+          {!confidential && <TicketBuildAction ticketId={t.id} style={menuRow} iconSize={15} onOpen={inline ? () => setMenuOpen(false) : requestClose} />}
+          {canDelete && (<>
+            <div className="tks-menu-sep" role="separator" />
+            {/* Hold to confirm (ui/HoldButton): the hold IS the confirmation.
+                Once the store drops the ticket this screen is gone with it. */}
+            <div style={{ padding: '4px 6px 6px' }}>
+              <HoldButton label="Delete" size="sm" onConfirm={() => deleteTicket(t.id).then(() => onClose())}
+                fallbackMessage={`Delete ${ticketNo(t.code) || 'this ticket'}? Its history is kept and a manager can restore it.`} />
+            </div>
+          </>)}
+        </AnchoredMenu>
+        <button type="button" className="tks-ico" aria-label="Close" title="Close" onClick={close}><X size={18} aria-hidden="true" /></button>
+      </div>
+      <h2 id={titleId} className="tks-title">{v.subject}</h2>
+      <TicketSentence ticket={v} me={myEmail} nameOf={nameOf} now={nowTick} />
+      {confidential && (
+        <p className="tks-quiet" role="note">
+          <Lock size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
+          <span><b>Confidential HR Request.</b> Only the person who asked, the people on it and HR can see it.</span>
+        </p>
+      )}
+    </div>
+  );
+
+  // Above the first message: what blocks the work (the approval), the AI
+  // summary (hidden while AI is off) and where it is on the map.
+  const lead = (<>
+    <ApprovalPanel ticket={t} myEmail={myEmail} nameOf={nameOf} onDecided={onDecided} />
+    <TicketAiSummary ticketId={t.id} canWorkQueue={deskAccess.canWorkQueue && !confidential} />
+    <TicketMapSpotCard ticketId={t.id} propertyId={t.propertyAssetId} onOpenMap={onClose} />
+  </>);
+  const requestExtra = canEditText && !editing ? (
+    <div style={{ marginTop: 6 }}>
+      <button type="button" className="tks-textlink is-quiet" onClick={startEdit} aria-label="Edit title and description">
+        {hasRichText(v.description) ? 'Edit' : 'Add a Description'}
+      </button>
+    </div>
+  ) : null;
+  const nextLine = nextTicket?.id && onOpenNext ? (
+    <div className="tks-sent-next">
+      Next in Your Move <span className="tks-kbd" aria-hidden="true">]</span>
+      <button type="button" onClick={() => onOpenNext(nextTicket.id)}>{nextTicket.subject || 'Open the Next Ticket'}</button>
+    </div>
+  ) : null;
+  // After Send and Wait: one quiet line under the new message.
+  const sentLine = sentNote?.kind === 'wait' && t.status === 'waiting_user' ? (
+    <div className="tks-sent" role="status" data-testid="ticket-sent-line">
+      <div>
+        <Check size={15} aria-hidden="true" /><b>Sent. Waiting for {requesterFirst || 'the requester'}.</b>{' '}
+        {t.followUpAt ? `If there is no answer by ${followUpWords(t.followUpAt)}, this comes back to Your Move. ` : ''}
+        {'followUpAt' in t && canWorking && !sentNote.changing && (
+          <button type="button" className="tks-textlink" onClick={() => setSentNote((n) => ({ ...n, changing: true }))}>Change</button>
+        )}
+      </div>
+      {sentNote.changing && (
+        <div style={{ maxWidth: 220, margin: '6px 0' }}>
+          <DateField value={followUpDay(t.followUpAt)} noPast placeholder="Pick a Day"
+            onChange={(day) => {
+              if (day) saveField({ followUpAt: followUpIso(day, t.followUpAt) });
+              setSentNote((n) => (n ? { ...n, changing: false } : n));
+            }} />
+        </div>
+      )}
+      {nextLine}
+    </div>
+  ) : null;
+  // A finished ticket ends with its resolution: when, the outcome, the note,
+  // how the requester rated it, and the two ways on (Confirm / Reopen).
+  const resolutionTail = closedNow ? (
+    <div className="tks-res" data-testid="ticket-resolution">
+      <div className="tks-res-head">
+        <CheckCircle2 size={15} aria-hidden="true" />
+        {t.status === 'closed' ? 'Closed' : 'Resolved'}{t.resolvedAt ? ` ${fmtDate(t.resolvedAt)}` : ''}{t.resolution ? ` · ${resolutionLabel(t.resolution)}` : ''}
+      </div>
+      {t.resolutionNote && <p className="tks-res-note">{t.resolutionNote}</p>}
+      {(t.csatRating || 0) > 0 && <div style={{ marginTop: 10 }}><SatisfactionCard ticket={t} nameOf={nameOf} /></div>}
+      {/* Kudos for whoever worked it (11/12/2026): the requester's own quiet line after a 4-5 star rating. */}
+      {kudosOffered({ ticket: t, rating: t.csatRating, myEmail, assigneeExternal }) && (
+        <TicketKudos ticket={t} rating={t.csatRating} myEmail={myEmail} nameOf={nameOf} assigneeExternal={assigneeExternal} />
+      )}
+      {!(t.csatRating > 0) && canRate && t.status === 'closed' && (
+        <div style={{ marginTop: 10, maxWidth: 420 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: NX.ink, marginBottom: 6 }}>How Satisfied Are You?</div>
+          <CsatWidget ticket={{ ...t, csatRating: csat.rating, csatComment: csat.comment }} canRate
+            onRate={(rating) => setCsat((c) => ({ ...c, rating }))} onComment={(comment) => setCsat((c) => ({ ...c, comment }))} />
+          <div className="tks-res-acts">
+            <button type="button" className="tks-btn" disabled={!csat.rating}
+              onClick={() => saveField({ csatRating: csat.rating, ...(csat.comment.trim() ? { csatComment: csat.comment.trim() } : {}) })}>Submit Rating</button>
+          </div>
+        </div>
+      )}
+      <div className="tks-res-acts">
+        {/* The requester confirms with a rating; the desk just closes it out
+            (the resolution was written when it was resolved). */}
+        {t.status === 'resolved' && (
+          <button type="button" className="tks-btn" title="Close this ticket now instead of waiting for it to auto-close"
+            onClick={() => (ownRequester ? setDialog({ mode: 'confirm' }) : saveField({ status: 'closed' }))}>
+            <CheckCircle2 size={15} aria-hidden="true" /> Confirm Resolution
+          </button>
+        )}
+        {/* Reopen while it is Resolved (Oct 1). A closed ticket is closed for
+            the requester - the desk can still reopen one. */}
+        {(t.status === 'resolved' || canEditStatus)
+          ? <button type="button" className="tks-btn" onClick={reopen}>Reopen</button>
+          : <span>Closed - if the problem is back, submit a new ticket.</span>}
+      </div>
+      {sentNote?.kind === 'resolved' && nextLine}
+    </div>
+  ) : null;
+
+  const details = (
+    <aside className="tks-det nx-scroll" ref={detRef} aria-label="Details" data-testid="ticket-details">
+      <DetailField label="Status">
+        {canEditStatus ? (
+          <TicketSelect value={v.status} onChange={pickStatus} options={statusOptions()} style={quietSelect} menuMinWidth={200} />
+        ) : (
+          <div className="tks-plain"><span className="tks-dot" style={{ background: statusMeta.color }} aria-hidden="true" />{statusMeta.label}</div>
+        )}
+      </DetailField>
+      <DetailField label="Priority">
+        {canWorking ? (
+          <TicketSelect value={v.priority} options={priorityOptions()} style={quietSelect} menuMinWidth={180}
+            onChange={(val) => saveField({ priority: val }, { undo: `Priority set to ${PRIORITY_META[val]?.label || val}.` })} />
+        ) : (
+          <div className="tks-plain">{PRIORITY_META[v.priority]?.label || v.priority || '-'}</div>
+        )}
+      </DetailField>
+      {canSeeAssignSla && (
+        <DetailField label="Assignee" wrap>
+          {/* Locked until the request is approved - the backend refuses it
+              anyway. Message / Call on Teams sit right of the picker, which
+              already shows the name (11/02/2026). */}
+          {/* The list's Assign picker, here too: who is carrying what, who is
+              away, and one optional note for the person taking it. */}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <button ref={assignBtn} type="button" className="tks-assignee" aria-haspopup="dialog" aria-expanded={assigning}
+              aria-label={v.assigneeId ? `Assignee: ${nameOf(v.assigneeId) || v.assigneeId}. Change` : 'Assign this ticket'}
+              disabled={!canWorking || t.approvalStatus === 'pending'} onClick={() => setAssigning((o) => !o)}>
+              {v.assigneeId ? (<>
+                <Avatar email={v.assigneeId} name={nameOf(v.assigneeId) || v.assigneeId} size={22} />
+                <span>{nameOf(v.assigneeId) || v.assigneeId}</span>
+              </>) : <span className="is-none">{t.approvalStatus === 'pending' ? 'Awaiting approval' : 'Unassigned'}</span>}
+            </button>
+            <AssignPicker anchorRef={assignBtn} open={assigning} onClose={() => setAssigning(false)} people={people} me={myEmail}
+              ticketId={t.id} current={v.assigneeId || ''}
+              onPick={(email, note) => saveField({ assigneeId: email, ...(note ? { handoffNote: note } : {}) }, { undo: `Assigned to ${nameOf(email) || email}.` })}
+              onUnassign={() => saveField({ assigneeId: '' }, { undo: 'Unassigned.' })} />
+          </div>
+          {v.assigneeId && (
+            <PersonActions email={v.assigneeId} name={nameOf(v.assigneeId)} known={personById.has(lower(v.assigneeId))}
+              external={!!personById.get(lower(v.assigneeId))?.external} myEmail={myEmail} size="sm" />
+          )}
+        </DetailField>
+      )}
+      {/* The note left when the ticket was handed over - desk-side only (the
+          server sends it to nobody else), until the next hand-off replaces it. */}
+      {canSeeAssignSla && t.handoffNote && (
+        <div className="tks-dl" data-testid="ticket-handoff-note" style={{ paddingLeft: 96 }}>
+          <b>Hand-off note{t.handoffById ? ` from ${firstNameOf(nameOf(t.handoffById) || '') || nameOf(t.handoffById) || t.handoffById}` : ''}{t.handoffAt ? `, ${formatDate(t.handoffAt)}` : ''}:</b>{' '}
+          {t.handoffNote}
+        </div>
+      )}
+      <DueBlock t={v} now={nowTick} canSetFollowUp={canWorking} onFollowUp={(iso) => saveField({ followUpAt: iso })} />
+      {/* "Needs a comment": nobody has said anything in longer than this
+          priority's check-in cadence - words, in the Due block's own column. */}
+      {commentStale(t) && !closedNow && (
+        <div className="tks-due-cap" style={{ paddingLeft: 96 }} title={`No comment in over ${COMMENT_STALE_HOURS[t.priority] ?? 24}h`}>{COMMENT_STALE_META.label}</div>
+      )}
+
+      <div className="tks-sep" role="separator" />
+      <RequesterBlock t={t} nameOf={nameOf} personById={personById} myEmail={myEmail} context={context} onOpenTicket={openOther} history={requesterYear}
+        extra={canRequestControl ? (
+          <button type="button" className="tks-textlink is-quiet" style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            onClick={() => setRequestingControl(true)}
+            title={`Ask ${requesterName || 'them'} for permission to view and control their screen - nothing is visible until they accept`}>
+            <MousePointer2 size={13} aria-hidden="true" /> Request Control
+          </button>
+        ) : null} />
+
+      <div className="tks-sep" role="separator" />
+      <DetailField label="Help With" top><div>{helpWith}</div></DetailField>
+      <DetailField label="Type">
+        <TicketSelect value={v.type || 'request'} onChange={(val) => saveField({ type: val })} style={quietSelect}
+          options={TICKET_TYPE_ORDER.includes(v.type) ? typeIntakeOptions() : [...typeIntakeOptions(), { id: v.type, label: TICKET_TYPE_META[v.type]?.label || v.type }]}
+          disabled={!canWorking || confidential} />
+      </DetailField>
+      {/* Collaborators, as on a task (Sagar, Oct 14 2026): the people pulled in
+          to help. They can open the ticket, reply and hear about every change. */}
+      <DetailField label="Collaborators" top>
+        {canEditCollaborators ? (
+          <TicketPeopleMultiSelect value={v.watcherIds || []} onChange={(list) => saveField({ watcherIds: list })} {...collabExtras}
+            options={collaboratorOptions(people, [t.requesterId, ...(v.watcherIds || [])], t.requesterId)} />
+        ) : (
+          <div className="tks-plain" style={{ flexWrap: 'wrap', rowGap: 4 }}>
+            {(v.watcherIds || []).length ? (v.watcherIds || []).map((em) => (
+              <span key={em} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Avatar email={em} name={nameOf(em)} size={20} />{nameOf(em)}</span>
+            )) : <span style={{ color: NX.faint }}>-</span>}
+          </div>
+        )}
+      </DetailField>
+      <MoreToggle open={moreOpen} onToggle={() => setMoreOpen((o) => !o)} controls={`tks-more-${t.id}`} />
+      {moreOpen && (
+        <div className="tks-morebody" id={`tks-more-${t.id}`} data-testid="ticket-more">
+          {overviewBody(false)}
+          <h3 className="tks-h" data-more="attachments">Attachments</h3>
+          {attachmentsBody}
+          <h3 className="tks-h" data-more="activity">Activity</h3>
+          {activityBody}
+        </div>
+      )}
+
+      {context?.solvedBefore?.id && !closedNow && (<>
+        <div className="tks-sep" role="separator" />
+        <SolvedBefore solved={context.solvedBefore} nameOf={nameOf} onOpenTicket={openOther}
+          onUse={canResolveMode ? (note) => {
+            // Into the reply box, in Resolve mode, to be edited - never sent.
+            setReply((r) => ({ ...toLane(r, false), body: textToHtml(note) }));
+            setModeState('resolve'); setShowDetails(false); focusComposer();
+          } : null} />
+      </>)}
+    </aside>
+  );
+
   return (
     <>
-    {/* No width override - the Modal default (clamp(520px, 60vw, 980px)) is
-        the shared "big form" sizing used across the app; the fixed 620px this
-        used to pass read as a cramped tab next to that (Pranshu, Sept 8 2026). */}
-    {/* While a linked task is open on top, Escape (which Modal also listens
-        for) closes the task first rather than the ticket underneath it. */}
-    <DrawerShell inline={inline} nav={nav} title={ticketNo(t.code) || 'Ticket'} onClose={() => (openTaskId ? closeTask() : closeDrawer())} footer={
-      <>
-        {canDelete && (
-          <button style={{ ...btn('outline'), color: NX.redInk, borderColor: NX.border, marginRight: 'auto' }} onClick={remove}><Trash2 size={14} /> Delete</button>
-        )}
-        {canEscalate && (
-          <button style={{ ...btn('outline'), color: NX.amber }} onClick={escalate} title="Alert the department head this ticket needs instant care"><ArrowUp size={14} /> Escalate</button>
-        )}
-        {/* Start Job / Open Job (Neil, 11/03/2026): a ticket that needs a crew,
-            materials or more than a day gets a construction Job. Never on Ask HR. */}
-        {!confidential && <TicketJobAction ticketId={t.id} onOpen={inline ? undefined : closeDrawer} />}
-        {/* Send To Claude Code (Neil, 11/12/2026): Build Mode grant holders only; never on Ask HR. */}
-        {!confidential && <TicketBuildAction ticketId={t.id} onOpen={inline ? undefined : closeDrawer} />}
-        {!CLOSED_STATES.includes(t.status) ? (
-          // canEditStatus, not canWorking - Mark Resolved is the same "raw
-          // status jump" the requester is carved out of above; their only
-          // status moves are Confirm Resolution / Reopen below, once there
-          // actually is a resolution to confirm or reopen.
-          // The one exception (Neil, Oct 1): the requester may mark their own
-          // ticket Resolved - "a colleague helped me" - with an optional
-          // comment instead of the desk's written resolution.
-          (canEditStatus || ownRequester) && !CLOSED_STATES.includes(v.status) && (
-            <button style={{ ...btn('outline'), color: NX.green }}
-              onClick={() => setDialog({ mode: ownRequester ? 'self_resolve' : 'resolve', targetStatus: 'resolved' })}>
-              <CheckCircle2 size={14} /> Mark Resolved
-            </button>
-          )
-        ) : (
-          <>
-            {/* The requester confirms with a rating; the desk just closes it
-                out (the resolution was written when it was resolved). */}
-            {t.status === 'resolved' && (
-              <button style={{ ...btn(v.status === 'closed' ? 'primary' : 'outline'), ...(v.status === 'closed' ? { background: NX.green, borderColor: NX.green } : { color: NX.green }) }}
-                aria-pressed={v.status === 'closed'}
-                onClick={() => stage({ status: v.status === 'closed' ? t.status : 'closed' })}
-                title={v.status === 'closed' ? 'Click Done to finish - or click again to undo'
-                  : 'Close this ticket now instead of waiting for it to auto-close'}>
-                <CheckCircle2 size={14} /> {v.status === 'closed' ? 'Resolution Confirmed' : 'Confirm Resolution'}
+    {/* No width override - the Modal default is the shared 60% sheet. While a
+        linked task is open on top, Escape (which Modal also listens for)
+        closes the task first rather than the ticket underneath it. */}
+    <DeskShell inline={inline} header={header} onClose={requestClose} rootRef={rootRef}
+      className={`tks${inline ? ' is-pane' : ''}${narrow ? ' is-narrow' : ''}${narrow && showDetails ? ' show-details' : ''}`}>
+      <ModeKeys target={modeKeyRef} run={(m) => { if (!setMode(m)) return false; focusComposer(); return true; }} />
+      <div className="tks-body">
+        <div className="tks-thread">
+          <TicketThread ticket={t} description={v.description} nameOf={nameOf} myEmail={myEmail}
+            canDelete={deskAccess.canDelete && !confidential} seenAt={seenAtOpen} reloadKey={threadKey}
+            lead={lead} requestExtra={requestExtra} after={sentLine} tail={resolutionTail}>
+            {editing && canEditText ? editorBlock : null}
+          </TicketThread>
+          <TicketComposer ticket={t} nameOf={nameOf} myEmail={myEmail}
+            modes={modes} mode={mode} onMode={setMode}
+            reply={shown} onReplyChange={setComposerReply} parked={hasParked(shown) ? (noteMode ? 'reply' : 'note') : ''}
+            busy={busy} voiceRec={voiceRec} onVoiceRecordingChange={setVoiceRec}
+            onSend={sendReply} onSendAndWait={canSendAndWait ? sendAndWait : null} onAddNote={addNote} onResolve={resolveNow}
+            resolveTarget={resolveTarget} recipients={recipients} requesterFirst={meIsRequester ? '' : requesterFirst}
+            savedReplies={canSavedReplies} apiRef={composerApi}
+            extraActions={ownRequester && !closedNow ? (
+              // The requester may mark their own ticket Resolved (Neil, Oct 1:
+              // "a colleague helped me") with an optional comment.
+              <button type="button" className="tks-btn" onClick={() => setDialog({ mode: 'self_resolve', targetStatus: 'resolved' })}>
+                <CheckCircle2 size={15} aria-hidden="true" /> Mark Resolved
               </button>
-            )}
-            {/* Reopen while it is Resolved (Oct 1). A closed ticket is closed
-                for the requester - the desk can still reopen one. */}
-            {(t.status === 'resolved' || canEditStatus) ? (
-              <button style={btn('outline')} onClick={reopen}>Reopen</button>
-            ) : (
-              <span style={{ fontSize: 12, color: NX.faint }}>Closed - if the problem is back, submit a new ticket.</span>
-            )}
-          </>
-        )}
-        {dirty && (
-          <span style={{ fontSize: 12, color: NX.amber, fontWeight: 600 }} title="Nothing is saved or sent to the requester until you click Done">
-            Unsaved Changes
-          </span>
-        )}
-        {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk }}>{STOP_VOICE_FIRST}</span>}
-        <button style={{ ...btn('primary'), opacity: saving || voiceRec ? 0.6 : 1 }} onClick={done} disabled={saving || voiceRec}
-          title={voiceRec ? STOP_VOICE_FIRST : dirty ? 'Save every change and send one update to the requester' : undefined}>
-          {saving ? 'Saving…' : 'Done'}
-        </button>
-      </>
-    }>
-      <div style={{ marginBottom: 6 }}>
-        {editing && canEditText ? editorBlock : (<>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-            <div style={{ fontSize: 18, fontWeight: 700, color: NX.ink, flex: 1, minWidth: 0 }}>
-              {v.subject}
-              {/* Raised by email (ticket_inbound.py) - a quiet note, not a chip. */}
-              {t.source === 'email' && (
-                <span title="Raised by an email to the support mailbox"
-                  style={{ marginLeft: 8, fontSize: 12, fontWeight: 500, color: NX.faint, whiteSpace: 'nowrap' }}>
-                  Via Email
-                </span>
-              )}
-            </div>
-            {canEditText && (
-              <button type="button" onClick={startEdit} title="Edit title and description" aria-label="Edit title and description"
-                style={{ ...btn('ghost'), padding: 5, color: NX.dim, flexShrink: 0 }}><Pencil size={15} /></button>
-            )}
-          </div>
-          {/* Rich text since Oct 1: richBodyHtml sanitizes it, and wraps an
-              older plain-text description in paragraphs so both read alike. */}
-          {hasRichText(v.description)
-            ? <div className="nx-rich-body" style={{ margin: '6px 0 0', fontSize: 13, color: NX.dim }}
-                dangerouslySetInnerHTML={{ __html: richBodyHtml(v.description, nameOf) }} />
-            : canEditText && (
-              <button type="button" onClick={startEdit} style={{ ...btn('ghost'), padding: '4px 0', marginTop: 4, fontSize: 13, color: NX.blueInk, fontWeight: 600 }}>
-                <Plus size={13} /> Add a Description
-              </button>
-            )}
-        </>)}
-        {(t.images || []).length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            {t.images.map((url, i) => (
-              <a key={i} href={url} target="_blank" rel="noreferrer" title="Open full size" style={{ display: 'block', width: 72, height: 72, borderRadius: 8, overflow: 'hidden', border: `1px solid ${NX.border}` }}>
-                <img src={url} alt={`Screenshot ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              </a>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {confidential && (
-        <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: NX.ink, background: 'rgba(124,58,237,0.08)',
-          border: '1px solid rgba(124,58,237,0.28)', borderRadius: 8, padding: '7px 11px', marginTop: 12 }}>
-          <Lock size={14} style={{ color: NX.purpleInk, flexShrink: 0 }} />
-          <span><b>Confidential HR Request.</b> Only the person who asked, the people on it and HR can see it.</span>
+            ) : null} />
         </div>
-      )}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', margin: '12px 0 16px' }}>
-        <TicketStatusChip status={v.status} />
-        <PriorityChip priority={v.priority} />
-        <ApprovalChip ticket={t} />
-        {t.resolvedAt && <span style={{ fontSize: 12, color: NX.green, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={13} /> Resolved {fmtDate(t.resolvedAt)}{t.resolution ? ` · ${resolutionLabel(t.resolution)}` : ''}</span>}
+        {details}
       </div>
-      {t.resolutionNote && CLOSED_STATES.includes(t.status) && (
-        <div style={{ fontSize: 13, color: NX.ink, background: 'rgba(22,163,74,0.08)', border: '1px solid rgba(22,163,74,0.30)', borderRadius: 8, padding: '8px 11px', margin: '-4px 0 14px', whiteSpace: 'pre-wrap' }}>
-          <b>Resolution:</b> {t.resolutionNote}
-        </div>
-      )}
-
-      {/* Mark an Issue on the Map (Oct 20 2026): where it is, with the photo and Open on Map. */}
-      <TicketMapSpotCard ticketId={t.id} propertyId={t.propertyAssetId} onOpenMap={onClose} />
-
-      {/* Approval gate - the decision blocks triage, so it leads the drawer,
-          always visible regardless of which tab is open. */}
-      <ApprovalPanel ticket={t} myEmail={myEmail} nameOf={nameOf} onDecided={onDecided} />
-
-      {/* AI Summary - desk agents only, hidden when AI is off (TicketAi.jsx). */}
-      <TicketAiSummary ticketId={t.id} canWorkQueue={deskAccess.canWorkQueue && !confidential} />
-
-      {/* Overview · Conversation · Attachments · Activity - a real tab strip up
-          top so Conversation/Attachments/Activity are one click away instead of
-          buried under the whole field list (people kept missing them). */}
-      <div style={{ borderTop: `1px solid ${NX.border}`, marginTop: 12, paddingTop: 12 }}>
-        {/* Segmented control - same mode-switch grammar as the rest of the module */}
-        <div className="scroll-tabs" style={{ display: 'inline-flex', gap: 2, marginBottom: 16, background: NX.border2, borderRadius: 9, padding: 2, maxWidth: '100%', overflowX: 'auto' }}>
-          {[['overview', 'Overview', ClipboardList], ['conversation', 'Conversation', MessageSquare], ['attachments', 'Attachments', Paperclip], ['activity', 'Activity', History]].map(([k, lab, Icon]) => (
-            <button key={k} onClick={() => { setTab(k); if (k === 'conversation') setNewReplies(0); }} style={{
-              ...btn('ghost'), gap: 6, fontSize: 13, fontWeight: 600, padding: '6px 10px', borderRadius: 7, whiteSpace: 'nowrap', flexShrink: 0,
-              background: tab === k ? NX.surface : 'transparent', color: tab === k ? NX.ink : NX.dim,
-              boxShadow: tab === k ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-            }}><Icon size={14} />{lab}
-              {k === 'conversation' && newReplies > 0 && (
-                <span title={`${newReplies} new repl${newReplies === 1 ? 'y' : 'ies'}`}
-                  style={{ minWidth: 16, height: 16, padding: '0 4px', borderRadius: 8, background: NX.red, color: '#fff', fontSize: 11, fontWeight: 700, display: 'inline-grid', placeItems: 'center' }}>{newReplies}</span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'overview' && overviewBody(false)}
-        {tab === 'conversation' && (
-          <TicketConversation {...conversationProps} />
-        )}
-        {tab === 'attachments' && attachmentsBody}
-        {tab === 'activity' && activityBody}
-      </div>
-    </DrawerShell>
+    </DeskShell>
     {overlays}
     </>
   );
+}
+
+// R / N / E reach the reply box through the drawer's one key listener, which
+// is set up before the permissions are known: this hands it the current
+// "switch to that mode" (false when the person does not have it).
+function ModeKeys({ target, run }) {
+  useEffect(() => {
+    target.current = run;
+    return () => { target.current = null; };
+  });
+  return null;
 }

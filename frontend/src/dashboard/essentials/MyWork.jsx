@@ -34,6 +34,7 @@ import { openNotificationTarget } from '../../lib/openTarget';
 import { FS } from '../../lib/typeScale';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { ticketNoShort } from '../../tickets/ticketMeta';
+import { moveOf, MOVE_LABEL } from '../../tickets/move';
 import { DashCard, navigate } from '../widgets.jsx';
 import { noteStyle } from '../workdayWidgets.jsx';
 import { ROW_CAP, GROUPS, rowKey, pickRows, chipsFor, workSub, errorLine } from './myWorkModel';
@@ -125,13 +126,17 @@ export function overdueWords(it, now = new Date()) {
 }
 
 export function WorkRow({ it, overdue, mobile, busy, onOpen, onComplete }) {
-  const tone = overdue ? 'red' : (STATUS_TONE[it.status] || 'blue');
-  const color = tone === 'muted' ? 'var(--muted)' : `hsl(var(--color-${tone}))`;
+  // A ticket that is mine to work says whose move it is, in the Tickets
+  // list's own words (tickets/move.js - the one rule; the server only sends
+  // the facts). A ticket I only raised keeps its status.
+  const move = it.kind === 'ticket' && it.working ? moveOf(it) : '';
+  const tone = overdue ? 'red' : move === 'yours' ? 'ink' : move === 'waiting' ? 'muted' : (STATUS_TONE[it.status] || 'blue');
+  const color = tone === 'muted' ? 'var(--muted)' : tone === 'ink' ? 'var(--ink)' : `hsl(var(--color-${tone}))`;
   const where = it.kind === 'ticket' ? (ticketNoShort(it.code) || it.project) : it.project;
   // A ticket's SLA deadline is a moment (dueAt, Honest SLA) - date and time.
   const due = it.dueAt ? `Due ${formatDate(it.dueAt)} ${formatTime(it.dueAt)}` : it.dueOn ? `Due ${formatDate(it.dueOn)}` : '';
   const meta = [where, due].filter(Boolean).join(' · ');
-  const label = it.statusLabel || titleCase(it.status);
+  const label = (MOVE_LABEL[move] && move !== 'done' ? MOVE_LABEL[move] : '') || it.statusLabel || titleCase(it.status);
   // A phone's second line leads with what matters: an overdue row says how
   // late it is ("312 days overdue", red - the date it was due would be cut
   // off at the line's end), anything else its state; then where it lives.

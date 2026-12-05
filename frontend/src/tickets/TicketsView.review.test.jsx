@@ -46,6 +46,7 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView, bulkFailureMessage } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 const { dialog } = await import('../ui/dialog');
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); deleteTicket.mockReset(); deleteTicket.mockImplementation(() => Promise.resolve()); createTicketView.mockClear(); VIEWS = []; });
@@ -53,7 +54,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); deleteTicket.mockReset(); del
 describe('Ticket list - select all', () => {
   it('takes only the rows on screen, not the collapsed Completed section', async () => {
     vi.spyOn(dialog, 'confirm').mockResolvedValue(true);
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByTitle('Select all'));
     expect(screen.getByText('2 selected')).toBeTruthy();
@@ -64,7 +65,7 @@ describe('Ticket list - select all', () => {
   it('under Done takes the finished tickets, nothing else', async () => {
     // Finished tickets live in the Done queue (10/31/2026) - they are never
     // in a bulk selection made from another queue.
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: /^Other Queues/ }));   // Done sits under Other Queues (11/06/2026)
     fireEvent.click(screen.getByRole('menuitem', { name: /^Done/ }));
@@ -79,7 +80,7 @@ describe('Ticket list - bulk failures', () => {
     vi.spyOn(dialog, 'confirm').mockResolvedValue(true);
     const told = vi.spyOn(dialog, 'alert').mockResolvedValue(undefined);
     deleteTicket.mockImplementation((id) => (id === 't2' ? Promise.reject(new Error('Not allowed')) : Promise.resolve()));
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByTitle('Select all'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Delete/ })); });
@@ -90,7 +91,7 @@ describe('Ticket list - bulk failures', () => {
 
   it('asks before a bulk delete and does nothing when declined', async () => {
     vi.spyOn(dialog, 'confirm').mockResolvedValue(false);
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByTitle('Select all'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Delete/ })); });
@@ -110,7 +111,7 @@ describe('Ticket list - bulk failures', () => {
 
 describe('Ticket list - saved views', () => {
   it('saves the Department filter and the sort with the view', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: /Filters/ }));
     const dept = (await screen.findAllByRole('combobox')).find((el) => [...el.options].some((o) => o.value === 'd1'));
@@ -133,7 +134,7 @@ describe('Ticket list - saved views', () => {
     // A saved view is a tab in the bar (10/31/2026); this one predates the
     // queues (no `queue`), so it lands on All Open.
     VIEWS = [{ id: 'v1', name: 'Facilities only', view: 'list', group: 'none', filters: { hrDeptFilter: 'd2' } }];
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: /^Other Queues/ }));   // saved views sit under Other Queues (11/06/2026)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Facilities only' }));
@@ -144,7 +145,7 @@ describe('Ticket list - saved views', () => {
   it('asks before deleting a saved view', async () => {
     VIEWS = [{ id: 'v1', name: 'Facilities only', filters: {} }];
     const ask = vi.spyOn(dialog, 'confirm').mockResolvedValue(false);
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: /More/ }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete view Facilities only' })); });
