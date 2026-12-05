@@ -54,6 +54,7 @@ import { isWebLink } from './webLinks';
 import { shareRules, mayOpenUp } from './shareRules';
 import { ticketNo } from '../tickets/ticketMeta';
 import MentionedIn from '../components/MentionedIn';
+import FromRecord from '../components/FromRecord';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { Spinner, LoadingState } from '../components/AsyncState';
 import { recurrenceLabel } from './recurrence';
@@ -1545,6 +1546,12 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
       {/* The Cubby task it mirrors (Neil, Oct 30 2026, backend/cubby_tasks.py). */}
       {task.cubbyTaskId && (
         <Row label="From Cubby"><CubbyLink taskId={task.id} /></Row>
+      )}
+      {/* The record it was made from - a Knowledge Base page, a form entry, a recurring
+          expense (One Record Reference, 12/05/2026). Only for someone who may open it. */}
+      {task.originRef && (
+        <FromRecord refKey={task.originRef} onOpened={onLeaveForJob}
+          frame={(body) => <Row label="From">{body}</Row>} />
       )}
       {/* The construction Job whose task project this is (Neil, 11/03/2026). */}
       {task.projectId && <JobRow projectId={task.projectId} onLeave={onLeaveForJob} />}

@@ -28,9 +28,11 @@ A row is {"kind", "id", "title", "detail"} plus what that kind's opener needs
 import asyncio
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Callable, Optional
 
 from fastapi import HTTPException
+from sqlalchemy import func
 
 ID = r"[A-Za-z0-9_\-.]{1,100}"
 MAX_FIND = 8
@@ -296,6 +298,54 @@ def _find_vendor(db, user, text, limit):
     return _rank(rows, text)[:limit]
 
 
+# ── a form entry (Documents > Forms) and a recurring expense (Accounting) ─────
+# Neither is searched for or linked with [[ yet: they are here so a task made
+# from one can say where it came from (tasks.origin_ref, the From line).
+
+def _us_day(iso) -> str:
+    try:
+        return datetime.fromisoformat(str(iso or "")[:10]).strftime("%m/%d/%Y")
+    except ValueError:
+        return ""
+
+
+def _get_entry(db, user, rid):
+    """A filled form, by the ONE form reach rule (form_audience.viewer_reach)."""
+    import form_audience
+    import models
+    E = models.DocFormEntry
+    row = db.query(E).filter(E.id == rid, E.deleted_at == "").first()
+    if row is None or not form_audience.viewer_reach(db, user)(row):
+        return None
+    P = models.NexusEmployee
+    who = db.query(P.first_name, P.last_name).filter(func.lower(P.work_email) == (row.submitted_by or "").lower()).first()
+    by = " ".join(x for x in (who or ()) if x).strip() or row.submitted_by or ""
+    return _row("entry", row.id, row.title or "Form Entry",
+                " · ".join(x for x in (by, _us_day(row.submitted_at)) if x))
+
+
+def _get_expense(db, user, rid):
+    """A Monthly Recurring Expenses line: the Accounting grant and the caller's
+    entity access, as the tracker itself asks (routers/accounting_mre.py)."""
+    import models
+    if not _may_open_vendors(db, user):
+        return None
+    row = db.get(models.RecurringExpense, rid)
+    if row is None:
+        return None
+    from routers import accounting
+    allowed = accounting.allowed_entities(user, db)
+    if allowed is not None:
+        try:
+            reach = asyncio.run(accounting._with_children(allowed)) if allowed else set()
+        except HTTPException:
+            return None
+        if (row.entity_code or "") not in reach:
+            return None
+    return _row("expense", row.id, row.vendor_name or row.vendor_id or "Recurring Expense",
+                " · ".join(x for x in (row.entity_name or row.entity_code or "", "Monthly Recurring Expenses") if x))
+
+
 # ── the list ──────────────────────────────────────────────────────────────────
 # Order is the order groups are shown in. Append; never reorder a shipped kind.
 
@@ -309,6 +359,8 @@ _add("facility", "Facility", "Facilities", _get_facility, _find_facility)
 _add("person", "Person", "People", _get_person, _find_person)
 _add("document", "Document", "Documents", _get_document, _find_document)
 _add("vendor", "Vendor", "Vendors", _get_vendor, _find_vendor)
+_add("entry", "Form Entry", "Form Entries", _get_entry)
+_add("expense", "Recurring Expense", "Recurring Expenses", _get_expense)
 
 REF = re.compile(rf"^({'|'.join(KINDS)}):{ID}$")
 IN_HTML = re.compile(rf'data-ref="((?:{"|".join(KINDS)}):{ID})"')

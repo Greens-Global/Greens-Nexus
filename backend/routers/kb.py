@@ -1403,6 +1403,7 @@ def start_task(doc_id: str, body: StartTaskIn, background_tasks: BackgroundTasks
             db.add(models.TaskChecklistItem(id=tasks_router.gen_id(), task_id=t.id, title=title, done=False, assignee_email="",
                                             position=float(i), created_at=now, created_by=me_))
         t.checklist_total, t.checklist_done = len(steps_), 0
+        t.origin_ref = f"kb:{d.id}"          # the task's From line (One Record Reference, 12/05/2026)
         db.add(models.KbTaskLink(id=kb_core.new_id("tl"), doc_id=d.id, version=d.version or "", task_id=t.id,
                                  recurring=bool(body.recurrence), created_by=me_, created_at=now))
         kb_core.event(db, kind="task_started", actor=me_, doc_id=d.id, version=d.version, note=f"task {t.id}", actor_name=_name(db, me_))

@@ -11,7 +11,7 @@
 // `href(id)` is the address for a place that needs one (an exported board).
 // `finds: true` = the server finds it by words (GET /records/search); the
 // rest keep their module's own search route, which the header already reads.
-import { StickyNote, SquareCheckBig, HardHat, BookOpen, LifeBuoy, Building2, Warehouse, User, FileText, Truck } from 'lucide-react';
+import { StickyNote, SquareCheckBig, HardHat, BookOpen, LifeBuoy, Building2, Warehouse, User, FileText, Truck, ClipboardCheck, Repeat } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
 import { setPendingOpen } from './pendingOpen';
@@ -56,6 +56,11 @@ export const RECORD_KINDS = [
     open: (id) => handOff('document', id, 'documents', 'documents-browse', DOCUMENT_OPEN_EVENT, { id }), href: () => '/documents/documents-browse' },
   { key: 'vendor', label: 'Vendor', plural: 'Vendors', icon: Truck, finds: true,
     open: (id) => handOff(VENDOR_OPEN_KIND, id, 'accounting', 'partners', VENDOR_OPEN_EVENT, { id }), href: () => '/accounting/partners' },
+  // Named, never searched for or linked with [[ yet: what a task was made from (its From line).
+  { key: 'entry', label: 'Form Entry', plural: 'Form Entries', icon: ClipboardCheck,
+    open: (id) => navigate('documents', `documents-forms:entry:${id}`), href: (id) => `/documents/documents-forms:entry:${enc(id)}` },
+  { key: 'expense', label: 'Recurring Expense', plural: 'Recurring Expenses', icon: Repeat,
+    open: () => navigate('accounting', 'mre'), href: () => '/accounting/mre' },
 ];
 
 export const KIND = Object.fromEntries(RECORD_KINDS.map((k) => [k.key, k]));

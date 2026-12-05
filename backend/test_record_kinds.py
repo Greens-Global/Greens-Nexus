@@ -301,6 +301,54 @@ class RecordKindsTests(unittest.TestCase):
         self.assertEqual(RK.resolve(self.db, STAFF, ["note:note_a1"])["note:note_a1"]["title"], "Gate Codes")
         self.assertIsNone(RK.resolve(self.db, ASSETS, ["note:note_a1"])["note:note_a1"])
 
+    # ── where a task came from ─────────────────────────────────────────────
+
+    def test_a_form_entry_follows_the_one_form_reach_rule(self):
+        self.db.add(models.DocFormEntry(id="en1", template_id="t1", title="Vehicle Check", entry_key="k-en1",
+                                        answers={}, company="co-greens", submitted_by=STAFF["email"],
+                                        submitted_at="2026-12-03T17:05:00+00:00", status="submitted"))
+        self.db.commit()
+        mine = RK.resolve(self.db, STAFF, ["entry:en1"])["entry:en1"]
+        self.assertEqual((mine["title"], mine["detail"]), ("Vehicle Check", "Staff Test · 12/03/2026"))
+        self.assertIsNotNone(RK.resolve(self.db, ADMIN, ["entry:en1"])["entry:en1"])
+        self.assertIsNone(RK.resolve(self.db, ASSETS, ["entry:en1"])["entry:en1"])       # a colleague, not their manager
+        self.assertEqual(self._find(ADMIN, "vehicle", ["entry"]), [])                    # not searched for, only named
+
+    def test_a_recurring_expense_needs_the_accounting_grant_and_the_entity(self):
+        from routers import accounting
+        self.db.query(models.RecurringExpense).delete()
+        self.db.add(models.RecurringExpense(id="mre1", entity_code="61000", entity_name="Greens Elk Grove", vendor_id="V-1001",
+                                            vendor_name="Elk Grove Roofing", expense_accounts=["62100"]))
+        self.db.commit()
+        got = RK.resolve(self.db, BOOKS, ["expense:mre1"])["expense:mre1"]
+        self.assertEqual((got["title"], got["detail"]), ("Elk Grove Roofing", "Greens Elk Grove · Monthly Recurring Expenses"))
+        self.assertIsNone(RK.resolve(self.db, STAFF, ["expense:mre1"])["expense:mre1"])
+        self.db.add(models.NexusAccessScope(id="sc3", email=BOOKS["email"], module_id="accounting",
+                                            scope_type="entity", scope_id="62000"))
+        self.db.commit()
+        cache.module_grants.invalidate()
+        if accounting.allowed_entities(BOOKS, self.db) is None:
+            self.skipTest("entity limits are not armed in this configuration")
+        was = accounting._with_children
+
+        async def same(codes):
+            return set(codes)
+        accounting._with_children = same
+        try:
+            self.assertIsNone(RK.resolve(self.db, BOOKS, ["expense:mre1"])["expense:mre1"])   # another entity's books
+        finally:
+            accounting._with_children = was
+
+    def test_a_new_task_keeps_a_ref_as_its_origin_and_never_free_text(self):
+        from routers import tasks
+        self.assertEqual(tasks._origin_ref("entry:en1"), "entry:en1")
+        self.assertEqual(tasks._origin_ref(" kb:doc_1 "), "kb:doc_1")
+        self.assertEqual(tasks._origin_ref("From the form"), "")
+        self.assertEqual(tasks._origin_ref("invoice:9"), "")
+        self.assertEqual(tasks._origin_ref(None), "")
+        self.assertIn("origin_ref", tasks.TaskCreate.model_fields)
+        self.assertNotIn("origin_ref", tasks.TaskUpdate.model_fields)      # set once, on create
+
     # ── links to the new kinds ────────────────────────────────────────────
 
     def test_a_link_to_a_new_kind_is_kept_written_down_and_listed(self):

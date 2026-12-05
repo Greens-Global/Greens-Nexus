@@ -309,7 +309,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         for (const t of tasks.filter((t) => t.parentTaskId === taskId)) if (!kept.includes(t.id)) await deleteTask(t.id).catch(() => {});
         for (const s of subtasks) if (s.id) { if (store.taskById[s.id]?.title !== s.title) await updateTask(s.id, { title: s.title }).catch(() => {}); }
       } else {
-        created = await createTask(core);
+        // Made from another record (a form entry, a recurring expense): its From line.
+        created = await createTask(defaults.originRef ? { ...core, originRef: defaults.originRef } : core);
         parentId = created.id;
       }
       for (const s of subtasks.filter((s) => !s.id)) await createTask({ title: s.title, parentTaskId: parentId, projectId: form.projectId || '', teamId: form.teamId || '', followerIds: form.followerIds, status: 'not_started', priority: 'medium', type: 'task' }).catch(() => {});

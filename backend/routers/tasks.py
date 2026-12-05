@@ -56,6 +56,13 @@ router = APIRouter(prefix="/tasks", tags=["Tasks"],
                                  Depends(module_owner_acts_as("tasks", 3))])
 
 
+def _origin_ref(raw) -> str:
+    """A new task's origin as a record ref, or '' - never free text."""
+    from record_kinds import REF
+    ref = (raw or "").strip()
+    return ref if REF.match(ref) else ""
+
+
 # ── Serialisers (snake → export runtime camelCase; email used as person id) ──
 def _nz(v):
     """Empty string → None, so the frontend's `x === null` checks match the export."""
@@ -113,6 +120,8 @@ def task_to_dict(t: models.Task) -> dict:
         "modifiedAt":       t.modified_at or "",
         "syncedWithAsana":  bool(t.synced_with_asana),
         "sourceTicketId":   _nz(t.source_ticket_id),
+        # The record it was made from, as a ref (12/05/2026) - named by GET /records/resolve.
+        "originRef":        _nz(getattr(t, "origin_ref", "")),
         # The Cubby task it mirrors (cubby_tasks.py); the drawer fetches the rest.
         "cubbyTaskId":      _nz(getattr(t, "cubby_task_id", "")),
         # Due-date accountability - see task_due.py.
@@ -259,6 +268,9 @@ class TaskCreate(BaseModel):
     # Show On Card (Oct 22 2026) - a copy's setting (duplicate, template). A
     # picked image is never taken here: a new task has no files yet.
     card_preview:     Optional[str] = ""
+    # The record this task is made from (12/05/2026): `<kind>:<id>` from
+    # record_kinds, kept only when it is a ref; create only, never changed after.
+    origin_ref:       Optional[str] = ""
 
 
 class TaskUpdate(BaseModel):
@@ -3050,6 +3062,7 @@ def _new_task_row(db: Session, body: TaskCreate, *, tid: str, code: str, company
         comment_ids=[], attachment_ids=[], activity_ids=[],
         created_at=now, modified_at=now, created_by=user["email"],
         card_preview=task_card_preview.copyable(body.card_preview),
+        origin_ref=_origin_ref(body.origin_ref),
     )
 
 

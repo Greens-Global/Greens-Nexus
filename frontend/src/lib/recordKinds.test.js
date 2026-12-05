@@ -12,7 +12,7 @@ beforeEach(() => { vi.clearAllMocks(); __clearPendingOpen(); });
 
 describe('record kinds', () => {
   it('lists the kinds in the server\'s order, each with a name, an icon and a way to open', () => {
-    expect(KIND_KEYS).toEqual(['note', 'task', 'job', 'kb', 'ticket', 'property', 'facility', 'person', 'document', 'vendor']);
+    expect(KIND_KEYS).toEqual(['note', 'task', 'job', 'kb', 'ticket', 'property', 'facility', 'person', 'document', 'vendor', 'entry', 'expense']);
     for (const k of KIND_KEYS) {
       expect(KIND[k].label, k).toBeTruthy();
       expect(KIND[k].plural, k).toBeTruthy();

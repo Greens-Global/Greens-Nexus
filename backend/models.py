@@ -156,6 +156,13 @@ class Task(Base):
     # {predecessor task id: lag in WORKING days}, negative allowed; a
     # predecessor not listed has lag 0. Keyed like dependency_types.
     dependency_lags   = Column(JSON, default=dict)
+    # The record this task was made from (One Record Reference, 12/05/2026):
+    # `<kind>:<id>` from record_kinds - a Knowledge Base page, a form entry, a
+    # recurring expense. Set once, on create; only the ref is kept, never the
+    # record's name - the task's From line asks GET /records/resolve, so it
+    # shows only to someone who may open that record. A ticket keeps
+    # source_ticket_id, a Cubby task cubby_task_id.
+    origin_ref        = Column(String, default="")
 
 
 class PurchaseRequest(Base):

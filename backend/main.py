@@ -1710,6 +1710,8 @@ def _run_migrations():
             "ALTER TABLE task_tickets ADD COLUMN warranty_work JSON DEFAULT '{}'",
             # A lease's property (One Place, 12/05/2026) - see the Postgres list.
             "ALTER TABLE leases ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
+            # The record a task was made from (12/05/2026). models.Task.origin_ref.
+            "ALTER TABLE tasks ADD COLUMN origin_ref VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4121,6 +4123,8 @@ def _run_migrations():
         # A lease's property in Asset Management (Neil, 12/05/2026, One Place):
         # models.Lease.property_asset_id, place_links.property_for_lease.
         "ALTER TABLE leases ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
+        # The record a task was made from (12/05/2026). models.Task.origin_ref.
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS origin_ref VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
