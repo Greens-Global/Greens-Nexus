@@ -262,3 +262,67 @@ def stage_row(prop, to: str) -> tuple[dict, dict]:
              "propertyId": prop.id, "action": "edited", "item": name,
              "changes": [{"field": STAGE_FIELD, "from": was, "to": to}]}
     return row, entry
+
+
+# ── The property's new size, offered at close out (Neil, 12/04/2026, plan
+# Round Three item 9) ────────────────────────────────────────────────────────
+# A project that added units or building area offers them to its property
+# once it is closed out: "Units 412 to 520?" - a form the job manager may
+# change before saving (a job's units can be the whole building or an
+# addition, so the suggestion says which it assumed), saved through Asset
+# Management's own per-row save as that person, with one "Property" line on
+# its Activity Log (so its Undo works). Not Now holds for that offer. Never
+# written by itself.
+
+FACT_FIELDS = {"units": ("unitsTotal", "Total Units"), "squareFeet": ("gsf", "GSF")}
+
+
+def _suggest(now: int, job: int) -> tuple[int, str]:
+    """(the figure to offer, how it was reached). An empty property takes the
+    job's; a job bigger than the property is the whole building; a smaller
+    one is an addition."""
+    if not now:
+        return job, "the job's"
+    if job > now:
+        return job, "the job's - the whole building"
+    return now + job, f"{now:,} plus the job's {job:,}"
+
+
+def facts_offer(db, p, prop) -> Optional[dict]:
+    """{propertyId, propertyName, units?, squareFeet?} - each part {now, job,
+    suggest, how} - or None: only a closed-out project with a size of its
+    own, on a property that does not already say so, not told Not Now."""
+    if prop is None or (p.job_type or "project") != "project" or not closed_out(p):
+        return None
+    payload = dict(prop.payload or {})
+    if payload.get("deleted"):
+        return None
+    A = models.ConstructionActivity
+    if db.query(A.id).filter(A.project_id == p.id, A.type.in_(("facts_declined", "facts_moved"))).first():
+        return None
+    out = {"propertyId": prop.id, "propertyName": payload.get("name") or prop.name or ""}
+    for part, job, now in (("units", _num(getattr(p, "units", 0)), units_of(payload)),
+                           ("squareFeet", _num(getattr(p, "square_feet", 0)), square_feet_of(payload))):
+        if not job:
+            continue
+        suggest, how = _suggest(now, job)
+        if suggest != now:
+            out[part] = {"now": now, "job": job, "suggest": suggest, "how": how}
+    return out if ("units" in out or "squareFeet" in out) else None
+
+
+def facts_row(prop, values: dict) -> tuple[dict, dict]:
+    """(the property row with its _rev and the new figures, the Activity Log
+    entry). `values` is {units?, squareFeet?} as whole numbers."""
+    payload = dict(prop.payload or {})
+    row = {**payload, "id": prop.id, "_rev": prop.updated_at or None}
+    changes = []
+    for part, v in values.items():
+        key, label = FACT_FIELDS[part]
+        was = payload.get(key)
+        row[key] = f"{v:,}" if isinstance(was, str) else v      # the field keeps its own form
+        changes.append({"field": label, "from": "" if was in (None, "") else str(was), "to": str(row[key])})
+    name = payload.get("name") or prop.name or ""
+    entry = {"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": _now(), "section": "Property", "property": name,
+             "propertyId": prop.id, "action": "edited", "item": name, "changes": changes}
+    return row, entry

@@ -165,7 +165,9 @@ class Activity(Base):
         self.assertEqual(self.logs(), [])
 
 
-class Stage(Base):
+class _OnTheProperty(Base):
+    """The job on Greens Austin, MGR_A with Asset Management's edit grant."""
+
     def setUp(self):
         super().setUp()
         prop = self.db.get(models.PropertyAsset, "austin")
@@ -183,6 +185,8 @@ class Stage(Base):
         self._grant.stop()
         super().tearDown()
 
+
+class Stage(_OnTheProperty):
     def offer(self):
         r = self.client.get("/construction/projects/pa/property-stage")
         self.assertEqual(r.status_code, 200, r.text)
@@ -437,3 +441,61 @@ class Schedules(Base):
         self.assertEqual((row["schedule"]["id"], row["schedule"]["subject"], row["schedule"]["active"]),
                          ("svc-1", "Gate operator service", True))
         self.assertTrue(row["schedule"]["label"])
+
+
+class NewFacts(_OnTheProperty):
+    """Plan item 9: a closed-out project offers its property's new units and
+    building area - a form, saved through Asset Management as the person."""
+
+    def setUp(self):
+        super().setUp()
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.units, job.square_feet = 108, 12000
+        self.db.commit()
+
+    def facts(self):
+        r = self.client.get("/construction/projects/pa/property-facts")
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["offer"]
+
+    def close(self):
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.closeout = {"closedOutAt": "2026-12-04T00:00:00+00:00"}
+        job.status = "complete"
+        self.db.commit()
+
+    def test_only_after_close_out_and_an_addition_adds_up(self):
+        self.as_(MGR_A)
+        self.assertIsNone(self.facts())
+        self.close()
+        o = self.facts()
+        self.assertEqual(o["units"], {"now": 1204, "job": 108, "suggest": 1312, "how": "1,204 plus the job's 108"})
+        self.assertEqual(o["squareFeet"]["suggest"], 98500 + 12000)
+
+    def test_save_writes_what_the_person_typed_in_the_fields_own_form(self):
+        self.close()
+        self.as_(MGR_A)
+        r = self.client.post("/construction/projects/pa/property-facts",
+                             json={"action": "save", "units": 1300, "square_feet": 110500})
+        self.assertEqual(r.status_code, 200, r.text)
+        pay = self.fresh(models.PropertyAsset, "austin").payload
+        self.assertEqual((pay["unitsTotal"], pay["gsf"]), ("1,300", 110500))     # a text field stays text
+        self.assertEqual(pay["devStage"], "Entitlement")                          # nothing else moved
+        line = [e for e in self.logs() if e["section"] == "Property"][0]
+        self.assertEqual(line["changes"], [{"field": "Total Units", "from": "1,204", "to": "1,300"},
+                                           {"field": "GSF", "from": "98500", "to": "110500"}])
+        self.assertIsNone(self.facts())
+
+    def test_not_now_and_the_grant(self):
+        self.close()
+        self.as_(MGR_A2)
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.manager_emails = list(job.manager_emails or []) + [MGR_A2]
+        self.db.commit()
+        self.assertIsNone(self.facts())
+        self.assertEqual(self.client.post("/construction/projects/pa/property-facts",
+                                          json={"action": "save", "units": 5}).status_code, 403)
+        self.as_(MGR_A)
+        self.assertEqual(self.client.post("/construction/projects/pa/property-facts", json={"action": "decline"}).status_code, 200)
+        self.assertIsNone(self.facts())
+        self.assertEqual(self.fresh(models.PropertyAsset, "austin").payload["unitsTotal"], "1,204")

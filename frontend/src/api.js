@@ -4090,3 +4090,6 @@ api.markTicketWarrantyWork = (ticketId, data) => req(`/task-tickets/${encodeURIC
 // Start a Preventive Schedule from a closeout warranty or O&M document (Round
 // Two, Tickets): the schedule made in the property's own form, kept on the record.
 api.linkCloseoutSchedule = (recordId, serviceId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/schedule`, { method: 'POST', body: JSON.stringify({ service_id: serviceId }) });
+// The property's new units and square feet, offered at close out (plan item 9).
+api.getJobPropertyFacts = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`);
+api.decideJobPropertyFacts = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`, { method: 'POST', body: JSON.stringify(body) });

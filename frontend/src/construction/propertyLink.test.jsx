@@ -25,7 +25,7 @@ vi.mock('../api', () => ({ api: {
   getPropertyJobs: vi.fn(),
   resolveProjectLink: vi.fn(),
   createConstructionProject: vi.fn(),
-  getJobPropertyStage: vi.fn(),
+  getJobPropertyStage: vi.fn(), getJobPropertyFacts: vi.fn(), decideJobPropertyFacts: vi.fn(),
   decideJobPropertyStage: vi.fn(),
   logFleetReading: vi.fn(),
   linkJobFleet: vi.fn(),
@@ -41,6 +41,7 @@ import ConstructionDashboard from './ConstructionDashboard';
 import PropertyJobs from '../components/PropertyJobs';
 import { lateText, milestoneText, percentText, spendText } from '../components/propertyJobsText';
 import StageOffer, { stageWords } from './job/StageOffer';
+import FactsOffer from './job/FactsOffer';
 import FleetRows from './job/FleetRows';
 import { fireEvent } from '@testing-library/react';
 
@@ -163,5 +164,29 @@ describe('Vehicles and heavy equipment on the job (Round Two)', () => {
   it('shows nothing when no machine is on the job and none can be added', () => {
     const { container } = render(<FleetRows project={{ id: 'pa' }} data={{ fleet: [], fleetCandidates: [] }} reload={() => {}} />);
     expect(container.textContent).toBe('');
+  });
+});
+
+describe("The property's new size, offered at close out (item 9)", () => {
+  const offer = { propertyId: 'austin', propertyName: 'Greens Austin',
+    units: { now: 1204, job: 108, suggest: 1312, how: "1,204 plus the job's 108" } };
+  it('asks nothing before close out', async () => {
+    render(<FactsOffer jobId="j1" />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.getJobPropertyFacts).not.toHaveBeenCalled();
+  });
+  it('offers the figure, the person may change it, Save sends what they typed', async () => {
+    api.getJobPropertyFacts.mockResolvedValue({ offer });
+    api.decideJobPropertyFacts.mockResolvedValue({ offer: null });
+    const { container } = render(<FactsOffer jobId="j1" closedOut />);
+    const box = await screen.findByLabelText('Units');
+    expect(box.value).toBe('1,312');
+    expect(container.textContent).toContain("Units 1,204 to");
+    expect(container.textContent).toContain("1,204 plus the job's 108");
+    expect(screen.queryByLabelText('Square Feet')).toBeNull();
+    fireEvent.change(box, { target: { value: '1,300' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save to the Property' }));
+    await waitFor(() => expect(api.decideJobPropertyFacts).toHaveBeenCalledWith('j1', { action: 'save', units: 1300 }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Greens Austin is updated in Asset Management.');
   });
 });

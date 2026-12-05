@@ -1064,6 +1064,73 @@ def decide_property_stage(job_id: str, body: StageBody, user: dict = Depends(get
     return {"offer": None, "stage": offer["suggest"]}
 
 
+@router.get("/projects/{job_id}/property-facts")
+def property_facts_offer(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The property's new units and building area this closed-out project
+    offers (plan item 9, construction_property.facts_offer) - null when there
+    is none or the caller may not make it (the stage move's own rule)."""
+    import construction_property
+    ctx = _stage_context(db, job_id, user)
+    return {"offer": construction_property.facts_offer(db, *ctx) if ctx else None}
+
+
+class FactsBody(BaseModel):
+    action: str                         # save | decline
+    units: Optional[int] = None         # the figures the person saves (may differ from the offer)
+    square_feet: Optional[int] = None
+
+
+@router.post("/projects/{job_id}/property-facts")
+def decide_property_facts(job_id: str, body: FactsBody, user: dict = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Save (Asset Management's own per-row save, as the caller, only the
+    parts on offer) or Not Now (kept on the job)."""
+    import construction_property as cprop
+    ctx = _stage_context(db, job_id, user)
+    if not ctx:
+        raise HTTPException(403, "Changing the property needs edit access to Asset Management.")
+    p, prop = ctx
+    offer = cprop.facts_offer(db, p, prop)
+    if not offer:
+        raise HTTPException(409, "There is nothing to offer the property now - look again.")
+
+    def note(kind: str, detail: str, after: dict):
+        db.add(models.ConstructionActivity(
+            id=uuid.uuid4().hex, project_id=p.id, entity_kind="project", entity_id=p.id, type=kind,
+            actor_email=_me(user), at=datetime.now(timezone.utc).isoformat(), detail=detail, after=after))
+
+    if body.action == "decline":
+        note("facts_declined", f"kept {offer['propertyName']}'s units and size as they are", {})
+        db.commit()
+        return {"offer": None}
+    if body.action != "save":
+        raise HTTPException(422, "action must be save or decline")
+    values = {}
+    for part, given in (("units", body.units), ("squareFeet", body.square_feet)):
+        if part not in offer or given is None:
+            continue
+        if not isinstance(given, int) or given < 0 or given > 100_000_000:
+            raise HTTPException(422, "Units and square feet are whole numbers.")
+        if given != offer[part]["now"]:
+            values[part] = given
+    if not values:
+        raise HTTPException(422, "Nothing changed - use Not Now to keep the property as it is.")
+    from routers import property_assets as pa
+    row, entry = cprop.facts_row(prop, values)
+    entry["user"] = cprop._person(db, _me(user))
+    entry["reason"] = f"From the job {p.name or ''} at close out".strip()
+    out = pa.post_changes(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])), db, user)
+    if prop.id in (out.get("conflicts") or []):
+        raise HTTPException(409, "Someone changed the property in Asset Management since - look again.")
+    refused = [r for r in out.get("refused") or [] if r.get("id") == prop.id]
+    if refused:
+        raise HTTPException(409, refused[0].get("message") or "Asset Management did not take the change.")
+    note("facts_moved", "updated " + offer["propertyName"] + ": " + ", ".join(
+        f"{c['field']} {c['from'] or 'blank'} to {c['to']}" for c in entry["changes"]), {"values": values})
+    db.commit()
+    return {"offer": None, "saved": values}
+
+
 def _schedule_lines(db: Session, jobs: list, user: dict) -> dict:
     """{job id: {nextMilestone, lateTasks}} for the property's Work rail
     (12/04/2026, Tasks and Tickets plan): the job's next open milestone and
