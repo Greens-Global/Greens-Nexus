@@ -114,8 +114,8 @@ describe('MRI, Oct 22', () => {
   it('a new source picks its frequency, Custom every N months', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('47385 RCR, Temecula');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /New Lease/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Lease/ }));
     const dialog = screen.getByRole('dialog', { name: 'New lease' });
     fireEvent.change(within(dialog).getByLabelText('Property or Space'), { target: { value: 'Unit 9' } });
     fireEvent.change(within(dialog).getByLabelText('Tenant Name'), { target: { value: 'New Tenant' } });
