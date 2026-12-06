@@ -156,6 +156,7 @@ NOISE_TABLES: frozenset[str] = frozenset({
     "nexus_daily_briefing_log", "nexus_weekly_digest_log", "nexus_workforce_scorecard_log",
     "ticket_report_email_log", "task_inbound_email", "ticket_inbound_email",
     "shift_calendar_events", "shift_noshow_alerts", "task_automation_runs",
+    "time_off_calendar_events",
     # tombstones and sequences
     "task_delete_log", "nexus_counters",
     # caches and data synced in from outside systems (the source system is the record)

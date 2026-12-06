@@ -210,7 +210,7 @@ describe('AdminConsole', () => {
     const { rerender } = render(<AdminConsole activeSub="leave" onSubChange={() => {}} />);
     const links = within(rail()).getByLabelText('Time Off & Leave settings');
     expect(within(links).getAllByRole('button').map(b => b.textContent))
-      .toEqual(['Leave Policies', 'Time Off Reasons', 'Time Off Approval', 'Leave Year-End', 'Holiday Policies']);
+      .toEqual(['Leave Policies', 'Time Off Reasons', 'Time Off Approval', 'Time Off in Outlook', 'Leave Year-End', 'Holiday Policies']);
     expect(await find('Leave policies panel')).toBeInTheDocument();
     expect(await find('Holiday policies panel')).toBeInTheDocument();
 
@@ -221,7 +221,7 @@ describe('AdminConsole', () => {
     // With a company picked: its own time off reasons, year end and approval;
     // the organization-wide groups are one line of links.
     rerender(<AdminConsole activeSub="leave@c1" onSubChange={() => {}} />);
-    for (const t of ['Time Off Reasons', 'Time Off Approval', 'Leave Year-End']) expect(screen.getByRole('heading', { name: t })).toBeInTheDocument();
+    for (const t of ['Time Off Reasons', 'Time Off Approval', 'Time Off in Outlook', 'Leave Year-End']) expect(screen.getByRole('heading', { name: t })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Leave Policies' })).not.toBeInTheDocument();
     const also = screen.getByText('Set for every company:').parentElement;
     expect(within(also).getByRole('button', { name: 'Leave Policies' })).toBeInTheDocument();

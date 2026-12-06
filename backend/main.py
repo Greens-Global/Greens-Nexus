@@ -4133,6 +4133,9 @@ def _run_migrations():
         # ... and when each person last opened a ticket - a new table: explicit
         # RLS on top of the _enable_rls_everywhere sweep. models.TaskTicketSeen.
         "ALTER TABLE task_ticket_seen ENABLE ROW LEVEL SECURITY",
+        # Approved time off on Outlook calendars (Neil, 12/05/2026) - a new
+        # table: explicit RLS on top of the sweep. models.TimeOffCalendarEvent.
+        "ALTER TABLE time_off_calendar_events ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5304,6 +5307,15 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(calendar_sync_loop()))
         except Exception as e:
             print(f"[startup] shift calendar sync loop skipped: {e}")
+        try:
+            # Approved time off onto people's Outlook calendars as Out of
+            # Office (Neil, 12/05/2026) - off until a company turns it on;
+            # every two minutes, Graph app-only in a thread. See
+            # timeoff_calendar.py.
+            from timeoff_calendar import timeoff_calendar_loop
+            _tasks.append(_a.create_task(timeoff_calendar_loop()))
+        except Exception as e:
+            print(f"[startup] time off calendar loop skipped: {e}")
         try:
             # ...and the follow-up on a weather call: a second text to anyone
             # silent after 30 minutes, the decider told after 60. weather_call.py.
