@@ -484,7 +484,7 @@ ${FILTER_CSS}`}</style>
           ]} />
           </BarMore>
           {canEdit && !unavailable && (
-            <AddMenu ariaLabel="Add an agreement" items={[{ key: 'agreement', label: 'Agreement', hint: 'Add an asset management agreement', onPick: () => setDialog('add') }]} />
+            <AddMenu ariaLabel="New Agreement" items={[{ key: 'agreement', label: 'Agreement', hint: 'Add an asset management agreement', onPick: () => setDialog('add') }]} />
           )}
         </div>
       </ControlBar>
@@ -510,7 +510,7 @@ ${FILTER_CSS}`}</style>
       {!error && !loading && !all.length && (
         <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)', display: 'grid', gap: 6 }}>
           <strong style={{ color: 'var(--text-primary)' }}>No asset management agreements yet.</strong>
-          <span>{canEdit ? 'Add one with + Add: the managed entity, the fee and how often it is billed.' : 'An editor on Accounting can add them here.'}</span>
+          <span>{canEdit ? 'Add one with + New: the managed entity, the fee and how often it is billed.' : 'An editor on Accounting can add them here.'}</span>
         </div>
       )}
       {!error && !loading && all.length > 0 && !rows.length && !boxes.filtering && (
