@@ -1531,37 +1531,21 @@ def mail_intake_after_commit(db: Session, ev: HrLifeEvent, token: str) -> str:
     from inside a signing request there is no response to send it after. The
     mail goes from a thread, and only if the link is still on the record (a
     rolled-back start never mails a dead link). Returns the link."""
-    import threading
-
-    from sqlalchemy import event as sa_event
-
+    import after_saved
     import hr_life_email
     import role_change as rc
     link = intake_link(token)
     subject, html = hr_life_email.intake_email(db, ev, link)
     to, want = ev.subject_email, _token_hash(token)
 
-    def send():
-        # after_commit also fires when a SAVEPOINT inside the signing request
-        # commits - before the request itself has. Wait (briefly) until the
-        # link is really on the record; a start that was rolled back never
-        # shows up, and nothing is sent.
-        import time
-        from database import SessionLocal
-        # Up to ten minutes: the sealed copies are emailed inside the same
-        # signing request, before it commits.
-        for _ in range(300):
-            s2 = SessionLocal()
-            try:
-                found = s2.query(HrLifeEvent.id).filter(HrLifeEvent.intake_token_hash == want).first() is not None
-            finally:
-                s2.close()
-            if found:
-                rc.send_emails([(to, subject, html)])
-                return
-            time.sleep(2)
-
-    sa_event.listen(db, "after_commit", lambda _s: threading.Thread(target=send, daemon=True).start(), once=True)
+    # after_commit also fires when a SAVEPOINT inside the signing request
+    # commits - before the request itself has. Wait until the link is really
+    # on the record; a start that was rolled back never shows up, and nothing
+    # is sent. Up to ten minutes: the sealed copies are emailed inside the
+    # same signing request, before it commits.
+    after_saved.run_when_saved(
+        db, lambda s: s.query(HrLifeEvent.id).filter(HrLifeEvent.intake_token_hash == want).first() is not None,
+        lambda: rc.send_emails([(to, subject, html)]), tries=300, label="details link email")
     return link
 
 # ── the candidate's details link (Oct 14) ────────────────────────────────────

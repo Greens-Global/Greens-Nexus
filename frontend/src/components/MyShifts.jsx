@@ -22,6 +22,7 @@ import { useShiftRequests } from './useShiftRequests';
 import MyAvailability from './MyAvailability';
 import { formsForShift, jobOfShift } from '../forms/formRules';
 import { ModalLoading } from './AsyncState';
+import { PlaceIndexProvider } from '../lib/placeIndex';
 
 // "Today" is the person's own day, in the zone they work in (/roles/me
 // home_zone - RoleContext's myHomeZone), not the phone's: with the two apart,
@@ -64,7 +65,12 @@ const RANGE_KEY = 'nexus.shifts.teamRange';
 // /shifts/mine?confirm=<publish id>, read once on mount.
 // `trail` (Neil, 11/08/2026): what Workday appends to the week line - the
 // year's time off, since its tile went.
-export default function MyShifts({ part: partProp = 'mine', embedded = false, focusConfirm = '', trail = null }) {
+export default function MyShifts(props) {
+  // One read of the place index for the card: a shift's site opens its property (One Place, 12/05/2026).
+  return <PlaceIndexProvider><MyShiftsBody {...props} /></PlaceIndexProvider>;
+}
+
+function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm = '', trail = null }) {
   const [partState, setPart] = useState(partProp);
   const part = embedded ? partState : partProp;
   const mine = part !== 'team';

@@ -197,6 +197,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
         title: taskName, description: description(), type: 'task', status: defaults.status || 'not_started',
         priority: taskPriority, assigneeIds: taskWho, ownerId: defaults.ownerId ?? myEmail ?? '', projectId, teamId: defaults.teamId || '', dueOn: taskDue || '',
         customFieldValues: cfValues,
+        ...(defaults.originRef ? { originRef: defaults.originRef } : {}),   // its From line
       });
       const notAttached = await uploadFilesToTask(t.id, files.map((it) => it.file));
       if (notAttached.length) dialog.alert(notAttachedText(notAttached), { title: 'Some Files Did Not Attach' });

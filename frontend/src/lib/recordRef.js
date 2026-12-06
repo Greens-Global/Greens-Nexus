@@ -2,9 +2,10 @@
 // in data-ref. Kept apart from notes/recordLink.jsx (the editor node) so
 // plain renderers (tasks/lib.js sanitizeRichHtml) can check a ref without
 // pulling the editor into their bundle.
-// Mirrors routers/notes.py _RECORD_REF and record_links.RECORD_REF - change all three together.
-const REF = /^(note|task|job|kb|ticket):[A-Za-z0-9_\-.]{1,100}$/;
-export const safeRef = (v) => (typeof v === 'string' && REF.test(v) ? v : '');
+// The kinds are the ONE list in lib/recordKinds.js (12/05/2026) - the pattern
+// is built there, never spelled here.
+import { safeRef, recordHref } from './recordKinds';
+export { safeRef, recordHref };
 
 // A chip outside an editor (a task comment, a ticket note - sanitized HTML) is
 // a plain <a data-type="recordLink" data-ref> with no href; one listener on
@@ -30,19 +31,3 @@ export function listenForRecordLinkClicks() {
 
 /** `html` with every record chip turned back into its plain words. */
 export const unlinkRecords = (html) => String(html || '').replace(/<a\b[^>]*data-type="recordLink"[^>]*>([\s\S]*?)<\/a>/g, '$1');
-
-/** The address a record opens at, for a board card's link (the board opens
- *  it inside Nexus; the address serves an exported board and a new tab). */
-export function recordHref(ref) {
-  const r = safeRef(ref);
-  if (!r) return '';
-  const i = r.indexOf(':');
-  const kind = r.slice(0, i);
-  const id = encodeURIComponent(r.slice(i + 1));
-  // The addresses openRecord (notes/recordLink.jsx) lands on.
-  if (kind === 'task') return `/tasks?task=${id}`;
-  if (kind === 'ticket') return `/tickets?ticket=${id}`;
-  if (kind === 'note') return `/dashboard/notes:${id}`;
-  if (kind === 'job') return `/construction/project:${id}`;
-  return `/sop/page:${id}`;
-}

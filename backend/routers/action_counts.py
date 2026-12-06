@@ -16,7 +16,8 @@ One count failing never blanks the others.
 
 The approval counts (time off, punch fixes, Time Sheets to review and to
 sign, Nexus Sign, shift requests and swaps, role changes, vendor and
-customer changes) are read from the Approvals
+customer changes, schedules to confirm, weather calls and announcements to
+acknowledge) are read from the Approvals
 registry (approvals_inbox.collect, Oct 27 2026) - ONE pass over every
 source - so a module's count and the Approvals screen always agree; the
 `approvals` view's own count is that registry's total.
@@ -74,15 +75,9 @@ def _timesheet(db: Session, me: str, to_sign: int) -> int:
     return to_sign + (sent_back or 0)
 
 
-def _schedule_confirm(db: Session, me: str) -> int:
-    import shift_confirm
-    return len(shift_confirm.my_unconfirmed(db, me))
-
-
-def _weather(db: Session, user: dict) -> int:
-    from routers.weather_call import my_calls
-    return sum(1 for c in my_calls(user=user, db=db)["calls"] if not c.get("ackAt"))
-
+# A schedule to confirm, a weather call to acknowledge and an announcement to
+# acknowledge are Approvals sources (12/05/2026: schedule_confirm, weather_ack,
+# announcement_ack) - read from the registry below like every other approval.
 
 def _checklist_steps(db: Session, me: str) -> int:
     """My open steps that are due - today or before, or with no date. A step
@@ -150,11 +145,6 @@ def _my_tickets(db: Session, me: str) -> int:
             .scalar())
 
 
-def _announcements(db: Session, user: dict) -> int:
-    from routers.announcements import list_announcements
-    return sum(1 for a in list_announcements(user=user, db=db) if a["requires_ack"] and not a["acknowledged_at"])
-
-
 # Per caller, 30 s (11/05/2026): the counts run every Approvals source - 4-8 s
 # on prod - and every tab asks each minute. The app asks with fresh=1 right
 # after its own writes, so a decision still clears its badge at once.
@@ -188,7 +178,7 @@ def _action_counts(db: Session, user: dict) -> dict:
     counts = {
         "myhr": {
             "timesheet": s(lambda: _timesheet(db, me, a("timesheet_sign", 0))),
-            "overview": s(lambda: _schedule_confirm(db, me)) + s(lambda: _weather(db, user))
+            "overview": a("schedule_confirm", 0) + a("weather_ack", 0)
                         + s(lambda: _checklist_steps(db, me)) + a("nexus_sign", 0)
                         # HR (Oct 27 2026): the HR Letters card lives here.
                         + a("hr_letter", 0),
@@ -215,7 +205,9 @@ def _action_counts(db: Session, user: dict) -> dict:
         # answer and submittals to decide - the Approvals sources, counted once.
         "ops": {
             "construction-dashboard": a("construction_log_review", 0) + a("construction_rfi_response", 0)
-                                      + a("construction_submittal_decision", 0),
+                                      + a("construction_submittal_decision", 0)
+                                      # Change orders waiting on a decision were left out (found 12/05/2026).
+                                      + a("construction_change_order", 0),
         },
         "accounting": {
             # Vendor and customer changes: the Approvals source (Oct 28 2026).
@@ -226,9 +218,11 @@ def _action_counts(db: Session, user: dict) -> dict:
             "open": s(lambda: _my_tickets(db, me)),
         },
         "dashboard": {
-            "announcements": s(lambda: _announcements(db, user)),
             # Dashboard > Approvals (Oct 30 2026): the inbox total on the tab -
-            # what the caller decides plus their own to-dos.
+            # what the caller decides plus their own to-dos. An announcement
+            # to acknowledge is one of them (the announcement_ack source,
+            # 12/05/2026) - it had a count of its own here, and would now be
+            # counted twice on the Dashboard's dot.
             "approvals": int(inbox.get("total") or 0),
         },
         # The Approvals screen (Oct 27 2026): every decision above, plus

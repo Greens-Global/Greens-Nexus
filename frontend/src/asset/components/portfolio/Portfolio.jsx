@@ -175,7 +175,7 @@ export function Portfolio({
       {selected.size > 0 ? (
         <BulkBar count={selected.size} companies={companies} canClearCompany={canClearCompany} canEdit={canEdit}
           managers={options.manager.filter((m) => m.key !== '__none__')}
-          onSet={(field, value) => { onBulkSet?.([...selected], field, value); setSelected(new Set()); }} onClear={() => setSelected(new Set())} />
+          onSet={(field, value, person) => { if (person) onBulkSet?.([...selected], field, value, person); else onBulkSet?.([...selected], field, value); setSelected(new Set()); }} onClear={() => setSelected(new Set())} />
       ) : (
         <FilterWords words={words} shown={shown.length} total={ctx.rows.length}
           onRemove={(w) => setFilters(w.clear(filters))} onClear={() => setFilters({ ...EMPTY_FILTERS, q: filters.q })}

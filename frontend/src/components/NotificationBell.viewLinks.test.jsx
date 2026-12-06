@@ -257,3 +257,20 @@ describe('purchase requisition bells', () => {
     }
   });
 });
+
+// These bells opened nothing when clicked (found in the 12/05/2026 integration pass).
+describe('announcement and Investor Relations bells', () => {
+  it('an announcement opens Home, where announcements are read', () => {
+    expect(destinationFor({ type: 'announcement' })).toEqual(['dashboard', null]);
+  });
+  it('a capital call and a distribution open their own tabs', () => {
+    expect(destinationFor({ type: 'ir_capital_call_issued' })).toEqual(['investor-relations', 'investor-capital-calls']);
+    for (const state of ['approved', 'paid', 'cancelled']) {
+      expect(destinationFor({ type: `ir_distribution_${state}` })).toEqual(['investor-relations', 'investor-distributions']);
+    }
+  });
+  it('a type nobody mapped still follows its own action, else opens nothing', () => {
+    expect(destinationFor({ type: 'something_new', action: { view: 'tasks', sub: 'mine' } })).toEqual(['tasks', 'mine']);
+    expect(destinationFor({ type: 'something_new' })).toBeNull();
+  });
+});

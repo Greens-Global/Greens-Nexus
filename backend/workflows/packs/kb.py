@@ -1,4 +1,5 @@
-"""Knowledge Base pack (11/05/2026): the training action a workflow may take.
+"""Knowledge Base pack (11/05/2026): the training action a workflow may take,
+and (12/05/2026) the event for a course a person finished.
 
 Assign A Training Course - the Training screen's own "Assign" (routers/
 kb_training.py `assign_course`) as the workflow's owner, with the same three
@@ -18,9 +19,72 @@ never made twice, so a retried step only assigns the people it missed.
 from __future__ import annotations
 
 import models
-from workflows.catalog import P, action, option_source
+from workflows.catalog import F, P, action, entity, event, option_source
+from workflows.packs._people import _conn, attach_property, emails, is_admin, is_manager, person_company, person_manager
 
 MODULE = "kb"
+
+
+# ── a completed course (12/05/2026, the integration pass) ────────────────────
+# `course_completion` is one person's progress on one course (models.
+# KbCourseProgress); `course.completed` is emitted from routers/kb_training.py
+# `_finish` - the one path for a passed quiz and an in-person sign-off - in
+# that transaction. A row is seen by the person, their manager and a course
+# author inside whose company wall the person is (kb_access.in_scope).
+def _course_col(row, col: str):
+    from sqlalchemy import select
+    conn = _conn(row)
+    if conn is None or not row.course_id:
+        return ""
+    t = models.KbCourse.__table__
+    return conn.execute(select(t.c[col]).where(t.c.id == row.course_id)).scalar() or ""
+
+
+attach_property(models.KbCourseProgress, "wf_course_title", lambda row: str(_course_col(row, "title")))
+attach_property(models.KbCourseProgress, "wf_course_code", lambda row: str(_course_col(row, "course_code")))
+
+
+def _completion_may_use(db, user) -> bool:
+    if not user:
+        return False
+    import kb_access
+    return is_admin(user) or is_manager(user) or kb_access.is_author(user, db)
+
+
+def _completion_visible(db, user, row) -> bool:
+    if not user or row is None:
+        return False
+    me = (user.get("email") or "").strip().lower()
+    who = (row.user_email or "").strip().lower()
+    if me and (me == who or me in person_manager(db, who)):
+        return True
+    import kb_access
+    return kb_access.is_author(user, db) and kb_access.in_scope(db, who, kb_access.scope(user, db))
+
+
+entity("course_completion", label="Course Completion", model=models.KbCourseProgress, module=MODULE,
+       company=lambda row: person_company(row, row.user_email),
+       link=lambda row: {"view": "sop", "sub": f"course:{row.course_id}"},      # the course, as its bells open
+       people={"self": lambda db, row: emails(row.user_email),
+               "manager": lambda db, row: person_manager(db, row.user_email)},
+       people_labels={"self": "Learner"},
+       fields=[
+           F("course", "Course", "text", path="wf_course_title"),
+           F("course_code", "Course Code", "text", path="wf_course_code"),
+           F("person", "Person", "person", path="user_email"),
+           F("score", "Score", "number", path="quiz_score"),
+           F("passed", "Passed", "bool"),
+           F("completed_at", "Completed At", "datetime"),
+       ],
+       label_of=lambda row: f"{_course_col(row, 'title') or 'Course'} - {row.user_email or ''}".strip(" -"),
+       visible_to=_completion_visible)
+
+event("course.completed", entity="course_completion", label="Course Is Completed", module=MODULE, group="Training",
+      may_use=_completion_may_use,
+      sample={"subject": {"course": "Nexus Fundamentals", "course_code": "LRN-001",
+                          "person": "priya.shah@greensglobal.com", "score": 92, "passed": True,
+                          "completed_at": "2026-12-02T18:20:00+00:00"},
+              "changes": {}, "extra": {"signed_off_by": ""}, "actor": "priya.shah@greensglobal.com"})
 
 
 def _courses(db) -> list:

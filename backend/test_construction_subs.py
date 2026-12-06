@@ -127,6 +127,35 @@ class ThePapers(Base):
         self.as_(CREW)
         self.assertEqual(self.client.get("/construction/vendors/V-100/compliance").status_code, 403)
 
+    def test_papers_running_out_are_the_job_managers_to_do(self):
+        """12/05/2026: in neither list before. The Approvals source (Yours To
+        Do, so My Work) names a sub whose papers expired or are within 30 days
+        for the people the expiry bell goes to, in vendor_compliance.state's words."""
+        import approvals_inbox
+        self.add()
+        today = datetime.now(timezone.utc).date()
+        self.as_(MGR_A)
+        self.client.put("/construction/vendors/V-100/compliance", json={
+            "coi_expires_on": (today + timedelta(days=200)).isoformat(),
+            "wc_expires_on": (today - timedelta(days=2)).isoformat()})
+
+        def rows(who):
+            got = approvals_inbox.yours_to_do(self.db, {"email": who, "role": "manager", "level": 3})["rows"]
+            return [r for r in got if r["kind"] == "vendor_paper"]
+        mine = rows(MGR_A)
+        self.assertEqual([(r["id"], r["title"]) for r in mine], [("V-100", "Acme Plumbing - Papers Expired")])
+        self.assertRegex(mine[0]["detail"], r"^Workers Comp Certificate expired \d\d/\d\d/\d{4}\.$")
+        self.assertEqual(mine[0]["link"], {"view": "ops", "sub": "project:pa:subs"})
+        self.assertEqual(rows(MGR_B), [])            # another company's manager
+        self.assertEqual(rows(CREW), [])             # the crew is never asked
+        # Renewed: it leaves the list. Nothing on file is the Subs tab's line, never a to-do.
+        self.client.put("/construction/vendors/V-100/compliance", json={"wc_expires_on": (today + timedelta(days=300)).isoformat()})
+        self.db.expire_all()
+        self.assertEqual(rows(MGR_A), [])
+        self.client.put("/construction/vendors/V-100/compliance", json={"coi_expires_on": "", "wc_expires_on": ""})
+        self.db.expire_all()
+        self.assertEqual(rows(MGR_A), [])
+
     def test_expiry_bells_the_managers_at_30_7_and_0_days_once_each(self):
         self.add()
         N = models.NexusNotification

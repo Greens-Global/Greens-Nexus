@@ -142,6 +142,8 @@ const EmployeeCustomFieldsSettings = lazy(() => import('../components/EmployeeCu
 const ProbationSettings = lazy(() => import('../components/HrProbation').then(m => ({ default: m.ProbationSettings })));
 // Employee Handbook (Neil, 12/02/2026): the link California employees open from Workday > My Documents.
 const EmployeeHandbookSettings = lazy(() => import('../components/EmployeeHandbookSettings'));
+// Offboarding Handover (12/05/2026): who a leaver's open work goes to when nobody is named.
+const OffboardHandoverSettings = lazy(() => import('../components/OffboardHandoverSettings'));
 // Headcount Requests: off per company until turned on (Neil, Oct 30 2026).
 const HeadcountSwitch = lazy(() => import('../components/hiring/HeadcountSwitch'));
 // Federal Forms (Neil, 11/02/2026): the edition of each form built into Nexus, read-only.
@@ -200,6 +202,8 @@ const OpsSettingsPanel = lazy(() => import('../operations/OpsSettings'));
 const CubbyTasksSettingsPanel = lazy(() => import('../operations/CubbyTasksSettings'));
 // Who sees which facilities and tenant details in Operations (Neil, 11/17/2026).
 const OpsAccessSettingsPanel = lazy(() => import('../operations/OpsAccessSettings'));
+// One Place (Neil, 12/05/2026): which property each Cubby facility, work site and deal is.
+const PropertyConnectionsPanel = lazy(() => import('../asset/settings/PropertyConnections'));
 // Performance (Oct 27 2026): the goal and 1:1 reminders, layered per company.
 const PerformanceReminderSettings = lazy(() => import('../performance/PerformanceSettings').then(m => ({ default: m.PerformanceReminderSettings })));
 const PerformanceKudosSettings = lazy(() => import('../performance/PerformanceSettings').then(m => ({ default: m.PerformanceKudosSettings })));
@@ -323,6 +327,13 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'Profile and logo, managers and HR contact, contractor invoice recipients, email domains, departments and their heads, and the holiday calendar.',
     keywords: 'company profile legal name country tax id ein gstin signatory manager hr contact invoice recipients address phone logo social links email domains notes departments department head holiday calendar holidays weather calls rain' },
+  // One Place (Neil, 12/05/2026): a property carries its connections; this is
+  // where a person confirms them. The picks are Asset Management row saves, so
+  // the group opens for whoever may edit assets (the routes ask for the same).
+  { id: 'property-connections', subject: 'companies', face: 'org', scope: 'org', icon: Building2, title: 'Property Connections', flush: true,
+    needs: { role: 'administrator', grant: ['property-asset', 'editor'] },
+    sub: 'Which property each Cubby facility, work site and investor deal is. Nexus suggests a match; nothing connects until you confirm it. Every module then reads the same answer.',
+    keywords: 'property properties connections connect cubby facility facilities work site work sites location investor deal ledger entity company asset management match confirm one place link' },
   // Holiday policies (Neil, Oct 29 2026): named holiday sets applied to one or
   // more companies; each company's Holiday Calendar can skip or change one.
   { id: 'holiday-policies', subject: 'leave', face: 'org', scope: 'org', icon: CalendarDays, title: 'Holiday Policies',
@@ -567,6 +578,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'The handbook link California employees open from Workday > My Documents. Contractors, and employees in any other state or country, never see it.',
     keywords: 'employee handbook california link folder my documents workday policy manual egnyte' },
+  { id: 'offboard-handover', subject: 'hiring', face: 'org', scope: 'org', icon: Users, title: 'Offboarding Handover', flush: true,
+    needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
+    sub: 'Who takes over a leaver\'s open tasks when the Offboard form names nobody and they have no supervisor.',
+    keywords: 'offboarding offboard handover hand over leaver tasks work fallback backstop supervisor reassign' },
   { id: 'company-checklists', subject: 'hiring', face: 'company', scope: 'company', icon: ListChecks, title: 'Checklists',
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'This company\'s baseline steps, which departments own steps, and the steps its onboarding, promotion, offboarding and leave checklists add, role by role.',
@@ -2181,6 +2196,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'interview-questionnaires': return <HiringSetupSection key={key} id={id} Modal={QuestionnairesModal} label="Open Questionnaires" chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'checklist-library':    return <LazyPanelSection key={key} id={id} Panel={ChecklistLibrary} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'employee-handbook':    return <LazyPanelSection key={key} id={id} Panel={EmployeeHandbookSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
+      case 'offboard-handover':    return <LazyPanelSection key={key} id={id} Panel={OffboardHandoverSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'probation':            return <LazyPanelSection key={key} id={id} Panel={ProbationSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-types':          return <LazyPanelSection key={key} id={id} Panel={ShiftTypesPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-groups':         return <LazyPanelSection key={key} id={id} Panel={ShiftGroupsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
@@ -2188,6 +2204,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'ops-cubby-push':       return <LazyPanelSection key={key} id={id} Panel={OpsSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-cubby-tasks':      return <LazyPanelSection key={key} id={id} Panel={CubbyTasksSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-tenant-access':    return <LazyPanelSection key={key} id={id} Panel={OpsAccessSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
+      case 'property-connections': return <LazyPanelSection key={key} id={id} Panel={PropertyConnectionsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       // Phase 3: the strays, each the component its module owns.
       case 'payroll-readiness':    return <LazyPanelSection key={key} id={id} Panel={ReadinessThresholds} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'ca-min-wage':          return <LazyPanelSection key={key} id={id} Panel={MinWageForm} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;

@@ -421,6 +421,7 @@ def decide(rid: str, body: DecisionIn, user: dict = Depends(get_current_user), d
     who = _name(db, me)
     if body.action == "approve" and step == "hr" and not (r.receipts or []):
         raise HTTPException(409, "Waiting for the receipt")
+    was = r.status
     if body.action == "approve" and step == "approver":
         r.status, r.approved_by, r.approved_at = "approver_approved", me, _now()
         _log(r, me, "approved", note)
@@ -449,6 +450,9 @@ def decide(rid: str, body: DecisionIn, user: dict = Depends(get_current_user), d
         if step == "hr" and r.approver_email != me:
             _bell(db, r.approver_email, r, f"Reimbursement {word.title()} by HR",
                   f"HR {word} {r.employee_name}'s {r.item}, which you approved: {note}", actor=who)
+    import workflows
+    workflows.emit(db, "reimbursement.decided", subject=r, actor=me, changes={"status": (was, r.status)},
+                   extra={"decision": body.action, "step": step, "note": note})
     db.commit()
     return _ser_many(db, [r])[0]
 

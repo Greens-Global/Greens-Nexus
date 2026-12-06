@@ -15,8 +15,8 @@ import { useRole } from '../contexts/RoleContext';
 import { NX, btn } from '../tasks/theme';
 import { requestMapFocus, shapeWord } from '../sitemodel/mapFocus.js';
 import { openProperty } from './ticketPropertyLink';
+import { openFacility } from '../operations/facilityChoice';
 
-const OPS_FACILITY_KEY = 'nexus.ops.facility';   // FacilityOperations.jsx remembers the facility here
 // A titled part between hairlines - no box, no tint, no uppercase label (the 11/17/2026 rule).
 const card = { borderTop: `1px solid ${NX.border}`, padding: '12px 0', display: 'flex', gap: 12, flexWrap: 'wrap' };
 const head = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: NX.ink };
@@ -54,8 +54,7 @@ export function MapSpotIntake({ spot, propertyName, snapshot, hasPhoto }) {
 export function openSpotOnMap(spot, canOps) {
   requestMapFocus(spot);
   if (spot.facilityId && canOps) {
-    try { localStorage.setItem(OPS_FACILITY_KEY, spot.facilityId); } catch { /* the page keeps its own facility */ }
-    window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'operations', sub: 'site-map' } }));
+    openFacility(spot.facilityId, 'site-map');
   } else if (spot.propertyId) openProperty(spot.propertyId);
 }
 

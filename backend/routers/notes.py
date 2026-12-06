@@ -96,6 +96,7 @@ from sqlalchemy.orm import Session
 import models
 from auth import get_current_user
 from database import get_db
+from record_kinds import REF as _RECORD_REF
 from routers.ticket_saved_replies import _RichSanitizer, _SAFE_HREF, _own_image
 from task_inbound_parse import plain_to_html
 
@@ -175,9 +176,8 @@ _LIST_SOURCE = re.compile(r"^(mine|project:[A-Za-z0-9_\-.]{1,100})$")
 _TONES = ("info", "tip", "warning")
 _NOTE_REF = re.compile(r"^note_[A-Za-z0-9]{1,64}$")
 # A record link's target: what it is and its id - nothing that could be a URL.
-# The kinds are the ones the [[ picker offers (notes/recordLink.jsx); the
-# same pattern as record_links.RECORD_REF - change them together.
-_RECORD_REF = re.compile(r"^(note|task|job|kb|ticket):[A-Za-z0-9_\-.]{1,100}$")
+# The kinds are the ONE list in record_kinds.py (12/05/2026), imported above as
+# _RECORD_REF - never spelled here.
 _AT = re.compile(r"^\d{10}$")          # a meeting note line's stamp (Unix seconds)
 
 

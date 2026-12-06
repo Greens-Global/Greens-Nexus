@@ -18,10 +18,10 @@ for on top of it:
 3. SUGGEST: proposes properties from a ticket's own words - a street number
    ("26382"), a distinctive name word ("palisades"), the city. A person
    always picks; nothing here links on its own.
-4. FACILITY <-> PROPERTY: a Cubby facility is the property whose site model
-   carries that `cubbyFacilityId` (matched the way SiteModelSection.jsx
-   matchSiteModel does: id, then APN, then exact name), else the property
-   named like the facility; an admin override map in the same setting wins.
+4. FACILITY <-> PROPERTY: place_links.py (One Place, 12/05/2026) - the
+   property a person connected the facility to; until someone confirms one,
+   the old match still answers (an override map in this setting, then the
+   site model's `cubbyFacilityId`, then the property named like the facility).
 """
 import json
 import re
@@ -30,6 +30,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 import models
+import place_links
 import property_links
 
 SETTINGS_KEY = "ticket_property_rules"
@@ -121,21 +122,16 @@ def require_takes_property(db: Session, dept_id: str, service_area: str) -> None
 
 
 # ── Facility <-> property ─────────────────────────────────────────────────────
+# ONE rule since 12/05/2026 (Neil, One Place): place_links.py. A facility is
+# the property a person connected it to (the property's `cubbyFacilityId`);
+# the match below - the override map, the site model, the exact name - only
+# still answers for a facility nobody has confirmed yet. These names stay so
+# every caller here reads the same rule.
 
-def _norm(s) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", str(s or "").lower()).strip()
-
-
-def _digits(s) -> str:
-    return re.sub(r"\D", "", str(s or ""))
-
-
-def _listed(db: Session) -> list:
-    """Real-estate properties (not deleted, not vehicles/equipment). Private
-    ones are included: the mapping is a fact about the property, and every
-    caller filters what it SHOWS by property_links.viewable."""
-    return [p for p in db.query(models.PropertyAsset).all()
-            if not (p.payload or {}).get("deleted") and property_links.asset_kind(p) == "property"]
+_norm = place_links.norm
+_digits = place_links.digits
+_listed = place_links.live_properties
+_match_model = place_links.match_model
 
 
 def _site_models() -> list:
@@ -146,71 +142,8 @@ def _site_models() -> list:
         return []
 
 
-def _match_model(model: dict, props: list):
-    """SiteModelSection.jsx matchSiteModel, in reverse: the property a site
-    model is about (id, then APN, then exact normalized name)."""
-    by_id = next((p for p in props if p.id == model.get("id")), None)
-    if by_id is not None:
-        return by_id
-    apn = _digits(model.get("apn"))
-    if apn:
-        hit = next((p for p in props if _digits((p.payload or {}).get("apn")) == apn), None)
-        if hit is not None:
-            return hit
-    name = _norm(model.get("name"))
-    if name:
-        return next((p for p in props if _norm(property_links.display_name(p)) == name), None)
-    return None
-
-
-def property_for_facility(db: Session, facility_id: str):
-    fid = (facility_id or "").strip()
-    if not fid:
-        return None
-    props = _listed(db)
-    override = get_rules(db)["facilityPropertyMap"].get(fid)
-    if override:
-        return next((p for p in props if p.id == override), None)
-    for m in _site_models():
-        if (m.get("cubbyFacilityId") or "") == fid:
-            hit = _match_model(m, props)
-            if hit is not None:
-                return hit
-    fac = db.get(models.CubbyFacility, fid)
-    if fac is not None:
-        names = {_norm(fac.name), _norm((fac.data or {}).get("internalName"))} - {""}
-        return next((p for p in props if _norm(property_links.display_name(p)) in names), None)
-    return None
-
-
-def facility_for_property(db: Session, prop) -> str:
-    """The Cubby facility a property (or its lead property) is, or ""."""
-    if prop is None:
-        return ""
-    props = _listed(db)
-    chain = [prop]
-    if prop.parent_id:
-        parent = db.get(models.PropertyAsset, prop.parent_id)
-        if parent is not None:
-            chain.append(parent)
-    overrides = get_rules(db)["facilityPropertyMap"]
-    models_ = _site_models()
-    facilities = db.query(models.CubbyFacility).all()
-    for p in chain:
-        for fid, pid in overrides.items():
-            if pid == p.id:
-                return fid
-        for m in models_:
-            fid = m.get("cubbyFacilityId") or ""
-            if fid and fid not in overrides:
-                hit = _match_model(m, props)
-                if hit is not None and hit.id == p.id:
-                    return fid
-        name = _norm(property_links.display_name(p))
-        for f in facilities:
-            if f.facility_id not in overrides and name and name in {_norm(f.name), _norm((f.data or {}).get("internalName"))}:
-                return f.facility_id
-    return ""
+property_for_facility = place_links.property_for_facility
+facility_for_property = place_links.facility_for_property
 
 
 # ── Units ─────────────────────────────────────────────────────────────────────

@@ -177,7 +177,15 @@ export function destinationFor(n) {
       // week reviewed) right away - explicit rather than relying on n.action,
       // which older rows sent before this case existed may not carry.
       return ['timeclock', null];
+    case 'announcement':
+      // Announcements live on Home (12/05/2026: this bell opened nothing) - the
+      // same place its Approvals row opens.
+      return ['dashboard', null];
+    case 'ir_capital_call_issued':
+      return ['investor-relations', 'investor-capital-calls'];
     default:
+      // A distribution's bell names its new state in the type (ir_distribution_<state>).
+      if (String(n.type || '').startsWith('ir_distribution_')) return ['investor-relations', 'investor-distributions'];
       return n.action?.view ? [n.action.view, n.action.sub] : null;
   }
 }

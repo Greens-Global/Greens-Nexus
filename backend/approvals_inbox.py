@@ -79,7 +79,7 @@ a time card per person - too slow to poll). People > Time still lists them.
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
 from fastapi import HTTPException
@@ -2042,4 +2042,153 @@ def _perf_plans(db: Session, user: dict, ctx: dict) -> list:
                        actions=(a_open(label),), link={"view": "myhr", "sub": f"performance:plan:{p.id}"},
                        due=p.end_on if kind == "close" else "",
                        facts=(("Plan", p.title or ""), ("Ends", _us_day(p.end_on) if p.end_on else ""))))
+    return out
+
+
+# ── Yours to do, counted outside this registry until 12/05/2026 ──────────────
+# One Record Reference, round two (Neil, 12/05/2026): a schedule to confirm, a
+# weather call to acknowledge and an announcement to acknowledge each had a
+# count of its own in routers/action_counts.py and were in no list. They are
+# sources now - the module's own rule, the module's own one-click route - so
+# the badge, Dashboard > Approvals, My Work and the briefing say the same.
+# (An HR checklist step is already a task, so My Work has it as one.)
+
+A_CONFIRM = {"key": "confirm", "label": "Confirm", "tone": "primary", "note": "none"}
+A_ACKNOWLEDGE = {"key": "acknowledge", "label": "Acknowledge", "tone": "primary", "note": "none"}
+
+
+@source("schedule_confirm", "Schedules To Confirm", "shifts", acts=True)
+def _schedules_to_confirm(db: Session, user: dict, ctx: dict) -> list:
+    """Shared schedules still waiting on the caller's "I have seen it"
+    (shift_confirm.my_unconfirmed - the card on Workday > My Shifts)."""
+    import shift_confirm
+    out = []
+    for p in shift_confirm.my_unconfirmed(db, _me(user)):
+        span = _span(p["start"], p["end"])
+        n = int(p.get("changes") or 0)
+        out.append(row("schedule_confirm", p["publishId"], person_email=p.get("by") or "", person_name=p.get("byName") or "",
+                       title=f"Confirm Your Schedule - {span}",
+                       detail=f"{_plural(n, 'shift')} of yours changed." if n else "",
+                       created_at=p.get("at"), actions=(A_CONFIRM, a_open("Open My Shifts")), scope="act",
+                       link={"view": "myhr", "sub": "overview"}, due=p.get("start") or "",
+                       facts=(("Schedule", span), ("Shared By", p.get("byName") or ""),
+                              ("Your Shifts Changed", str(n) if n else ""))))
+    return out
+
+
+@source("weather_ack", "Weather Calls", "shifts", acts=True)
+def _weather_calls_to_acknowledge(db: Session, user: dict, ctx: dict) -> list:
+    """Weather calls on the caller's days that still want an acknowledgment
+    (routers/weather_call.my_calls - the button on My Shifts)."""
+    from routers.weather_call import my_calls
+    out = []
+    for c in my_calls(user=user, db=db)["calls"]:
+        if c.get("ackAt"):
+            continue
+        day = _us_day(c.get("date") or "")
+        out.append(row("weather_ack", c["id"], title=f"{c.get('headline') or 'Weather Call'} - {day}",
+                       detail=_short(c.get("reason") or ""), created_at=c.get("decidedAt"),
+                       actions=(A_ACKNOWLEDGE, a_open("Open My Shifts")), scope="act",
+                       link={"view": "myhr", "sub": "overview"}, due=c.get("date") or "",
+                       facts=(("Day", day), ("Team", c.get("groupName") or ""), ("Reason", c.get("reason") or ""))))
+    return out
+
+
+@source("announcement_ack", "Announcements To Acknowledge", "people", acts=True)
+def _announcements_to_acknowledge(db: Session, user: dict, ctx: dict) -> list:
+    """Announcements that ask for an acknowledgment the caller has not given
+    (routers/announcements.list_announcements - the list's own reach rule)."""
+    from routers.announcements import list_announcements
+    out = []
+    for a in list_announcements(user=user, db=db):
+        if not a.get("requires_ack") or a.get("acknowledged_at"):
+            continue
+        out.append(row("announcement_ack", a["id"], person_email=a.get("author_email") or "",
+                       person_name=a.get("author_name") or "", title=a.get("title") or "Announcement",
+                       detail=_short(_text(a.get("body") or "")), created_at=a.get("created_at"),
+                       actions=(A_ACKNOWLEDGE, a_open("Open")), scope="act", link={"view": "dashboard"},
+                       facts=(("From", a.get("author_name") or ""), ("Posted", _us_day(a.get("created_at") or "")),
+                              ("Announcement", _text(a.get("body") or "")))))
+    return out
+
+
+# ── In neither list until 12/05/2026 ─────────────────────────────────────────
+
+@source("interview", "Interviews To Give", "hiring", acts=True)
+def _interviews_to_give(db: Session, user: dict, ctx: dict) -> list:
+    """Interviews the caller is giving - named on the interview, or its
+    organizer when nobody is - that are today, tomorrow, or past and never
+    ended (routers/hr_interviews: scheduled | live). One further out is on
+    the calendar, not waiting on anyone yet. Opens where the hiring bell
+    would (routers.hr.hiring_bell_action)."""
+    from routers.hr import hiring_bell_action
+    me = _me(user)
+    if not me or user.get("external"):
+        return []
+    I, C = models.HrInterview, models.HrCandidate
+    horizon = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+    rows = [iv for iv in db.query(I).filter(I.status.in_(("scheduled", "live")), I.at != "", I.at < horizon).all()
+            if me in {(e or "").lower() for e in (iv.interviewer_emails or [])}
+            or (not (iv.interviewer_emails or []) and (iv.organizer_email or "").lower() == me)]
+    if not rows:
+        return []
+    cands = {c.id: c for c in db.query(C).filter(C.id.in_(sorted({iv.candidate_id for iv in rows}))).all()}
+    out = []
+    for iv in rows:
+        c = cands.get(iv.candidate_id)
+        if c is None:
+            continue
+        name = f"{c.first_name or ''} {c.last_name or ''}".strip() or "Candidate"
+        day = _us_day(iv.at)
+        out.append(row("interview", iv.id, person_name=name, title=f"Interview {name} - {day}",
+                       detail=" - ".join(x for x in (iv.template_name or "", f"{iv.duration_min or 45} minutes") if x),
+                       created_at=iv.created_at or iv.at, due=iv.at[:10], actions=(a_open("Open Interview"),), scope="act",
+                       link=hiring_bell_action(db, me, c),
+                       facts=(("Candidate", name), ("Day", day), ("Questions", iv.template_name or ""),
+                              ("Organized By", _name(db, ctx, iv.organizer_email) if iv.organizer_email else ""))))
+    return out
+
+
+@source("vendor_paper", "Sub Papers", "work", acts=True)
+def _vendor_papers(db: Session, user: dict, ctx: dict) -> list:
+    """A subcontractor's insurance, workers comp or license that has expired
+    or expires within 30 days, for the people the expiry bell goes to - the
+    managers of the active jobs the sub is on (vendor_compliance.expiry_tick,
+    construction_notify.reviewers). The words are vendor_compliance.state's,
+    the one rule; one row per sub."""
+    import construction_notify
+    import vendor_compliance as vc
+    from construction_field import _zone
+    me = _me(user)
+    if not me:
+        return []
+    P = models.ConstructionProject
+    jobs = {p.id: p for p in db.query(P).filter(P.deleted_at == "", P.status == "active").all()}
+    mine: dict = {}
+    for lk in vc.live_subs(db, list(jobs)):
+        p = jobs[lk.project_id]
+        if me in {(e or "").lower() for e in construction_notify.reviewers(db, p)}:
+            mine.setdefault(lk.ref_id, []).append(p)
+    if not mine:
+        return []
+    papers = {r.vendor_id: r for r in db.query(models.VendorCompliance)
+              .filter(models.VendorCompliance.vendor_id.in_(sorted(mine))).all()}
+    out = []
+    for vid, on_jobs in sorted(mine.items()):
+        paper = papers.get(vid)
+        if paper is None:
+            continue                  # nothing on file is the Subs tab's own line, never a daily to-do
+        today = datetime.now(timezone.utc).astimezone(_zone(db, on_jobs[0])).date()
+        state, issues = vc.state(paper, today)
+        if state not in ("expired", "expiring"):
+            continue
+        name = paper.vendor_name or vid
+        dates = sorted(d for d in ((getattr(paper, f, "") or "") for f in vc.FIELDS) if d)
+        out.append(row("vendor_paper", vid, person_name=name,
+                       title=f"{name} - {'Papers Expired' if state == 'expired' else 'Papers Expiring'}",
+                       detail=" ".join(issues), created_at=paper.updated_at or "", due=dates[0] if dates else "",
+                       actions=(a_open("Open Subs"),), scope="act",
+                       link={"view": "ops", "sub": f"project:{on_jobs[0].id}:subs"},
+                       facts=(("Subcontractor", name), ("On", ", ".join(sorted(p.name or "" for p in on_jobs))),
+                              ("Papers", " ".join(issues)))))
     return out

@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '../../../api.js';
+import { findPeople, matchPerson, personLine } from '../../lib/managerPeople.js';
 import AnchoredMenu from '../../../components/AnchoredMenu';
 import { MENU_PANEL, MenuItem, menuKeys, useMenu } from './menuParts.jsx';
 import { DEV_STAGE_OPTIONS } from '../../lib/propertyFields.js';
@@ -23,7 +25,17 @@ function ActionMenu({ label, children, width = 240 }) {
  */
 export function BulkBar({ count, companies = [], canClearCompany = false, managers = [], onSet, onClear, canEdit = true }) {
   const [name, setName] = useState('');
+  // Nexus People for Set Asset Manager - asked for once something is selected, by someone who may edit.
+  const [people, setPeople] = useState([]);
+  const wanted = count > 0 && canEdit;
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.getPeopleDirectory?.()).then((rows) => { if (live && Array.isArray(rows)) setPeople(rows); }).catch(() => {});
+    return () => { live = false; };
+  }, [wanted]);
   if (!count) return null;
+  const fromPeople = findPeople(name, people, 5);
   const assignable = companies.filter((c) => c.assignable);
   return (
     <div className="pt-bulk" role="region" aria-label="Selected properties">
@@ -48,8 +60,14 @@ export function BulkBar({ count, companies = [], canClearCompany = false, manage
                   <input data-autofocus className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Type a name" aria-label="Asset manager's name"
                     onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); e.currentTarget.form.parentElement.querySelector('[role="menuitem"]')?.focus(); } }} />
                 </form>
-                {managers.filter((m) => !name.trim() || m.label.toLowerCase().includes(name.trim().toLowerCase())).slice(0, 8).map((m) => (
-                  <MenuItem key={m.key} onClick={() => { close(); onSet('manager', m.label); setName(''); }}>{m.label}</MenuItem>
+                {/* People first (One Person, 12/05/2026): a person picked goes on with their email. */}
+                {fromPeople.map((x) => (
+                  <MenuItem key={x.email} onClick={() => { close(); onSet('manager', x.name, x); setName(''); }}>
+                    {x.name}{personLine(x) ? <span className="pt-dim"> - {personLine(x)}</span> : null}
+                  </MenuItem>
+                ))}
+                {managers.filter((m) => (!name.trim() || m.label.toLowerCase().includes(name.trim().toLowerCase())) && !fromPeople.some((x) => x.name.toLowerCase() === m.label.toLowerCase())).slice(0, 8 - fromPeople.length).map((m) => (
+                  <MenuItem key={m.key} onClick={() => { close(); onSet('manager', m.label, matchPerson(m.label, people)); setName(''); }}>{m.label}</MenuItem>
                 ))}
                 {name.trim() && <MenuItem onClick={() => { close(); onSet('manager', name.trim()); setName(''); }}>Set to "{name.trim()}"</MenuItem>}
               </>

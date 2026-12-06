@@ -99,6 +99,18 @@ export const APPROVAL_ACTIONS = {
     approve: (r) => api.extraTimeDecide(r.id, { decision: 'approve', minutes: 0 }),
     decline: (r, note) => api.extraTimeDecide(r.id, { decision: 'decline', reason: note }),
   },
+  // Yours To Do that had counts of their own until 12/05/2026 - each the one
+  // click its own screen offers: My Shifts' Confirm (timeclock
+  // /schedule/confirm), the weather call's Acknowledge, the announcement's.
+  schedule_confirm: {
+    confirm: (r) => api.timeSchedConfirm(r.id),
+  },
+  weather_ack: {
+    acknowledge: (r) => api.weatherCallAck(r.id),
+  },
+  announcement_ack: {
+    acknowledge: (r) => api.ackAnnouncement(r.id),
+  },
   // A "Decide on" task: the vote is a comment that starts with Yes or No and
   // says why (Neil, Oct 19) - the module's only way to vote.
   hiring_vote: {
