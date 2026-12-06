@@ -20,7 +20,7 @@
 import { useRef, useState } from 'react';
 import {
   ChevronLeft, ChevronRight, X, ChevronDown, Check, Clock, Pencil, Plus, Send, Camera, Lock, MessageSquare,
-  MessageSquareText, MoreHorizontal, CheckCircle2, RotateCcw, ArrowUp, MousePointer2, CircleCheckBig,
+  MessageSquareText, MessagesSquare, MoreHorizontal, CheckCircle2, RotateCcw, ArrowUp, MousePointer2, CircleCheckBig,
 } from 'lucide-react';
 import { NX, FONT, btn, PRIORITY_META } from '../tasks/theme';
 import { Modal, Avatar, UnassignedAvatar, PriorityChip, usePeople } from '../tasks/components';
@@ -28,6 +28,7 @@ import { BottomSheet } from '../tasks/MobileTaskBar';
 import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
 import { richBodyHtml } from '../tasks/lib';
 import PersonActions from '../components/PersonActions';
+import { discussInTeams, DISCUSS_HINT } from '../lib/teamsLinks';
 import { PriorityMark } from '../components/StatusLabel';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { prefersReducedMotion } from '../lib/reducedMotion';
@@ -395,6 +396,12 @@ export default function TicketPhoneCard(p) {
   if (canReopen && primaryKey !== 'reopen') moreRows.push({ key: 'reopen', label: 'Reopen', icon: RotateCcw, run: reopen });
   if (canEscalate) moreRows.push({ key: 'escalate', label: 'Escalate', icon: ArrowUp, run: escalate, hint: 'Email the department head that it needs urgent care' });
   if (canRequestControl) moreRows.push({ key: 'control', label: 'Request Control', icon: MousePointer2, run: requestControl, hint: `Ask ${nameOf(t.requesterId) || 'them'} to share their screen - nothing shows until they accept` });
+  // Discuss in Teams (Neil, 12/05/2026): one Teams chat with the people on
+  // the ticket. Never on Ask HR.
+  const teamsChat = confidential ? null : discussInTeams({ emails: [t.requesterId, v.assigneeId, ...(v.watcherIds || [])], personById, myEmail, nameOf,
+    topic: [ticketNo(t.code), v.subject].filter(Boolean).join(' '), link: `${window.location.origin}/support?ticket=${t.id}` });
+  if (teamsChat) moreRows.push({ key: 'teams', label: 'Discuss in Teams', icon: MessagesSquare, hint: `With ${teamsChat.who}. ${DISCUSS_HINT}`,
+    run: () => window.open(teamsChat.url, '_blank', 'noopener,noreferrer') });
   if (canEditText && !editing) moreRows.push({ key: 'edit', label: 'Edit Title and Description', icon: Pencil, run: startEdit });
   const hasMore = moreRows.length > 0 || showJob || canDelete;
 

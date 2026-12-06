@@ -11,6 +11,7 @@ import {
   Paperclip, Download, Pin, Pencil, Plus, Maximize2, Minimize2,
   RotateCcw, ThumbsDown, Share2, MoreHorizontal, UserPlus, Globe, Lock, Check, Ban, Ticket, LayoutTemplate, Sigma, MoveRight,
   History, Upload, HardDrive, Image as ImageIcon, AudioLines, Warehouse, ExternalLink, HardHat,
+  MessagesSquare,
 } from 'lucide-react';
 import MoveTaskModal from './MoveTaskModal';
 import MyDayToggle from './MyDayToggle';
@@ -26,6 +27,8 @@ const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER, isMissed, MISSED_TITLE } from './theme';
 import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer } from './components';
 import PersonActions from '../components/PersonActions';
+import DiscussInTeams from '../components/DiscussInTeams';
+import { discussInTeams } from '../lib/teamsLinks';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
 import { useFrequentCollaborators, frequentRows } from './frequentPeople';
@@ -244,6 +247,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // Externals included: Assignee and Collaborators are who does the work, and
   // an external partner on a task has to be nameable there (Sagar, Sept 2 2026).
   const people = usePeople(true);
+  const peopleByEmail = useMemo(() => new Map(people.map((p) => [p.email, p])), [people]);
   // Where a ticket opens for this person: the desk's Tickets screen, or
   // Support (their own requests) - same rule as dashboard/teamWidgets.
   const { can, myGrantedModules, canAccessModule, isExternal } = useRole() || {};
@@ -481,6 +485,10 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // My Tasks used for its Task Visibility column before that column was removed
   // in favor of this indicator.
   const shared = (task.followerIds || []).length > 0 || !!task.projectId;
+  // Discuss in Teams: the people on the task (lib/teamsLinks.js is the rule).
+  const teamsChatOf = { emails: [...taskAssignees(task), ...(task.followerIds || [])], personById: peopleByEmail, myEmail, nameOf,
+    topic: task.title, link: `${window.location.origin}/tasks?task=${encodeURIComponent(task.id)}` };
+  const teamsChat = discussInTeams(teamsChatOf);
   // The whole drawer autosaves - no Save button, every field commits on
   // change - so a saved edit needs its own confirmation the way an explicit
   // Save click gets one for free. Reuses the same undo-toast plumbing
@@ -631,6 +639,15 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             {canEdit && <MembersMenu task={task} people={people} nameOf={nameOf} patch={patch} />}
+            {/* Discuss in Teams (Neil, 12/05/2026): one Teams chat with the
+                task's assignees and collaborators, named after the task, its
+                link already typed. Anyone who can open the task may use it;
+                it is not drawn when there is nobody else on the task. A
+                phone's header has no room for it, so there it is the first
+                row of More Actions. */}
+            {!isMobile && (
+              <DiscussInTeams {...teamsChatOf} style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim, textDecoration: 'none', whiteSpace: 'nowrap' }} />
+            )}
             {canEdit && <button onClick={() => setShareOpen(true)} title="Share" style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim }}><Share2 size={14} /> Share</button>}
             {/* Who can see this task, in the slot the Like button used to hold.
                 An INDICATOR, not a control: visibility here is derived (a task
@@ -654,6 +671,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
             <Pop width={210} trigger={(t) => <button onClick={t} title="More Actions" style={{ ...btn('ghost'), padding: 7, color: NX.faint }}><MoreHorizontal size={16} /></button>}>
               {(close) => (
                 <>
+                  {isMobile && teamsChat && <MenuItem icon={<MessagesSquare size={14} />} onClick={() => { close(); window.open(teamsChat.url, '_blank', 'noopener,noreferrer'); }}>Discuss in Teams</MenuItem>}
                   {onEdit && canEdit && <MenuItem icon={<Pencil size={14} />} onClick={() => { onEdit(activeId); close(); }}>Edit Task</MenuItem>}
                   {/* Filed as a task when it is really a request for a team
                       (Neil, 10/05: "employees ... may still do it as a task"). */}
