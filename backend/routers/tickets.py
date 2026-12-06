@@ -269,7 +269,11 @@ def ticket_to_dict(t: models.TaskTicket) -> dict:
             # Property Tickets (Oct 2026) - see property_links.py.
             "propertyAssetId": _nz(t.property_asset_id), "propertyName": _nz(t.property_name),
             "batchId": _nz(t.batch_id),
-            "maintenanceVendor": _nz(t.maintenance_vendor), "maintenanceCost": _nz(t.maintenance_cost),
+            # What the work cost is the desk's and the assignee's (Neil,
+            # 12/06/2026: "Maintenance cost should not be on the ticket for
+            # all"): blank here and filled by _desk_side for someone who
+            # _sees_cost, so a dict built anywhere else never carries it.
+            "maintenanceVendor": _nz(t.maintenance_vendor), "maintenanceCost": None,
             "maintenanceVendorId": _nz(t.maintenance_vendor_id),
             "propertyLocked": bool(t.property_locked), "parentTicketId": _nz(t.parent_ticket_id),
             "serviceId": _nz(t.service_id),
@@ -293,14 +297,37 @@ def ticket_to_dict(t: models.TaskTicket) -> dict:
             "createdAt": t.created_at or "", "modifiedAt": t.modified_at or ""}
 
 
-def _desk_side(t: models.TaskTicket, d: dict, sees_internal: bool) -> dict:
+def _desk_side(t: models.TaskTicket, d: dict, sees_internal: bool, sees_cost: bool = False) -> dict:
     """The hand-off note (what the last person told the next assignee), only
-    for a viewer who may read the ticket's internal notes (_sees_internal)."""
+    for a viewer who may read the ticket's internal notes (_sees_internal),
+    and the maintenance cost, only for one who _sees_cost."""
     if sees_internal and (getattr(t, "handoff_note", "") or ""):
         d["handoffNote"] = t.handoff_note or ""
         d["handoffById"] = (getattr(t, "handoff_by_email", "") or "").lower()
         d["handoffAt"] = getattr(t, "handoff_at", "") or ""
+    if sees_cost:
+        d["maintenanceCost"] = _nz(t.maintenance_cost)
     return d
+
+
+def _sees_cost(t: models.TaskTicket, user: dict, sees_internal: bool) -> bool:
+    """Who reads what the work cost (Neil, 12/06/2026: "Maintenance cost
+    should not be on the ticket for all"): whoever reads the ticket's
+    internal notes (the desk) and its assignee, who keys it in on Resolve.
+    Never its requester, a watcher, a pending approver or an outside guest.
+    Asset Management has its own rule (property_tickets: the desk and the
+    asset's managers) and the vendor's Work tab its own (vendor_book)."""
+    if sees_internal:
+        return True
+    email = (user.get("email") or "").strip().lower()
+    return bool(email) and email == (t.assignee_email or "").strip().lower()
+
+
+def _dict_for(db: Session, t: models.TaskTicket, user: dict) -> dict:
+    """ticket_to_dict with the caller's desk side - for a route that hands one
+    ticket back outside the list and the PATCH reply."""
+    sees = _sees_internal(db, t, user, _has_desk_grant(user, db))
+    return _desk_side(t, ticket_to_dict(t), sees, _sees_cost(t, user, sees))
 
 
 # ── Latest comment (the list's last column - Neil, Oct 1 2026) ───────────────
@@ -431,7 +458,7 @@ def _with_latest_comment(db: Session, t: models.TaskTicket, user: dict, d: dict)
     public_latest = d["latestComment"] if not internal_ok else _latest_comments(db, False, ticket_id=t.id).get(t.id)
     d["needsReply"] = _needs_reply(t, public_latest)
     d["seenAt"] = _seen_map(db, user.get("email"), [t.id]).get(t.id, "")
-    _desk_side(t, d, internal_ok)
+    _desk_side(t, d, internal_ok, _sees_cost(t, user, internal_ok))
     return _for_viewer(db, t, user, d)
 
 
@@ -1183,7 +1210,7 @@ def list_tickets(mine: bool = False, user: dict = Depends(get_current_user),
         d["needsReply"] = _needs_reply(t, public_latest.get(t.id))
         d["pmOverdue"] = maintenance_services.pm_overdue(t, pm_today)
         d["seenAt"] = seen.get(t.id, "")
-        _desk_side(t, d, sees)
+        _desk_side(t, d, sees, _sees_cost(t, user, sees))
         out.append(_for_viewer(db, t, user, d))
     return out
 
@@ -1987,7 +2014,7 @@ def create_task_from_ticket(ticket_id: str, background_tasks: BackgroundTasks,
 
     task = tasks_router._create_task(body, background_tasks, user, db, before_commit=link)
     db.refresh(t)
-    return {"task": task, "ticket": ticket_to_dict(t)}
+    return {"task": task, "ticket": _dict_for(db, t, user)}
 
 
 def _ticket_edit_scope(db: Session, t: models.TaskTicket, user: dict) -> set | None:
@@ -3168,8 +3195,12 @@ def list_ticket_activity(ticket_id: str, user: dict = Depends(get_current_user),
     # follows the Conversation tab's rule (list_ticket_comments): whoever may
     # not read internal notes does not get their activity lines either.
     desk = _has_desk_grant(user, db)
-    if not _sees_internal(db, t, user, desk):
+    sees = _sees_internal(db, t, user, desk)
+    if not sees:
         rows = [a for a in rows if not _is_internal_activity(a.detail) and a.type not in _DESK_ONLY_ACTIVITY]
+    if not _sees_cost(t, user, sees):
+        # "set the maintenance vendor / cost to ..." names the figure.
+        rows = [a for a in rows if a.type != "maintenance_changed"]
     if not desk:
         # A default assignee that no longer qualifies is the desk's to fix.
         rows = [a for a in rows if a.type != "auto_assign_gap"]

@@ -382,6 +382,16 @@ keep the diff minimal.
   the picked person has left. Only someone on the People list who works here
   can be picked. Never write another person's address into a rule - make it
   a setting.
+- **A ticket's maintenance cost is the desk's** (Neil, 12/06/2026:
+  "Maintenance cost should not be on the ticket for all"; `routers/tickets.py`
+  `_sees_cost`, `test_ticket_cost_privacy.py`): `ticket_to_dict` never
+  carries it; `_desk_side` fills it only for whoever reads the ticket's
+  internal notes (the desk) and its assignee, and the Activity line that
+  names the figure (`maintenance_changed`) follows the same rule. Never its
+  requester, a watcher, a pending approver or an outside guest. The vendor's
+  NAME stays on the ticket. A route that hands one ticket back uses
+  `_dict_for`. Asset Management (the desk and the asset's managers) and the
+  vendor's Work tab keep their own rules.
 - **Live tickets and kept replies** (11/13/2026): a ticket change pings
   `task_events` with `kind="ticket"` and nothing else (`ticket_events.py`,
   SessionLocal hooks in `database.py`, after commit, in a thread, one a
@@ -1888,6 +1898,10 @@ keep the diff minimal.
   details; everyone else needs a rule in `ops_access_rules` (Settings >
   Operations > Tenants And Facility Access), by role or by person, that names
   the facilities and turns Tenant Details on - no rule, no tenant details.
+  A tenant's NAME is fine for everyone in Operations (Neil, 12/06/2026: "A
+  name is fine for all in operations") - the unit map, the tenant search, the
+  rent roll and the ledger name tenants with Tenant Details off; the rule
+  gates contact details, gate codes, second contacts and plates, never a name.
   The two tables are in `audit_capture.NOISE_TABLES` and are written with
   plain table statements so a phone number never reaches the change log;
   every record open writes one AuditLog row. What Nexus plans in bulk (rates,
