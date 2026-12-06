@@ -374,3 +374,65 @@ describe('The sources stand alone', () => {
     nav.stop();
   });
 });
+
+// One Record Reference (Neil, 12/05/2026): the kinds the server finds by words
+// (lib/recordKinds.js over GET /records/search) lead the results - a place's
+// name is typed to get to the place - and each opens the way its module does.
+describe('Record kinds in search', () => {
+  const groups = [
+    { kind: 'property', label: 'Properties', rows: [{ kind: 'property', id: 'elk', title: 'Elk Grove Self Storage', detail: 'Elk Grove, CA · 3 open tickets' }] },
+    { kind: 'facility', label: 'Facilities', rows: [{ kind: 'facility', id: 'fac_ELK', title: 'Greens Storage Elk Grove', detail: 'Operations' }] },
+    { kind: 'vendor', label: 'Vendors', rows: [{ kind: 'vendor', id: 'V-1001', title: 'Elk Grove Roofing', detail: 'V-1001' }] },
+    { kind: 'unknown', label: 'Mystery', rows: [{ kind: 'unknown', id: 'x', title: 'Never Shown' }] },
+  ];
+
+  it('leads with the property, the facility and the vendor, ahead of tickets', async () => {
+    state.api.searchRecords = vi.fn(() => Promise.resolve({ groups }));
+    state.api.searchTicketsEverywhere = vi.fn(() => Promise.resolve({ tickets: [{ id: 'k1', code: '000041', subject: 'Elk Grove gate stuck', status: 'open', view: 'support' }] }));
+    open('elk grove');
+    await screen.findByText('Elk Grove Self Storage');
+    await screen.findByText('Elk Grove gate stuck');
+    // People and Documents keep their own groups: only the other found kinds are asked for.
+    expect(state.api.searchRecords).toHaveBeenCalledWith('elk grove', ['property', 'facility', 'vendor'], 4);
+    expect(sections()).toEqual(['Properties', 'Facilities', 'Vendors', 'Tickets']);
+    expect(screen.getByText('Elk Grove, CA · 3 open tickets')).toBeTruthy();
+    expect(screen.queryByText('Never Shown')).toBeNull();
+  });
+
+  it('opens a property on its page, a facility in Operations and a vendor in Accounting', async () => {
+    state.api.searchRecords = vi.fn(() => Promise.resolve({ groups }));
+    const nav = heard('nexus:navigate');
+    open('elk grove');
+    fireEvent.click(await screen.findByText('Elk Grove Self Storage'));
+    expect(nav.seen).toEqual([{ view: 'property-asset', sub: 'a:elk:property' }]);
+    cleanup();
+    open('elk grove');
+    fireEvent.click(await screen.findByText('Greens Storage Elk Grove'));
+    expect(nav.seen[1]).toEqual({ view: 'operations' });
+    expect(localStorage.getItem('nexus.ops.facility')).toBe('fac_ELK');
+    cleanup();
+    open('elk grove');
+    fireEvent.click(await screen.findByText('Elk Grove Roofing'));
+    expect(nav.seen[2]).toEqual({ view: 'accounting', sub: 'partners' });
+    expect(takePendingOpen('accounting-vendor')).toBe('V-1001');
+    nav.stop();
+  });
+
+  it('keeps a picked property in Recent and opens it again from there', async () => {
+    state.api.searchRecords = vi.fn(() => Promise.resolve({ groups }));
+    open('elk grove');
+    fireEvent.click(await screen.findByText('Elk Grove Self Storage'));
+    await waitFor(() => expect(state.api.saveTaskTablePrefs).toHaveBeenCalled());
+    const saved = state.api.saveTaskTablePrefs.mock.calls.at(-1).find((a) => a && a.data)?.data
+      || state.api.saveTaskTablePrefs.mock.calls.at(-1).flatMap((a) => (a && typeof a === 'object' ? Object.values(a) : [])).find((v) => v?.recents);
+    expect(saved.recents[0]).toMatchObject({ key: 'property:elk', kind: 'property', title: 'Elk Grove Self Storage', to: { record: 'property:elk' } });
+  });
+
+  it('shows nothing extra when the list answers nothing or fails', async () => {
+    state.api.searchRecords = vi.fn(refused);
+    state.api.searchTicketsEverywhere = vi.fn(() => Promise.resolve({ tickets: [{ id: 'k1', code: '000041', subject: 'Elk Grove gate stuck', status: 'open', view: 'support' }] }));
+    open('elk grove');
+    await screen.findByText('Elk Grove gate stuck');
+    expect(sections()).toEqual(['Tickets']);
+  });
+});

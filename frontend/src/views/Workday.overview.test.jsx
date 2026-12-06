@@ -434,7 +434,7 @@ describe('Workday Overview with the Time Clock', () => {
     const onSubChange = vi.fn();
     render(<QueryClientProvider client={queryClient}><TimeClock initialTab="overview" activeSub="purchase:new" onSubChange={onSubChange} /></QueryClientProvider>);
     expect(await screen.findByRole('dialog', { name: 'New Purchase Request' })).toBeTruthy();
-    expect(screen.getByLabelText(/WHAT DO YOU NEED/)).toBeTruthy();
+    expect(screen.getByLabelText(/What Do You Need/)).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Purchase Requests' })).toBeTruthy();
     // The address settles on the Overview underneath.
     await waitFor(() => expect(onSubChange).toHaveBeenCalledWith('overview'));

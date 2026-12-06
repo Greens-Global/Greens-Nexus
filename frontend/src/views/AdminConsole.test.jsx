@@ -164,12 +164,12 @@ describe('AdminConsole', () => {
     render(<AdminConsole activeSub="companies" onSubChange={() => {}} />);
     expect(screen.getByRole('heading', { name: 'Companies', level: 3 })).toBeInTheDocument();
     expect(await find('Company list')).toBeInTheDocument();
-    // Holiday Policies moved to Time Off & Leave (11/02/2026): the list is
-    // the lone group, so it renders bare and the rail lists no jump links -
-    // "Companies" is said once, not three times.
+    // Holiday Policies moved to Time Off & Leave (11/02/2026). The list is no
+    // longer the lone group: Property Connections sits under it (Neil,
+    // 12/05/2026, One Place), so each group is named and the rail lists both.
     expect(screen.queryByRole('region', { name: 'Holiday Policies' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Companies', level: 4 })).not.toBeInTheDocument();
-    expect(within(rail()).queryByRole('group', { name: 'Companies settings' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Property Connections' })).toBeInTheDocument();
+    expect(within(rail()).getByRole('group', { name: 'Companies settings' })).toBeInTheDocument();
     expect(screen.getByLabelText('Applies To')).toHaveValue('');
     const names = within(rail()).getAllByRole('button').filter(b => b.classList.contains('nx-set-rail-item')).map(b => b.textContent);
     expect(names).toEqual(['Companies', 'Locations', 'People & Access', 'Security', 'Branding & Email', 'Emails & Reminders',

@@ -15,6 +15,7 @@ import { useGbpSummary, useGbpPermissions } from './gbp/useGbp';
 import { useAdsSummary } from './googleAds/useAds';
 import { useLeadSummary } from './shared/useLeadSummary';
 import { api } from '../api';
+import { PlaceIndexProvider } from '../lib/placeIndex';
 
 // Ported from the standalone "Marketing Module Nexus" export; inside Nexus
 // this module is one view among many, so tab/date-range/property state lives
@@ -130,7 +131,7 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
     <>
       <style>{MKTG_STYLES}</style>
       <div className="mktg-root" key={tab}>
-        <MarketingLive.Provider value={isLive}>{page}</MarketingLive.Provider>
+        <PlaceIndexProvider><MarketingLive.Provider value={isLive}>{page}</MarketingLive.Provider></PlaceIndexProvider>
       </div>
     </>
   );

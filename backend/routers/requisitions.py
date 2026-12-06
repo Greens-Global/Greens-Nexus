@@ -63,6 +63,12 @@ class RequisitionCreate(BaseModel):
     # Optional: the construction job it is for (Neil, 11/03/2026, plan phase
     # 4) - a job the requester may read (construction_money.check_job_tag).
     job_id: str = ""
+    # Optional (Neil, 12/05/2026, the integration pass): what it should cost,
+    # who it would be bought from and the property it is for. models.Requisition.
+    est_amount: str = ""
+    vendor_name: str = ""
+    vendor_id: str = ""
+    property_asset_id: str = ""
 
 
 class RequisitionApprove(BaseModel):
@@ -189,6 +195,19 @@ def create_requisition(
     payload = data.model_dump(exclude={"approver_email"})
     import construction_money
     payload["job_id"] = construction_money.check_job_tag(db, user, data.job_id)
+    # What it should cost, who from, and where (each optional). The amount is
+    # a plain figure; the vendor's id is kept only when the requester may pick
+    # from the books (routers/vendor_book.py - a typed name otherwise); the
+    # property is one the ticket picker would offer them.
+    import property_links
+    from routers import vendor_book
+    payload["est_amount"] = property_links.normalize_cost(data.est_amount)   # 400 on a figure it cannot read
+    payload["vendor_name"] = " ".join((data.vendor_name or "").split())[:200]
+    payload["vendor_id"] = vendor_book.clean_pick(db, user, data.vendor_id, payload["vendor_name"])
+    payload["property_asset_id"], payload["property_name"] = "", ""
+    if (data.property_asset_id or "").strip():
+        prop = property_links.require_linkable(db, data.property_asset_id, user)
+        payload["property_asset_id"], payload["property_name"] = prop.id, property_links.display_name(prop)
     # id + status are server-owned (client can't supply them) - generate a unique id
     # (same shape as items.py) and pin the starting status to "pending_manager".
     server_id = f"REQ-{uuid.uuid4().hex[:8].upper()}-{uuid.uuid4().hex[:8].upper()}"
@@ -343,6 +362,9 @@ def approve_requisition(req_id: str, body: RequisitionApprove, user: dict = Depe
                  + (f"\nReason: {req.reason}" if (req.reason or "").strip() else ""),
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
+    import workflows
+    workflows.emit(db, "purchase_request.decided", subject=req, actor=user["email"],
+                   changes={"status": ("pending_manager", "manager_approved")}, extra={"decision": "approve", "note": ""})
     db.commit()
     db.refresh(req)
     return req
@@ -438,6 +460,10 @@ def reject_requisition(req_id: str, body: RequisitionReject, user: dict = Depend
             body=f"Your purchase request for {req.quantity}× {req.item} was not approved. Reason: {body.rejection_reason or 'No reason given.'}",
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
+    import workflows
+    workflows.emit(db, "purchase_request.decided", subject=req, actor=user["email"],
+                   changes={"status": ("pending_manager", "rejected")},
+                   extra={"decision": "reject", "note": body.rejection_reason or ""})
     db.commit()
     db.refresh(req)
     return req

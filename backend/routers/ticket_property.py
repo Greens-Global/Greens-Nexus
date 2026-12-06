@@ -173,7 +173,7 @@ def apply_link(ticket_id: str, body: LinkBody, background_tasks: BackgroundTasks
     T._tell_asset_manager(db, t, property_links.manager_email(db, prop), me)
     db.commit()
     db.refresh(t)
-    return T.ticket_to_dict(t)
+    return T._dict_for(db, t, user)
 
 
 @router.post("/link-suggestions/{ticket_id}/dismiss")

@@ -144,7 +144,7 @@ def test_pack_registers_the_events_and_list_sources():
         "timesheet.review_changed", "period.closed", "time.add_time_batch", "punch.in", "punch.out",
         "shift.shared", "shift.changed", "shift.removed", "shift.claimed", "shift.no_show", "weather_call.decided",
         "item_checkout.created", "item_checkout.field_changed", "item_assignment.created",
-        "item_assignment.field_changed",
+        "item_assignment.field_changed", "purchase_request.decided",
     }
     assert {"timesheets.unsigned", "timesheets.not_reviewed", "shifts.open_tomorrow", "checkouts.overdue"} <= set(
         catalog.LIST_SOURCES)

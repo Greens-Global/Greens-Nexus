@@ -307,6 +307,28 @@ def _co_for(db: Session, req):
     return co, job
 
 
+def signed_folder(db: Session, req) -> str:
+    """Where a signed change order is filed (Neil, 12/05/2026, the integration
+    pass: a signed paper is filed by what it is about): `<the job's Egnyte
+    folder>/Change Orders`, beside its Daily Logs and Drawings - the job's
+    folder by construction_worker.media_folder, the ONE rule for where a job's
+    files go (the property's pinned folder first). '' when that cannot be
+    worked out right now (Egnyte not answering, a pinned folder that is
+    missing): Nexus Sign then files it where it always has, the sender's
+    folder, and the envelope's trail says where - a signed copy is never
+    held or lost over a folder."""
+    co, job = _co_for(db, req)
+    if co is None or job is None:
+        return ""
+    try:
+        import construction_worker
+        base = construction_worker.media_folder(db, job, (co.signed_at or now())[:10], {})
+        return base.rsplit("/Daily Logs/", 1)[0] + "/Change Orders"
+    except Exception as e:   # noqa: BLE001 - never costs the signature or the copy
+        print(f"[construction-changes] signed folder for {co.number}: {type(e).__name__}: {e}")
+        return ""
+
+
 def _tell_owners(db: Session, job, co, title: str, body: str) -> None:
     for em in sorted({(co.created_by or "").lower(), *[(e or "").lower() for e in (job.manager_emails or [])]} - {""}):
         _bell(db, job, co, em, title, body, done=True)

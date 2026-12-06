@@ -19,6 +19,7 @@ import ViewErrorBoundary from '../../components/ViewErrorBoundary';
 import { openNotificationTarget } from '../../lib/openTarget';
 import { formatDate } from '../../lib/datetime';
 import { CARD, LOG_STATUS, PROJECT_STATUS, personName } from '../ui';
+import PersonLink from '../../components/PersonLink';
 import HealthRow from '../HealthRow';
 import EditJobSheet from '../EditJobSheet';
 import Registers from '../Registers';
@@ -34,6 +35,8 @@ import { useJobMoney } from '../lib/money';
 import { prefetchJob } from '../constructionOffline';
 import PageTrail, { useTrailCrumbs } from '../../components/PageTrail';
 import { formatHoursWords } from '../../lib/hoursText';
+import MentionedIn from '../../components/MentionedIn';
+import PapersLink from '../../components/PapersLink';
 
 const ScheduleTab = lazy(() => import('./ScheduleTab'));
 // Field and Closeout (11/03/2026, phase 3): each its own chunk, beyond the
@@ -261,7 +264,7 @@ function Overview({ project, onTab, money }) {
             {team.map(([label, list]) => (
               <div key={label} style={{ fontSize: 13 }}>
                 <span style={{ fontWeight: 600, color: 'var(--text-secondary)', marginRight: 6 }}>{label}</span>
-                {(list || []).length ? list.map((e) => personName(e, names)).join(', ')
+                {(list || []).length ? list.map((e, i) => <span key={e}>{i > 0 && ', '}<PersonLink email={e}>{personName(e, names)}</PersonLink></span>)
                   : <span style={{ color: 'var(--text-secondary)' }}>{label === 'Managers' ? "None named - the company's managers review" : 'None yet'}</span>}
               </div>
             ))}
@@ -269,6 +272,18 @@ function Overview({ project, onTab, money }) {
         </div>
       )}
       <SiteWeatherCard project={project} />
+      {/* One Record Reference (12/05/2026): the notes, tasks and tickets that link to this
+          job with [[ - only the ones this person may open, and nothing at all when none do. */}
+      <MentionedIn refKey={`job:${project.id}`} nameOf={(e) => personName(e, names)}
+        frame={(title, body) => (
+          <section aria-label="Mentioned In" data-job-mentions style={{ borderTop: '1px solid var(--border-color)', paddingTop: 14 }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{title}</h3>
+            {body}
+          </section>
+        )} />
+      {/* Filing that follows the record (12/05/2026): the signed change orders, documents and
+          form entries about this job, in Documents - for someone who has Documents. */}
+      <div data-job-papers style={{ fontSize: 13 }}><PapersLink refKey={`job:${project.id}`} /></div>
       {filing && data?.property && (
         <Suspense fallback={<ModalLoading zIndex={4100} />}>
           <PropertyTicketComposer property={{ id: data.property.id, name: data.property.name }} onClose={() => { setFiling(false); reload(); }} />

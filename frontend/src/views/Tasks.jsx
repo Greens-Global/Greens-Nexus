@@ -114,7 +114,8 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
   const [tour, setTour] = useState(false);
   // Seeded from ?project=<id> (a followed project's email - see the effect
   // below), so the link lands inside that project.
-  const [projectId, setProjectId] = useState(() => projectIdFromUrl() || null);
+  // A project asked for from another module (a property's page, Operations - tasks/openTask.js openTaskProject).
+  const [projectId, setProjectId] = useState(() => projectIdFromUrl() || takePendingOpen('task-project') || null);
   const [searchTaskId, setSearchTaskId] = useState(null);   // task opened from header search
   const [person, setPerson] = useState(null);               // { email, name } from header search
   const [personTasks, setPersonTasks] = useState(false);    // their page -> the full workspace

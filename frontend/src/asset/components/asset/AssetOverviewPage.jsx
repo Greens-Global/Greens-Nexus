@@ -28,7 +28,10 @@ import { PhotoGallery } from './PhotoGallery.jsx';
 import { SiteModelSection, useSiteModel, siteModelInventory } from './SiteModelSection.jsx';
 import { AssetLocationMap, mapTargets } from './PropertyMapLink.jsx';
 import { PropertyTicketComposer } from '../maintenance/ticketMounts.jsx';
+import { MarketingLines, OnSiteLines, OpenMarketing, OpenOperations, OperationsLines, PlaceTasks } from './PlaceLines.jsx';
 import { TONE_COLOR } from '../shared/StatusBadge.jsx';
+import MentionedIn from '../../../components/MentionedIn';
+import RecordForms from '../../../components/RecordForms';
 
 // The layout's only media rule: one column under 1100px. Scoped to this page's classes.
 const CSS = `
@@ -87,7 +90,7 @@ const words = (items) => (items.length <= 1 ? items.join('') : `${items.slice(0,
  * detailFormProps (exactly what AssetDetailForm took in App.jsx), onSaveEntityCode(code),
  * onOpenAsset(id).
  */
-export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo, onStartEdit, detailFormProps = {}, onSaveEntityCode, onOpenAsset }) {
+export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo, onStartEdit, detailFormProps = {}, onSaveEntityCode, onOpenAsset, place = null }) {
   const isProperty = inferAssetKind(asset) === 'property';
   const site = useSiteModel(isProperty ? asset : null);
   const showModel = isProperty && !!site.match;
@@ -121,7 +124,24 @@ export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo
                   <AssetLocationMap asset={asset} onAddAddress={() => startEdit('Google Maps Link')} />
                 </RailBlock>
                 <Units asset={asset} site={site} />
-                <Work asset={asset} onTab={onTab} />
+                {/* The whole place (One Place, 12/05/2026): a block per module, each only for
+                    someone that module lets in - the server sends null otherwise. */}
+                {place?.operations && (
+                  <RailBlock title="Operations" action={<OpenOperations operations={place.operations} />}>
+                    <OperationsLines operations={place.operations} />
+                  </RailBlock>
+                )}
+                {place?.onSite && (
+                  <RailBlock title="On Site Today">
+                    <OnSiteLines onSite={place.onSite} />
+                  </RailBlock>
+                )}
+                <Work asset={asset} onTab={onTab} tasks={place?.tasks || null} />
+                {place?.marketing && (
+                  <RailBlock title="Marketing" action={<OpenMarketing />}>
+                    <MarketingLines marketing={place.marketing} />
+                  </RailBlock>
+                )}
                 <RailBlock title="Financing">
                   <PropertyLoans property={asset} onSaveEntityCode={onSaveEntityCode} variant="rail" />
                 </RailBlock>
@@ -136,6 +156,16 @@ export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo
                 <ServiceAndPapers asset={asset} store={store} onTab={onTab} />
               </>
             )}
+            {/* One Record Reference (12/05/2026): the notes, tasks and tickets that link to this
+                property with [[ - only places this person may open; no heading when there are none. */}
+            {isProperty && (
+              <MentionedIn refKey={`property:${asset.id}`}
+                frame={(title, body) => <RailBlock title={title}>{body}</RailBlock>} />
+            )}
+            {/* The form entries filed against this asset (12/05/2026) - a vehicle check, an
+                inspection - by the Forms reach rule; nothing drawn when there are none. */}
+            <RecordForms refKey={`property:${asset.id}`} papers
+              frame={(title, body) => <RailBlock title={title}>{body}</RailBlock>} />
             <RecentChanges asset={asset} logs={store.logs} onGoTo={onGoTo} onTab={onTab} />
           </aside>
         )}
@@ -194,7 +224,7 @@ function Units({ asset, site }) {
 const startJobOn = (propertyId) => window.dispatchEvent(new CustomEvent('nexus:navigate',
   { detail: { view: 'ops', sub: `new-job:${propertyId}` } }));
 
-function Work({ asset, onTab }) {
+function Work({ asset, onTab, tasks = null }) {
   const tickets = usePropertyTickets(asset.id);
   const [jobs, setJobs] = useState(null);       // what PropertyJobs read: { open: [] } once loaded
   const [composing, setComposing] = useState(false);
@@ -229,7 +259,8 @@ function Work({ asset, onTab }) {
         </button>
       )}
       <PropertyJobs property={asset} variant="rail" onLoaded={setJobs} />
-      {loaded && jobs && !open.length && !jobsOpen && <p style={dim}>No open tickets or construction jobs.</p>}
+      <PlaceTasks tasks={tasks} />
+      {loaded && jobs && !open.length && !jobsOpen && !tasks?.open && <p style={dim}>{tasks ? 'No open tickets, construction jobs or tasks.' : 'No open tickets or construction jobs.'}</p>}
       {composing && <PropertyTicketComposer property={{ id: asset.id, name: asset.name }} onClose={() => { setComposing(false); tickets.reload?.(); }} />}
     </RailBlock>
   );

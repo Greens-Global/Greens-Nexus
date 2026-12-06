@@ -20,9 +20,9 @@ from datetime import datetime, timezone
 
 from sqlalchemy import event, inspect
 
-# Mirrors notes.py _RECORD_REF and frontend notes/recordLink.jsx - change all three together.
-RECORD_REF = re.compile(r"^(note|task|job|kb|ticket):[A-Za-z0-9_\-.]{1,100}$")
-_IN_HTML = re.compile(r'data-ref="((?:note|task|job|kb|ticket):[A-Za-z0-9_\-.]{1,100})"')
+# The kinds are the ONE list in record_kinds.py (12/05/2026): a link may point
+# at any of them. The PLACES a link is written in stay the four above.
+from record_kinds import REF as RECORD_REF, IN_HTML as _IN_HTML
 MARK = "record_links.backfill_2026_11_07"
 
 

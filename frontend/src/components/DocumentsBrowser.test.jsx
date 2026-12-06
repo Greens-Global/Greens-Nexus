@@ -13,6 +13,7 @@ const updateDocument = vi.fn();
 const createDocument = vi.fn();
 const getFormEntries = vi.fn();
 const downloadSign = vi.fn();
+const resolveRecords = vi.fn();
 vi.mock('../api', () => ({
   api: {
     getFormEntries: (...a) => getFormEntries(...a),
@@ -23,6 +24,7 @@ vi.mock('../api', () => ({
     updateDocument: (...a) => updateDocument(...a),
     createDocument: (...a) => createDocument(...a),
     downloadSign: (...a) => downloadSign(...a),
+    resolveRecords: (...a) => resolveRecords(...a),
     getDocTemplates: () => Promise.resolve([{ id: 't1', name: 'Offer Letter', state: 'published' }]),
     getDocTemplate: () => Promise.resolve({ id: 't1', fieldDefs: [], releasedFieldDefs: [] }),
     getDocumentVersions: () => Promise.resolve([]),
@@ -196,6 +198,51 @@ describe('The library', () => {
     render(<DocumentsBrowser />);
     await screen.findByText('Lease');
     expect(within(rail()).queryByRole('button', { name: /^HR Records/ })).toBeNull();
+  });
+});
+
+describe('The papers of one record (Neil, 12/05/2026)', () => {
+  const ROWS = [
+    doc({ id: 'sign:co', kind: 'envelope', title: 'Change Order CO-001', signStatus: 'completed', signRequestId: 'co', canManage: false,
+      aboutRefs: ['job:pa'], aboutName: 'Temecula Roof' }),
+    doc({ id: 'd7', title: 'Meal Period Waiver', forName: 'Sam Rivera', aboutRefs: ['person:e1'] }),
+    doc({ id: 'd8', title: 'Vendor Agreement' }),
+  ];
+  const entry = { id: 'e9', templateId: 'f1', title: 'Site Safety Walk', status: 'submitted', submittedBy: 'sam@greensglobal.com',
+    submittedByName: 'Sam Rivera', submittedAt: '2026-12-01T21:14:00Z', answers: {}, linkedProjectId: 'pa' };
+
+  beforeEach(() => {
+    getDocumentLibrary.mockResolvedValue(ROWS);
+    resolveRecords.mockReset().mockResolvedValue({ records: { 'job:pa': { kind: 'job', id: 'pa', title: 'Temecula Roof' } } });
+    getFormEntries.mockImplementation((q) => Promise.resolve({ items: q?.project === 'pa' ? [entry] : [], total: 0, page: 1, pageSize: 50 }));
+  });
+
+  it('a job sends the library its own papers: the envelope, its form entries, nothing else', async () => {
+    const { openPapers } = await import('../lib/papersAbout');
+    openPapers('job:pa');
+    render(<DocumentsBrowser />);
+    expect(await screen.findByText('Change Order CO-001')).toBeTruthy();
+    expect(await screen.findByText('Site Safety Walk')).toBeTruthy();
+    expect(screen.queryByText('Vendor Agreement')).toBeNull();
+    expect(screen.queryByText('Meal Period Waiver')).toBeNull();
+    const line = document.querySelector('[data-papers-about]');
+    await waitFor(() => expect(line.textContent).toContain('Papers about Temecula Roof'));
+    expect(getFormEntries).toHaveBeenCalledWith({ project: 'pa', page: 1 });
+    fireEvent.click(within(line).getByRole('button', { name: 'Show All Documents' }));
+    expect(screen.getByText('Vendor Agreement')).toBeTruthy();
+    expect(document.querySelector('[data-papers-about]')).toBeNull();
+  });
+
+  it('a library already on screen hears the ask, and a job name is found by the search', async () => {
+    render(<DocumentsBrowser />);
+    await screen.findByText('Vendor Agreement');
+    fireEvent.change(screen.getByLabelText('Search documents'), { target: { value: 'temecula' } });
+    expect(screen.getByText('Change Order CO-001')).toBeTruthy();
+    expect(screen.queryByText('Vendor Agreement')).toBeNull();
+    window.dispatchEvent(new CustomEvent('nexus:papers-about', { detail: { ref: 'person:e1' } }));
+    expect(await screen.findByText('Meal Period Waiver')).toBeTruthy();
+    expect(screen.queryByText('Change Order CO-001')).toBeNull();
+    expect(document.querySelector('[data-papers-about]').textContent).toContain('this record');
   });
 });
 

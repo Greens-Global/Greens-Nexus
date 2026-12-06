@@ -38,7 +38,7 @@ vi.mock('../views/InventoryManagement', () => ({
   ),
 }));
 
-import PurchaseRequests, { PurchaseRequestTile, PurchaseRequestsPanel } from './PurchaseRequests';
+import PurchaseRequests, { PurchaseRequestTile, PurchaseRequestsPanel, costWords } from './PurchaseRequests';
 
 const req = (over) => ({
   id: 'REQ-1', employeeName: 'Erin Test', employeeEmail: 'erin@greensglobal.com', employeeDept: 'IT',
@@ -86,15 +86,44 @@ describe('Workday Purchase Requests - employee', () => {
     expect(screen.getByText('No purchase requests yet')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /New Purchase Request/ }));
     const dialog = screen.getByRole('dialog', { name: 'New Purchase Request' });
-    expect(within(dialog).getByLabelText(/WHAT DO YOU NEED/)).toBeTruthy();
-    fireEvent.change(within(dialog).getByLabelText(/WHAT DO YOU NEED/), { target: { value: 'Webcam' } });
-    fireEvent.change(within(dialog).getByLabelText(/REASON/), { target: { value: 'Video calls' } });
-    fireEvent.change(within(dialog).getByLabelText(/WHO SHOULD APPROVE/), { target: { value: 'mia@greensglobal.com' } });
+    expect(within(dialog).getByLabelText(/What Do You Need/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/What Do You Need/), { target: { value: 'Webcam' } });
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Video calls' } });
+    fireEvent.change(within(dialog).getByLabelText(/Who Should Approve/), { target: { value: 'mia@greensglobal.com' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Submit Request/ }));
     await waitFor(() => expect(ctx.submitRequisition).toHaveBeenCalledWith(expect.objectContaining({
       item: 'Webcam', employeeName: 'Erin Test', approverEmail: 'mia@greensglobal.com', reason: 'Video calls',
     })));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New Purchase Request' })).toBeNull());
+  });
+
+  // What it should cost, who from and where (Neil, 12/05/2026) - each optional.
+  it('takes an expected cost and a typed vendor, and refuses a figure that is not one', async () => {
+    render(<PurchaseRequests openNewKey={1} />);
+    const dialog = screen.getByRole('dialog', { name: 'New Purchase Request' });
+    fireEvent.change(within(dialog).getByLabelText(/What Do You Need/), { target: { value: 'Webcam' } });
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Video calls' } });
+    fireEvent.change(within(dialog).getByLabelText(/Who Should Approve/), { target: { value: 'mia@greensglobal.com' } });
+    const cost = within(dialog).getByLabelText(/Expected Cost/);
+    fireEvent.change(cost, { target: { value: 'about 80' } });
+    expect(within(dialog).getByText('An amount like 1250.50')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /Submit Request/ }).disabled).toBe(true);
+    fireEvent.change(cost, { target: { value: '$84.50' } });
+    fireEvent.change(within(dialog).getByLabelText('Vendor'), { target: { value: 'Harbor Supply' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Submit Request/ }));
+    await waitFor(() => expect(ctx.submitRequisition).toHaveBeenCalledWith(expect.objectContaining({
+      item: 'Webcam', estAmount: '$84.50', vendorName: 'Harbor Supply', vendorId: '', propertyAssetId: '',
+    })));
+  });
+
+  it('says the cost, the vendor and the property on the request, as words', () => {
+    ctx.requisitions = [req({ estAmount: '1250.50', vendorName: 'Acme Plumbing', propertyAssetId: 'gst', propertyName: 'Greens Storage Temecula' })];
+    render(<PurchaseRequests />);
+    const line = document.querySelector('[data-req-about]');
+    expect(line.textContent).toBe('About $1,250.50 from Acme Plumbing - for Greens Storage Temecula');
+    expect(costWords({ vendorName: 'Acme Plumbing' })).toBe('From Acme Plumbing');
+    expect(costWords({ estAmount: '300.00' })).toBe('About $300.00');
+    expect(costWords({})).toBe('');
   });
 
   it('opens the form straight away for the purchase:new deep link', () => {

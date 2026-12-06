@@ -64,7 +64,9 @@ Administrators). Records: the HR actions (Start An HR Checklist, Request An
 HR Letter, Set A Custom Field, **Set A Person Detail** (11/05/2026, see
 below), Add A Note To The Record), the Tasks and
 Tickets actions (create, comment, assign, set a field or status, request
-approval) and **Assign A Training Course** (Knowledge Base, 11/05/2026).
+approval), **Assign A Training Course** (Knowledge Base, 11/05/2026) and,
+since 12/05/2026, **Post An Announcement**, **Assign An Item** and **Ask For
+A Form**.
 
 Send A Text Message texts each recipient at the phone on their People
 record through the one SMS client (`sentdm.py`), as "<Company>: <message>
@@ -115,13 +117,32 @@ owner must be a course author (a manager, or the Knowledge Base editor
 grant), the course published, and each person inside the owner's company
 wall. Someone who already has the course keeps it as it is.
 
+Post An Announcement is the Dashboard's own post as the owner, who must be
+an Administrator; it goes to everyone or one department inside the owner's
+company wall. Assign An Item is Item Management's Assign as the owner (a
+manager, or the Item Management editor grant): one named permanent item
+that nobody holds goes to one person, who accepts it in My Items - so the
+step works once per item, and an item already held is refused in Item
+Management's own words. Ask For A Form sends a bell that opens one live
+form to fill; only people the form's own audience admits are asked, and it
+assigns nothing - there is no due date and nothing to chase.
+
+Four things a workflow can start from since 12/05/2026: **Document Is
+Signed** (Nexus Sign, when the last party signs - never a Time Sheet or a
+performance review), **Course Is Completed** (a passed quiz or an in-person
+sign-off), **Purchase Request Is Decided** and **Reimbursement Is Decided**
+(each decision, the approver's and HR's). So "when the hiring packet is
+signed, assign the laptop and the safety course" is three steps and no code.
+
 Not offered on purpose: approving or rejecting time off (nothing approves
 by code), deciding probation (a manager recommends, HR finalizes) and
 sending a Nexus Sign envelope (the signing order and the excluded-document
-acknowledgment are a person's call). Shifts, time off requests and
-announcements have no service function a workflow can call yet - their
-logic lives in the routes - so they wait for one rather than get a second
-write path. A person's own fields got theirs on 11/05/2026
+acknowledgment are a person's call). Shifts and time off requests have no
+service function a workflow can call yet - their logic lives in the routes -
+so they wait for one rather than get a second write path. (An announcement
+and an item assignment are made by calling the route's own function as the
+owner, with the route's gate checked by the action first - the same write
+path, never a copy of it.) A person's own fields got theirs on 11/05/2026
 (`routers/hr.apply_profile_update`, used by both the People save and Set A
 Person Detail).
 

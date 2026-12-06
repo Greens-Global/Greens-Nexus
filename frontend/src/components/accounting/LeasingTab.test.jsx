@@ -48,6 +48,7 @@ vi.mock('../../api', () => ({
     getAccountingBucketsFor: vi.fn(async () => ({ rows: [] })),
     searchAccountingLedger: vi.fn(async () => ({ rows: [] })),
     getAccountingEntry: vi.fn(async () => ({ entry: { entry_no: 'JE-1042' }, lines: [], intacct: [] })),
+    getPlaceIndex: vi.fn(async () => ({})),
   },
   withFreshReads: vi.fn((fn) => fn()),
 }));
@@ -997,5 +998,76 @@ describe('LeasingTab - column filter boxes (10/27)', () => {
     expect(screen.getByRole('textbox', { name: 'Filter Dates' }).placeholder).toBe('MM/DD/YYYY');
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Dates' }), { target: { value: '02/01/2026' } });
     expect(screen.getByText('Nothing matches these column filters.')).toBeTruthy();
+  });
+});
+
+// One Place (Neil, 12/05/2026): a lease's property is a link to its property in
+// Asset Management - the one picked on the lease, else the one place that keeps
+// its books - and the lease form picks it from the list, never by typing.
+describe('LeasingTab - the property is a link (One Place, 12/05/2026)', () => {
+  const places = {
+    properties: [{ id: 'esc', name: 'Greens Escondido' }, { id: 'tem', name: 'Temecula Self Storage' }],
+    byFacility: {}, byWorkSite: {}, byMarketingSite: {}, byEntity: { 15000: 'esc' },
+  };
+  const heard = () => {
+    const seen = [];
+    const on = (e) => seen.push(e.detail);
+    window.addEventListener('nexus:navigate', on);
+    return { seen, off: () => window.removeEventListener('nexus:navigate', on) };
+  };
+
+  it('opens the property picked on the lease, and the one on its books when none is picked', async () => {
+    api.getPlaceIndex.mockResolvedValueOnce(places);
+    api.getLeasingRentRollFor.mockResolvedValueOnce({ ...roll, rows: [{ ...roll.rows[0], lease: lease({ propertyAssetId: 'tem' }) }, roll.rows[1]] });
+    const h = heard();
+    render(<LeasingTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: '910 SECR - Ste 100, San Clemente' }));
+    fireEvent.click(screen.getByRole('button', { name: '47385 RCR, Temecula' }));
+    expect(h.seen).toEqual([{ view: 'property-asset', sub: 'a:tem:property' }, { view: 'property-asset', sub: 'a:esc:property' }]);
+    // The link never opened the lease form: that is still the pencil's.
+    expect(screen.queryByRole('dialog', { name: 'Change lease' })).toBeNull();
+    h.off();
+  });
+
+  it('stays plain words with no property to open', async () => {
+    api.getPlaceIndex.mockResolvedValueOnce({ ...places, byEntity: {} });
+    render(<LeasingTab canEdit />);
+    await screen.findByText('910 SECR - Ste 100, San Clemente');
+    await waitFor(() => expect(api.getPlaceIndex).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: '910 SECR - Ste 100, San Clemente' })).toBeNull();
+  });
+
+  it('picks the property on the lease form and saves it', async () => {
+    api.getPlaceIndex.mockResolvedValueOnce(places);
+    render(<LeasingTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit 910 SECR - Ste 100, San Clemente' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change lease' });
+    const pick = await within(dialog).findByLabelText('Property in Asset Management');
+    expect([...pick.options].map((o) => o.textContent)).toEqual(['Not picked', 'Greens Escondido', 'Temecula Self Storage']);
+    // Until one is picked the form says where the lease opens today.
+    expect(within(dialog).getByText('Until one is picked, this lease opens Greens Escondido - the one property on entity 15000.')).toBeTruthy();
+    fireEvent.change(pick, { target: { value: 'tem' } });
+    expect(within(dialog).queryByText(/Until one is picked/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLeasingLease).toHaveBeenCalled());
+    expect(api.updateLeasingLease.mock.calls[0][1].propertyAssetId).toBe('tem');
+  });
+
+  it('keeps a picked property the person cannot open, named only as that', async () => {
+    api.getPlaceIndex.mockResolvedValueOnce(places);
+    api.getLeasingRentRollFor.mockResolvedValueOnce({ ...roll, rows: [{ ...roll.rows[0], lease: lease({ propertyAssetId: 'vault' }) }, roll.rows[1]] });
+    render(<LeasingTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit 910 SECR - Ste 100, San Clemente' }));
+    const pick = await within(screen.getByRole('dialog', { name: 'Change lease' })).findByLabelText('Property in Asset Management');
+    expect(pick.value).toBe('vault');
+    expect([...pick.options].map((o) => o.textContent)).toEqual(['Not picked', 'A property you cannot open', 'Greens Escondido', 'Temecula Self Storage']);
+    // The row's name stays words: never the books' property in place of the one picked.
+    expect(screen.queryByRole('button', { name: '910 SECR - Ste 100, San Clemente' })).toBeNull();
+  });
+
+  it('shows no property field to someone without Asset Management', async () => {
+    render(<LeasingTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit 910 SECR - Ste 100, San Clemente' }));
+    expect(within(screen.getByRole('dialog', { name: 'Change lease' })).queryByLabelText('Property in Asset Management')).toBeNull();
   });
 });

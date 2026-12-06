@@ -870,6 +870,7 @@ def on_ticket_closed(session, t) -> None:
                           parent_ticket_id="", service_date=closed_on.isoformat(),
                           system=property_links.system_for(t.application),
                           description=(t.resolution_note or "")[:2000], vendor=t.maintenance_vendor or "",
+                          vendor_id=t.maintenance_vendor_id or "",
                           cost=t.maintenance_cost or "", currency="USD", notes="", created_by_email="",
                           created_at=now, updated_at=now))
     if (svc.kind == "floating" and svc.active and svc.last_ticket_id == t.id and not svc.next_due

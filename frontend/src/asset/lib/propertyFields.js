@@ -44,6 +44,12 @@ export const PT = [
       // row (`egnyteFolder`), never a snapshot value; lib/egnyteFolder.js.
       // Construction files go there before any match by name.
       { label: 'Egnyte Folder', key: 'egnyteFolder', type: 'egnyte' },
+      // One Place (Neil, 12/05/2026): the Cubby facility this property is and the
+      // Location Library sites at it - ids on the row (`cubbyFacilityId`,
+      // `workSiteIds`), never snapshot values; lib/places.js. The server checks a
+      // change on the row save: one facility, and one work site, is one property.
+      { label: 'Cubby Facility', key: 'cubbyFacilityId', type: 'facility', cls: 'storage' },
+      { label: 'Work Sites', key: 'workSiteIds', type: 'worksites' },
       { label: 'Google Maps Link', key: 'mapUrl' },
       { label: 'Legal Description' },
       { label: 'Current Use' },

@@ -81,7 +81,7 @@ const CAMEL_TO_SNAKE = {
   includeMembers: 'include_members', includeTeams: 'include_teams',
   includeDates: 'include_dates', resetStatus: 'reset_status',
   // Property Tickets (Oct 6) - see backend TicketBody / TicketUpdate.
-  propertyAssetId: 'property_asset_id', maintenanceVendor: 'maintenance_vendor', maintenanceCost: 'maintenance_cost',
+  propertyAssetId: 'property_asset_id', maintenanceVendor: 'maintenance_vendor', maintenanceCost: 'maintenance_cost', maintenanceVendorId: 'maintenance_vendor_id',
   propertyLocked: 'property_locked',
   // Honest SLA (Oct 2026) - server-derived; mapped so it never goes out camelCased.
   slaDueAt: 'sla_due_at',
@@ -93,6 +93,8 @@ const CAMEL_TO_SNAKE = {
   cardPreviewMode: 'card_preview', boardColumns: 'board_columns',
   // Sharing a private task again, keeping its subtasks private (Oct 23 2026).
   keepSubtasksPrivate: 'keep_subtasks_private',
+  // The record a new task is made from (One Record Reference, 12/05/2026).
+  originRef: 'origin_ref',
 };
 function toBody(patch) {
   const out = {};

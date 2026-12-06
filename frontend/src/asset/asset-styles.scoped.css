@@ -395,6 +395,12 @@
 .nexus-asset-root .at-meta b{font-weight:600}
 .nexus-asset-root .at-facts{margin:10px 0 0;font-size:15px;line-height:1.5;color:var(--text-primary)}
 .nexus-asset-root .at-facts b{font-weight:600}
+/* Connected To (One Place, 12/05/2026): one quiet line under the facts - words and separators, never a pill. */
+.nexus-asset-root .at-place{margin-top:8px;font-size:13px;line-height:1.5;color:var(--text-primary);display:flex;flex-wrap:wrap;align-items:baseline;column-gap:0}
+.nexus-asset-root .at-place > .pt-dim{margin-right:6px}
+.nexus-asset-root .at-place b{font-weight:600}
+.nexus-asset-root .at-place-link{border:none;background:none;padding:0;font:inherit;font-weight:600;color:hsl(var(--color-green));cursor:pointer}
+.nexus-asset-root .at-place-link:hover{text-decoration:underline}
 .nexus-asset-root .at-phone-acts{display:flex;gap:8px;margin-top:14px}
 .nexus-asset-root .at-phone-acts .secondary-btn{flex:1;justify-content:center;height:44px}
 .nexus-asset-root .at-band.is-phone{flex-direction:column;gap:14px}

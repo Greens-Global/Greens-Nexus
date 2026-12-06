@@ -103,3 +103,29 @@ describe('the filters', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+// One Place (Neil, 12/05/2026): with one property picked, Marketing offers the
+// way to its page in Asset Management - only when it is connected and the
+// person may open it.
+describe('PropertyFilter - Open Property', () => {
+  const index = { properties: [{ id: 'tem', name: 'Temecula Self Storage' }], byFacility: {}, byWorkSite: {}, byMarketingSite: { 'Greens Temecula': 'tem' }, byEntity: {} }
+
+  it('opens the picked property, and offers nothing for All Properties or a site nobody connected', async () => {
+    const { api } = await import('../../api')
+    const { PlaceIndexProvider } = await import('../../lib/placeIndex')
+    const read = vi.spyOn(api, 'getPlaceIndex').mockResolvedValue(index)
+    const seen = []
+    const on = (e) => seen.push(e.detail)
+    window.addEventListener('nexus:navigate', on)
+    const options = ['Greens Temecula', 'Greens Elsinore']
+    const view = render(<PlaceIndexProvider><PropertyFilter value="Greens Temecula" options={options} onChange={() => {}} /></PlaceIndexProvider>)
+    fireEvent.click(await view.findByRole('button', { name: 'Open Property' }))
+    expect(seen).toEqual([{ view: 'property-asset', sub: 'a:tem:property' }])
+    view.rerender(<PlaceIndexProvider><PropertyFilter value="Greens Elsinore" options={options} onChange={() => {}} /></PlaceIndexProvider>)
+    expect(view.queryByRole('button', { name: 'Open Property' })).toBeNull()
+    view.rerender(<PlaceIndexProvider><PropertyFilter value="All Properties" options={options} onChange={() => {}} /></PlaceIndexProvider>)
+    expect(view.queryByRole('button', { name: 'Open Property' })).toBeNull()
+    window.removeEventListener('nexus:navigate', on)
+    read.mockRestore()
+  })
+})

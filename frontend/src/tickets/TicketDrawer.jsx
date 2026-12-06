@@ -24,6 +24,7 @@ import { NX, FONT, chip, btn, input as inputStyle, PRIORITY_META } from '../task
 import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
 import { Avatar, Modal, DateField, usePeople, useIsMobile } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
+import AwayHint from '../components/AwayHint';
 import DiscussInTeams from '../components/DiscussInTeams';
 import AnchoredMenu from '../components/AnchoredMenu';
 import HoldButton from '../ui/HoldButton';
@@ -47,7 +48,7 @@ import {
 } from './TicketAtoms';
 import TicketOpening, { TicketNotFound } from './TicketOpening';
 import { PropertySelect } from './PropertySelect';
-import { TicketPropertyDetail } from './TicketPropertyFields';
+import { TicketPropertyDetail, alsoOpenHere } from './TicketPropertyFields';
 import { TicketMapSpotCard } from './TicketMapSpot';
 import { uploadTicketEvidence } from './evidenceUpload';
 import { groupTakesProperty } from './propertyMeta';
@@ -66,6 +67,7 @@ import { ApprovalPanel } from './TicketApproval';
 import { TicketActionDialog } from './TicketActionDialog';
 import { TicketTasks, TicketLinks, SatisfactionCard, CsatWidget } from './TicketDrawerCards';
 import { TicketConversation } from './TicketConversation';
+import { openRecord } from '../lib/recordKinds';
 import AssignPicker from './AssignPicker';
 import { TicketAttachments } from './TicketAttachments';
 import { TicketActivity } from './TicketActivity';
@@ -83,6 +85,7 @@ import {
 } from './TicketDetails';
 import './ticketScreen.css';
 import MentionedIn from '../components/MentionedIn';
+import RecordForms from '../components/RecordForms';
 
 // The drawer's Help With field: a pick saves at once, a typed "Other" answer
 // saves when the field loses focus - never one save per keystroke (each save
@@ -1015,7 +1018,8 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           </div>
         )}
         {/* Unit + View Property (Ops review, Oct 20) - TicketPropertyFields.jsx. */}
-        {!confidential && <TicketPropertyDetail v={v} canEdit={fullAccess} stage={edit} style={sel} />}
+        {!confidential && <TicketPropertyDetail v={v} canEdit={fullAccess} stage={edit} style={sel}
+          others={alsoOpenHere(v, tickets)} onOpenTicket={(id) => openRecord(`ticket:${id}`)} />}
         {/* Derived from the application by the server, and re-derived whenever
             it changes. A manager can still override it here for an app the
             directory has mapped wrongly - correcting the mapping itself is a
@@ -1141,6 +1145,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       {/* Record links (11/07/2026): the notes, tasks and tickets that link here with [[. */}
       <MentionedIn refKey={`ticket:${t.id}`} nameOf={nameOf}
         frame={(title, body) => <div style={field}><label style={label}>{title}</label>{body}</div>} />
+      {/* The form entries this ticket was made from or linked to (12/05/2026) - never on an Ask HR ticket. */}
+      {!confidential && (
+        <RecordForms refKey={`ticket:${t.id}`}
+          frame={(title, body) => <div style={field}><label style={label}>{title}</label>{body}</div>} />
+      )}
   </>);
   // The public-reply / internal-note switch is the desk's. The person
   // who raised the ticket just replies (Neil, Sep 30: "they should
@@ -1568,6 +1577,10 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
               external={!!personById.get(lower(v.assigneeId))?.external} myEmail={myEmail} size="sm" />
           )}
         </DetailField>
+      )}
+      {/* "Priya is away through 12/12" - approved time off, the dates only, never a block (12/05/2026). */}
+      {canSeeAssignSla && canWorking && v.assigneeId && !['resolved', 'closed'].includes(v.status) && (
+        <div style={{ paddingLeft: 96 }}><AwayHint emails={v.assigneeId} me={myEmail} nameOf={nameOf} /></div>
       )}
       {/* The note left when the ticket was handed over - desk-side only (the
           server sends it to nobody else), until the next hand-off replaces it. */}

@@ -12005,3 +12005,10 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .tk-assign-row[data-on="true"], .tk-assign-row:hover { background: var(--nx-hover); }
 .tk-assign-row:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: -2px; }
 .tk-assign .tk-assign-input, .tk-assign .tk-assign-input:focus, .tk-assign .tk-assign-input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }
+/* A place's name that opens its property (One Place, Neil, 12/05/2026,
+   components/PlaceLink.jsx): the line's own color and weight, a small arrow
+   after it, an underline on hover - never a pill or a colored chip. */
+.nx-place-link { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.nx-place-link > svg { flex: none; color: var(--text-muted); }
+.nx-place-link:hover .nx-place-link-text, .nx-place-link:focus-visible .nx-place-link-text { text-decoration: underline; }
+.nx-place-link:hover > svg { color: hsl(var(--color-green)); }

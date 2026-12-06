@@ -10,6 +10,7 @@ import { Spinner } from '../components/AsyncState';
 import HoldButton from '../ui/HoldButton';
 import { DealBooks, ImportFromBooks } from './Books';
 import { DealLegal } from './EntityLegal';
+import { openPlace } from '../lib/placeIndex';
 
 const BLANK = {
   name: '', entityName: '', strategy: '', propertyName: '', status: 'raising',
@@ -47,12 +48,11 @@ function toPayload(f) {
   };
 }
 
-// Cross-view jump to Asset Management (standard nexus:navigate pattern). No
-// deep-link-to-a-property support exists over there yet, so this lands on the
-// general screen - don't fake a query param the target won't read.
-function goToAssetMgmt(e) {
+// Cross-view jump to the deal's property in Asset Management (One Place,
+// 12/05/2026: the property's own address - lib/placeIndex.js openPlace).
+function goToAssetMgmt(e, propertyId) {
   e.stopPropagation();
-  window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'property-asset' } }));
+  openPlace(propertyId);
 }
 
 // Grant/revoke read-only investor-portal access for this deal, one investor at
@@ -297,7 +297,7 @@ export default function FundsTab() {
               </div>
 
               {f.propertyAssetId && (
-                <button type="button" onClick={goToAssetMgmt}
+                <button type="button" onClick={(e) => goToAssetMgmt(e, f.propertyAssetId)}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 5, alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'hsl(var(--color-blue))', fontSize: 12, fontWeight: 600, fontFamily: 'Inter, sans-serif' }}>
                   <ExternalLink size={13} /> View in Asset Management
                 </button>
@@ -393,7 +393,7 @@ export default function FundsTab() {
                     <div style={{ fontSize: 13, color: 'var(--muted)' }}>Linked to a property in Asset Management.</div>
                   )}
                   {modal.form.propertyAssetId && (
-                    <button type="button" onClick={goToAssetMgmt}
+                    <button type="button" onClick={(e) => goToAssetMgmt(e, modal.form.propertyAssetId)}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, marginTop: 6, cursor: 'pointer', color: 'hsl(var(--color-blue))', fontSize: 12, fontWeight: 600, fontFamily: 'Inter, sans-serif' }}>
                       <ExternalLink size={12} /> View in Asset Management
                     </button>

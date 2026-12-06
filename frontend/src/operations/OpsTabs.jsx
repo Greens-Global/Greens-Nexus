@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { ArrowUpRight, ExternalLink, X } from 'lucide-react';
 import OpsGrid from './OpsGrid';
 import { formatDate } from '../lib/datetime';
+import { mergeAttention } from './facilityPlaces';
 import { AGING, LEAD_STATUS, OFF_MARKET_REASON, agingLabel, attentionItems, collectionSeries, count, historyWindow, money, pastDueTrend, pct, periodStats, tidy } from './model';
 import { mailboxOccupancy, rentedAll, storageOccupancy, storageRent } from './occupancy';
 import { storeHoursCell } from './storeHours';
@@ -130,7 +131,7 @@ export const DASH_CARDS = [
 ];
 export const DEFAULT_CARDS = ['kpis', 'tpm', 'units-by-facility', 'attention', 'rented-trend', 'moves-trend', 'scorecard'];
 
-export function Overview({ data, scope, many, range, focus, go, onPick, onJump, hours = null, trend = null, cards = DEFAULT_CARDS, tpm = null }) {
+export function Overview({ data, scope, many, range, focus, go, onPick, onJump, hours = null, trend = null, cards = DEFAULT_CARDS, tpm = null, attentionExtra = null }) {
   useScrollTo(focus);
   const occ = storageOccupancy(data.units);
   const boxes = mailboxOccupancy(data.mailboxes);
@@ -138,7 +139,8 @@ export function Overview({ data, scope, many, range, focus, go, onPick, onJump, 
   const stats = periodStats(data, range);
   const net = stats.moveIns - stats.moveOuts;
   const months = historyWindow(data.history, range);
-  const attention = attentionItems(scope);
+  // Cubby's own flags, plus the facility's work in Nexus (tickets, tasks - operations/facilityPlaces.js).
+  const attention = mergeAttention(attentionItems(scope), attentionExtra);
   const known = new Set(DASH_CARDS.map((c) => c.key));
   const list = cards.filter((k) => known.has(k));
 
@@ -180,7 +182,7 @@ export function Overview({ data, scope, many, range, focus, go, onPick, onJump, 
           {attention.length ? (
             <div className="ops-attn">
               {attention.slice(0, 7).map((a, i) => (
-                <button type="button" key={i} onClick={() => onJump(a.tab, a.facility, a.section)}>
+                <button type="button" key={i} onClick={() => (a.open ? a.open() : onJump(a.tab, a.facility, a.section))}>
                   <span className="ops-attn-fac">{a.facility}</span><span>{a.text}</span>
                 </button>
               ))}

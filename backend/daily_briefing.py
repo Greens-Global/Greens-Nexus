@@ -789,6 +789,44 @@ def _red_rows(db: Session, email: str, my_reports: dict) -> list:
     rows.extend(_item_action_rows(db, email, bool(my_reports)))
     rows.extend(_ticket_action_rows(db, email))
     rows.extend(_esign_action_rows(db, email))
+    rows.extend(_yours_to_do_rows(db, email))
+    return rows
+
+
+# Yours To Do the briefing words itself (a Time Sheet or document to sign, a
+# swap to answer, an item to accept - each with its own buttons above).
+_OWN_TODO_SOURCES = {"timesheet_sign", "nexus_sign", "shift_peer", "assignment_accept"}
+# Which part of the email a registry source reads under.
+_TODO_MODULE = {"schedule_confirm": "shifts", "weather_ack": "shifts", "announcement_ack": "announcements",
+                "interview": "hiring", "vendor_paper": "construction", "construction_rfi_response": "construction",
+                "perf_review": "performance", "perf_feedback": "performance", "perf_plan": "performance"}
+
+
+def _yours_to_do_rows(db: Session, email: str) -> list:
+    """Everything else that is the reader's own to do, read from the Approvals
+    registry (approvals_inbox.yours_to_do - what My Work and Dashboard >
+    Approvals list), so the email, the list and the badge agree (12/05/2026):
+    a schedule to confirm, a weather call or an announcement to acknowledge,
+    an interview to give, a sub's papers running out, an RFI to answer, a
+    review or a plan waiting on them. Open in Nexus only - never a one-click
+    email action. A source that fails is left out; the briefing still sends."""
+    import approvals_inbox
+    try:
+        got = approvals_inbox.yours_to_do(db, _items_user(db, email))
+    except Exception:   # noqa: BLE001 - one list never stops the morning email
+        import logging
+        logging.getLogger(__name__).exception("briefing: yours to do failed")
+        db.rollback()
+        return []
+    rows = []
+    for r in got["rows"]:
+        if r.get("source") in _OWN_TODO_SOURCES:
+            continue
+        link = r.get("link") or {}
+        path = "/".join(x for x in (link.get("view") or "", link.get("sub") or "") if x)
+        rows.append({"title": r["title"], "detail": r.get("detail") or "", "url": f"{app_url()}/{path}",
+                     "module": _TODO_MODULE.get(r.get("source"), r.get("group") or "other"),
+                     **_since(r.get("createdAt") or "")})
     return rows
 
 
@@ -1645,6 +1683,8 @@ _MODULE_META = {
     "items":    "Items",
     "team":     "Team",
     "holidays": "Holidays",   # Weekly Digest Upcoming Holidays (Oct 29 2026)
+    # Yours To Do read from the Approvals registry (12/05/2026, _yours_to_do_rows).
+    "announcements": "Announcements", "hiring": "Hiring", "construction": "Construction", "performance": "Performance",
 }
 # Time Sheet first (Neil, 11/12/2026): getting paid on time leads the email.
 _MODULE_ORDER = ["timecard", "tasks", "tickets", "documents", "time_off", "shifts", "items", "team", "holidays"]
@@ -1654,6 +1694,7 @@ _MODULE_VIEW_URL = {
     "tasks": "/tasks/mine", "tickets": "/tickets", "documents": _ESIGN_URL,
     "time_off": "/timeclock", "timecard": "/timeclock", "items": "/itemmanagement",
     "shifts": "/workday",   # your own shifts - the My Schedule card on Workday (Oct 13 2026)
+    "announcements": "/dashboard", "hiring": "/hr", "construction": "/construction", "performance": "/workday/performance",
 }
 # Every row a table lists is a full row with its actions (Oct 6: past the
 # first three, rows used to shrink to a title and Open only, so the same email

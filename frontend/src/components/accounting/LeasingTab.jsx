@@ -27,6 +27,8 @@ import { filterCellOf, filterColumnsOf } from './viewFilterColumns';
 import { StatusLabel } from '../StatusLabel';
 import HoldButton from '../../ui/HoldButton';
 import { pill } from './dashboard/Bits';
+import PlaceLink from '../PlaceLink';
+import { PlaceIndexProvider, usePlaces } from '../../lib/placeIndex';
 
 // Accounting -> Leasing: leases and monthly recurring income (Neil and
 // Charmi, Sep 25). Rent was tracked in a workbook and chased by hand; this is
@@ -389,7 +391,20 @@ function TypeChip({ type }) {
   return <span style={{ ...chipStyle(), marginLeft: 0 }}>{TYPE_LABEL[type] || 'Other'}</span>;
 }
 
-export default function LeasingTab({ canEdit = false, canDelete = false }) {
+// A lease's property or space, as a link to its property in Asset Management
+// (One Place, 12/05/2026): the property picked on the lease, else the one
+// place that keeps its books - plain words when there is none, or it is not
+// this person's to open (lib/placeIndex.js).
+function LeasePlace({ lease }) {
+  const places = usePlaces();
+  return <PlaceLink propertyId={places.forLease(lease)}>{lease.propertyName}</PlaceLink>;
+}
+
+export default function LeasingTab(props) {
+  return <PlaceIndexProvider><LeasingTabBody {...props} /></PlaceIndexProvider>;
+}
+
+function LeasingTabBody({ canEdit = false, canDelete = false }) {
   const [prefs, setPrefs] = useAccountingPrefs();
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [roll, setRoll] = useState(null);
@@ -1055,7 +1070,7 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
                             name is a name, the pencil opens the lease, and a lease
                             with a documents folder shows MRE's folder icon. */}
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, verticalAlign: 'middle' }}>
-                          <span style={{ fontWeight: 600 }}>{l.propertyName}</span>
+                          <span style={{ fontWeight: 600 }}><LeasePlace lease={l} /></span>
                           {l.egnyteUrl && <a href={l.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${l.propertyName} in Egnyte`} title={`Documents: ${l.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
                           {canEdit && <button type="button" onClick={() => onLease(l)} aria-label={`Edit ${l.propertyName}`} title="Edit" style={{ ...icon, padding: 2, flexShrink: 0 }}><Pencil size={12} /></button>}
                         </span>
@@ -1141,7 +1156,7 @@ function Outstanding({ view, filters = null, rows, year, py, pageSize = 0, pageK
               return (
                 <tr key={l.id}>
                   {viewCells(view, {
-                    property: <td style={{ fontWeight: 600 }}>{l.propertyName}<StandingChips row={r} /></td>,
+                    property: <td style={{ fontWeight: 600 }}><LeasePlace lease={l} /><StandingChips row={r} /></td>,
                     type: <td><TypeChip type={typeOf(r)} /></td>,
                     payer: <td><TenantName row={r} /></td>,
                     behind: <td style={{ whiteSpace: 'normal' }}>{r.monthsBehind} - {months.join(', ')}</td>,
@@ -1198,7 +1213,7 @@ function Tenants({ view, filters = null, rows, py, canEdit, onEdit, onReplace, p
               return (
                 <tr key={l.id}>
                   {viewCells(view, {
-                    property: <td style={{ fontWeight: 600, whiteSpace: 'normal' }}>{l.propertyName}{l.region ? <div style={{ fontWeight: 400, fontSize: 12, color: 'var(--text-secondary)' }}>{l.region}</div> : null}</td>,
+                    property: <td style={{ fontWeight: 600, whiteSpace: 'normal' }}><LeasePlace lease={l} />{l.region ? <div style={{ fontWeight: 400, fontSize: 12, color: 'var(--text-secondary)' }}>{l.region}</div> : null}</td>,
                     type: <td><TypeChip type={typeOf(r)} /></td>,
                     payer: <td style={{ whiteSpace: 'normal' }}>{l.customerId ? <span className="acct-code">{l.customerId}</span> : null}<TenantName row={r} /></td>,
                     landlord: <td style={{ whiteSpace: 'normal' }}>{l.landlord || '-'}</td>,
@@ -1382,6 +1397,7 @@ function MonthDetail({ cell, canEdit, onClose, onSaved }) {
 }
 
 function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty }) {
+  const places = usePlaces();
   const [l, setL] = useState(() => { const t = termOf(lease); return { incomeType: 'lease', ...lease, termType: t.termType, termMonths: t.termMonths, termLegacy: t.termLegacy, rates: (lease.rates || []).map((r) => ({ ...r })) }; });
   const [initial] = useState(() => JSON.stringify(l));
   const isLease = leaseLike(l.incomeType);
@@ -1592,6 +1608,24 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty })
           <EgnyteField id="lease-egnyte" labelText={isLease ? 'Lease Documents Folder (Egnyte)' : 'Documents Folder (Egnyte)'}
             value={l.egnyteFolder || ''} url={l.egnyteFolder && l.egnyteFolder === lease.egnyteFolder ? lease.egnyteUrl : null}
             onChange={(v) => set({ egnyteFolder: v })} />
+
+          {/* One Place (12/05/2026): the property in Asset Management this space is at -
+              picked, never retyped. Shown to someone who may open Asset Management. */}
+          {isLease && places.properties.length > 0 && (
+            <div>
+              <label style={label} htmlFor="lease-property-asset">Property in Asset Management</label>
+              <select id="lease-property-asset" value={l.propertyAssetId || ''} onChange={(e) => set({ propertyAssetId: e.target.value })} style={{ ...control, width: '100%' }}>
+                <option value="">Not picked</option>
+                {l.propertyAssetId && !places.nameOf(l.propertyAssetId) && <option value={l.propertyAssetId}>A property you cannot open</option>}
+                {places.properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              {!l.propertyAssetId && places.forEntity(l.entityCode) && (
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  Until one is picked, this lease opens {places.nameOf(places.forEntity(l.entityCode))} - the one property on entity {l.entityCode}.
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

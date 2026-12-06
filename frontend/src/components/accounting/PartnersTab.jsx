@@ -21,10 +21,13 @@ import { AvatarName } from '../../tasks/components';
 import { StatusLabel } from '../StatusLabel';
 import { WarnMark } from './warnMark';
 import { pill } from './dashboard/Bits';
+import { takePendingOpen } from '../../lib/pendingOpen';
+import { VENDOR_OPEN_EVENT, VENDOR_OPEN_KIND } from '../../lib/recordKinds';
 
 // A vendor's papers (Construction Round Two item 7, 11/05/2026): the same form
 // the job's Subs tab draws, on the vendor's own record - one row per VENDORID.
 const VendorCompliance = lazy(() => import('../../construction/VendorCompliance'));
+const VendorWork = lazy(() => import('./VendorWork'));
 
 // Accounting > Vendors & Customers (Charmi and Neil, 10/01: "edit a vendor,
 // change all the details and get pushed to manager for approval"). The
@@ -98,7 +101,7 @@ const GROUPS = [
   { title: 'Billing', caption: 'Payment terms and tax ID.', fields: ['terms', 'taxId'] },
 ];
 const PANEL_TABS = [{ key: 'details', label: 'Details' }, { key: 'lines', label: 'Ledger Lines' }, { key: 'history', label: 'Change History' }];
-const VENDOR_TABS = [...PANEL_TABS, { key: 'compliance', label: 'Compliance' }];
+const VENDOR_TABS = [...PANEL_TABS, { key: 'compliance', label: 'Compliance' }, { key: 'work', label: 'Work' }];
 const DEFAULT_PAGE_SIZE = 100;
 const STATUS = {
   pending: { label: 'Pending Approval', color: 'var(--info-fg)' },      // waiting, not live: never orange
@@ -306,6 +309,28 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
       if (r.windowY) window.scrollTo(0, r.windowY);
     });
   }, [records, setPage]);
+
+  // One Record Reference (12/05/2026): a vendor opened from somewhere else - a
+  // [[ link, header search, a ticket - arrives as a note (this screen was still
+  // loading) or an event (it was already open). The record opens once the
+  // list is here; a vendor that is not on this person's list says so.
+  const [wanted, setWanted] = useState(() => takePendingOpen(VENDOR_OPEN_KIND) || '');
+  useEffect(() => {
+    const onOpen = (e) => {
+      takePendingOpen(VENDOR_OPEN_KIND);
+      const id = String(e?.detail?.id || '');
+      if (id) { setKind('vendor'); setSection('records'); setWanted(id); }
+    };
+    window.addEventListener(VENDOR_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(VENDOR_OPEN_EVENT, onOpen);
+  }, []);
+  useEffect(() => {
+    if (!wanted || kind !== 'vendor' || records === null || recState.loading) return;
+    const row = records.find((x) => String(x.id) === wanted);
+    setWanted('');
+    if (row) setOpened(row);
+    else if (!recState.error && !recState.notReady) setNotice(`Vendor ${wanted} is not on the list you can open.`);
+  }, [wanted, kind, records, recState, setOpened]);
 
   // Item 06 (Viral, 10/23: "if we write control F, it will open. Otherwise,
   // there is only one icon"): Ctrl+F opens the search on this list.
@@ -760,6 +785,12 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
       {tab === 'compliance' && kind === 'vendor' && (
         <PanelSection title="Compliance" caption="Insurance, workers comp, license and W-9 - kept once here and on the job's Subs tab in Construction. Nothing goes to Intacct.">
           <Suspense fallback={<SkeletonBlocks count={1} />}><VendorCompliance vendorId={rec.id} /></Suspense>
+        </PanelSection>
+      )}
+
+      {tab === 'work' && kind === 'vendor' && (
+        <PanelSection title="Work" caption="The tickets, jobs and properties this vendor is on in Nexus - only the ones you can open.">
+          <Suspense fallback={<SkeletonBlocks count={2} />}><VendorWork vendorId={rec.id} /></Suspense>
         </PanelSection>
       )}
 
