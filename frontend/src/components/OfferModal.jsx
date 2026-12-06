@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info, RefreshCw, ExternalLink } from 'lucide-react';
 import { api } from '../api';
+import { isJdTemplate } from '../lib/templateCategories';
 import { currencyOptions } from '../asset/lib/currency';
 import { useEntities, usePeopleDirectory } from '../lib/queries';
 import { Spinner } from './AsyncState';
@@ -125,8 +126,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       if (d) setF(p => (p.manager_email ? p : { ...p, manager_email: d }));
     }).catch(() => {});
     // One Job Description document serves every role (Oct 22): picked for HR when it is the only one.
-    api.getDocTemplates({ category: 'job_description', status: 'active' }).then(r => {
-      const list = Array.isArray(r) ? r : [];
+    api.getDocTemplates({ status: 'active' }).then(r => {
+      const list = (Array.isArray(r) ? r : []).filter(isJdTemplate);
       setJds(list);
       if (list.length === 1) setJdId(id => id || list[0].id);
     }).catch(() => setJds([]));

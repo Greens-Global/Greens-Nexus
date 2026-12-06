@@ -9,3 +9,7 @@ export const TEMPLATE_CATEGORIES = [
   // The single document an offer is - one per kind of hire (Neil, Oct 14).
   ['offer_letter', 'Offer Letter'],
 ];
+
+// What may serve as a role's job description - a Job Description or an HR template
+// (Pranshu, 12/06/2026). Must match JD_CATEGORIES in routers/jobroles.py.
+export const isJdTemplate = t => ['job_description', 'hr'].includes(t?.category || '');

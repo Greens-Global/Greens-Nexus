@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, Save, FileText, Upload, Eye, EyeOff, ExternalLink, AlertTriangle, ArrowUp, ArrowDown, BookOpen } from 'lucide-react';
 import { api } from '../api';
+import { isJdTemplate } from '../lib/templateCategories';
 import { formatDate } from '../lib/datetime';
 import { dialog } from '../ui/dialog';
 import { Spinner } from './AsyncState';
@@ -108,7 +109,7 @@ const openTemplate = (id) => window.open(`/documents/documents-templates${id ? `
 function JdFromDocuments({ role, templates, onSaved, toastOk, toastErr }) {
   const [busy, setBusy] = useState(false);
   const linked = role.jd_template || {};
-  const jds = (templates || []).filter(t => (t.category || '') === 'job_description');
+  const jds = (templates || []).filter(isJdTemplate);
   async function link(id) {
     setBusy(true);
     try {
@@ -133,7 +134,7 @@ function JdFromDocuments({ role, templates, onSaved, toastOk, toastErr }) {
       </div>
       <div style={hint}>
         Linked, not copied: each new offer prints the template&apos;s published wording as it stands that day - change it in Documents and publish,
-        and the next offer has it. Offers already made keep what they were sent with. In Documents give it the category Job Description.
+        and the next offer has it. Offers already made keep what they were sent with. In Documents give it the category Job Description or HR.
       </div>
       {(linked.missing || linked.active === false) && (
         <div style={{ ...hint, display: 'flex', gap: 6 }}><AlertTriangle size={13} style={{ color: 'hsl(var(--color-yellow))' }} /> This template is archived or gone - pick another.</div>
@@ -272,7 +273,7 @@ export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
                 <select aria-label={`Offer document ${i + 2}`} className="form-input" style={{ flex: '2 1 200px', minWidth: 0 }} value={d.templateId}
                   onChange={e => setOfferDocs(list => list.map((x, j) => (j === i ? { kind: 'doc', templateId: e.target.value } : x)))}>
                   <option value="">- pick a document -</option>
-                  {(templates || []).filter(t => (t.category || '') !== 'job_description')
+                  {(templates || []).filter(t => (t.category || '') !== 'job_description' && t.id !== role.jd_template?.id)
                     .filter(t => t.id === d.templateId || !offerDocs.some(x => x.templateId === t.id))
                     .map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                   {d.templateId && !byId[d.templateId] && <option value={d.templateId}>A template that is not active</option>}

@@ -1002,9 +1002,10 @@ def _check_jd(db: Session, jd_id: str) -> None:
     if not jd_id:
         return
     from models import DocTemplate
+    from routers.jobroles import JD_CATEGORIES
     t = db.query(DocTemplate).filter(DocTemplate.id == jd_id).first()
-    if not t or t.status != "active" or (t.category or "") != "job_description":
-        raise PacketError("Pick a Job Description from Documents > Templates (category Job Description).")
+    if not t or t.status != "active" or (t.category or "") not in JD_CATEGORIES:
+        raise PacketError("Pick a Job Description from Documents > Templates (category Job Description or HR).")
 
 
 def clean_pay_values(db: Session, setting: HrPacketSetting, values: Optional[dict], jd_id: str = "",

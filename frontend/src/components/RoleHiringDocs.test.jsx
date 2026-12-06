@@ -10,6 +10,8 @@ vi.mock('../api', () => ({ api: {
     { id: 't-nda', name: 'Standard Confidentiality Agreement' },
     { id: 't-nda-con', name: 'Confidentiality Agreement - Construction' },
     { id: 't-jd-admin', name: 'Admin Associate JD', category: 'job_description', publishedVersion: 2 },
+    { id: 't-jd-site', name: 'Site Manager Job description', category: 'hr', publishedVersion: 1 },
+    { id: 't-lease', name: 'Lease Addendum', category: 'legal', publishedVersion: 1 },
   ]),
   updateJobRole: (...a) => updateJobRole(...a),
   uploadRoleJdFile: (...a) => uploadRoleJdFile(...a),
@@ -55,7 +57,8 @@ describe('RoleHiringDocs', () => {
       onSaved={onSaved} toastOk={() => {}} toastErr={() => {}} />);
     fireEvent.click(screen.getByRole('radio', { name: 'Pick From Documents' }));
     const pick = await screen.findByLabelText('Job description from Documents');
-    expect([...pick.options].map(o => o.textContent)).toEqual(['- pick a job description -', 'Admin Associate JD']);   // Job Description templates only
+    // Job Description and HR templates (Pranshu, 12/06/2026) - never another category.
+    expect([...pick.options].map(o => o.textContent)).toEqual(['- pick a job description -', 'Admin Associate JD', 'Site Manager Job description']);
     fireEvent.change(pick, { target: { value: 't-jd-admin' } });
     await waitFor(() => expect(updateJobRole).toHaveBeenCalledWith('jr-admin', { jd_template_id: 't-jd-admin' }));
     expect(onSaved).toHaveBeenCalled();

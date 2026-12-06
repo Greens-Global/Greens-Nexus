@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Send, FileSignature, RefreshCw, Ban, FolderOpen, CheckCircle, Clock, AlertTriangle, Plus, Trash2, Copy, Info, Printer, Upload } from 'lucide-react';
 import { api } from '../api';
+import { isJdTemplate } from '../lib/templateCategories';
 import { dialog } from '../ui/dialog';
 import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { formatDateTime } from '../lib/datetime';
@@ -432,7 +433,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
   const [details, setDetails] = useState({ first_name: c.firstName || '', last_name: c.lastName || '', preferred_name: '', phone: c.phone || '',
     address: '', permanent_address: '', emergency_name: '', emergency_relationship: '', emergency_phone: '' });
   useEffect(() => {
-    api.getDocTemplates({ category: 'job_description', status: 'active' }).then(r => setJds(r || [])).catch(() => setJds([]));
+    api.getDocTemplates({ status: 'active' }).then(r => setJds((Array.isArray(r) ? r : []).filter(isJdTemplate))).catch(() => setJds([]));
   }, []);
   const setD = (k, v) => setDetails(p => ({ ...p, [k]: v }));
   const [answers, setAnswers] = useState({});        // the packet's own Details Form (Oct 14)

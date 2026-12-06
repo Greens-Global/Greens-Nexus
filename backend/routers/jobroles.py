@@ -400,6 +400,10 @@ def _ser_jd_template(db: Session, tid: str) -> dict:
             "active": (t.status or "") == "active"}
 
 
+# A role's job description may be a Job Description or an HR template (Pranshu, 12/06/2026).
+JD_CATEGORIES = ("job_description", "hr")
+
+
 def _clean_jd_template(db: Session, tid: str) -> str:
     """A Job Description template from Documents, or '' to unlink."""
     tid = (tid or "").strip()
@@ -407,8 +411,8 @@ def _clean_jd_template(db: Session, tid: str) -> str:
         return ""
     from models import DocTemplate
     t = db.query(DocTemplate).filter(DocTemplate.id == tid).first()
-    if t is None or (t.category or "") != "job_description" or (t.status or "") != "active":
-        raise HTTPException(400, "Pick a Job Description from Documents > Templates (category Job Description).")
+    if t is None or (t.category or "") not in JD_CATEGORIES or (t.status or "") != "active":
+        raise HTTPException(400, "Pick a Job Description from Documents > Templates (category Job Description or HR).")
     return t.id
 
 

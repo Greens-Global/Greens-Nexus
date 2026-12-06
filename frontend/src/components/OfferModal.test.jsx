@@ -25,7 +25,7 @@ const startOffer = vi.fn(() => Promise.resolve({ id: 'ev-offer', candidateId: 'c
 const previewOffer = vi.fn(() => Promise.resolve({ pdf: btoa('%PDF-1.4'), unfilled: [] }));
 URL.createObjectURL = vi.fn(() => 'blob:preview');
 URL.revokeObjectURL = vi.fn();
-const getDocTemplates = vi.fn(() => Promise.resolve([{ id: 'jd-1', name: 'Job Description', publishedVersion: 1 }]));
+const getDocTemplates = vi.fn(() => Promise.resolve([{ id: 'jd-1', name: 'Job Description', category: 'job_description', publishedVersion: 1 }]));
 const plainOptions = { roles: [{ id: 'jr-an', name: 'Analyst', department: 'Accounting', defaultManagerEmail: '', hasDuties: true, jdFile: '' }], departments: ['Accounting'] };
 const hiringOptions = vi.fn(() => Promise.resolve(plainOptions));
 const people = { current: [] };
