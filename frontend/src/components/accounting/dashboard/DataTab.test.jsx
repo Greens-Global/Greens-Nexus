@@ -29,6 +29,31 @@ beforeEach(() => {
 afterEach(() => { alertSpy.mockRestore(); confirmSpy.mockRestore(); });
 
 describe('DataTab', () => {
+  // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): plain underlined
+  // tabs, and the house "+ New" on the tab line instead of "Add Row" in the grid.
+  it('has underlined tabs and starts a row from + New', () => {
+    render(<DataTab exclude={['loans', 'intercompany', 'holdings']} />);
+    const tabs = screen.getByRole('tablist', { name: 'Reference Data' });
+    expect(tabs.className).toContain('acct-tabs');
+    expect(screen.getByRole('tab', { name: 'Partner Capital' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('button', { name: /Add Row/ })).toBeNull();
+    expect(screen.getByText(/Start a row with New, or bring in the standard set with Seed Defaults/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New Partner Capital Row' }));
+    expect(screen.getByLabelText('Class')).toBeTruthy();
+    // Moving to another grid drops the unsaved row.
+    fireEvent.click(screen.getByRole('tab', { name: 'Cap Rates' }));
+    expect(screen.queryByLabelText('Class')).toBeNull();
+  });
+
+  it('a screen of one grid shows its description beside + New, and no Seed Defaults', () => {
+    render(<DataTab only={['intercompany']} />);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Seed Defaults' })).toBeNull();
+    expect(screen.getByText(/Due-from and due-to pairs/).className).toBe('acct-tabs-lead');
+    expect(screen.getByText('Nothing here yet. Start a row with New.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New Intercompany Row' })).toBeTruthy();
+  });
+
   it('says inline, not in an alert, when a schedule is not JSON', async () => {
     render(<DataTab />);
     fireEvent.click(screen.getByRole('tab', { name: 'Filing Calendar' }));

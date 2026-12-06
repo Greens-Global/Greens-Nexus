@@ -106,10 +106,10 @@ describe('MreTab', () => {
     expect(screen.getByText('San Diego Gas & Electric')).toBeTruthy();
   });
 
-  it('edits a note in place, and only editors get + Add', async () => {
+  it('edits a note in place, and only editors get + New', async () => {
     const { unmount } = render(<MreTab canEdit />);
     await screen.findByText('San Diego Gas & Electric');
-    expect(screen.getByRole('button', { name: /Add/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New Recurring Expense' })).toBeTruthy();
     const [notes] = screen.getAllByRole('button', { name: 'Notes for San Diego Gas & Electric' });
     fireEvent.click(notes);
     const input = screen.getByRole('textbox', { name: 'Notes for San Diego Gas & Electric' });
@@ -205,11 +205,11 @@ describe('MreFromLedger', () => {
   });
 
   // Oct 14 (Charmi: "Set up ledger option needs to be taken out from MRE").
-  // A menu of one is a plain + Add button: one click opens the form.
-  it('offers + Add as a plain button that opens Manual', async () => {
+  // A menu of one is a plain + New button: one click opens the form.
+  it('offers + New as a plain button that opens the form', async () => {
     render(<MreTab canEdit />);
     await screen.findByText('San Diego Gas & Electric');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Recurring Expense' }));
     expect(screen.queryByRole('menu', { name: 'Add a recurring expense' })).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Add recurring expense' })).toBeTruthy();
   });
@@ -236,7 +236,7 @@ describe('MreTab Oct 14 feedback', () => {
     api.getAccountingDimensionValues.mockImplementation(async () => ({ values: [{ code: 'V-100', name: 'Acme Power' }, { code: 'V-200', name: 'County Tax Collector' }] }));
     render(<MreTab canEdit />);
     await screen.findByText('San Diego Gas & Electric');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Recurring Expense' }));
     return screen.getByRole('dialog', { name: 'Add recurring expense' });
   };
 
@@ -343,7 +343,7 @@ describe('MreTab shared controls', () => {
   it('the entity on a line is the module picker, found by its number', async () => {
     render(<MreTab canEdit />);
     await screen.findByText('San Diego Gas & Electric');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Recurring Expense' }));
     const dialog = screen.getByRole('dialog', { name: 'Add recurring expense' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Entity' }));
     fireEvent.change(screen.getByPlaceholderText('Search entity by name or code'), { target: { value: '56000' } });
@@ -596,7 +596,7 @@ describe('MreTab call of 10/27', () => {
     fireEvent.click(within(name.closest('tr')).getByRole('button', { name: 'Edit San Diego Gas & Electric' }));
     expect(screen.getByLabelText('Expected Amount').style.textAlign).toBe('left');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Recurring Expense' }));
     expect(screen.getByRole('dialog', { name: 'Add recurring expense' })).toBeTruthy();
     expect(screen.getByLabelText('Expected Amount').style.textAlign).toBe('left');
   });
