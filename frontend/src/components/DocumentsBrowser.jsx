@@ -17,6 +17,8 @@ import DocumentSidePanel, { StatusWord } from './DocumentSidePanel';
 import { PersonSelect } from '../tasks/components';
 import { takePendingOpen } from '../lib/pendingOpen';
 import { useIsMobile } from '../lib/useIsMobile';
+import { dialog } from '../ui/dialog';
+import { settleEach, refusalText, pickedAmong, togglePick, toggleAll } from '../lib/bulkRows';
 import { VIEWS, folderKey, mergeRows, rowFor, rowStatus, rowsInView, searchRows, sortRows, startView } from '../lib/documentLibrary';
 import { validateFieldValue, formatFieldValue, RESERVED_TYPES, isAutoToken } from '../lib/mergeFieldTypes';
 
@@ -396,6 +398,7 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
   const [hrAccess, setHrAccess] = useState(false);
   const [view, setView] = useState(initialView);
   const [selectedId, setSelectedId] = useState('');
+  const [picked, setPicked] = useState(() => new Set());     // ticked documents, for Delete
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ key: 'updatedAt', dir: 'desc' });
   const [createOpen, setCreateOpen] = useState(false);   // true, or { file } from the Import button
@@ -451,6 +454,40 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
   const visible = useMemo(() => sortRows(searchRows(rowsInView(all, view), search, folders), sort.key, sort.dir),
     [all, view, search, folders, sort]);
   const selected = selectedId ? all.find((r) => r.id === selectedId) : null;
+  // Only a document its owner (or an administrator) manages can be ticked -
+  // never an envelope, an HR packet record or a form entry.
+  const pickable = (r) => r.kind === 'document' && r.canManage;
+  const shown = visible.slice(0, 500);
+  const pickableShown = shown.filter(pickable);
+  const pickedRows = pickedAmong(pickableShown, picked);
+  // Delete the ticked documents at once (Pranshu, 12/06/2026). Only a draft
+  // can be deleted for good; a finished one is archived (Restore brings it back).
+  const deletePicked = () => {
+    const rows = pickedRows;
+    const drafts = rows.filter((r) => r.status === 'draft');
+    const others = rows.filter((r) => r.status !== 'draft' && r.status !== 'archived');
+    const kept = rows.length - drafts.length - others.length;
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const lines = [
+      drafts.length && `${plural(drafts.length, 'draft')} deleted for good - this can't be undone.`,
+      others.length && `${plural(others.length, 'finished document')} archived instead, since only drafts can be deleted. Restore brings ${others.length === 1 ? 'it' : 'them'} back.`,
+      kept && `${plural(kept, 'archived document')} left as ${kept === 1 ? 'it is' : 'they are'}.`,
+    ].filter(Boolean);
+    dialog.confirm(lines.join(' '), {
+      title: rows.length === 1 ? 'Delete Document' : `Delete ${rows.length} Documents`, confirmText: 'Delete', doneText: 'Done', hold: true,
+      onConfirm: async () => {
+        const { done, failed } = await settleEach([...drafts, ...others],
+          (r) => (r.status === 'draft' ? api.deleteDocument(r.id) : api.archiveDocument(r.id)));
+        setPicked(new Set());
+        if (done.some((r) => r.id === selectedId)) setSelectedId('');
+        await load();
+        const gone = done.filter((r) => r.status === 'draft').length;
+        const archived = done.length - gone;
+        if (done.length) toastOk?.([gone && `Deleted ${plural(gone, 'draft')}`, archived && `archived ${plural(archived, 'document')}`].filter(Boolean).join(', '));
+        if (failed.length) toastErr?.(`Not done - ${refusalText(failed, (r) => r.title)}`);
+      },
+    });
+  };
   const views = VIEWS.filter((v) => (!v.hrOnly || hrAccess) && (!v.formsOnly || all.some((r) => r.kind === 'form_entry')));
   const countOf = (key) => rowsInView(all, key).length;
   const viewEmpty = VIEWS.find((v) => v.key === view)?.empty || 'This folder is empty.';
@@ -615,9 +652,20 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
             </div>
           ) : (
             <div className="nx-dl-table">
+              {pickedRows.length > 0 && (
+                <div className="nx-dl-bulk" role="status">
+                  <span>{pickedRows.length} selected</span>
+                  <button type="button" className="secondary-btn" onClick={deletePicked}>Delete</button>
+                  <button type="button" className="nx-dl-bulk-clear" onClick={() => setPicked(new Set())}>Clear</button>
+                </div>
+              )}
               <table>
                 <thead>
                   <tr>
+                    <th className="nx-dl-pick">{pickableShown.length > 0 && (
+                      <input type="checkbox" aria-label="Select every document shown" checked={pickedRows.length === pickableShown.length}
+                        onChange={() => setPicked((p) => toggleAll(p, pickableShown))} />
+                    )}</th>
                     {columns.map(([key, label]) => (
                       <th key={key} className={key === 'company' ? 'nx-dl-co' : undefined} aria-sort={sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
                         <button type="button" onClick={() => sortBy(key)}>
@@ -628,9 +676,12 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.slice(0, 500).map((r) => (
+                  {shown.map((r) => (
                     <tr key={r.id} data-row={r.id} tabIndex={0} className={selectedId === r.id ? 'sel' : ''} aria-selected={selectedId === r.id}
                       onClick={() => setSelectedId(r.id)} onKeyDown={(e) => onRowKey(e, r)}>
+                      <td className="nx-dl-pick" onClick={(e) => e.stopPropagation()}>{pickable(r) && (
+                        <input type="checkbox" aria-label={`Select ${r.title}`} checked={picked.has(r.id)} onChange={() => setPicked((p) => togglePick(p, r.id))} />
+                      )}</td>
                       <td className="nx-dl-name">{r.docKind === 'sheet' && <SheetIcon size={13} aria-label="Sheet" style={{ marginRight: 6, verticalAlign: -2 }} />}{r.title}</td>
                       <td className="nx-dl-for">{rowFor(r) || '-'}</td>
                       <td><StatusWord status={rowStatus(r)} /></td>
