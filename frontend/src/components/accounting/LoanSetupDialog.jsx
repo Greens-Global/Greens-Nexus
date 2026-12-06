@@ -223,7 +223,7 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
             <div style={{ fontSize: 14, color: 'var(--text-secondary)', display: 'grid', gap: 6 }}>
               <strong style={{ color: 'var(--text-primary)' }}>No loan-like liability accounts found.</strong>
               <span>Looked at {data.liabilityAccounts ?? 0} liability {data.liabilityAccounts === 1 ? 'account' : 'accounts'} across {data.entitiesScanned ?? 0} {data.entitiesScanned === 1 ? 'entity' : 'entities'} for a title that says {(data.lookedFor || []).join(', ')}.</span>
-              <span>If a loan sits on an account named differently, add it with + Add &gt; Manual and wire its principal account under Change Loan.</span>
+              <span>If a loan sits on an account named differently, add it with + New &gt; Manual and wire its principal account under Change Loan.</span>
             </div>
           ) : (
             <>
