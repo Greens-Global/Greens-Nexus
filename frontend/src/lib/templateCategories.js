@@ -10,6 +10,7 @@ export const TEMPLATE_CATEGORIES = [
   ['offer_letter', 'Offer Letter'],
 ];
 
-// What may serve as a role's job description - a Job Description or an HR template
-// (Pranshu, 12/06/2026). Must match JD_CATEGORIES in routers/jobroles.py.
-export const isJdTemplate = t => ['job_description', 'hr'].includes(t?.category || '');
+// Any template may be a role's job description (Pranshu, 12/06/2026) - every
+// active one but forms and letterheads, a Job Description one first.
+export const jdTemplates = list => (list || []).filter(t => t.docType !== 'form' && t.category !== 'letterhead')
+  .sort((a, b) => ((b.category === 'job_description') - (a.category === 'job_description')) || String(a.name).localeCompare(String(b.name)));

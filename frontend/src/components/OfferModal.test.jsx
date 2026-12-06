@@ -176,6 +176,24 @@ describe('OfferModal - the job description after the letter', () => {
     expect(startOffer.mock.calls[0][1].inputs.jd_template_id).toBe('');
   });
 
+  // Neil agreed, 12/06/2026: a role may take the job description off its offer.
+  it('a role that took the job description off asks for none and sends none', async () => {
+    startOffer.mockClear();
+    hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], hasDuties: false, jdInOffer: false, offerDocs: [] }] });
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Employee' }));
+    expect(await screen.findByText(/No job description goes out with this role's offers/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    expect(screen.queryByLabelText('Job Description')).toBeNull();
+    expect(screen.queryByText(/has no job description yet/)).toBeNull();
+    next();
+    fireEvent.change(screen.getByLabelText('Probation Period *'), { target: { value: '90 days' } });
+    await previewThenCreate();
+    await waitFor(() => expect(startOffer).toHaveBeenCalled());
+    expect(startOffer.mock.calls[0][1].inputs.jd_template_id).toBe('');
+  });
+
   it('will not go on for a role with no job description', async () => {
     hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], hasDuties: false }] });
     render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
