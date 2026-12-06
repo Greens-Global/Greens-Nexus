@@ -108,3 +108,43 @@ A person's calendar only ever carries their own shifts, with the team, the
 site and the times - the same things My Shifts shows them. Nexus stores the
 Graph event id per shift (`shift_calendar_events`) and nothing from the
 calendar itself; it never reads a calendar.
+
+## Time off on Outlook calendars (12/05/2026)
+
+The same permission also carries approved time off (`backend/timeoff_calendar.py`,
+Neil, 12/05/2026). Nothing more is granted, nothing is paid for: Microsoft
+Graph calendar calls are not metered, and no new app setting is needed.
+
+**Off until a company turns it on.** Settings > Time Off & Leave > Time Off in
+Outlook > "Show Approved Time Off in Outlook", for every company or for one
+(pick the company under Applies To). Administrators and HR with Full access
+change it.
+
+- An approved request becomes ONE event on the person's own calendar:
+  subject "Out of Office", all day, Show As: Out of Office, no reminder,
+  category "Nexus Time Off". A request for part of one day is a timed event
+  for those hours. Outlook and Teams read "Out of Office" from the event by
+  themselves, so the person shows as out of office on those days.
+- The event never says why: the type, the note and everything else on the
+  request stay in Nexus. A sick day, a bereavement and a vacation read the
+  same.
+- Cancelling the request, or turning the switch off, takes the event off. A
+  leave a manager cuts short moves the event's last day. A request that was
+  over more than two days ago is left as it is.
+- No automatic email reply is set, and no event Nexus did not make is ever
+  touched or read.
+- People with no Microsoft 365 account (`nexus_employees.m365_id`) are
+  skipped. There is no per-person switch.
+- The loop (`timeoff_calendar_loop`, every two minutes, on the elected
+  leader, in a thread) compares the approved requests with
+  `time_off_calendar_events` and sends only what differs. With the switch
+  off everywhere and nothing on a calendar it never asks Microsoft for
+  anything. Workflows > Automations > "Time Off in Outlook" stops it.
+- A 401 / 403 pauses it for five minutes and the Settings group says, under
+  the switch, that Nexus cannot write to Outlook calendars yet and why.
+  Nothing is lost: the requests go out once consent is there.
+
+Verify on dev: turn the switch on for one company, approve a one-day request
+for a test person in that company, wait two minutes, and look at that
+person's Outlook calendar and their Teams status on that day. Cancel the
+request and the event goes within two minutes.

@@ -1065,6 +1065,32 @@ keep the diff minimal.
   answers. Never add a second form engine, a second entry store or an
   offline path outside the punch-queue pattern (the outbox above is that
   pattern; Fill a Form already uses it - `forms/formsOffline.js`).
+- **Discuss in Teams (Neil, 12/05/2026, `components/DiscussInTeams.jsx`,
+  `lib/teamsLinks.js discussInTeams`):** ONE button takes a record's
+  conversation to Teams - a task (left of Share; a phone has it as the
+  first row of More Actions) and a ticket (a row of its "..." menu, and of
+  the phone's More). It is a plain Teams link: one chat with the people on
+  the record (a task's assignees and collaborators; a ticket's requester,
+  assignee and collaborators - Nexus People only, never a guest, never
+  yourself, 20 at most), named after the record, its link already typed.
+  Nothing is sent until the person presses Send in Teams, nothing is
+  stored, no permission or setup, no cost. Not drawn when there is nobody
+  else to talk to; NEVER on an Ask HR ticket. Never a second Teams button
+  on a record (no Meet, no "post to a channel"), and never an in-app chat.
+- **Time off in Outlook (Neil, 12/05/2026, `timeoff_calendar.py`,
+  `docs/Outlook-Calendar-Setup.md`):** OFF until a company turns it on
+  (Settings > Time Off & Leave > Time Off in Outlook, `timeoff.outlook`
+  through `scoped_settings`, by the EMPLOYEE's company). An approved request
+  is one all-day "Out of Office" event (Show As: Out of Office) on the
+  person's own calendar - Outlook and Teams show the status from it. The
+  event NEVER says why: no type, no note - a bereavement reads like a
+  vacation - and the tracking table keeps none of it. Time off changes
+  status in six places, so the loop RECONCILES approved requests against
+  `time_off_calendar_events` every two minutes (cancel, decline, a leave cut
+  short, the switch turned off) - never add an enqueue call per route. It
+  uses the Calendars.ReadWrite application permission Shifts already has;
+  never an automatic email reply (that needs a mailbox-settings permission),
+  never a paid Graph call. Graph is faked in `test_timeoff_calendar.py`.
 - **Kudos on Teams (Neil, 11/12/2026, `perf_kudos_teams.py`,
   `docs/Kudos-Teams-Setup.md`):** a kudos posts as its sender to the
   company's CHANNEL (Settings > Performance > Kudos on Teams,

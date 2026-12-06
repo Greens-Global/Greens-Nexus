@@ -10931,3 +10931,32 @@ class TaskTicketSeen(Base):
     email     = Column(String, default="", index=True)    # lowercased
     seen_at   = Column(String, default="")                # ISO UTC
     __table_args__ = (UniqueConstraint("ticket_id", "email", name="ux_task_ticket_seen"),)
+
+
+class TimeOffCalendarEvent(Base):
+    """Approved time off on the person's Outlook calendar (Neil, 12/05/2026,
+    timeoff_calendar.py): the "Out of Office" event that mirrors one
+    approved time off request. One row per request that has, or is getting,
+    an event; the reconcile loop reads it beside the approved requests and
+    creates, moves or removes what differs. Nothing of the request is kept
+    here but its id, the person and its last day - never the type or a note.
+    `txn` is the idempotency id sent with the create (stored first, so a
+    create is never made twice); synced_hash is the event last sent, so an
+    unchanged request is never re-sent; last_hash is the one that last
+    FAILED. New table - create_all builds it; RLS by main.py's migration
+    line and the startup sweep (_enable_rls_everywhere); enable it on dev
+    and prod at release."""
+    __tablename__ = "time_off_calendar_events"
+    request_id     = Column(String, primary_key=True)              # time_off_requests.id
+    employee_email = Column(String, default="", index=True)        # lowercased
+    upn            = Column(String, default="")                    # the mailbox the event is in
+    event_id       = Column(String, default="")                    # Graph event id; '' = none yet
+    txn            = Column(String, default="")
+    synced_hash    = Column(String, default="")
+    last_hash      = Column(String, default="")
+    end_date       = Column(String, default="", index=True)        # YYYY-MM-DD, the request's last day
+    state          = Column(String, default="pending")             # pending | ok | error
+    last_error     = Column(String, default="")
+    attempts       = Column(Integer, default=0)
+    synced_at      = Column(String, default="")                    # UTC ISO
+    updated_at     = Column(String, default="")

@@ -182,6 +182,7 @@ const LeaveSetup = lazy(() => import('../components/LeaveBalances').then(m => ({
 const fromLeaveYearEnd = lazyFrom(() => import('../components/LeaveYearEnd'));
 const LeaveYearEndSettings = fromLeaveYearEnd('LeaveYearEndSettings');
 const TimeOffApprovalSettings = fromLeaveYearEnd('TimeOffApprovalSettings');
+const TimeOffOutlookSettings = fromLeaveYearEnd('TimeOffOutlookSettings');
 // When a Time Sheet must be approved by (Neil, 12/02/2026, timesheet_approve_due.py).
 const ApprovalDueSettings = lazy(() => import('../components/timesheet/ApprovalDueSettings'));
 const IntacctNightlySync = lazy(() => import('../components/IntacctEmployeeCodes').then(m => ({ default: m.IntacctNightlySync })));
@@ -262,8 +263,8 @@ const SUBJECTS = [
   // the Holiday Policies out of Companies. `order` sets the groups' order on
   // the page without moving them in GROUPS.
   { key: 'leave', section: 'work',      label: 'Time Off & Leave',    Icon: CalendarOff, faces: 'both',
-    desc: 'Leave policies, time off reasons and approval, the leave year end and holidays.',
-    order: ['leave-policies', 'time-off-reasons', 'timeoff-approval', 'leave-year-end', 'holiday-policies'] },
+    desc: 'Leave policies, time off reasons and approval, time off in Outlook, the leave year end and holidays.',
+    order: ['leave-policies', 'time-off-reasons', 'timeoff-approval', 'timeoff-outlook', 'leave-year-end', 'holiday-policies'] },
   { key: 'analytics', section: 'work',  label: 'Workforce Analytics', Icon: MonitorDot, faces: 'both',
     desc: 'App ratings, the location trail and what each company captures.' },
   { key: 'shifts', section: 'work',     label: 'Shifts & Scheduling', Icon: CalendarClock, faces: 'both',
@@ -470,6 +471,11 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'full'], people: true, tenant: true },
     sub: 'Whether a time off request needs HR\'s approval after the manager\'s - per company, off by default.',
     keywords: 'time off approval second approval by hr two level manager leave request awaiting hr pto vacation sick' },
+  // Time Off in Outlook (Neil, 12/05/2026): off until a company turns it on.
+  { id: 'timeoff-outlook', subject: 'leave', face: 'both', scope: 'layered', icon: CalendarClock, title: 'Time Off in Outlook', flush: true,
+    needs: { role: 'administrator', grant: ['hr', 'full'], people: true, tenant: true },
+    sub: 'Whether approved time off shows on the person\'s Outlook calendar as Out of Office - per company, off until turned on.',
+    keywords: 'time off outlook calendar out of office oof teams microsoft 365 status away leave vacation sick pto approved event' },
   { id: 'intacct-nightly', subject: 'pay', face: 'both', scope: 'company', icon: FileText, title: 'Intacct Nightly Sync',
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'Which companies have their employee codes filled in from Intacct once a night, and how the last run went.',
@@ -890,6 +896,7 @@ const COMPANY_STATE = {
   'headcount-requests': (cid) => api.headcountSettings(cid).then(r => ({ own: !!r?.on, label: r?.on ? 'On' : 'Off' })),
   'leave-year-end': (cid) => api.leaveYearEndSettings(cid).then(r => ownState(!!r?.hasOverride)),
   'timeoff-approval': (cid) => api.timeOffApprovalGet(cid).then(r => ownState(!!r?.hasOverride)),
+  'timeoff-outlook': (cid) => api.timeOffOutlookGet(cid).then(r => ownState(!!r?.hasOverride)),
   'shift-settings': (cid) => api.shiftRequestSettingsGetFor(cid).then(r => ownState(!!r?.hasOverride)),
   'hr-letters': (cid) => api.hrLetterSettings(cid).then(r => ownState(!!r?.hasOverride)),
   'performance-reminders': (cid) => api.perfSettings(cid).then(m => ownState(!!m?.override)),
@@ -2188,6 +2195,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'time-off-reasons':     return <LazyPanelSection key={key} id={id} Panel={TimeOffReasons} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'leave-year-end':       return <LazyPanelSection key={key} id={id} Panel={LeaveYearEndSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'timeoff-approval':     return <LazyPanelSection key={key} id={id} Panel={TimeOffApprovalSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
+      case 'timeoff-outlook':      return <LazyPanelSection key={key} id={id} Panel={TimeOffOutlookSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'intacct-nightly':      return <LazyPanelSection key={key} id={id} Panel={IntacctNightlySync} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} embedded />;
       case 'letterheads':          return <LazyPanelSection key={key} id={id} Panel={LetterheadsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'headcount-requests':   return <LazyPanelSection key={key} id={id} Panel={HeadcountSwitch} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
