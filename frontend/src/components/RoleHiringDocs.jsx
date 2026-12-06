@@ -1,338 +1,203 @@
 // A role's own hiring paperwork (Neil, Oct 22): "the role gets filled into the
-// hiring packet, not the hiring packet into the role... the only thing that
-// changes is a different confidentiality agreement and a different job
-// description based on roles". One packet per place (California employee,
-// India contractor...) serves every role; here a role writes its duties once
-// - printed wherever a document uses Role Description - and names the
-// documents it brings: each one either added to whatever packet the hire
-// gets, or replacing one of that packet's (the standard confidentiality
-// agreement).
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, Save, FileText, Upload, Eye, EyeOff, ExternalLink, AlertTriangle, ArrowUp, ArrowDown, BookOpen } from 'lucide-react';
+// hiring packet, not the hiring packet into the role". One packet per place
+// (California employee, India contractor...) serves every role; the role adds
+// what goes WITH its offer letter, in order, and the documents its hire signs
+// with the packet - each added to that packet or taking the place of one.
+//
+// The layout (Pranshu, 12/06/2026, mock https://claude.ai/artifact/D4ZTAXr5HiZyQSWwDQtQqG):
+// two ordered lists that read as sentences, no dropdown sitting in a row; the
+// job description is ONE row of the offer (Change opens its sheet), and it can
+// be taken off (Neil agreed, 12/06/2026). Every list change saves at once with
+// a toast - Settings saves one way.
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUp, ArrowDown, Trash2, Plus } from 'lucide-react';
 import { api } from '../api';
-import { formatDate } from '../lib/datetime';
-import { dialog } from '../ui/dialog';
-import { Spinner } from './AsyncState';
+import { Modal } from '../tasks/components';
+import { PdfPreview } from './DocumentSidePanel';
+import TemplatePicker, { TemplateMeta, rowStyle, muted, smallBtn } from './roleDocs/TemplatePicker';
+import JobDescriptionSheet, { jdSource } from './roleDocs/JobDescriptionSheet';
 
-const lbl = { display: 'block', fontSize: 12, fontWeight: 700, margin: '14px 0 6px' };
-const hint = { fontSize: 12, color: 'var(--muted)', lineHeight: 1.5, marginTop: 4 };
-const pill = (on) => ({ padding: '5px 14px', borderRadius: 999, border: '1px solid var(--line)', fontSize: 13, fontWeight: 600,
-  cursor: 'pointer', fontFamily: 'Inter,sans-serif', background: on ? 'var(--pine)' : 'var(--card)', color: on ? '#fff' : 'var(--ink)' });
-const iconBtn = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 };
+const h2 = { margin: '22px 0 4px', fontSize: 15, fontWeight: 700, color: 'var(--ink)' };
+const lead = { margin: '0 0 12px', fontSize: 13, lineHeight: 1.55, color: 'var(--muted)' };
+const num = { width: 18, fontSize: 13, fontWeight: 600, color: 'var(--muted)', flexShrink: 0 };
+const name = { fontSize: 13, fontWeight: 600, color: 'var(--ink)', wordBreak: 'break-word' };
+const iconBtn = { width: 30, height: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none',
+  borderRadius: 6, background: 'transparent', color: 'var(--ink)', cursor: 'pointer' };
+const READ_IT = 'then a page they tick to say they read it';
 
-// The role's job description as a FILE (Neil, 11/03/2026): a PDF, or a Word
-// file the server turns into one exactly as it looks. It goes out after the
-// offer letter, page for page, instead of the typed duties. Uploading or
-// removing saves at once - it is a file, not a typed field.
-function JdFile({ role, onSaved, toastOk, toastErr }) {
-  const f = role.jd_file || {};
-  const input = useRef(null);
-  const [busy, setBusy] = useState('');
-  const [preview, setPreview] = useState('');
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+// The role's offer documents as stored: [{kind: 'jd'} | {kind: 'doc', templateId}] - no jd row = taken off.
+const offerRows = (role) => (role.offer_docs || []).map((d) => (d.kind === 'jd' ? { kind: 'jd' } : { kind: 'doc', templateId: d.templateId || '' }));
+const packetRows = (role) => (role.hiring_docs || []).map((d) => ({ templateId: d.templateId, replaces: d.replaces || '' }));
+// What the server is sent: a list without the job description says so (`no_jd`).
+const offerWire = (rows) => (rows.some((d) => d.kind === 'jd') ? rows : [{ kind: 'no_jd' }, ...rows]);
 
-  async function upload(file) {
-    if (input.current) input.current.value = '';
-    if (!file) return;
-    setBusy('upload');
-    try {
-      onSaved?.(await api.uploadRoleJdFile(role.id, file));
-      setPreview('');
-      toastOk(`Uploaded - ${role.name} offers now send this file after the offer letter.`);
-    } catch (e) { toastErr(e?.message || 'Could not upload the file.'); }
-    setBusy('');
-  }
-  async function remove() {
-    setBusy('remove');
-    try {
-      onSaved?.(await api.removeRoleJdFile(role.id));
-      setPreview('');
-      toastOk('Removed - offers for this role print the typed duties again.');
-    } catch (e) { toastErr(e?.message || 'Could not remove the file.'); }
-    setBusy('');
-  }
-  async function view() {
-    if (preview) { setPreview(''); return; }
-    setBusy('view');
-    try { setPreview(URL.createObjectURL((await api.roleJdFilePdf(role.id)).blob)); } catch (e) { toastErr(e?.message || 'Could not open the file.'); }
-    setBusy('');
-  }
-
-  const picker = (
-    <input ref={input} type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-      style={{ display: 'none' }} aria-label="Job description file" onChange={e => upload(e.target.files?.[0])} />
-  );
-  if (!f.name) {
-    return (
-      <div style={{ border: '1px dashed var(--line)', borderRadius: 10, padding: 18, textAlign: 'center' }}>
-        {picker}
-        <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => input.current?.click()} style={iconBtn}>
-          {busy === 'upload' ? <Spinner size={13} /> : <Upload size={13} />} Choose A PDF Or Word File
-        </button>
-        <div style={hint}>A Word file is turned into a PDF exactly as it looks. Up to 15 MB.</div>
-      </div>
-    );
-  }
+function Arrows({ i, count, label, onMove }) {
   return (
-    <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 12 }}>
-      {picker}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-        <FileText size={18} style={{ color: 'var(--pine)', flexShrink: 0 }} />
-        <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, wordBreak: 'break-word' }}>{f.name}</div>
-          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-            {f.pages} {f.pages === 1 ? 'page' : 'pages'}{f.uploadedAt ? ` - uploaded ${formatDate(f.uploadedAt)}` : ''}
-          </div>
-        </div>
-        <button type="button" className="secondary-btn" disabled={!!busy} onClick={view} style={iconBtn}>
-          {busy === 'view' ? <Spinner size={13} /> : preview ? <EyeOff size={13} /> : <Eye size={13} />} {preview ? 'Hide' : 'View'}
-        </button>
-        <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => input.current?.click()} style={iconBtn}>
-          {busy === 'upload' ? <Spinner size={13} /> : <Upload size={13} />} Replace
-        </button>
-        <button type="button" className="secondary-btn" disabled={!!busy} onClick={remove} style={iconBtn} aria-label="Remove job description file">
-          {busy === 'remove' ? <Spinner size={13} /> : <Trash2 size={13} />} Remove
-        </button>
-      </div>
-      {preview && <iframe title={`${role.name} job description`} src={preview} style={{ width: '100%', height: 520, border: '1px solid var(--line)', borderRadius: 8, marginTop: 12 }} />}
-    </div>
+    <>
+      <button type="button" style={{ ...iconBtn, opacity: i === 0 ? 0.3 : 1 }} disabled={i === 0} onClick={() => onMove(i, -1)}
+        aria-label={`Move ${label} up`} title="Move up"><ArrowUp size={14} /></button>
+      <button type="button" style={{ ...iconBtn, opacity: i === count - 1 ? 0.3 : 1 }} disabled={i === count - 1} onClick={() => onMove(i, 1)}
+        aria-label={`Move ${label} down`} title="Move down"><ArrowDown size={14} /></button>
+    </>
   );
 }
-
-// The role's job description kept in Documents (Pranshu, 11/04/2026): "whatever
-// change we do in the document ... should automatically get updated over here".
-// A link, not a copy - every offer prints the template's published wording as
-// it stands that day. A select saves on change (Settings saves one way).
-const openTemplate = (id) => window.open(`/documents/documents-templates${id ? `?template=${encodeURIComponent(id)}` : ''}`, '_blank', 'noopener');
-
-function JdFromDocuments({ role, templates, onSaved, toastOk, toastErr }) {
-  const [busy, setBusy] = useState(false);
-  const linked = role.jd_template || {};
-  const jds = (templates || []).filter(t => (t.category || '') === 'job_description');
-  async function link(id) {
-    setBusy(true);
-    try {
-      onSaved?.(await api.updateJobRole(role.id, { jd_template_id: id }));
-      toastOk(id ? `Linked - ${role.name} offers now print this job description from Documents.` : 'Unlinked - offers print the typed duties or the file again.');
-    } catch (e) { toastErr(e?.message || 'Could not save.'); }
-    setBusy(false);
-  }
-  if (templates === null) return <Spinner size={16} />;
-  return (
-    <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 12 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <select aria-label="Job description from Documents" className="form-input" style={{ flex: '1 1 260px', minWidth: 0 }}
-          value={linked.id || ''} disabled={busy} onChange={e => link(e.target.value)}>
-          <option value="">{jds.length ? '- pick a job description -' : 'No job descriptions in Documents yet'}</option>
-          {jds.map(t => <option key={t.id} value={t.id}>{t.name}{t.publishedVersion ? '' : ' (Not Published)'}</option>)}
-          {linked.id && !jds.some(t => t.id === linked.id) && <option value={linked.id}>{linked.name || 'A template that is not active'}</option>}
-        </select>
-        {busy && <Spinner size={14} />}
-        {linked.id && <button type="button" className="secondary-btn" onClick={() => openTemplate(linked.id)} style={iconBtn}><ExternalLink size={13} /> Open In Documents</button>}
-        <button type="button" className="secondary-btn" onClick={() => openTemplate('')} style={iconBtn}><Plus size={13} /> New In Documents</button>
-      </div>
-      <div style={hint}>
-        Linked, not copied: each new offer prints the template&apos;s published wording as it stands that day - change it in Documents and publish,
-        and the next offer has it. Offers already made keep what they were sent with. In Documents give it the category Job Description.
-      </div>
-      {(linked.missing || linked.active === false) && (
-        <div style={{ ...hint, display: 'flex', gap: 6 }}><AlertTriangle size={13} style={{ color: 'hsl(var(--color-yellow))' }} /> This template is archived or gone - pick another.</div>
-      )}
-      {linked.id && linked.publishedVersion === 0 && (
-        <div style={{ ...hint, display: 'flex', gap: 6 }}><AlertTriangle size={13} style={{ color: 'hsl(var(--color-yellow))' }} /> Not published yet - publish it in Documents before an offer can use it.</div>
-      )}
-    </div>
-  );
-}
-
-// The role's offer documents as the screen edits them: [{kind: 'jd'} | {kind: 'doc', templateId}].
-function offerRows(role) {
-  const rows = (role.offer_docs || []).map(d => (d.kind === 'jd' ? { kind: 'jd' } : { kind: 'doc', templateId: d.templateId || '' }));
-  return rows.some(d => d.kind === 'jd') ? rows : [{ kind: 'jd' }, ...rows];
-}
+const Remove = ({ label, onClick }) => (
+  <button type="button" style={iconBtn} onClick={onClick} aria-label={`Remove ${label}`} title="Remove"><Trash2 size={14} /></button>
+);
 
 export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
-  const [duties, setDuties] = useState(role.job_description || '');
-  const [docs, setDocs] = useState(() => (role.hiring_docs || []).map(d => ({ templateId: d.templateId, replaces: d.replaces || '' })));
-  // Sent with the offer letter, in this order (Pranshu, 11/04/2026) - the job description is one row, once.
-  const [offerDocs, setOfferDocs] = useState(() => offerRows(role));
+  const [offer, setOffer] = useState(() => offerRows(role));
+  const [packet, setPacket] = useState(() => packetRows(role));
   const [templates, setTemplates] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [jdMode, setJdMode] = useState(role.jd_template?.id ? 'docs' : role.jd_file?.name ? 'file' : 'type');
-  const [sources, setSources] = useState([]);           // roles whose job description can be copied here
+  const [sheet, setSheet] = useState(null);     // 'jd' | 'offer' | 'packet' | { packetAt } | { preview: {title, load} }
   useEffect(() => {
-    api.getDocTemplates({ status: 'active' }).then(r => setTemplates(Array.isArray(r) ? r : (r?.templates || []))).catch(() => setTemplates([]));
-    api.getJdSources().then(r => setSources(Array.isArray(r) ? r : [])).catch(() => setSources([]));
+    api.getDocTemplates({ status: 'active' }).then((r) => setTemplates(Array.isArray(r) ? r : (r?.templates || []))).catch(() => setTemplates([]));
   }, []);
-  // Copy From Another Role (Pranshu, 11/03/2026): the same role in another company comes first.
-  const sourceLabel = s => `${s.name} - ${s.companyName || 'Shared'}`;
-  const copyOptions = useMemo(() => {
-    const same = s => (s.name || '').trim().toLowerCase() === (role.name || '').trim().toLowerCase();
-    return sources.filter(s => s.id !== role.id).sort((a, b) => (same(b) - same(a)) || sourceLabel(a).localeCompare(sourceLabel(b)));
-  }, [sources, role.id, role.name]);
-  async function copyFrom(id) {
-    const src = copyOptions.find(s => s.id === id);
-    if (!src) return;
-    const has = duties.trim() || (role.job_description || '').trim() || role.jd_file?.name;
-    if (has && !await dialog.confirm(`Replace ${role.name}'s job description with the one from ${sourceLabel(src)}?`,
-      { title: 'Copy Job Description', confirmText: 'Replace' })) return;
-    setBusy(true);
-    try {
-      const saved = await api.copyRoleJd(role.id, id);
-      onSaved?.(saved);
-      setDuties(saved.job_description || '');
-      setJdMode(saved.jd_template?.id ? 'docs' : saved.jd_file?.name ? 'file' : 'type');
-      toastOk(`Copied the job description from ${sourceLabel(src)}.`);
-    } catch (e) { toastErr(e?.message || 'Could not copy the job description.'); }
-    setBusy(false);
-  }
-  const byId = useMemo(() => Object.fromEntries((templates || []).map(t => [t.id, t])), [templates]);
-  const dirty = JSON.stringify(offerDocs) !== JSON.stringify(offerRows(role))
-    || duties !== (role.job_description || '')
-    || JSON.stringify(docs) !== JSON.stringify((role.hiring_docs || []).map(d => ({ templateId: d.templateId, replaces: d.replaces || '' })));
-  const incomplete = docs.some(d => !d.templateId) || offerDocs.some(d => d.kind === 'doc' && !d.templateId);
-  const moveOffer = (i, by) => setOfferDocs(list => {
-    const j = i + by;
-    if (j < 0 || j >= list.length) return list;
-    const next = [...list];
-    [next[i], next[j]] = [next[j], next[i]];
-    return next;
-  });
-  const setDoc = (i, patch) => setDocs(list => list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+  const byId = useMemo(() => Object.fromEntries((templates || []).map((t) => [t.id, t])), [templates]);
+  const tplName = (id) => byId[id]?.name || 'A template that is archived or gone';
+  const saved = (r) => { onSaved?.(r); return r; };
 
-  async function save() {
-    if (incomplete) { toastErr('Pick a document on every row, or remove the empty row.'); return; }
-    setBusy(true);
+  async function saveOffer(next, ok) {
+    const before = offer;
+    setOffer(next);
     try {
-      const saved = await api.updateJobRole(role.id, { job_description: duties, hiring_docs: docs, offer_docs: offerDocs });
-      onSaved?.(saved);
-      toastOk('Saved - every packet this role is hired with now uses these.');
-    } catch (e) { toastErr(e?.message || 'Could not save.'); }
-    setBusy(false);
+      const r = saved(await api.updateJobRole(role.id, { offer_docs: offerWire(next) }));
+      setOffer(offerRows(r));
+      toastOk(ok);
+    } catch (e) { setOffer(before); toastErr(e?.message || 'Could not save.'); }
   }
+  async function savePacket(next, ok) {
+    const before = packet;
+    setPacket(next);
+    try {
+      const r = saved(await api.updateJobRole(role.id, { hiring_docs: next }));
+      setPacket(packetRows(r));
+      toastOk(ok);
+    } catch (e) { setPacket(before); toastErr(e?.message || 'Could not save.'); }
+  }
+  const move = (list, i, by) => {
+    const next = [...list];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    return next;
+  };
+
+  const hasJd = offer.some((d) => d.kind === 'jd');
+  const src = jdSource(role);
+  const jdTpl = role.jd_template?.id ? byId[role.jd_template.id] || { ...role.jd_template, state: role.jd_template.publishedVersion ? 'published' : 'draft' } : null;
+  const jdLine = () => {
+    if (src === 'file') return <div style={muted}>Uploaded file, {role.jd_file.pages} {role.jd_file.pages === 1 ? 'page' : 'pages'} - {READ_IT}</div>;
+    if (src === 'template') return <TemplateMeta t={jdTpl} after={` - ${READ_IT}`} />;
+    if (src === 'typed') return <div style={muted}>Typed duties, printed by the Job Description document - {READ_IT}</div>;
+    return <div style={{ ...muted, color: '#a16207' }}>Not set yet - click Change to pick a template, upload a file or type the duties.</div>;
+  };
+  const jdTitle = src === 'file' ? role.jd_file.name : src === 'template' ? role.jd_template.name : '';
+  const previewJd = src === 'file' ? () => api.roleJdFilePdf(role.id) : src === 'template' ? () => api.docTemplatePreviewPdf(role.jd_template.id) : null;
+  const preview = (title, load) => setSheet({ preview: { title, load } });
+
+  const offerIds = new Set(offer.filter((d) => d.kind === 'doc').map((d) => d.templateId));
+  const packetIds = new Set(packet.map((d) => d.templateId));
+  const addJd = () => { setSheet(null); saveOffer([{ kind: 'jd' }, ...offer], 'Job Description added back to the offer.'); };
 
   return (
-    <div style={{ marginTop: 6 }}>
-      <div style={lbl}>Job Description</div>
-      <div style={{ ...hint, marginTop: 0, marginBottom: 10 }}>
-        Goes out with every offer for this role, after the offer letter, with a box the candidate ticks to say they read it.
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <div role="radiogroup" aria-label="Job description" style={{ display: 'flex', gap: 6 }}>
-          <button type="button" role="radio" aria-checked={jdMode === 'type'} style={pill(jdMode === 'type')} onClick={() => setJdMode('type')}>Type It</button>
-          <button type="button" role="radio" aria-checked={jdMode === 'file'} style={pill(jdMode === 'file')} onClick={() => setJdMode('file')}>Upload A File</button>
-          <button type="button" role="radio" aria-checked={jdMode === 'docs'} style={pill(jdMode === 'docs')} onClick={() => setJdMode('docs')}>Pick From Documents</button>
+    <div style={{ marginTop: 2 }}>
+      <h3 style={h2}>The Offer</h3>
+      <p style={lead}>The candidate signs one document: the offer letter, then these in this order. Changes save as you make them.</p>
+      <div role="list" aria-label="Sent with the offer letter" style={{ borderTop: '1px solid var(--line)' }}>
+        <div role="listitem" style={rowStyle}>
+          <span style={num}>1</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={name}>Offer Letter</div>
+            <div style={muted}>Always first - the one for where the person is hired (California, India...)</div>
+          </div>
         </div>
-        {copyOptions.length > 0 && (
-          <select aria-label="Copy job description from" className="form-input" value="" disabled={busy}
-            onChange={e => copyFrom(e.target.value)} style={{ marginLeft: 'auto', flex: '0 1 300px', minWidth: 0, fontSize: 13 }}>
-            <option value="">Copy From Another Role</option>
-            {copyOptions.map(s => <option key={s.id} value={s.id}>{sourceLabel(s)}{s.file ? ` (${s.file})` : ''}</option>)}
-          </select>
+        {!hasJd && (
+          <div role="listitem" style={rowStyle}>
+            <span style={num}>-</span>
+            <div style={{ flex: 1, ...muted, marginTop: 0, fontSize: 13 }}>No job description goes out with offers for {role.name}.</div>
+            <button type="button" className="secondary-btn" style={smallBtn} onClick={addJd}>Add It Back</button>
+          </div>
         )}
-      </div>
-      {jdMode === 'docs' ? <JdFromDocuments role={role} templates={templates} onSaved={onSaved} toastOk={toastOk} toastErr={toastErr} />
-        : jdMode === 'file' ? <JdFile role={role} onSaved={onSaved} toastOk={toastOk} toastErr={toastErr} /> : (
-        <>
-          {(role.jd_file?.name || role.jd_template?.id) && (
-            <div style={{ ...hint, marginTop: 0, marginBottom: 8, display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-              <AlertTriangle size={13} style={{ color: 'hsl(var(--color-yellow))', flexShrink: 0, marginTop: 2 }} />
-              <span>{role.jd_file?.name
-                ? `${role.jd_file.name} is attached and goes out instead of these duties - remove it under Upload A File to use them.`
-                : `${role.jd_template.name || 'A Documents template'} goes out instead of these duties - unlink it under Pick From Documents to use them.`}</span>
+        {offer.map((d, i) => (d.kind === 'jd' ? (
+          <div key="jd" role="listitem" data-offer-row="jd" style={rowStyle}>
+            <span style={num}>{i + 2}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={name}>Job Description{jdTitle && <span style={{ fontWeight: 400 }}> - {jdTitle}</span>}</div>
+              {jdLine()}
             </div>
-          )}
-          <textarea id={`jd-${role.id}`} aria-label="Job Description (Duties)" className="form-input" rows={6} style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
-            value={duties} onChange={e => setDuties(e.target.value)}
-            placeholder={`What a ${role.name} does - duties, responsibilities, requirements.`} />
-          <div style={hint}>Printed by the Job Description document wherever it uses <b>Role Description</b>, so one document serves every role.</div>
-        </>
-      )}
+            {previewJd && <button type="button" className="secondary-btn" style={smallBtn} onClick={() => preview(`${role.name} - Job Description`, previewJd)}>Preview</button>}
+            <button type="button" className="secondary-btn" style={smallBtn} onClick={() => setSheet('jd')}>Change</button>
+            <Arrows i={i} count={offer.length} label="Job Description" onMove={(at, by) => saveOffer(move(offer, at, by), 'Order saved.')} />
+            <Remove label="Job Description" onClick={() => saveOffer(offer.filter((x) => x.kind !== 'jd'),
+              `Job Description taken off - offers for ${role.name} go out without one. Add It Back brings it back.`)} />
+          </div>
+        ) : (
+          <div key={d.templateId} role="listitem" data-offer-row={d.templateId} style={rowStyle}>
+            <span style={num}>{i + 2}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={name}>{tplName(d.templateId)}</div>
+              {templates && <TemplateMeta t={byId[d.templateId]} />}
+            </div>
+            {byId[d.templateId] && <button type="button" className="secondary-btn" style={smallBtn}
+              onClick={() => preview(tplName(d.templateId), () => api.docTemplatePreviewPdf(d.templateId))}>Preview</button>}
+            <Arrows i={i} count={offer.length} label={tplName(d.templateId)} onMove={(at, by) => saveOffer(move(offer, at, by), 'Order saved.')} />
+            <Remove label={tplName(d.templateId)} onClick={() => saveOffer(offer.filter((_, j) => j !== i), `${tplName(d.templateId)} taken off the offer.`)} />
+          </div>
+        )))}
+      </div>
+      <button type="button" className="secondary-btn" style={{ ...smallBtn, marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        disabled={offer.length >= 11} onClick={() => setSheet('offer')} aria-label="Add a Document to the Offer"><Plus size={13} /> Add a Document</button>
 
-      <div style={{ ...lbl, marginTop: 20 }}>Sent With The Offer Letter</div>
-      <div style={hint}>
-        The candidate gets one document to sign: the offer letter, then these in this order - for example an NDA, then the job description.
-        Use the arrows to change the order.
-      </div>
-      {templates === null ? <div style={{ marginTop: 10 }}><Spinner size={16} /></div> : (
-        <div role="list" aria-label="Sent with the offer letter" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 8, background: 'var(--mist)', fontSize: 13, fontWeight: 600 }}>
-            <FileText size={15} style={{ color: 'var(--muted)' }} /> Offer Letter <span style={{ fontWeight: 500, color: 'var(--muted)' }}>- always first</span>
-          </div>
-          {offerDocs.map((d, i) => (
-            <div key={d.kind === 'jd' ? 'jd' : `doc-${i}`} role="listitem" data-offer-row={d.kind === 'jd' ? 'jd' : d.templateId || 'new'}
-              style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: 10, border: '1px solid var(--line)', borderRadius: 8 }}>
-              <span style={{ width: 18, color: 'var(--muted)', fontWeight: 700, fontSize: 13 }}>{i + 2}</span>
-              {d.kind === 'jd' ? (
-                <span style={{ flex: '2 1 200px', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                  <BookOpen size={15} style={{ color: 'var(--pine)' }} /> Job Description
-                  <span style={{ fontWeight: 500, color: 'var(--muted)', fontSize: 13 }}>- with the page they tick to say they read it</span>
-                </span>
-              ) : (
-                <select aria-label={`Offer document ${i + 2}`} className="form-input" style={{ flex: '2 1 200px', minWidth: 0 }} value={d.templateId}
-                  onChange={e => setOfferDocs(list => list.map((x, j) => (j === i ? { kind: 'doc', templateId: e.target.value } : x)))}>
-                  <option value="">- pick a document -</option>
-                  {(templates || []).filter(t => (t.category || '') !== 'job_description')
-                    .filter(t => t.id === d.templateId || !offerDocs.some(x => x.templateId === t.id))
-                    .map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  {d.templateId && !byId[d.templateId] && <option value={d.templateId}>A template that is not active</option>}
-                </select>
-              )}
-              <button type="button" className="secondary-btn" onClick={() => moveOffer(i, -1)} disabled={i === 0}
-                aria-label={`Move ${d.kind === 'jd' ? 'Job Description' : `document ${i + 2}`} up`} title="Move up" style={{ padding: '6px 9px' }}><ArrowUp size={13} /></button>
-              <button type="button" className="secondary-btn" onClick={() => moveOffer(i, 1)} disabled={i === offerDocs.length - 1}
-                aria-label={`Move ${d.kind === 'jd' ? 'Job Description' : `document ${i + 2}`} down`} title="Move down" style={{ padding: '6px 9px' }}><ArrowDown size={13} /></button>
-              {d.kind !== 'jd' && (
-                <button type="button" className="secondary-btn" onClick={() => setOfferDocs(list => list.filter((_, j) => j !== i))}
-                  aria-label={`Remove document ${i + 2}`} title="Remove" style={{ padding: '6px 9px' }}><Trash2 size={13} /></button>
-              )}
+      <h3 style={{ ...h2, marginTop: 30 }}>The Hiring Packet</h3>
+      <p style={lead}>Signed after the offer is accepted, with the packet for where the person is hired. A document here is added to that packet, or takes the place of one of its documents.</p>
+      <div role="list" aria-label="Sent with the hiring packet" style={{ borderTop: '1px solid var(--line)' }}>
+        {packet.length === 0 && <div style={{ ...rowStyle, ...muted, marginTop: 0, fontSize: 13 }}>Nothing extra - this role signs exactly what its place&apos;s packet holds.</div>}
+        {packet.map((d, i) => (
+          <div key={d.templateId} role="listitem" style={rowStyle}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={name}>{tplName(d.templateId)}</div>
+              {templates && <TemplateMeta t={byId[d.templateId]}
+                after={d.replaces ? ` - takes the place of ${tplName(d.replaces)}` : ' - added after the packet\'s own documents'} />}
             </div>
-          ))}
-          <div>
-            <button type="button" className="secondary-btn" onClick={() => setOfferDocs(list => [...list, { kind: 'doc', templateId: '' }])}
-              disabled={offerDocs.length >= 11} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={13} /> Add Document To The Offer</button>
+            <button type="button" className="secondary-btn" style={smallBtn} disabled={!byId[d.templateId]}
+              onClick={() => setSheet({ packetAt: i })}>Change</button>
+            <Remove label={tplName(d.templateId)} onClick={() => savePacket(packet.filter((_, j) => j !== i), `${tplName(d.templateId)} taken off the packet.`)} />
           </div>
-        </div>
-      )}
+        ))}
+      </div>
+      <button type="button" className="secondary-btn" style={{ ...smallBtn, marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        onClick={() => setSheet('packet')} aria-label="Add a Document to the Hiring Packet"><Plus size={13} /> Add a Document</button>
 
-      <div style={{ ...lbl, marginTop: 20 }}>Sent With The Hiring Packet</div>
-      <div style={hint}>
-        Documents only this role signs - for example its own confidentiality agreement. They go out with whatever packet the person is hired with
-        (California, Texas, India...). Replaces swaps out one of the packet&apos;s documents; otherwise the document is added after the packet&apos;s own.
-      </div>
-      {templates === null ? <div style={{ marginTop: 10 }}><Spinner size={16} /></div> : (
-        <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-          {docs.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>None - this role signs exactly what its place&apos;s packet holds.</div>}
-          {docs.map((d, i) => (
-            <div key={i} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: 10, border: '1px solid var(--line)', borderRadius: 8 }}>
-              <FileText size={15} style={{ color: 'var(--pine)', flexShrink: 0 }} />
-              <select aria-label="Role document" className="form-input" style={{ flex: '2 1 200px', minWidth: 0 }} value={d.templateId}
-                onChange={e => setDoc(i, { templateId: e.target.value })}>
-                <option value="">- pick a document -</option>
-                {(templates || []).filter(t => t.id === d.templateId || !docs.some(x => x.templateId === t.id)).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                {d.templateId && !byId[d.templateId] && <option value={d.templateId}>A template that is not active</option>}
-              </select>
-              <select aria-label="Replaces" className="form-input" style={{ flex: '1 1 180px', minWidth: 0 }} value={d.replaces}
-                onChange={e => setDoc(i, { replaces: e.target.value })}>
-                <option value="">Added To The Packet</option>
-                {(templates || []).filter(t => t.id !== d.templateId).map(t => <option key={t.id} value={t.id}>Replaces {t.name}</option>)}
-              </select>
-              <button type="button" className="secondary-btn" onClick={() => setDocs(list => list.filter((_, j) => j !== i))}
-                aria-label="Remove role document" title="Remove" style={{ padding: '6px 9px' }}><Trash2 size={13} /></button>
-            </div>
-          ))}
-          <div>
-            <button type="button" className="secondary-btn" onClick={() => setDocs(list => [...list, { templateId: '', replaces: '' }])}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={13} /> Add Document</button>
-          </div>
-        </div>
+      {sheet === 'jd' && <JobDescriptionSheet role={role} templates={templates} onSaved={saved} toastOk={toastOk} toastErr={toastErr} onClose={() => setSheet(null)} />}
+      {sheet === 'offer' && (
+        <TemplatePicker title="Add a Document to the Offer" subtitle={`${role.name} - it goes out after the documents already in the offer.`}
+          templates={templates} takenIds={offerIds} takenWhy="already in the offer"
+          extra={hasJd ? [] : [{ key: 'jd', label: 'Job Description', hint: 'The role\'s own, with the page they tick to say they read it', onAdd: addJd }]}
+          onClose={() => setSheet(null)}
+          onAdd={(t) => { setSheet(null); saveOffer([...offer, { kind: 'doc', templateId: t.id }], `${t.name} added to the offer.`); }} />
       )}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-        <button type="button" className="primary-btn" onClick={save} disabled={!dirty || busy}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: !dirty || busy ? 0.6 : 1 }}>
-          {busy ? <Spinner size={13} /> : <Save size={13} />} Save
-        </button>
-      </div>
+      {(sheet === 'packet' || sheet?.packetAt !== undefined) && (() => {
+        const at = sheet === 'packet' ? -1 : sheet.packetAt;
+        const row = packet[at];
+        return (
+          <TemplatePicker title={row ? tplName(row.templateId) : 'Add a Document to the Hiring Packet'}
+            subtitle={`${role.name} - signed with whatever packet the person is hired with.`}
+            templates={templates} takenIds={packetIds} takenWhy="already in the packet" askPlace
+            start={row ? { t: byId[row.templateId], replaces: row.replaces } : null}
+            onClose={() => setSheet(null)}
+            onAdd={(t, replaces) => {
+              setSheet(null);
+              const entry = { templateId: t.id, replaces };
+              savePacket(row ? packet.map((x, j) => (j === at ? entry : x)) : [...packet, entry], row ? 'Saved.' : `${t.name} added to the packet.`);
+            }} />
+        );
+      })()}
+      {sheet?.preview && (
+        <Modal title={sheet.preview.title} onClose={() => setSheet(null)}>
+          <div className="nx-fill" style={{ display: 'flex', flexDirection: 'column' }}>
+            <PdfPreview label={`Preview of ${sheet.preview.title}`} load={sheet.preview.load} />
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
