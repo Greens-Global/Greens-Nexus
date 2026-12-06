@@ -25,6 +25,7 @@ import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
 import { Avatar, Modal, DateField, usePeople, useIsMobile } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
 import AwayHint from '../components/AwayHint';
+import DiscussInTeams from '../components/DiscussInTeams';
 import AnchoredMenu from '../components/AnchoredMenu';
 import HoldButton from '../ui/HoldButton';
 import { formatDate } from '../lib/datetime';
@@ -1403,6 +1404,16 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           <button type="button" role="menuitem" className="tks-menu-row" onClick={copyLink}>
             {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />} {copied ? 'Link Copied' : 'Copy Link'}
           </button>
+          {/* Discuss in Teams (Neil, 12/05/2026): one Teams chat with the
+              people on the ticket - whoever asked, whoever has it and its
+              collaborators - named after the ticket, its link already typed.
+              Never on Ask HR: a confidential request stays out of Teams. */}
+          {!confidential && (
+            <DiscussInTeams role="menuitem" className="tks-menu-row" iconSize={15} personById={personById} myEmail={myEmail} nameOf={nameOf}
+              emails={[t.requesterId, v.assigneeId, ...(v.watcherIds || [])]}
+              topic={[ticketNo(t.code), v.subject].filter(Boolean).join(' ')} link={`${window.location.origin}/support?ticket=${t.id}`}
+              onOpen={() => setMenuOpen(false)} />
+          )}
           {canEscalate && (
             <button type="button" role="menuitem" className="tks-menu-row" title="Alert the department head this ticket needs instant care"
               onClick={() => { setMenuOpen(false); escalate(); }}>

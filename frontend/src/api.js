@@ -1737,6 +1737,9 @@ export const api = {
   timeOffProofSeen:  (id, data)  => req(`/timeclock/timeoff/${id}/proof-seen`, { method: 'POST', body: JSON.stringify(data) }),
   timeOffApprovalGet: (company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
   timeOffApprovalSet: (body, company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
+  // Time Off in Outlook (12/05/2026): one switch, layered per company, off by default.
+  timeOffOutlookGet: (company = '') => req(`/timeclock/timeoff/outlook-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
+  timeOffOutlookSet: (body, company = '') => req(`/timeclock/timeoff/outlook-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   // Team Leave Calendar (Oct 27 2026): one month, scoped by the server.
   timeOffCalendar:   (month, company = '') => req(`/timeclock/timeoff/calendar?month=${month}${company ? `&company=${encodeURIComponent(company)}` : ''}`),
   timeBodRecord:     (data)      => req('/timeclock/bod', { method: 'POST', body: JSON.stringify(data) }),

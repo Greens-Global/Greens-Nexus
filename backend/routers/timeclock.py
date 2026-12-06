@@ -14517,6 +14517,39 @@ def set_timeoff_approval(body: TimeOffApprovalIn, company: str = "", user: dict 
     return _pay_rule_payload(db, _TIMEOFF_APPROVAL_KEY, _timeoff_approval_cfg(db, cid), cid, user)
 
 
+# ── Time off in Outlook (Neil, 12/05/2026, timeoff_calendar.py) ───────────
+# One switch, OFF until a company turns it on: approved time off shows on the
+# person's Outlook calendar as an all-day Out of Office event. Layered like
+# the approval rule above; the same people change it.
+
+@router.get("/timeoff/outlook-settings")
+def get_timeoff_outlook(company: str = "", user: dict = Depends(require_team_read), db: Session = Depends(get_db)):
+    import timeoff_calendar
+    cid = _pay_company(db, company, user)
+    return {**_pay_rule_payload(db, timeoff_calendar.SETTING_KEY, timeoff_calendar.setting(db, cid), cid, user),
+            "outlook": timeoff_calendar.status(db)}
+
+
+class TimeOffOutlookIn(BaseModel):
+    on: bool = False
+    reset: bool = False
+
+
+@router.put("/timeoff/outlook-settings")
+def set_timeoff_outlook(body: TimeOffOutlookIn, company: str = "", user: dict = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Administrators and Full HR - the same people who set how leave is approved."""
+    import timeoff_calendar
+    from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, level_for
+    me = (user.get("email") or "").strip().lower()
+    if not (level_for(me, db) >= _LEVELS["administrator"] or _module_level(me, "hr", db) >= _MODULE_LEVEL_RANK["full"]):
+        raise HTTPException(403, "Only an administrator or HR with Full access can change this.")
+    cid = _pay_company(db, company, user)
+    _save_pay_rule(db, timeoff_calendar.SETTING_KEY, {"on": bool(body.on)}, cid, body.reset, user)
+    return {**_pay_rule_payload(db, timeoff_calendar.SETTING_KEY, timeoff_calendar.setting(db, cid), cid, user),
+            "outlook": timeoff_calendar.status(db)}
+
+
 def _hr_level_recipients(db: Session, employee_email: str, actor: str) -> list:
     """Who hears that a request waits for HR: the company's HR contact; with
     none on file, the Global Admins. Never the employee or the actor."""
