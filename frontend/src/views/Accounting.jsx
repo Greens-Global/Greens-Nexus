@@ -8,7 +8,7 @@ import {
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
-import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
+import ModuleTabs, { ModuleActions, useNarrow } from '../components/ModuleTabs';
 import ModuleSearch from '../components/accounting/ModuleSearch';
 import { BarSearchSlotContext } from '../components/accounting/reportControls';
 import { dashDensityOf, useAccountingPrefs } from '../components/accounting/prefs';
@@ -380,6 +380,7 @@ export default function Accounting({ activeSub, onSubChange }) {
     return () => { alive = false; };
   }, []);
   const limited = !!access?.limited;
+  const narrow = useNarrow();
   // Oct 6: the person's Dashboard density (Overview > Density), on every Dashboard tab.
   const [prefs] = useAccountingPrefs();
   const dashDensity = dashDensityOf(prefs);
@@ -521,7 +522,12 @@ export default function Accounting({ activeSub, onSubChange }) {
               onSubmit={(text) => { clearTimeout(searchTimer.current); goSearch(text); }} />
           </div>
         );
-        return searchSlot ? createPortal(search, searchSlot) : <ModuleActions>{search}</ModuleActions>;
+        // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): a screen with no
+        // toolbar of its own keeps the search at the right end of the page line,
+        // never on a row by itself above it (the row pushed the line 46px down on
+        // eight screens). Phones and an entity's record page keep the actions row.
+        if (searchSlot) return createPortal(search, searchSlot);
+        return narrow || entityOf(sub) ? <ModuleActions>{search}</ModuleActions> : <div className="acct-line-search">{search}</div>;
       })()}
 
       {access && <ModuleTabs tabs={withBadges(tabs, counts, 'accounting')} active={menuKey(sub)} onChange={onSubChange} compactGroups />}

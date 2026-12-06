@@ -4,7 +4,7 @@ import { api } from '../../api';
 import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
 import Amount from './Amount';
-import { AccountsPicker, ColumnResizer, EntitiesPicker, ExportMenu, FiltersButton, PeriodStepper, control } from './reportControls';
+import { AccountsPicker, BarSearchSlot, ColumnResizer, EntitiesPicker, ExportMenu, FiltersButton, PeriodStepper, control } from './reportControls';
 import { POPOVER_DIMS, bookOptions, csvFileName, csvRows, downloadBlob, downloadCsv, entityText, lineQuery, periodText, setUserBooks } from './reportModel';
 import LinesPanel from './LinesPanel';
 import { useColumnWidths } from './tableHooks';
@@ -240,6 +240,8 @@ export default function ReportBuilder({ canPublish = true }) {
           <input type="checkbox" checked={config.showZero} onChange={(e) => patch({ showZero: e.target.checked })} /> Show Zero Balances
         </label>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+          {/* The ledger search docks on this row (12/06/2026, One Page Frame); Export stays last. */}
+          <BarSearchSlot />
           <button type="button" className="primary-btn" onClick={() => run()} disabled={running} style={small}>
             {running ? <Loader2 size={14} className="spin" /> : <Play size={14} />} Run
           </button>

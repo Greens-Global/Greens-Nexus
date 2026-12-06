@@ -11323,6 +11323,24 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-page-line svg { flex: none; opacity: 0.6; }
 /* Phones: the line is in the flow and wraps, so a long name ("Income Statement - Year to Date vs. Prior Year") is read whole. */
 @media (max-width: 640px) { .acct-page-line { margin: 0 0 8px; height: auto; flex-wrap: wrap; white-space: normal; } }
+/* One page frame (12/06/2026, Accounting UI pass step 1). The ledger search on
+   a screen with no toolbar of its own sits at the right end of the page line
+   (in the page's top padding, so nothing moves) - never on a row by itself. */
+.acct-module { position: relative; }
+.acct-line-search { position: absolute; right: 0; top: -7px; height: 30px; display: flex; align-items: center; z-index: 2; }
+@media (max-width: 1366px) { .acct-line-search { top: -6px; } }
+/* Sub-tabs inside an Accounting screen: plain words, the open one underlined
+   (Neil, 12/02/2026, on Loans: "no filled pills"). `.acct-tabs-row` puts the
+   screen's buttons at the right end of the same line. */
+.acct-tabs { display: flex; }
+.acct-tabs button { border: none; background: none; padding: 6px 0; margin-right: 22px; font: inherit; font-size: 14px; color: var(--text-secondary); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.acct-tabs button:hover { color: var(--text-primary); }
+.acct-tabs button[aria-selected="true"] { color: var(--text-primary); font-weight: 600; border-bottom-color: var(--wk-brand, #2b45e1); }
+.acct-tabs-row { display: flex; align-items: flex-end; gap: 12px; border-bottom: 1px solid var(--border-color); min-width: 0; }
+.acct-tabs-row > .acct-tabs { flex: 1; min-width: 0; margin-bottom: -1px; }
+.acct-tabs-row > .acct-tabs-lead { flex: 1; min-width: 0; margin: 0; padding: 6px 0 8px; font-size: 13px; color: var(--text-muted); }
+.acct-tabs-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-bottom: 6px; }
+@media (max-width: 640px) { .acct-tabs-row { flex-wrap: wrap; align-items: center; } .acct-tabs-row > .acct-tabs, .acct-tabs-row > .acct-tabs-lead { flex-basis: 100%; } }
 /* Phones: Packages' list and form stack (11/11/2026) - the inline grids beside each other cut the form off at 390px. */
 @media (max-width: 640px) { .acct-packages, .acct-packages-form { grid-template-columns: 1fr !important; } }
 
