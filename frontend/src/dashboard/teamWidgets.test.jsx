@@ -7,7 +7,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 
 const apiMock = vi.hoisted(() => ({
   getTaskTickets: vi.fn(), getMyTicketAccess: vi.fn(), timeExceptions: vi.fn(), getPeopleDirectory: vi.fn(),
-  timeOffList: vi.fn(), getPurchaseRequests: vi.fn(),
+  timeOffList: vi.fn(), getRequisitions: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMock }));
 // `role` is mutable per test: an administrator by default (opens the Tickets
@@ -39,7 +39,7 @@ beforeEach(() => {
   apiMock.timeExceptions.mockResolvedValue([]);
   apiMock.getPeopleDirectory.mockResolvedValue([]);
   apiMock.timeOffList.mockResolvedValue([]);
-  apiMock.getPurchaseRequests.mockResolvedValue([]);
+  apiMock.getRequisitions.mockResolvedValue([]);
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -170,24 +170,30 @@ describe('Out Today', () => {
 });
 
 describe('Pending Purchases', () => {
-  it('keeps pending rows, totals cost by quantity, biggest first', () => {
+  // The real purchase requests (GET /requisitions) since 12/05/2026 - not the old table.
+  const req = (over) => ({ id: 1, item: 'Monitors', employee_name: 'Ana Lopez', employee_dept: 'IT', vendor_name: 'Dell', quantity: 4,
+    est_amount: '1200.00', status: 'pending_manager', created_at: '2026-12-01T10:00:00Z', ...over });
+
+  it('keeps what waits on a manager, shows the expected cost where one was given, biggest first', () => {
     const rows = purchaseRows([
-      { id: 1, item: 'Monitors', vendor: 'Dell', cost: 300, qty: 4, dept: 'IT', status: 'pending' },
-      { id: 2, item: 'Chairs', vendor: '', cost: 250, qty: 1, dept: 'Ops', status: 'pending' },
-      { id: 3, item: 'Approved', cost: 999, qty: 1, dept: 'Ops', status: 'approved' },
+      req({ id: 2, item: 'Chairs', vendor_name: '', est_amount: '', quantity: 1, employee_dept: 'Ops' }),
+      req(),
+      req({ id: 3, item: 'Approved', status: 'manager_approved' }),
     ]);
     expect(rows.map(r => r.title)).toEqual(['Monitors', 'Chairs']);
     expect(rows[0].statusLabel).toBe('$1,200');
-    expect(rows[0].meta).toBe('IT · Dell · qty 4');
+    expect(rows[0].meta).toBe('Ana Lopez · IT · Dell · qty 4');
+    expect(rows[1].statusLabel).toBe('');
+    expect(rows[1].meta).toBe('Ana Lopez · Ops');
   });
 
   it('renders the header total and the empty state', async () => {
-    apiMock.getPurchaseRequests.mockResolvedValue([{ id: 1, item: 'Monitors', vendor: 'Dell', cost: 300, qty: 4, dept: 'IT', status: 'pending' }]);
+    apiMock.getRequisitions.mockResolvedValue([req(), req({ id: 2, item: 'Chairs', est_amount: '' })]);
     const { unmount } = render(<PendingPurchasesWidget />);
     expect(await screen.findByText('Monitors')).toBeTruthy();
-    expect(screen.getByText('1 pending · $1,200')).toBeTruthy();
+    expect(screen.getByText('2 pending · $1,200 expected')).toBeTruthy();
     unmount();
-    apiMock.getPurchaseRequests.mockResolvedValue([]);
+    apiMock.getRequisitions.mockResolvedValue([]);
     render(<PendingPurchasesWidget />);
     expect(await screen.findByText('No pending purchase requests.')).toBeTruthy();
   });
@@ -239,7 +245,7 @@ describe('errors and hidden rows', () => {
   });
 
   it('Pending Purchases: shows ten, then "+2 more pending" that opens Purchase Requests', async () => {
-    apiMock.getPurchaseRequests.mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({ id: i + 1, item: `Item ${i + 1}`, cost: 100 - i, qty: 1, dept: 'IT', status: 'pending' })));
+    apiMock.getRequisitions.mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({ id: i + 1, item: `Item ${i + 1}`, est_amount: String(100 - i), quantity: 1, employee_dept: 'IT', status: 'pending_manager' })));
     const n = navs();
     render(<PendingPurchasesWidget />);
     expect(await screen.findByText('Item 10')).toBeTruthy();

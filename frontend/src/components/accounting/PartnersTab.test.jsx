@@ -442,3 +442,30 @@ describe('PartnersTab - the 10/23 call', () => {
     expect(api.getAccountingPartners).toHaveBeenCalledTimes(1);
   });
 });
+
+// One Record Reference (12/05/2026): a vendor opened from a [[ link, header
+// search or another module's row lands on its record here.
+describe('PartnersTab - a vendor asked for from somewhere else', () => {
+  it('opens the record a note was left for while the screen was loading', async () => {
+    const { setPendingOpen } = await import('../../lib/pendingOpen');
+    setPendingOpen('accounting-vendor', 'V00013');
+    render(<PartnersTab />);
+    await waitFor(() => expect(api.getAccountingPartnerRecord).toHaveBeenCalledWith('vendor', 'V00013'));
+  });
+
+  it('opens the record when the event arrives with the screen already open', async () => {
+    render(<PartnersTab />);
+    await screen.findByText('Acme Plumbing');
+    expect(api.getAccountingPartnerRecord).not.toHaveBeenCalled();
+    window.dispatchEvent(new CustomEvent('nexus:open-vendor', { detail: { id: 'V00012' } }));
+    await waitFor(() => expect(api.getAccountingPartnerRecord).toHaveBeenCalledWith('vendor', 'V00012'));
+  });
+
+  it('says so, and opens nothing, for a vendor that is not on the list', async () => {
+    render(<PartnersTab />);
+    await screen.findByText('Acme Plumbing');
+    window.dispatchEvent(new CustomEvent('nexus:open-vendor', { detail: { id: 'V99999' } }));
+    expect(await screen.findByText('Vendor V99999 is not on the list you can open.')).toBeTruthy();
+    expect(api.getAccountingPartnerRecord).not.toHaveBeenCalled();
+  });
+});

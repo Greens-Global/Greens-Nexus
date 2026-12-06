@@ -242,6 +242,15 @@ class NexusSignFlowTests(unittest.TestCase):
         self.assertTrue(req.final_pdf_path)
         self.assertTrue(req.final_sha256)
         self.assertTrue(req.certificate_html)
+        # Workflows hears it once, from the one place an envelope completes (12/05/2026).
+        db = database.SessionLocal()
+        try:
+            heard = (db.query(models.WorkflowEvent).filter(models.WorkflowEvent.key == "envelope.signed",
+                                                           models.WorkflowEvent.subject_id == rid).all())
+            self.assertEqual(len(heard), 1)
+            self.assertEqual(heard[0].payload["subject"]["status"], "completed")
+        finally:
+            db.close()
 
     def test_the_certificate_states_what_actually_happened(self):
         rid, token, email = self._send(filename="Master Services Agreement.pdf")

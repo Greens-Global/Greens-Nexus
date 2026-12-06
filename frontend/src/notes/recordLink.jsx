@@ -1,5 +1,6 @@
 // Record Links (Neil, 11/06/2026): type [[ in a note to link any Nexus record -
-// another note or board, a task, a ticket, a construction job, a Knowledge Base page -
+// another note or board, a task, a ticket, a construction job, a Knowledge Base page,
+// a property, a facility, a person, a document, a vendor (lib/recordKinds.js) -
 // as a chip that opens it. Every record linked this way lists the note under
 // "Mentioned In" (components/MentionedIn.jsx, GET /notes/mentions).
 //
@@ -16,49 +17,14 @@
 import { useEffect, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
-import { StickyNote, SquareCheckBig, HardHat, BookOpen, LifeBuoy } from 'lucide-react';
-import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
-import { openTask } from './notesTasks';
-import { setPendingOpen } from '../lib/pendingOpen';
-import { safeRef } from '../lib/recordRef';
 import { personShort } from './notesModel';
+// The kinds, what each is called and how one opens are the ONE list in
+// lib/recordKinds.js (12/05/2026) - re-exported here for the editor's callers.
+import { RECORD_META, safeRef, splitRef, openRecord, findRecords } from '../lib/recordKinds';
 
-export const RECORD_KINDS = ['note', 'task', 'ticket', 'job', 'kb'];
-export { safeRef };
+export { safeRef, splitRef, RECORD_META, openRecord };
 const safeTitle = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 200) : '');
-export const splitRef = (ref) => {
-  const r = safeRef(ref);
-  if (!r) return { kind: '', id: '' };
-  const i = r.indexOf(':');
-  return { kind: r.slice(0, i), id: r.slice(i + 1) };
-};
-
-export const RECORD_META = {
-  note: { label: 'Note', icon: StickyNote },
-  board: { label: 'Board', icon: BoardIcon },
-  task: { label: 'Task', icon: SquareCheckBig },
-  ticket: { label: 'Ticket', icon: LifeBuoy },
-  job: { label: 'Job', icon: HardHat },
-  kb: { label: 'Knowledge Base', icon: BookOpen },
-};
-
-const navigate = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
-
-/** Open the record a link points at, the way the header search opens it. */
-export function openRecord(ref) {
-  const { kind, id } = splitRef(ref);
-  if (!kind) return;
-  if (kind === 'note') navigate('dashboard', `notes:${id}`);
-  else if (kind === 'task') openTask(id);
-  else if (kind === 'ticket') {
-    setPendingOpen('ticket', id);
-    window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: id } }));
-    navigate('tickets');
-  }
-  else if (kind === 'job') navigate('ops', `project:${id}`);
-  else if (kind === 'kb') navigate('sop', `page:${encodeURIComponent(id)}`);
-}
 
 function ChipView({ node }) {
   const ref = safeRef(node.attrs.ref);
@@ -121,12 +87,15 @@ export function useRecordSearch(query, excludeId = '') {
     let alive = true;
     const t = setTimeout(async () => {
       const wide = term.length >= 2;
-      const [notes, tasks, jobs, kb, tickets] = await Promise.all([
+      const [notes, tasks, jobs, kb, tickets, found] = await Promise.all([
         settle(() => api.notesList(term ? { q: term } : {})),
         wide ? settle(() => api.searchTaskModule(term, PER_KIND)) : null,
         wide ? settle(() => api.searchJobs(term, PER_KIND)) : null,
         wide ? settle(() => api.kbSearch(term, { limit: PER_KIND, log: false })) : null,
         wide ? settle(() => api.searchTickets(term, PER_KIND)) : null,
+        // Every kind the server finds by words (property, facility, person,
+        // document, vendor ...) - each inside its own module's access rule.
+        wide ? findRecords(term, undefined, PER_KIND) : null,
       ]);
       if (!alive) return;
       const rows = [];
@@ -140,6 +109,7 @@ export function useRecordSearch(query, excludeId = '') {
         .forEach((x) => rows.push({ key: `job:${x.id}`, kind: 'job', id: x.id, title: x.name || 'Untitled Job', detail: [x.code, x.address].filter(Boolean).join(' · ') }));
       (kb?.results || []).slice(0, PER_KIND)
         .forEach((x) => rows.push({ key: `kb:${x.id}`, kind: 'kb', id: x.id, title: x.title || 'Untitled Page', detail: [x.type_label, x.code].filter(Boolean).join(' · ') }));
+      (found || []).forEach((x) => rows.push({ key: x.key, kind: x.kind, id: x.id, title: x.title || `Untitled ${RECORD_META[x.kind].label}`, detail: x.detail || '' }));
       setState({ term, rows: rows.filter((r) => safeRef(`${r.kind === 'board' ? 'note' : r.kind}:${r.id}`)) });
     }, 160);
     return () => { alive = false; clearTimeout(t); };

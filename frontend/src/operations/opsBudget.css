@@ -45,7 +45,7 @@
 
 /* Summary */
 .ob-summary { display: flex; flex-direction: column; gap: 12px; }
-.ob-eyebrow { font: 600 12px/1 'Inter', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.ob-eyebrow { font: 600 12px/1 'Inter', sans-serif; color: var(--muted); }
 .ob-headline { margin: 0; font: 600 18px/1.4 'Inter', sans-serif; color: var(--ink); max-width: 72ch; }
 .ob-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .ob-list { border-radius: 12px; padding: 14px 16px; }
@@ -130,7 +130,7 @@
 .ob-table th.num, .ob-table td.num { text-align: right; }
 .ob-table tbody th[scope="row"] { font-weight: 400; text-align: left; color: var(--ink); }
 .ob-table .ob-rate th[scope="row"], .ob-table .ob-rate .ob-actual { font-weight: 700; }
-.ob-table .ob-group th { text-align: left; padding-top: 16px; font: 600 11px/1 'Inter', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: none; }
+.ob-table .ob-group th { text-align: left; padding-top: 16px; font: 600 11px/1 'Inter', sans-serif; color: var(--muted); background: none; }
 .ob-footer { margin: 0; }
 
 /* Upload dialog */

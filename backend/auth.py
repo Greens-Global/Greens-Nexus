@@ -309,8 +309,15 @@ def _external_record(email: str):
     from models import NexusEmployee
     db = SessionLocal()
     try:
-        emp = (db.query(NexusEmployee)
-               .filter(func.lower(NexusEmployee.work_email) == key).first())
+        rows = (db.query(NexusEmployee)
+                .filter(func.lower(NexusEmployee.work_email) == key).all())
+        emp = rows[0] if rows else None
+        # Someone who LEFT (12/05/2026): Offboard is the only thing that sets
+        # "offboarded", on the last day, and it ends their Nexus sessions - but
+        # nothing stopped the next Microsoft sign-in, which came back with the
+        # role and Access Groups they had. Only when EVERY People row for the
+        # address says so: a rehire's new row lets them in.
+        left = bool(rows) and all((r.status or "") == "offboarded" for r in rows)
     finally:
         db.close()
     if not emp:
@@ -319,7 +326,7 @@ def _external_record(email: str):
         rec = {"external": True, "status": emp.status or "active",
                "expires_at": (getattr(emp, "expires_at", "") or "").strip()}
     else:
-        rec = {"external": False}
+        rec = {"external": False, "left": left}
     _ext_cache[key] = (rec, time.time())
     return rec
 
@@ -428,6 +435,14 @@ def apply_external_policy(request: Request, user: dict) -> dict:
             detail="This account is not set up for Nexus. Ask your Greens Global contact to add you as an external user.")
 
     if not rec["external"]:
+        # A 403, never a 401: the app reads a 401 as a dead sign-in and would
+        # send them round Microsoft again (lib/session401.js).
+        # An Act As session already running on them is the actor's to end
+        # (act_as lists nobody who left), so only the person themselves.
+        if rec.get("left") and not user.get("real_email"):
+            raise HTTPException(
+                status_code=403,
+                detail="Your Nexus access ended when you left. Contact HR if this is a mistake.")
         return user
 
     # 'staged' (Neil, Aug 25: test accounts fully before releasing) is treated

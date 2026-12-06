@@ -1714,6 +1714,19 @@ def _run_migrations():
             "ALTER TABLE task_tickets ADD COLUMN handoff_note VARCHAR DEFAULT ''",
             "ALTER TABLE task_tickets ADD COLUMN handoff_by_email VARCHAR DEFAULT ''",
             "ALTER TABLE task_tickets ADD COLUMN handoff_at VARCHAR DEFAULT ''",
+            # A lease's property (One Place, 12/05/2026) - see the Postgres list.
+            "ALTER TABLE leases ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
+            # The record a task was made from (12/05/2026). models.Task.origin_ref.
+            "ALTER TABLE tasks ADD COLUMN origin_ref VARCHAR DEFAULT ''",
+            # One Vendor (12/05/2026): the VENDORID beside a typed vendor name; a
+            # purchase request's amount, vendor and property. routers/vendor_book.py.
+            "ALTER TABLE task_tickets ADD COLUMN maintenance_vendor_id VARCHAR DEFAULT ''",
+            "ALTER TABLE ticket_maintenance_records ADD COLUMN vendor_id VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN est_amount VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN vendor_name VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN vendor_id VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
+            "ALTER TABLE requisitions ADD COLUMN property_name VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4136,6 +4149,20 @@ def _run_migrations():
         # Approved time off on Outlook calendars (Neil, 12/05/2026) - a new
         # table: explicit RLS on top of the sweep. models.TimeOffCalendarEvent.
         "ALTER TABLE time_off_calendar_events ENABLE ROW LEVEL SECURITY",
+        # A lease's property in Asset Management (Neil, 12/05/2026, One Place):
+        # models.Lease.property_asset_id, place_links.property_for_lease.
+        "ALTER TABLE leases ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
+        # The record a task was made from (12/05/2026). models.Task.origin_ref.
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS origin_ref VARCHAR DEFAULT ''",
+        # One Vendor (12/05/2026): the VENDORID beside a typed vendor name; a
+        # purchase request's amount, vendor and property. routers/vendor_book.py.
+        "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS maintenance_vendor_id VARCHAR DEFAULT ''",
+        "ALTER TABLE ticket_maintenance_records ADD COLUMN IF NOT EXISTS vendor_id VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS est_amount VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS vendor_name VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS vendor_id VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
+        "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6391,3 +6418,15 @@ from routers import nexus_mcp as nexus_mcp_router  # noqa: E402 - new table nexu
 app.include_router(nexus_mcp_router.router)  # Nexus MCP: a person's own AI assistant reads Nexus as them; read only, off until NEXUS_MCP=true (11/30/2026)
 from routers import hr_handbook as hr_handbook_router  # noqa: E402 - no new table: one nexus_settings row
 app.include_router(hr_handbook_router.router)  # Settings > Hiring & Onboarding > Employee Handbook: the link California employees open from My Documents (Neil, 12/02/2026)
+from routers import place_connections as place_connections_router  # noqa: E402 - no new table: connections live on the property's own row
+app.include_router(place_connections_router.router)  # Settings > Companies > Property Connections: which property each Cubby facility, work site and deal is (Neil, 12/05/2026, One Place)
+app.include_router(place_connections_router.place_router)  # GET /property-assets/{id}/place: the property page's place lines (One Place, merge 2)
+app.include_router(place_connections_router.ops_place_router)  # GET /facility-ops/places: a facility's way out of Operations (One Place, merge 3)
+from routers import records as records_router  # noqa: E402 - no table: reads over record_kinds.py
+app.include_router(records_router.router)  # GET /records/search, /records/resolve: the one list of record kinds (Neil, 12/05/2026, One Record Reference)
+from routers import vendor_book as vendor_book_router  # noqa: E402 - no table: Intacct's vendors for the pickers
+app.include_router(vendor_book_router.router)  # GET /vendor-book/find, /papers, /{id}/work: one vendor picker for tickets, properties and purchase requests (Neil, 12/05/2026, One Vendor)
+from routers import person_holds as person_holds_router  # noqa: E402 - no table: reads over person_holds.py
+app.include_router(person_holds_router.router)  # GET /person-holds/{id}, /me, /away: one list of what a person holds (Neil, 12/05/2026, One Person)
+from routers import hr_handover as hr_handover_router  # noqa: E402 - no new table: one nexus_settings row
+app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)

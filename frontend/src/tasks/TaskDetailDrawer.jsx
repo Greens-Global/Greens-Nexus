@@ -57,6 +57,7 @@ import { isWebLink } from './webLinks';
 import { shareRules, mayOpenUp } from './shareRules';
 import { ticketNo } from '../tickets/ticketMeta';
 import MentionedIn from '../components/MentionedIn';
+import FromRecord from '../components/FromRecord';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { Spinner, LoadingState } from '../components/AsyncState';
 import { recurrenceLabel } from './recurrence';
@@ -73,6 +74,7 @@ import { FieldHistoryContext, useHistoryCtx } from './fieldHistoryContext';
 import { groupFieldChanges, historyFieldName } from './fieldHistory';
 import { STOP_VOICE_FIRST } from '../lib/voice';
 import LocalTimeHint from '../components/LocalTimeHint';
+import AwayHint from '../components/AwayHint';
 
 // A box someone types in - what Escape is looked at against (the drawer below).
 const TYPING_BOX = 'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
@@ -1564,6 +1566,12 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
       {task.cubbyTaskId && (
         <Row label="From Cubby"><CubbyLink taskId={task.id} /></Row>
       )}
+      {/* The record it was made from - a Knowledge Base page, a form entry, a recurring
+          expense (One Record Reference, 12/05/2026). Only for someone who may open it. */}
+      {task.originRef && (
+        <FromRecord refKey={task.originRef} onOpened={onLeaveForJob}
+          frame={(body) => <Row label="From">{body}</Row>} />
+      )}
       {/* The construction Job whose task project this is (Neil, 11/03/2026). */}
       {task.projectId && <JobRow projectId={task.projectId} onLeave={onLeaveForJob} />}
       {/* Same column and gap as the tab body, so locking moves nothing. */}
@@ -1576,6 +1584,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
             onChange={(list) => patch({ assigneeIds: list })} placeholder="Unassigned" />
           {/* "It is 9:40 PM for Priya" - only when it is outside their hours (11/13/2026). */}
           <LocalTimeHint emails={taskAssignees(task)} me={myEmail} />
+          <AwayHint emails={taskAssignees(task)} due={task.completed ? '' : task.dueOn} me={myEmail} />
           {/* Message / Call each assignee on Teams (Frontline Reach, 11/02/2026):
               the first name before each pair, so three assignees are not six
               identical icons; only people in Nexus People, never yourself. */}

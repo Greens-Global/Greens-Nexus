@@ -462,6 +462,8 @@ export function taskDefaults(entry, { today = new Date(), assignees = [] } = {})
     ...(assignees.length ? { assigneeIds: assignees } : {}),
     dueOn,
     priority: 'medium',
+    // The task's From line (One Record Reference, 12/05/2026): the expense it is about.
+    ...(line.id ? { originRef: `expense:${line.id}` } : {}),
   };
 }
 

@@ -69,7 +69,7 @@ const TAB_NAMES = {
   hr: { 'hr-time': 'Time', 'hr-people': 'People' },
   accounting: { partners: 'Partners' },
   support: { kb: 'Knowledge Base', open: 'My Tickets' },
-  dashboard: { announcements: 'Announcements' },
+  dashboard: { approvals: 'Approvals' },   // announcements to acknowledge are in Approvals (12/05/2026)
   workflows: { overview: 'Needs Attention' },   // Oct 28 2026: paused by the system + approvals waiting on me
 };
 export function countDetail(c, view) {

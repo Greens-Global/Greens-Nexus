@@ -29,6 +29,7 @@ from auth import require_module_grant, scoped_ids
 from property_links import can_see_private, viewable
 from models import PropertyAsset, PropertyRecord, PropertyActivityLog, PropertyWorkspaceMeta
 from asset_geocode import place_from_link
+import place_links
 
 router = APIRouter(tags=["Asset Management"])
 
@@ -830,6 +831,9 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
     company_scope = _Scope(db, user)
     may_repin = may_repin_egnyte(db, user)
     fill = _FillRevs(db)
+    # One Place (12/05/2026): which property holds which Cubby facility and
+    # work site, kept in step with every row this batch takes.
+    places = place_links.Batch(db, user)
     conflicts: List[str] = []
     refused: List[Dict[str, Any]] = []   # rows the server would not take: {id, status, message}
     refused_new: set = set()             # new assets refused - their records in this batch wait with them
@@ -898,7 +902,8 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
                 row[_COMPANY_KEY] = filled
         payload = _strip_rev(row)
         why = (_check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
-               or place_from_link(payload, (existing.payload or {}) if existing is not None else None))
+               or place_from_link(payload, (existing.payload or {}) if existing is not None else None)
+               or place_links.check_row(db, places, pid, existing, payload))
         if why:
             refused.append({"id": pid, "status": why[0], "message": why[1]})
             if existing is None:

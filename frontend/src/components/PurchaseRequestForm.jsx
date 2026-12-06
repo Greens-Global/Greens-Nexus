@@ -8,12 +8,16 @@ import { useRequisitions } from '../contexts/RequisitionContext';
 import { cleanName } from '../lib/utils';
 import { usePeopleDirectory, useItemApprovers } from '../lib/queries';
 import JobTagSelect from './JobTagSelect';
+import VendorPick from './VendorPick';
+import { api } from '../api';
 
 const ITEMS = ['Laptop','PC','Monitors','Speakers','Headset','Mouse','Keyboard','Battery Backup','Webcam','Safety Vest','Safety Helmet','Hand Tools','Power Tools','Nametag','Uniforms','Keys & Key Sets','Tablet','Phone'];
 const OTHER_ITEM = '__other__';
 const DEPTS = ['Operations','Accounting','IT Support','Real Estate','Marketing','Admin','Construction'];
 
-const FL = { fontSize: 12, fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 6, letterSpacing: '.04em' };
+// Labels are weight, never capitals (Neil, 11/17/2026).
+const FL = { fontSize: 12, fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 6 };
+const OPT = <span style={{ fontWeight: 400 }}> (optional)</span>;
 
 /** `onSubmitted()` runs once the backend has accepted the request. */
 export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
@@ -30,6 +34,19 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
   const [reason,       setReason]       = useState('');
   const [refLink,      setRefLink]      = useState('');
   const [jobId,        setJobId]        = useState('');   // optional construction job (plan phase 4)
+  // What it should cost, who from and where (Neil, 12/05/2026) - each optional.
+  const [amount,       setAmount]       = useState('');
+  const [vendor,       setVendor]       = useState({ name: '', vendorId: '' });
+  const [propertyId,   setPropertyId]   = useState('');
+  const [properties,   setProperties]   = useState([]);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.getTicketProperties?.())
+      .then((r) => { if (live) setProperties(Array.isArray(r?.properties) ? r.properties : []); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const amountBad = amount.trim() !== '' && !/^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(amount.trim());
   const [submitError,  setSubmitError]  = useState('');   // P0-6: shown when the submit actually fails
   const [submitting,   setSubmitting]   = useState(false);
   const { data: directory = [] } = usePeopleDirectory();   // shared cache across all pickers
@@ -57,7 +74,7 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
        || (behalfByName.length === 1 ? behalfByName[0] : null))
     : null;
   const approver      = approvers.find(a => a.email === approverEmail) || null;
-  const canSubmit     = resolvedItem && employeeName && reason.trim() && approver && (forSelf || behalfMatch);
+  const canSubmit     = resolvedItem && employeeName && reason.trim() && approver && (forSelf || behalfMatch) && !amountBad;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -77,9 +94,11 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
         employeeEmail: forSelf ? '' : behalfMatch?.email || '',
         approverEmail: approver.email,
         jobId,
+        estAmount: amount.trim(), vendorName: vendor.name.trim(), vendorId: vendor.name.trim() ? vendor.vendorId : '', propertyAssetId: propertyId,
       });
       try { localStorage.setItem('nexus-approver-email', approver.email); } catch { /* ignore */ }
       setItem(''); setCustomItem(''); setQty(1); setDept('Operations'); setReason(''); setRefLink(''); setJobId('');
+      setAmount(''); setVendor({ name: '', vendorId: '' }); setPropertyId('');
       setForSelf(true); setBehalfName('');
       onSubmitted?.();
     } catch (err) {
@@ -97,7 +116,7 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
 
       {/* Who is this for */}
       <div style={{ marginBottom:20 }}>
-        <label style={FL}>WHO IS THIS REQUEST FOR?</label>
+        <label style={FL}>Who Is This Request For?</label>
         <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
           <button type="button" onClick={() => setForSelf(true)}
             style={{ display:'inline-flex', alignItems:'center', gap:7, padding:'8px 16px', borderRadius:10,
@@ -143,7 +162,7 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
       {/* Item + qty + dept */}
       <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))', gap:16, marginBottom:20 }}>
         <div>
-          <label style={FL} htmlFor="pr-item">WHAT DO YOU NEED? <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
+          <label style={FL} htmlFor="pr-item">What Do You Need? <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
           <select id="pr-item" className="form-select" style={{ width:'100%' }} required value={item} onChange={e => setItem(e.target.value)}>
             <option value="" disabled>Select an item…</option>
             {ITEMS.map(i => <option key={i}>{i}</option>)}
@@ -156,12 +175,12 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
           )}
         </div>
         <div>
-          <label style={FL} htmlFor="pr-qty">QUANTITY <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
+          <label style={FL} htmlFor="pr-qty">Quantity <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
           <input id="pr-qty" type="number" className="form-input" style={{ width:'100%' }} min="1" required
             value={qty} onChange={e => setQty(e.target.value)} />
         </div>
         <div>
-          <label style={FL} htmlFor="pr-dept">DEPARTMENT</label>
+          <label style={FL} htmlFor="pr-dept">Department</label>
           <select id="pr-dept" className="form-select" style={{ width:'100%' }} value={dept} onChange={e => setDept(e.target.value)}>
             {DEPTS.map(d => <option key={d}>{d}</option>)}
           </select>
@@ -170,7 +189,7 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
 
       {/* Reason */}
       <div className="nx-fill" style={{ marginBottom:20 }}>
-        <label style={FL} htmlFor="pr-reason">REASON / JUSTIFICATION <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
+        <label style={FL} htmlFor="pr-reason">Reason / Justification <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
         <textarea id="pr-reason" className="form-input" rows={4} required
           placeholder="Give the approver enough detail to say yes - what is it for, why now, any specs that matter…"
           value={reason} onChange={e => setReason(e.target.value)}
@@ -179,7 +198,7 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
 
       {/* Who should approve - only the picked manager is notified */}
       <div style={{ marginBottom:20 }}>
-        <label style={FL} htmlFor="pr-approver">WHO SHOULD APPROVE THIS? <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
+        <label style={FL} htmlFor="pr-approver">Who Should Approve This? <span style={{ color:'hsl(var(--color-red))' }}>*</span></label>
         <select id="pr-approver" className="form-select" style={{ width:'100%', maxWidth:380 }} required
           value={approverEmail} onChange={e => setApproverEmail(e.target.value)}>
           <option value="">- select a manager -</option>
@@ -192,13 +211,37 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
 
       {/* The construction job it is for - only for people on a job */}
       <div style={{ marginBottom:20 }}>
-        <JobTagSelect id="pr-job" value={jobId} onChange={setJobId} label="JOB (OPTIONAL)" labelStyle={FL}
+        <JobTagSelect id="pr-job" value={jobId} onChange={setJobId} label="Job (Optional)" labelStyle={FL}
           style={{ width:'100%', maxWidth:380 }} hint="Pick the job this is for - it shows on the job's Money tab." />
+      </div>
+
+      {/* What it should cost, who from and where - each optional */}
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))', gap:16, marginBottom:20 }}>
+        <div>
+          <label style={FL} htmlFor="pr-amount">Expected Cost{OPT}</label>
+          <input id="pr-amount" className="form-input" style={{ width:'100%', ...(amountBad ? { borderColor:'hsl(var(--color-red))' } : null) }}
+            inputMode="decimal" placeholder="$0.00" value={amount} onChange={e => setAmount(e.target.value)} />
+          {amountBad && <p role="alert" style={{ fontSize:12, color:'hsl(var(--color-red))', margin:'6px 0 0' }}>An amount like 1250.50</p>}
+        </div>
+        <div>
+          <label style={FL} htmlFor="pr-vendor">Vendor{OPT}</label>
+          <VendorPick id="pr-vendor" className="form-input" style={{ width:'100%' }} placeholder="Who it would be bought from"
+            name={vendor.name} vendorId={vendor.vendorId} onChange={setVendor} />
+        </div>
+        {properties.length > 0 && (
+          <div>
+            <label style={FL} htmlFor="pr-property">Property{OPT}</label>
+            <select id="pr-property" className="form-select" style={{ width:'100%' }} value={propertyId} onChange={e => setPropertyId(e.target.value)}>
+              <option value="">No Property</option>
+              {properties.map(pr => <option key={pr.id} value={pr.id}>{pr.parentName ? `${pr.parentName} - ${pr.name}` : pr.name}</option>)}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Reference link */}
       <div style={{ marginBottom:24 }}>
-        <label style={FL} htmlFor="pr-ref"><Link2 size={11} style={{ display:'inline', verticalAlign:'-1px', marginRight:4 }} />REFERENCE LINK <span style={{ fontSize:11, fontWeight:400 }}>(optional - product page, quote, or spec sheet)</span></label>
+        <label style={FL} htmlFor="pr-ref"><Link2 size={11} style={{ display:'inline', verticalAlign:'-1px', marginRight:4 }} />Reference Link <span style={{ fontSize:11, fontWeight:400 }}>(optional - product page, quote, or spec sheet)</span></label>
         <input id="pr-ref" type="url" className="form-input" style={{ width:'100%' }}
           placeholder="https://…" value={refLink} onChange={e => setRefLink(e.target.value)} />
       </div>

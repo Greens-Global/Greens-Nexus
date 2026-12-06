@@ -106,7 +106,21 @@ function useUnitTenant(propertyId, unit) {
   return key && tenant.key === key ? tenant.name : '';
 }
 
-export function TicketPropertyDetail({ v, canEdit = false, stage, style }) {
+/** The other open tickets at a ticket's property, from the tickets this
+ * person already holds (TasksContext) - never a new read, so it shows
+ * nothing they could not already open. Newest first. */
+export function alsoOpenHere(v, tickets = []) {
+  if (!v?.propertyAssetId) return [];
+  return tickets.filter((x) => x && x.id !== v.id && x.propertyAssetId === v.propertyAssetId
+    && !['resolved', 'closed'].includes(x.status) && !x.confidentialDesk)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+}
+
+const ALSO_SHOWN = 3;
+
+/** `others` (alsoOpenHere) adds one quiet line under the property: what else
+ * is open there, each a way in (the integration pass, 12/05/2026). */
+export function TicketPropertyDetail({ v, canEdit = false, stage, style, others = [], onOpenTicket }) {
   const units = usePropertyUnits(v?.propertyAssetId || null);
   const tenant = useUnitTenant(v?.propertyAssetId, v?.propertyUnit);
   if (!v?.propertyAssetId) return null;
@@ -125,6 +139,20 @@ export function TicketPropertyDetail({ v, canEdit = false, stage, style }) {
         style={{ border: 'none', background: 'none', padding: 0, marginTop: 6, cursor: 'pointer', color: NX.blueInk, fontSize: 13, fontWeight: 600 }}>
         View Property{v.propertyName ? ` - ${v.propertyName}` : ''} {'↗'}
       </button>
+      {others.length > 0 && (
+        <div data-also-open="" style={{ fontSize: 13, color: NX.ink, marginTop: 8, lineHeight: 1.5 }}>
+          <span style={{ color: NX.faint }}>Also open here:</span>{' '}
+          {others.slice(0, ALSO_SHOWN).map((x, i) => (
+            <span key={x.id}>{i > 0 && ', '}
+              <button type="button" onClick={() => onOpenTicket?.(x.id)} title={x.subject || ''}
+                style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: NX.blueInk, fontSize: 13, fontFamily: 'inherit', textAlign: 'left' }}>
+                {x.code ? `${x.code} ` : ''}{x.subject || 'Ticket'}
+              </button>
+            </span>
+          ))}
+          {others.length > ALSO_SHOWN && <span style={{ color: NX.faint }}> and {others.length - ALSO_SHOWN} more</span>}
+        </div>
+      )}
     </div>
   );
 }
