@@ -4070,6 +4070,10 @@ api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/invest
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
 api.nexusMcpTokenCreate = (label, canWrite = false) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label, can_write: canWrite }) });
 api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+// Nexus MCP sign-in (12/07/2026): the Allow page (/connect-ai) and the apps a person connected.
+api.nexusMcpOauthRequest = (reqToken) => req(`/nexus-mcp/oauth/request?req=${encodeURIComponent(reqToken)}`);
+api.nexusMcpOauthApprove = (reqToken, allow, canWrite = false) => req('/nexus-mcp/oauth/approve', { method: 'POST', body: JSON.stringify({ req: reqToken, allow, can_write: canWrite }) });
+api.nexusMcpGrantRevoke = (id) => req(`/nexus-mcp/grants/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });

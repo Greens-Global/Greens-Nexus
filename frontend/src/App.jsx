@@ -88,6 +88,7 @@ const PublicVerify        = lazy(() => import("./views/PublicVerify"));
 const PublicUnitFinder    = lazy(() => import("./views/PublicUnitFinder"));
 const PublicFindUnit      = lazy(() => import("./views/PublicFindUnit"));   // /find/<token>: one customer's unit + route (Oct 20)
 const PublicOutside       = lazy(() => import("./views/PublicOutside"));    // /outside/<token>: a construction outside link (11/11/2026)
+const ConnectAi           = lazy(() => import("./views/ConnectAi"));        // /connect-ai: Allow an AI app (Claude) to sign in to Nexus (12/07/2026)
 const ExternalActivate    = lazy(() => import("./views/ExternalActivate"));
 const PrivacyPolicy       = lazy(() => import("./views/PrivacyPolicy"));
 const TermsConditions     = lazy(() => import("./views/TermsConditions"));
@@ -677,6 +678,24 @@ export default function App() {
       <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
         <TermsConditions />
       </Suspense>
+    );
+  }
+  // Allow an AI app to sign in to Nexus (/connect-ai?req=..., 12/07/2026,
+  // routers/nexus_mcp_oauth.py). Signed in, but on its own - not the app
+  // shell: the person came from Claude's Connect button and goes back there.
+  if (parsePath().view === 'connect-ai') {
+    return (
+      <>
+        <AuthedGate>
+          <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
+            <ConnectAi />
+          </Suspense>
+        </AuthedGate>
+        <UnauthedGate>
+          <LoginPage />
+        </UnauthedGate>
+        {!_SKIP_MSAL_GATE && <AuthBusyFallback />}
+      </>
     );
   }
   return <MainApp />;
