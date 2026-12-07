@@ -1,0 +1,291 @@
+"""The Nexus MCP WRITE tools (nexus_mcp_write.py): off unless the server, the
+person and the token all say so; a preview and a one-use confirm code before
+anything that reaches other people; the module's own rules; a daily cap; undo."""
+import json
+import os
+import tempfile
+
+_tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_tmp.close()
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.name}"
+
+import pytest  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+import auth  # noqa: E402
+import database  # noqa: E402
+import models as m  # noqa: E402
+import nexus_mcp_write as W  # noqa: E402
+from routers import nexus_mcp as N  # noqa: E402
+
+ANA, BO, CY = "ana@greensglobal.com", "bo@greensglobal.com", "cy@greensglobal.com"
+CURRENT = {}
+GRANTS = {}
+_app = FastAPI()
+_app.include_router(N.router)
+_app.dependency_overrides[auth.get_current_user] = lambda: dict(CURRENT["user"])
+client = TestClient(_app)
+
+
+@pytest.fixture(autouse=True)
+def _world(monkeypatch):
+    assert str(database.engine.url) == os.environ["DATABASE_URL"] == f"sqlite:///{_tmp.name}"   # never anyone else's tables
+    m.Base.metadata.drop_all(bind=database.engine)
+    m.Base.metadata.create_all(bind=database.engine)
+    monkeypatch.setenv("NEXUS_MCP", "true")
+    monkeypatch.setenv("NEXUS_MCP_USERS", "everyone")
+    monkeypatch.setenv("NEXUS_MCP_WRITE", "true")
+    monkeypatch.setenv("NEXUS_MCP_WRITE_USERS", f"{ANA}, {BO}")
+    monkeypatch.delenv("NEXUS_MCP_WRITE_DAILY", raising=False)
+    monkeypatch.setattr(auth, "_grants_for", lambda email, db: GRANTS.get(email, {}))
+    auth.invalidate_role_cache()
+    auth.invalidate_external_cache()
+    CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
+    GRANTS.clear()
+    GRANTS.update({ANA: {"tasks": 2}, BO: {"tasks": 2}, CY: {"tasks": 2}})
+    _add(*[m.NexusEmployee(id=e[:2], first_name=e[:2], last_name="X", work_email=e, status="active") for e in (ANA, BO, CY)])
+    yield
+
+
+def _add(*rows):
+    with database.SessionLocal() as db:
+        db.add_all(rows)
+        db.commit()
+
+
+def _hdr(email=ANA, can_write=True):
+    CURRENT["user"] = {"email": email, "role": "employee", "level": 1}
+    r = client.post("/nexus-mcp/tokens", json={"label": "Laptop", "can_write": can_write})
+    assert r.status_code == 201, r.text
+    return {"Authorization": "Bearer " + r.json()["token"]}
+
+
+def _rpc(hdr, method, params=None):
+    return client.post("/nexus-mcp/mcp", headers=hdr, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+
+
+def _tool(hdr, name, **args):
+    out = _rpc(hdr, "tools/call", {"name": name, "arguments": args}).json()["result"]
+    text = out["content"][0]["text"]
+    return out["isError"], (text if out["isError"] else json.loads(text))
+
+
+def _names(hdr):
+    return {t["name"] for t in _rpc(hdr, "tools/list").json()["result"]["tools"]}
+
+
+def _task(tid="t1", **kw):
+    base = dict(id=tid, title="Fix the gate", assignee_email=ANA, assignee_emails=[ANA], created_by=ANA,
+                created_at="2026-01-01", status="not_started", priority="medium")
+    return m.Task(**{**base, **kw})
+
+
+def _count(model, **flt):
+    with database.SessionLocal() as db:
+        return db.query(model).filter_by(**flt).count()
+
+
+# ── who gets the write tools ─────────────────────────────────────────────────
+def test_write_tools_need_the_switch_the_list_and_a_write_token(monkeypatch):
+    reader = _hdr(can_write=False)
+    writer = _hdr()
+    assert "create_task" not in _names(reader) and "create_task" in _names(writer)
+    unknown = _rpc(reader, "tools/call", {"name": "create_my_task", "arguments": {"title": "x"}}).json()
+    assert unknown["error"]["code"] == -32602 and _count(m.Task) == 0             # unknown tool for a read token
+    monkeypatch.setenv("NEXUS_MCP_WRITE_USERS", BO)                                 # taken off the list: gone at once
+    assert "create_task" not in _names(writer)
+    assert client.post("/nexus-mcp/tokens", json={"can_write": True}).status_code == 403
+    assert client.get("/nexus-mcp/tokens").json()["canWrite"] is False
+    monkeypatch.delenv("NEXUS_MCP_WRITE")
+    assert "create_task" not in _names(_hdr(BO, can_write=False))
+
+
+def test_tools_say_they_write_and_the_list_is_the_list():
+    assert set(W.BY_NAME) == {"create_my_task", "complete_task", "reopen_task", "add_task_comment", "add_to_my_day",
+                              "create_note", "create_task", "update_task", "file_ticket", "reply_to_ticket",
+                              "import_tasks", "undo_last"}
+    assert set(W.BY_NAME) == set(W._LEVEL1) | set(W._CONFIRMED)
+    assert not any(t["annotations"]["readOnlyHint"] for t in W.TOOLS)
+    assert all("confirm" in W.BY_NAME[n]["inputSchema"]["properties"] for n in W._CONFIRMED)
+    assert all("level" not in t for t in W.public_tools())
+
+
+# ── the confirm code ─────────────────────────────────────────────────────────
+def test_level_two_previews_first_and_a_code_works_once():
+    hdr = _hdr()
+    err, pv = _tool(hdr, "create_task", title="Paint the fence", assignee_emails=[BO], due_on="2026-12-20")
+    assert not err and pv["preview"] and "12/20/2026" in pv["wouldDo"] and BO in pv["wouldDo"]
+    assert _count(m.Task) == 0                                                      # a preview writes nothing
+    err, done = _tool(hdr, "create_task", title="Paint the fence", assignee_emails=[BO], due_on="2026-12-20",
+                      confirm=pv["confirm"])
+    assert not err and done["done"], done
+    assert _count(m.Task) == 1
+    again = _tool(hdr, "create_task", title="Paint the fence", assignee_emails=[BO], due_on="2026-12-20",
+                  confirm=pv["confirm"])
+    assert again[0] is True and "already used" in again[1]
+    assert _count(m.Task) == 1
+
+
+def test_a_code_is_bound_to_its_arguments_person_and_time(monkeypatch):
+    hdr = _hdr()
+    pv = _tool(hdr, "create_task", title="Paint", assignee_emails=[BO])[1]
+    changed = _tool(hdr, "create_task", title="Paint", assignee_emails=[CY], confirm=pv["confirm"])
+    assert changed[0] is True and "arguments changed" in changed[1]
+    other = _tool(_hdr(BO), "create_task", title="Paint", assignee_emails=[BO], confirm=pv["confirm"])
+    assert other[0] is True and "another person" in other[1]
+    forged = pv["confirm"][:-4] + "AAAA"
+    assert "not valid" in _tool(hdr, "create_task", title="Paint", assignee_emails=[BO], confirm=forged)[1]
+    import time as _t
+    real = _t.time
+    monkeypatch.setattr(W.time, "time", lambda: real() + W.CONFIRM_MIN * 60 + 5)
+    assert "expired" in _tool(hdr, "create_task", title="Paint", assignee_emails=[BO], confirm=pv["confirm"])[1]
+    assert _count(m.Task) == 0
+
+
+def test_a_refused_write_frees_its_code_to_try_again(monkeypatch):
+    hdr = _hdr()
+    pv = _tool(hdr, "create_task", title="Paint", assignee_emails=[BO])[1]
+    import routers.tasks as tasks_router
+    real = tasks_router._create_task
+
+    def refuse(*a, **k):
+        raise W.HTTPException(422, "Nope today")
+    monkeypatch.setattr(tasks_router, "_create_task", refuse)
+    assert _tool(hdr, "create_task", title="Paint", assignee_emails=[BO], confirm=pv["confirm"]) == (True, "Nope today")
+    monkeypatch.setattr(tasks_router, "_create_task", real)
+    assert _tool(hdr, "create_task", title="Paint", assignee_emails=[BO], confirm=pv["confirm"])[1]["done"]
+
+
+def test_strangers_are_refused_at_the_preview():
+    hdr = _hdr()
+    err, text = _tool(hdr, "create_task", title="Paint", assignee_emails=["nobody@else.com"])
+    assert err and "Not Nexus people" in text
+
+
+# ── level one ────────────────────────────────────────────────────────────────
+def test_create_my_task_complete_reopen_and_undo():
+    hdr = _hdr()
+    err, made = _tool(hdr, "create_my_task", title="Call the vendor", due_on="2026-12-09")
+    assert not err, made
+    tid = made["id"]
+    assert _tool(hdr, "complete_task", id=tid)[1]["done"]
+    with database.SessionLocal() as db:
+        assert db.get(m.Task, tid).completed
+    assert _tool(hdr, "undo_last")[1]["done"]                                       # undoes the completion
+    with database.SessionLocal() as db:
+        assert not db.get(m.Task, tid).completed
+    assert _tool(hdr, "undo_last")[1]["done"]                                       # then the task itself
+    assert _count(m.Task, id=tid) == 0                                              # in the Trash (hidden)
+    assert _tool(hdr, "undo_last")[1]["done"] is False
+
+
+def test_completing_someone_elses_task_needs_the_confirmed_path():
+    _add(_task("t9", assignee_email=BO, assignee_emails=[BO], created_by=BO))
+    err, text = _tool(_hdr(), "complete_task", id="t9")
+    assert err and ("not yours" in text or "not found" in text.lower())
+
+
+def test_a_comment_is_marked_and_can_be_taken_back():
+    _add(_task())
+    hdr = _hdr()
+    err, c = _tool(hdr, "add_task_comment", task_id="t1", text="On it")
+    assert not err, c
+    with database.SessionLocal() as db:
+        assert db.get(m.TaskComment, c["id"]).body.endswith(W.MARK)
+    assert _tool(hdr, "undo_last")[1]["done"]
+    assert _count(m.TaskComment, id=c["id"]) == 0
+
+
+def test_a_note_is_private_and_escaped():
+    err, n = _tool(_hdr(), "create_note", title="Call notes", text="<script>x</script>\n\nSecond")
+    assert not err, n
+    with database.SessionLocal() as db:
+        row = db.get(m.NexusNote, n["id"])
+        assert row.owner_email == ANA and "<script>" not in row.body
+
+
+# ── level two and three ──────────────────────────────────────────────────────
+def test_update_task_shows_before_and_after_and_undo_puts_it_back():
+    _add(_task(due_on="2026-12-01"))
+    hdr = _hdr()
+    pv = _tool(hdr, "update_task", id="t1", due_on="2026-12-15", priority="high")[1]
+    assert "12/01/2026 -> 12/15/2026" in pv["wouldDo"]
+    assert _tool(hdr, "update_task", id="t1", due_on="2026-12-15", priority="high", confirm=pv["confirm"])[1]["done"]
+    with database.SessionLocal() as db:
+        assert (db.get(m.Task, "t1").due_on, db.get(m.Task, "t1").priority) == ("2026-12-15", "high")
+    _tool(hdr, "undo_last")
+    with database.SessionLocal() as db:
+        assert (db.get(m.Task, "t1").due_on, db.get(m.Task, "t1").priority) == ("2026-12-01", "medium")
+
+
+def test_update_needs_edit_rights():
+    _add(m.TaskProject(id="p1", name="Private", access_level="private", owner_email=BO),
+         _task("t2", project_id="p1", access_level="private", assignee_email=BO, assignee_emails=[BO], created_by=BO))
+    err, _ = _tool(_hdr(), "update_task", id="t2", priority="low")
+    assert err
+
+
+def test_reply_never_reaches_an_ask_hr_ticket_and_is_never_undone():
+    _add(m.TaskTicket(id="k1", code="41", subject="Printer jam", requester_email=ANA, status="open", created_at="2026-01-01"),
+         m.TaskTicket(id="k2", code="42", subject="Pay", requester_email=ANA, status="open", confidential_desk="hr",
+                      created_at="2026-01-01"))
+    hdr = _hdr()
+    assert _tool(hdr, "reply_to_ticket", ticket_id="k2", text="hi") == (True, "Ticket not found")
+    pv = _tool(hdr, "reply_to_ticket", ticket_id="k1", text="Still jammed")[1]
+    assert "cannot be unsent" in pv["wouldDo"]
+    err, done = _tool(hdr, "reply_to_ticket", ticket_id="k1", text="Still jammed", confirm=pv["confirm"])
+    assert not err and "undo" not in done, done
+    with database.SessionLocal() as db:
+        c = db.query(m.TaskComment).filter_by(task_id="k1").one()
+        assert not c.internal and c.body.endswith(W.MARK)
+    assert "cannot be undone" in _tool(hdr, "undo_last")[1]["summary"]
+
+
+def test_import_previews_by_dry_run_and_trashes_the_lot_on_undo():
+    hdr = _hdr()
+    rows = [{"title": "One", "assignees": BO}, {"title": "Two", "due": "12/20/2026"}, {"title": "Three"}]
+    pv = _tool(hdr, "import_tasks", rows=rows)[1]
+    assert pv["preview"] and "Adds 3 tasks" in pv["wouldDo"] and _count(m.Task) == 0
+    err, done = _tool(hdr, "import_tasks", rows=rows, confirm=pv["confirm"])
+    assert not err and len(done["ids"]) == 3, done
+    assert _count(m.Task) == 3
+    assert _tool(hdr, "import_tasks", rows=rows, confirm=pv["confirm"])[0] is True    # once
+    assert _count(m.Task) == 3
+    _tool(hdr, "undo_last")
+    assert _count(m.Task) == 0
+
+
+def test_import_is_capped_per_call():
+    err, text = _tool(_hdr(), "import_tasks", rows=[{"title": f"T{i}"} for i in range(W.IMPORT_MAX + 1)])
+    assert err and "list of 1 to 50" in text
+
+
+def test_the_daily_cap(monkeypatch):
+    monkeypatch.setenv("NEXUS_MCP_WRITE_DAILY", "2")
+    hdr = _hdr()
+    assert not _tool(hdr, "create_my_task", title="A")[0]
+    assert not _tool(hdr, "create_my_task", title="B")[0]
+    err, text = _tool(hdr, "create_my_task", title="C")
+    assert err and "limit" in text
+    rows = [{"title": "x"}, {"title": "y"}]
+    assert "limit" in _tool(hdr, "import_tasks", rows=rows)[1]
+
+
+def test_each_write_is_on_record_without_its_words():
+    _add(_task())
+    _tool(_hdr(), "add_task_comment", task_id="t1", text="very private words")
+    with database.SessionLocal() as db:
+        rows = db.query(m.AuditLog).filter(m.AuditLog.action.like("nexus_mcp_%add_task_comment")).all()
+        assert len(rows) == 2 and all("private" not in (r.details or "") for r in rows)
+
+
+def test_file_ticket_previews_then_files_one_plain_ticket():
+    hdr = _hdr()
+    pv = _tool(hdr, "file_ticket", subject="Badge reader down", description="Front door")[1]
+    assert pv["preview"] and "cannot be undone" in pv["wouldDo"] and _count(m.TaskTicket) == 0
+    err, done = _tool(hdr, "file_ticket", subject="Badge reader down", description="Front door", confirm=pv["confirm"])
+    assert not err and "undo" not in done, done
+    with database.SessionLocal() as db:
+        t = db.query(m.TaskTicket).one()
+        assert t.subject == "Badge reader down" and not t.confidential_desk and t.requester_email == ANA

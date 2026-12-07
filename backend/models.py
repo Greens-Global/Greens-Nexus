@@ -10858,6 +10858,9 @@ class NexusMcpToken(Base):
     expires_at   = Column(String, default="")
     last_used_at = Column(String, default="")
     revoked_at   = Column(String, default="")
+    # 12/07/2026: True = made with "Can Make Changes" ticked, so it may also
+    # call the write tools (nexus_mcp_write.py). Old tokens stay read only.
+    can_write    = Column(Boolean, default=False)
 
 
 class ReviewBonusMention(Base):
