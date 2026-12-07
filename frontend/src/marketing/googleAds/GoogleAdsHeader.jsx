@@ -1,13 +1,11 @@
-import { Download } from 'lucide-react'
-import DateRangePicker from '../shared/DateRangePicker'
-import PropertyFilter from '../shared/PropertyFilter'
 import MarketingTabBar from '../shared/MarketingTabBar'
-import ScopeBadge from '../shared/ScopeBadge'
-import { ALL_PROPERTIES } from '../shared/facilities'
+import FilterRow from '../shared/FilterRow'
 import { FS } from '../../lib/typeScale'
 import { useMoney } from './format'
 import { C } from '../theme'
 
+// Ad Performance's top: the module's tabs, the one filter row (Neil,
+// 12/04/2026: compact, no title block), and the budget as one quiet line.
 export default function GoogleAdsHeader({
   range,
   onRangeChange,
@@ -30,11 +28,10 @@ export default function GoogleAdsHeader({
   return (
     <div style={{ marginBottom: 20 }}>
       <MarketingTabBar active="google-ads" onNavigate={onNavigate} />
-
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginTop: 16, gap: 16, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 320px', minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-            <ScopeBadge label={property === ALL_PROPERTIES ? 'All Properties' : property} />
+      <FilterRow property={property} properties={properties} onPropertyChange={onPropertyChange} onCompare={onCompare}
+        range={range} onRangeChange={onRangeChange} dates={dates} onDownload={onDownload}
+        note={(
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginTop: 10 }}>
             {monthlyBudget > 0 ? (
               <span style={{ fontSize: FS.body, color: C.gray500 }}>
                 Monthly budget {money(monthlyBudget, 0)} -{' '}
@@ -50,25 +47,8 @@ export default function GoogleAdsHeader({
               </button>
             )}
           </div>
-          <p style={{ fontSize: FS.body, color: C.gray500, margin: 0 }}>
-            Track, optimize, and analyze your Google Ads performance across all storage facilities.
-          </p>
-        </div>
-
-        <div className="mktg-header-actions">
-          <button
-            onClick={onDownload}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: '1px solid ' + C.gray200, fontSize: 13, fontWeight: 500, color: C.gray600, background: C.white }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = C.gray50)}
-            onMouseLeave={(e) => (e.currentTarget.style.background = C.white)}
-          >
-            <Download size={13} />
-            Download Report
-          </button>
-          <DateRangePicker range={range} onChange={onRangeChange} {...dates} />
-          <PropertyFilter value={property} options={properties} onChange={onPropertyChange} onCompare={onCompare} />
-        </div>
-      </div>
+        )}
+      />
     </div>
   )
 }

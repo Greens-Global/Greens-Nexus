@@ -11,6 +11,7 @@ import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
 import { useGbpReviewFeed } from '../gbp/useGbp'
+import { useMarketingScope } from '../shared/locationScope'
 import { realMonths } from '../gbp/reviewFeed'
 import { asOf, computeLifetimeStats } from '../reputation/aggregate'
 import { comparison, downloadCSV, formatCurrency, formatNumber, formatRangeLabel, lastNDays, todayISO } from '../shared/utils'
@@ -123,16 +124,17 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
   const [compare, setCompare] = useState(null)
   const topRef = useRef(null)
   const facility = property === ALL_PROPERTIES ? '' : property
+  const { group } = useMarketingScope()
 
   useEffect(() => {
     let live = true
     setData(null)
     setError('')
-    api.getMarketingInsights(range.start, range.end, facility)
+    api.getMarketingInsights(range.start, range.end, facility, group)
       .then((d) => { if (live) setData(d) })
       .catch((e) => { if (live) setError(e?.message || 'Insights could not be loaded.') })
     return () => { live = false }
-  }, [range.start, range.end, facility, reload])
+  }, [range.start, range.end, facility, group, reload])
 
   function download() {
     const t = data.totals

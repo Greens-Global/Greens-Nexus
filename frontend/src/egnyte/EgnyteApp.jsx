@@ -81,7 +81,12 @@ function initialsOf(name = '') {
 // permissions decide what they see. Unconnected privileged users (supervisor+
 // or an egnyte/hr grant) keep the shared company view until they connect;
 // everyone else must connect before the browser shows anything.
-function ConnectStrip({ oauth, onChanged }) {
+//
+// On Files it shows ONLY while you are not connected (Neil, 12/04/2026: "If
+// you are connected, though, there's no point"); Egnyte is your own
+// connection, so it lives in My Profile > Connections (`full`), with
+// Disconnect.
+export function ConnectStrip({ oauth, onChanged, full = false }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { accounts } = useMsal();
@@ -127,7 +132,7 @@ function ConnectStrip({ oauth, onChanged }) {
       {cbNote?.r === 'error' && <Notice tone="error" onDismiss={() => setCbNote(null)}>{cbNote.reason || 'Egnyte connection failed - try again.'}</Notice>}
       {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
 
-      {oauth.connected ? (
+      {oauth.connected && !full ? null : oauth.connected ? (
         <div style={{ ...CARD, padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 11, flexWrap: 'wrap' }}>
           <span style={{ position: 'relative', flexShrink: 0, display: 'inline-flex' }}>
             {photo ? (

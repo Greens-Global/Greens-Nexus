@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useConnectionStatus } from '../gbp/useGbp'
 import { ALL_PROPERTIES } from '../shared/facilities'
+import { useMarketingScope } from '../shared/locationScope'
 
 // The Google Ads connection (backend/routers/marketing_ads.py), read-only.
 // Connected -> the real spend per campaign, mapped to facilities in Nexus.
@@ -62,6 +63,7 @@ export function useAdsReport(range, property, reloadKey) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const facility = property === ALL_PROPERTIES ? '' : property
+  const { group } = useMarketingScope()   // the picked location group (Neil, 12/04/2026)
   // Only the latest request may land: a quick range or property change must
   // not leave the slower, older answer on screen.
   const latest = useRef(0)
@@ -71,14 +73,14 @@ export function useAdsReport(range, property, reloadKey) {
     setLoading(true)
     setError('')
     try {
-      const out = await api.getAdsReport({ start: range.start, end: range.end, facility })
+      const out = await api.getAdsReport({ start: range.start, end: range.end, facility, group })
       if (mine === latest.current) setData(out)
     } catch (e) {
       if (mine === latest.current) setError(e?.message || 'The Google Ads figures could not be loaded.')
     } finally {
       if (mine === latest.current) setLoading(false)
     }
-  }, [range.start, range.end, facility])
+  }, [range.start, range.end, facility, group])
 
   useEffect(() => { load() }, [load, reloadKey])
   return { data, error, loading, reload: load }

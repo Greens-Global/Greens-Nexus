@@ -1,6 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import { SkeletonBlocks } from '../../components/AsyncState'
 import MarketingTabBar from '../shared/MarketingTabBar'
+import FilterRow from '../shared/FilterRow'
+import { useMarketingScope } from '../shared/locationScope'
+import { ALL_PROPERTIES } from '../shared/facilities'
+import { todayISO } from '../shared/utils'
 import { C } from '../theme'
 import { SHOW_SAMPLES } from '../shared/samples'
 import GbpConnectionBar, { Notice } from './GbpConnectionBar'
@@ -14,22 +18,26 @@ const retryBtn = {
   background: C.white, color: C.gray700, fontSize: 12, cursor: 'pointer',
 }
 
-const INTRO = {
-  reputation: 'Every Google review across the locations. Reply, edit or delete from here - Nexus records who answered, which Google does not show.',
-  listings: 'How each location performs on Google, and its listing: description, phone, website, hours, posts and photos, plus the link that asks customers for a review.',
-}
-
 // Connected Reputation: the charts over every real review, then the review
 // list. A word picked in the cloud searches the whole list (All Reviews) and
 // brings it into view.
+// The charts follow the common bar's Location and dates (Neil, 12/04/2026);
+// the review list follows its Location (and group) on the server, every
+// date - an old review still waiting for a reply must not drop out of it.
 function ConnectedReputation({ canReply, reloadKey }) {
   const feed = useGbpReviewFeed(reloadKey)
+  const scope = useMarketingScope()
+  const { property, liveRange } = scope
   const [filter, setFilter] = useState('no')
   const [query, setQuery] = useState('')
-  const [locationKey, setLocationKey] = useState('')
   const listRef = useRef(null)
-  const charts = !feed.loading && feed.reviews?.length > 0
-  const locationNames = useMemo(() => [...new Set((feed.reviews || []).map((r) => r.facility))], [feed.reviews])
+  const reviews = useMemo(() => (feed.reviews || []).filter((r) => {
+    const day = String(r.date || '').slice(0, 10)
+    return (!property || property === ALL_PROPERTIES || r.facility === property)
+      && (!liveRange || (day >= liveRange.start && day <= liveRange.end))
+  }), [feed.reviews, property, liveRange])
+  const charts = !feed.loading && reviews.length > 0
+  const locationNames = useMemo(() => [...new Set(reviews.map((r) => r.facility))], [reviews])
 
   function pickWord(word) {
     setQuery(word || '')
@@ -43,7 +51,7 @@ function ConnectedReputation({ canReply, reloadKey }) {
   // (a review with no name has nothing to search by, so the split alone).
   function pickReview(review) {
     setFilter(review.status === 'Posted' ? '' : 'no')
-    setLocationKey('')
+    if (scope.shared) { scope.onGroupChange(''); scope.onPropertyChange(ALL_PROPERTIES) }
     setQuery(review.reviewer || '')
     listRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
@@ -58,12 +66,11 @@ function ConnectedReputation({ canReply, reloadKey }) {
         </Notice>
       )}
       {charts && (
-        <ReputationOverview reviews={feed.reviews} locationNames={locationNames} activeWord={query.trim()} onSelectWord={pickWord} onPickReview={pickReview} />
+        <ReputationOverview reviews={reviews} locationNames={locationNames} activeWord={query.trim()} onSelectWord={pickWord} onPickReview={pickReview} />
       )}
       <div ref={listRef}>
         <GoogleReviewsPanel canReply={canReply} reloadKey={reloadKey} showStats={!charts && !feed.loading}
-                            filter={filter} onFilterChange={setFilter} query={query} onQueryChange={setQuery}
-                            locationKey={locationKey} onLocationChange={setLocationKey} />
+                            filter={filter} onFilterChange={setFilter} query={query} onQueryChange={setQuery} />
       </div>
     </>
   )
@@ -79,6 +86,8 @@ export default function GbpTab({ tab, tabBarProps, renderSample, action, onClear
   const perms = useGbpPermissions()
   const [reloadKey, setReloadKey] = useState(0)
   const bar = <GbpConnectionBar gbp={gbp} samples={SHOW_SAMPLES} onSynced={() => setReloadKey((k) => k + 1)} />
+  const scope = useMarketingScope()
+  const today = todayISO()
 
   if (gbp.loading) {
     return (
@@ -103,7 +112,10 @@ export default function GbpTab({ tab, tabBarProps, renderSample, action, onClear
     <div>
       <div style={{ marginBottom: 16 }}>
         <MarketingTabBar active={tab} {...tabBarProps} />
-        <p style={{ fontSize: 13, color: C.gray500, marginTop: 16 }}>{INTRO[tab]}</p>
+        {scope.shared && (
+          <FilterRow property={scope.property} properties={scope.properties} onPropertyChange={scope.onPropertyChange}
+            range={scope.liveRange} onRangeChange={scope.onLiveRangeChange} dates={{ today, min: '2020-01-01', max: today }} />
+        )}
       </div>
       {bar}
       {tab === 'reputation'

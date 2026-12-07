@@ -1096,6 +1096,7 @@ class VerifyIn(BaseModel):
     excluded_ack: Optional[bool] = False
     seen:         Optional[dict] = None    # {documentId: version} the reviewer saw
     in_person:    Optional[bool] = False   # Print And Send: signed face to face on paper (11/04/2026)
+    any_left:     Optional[bool] = False   # send unfilled details for the new hire to fill (12/07/2026)
 
 
 @router.post("/life-events/{eid}/verify-and-send")
@@ -1107,7 +1108,8 @@ def verify_and_send_packet(eid: str, body: VerifyIn, request: Request, user: dic
     ip, ua = _client_meta(request)
     try:
         hpd.verify_and_send(db, ev, user, seen=body.seen or {}, excluded_ack=bool(body.excluded_ack),
-                            can_see_pay=_has_comp(user, db), ip=ip, user_agent=ua, in_person=bool(body.in_person))
+                            can_see_pay=_has_comp(user, db), ip=ip, user_agent=ua, in_person=bool(body.in_person),
+                            any_left=bool(body.any_left))
     except hle.PacketError as e:
         db.rollback()
         _raise(e)

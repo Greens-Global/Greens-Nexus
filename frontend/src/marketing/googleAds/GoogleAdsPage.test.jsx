@@ -104,9 +104,9 @@ describe('GoogleAdsPage', () => {
     api.getAdsStatus.mockResolvedValue(connected)
     render(<GoogleAdsPage {...baseProps} />)
     expect(await screen.findByText('Valley Center - Brand')).toBeTruthy()
-    expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: '' })
+    expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: '', group: '' })
     expect(screen.queryByText('Storage - Branded')).toBeNull()
-    expect(screen.getByText(/Connected to Google/)).toBeTruthy()
+    expect(screen.queryByText(/Connected to Google/)).toBeNull()   // in Settings > Connections now (Neil, 12/04/2026)
     expect(screen.getByText(/1 campaign is not mapped to a property yet/)).toBeTruthy()
     expect(screen.getByText('storage near me')).toBeTruthy()
     expect(screen.getByRole('link', { name: /Open Google Ads/ })).toBeTruthy()
@@ -115,7 +115,7 @@ describe('GoogleAdsPage', () => {
   it('a property asks the server for that property only', async () => {
     api.getAdsStatus.mockResolvedValue(connected)
     render(<GoogleAdsPage {...baseProps} property="Greens Valley Center" />)
-    await waitFor(() => expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: 'Greens Valley Center' }))
+    await waitFor(() => expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: 'Greens Valley Center', group: '' }))
   })
 
   it('maps an unmapped campaign to its suggested property', async () => {

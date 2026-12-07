@@ -304,6 +304,28 @@ class DynamicTests(ReviewCase):
         self.assertEqual(next(d for d in review["documents"] if d["title"] == "NDA - Jane Doe")["atSigning"], ["Probation"])
         self.assertFalse(review["canVerify"])
 
+    def test_an_unfilled_detail_can_be_sent_for_the_new_hire_to_fill(self):
+        # Pranshu, 12/07/2026: "reviewed and send" - the new hire fills it while signing.
+        db = database.SessionLocal()
+        content = _doc(_p("Reach me at ", "{{freelancer.phone}}", "."), _sig("employee"))
+        db.query(models.DocTemplate).filter_by(id="t-nda").update({"content": content})
+        db.query(models.DocTemplateVersion).filter_by(id="v-t-nda").update({"content": content})
+        db.commit()
+        db.close()
+        eid = self._start()["id"]
+        review = self._review(eid)
+        self.assertEqual(review["leftForThem"], [{"title": "NDA - Jane Doe", "details": ["freelancer phone"]}])
+        self.assertEqual(review["problems"], [])
+        self.assertTrue(review["canVerify"])
+        r = self._verify(eid, review)                                         # not ticked: still refused
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("unfilled details", r.text)
+        r = self._verify(eid, self._review(eid), any_left=True)
+        self.assertEqual(r.status_code, 200, r.text)
+        req = self.db.query(models.HrSignRequest).filter_by(id=self._ev(eid).sign_request_id).first()
+        box = [f for d in (req.documents or []) for f in d.get("fields") or [] if f.get("type") == "text"]
+        self.assertEqual([(f["role"], f["label"], f["required"]) for f in box], [("employee", "Freelancer Phone", True)])
+
     def test_a_publish_regenerates_and_a_stale_verify_is_refused(self):
         eid = self._start()["id"]
         stale = self._review(eid)

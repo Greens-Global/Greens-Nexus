@@ -2456,15 +2456,15 @@ export const api = {
   mapGbpLocation: (key, facility) => req(`/marketing/gbp/locations/${key}/facility`, { method: 'PATCH', body: JSON.stringify({ facility }) }),
   setGbpLocationExcluded: (key, excluded) => req(`/marketing/gbp/locations/${key}/excluded`, { method: 'PATCH', body: JSON.stringify({ excluded }) }),
   updateGbpListing: (key, changes) => req(`/marketing/gbp/locations/${key}/listing`, { method: 'PATCH', body: JSON.stringify(changes) }),
-  getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0 } = {}) =>
-    req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset) })}`),
-  getGbpReviewFeed: () => req('/marketing/gbp/reviews/feed'),
+  getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0, group = '', facility = '' } = {}) =>
+    req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset), group, facility })}`),
+  getGbpReviewFeed: (group = '') => req(`/marketing/gbp/reviews/feed?${new URLSearchParams({ group })}`),
   replyGbpReview: (id, text) => req(`/marketing/gbp/reviews/${id}/reply`, { method: 'PUT', body: JSON.stringify({ text }) }),
   deleteGbpReply: (id) => req(`/marketing/gbp/reviews/${id}/reply`, { method: 'DELETE' }),
   getGbpListingHistory: (key) => req(`/marketing/gbp/locations/${key}/history`),
   getGbpReviewHistory: (id) => req(`/marketing/gbp/reviews/${id}/history`),
   getGbpSummary: () => req('/marketing/gbp/summary'),
-  getGbpPerformance: ({ start, end, location = '' }) => req(`/marketing/gbp/performance?${new URLSearchParams({ start, end, location })}`),
+  getGbpPerformance: ({ start, end, location = '', group = '', facility = '' }) => req(`/marketing/gbp/performance?${new URLSearchParams({ start, end, location, group, facility })}`),
   getGbpPosts: (key) => req(`/marketing/gbp/locations/${key}/posts`),
   createGbpPost: (key, d) => req(`/marketing/gbp/locations/${key}/posts`, { method: 'POST', body: JSON.stringify(d) }),
   updateGbpPost: (key, id, d) => req(`/marketing/gbp/locations/${key}/posts/${id}`, { method: 'PATCH', body: JSON.stringify(d) }),
@@ -2515,16 +2515,21 @@ export const api = {
   startAdsConnect: () => req('/marketing/ads/oauth/start', { method: 'POST' }),
   disconnectAds: () => req('/marketing/ads/connection', { method: 'DELETE' }),
   syncAds: () => req('/marketing/ads/sync', { method: 'POST', timeoutMs: 240_000 }),   // a new account backfills ~14 months
+  checkAds: (start, end) => req(`/marketing/ads/check?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, { timeoutMs: 120_000 }),   // live reads from Google, nothing stored
   getAdsSummary: () => req('/marketing/ads/summary'),
-  getAdsReport: ({ start, end, facility = '' }) => req(`/marketing/ads/report?${new URLSearchParams({ start, end, facility })}`),
+  getAdsReport: ({ start, end, facility = '', group = '' }) => req(`/marketing/ads/report?${new URLSearchParams({ start, end, facility, group })}`),
   getAdsCampaigns: () => req('/marketing/ads/campaigns'),
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
   getMarketingProperties: () => req('/marketing/ads/properties'),
-  getMarketingInsights: (start, end, facility = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility })}`),
+  getMarketingInsights: (start, end, facility = '', group = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility, group })}`),
   getMarketingLeadSummary: () => req('/marketing/insights/summary'),
-  getMarketingLeads: (view = 'open', facility = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility })}`),
+  getMarketingLeads: (view = 'open', facility = '', group = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility, group })}`),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
+  // Marketing location groups (Neil, 12/04/2026): which places each department sees.
+  getMyMarketingGroups: () => req('/marketing/groups/mine'),
+  getMarketingGroups: () => req('/marketing/groups'),
+  saveMarketingGroups: (groups) => req('/marketing/groups', { method: 'PUT', body: JSON.stringify({ groups }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).
   getTaskChangelogAutoStatus: () => req('/task-changelog/auto-status'),
   // Accounting > Loans & Financing (Charmi, Oct 7): remove a loan (a ledger
