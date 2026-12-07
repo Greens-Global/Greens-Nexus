@@ -235,6 +235,9 @@ def _lease_out(l: models.Lease, rates: list[models.LeaseRate], names: Optional[d
         # per-vendor one - a path Nexus keeps, the documents stay in Egnyte.
         "egnyteFolder": getattr(l, "egnyte_folder", "") or "",
         "egnyteUrl": _egnyte_url(getattr(l, "egnyte_folder", "") or ""),
+        # The id only - the screen names and links it from the place index, which
+        # lists just the properties this person may open (place_view.index).
+        "propertyAssetId": getattr(l, "property_asset_id", "") or "",
     }
 
 
@@ -288,6 +291,10 @@ class LeaseBody(BaseModel):
     # Nov 3 (Urmi): the lease documents folder in Egnyte. None (an older
     # screen) keeps what is saved; "" clears it.
     egnyteFolder: Optional[str] = None
+    # One Place (12/05/2026): the property in Asset Management this space is
+    # at. None (an older screen) keeps what is saved; "" clears it. Checked in
+    # _save_lease against what the saver may link (property_links.require_linkable).
+    propertyAssetId: Optional[str] = None
 
 
 def _clean(body: LeaseBody) -> dict:
@@ -319,6 +326,7 @@ def _clean(body: LeaseBody) -> dict:
         **_clean_term(body),
         **_clean_frequency(body),
         **({} if body.egnyteFolder is None else {"egnyte_folder": _folder(body.egnyteFolder)}),
+        **({} if body.propertyAssetId is None else {"property_asset_id": (body.propertyAssetId or "").strip()[:80]}),
     }
 
 
@@ -1242,6 +1250,13 @@ def _save_lease(lease_id: Optional[str], fields: dict, rates: Optional[list[dict
         else:
             row = models.Lease(id=str(uuid.uuid4()), property_name="", created_by=user["email"], created_at=now, replaces_id=replaces)
             db.add(row)
+        # A property newly picked must be one the saver could link a ticket to
+        # (not private to them, inside their asset scope); one already on the
+        # lease is kept as it is.
+        picked = fields.get("property_asset_id")
+        if picked and picked != (getattr(row, "property_asset_id", "") or ""):
+            import property_links
+            property_links.require_linkable(db, picked, user)
         for k, v in fields.items():
             setattr(row, k, v)
         row.updated_by, row.updated_at = user["email"], now

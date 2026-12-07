@@ -771,6 +771,11 @@ class FormsTests(unittest.TestCase):
             self.assertEqual(r.json()["linkedTaskId"], "forms-task-9")
             self.assertEqual(r.json()["linkedAssetId"], "forms-asset-3")
             self.assertEqual(r.json()["linkedTicketId"], "forms-tk-1")
+            # A record shows its entries (12/05/2026): the list narrowed to the linked ones, same reach.
+            for q, n in (("ticket=forms-tk-1", 1), ("asset=forms-asset-3", 1), ("asset=forms-asset-p", 0),
+                         ("ticket=forms-tk-1&asset=no-such", 0)):
+                got = self.client.get(f"/forms/entries?{q}").json()
+                self.assertEqual([x["id"] for x in got["items"]], [e["id"]] * n, q)
             # A record that does not exist, sits behind the company wall, is a
             # confidential ticket or a private asset: 404, nothing stored.
             for body in ({"ticketId": "no-such"}, {"ticketId": "forms-tk-b"}, {"ticketId": "forms-tk-hr"},

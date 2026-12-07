@@ -78,6 +78,8 @@ import { LetterRequestsPanel } from '../components/HrLetters';
 // The person record's tabs (Neil, 11/03/2026) - each edited in place.
 import OverviewTab from '../people/OverviewTab';
 import JobTab from '../people/JobTab';
+import PersonHolds from '../components/PersonHolds';
+import PapersLink from '../components/PapersLink';
 import TimeTab from '../people/TimeTab';
 import PayTab from '../people/PayTab';
 import ComplianceTab from '../people/ComplianceTab';
@@ -524,7 +526,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px', lineHeight: 1.55 }}>
               Creates the Microsoft 365 account (with a temp password shown once to you), assigns the license - which
               is what creates the Outlook mailbox - sets the Entra reporting line, and emails a welcome note to their
-              personal address. Asana and Ignite stay manual checklist items for now.
+              personal address. Ignite stays a manual checklist item for now.
             </p>
             <label style={FL}>WORK EMAIL (becomes their sign-in) *</label>
             <input className="form-input" style={{ width: '100%', marginBottom: 14 }} value={email} onChange={ev => setEmail(ev.target.value)} />
@@ -1196,6 +1198,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
                   <ChecklistSection employee={e} canEdit={canEditChecklist && !isRemoved} myEmail={viewerEmail} toastOk={toastOk} toastErr={toastErr} />
                 </>
               )}
+              {/* One Person (Neil, 12/05/2026): what Nexus has handed them, each row from its own module. */}
+              {!isRemoved && <PersonHolds employeeId={e.id} title="What They Hold" refreshKey={`${eventsKey}-${e.updatedAt || ''}`} />}
             </>
           )}
 
@@ -1225,6 +1229,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             <>
               <ComplianceTab e={e} canEdit={canEdit} paperworkKey={eventsKey} onSaved={onEmployeeUpdated} toastErr={toastErr} />
               <h3 className="pr-h3">Documents</h3>
+              {/* Everything in Documents about this person - envelopes and documents - in one list (12/05/2026). */}
+              {!isRemoved && <div style={{ fontSize: 13, margin: '-4px 0 8px' }}><PapersLink refKey={`person:${e.id}`}>See Their Papers in Documents</PapersLink></div>}
               {/* Signed offer / packet / letters, one line each with their filing (off the header - Neil, Oct 22). */}
               <PersonLifeEvents signed employeeId={e.id} workEmail={e.workEmail} refreshKey={eventsKey} onSignNow={setSignParty} onChanged={onReload} toastOk={toastOk} toastErr={toastErr} />
               <DocumentsSection employeeId={e.id} employee={e} onSent={onReload} toastOk={toastOk} toastErr={toastErr} />

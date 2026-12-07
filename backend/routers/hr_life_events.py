@@ -1237,7 +1237,9 @@ def packet_documents(q: str = "", status: str = "", limit: int = 200, user: dict
                     "templateName": tpl[0] if tpl else "", "templateVersion": r.template_version,
                     "status": label, "printsPay": prints, "locked": prints and not comp,
                     "eventId": ev.id, "signRequestId": ev.sign_request_id or "",
-                    "signed": ev.status == "completed", "updatedAt": r.updated_at or ""})
+                    "signed": ev.status == "completed", "updatedAt": r.updated_at or "",
+                    # Who it is about, so the library can show a person's papers (12/05/2026).
+                    "employeeId": r.employee_id or ""})
     return out
 
 

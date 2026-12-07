@@ -160,6 +160,93 @@ class ActionCountsCase(unittest.TestCase):
         # The teammate who asked has nothing waiting from it.
         self.assertNotIn("myhr", self._counts(MATE))
 
+    def test_a_schedule_a_weather_call_and_an_announcement_are_yours_to_do(self):
+        """12/05/2026: each had a count of its own and was in no list. They are
+        Approvals sources now, so the Workday dot, Dashboard > Approvals and My
+        Work count the same rows - and the Dashboard never counts one twice."""
+        import json
+        import approvals_inbox
+        for m in (models.ShiftPublish, models.ShiftPublishConfirm, models.WeatherDecision, models.Announcement,
+                  models.AnnouncementRead, models.ShiftRequest, models.HrChecklistItem, models.HrChecklist,
+                  models.KbDocument, models.KbAcknowledgement, models.TaskTicket):
+            self.db.query(m).execution_options(include_confidential=True, include_deleted=True).delete()
+        self.db.add(models.ShiftPublish(id="pub1", by=MGR, at="2026-12-01T16:00:00+00:00", start_date=SOON, end_date=SOON, changes=2))
+        self.db.add(models.ShiftPublishConfirm(id="pc1", publish_id="pub1", employee_email=EMP, confirmed_at=""))
+        self.db.add(models.WeatherDecision(id="w1", group_id="", work_date=SOON, kind="cancel", status="active",
+                                           reason="Heavy rain", decided_at="2026-12-01T17:00:00+00:00",
+                                           people_json=json.dumps([{"email": EMP, "selected": True, "outcome": "cancel"}])))
+        self.db.add(models.Announcement(id="an1", title="New Gate Hours", body="<p>Gates close at 9.</p>", author_email=MGR,
+                                        audience="company", requires_ack=True, created_at="2026-12-01T18:00:00+00:00"))
+        self.db.add(models.Announcement(id="an2", title="Potluck Friday", body="<p>Bring a dish.</p>", author_email=MGR,
+                                        audience="company", requires_ack=False, created_at="2026-12-01T18:00:00+00:00"))
+        self.db.commit()
+        c = self._counts(EMP)
+        self.assertEqual(c["myhr"], {"overview": 2})                         # the schedule and the weather call
+        self.assertEqual(c["approvals"], {"inbox": 3})
+        self.assertEqual(c["dashboard"], {"approvals": 3})                   # the announcement once, not twice
+        user = {"email": EMP, "role": "employee", "level": 1}
+        rows = {r["kind"]: r for r in approvals_inbox.yours_to_do(self.db, user)["rows"]}
+        self.assertEqual(set(rows), {"schedule_confirm", "weather_ack", "announcement_ack"})
+        self.assertEqual([a["key"] for a in rows["schedule_confirm"]["actions"]], ["confirm", "open"])
+        self.assertEqual([a["key"] for a in rows["weather_ack"]["actions"]], ["acknowledge", "open"])
+        self.assertEqual(rows["announcement_ack"]["title"], "New Gate Hours")
+        self.assertEqual(rows["announcement_ack"]["detail"], "Gates close at 9.")
+        self.assertTrue(all(r["scope"] == "act" for r in rows.values()))
+        # The Daily Briefing reads the same registry, under each row's own part of the email.
+        import daily_briefing
+        todo = daily_briefing._yours_to_do_rows(self.db, EMP)
+        self.assertEqual(sorted(r["module"] for r in todo), ["announcements", "shifts", "shifts"])
+        self.assertEqual(sorted(r["title"] for r in todo), sorted(r["title"] for r in rows.values()))
+        self.assertTrue(next(r for r in todo if r["module"] == "announcements")["url"].endswith("/dashboard"))
+        red = [r["title"] for r in daily_briefing._red_rows(self.db, EMP, {})]
+        self.assertTrue(all(r["title"] in red for r in todo))
+        # Done by the module's own route, each leaves every list at once.
+        self.assertEqual(self.client.post("/timeclock/schedule/confirm/pub1").status_code, 200)
+        self.assertEqual(self.client.post("/weather-call/w1/ack").status_code, 200)
+        self.assertEqual(self.client.post("/announcements/an1/ack", json={}).status_code, 200)
+        self.assertEqual(self._counts(EMP), {})
+        self.assertEqual(approvals_inbox.yours_to_do(self.db, user)["rows"], [])
+        self.assertEqual(daily_briefing._yours_to_do_rows(self.db, EMP), [])
+        for m in (models.ShiftPublish, models.ShiftPublishConfirm, models.WeatherDecision, models.Announcement, models.AnnouncementRead):
+            self.db.query(m).delete()
+        self.db.commit()
+
+    def test_an_interview_today_is_the_interviewers_to_do(self):
+        """12/05/2026: in neither list before. Today's, tomorrow's and one that
+        was never ended; one next week is on the calendar, not waiting yet."""
+        from datetime import datetime, timezone
+        import approvals_inbox
+        for m in (models.HrInterview, models.HrCandidate):
+            self.db.query(m).delete()
+        now = datetime.now(timezone.utc)
+        self.db.add(models.HrCandidate(id="cand1", first_name="Priya", last_name="Shah"))
+        for iid, at, status, who in (("iv-today", now, "scheduled", [EMP]),
+                                     ("iv-late", now - timedelta(days=3), "live", [EMP, MATE]),
+                                     ("iv-far", now + timedelta(days=8), "scheduled", [EMP]),
+                                     ("iv-done", now - timedelta(days=1), "completed", [EMP]),
+                                     ("iv-mates", now, "scheduled", [MATE])):
+            self.db.add(models.HrInterview(id=iid, candidate_id="cand1", status=status, at=at.isoformat(),
+                                           organizer_email=MGR, interviewer_emails=who, template_name="Site Manager",
+                                           created_at=(now - timedelta(days=4)).isoformat()))
+        self.db.add(models.HrInterview(id="iv-own", candidate_id="cand1", status="scheduled", at=now.isoformat(),
+                                       organizer_email=MGR, interviewer_emails=[], created_at=now.isoformat()))
+        self.db.commit()
+
+        def mine(who):
+            got = approvals_inbox.yours_to_do(self.db, {"email": who, "role": "employee", "level": 1})["rows"]
+            return sorted(r["id"] for r in got if r["kind"] == "interview")
+        self.assertEqual(mine(EMP), ["iv-late", "iv-today"])
+        self.assertEqual(mine(MATE), ["iv-late", "iv-mates"])
+        self.assertEqual(mine(MGR), ["iv-own"])                 # nobody named: the organizer gives it
+        row = next(r for r in approvals_inbox.yours_to_do(self.db, {"email": EMP, "level": 1})["rows"] if r["id"] == "iv-today")
+        self.assertTrue(row["title"].startswith("Interview Priya Shah - "))
+        self.assertRegex(row["title"], r"\d\d/\d\d/\d{4}$")
+        self.assertEqual(row["link"]["view"], "hr")
+        self.assertEqual(self._counts(EMP)["approvals"], {"inbox": 2})
+        for m in (models.HrInterview, models.HrCandidate):
+            self.db.query(m).delete()
+        self.db.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

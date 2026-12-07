@@ -21,6 +21,9 @@ vi.mock('../api', () => ({
     decideAccountingPartnerChange: rec('decideAccountingPartnerChange'),
     cvApproveRequest: rec('cvApproveRequest'),
     cvDenyRequest: rec('cvDenyRequest'),
+    timeSchedConfirm: rec('timeSchedConfirm'),
+    weatherCallAck: rec('weatherCallAck'),
+    ackAnnouncement: rec('ackAnnouncement'),
   },
 }));
 
@@ -53,6 +56,10 @@ describe('the new approval kinds call their module endpoints', () => {
     ['accounting_partner_change', 'decline', 'Typo', ['decideAccountingPartnerChange', 'x1', 'decline', 'Typo']],
     ['credvault_request', 'approve', '', ['cvApproveRequest', 'x1']],
     ['credvault_request', 'deny', '', ['cvDenyRequest', 'x1']],
+    // Yours To Do (12/05/2026): the one click each screen already offers.
+    ['schedule_confirm', 'confirm', '', ['timeSchedConfirm', 'x1']],
+    ['weather_ack', 'acknowledge', '', ['weatherCallAck', 'x1']],
+    ['announcement_ack', 'acknowledge', '', ['ackAnnouncement', 'x1']],
   ])('%s %s', async (kind, key, note, expected) => {
     await runApproval(row(kind), key, note);
     expect(calls).toEqual([expected]);

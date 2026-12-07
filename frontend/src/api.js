@@ -4105,3 +4105,57 @@ api.decideJobPropertyFacts = (jobId, body) => req(`/construction/projects/${enco
 // The subs who worked on a property's jobs, for its Vendors in Asset
 // Management (12/04/2026) - read only.
 api.getPropertySubs = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/subs`);
+
+// One Place (Neil, 12/05/2026): which property each Cubby facility, work site
+// and investor deal is (backend/place_links.py, routers/place_connections.py).
+// A pick is one confirmed connection, written through the asset's own row
+// save; `expect` is the property the screen showed it on, so a pick made on
+// a stale list is refused.
+api.getPlaceConnections = () => req('/property-assets/connections');
+api.getPlaceOptions = () => req('/property-assets/connections/options');
+api.pickPlaceFacility = (body) => req('/property-assets/connections/facility', { method: 'POST', body: JSON.stringify(body) });
+api.pickPlaceWorkSite = (body) => req('/property-assets/connections/work-site', { method: 'POST', body: JSON.stringify(body) });
+// The whole place on a property's page (One Place, merge 2 - backend/place_view.py):
+// { connected, operations, onSite, tasks, marketing }. Each section is read by
+// its own module's rule; null = not this person's to see, so it is not drawn.
+api.getPropertyPlace = (id) => req(`/property-assets/${encodeURIComponent(id)}/place`);
+// A facility's way out of Operations (One Place, merge 3): for each id its
+// property, open tickets and jobs, tasks and who is on site - null where the
+// person could not open it in its own module.
+api.getFacilityPlaces = (ids) => req(`/facility-ops/places?ids=${encodeURIComponent((ids || []).join(','))}`);
+// The place index (One Place, merge 3 - backend/place_view.py index): for the
+// properties this person may open, which facility, work site, Marketing site
+// and ledger entity each one is - what makes a place's name a link elsewhere.
+// Asset Management's own gate; lib/placeIndex.js reads a refusal as "no links".
+api.getPlaceIndex = () => cachedGet('/property-assets/place-index', 300_000);
+
+// One Record Reference (12/05/2026): the records a few words find, grouped by
+// kind, and each ref as its record is now (backend/record_kinds.py - every
+// kind answers by its own module's access rule).
+api.searchRecords = (q, kinds = [], limit = 5) => req(`/records/search?q=${encodeURIComponent(q)}&kinds=${encodeURIComponent((kinds || []).join(','))}&limit=${limit}`);
+api.resolveRecords = (refs = []) => req(`/records/resolve?refs=${encodeURIComponent((refs || []).join(','))}`);
+
+// One Vendor (Neil, 12/05/2026 - backend/routers/vendor_book.py): Intacct's
+// vendors for the ONE picker a ticket, a property's vendor and warranty rows
+// and a purchase request share. A row is a name, an id, active or not and the
+// papers in words (the one rule, vendor_compliance.state) - never a contact.
+// `vendorBookMe` says whether this person may pick at all (everyone else
+// types a name, as before); `getVendorWork` is where a vendor has worked,
+// each section read by its own module's rule (null = not drawn).
+api.vendorBookMe = () => cachedGet('/vendor-book/me', 300_000);
+api.findVendors = (q) => req(`/vendor-book/find?q=${encodeURIComponent(q)}`);
+api.getVendorPapers = (ids = []) => req(`/vendor-book/papers?ids=${encodeURIComponent((ids || []).join(','))}`);
+api.getVendorWork = (id) => req(`/vendor-book/${encodeURIComponent(id)}/work`);
+
+// One Person (Neil, 12/05/2026, the integration pass - backend/person_holds.py).
+// What Nexus has handed a person, each row from its own module: read by the
+// person, HR for them and their manager line. `leavePersonGroups` is
+// Offboard's Remove From Access Groups (an Administrator's press and hold);
+// `getAwayOn` says who has approved time off over a day - the dates only.
+api.getPersonHolds = (eid) => req(`/person-holds/${encodeURIComponent(eid)}`);
+api.getMyHolds = () => req('/person-holds/me');
+api.leavePersonGroups = (eid) => req(`/person-holds/${encodeURIComponent(eid)}/leave-groups`, { method: 'POST' });
+api.getAwayOn = (emails = [], day = '') => req(`/person-holds/away?emails=${encodeURIComponent((emails || []).join(','))}&on=${encodeURIComponent(day)}`);
+// Settings > Hiring & Onboarding > Offboarding Handover (12/05/2026): who a leaver's work goes to when nobody is named.
+api.offboardHandover = () => req('/hr/offboard-handover');
+api.offboardHandoverSave = (email) => req('/hr/offboard-handover', { method: 'PUT', body: JSON.stringify({ email }) });

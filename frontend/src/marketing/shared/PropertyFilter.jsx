@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, GitCompare, ArrowLeft } from 'lucide-react'
 import { C, FONT } from '../theme'
+import { openPlace, usePlaces } from '../../lib/placeIndex'
 
 // `compareOptions` (optional): the properties the comparison can actually
 // show - those with figures in the range. Compare then lists and ticks only
@@ -13,6 +14,9 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
   const [compareMode, setCompareMode] = useState(false)
   const [checked, setChecked] = useState(new Set())
   const ref = useRef(null)
+  // One Place (12/05/2026): with one property picked, a quiet way to its page
+  // in Asset Management - only when it is connected and this person's to open.
+  const placeId = usePlaces().forMarketingSite(value === allLabel ? '' : value)
 
   useEffect(() => {
     function onClick(e) {
@@ -67,7 +71,13 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
   }
 
   return (
-    <div style={{ position: 'relative', fontFamily: FONT }} ref={ref}>
+    <div style={{ position: 'relative', fontFamily: FONT, display: 'flex', alignItems: 'center', gap: 12 }} ref={ref}>
+      {placeId && (
+        <button type="button" className="nx-place-link" onClick={() => openPlace(placeId)}
+          title={`Open ${value} in Asset Management`} style={{ fontSize: 13, fontWeight: 500, color: C.gray600, whiteSpace: 'nowrap' }}>
+          <span className="nx-place-link-text">Open Property</span>
+        </button>
+      )}
       <button
         type="button"
         aria-haspopup="menu"

@@ -19,7 +19,9 @@ import { takePendingOpen } from '../lib/pendingOpen';
 import { useIsMobile } from '../lib/useIsMobile';
 import { dialog } from '../ui/dialog';
 import { settleEach, refusalText, pickedAmong, togglePick, toggleAll } from '../lib/bulkRows';
-import { VIEWS, folderKey, mergeRows, rowFor, rowStatus, rowsInView, searchRows, sortRows, startView } from '../lib/documentLibrary';
+import { VIEWS, entriesQueryFor, folderKey, mergeRows, rowFor, rowStatus, rowsAbout, rowsInView, searchRows, sortRows, startView } from '../lib/documentLibrary';
+import { PAPERS_EVENT, PAPERS_KIND } from '../lib/papersAbout';
+import { formEntryRow } from '../forms/formsModel';
 import { validateFieldValue, formatFieldValue, RESERVED_TYPES, isAutoToken } from '../lib/mergeFieldTypes';
 
 // Sheets (Neil, 11/05/2026): the workbook page and its engine load when a sheet is opened or made.
@@ -400,6 +402,10 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
   const [selectedId, setSelectedId] = useState('');
   const [picked, setPicked] = useState(() => new Set());     // ticked documents, for Delete
   const [search, setSearch] = useState('');
+  // The record whose papers are on screen (a record ref), '' = the whole library.
+  const [about, setAbout] = useState('');
+  const [aboutName, setAboutName] = useState('');
+  const [aboutEntries, setAboutEntries] = useState([]);
   const [sort, setSort] = useState({ key: 'updatedAt', dir: 'desc' });
   const [createOpen, setCreateOpen] = useState(false);   // true, or { file } from the Import button
   const importRef = useRef(null);
@@ -431,6 +437,9 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
     // A document just made from a template lands here, open beside the list.
     const opened = takePendingOpen('document');
     if (opened) { setView('all'); setSelectedId(opened); }
+    // The papers of one record (12/05/2026): a job, a property or a person sent us here.
+    const asked = takePendingOpen(PAPERS_KIND);
+    if (asked) { setView('all'); setSelectedId(''); setAbout(asked); }
   };
 
   useEffect(() => { load(); }, []);
@@ -449,10 +458,40 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
     return () => window.removeEventListener('nexus:open-document', onOpen);
   }, []);
   useEffect(() => { api.getDocFolders().then(setFolders).catch(() => setFolders([])); }, []);
+  useEffect(() => {
+    const onAbout = (e) => {
+      const ref = e.detail?.ref;
+      if (!ref) return;
+      takePendingOpen(PAPERS_KIND);
+      setView('all'); setSelectedId(''); setSearch(''); setAbout(ref);
+    };
+    window.addEventListener(PAPERS_EVENT, onAbout);
+    return () => window.removeEventListener(PAPERS_EVENT, onAbout);
+  }, []);
+  // Its name, by the record's own rule, and its form entries (the library
+  // holds only the newest page of entries; a record's own are asked for).
+  useEffect(() => {
+    setAboutName(''); setAboutEntries([]);
+    if (!about) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.resolveRecords?.([about]))
+      .then((r) => { if (live) setAboutName(r?.records?.[about]?.title || ''); }).catch(() => {});
+    const query = entriesQueryFor(about);
+    if (query) {
+      Promise.resolve().then(() => api.getFormEntries(query))
+        .then((r) => { if (live) setAboutEntries((Array.isArray(r?.items) ? r.items : []).map(formEntryRow)); }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [about]);
 
-  const all = useMemo(() => rows || [], [rows]);
-  const visible = useMemo(() => sortRows(searchRows(rowsInView(all, view), search, folders), sort.key, sort.dir),
-    [all, view, search, folders, sort]);
+  const all = useMemo(() => {
+    const base = rows || [];
+    if (!about || !aboutEntries.length) return base;
+    const have = new Set(base.map((r) => r.id));
+    return [...base, ...aboutEntries.filter((r) => !have.has(r.id))];
+  }, [rows, about, aboutEntries]);
+  const visible = useMemo(() => sortRows(searchRows(rowsAbout(rowsInView(all, view), about), search, folders), sort.key, sort.dir),
+    [all, view, about, search, folders, sort]);
   const selected = selectedId ? all.find((r) => r.id === selectedId) : null;
   // Only a document its owner (or an administrator) manages can be ticked -
   // never an envelope, an HR packet record or a form entry.
@@ -489,7 +528,7 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
     });
   };
   const views = VIEWS.filter((v) => (!v.hrOnly || hrAccess) && (!v.formsOnly || all.some((r) => r.kind === 'form_entry')));
-  const countOf = (key) => rowsInView(all, key).length;
+  const countOf = (key) => rowsAbout(rowsInView(all, key), about).length;
   const viewEmpty = VIEWS.find((v) => v.key === view)?.empty || 'This folder is empty.';
 
   const pickView = (key) => { setView(key); setSelectedId(''); };
@@ -624,6 +663,15 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
             onPick={(k) => { if (k === 'doc') newDocument(); else if (k === 'sheet') newSheet(); else if (k === 'template') setCreateOpen(true); else importRef.current?.click(); }} />
         </div>
 
+        {about && (
+          <div data-papers-about style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', padding: '2px 2px 10px', fontSize: 13, color: 'var(--text-secondary)' }}>
+            <span>Papers about <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{aboutName || 'this record'}</strong></span>
+            <button type="button" onClick={() => setAbout('')}
+              style={{ border: 'none', background: 'none', padding: 0, fontFamily: 'inherit', fontSize: 13, color: 'var(--pine)', cursor: 'pointer' }}>
+              Show All Documents
+            </button>
+          </div>
+        )}
         <AsyncSection
           loading={!rows}
           error={!!loadError && !all.length}
@@ -633,8 +681,8 @@ export default function DocumentsBrowser({ openCreateSignal, openSheetSignal, ta
           emptyContent={
             <div className="nx-dl-empty">
               <FileText size={32} aria-hidden="true" />
-              <p>{search.trim() ? 'Nothing matches that search.' : viewEmpty}</p>
-              {!search.trim() && view !== 'needs' && view !== 'hr' && (
+              <p>{search.trim() ? 'Nothing matches that search.' : about ? 'No papers about it here yet.' : viewEmpty}</p>
+              {!search.trim() && !about && view !== 'needs' && view !== 'hr' && (
                 <button type="button" className="primary-btn" disabled={makingDoc} onClick={newDocument}>New Document</button>
               )}
             </div>

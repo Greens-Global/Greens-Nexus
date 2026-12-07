@@ -179,3 +179,23 @@ describe('fewer steps to send', () => {
     } finally { globalThis.fetch = fetchWas; }
   });
 });
+
+describe('what the envelope is about (Neil, 12/05/2026)', () => {
+  it('opens the record that sent it - a change order its job - and closes the panel', async () => {
+    api.getSignRequest.mockResolvedValue({ ...REQ, about: { ref: 'job:pa', label: 'Change Order CO-001 - Temecula Roof', email: '' } });
+    const onClose = vi.fn();
+    const nav = vi.fn();
+    window.addEventListener('nexus:navigate', nav);
+    panel({ onClose });
+    fireEvent.click(await screen.findByRole('button', { name: 'About Change Order CO-001 - Temecula Roof' }));
+    expect(onClose).toHaveBeenCalled();
+    expect(nav.mock.calls[0][0].detail).toEqual({ view: 'ops', sub: 'project:pa' });
+    window.removeEventListener('nexus:navigate', nav);
+  });
+
+  it('says nothing when the envelope is about no record this person may open', async () => {
+    panel();
+    await screen.findByTestId('pdf');
+    expect(document.querySelector('[data-envelope-about]')).toBeNull();
+  });
+});
