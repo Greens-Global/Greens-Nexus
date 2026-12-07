@@ -62,9 +62,32 @@ class OfferOrderTests(OfferCase):
                                                   {"kind": "jd"}])     # each once
         self.assertEqual(self.client.put("/jobroles/jr-ord", json={"offer_docs": [{"kind": "doc", "templateId": "gone"}]}).status_code, 400)
 
+    # Pranshu with Neil's agreement, 12/06/2026: a role may send its offer with no job description.
+    def test_a_role_without_the_job_description_sends_none_and_no_read_it_page(self):
+        self._role([{"kind": "no_jd"}, {"kind": "doc", "templateId": "t-role-nda"}])
+        text = self._preview_text()
+        self.assertIn("NDA TERMS", text)
+        self.assertNotIn("Reconciles accounts", text)
+        self.assertNotIn("Job Description Acknowledgment", text)
+
+    def test_taking_the_job_description_off_is_saved_and_said_back(self):
+        import auth
+        self._role([])
+        db = database.SessionLocal()
+        db.add(models.NexusRole(email=HR, role="owner"))
+        db.commit()
+        db.close()
+        auth._role_cache.clear()
+        r = self.client.put("/jobroles/jr-ord", json={"offer_docs": [{"kind": "no_jd"}, {"kind": "doc", "templateId": "t-role-nda"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["offer_docs"], [{"kind": "doc", "templateId": "t-role-nda", "name": "Confidentiality Agreement"}])
+        r = self.client.put("/jobroles/jr-ord", json={"offer_docs": [{"kind": "no_jd"}, {"kind": "jd"}]})
+        self.assertEqual(r.json()["offer_docs"], [{"kind": "jd"}])                  # put back: the job description wins
+
     def test_offer_order_puts_the_job_description_first_by_default(self):
         self.assertEqual(hpd.offer_order({"role_offer_docs": [{"kind": "doc", "templateId": "a"}]}), ["jd", "a"])
         self.assertEqual(hpd.offer_order({}), ["jd"])
+        self.assertEqual(hpd.offer_order({"role_offer_docs": [{"kind": "no_jd"}, {"kind": "doc", "templateId": "a"}]}), ["a"])
 
 
 if __name__ == "__main__":

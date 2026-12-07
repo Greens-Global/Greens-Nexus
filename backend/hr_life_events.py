@@ -1003,8 +1003,8 @@ def _check_jd(db: Session, jd_id: str) -> None:
         return
     from models import DocTemplate
     t = db.query(DocTemplate).filter(DocTemplate.id == jd_id).first()
-    if not t or t.status != "active" or (t.category or "") != "job_description":
-        raise PacketError("Pick a Job Description from Documents > Templates (category Job Description).")
+    if not t or t.status != "active":
+        raise PacketError("The job description template is archived or gone - pick another from Documents > Templates.")
 
 
 def clean_pay_values(db: Session, setting: HrPacketSetting, values: Optional[dict], jd_id: str = "",
@@ -1403,8 +1403,11 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
     if active_hire_event(db, cand.id):
         raise PacketError("An offer letter or hiring packet is already open for this candidate - void it first.", 409)
     opts = four_options(inputs or {})
+    # A role that took the job description off its offer sends none (12/06/2026).
+    if not hpd.offer_has_jd(d):
+        opts["jd_template_id"] = ""
     # The role's job description kept in Documents wins over a pick (11/04/2026).
-    if d.get("role_jd_template") and not d.get("role_jd_file"):
+    elif d.get("role_jd_template") and not d.get("role_jd_file"):
         opts["jd_template_id"] = d["role_jd_template"]
         try:
             _check_jd(db, opts["jd_template_id"])
@@ -1414,7 +1417,7 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
     _check_jd(db, opts["jd_template_id"])
     # The job description goes out WITH the offer, after the letter, and the
     # candidate ticks that they read it (Neil, 11/03/2026) - so never without one.
-    if not d.get("role_jd_file") and not d.get("role_jd_template"):
+    if hpd.offer_has_jd(d) and not d.get("role_jd_file") and not d.get("role_jd_template"):
         if not opts["jd_template_id"]:
             raise PacketError("Pick the Job Description document - it is printed after the offer letter.")
         if not d.get("role_description"):

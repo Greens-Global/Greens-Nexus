@@ -1023,6 +1023,8 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                        "jdTemplateId": r.jd_template_id or "",
                        # What goes with the offer letter, in order (11/04/2026) - its names for the offer form.
                        "offerDocs": _offer_docs_of(db, r),
+                       # False when the role took the job description off its offer (12/06/2026).
+                       "jdInOffer": _offer_has_jd(r),
                        "hasDuties": bool((r.job_description or r.description or "").strip())}
                       for r in roles],
             "departments": depts, "departmentLeads": leads, "sources": list(HIRING_SOURCES),
@@ -1039,6 +1041,11 @@ def _offer_docs_of(db: Session, role) -> list:
     """[{kind, templateId, name}] the role sends with its offer, in order (11/04/2026)."""
     from routers.jobroles import _ser_offer_docs
     return _ser_offer_docs(db, getattr(role, "offer_docs", None) or [])
+
+
+def _offer_has_jd(role) -> bool:
+    import hr_packet_docs as hpd
+    return hpd.offer_has_jd({"role_offer_docs": getattr(role, "offer_docs", None) or []})
 
 
 def _cand_in_scope(c: Optional[HrCandidate], scope) -> HrCandidate:

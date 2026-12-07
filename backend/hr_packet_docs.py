@@ -1381,17 +1381,26 @@ def attach_jd(letter_pdf: bytes, letter_fields: list, jd_pdf: bytes, jd_fields: 
 def offer_order(d: dict) -> list:
     """What follows the offer letter, in the role's order (Pranshu, 11/04/2026):
     template ids, and 'jd' once for the job description - first when the
-    role never placed it."""
-    out = []
+    role never placed it, left out when the role took it off (a `no_jd`
+    row; Pranshu with Neil's agreement, 12/06/2026)."""
+    out, off = [], False
     for r in d.get("role_offer_docs") or []:
         if not isinstance(r, dict):
+            continue
+        if r.get("kind") == "no_jd":
+            off = True
             continue
         key = "jd" if r.get("kind") == "jd" else str(r.get("templateId") or "")
         if key and key not in out:
             out.append(key)
-    if "jd" not in out:
+    if "jd" not in out and not off:
         out.insert(0, "jd")
     return out
+
+
+def offer_has_jd(d: dict) -> bool:
+    """Whether this offer carries the job description and its read-it page."""
+    return "jd" in offer_order(d)
 
 
 def fold_offer(letter_pdf: bytes, letter_fields: list, parts: list, *, signer: str, job_title: str) -> tuple:
@@ -1450,7 +1459,8 @@ def offer_with_jd(ev, rendered: list, *, signer: str) -> list:
         if hit is not None:
             rest.remove(hit)
         return hit
-    jd_pdf, jd_fields = offer_jd_pdf(ev), []
+    # b"" = the role took the job description off its offer: nothing to fetch or fold.
+    jd_pdf, jd_fields = (offer_jd_pdf(ev) if offer_has_jd(d) else b""), []
     if jd_pdf is None:
         hit = take(d.get("jd_template_id"))
         if hit is None:
@@ -2165,7 +2175,8 @@ def template_ids_for(setting: Optional[HrPacketSetting], inputs: dict, kind: str
     if kind != "offer":
         ids = with_role_docs(ids, d.get("role_docs"))
     if kind == "offer":
-        jd = "" if not d.get("jd_in_offer") or d.get("role_jd_file") else d.get("jd_template_id") or ""
+        jd = ("" if not d.get("jd_in_offer") or d.get("role_jd_file") or not offer_has_jd(d)
+              else d.get("jd_template_id") or "")
         if d.get("jd_in_offer"):
             # The role's documents that go with the offer (11/04/2026).
             ids += [t for t in offer_order(d) if t != "jd" and t not in ids]
