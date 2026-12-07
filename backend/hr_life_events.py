@@ -2296,6 +2296,29 @@ def signed_periods_from(db: Session, email: str, effective: str) -> list:
     return [{"start": a, "end": b, "label": f"{us_date(a)} - {us_date(b)}"} for a, b in periods]
 
 
+def _promotion_jd(db: Session, role) -> dict:
+    """The new role's own job description, frozen into a promotion (Pranshu,
+    12/07/2026: "whatever job description is set for that role"): its file,
+    else its template in Documents, else its typed duties - printed after the
+    letter with the read-it page, as on an offer. A role with none, or whose
+    template was archived, still promotes - the letter goes alone."""
+    from models import DocTemplate
+    jd = role_paperwork(role)
+    tid = jd["role_jd_template"]
+    if tid and not db.query(DocTemplate.id).filter(DocTemplate.id == tid, DocTemplate.status == "active").first():
+        tid = ""
+    return {"role_jd_file": jd["role_jd_file"], "jd_template_id": tid, "role_description": jd["role_description"]}
+
+
+def promotion_jd_kind(d: dict) -> str:
+    """Which job description follows a promotion letter: file, template, duties, or '' (none)."""
+    if d.get("change_type") != "promotion":
+        return ""
+    if (d.get("role_jd_file") or {}).get("path"):
+        return "file"
+    return "template" if d.get("jd_template_id") else ("duties" if d.get("role_description") else "")
+
+
 def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict) -> dict:
     from models import NexusGroup
     from fastapi import HTTPException
@@ -2323,6 +2346,7 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
         raise PacketError("Add the reason - it is kept in their role history.")
     cur = current_job_role(db, emp.work_email)
     return {
+        **(_promotion_jd(db, jr) if change == "promotion" else {}),
         "change_type": change, "role_id": jr.id, "role_name": jr.name,
         "department": jr.department or emp.department or "",
         "job_title": (inputs.get("job_title") or jr.name).strip(),
@@ -2372,7 +2396,8 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
                "subject_emails": [emp.work_email, emp.personal_email], "subject_name": name,
                "subject_kind": "internal", "manager_email": details["manager_email"]}
         dp = hpd.plan(db, setting, ctx=ctx, overrides=hpd.event_values(db, "promotion", details), pay=clean,
-                      can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "")
+                      can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "",
+                      extra_template_ids=hpd.template_ids_for(setting, details, "promotion"))
         return {"employee": emp, "details": details, "pay": clean, "setting": setting, "template": None,
                 "docplan": dp, "merge": {}, "unresolved": [], "parties": [], "subjectName": name,
                 "title": f"{CHANGE_TYPES[details['change_type']]} Letter - {name}", "company": company,
@@ -2426,7 +2451,8 @@ def promotion_preview_out(plan: dict) -> dict:
                 "unresolved": sorted({t for x in dp["documents"] for t in x["unresolved"]}),
                 "entityId": plan["employee"].company or "", "egnyteSubfolder": plan["subfolder"],
                 "effectiveDate": d["effective_date"], "fromTitle": d["old_title"], "toTitle": d["job_title"],
-                "fromRole": d["old_role_name"], "toRole": d["role_name"], "signedPeriods": plan["flags"]}
+                "fromRole": d["old_role_name"], "toRole": d["role_name"], "signedPeriods": plan["flags"],
+                "jobDescription": promotion_jd_kind(d)}
     return {
         "title": plan["title"], "company": plan["company"], "templateName": tpl.name, "templateId": tpl.id,
         "entityId": plan["employee"].company or "",
