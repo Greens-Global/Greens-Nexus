@@ -9,3 +9,8 @@ export const TEMPLATE_CATEGORIES = [
   // The single document an offer is - one per kind of hire (Neil, Oct 14).
   ['offer_letter', 'Offer Letter'],
 ];
+
+// Any template may be a role's job description (Pranshu, 12/06/2026) - every
+// active one but forms and letterheads, a Job Description one first.
+export const jdTemplates = list => (list || []).filter(t => t.docType !== 'form' && t.category !== 'letterhead')
+  .sort((a, b) => ((b.category === 'job_description') - (a.category === 'job_description')) || String(a.name).localeCompare(String(b.name)));

@@ -59,7 +59,9 @@ def listing(db: Session, user: dict, facility: str = "", view: str = "open", tod
     view = view if view in VIEWS else "open"
     facility = (facility or "").strip()
     now = datetime.now(timezone.utc)
-    today = today or now.date()
+    if today:  # a pinned day ages leads from that day, not the real clock
+        now = datetime.combine(today, now.timetz())
+    today = now.date()
     since = (today - timedelta(days=CLOSED_DAYS)).isoformat()
     reached = ops_access.reach(user, db)
 

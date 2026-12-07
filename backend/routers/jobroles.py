@@ -363,12 +363,15 @@ def _ser_offer_docs(db: Session, rows: list) -> list:
 
 
 def _clean_offer_docs(db: Session, rows) -> list:
-    """An ordered list a screen sent: the job description once, each other
-    document an active Documents template, once - ten at most."""
+    """An ordered list a screen sent: the job description once (or a `no_jd`
+    row when the role took it off - 12/06/2026), each other document an
+    active Documents template, once - ten at most."""
     from models import DocTemplate
     out, seen = [], set()
-    for r in rows or []:
-        if not isinstance(r, dict):
+    rows = [r for r in (rows or []) if isinstance(r, dict)]
+    off = not any(r.get("kind") == "jd" for r in rows) and any(r.get("kind") == "no_jd" for r in rows)
+    for r in rows:
+        if r.get("kind") == "no_jd":
             continue
         if r.get("kind") == "jd":
             if "jd" not in seen:
@@ -383,6 +386,8 @@ def _clean_offer_docs(db: Session, rows) -> list:
             raise HTTPException(400, "A document sent with the offer is archived or gone - pick it again.")
         seen.add(tid)
         out.append({"kind": "doc", "templateId": tid})
+    if off:
+        return [{"kind": "no_jd"}] + out[:10]
     if "jd" not in seen:
         out.insert(0, {"kind": "jd"})
     return out[:11]
@@ -401,14 +406,14 @@ def _ser_jd_template(db: Session, tid: str) -> dict:
 
 
 def _clean_jd_template(db: Session, tid: str) -> str:
-    """A Job Description template from Documents, or '' to unlink."""
+    """A Documents template - any category (Pranshu, 12/06/2026) - or '' to unlink."""
     tid = (tid or "").strip()
     if not tid:
         return ""
     from models import DocTemplate
     t = db.query(DocTemplate).filter(DocTemplate.id == tid).first()
-    if t is None or (t.category or "") != "job_description" or (t.status or "") != "active":
-        raise HTTPException(400, "Pick a Job Description from Documents > Templates (category Job Description).")
+    if t is None or (t.status or "") != "active":
+        raise HTTPException(400, "That template is archived or gone - pick another from Documents > Templates.")
     return t.id
 
 

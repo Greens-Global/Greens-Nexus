@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info, RefreshCw, ExternalLink } from 'lucide-react';
 import { api } from '../api';
+import { jdTemplates } from '../lib/templateCategories';
 import { currencyOptions } from '../asset/lib/currency';
 import { useEntities, usePeopleDirectory } from '../lib/queries';
 import { Spinner } from './AsyncState';
@@ -36,7 +37,7 @@ const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['
 const STEPS = [['who', 'Who You Are Hiring'], ['offer', 'The Offer'], ['questions', 'Questions'], ['preview', 'Preview']];
 // What follows the letter, in the role's order (Pranshu, 11/04/2026): "offer letter, NDA then Job description".
 const offerAfter = (role, jdFile) => {
-  const order = role?.offerDocs?.length ? role.offerDocs : [{ kind: 'jd' }];
+  const order = role?.offerDocs?.length || role?.jdInOffer === false ? role.offerDocs : [{ kind: 'jd' }];
   return order.map(d => (d.kind === 'jd' ? (jdFile ? `the job description (${jdFile})` : 'the job description') : d.name || 'a role document'))
     .join(', then ');
 };
@@ -125,10 +126,11 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       if (d) setF(p => (p.manager_email ? p : { ...p, manager_email: d }));
     }).catch(() => {});
     // One Job Description document serves every role (Oct 22): picked for HR when it is the only one.
-    api.getDocTemplates({ category: 'job_description', status: 'active' }).then(r => {
-      const list = Array.isArray(r) ? r : [];
+    api.getDocTemplates({ status: 'active' }).then(r => {
+      const list = jdTemplates(Array.isArray(r) ? r : []);
       setJds(list);
-      if (list.length === 1) setJdId(id => id || list[0].id);
+      const typed = list.filter(t => t.category === 'job_description');
+      if (typed.length === 1) setJdId(id => id || typed[0].id);
     }).catch(() => setJds([]));
   }, [c.company, c.roleId]);
 
@@ -137,7 +139,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // The job description goes out after the offer letter (Neil, 11/03/2026): the
   // role's own file when it has one, else its duties printed by the Job Description document.
   const pickedRole = roles.roles.find(r => r.id === roleId);
-  const jdFile = pickedRole?.jdFile || '';
+  // A role may send its offer with no job description (12/06/2026): nothing to pick, nothing to check.
+  const jdOff = !isOther && pickedRole?.jdInOffer === false;
+  const jdFile = jdOff ? '' : pickedRole?.jdFile || '';
   // A role whose job description lives in Documents brings that template, live (11/04/2026).
   const roleJd = !jdFile && pickedRole?.jdTemplateId ? pickedRole.jdTemplateId : '';
   useEffect(() => { if (roleJd) setJdId(roleJd); }, [roleJd]);
@@ -202,8 +206,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       loc.kind === 'other' && !loc.other.trim() && 'Type the work location.',
       loc.kind === 'company' && !companyAddr && entities && 'The company has no address on file - pick Remote, Hybrid or Other, or add it under Settings > Companies.',
       f.offer_expires && f.start_date && f.offer_expires > f.start_date && 'The offer has to expire on or before the start date.',
-      !jdFile && !jdId && 'Pick the Job Description document.',
-      !jdFile && noDuties && (isOther ? 'Type the new role\'s duties.' : `${pickedRole?.name || 'This role'} has no job description yet - add it under Settings > People & Access > Roles.`),
+      !jdOff && !jdFile && !jdId && 'Pick the Job Description document.',
+      !jdOff && !jdFile && noDuties && (isOther ? 'Type the new role\'s duties.' : `${pickedRole?.name || 'This role'} has no job description yet - add it under Settings > People & Access > Roles.`),
     ],
     questions: questions.filter(q => q.required && !(q.pay && !canSeePay) && !String(answers[q.token] || '').trim()).map(q => `Answer ${q.label}.`),
     preview: [],
@@ -225,7 +229,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     return {
       inputs: { ...f, ...who, work_location: workLocation, role_id: roleId, new_role_name: isOther ? f.new_role_name.trim() : '',
                 ...timing,
-                jd_template_id: jdFile ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
+                jd_template_id: jdFile || jdOff ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
                 packet_id: chosenId, merge: plain },
       pay: canSeePay && String(pay.base).trim() ? { ...pay, base: Number(pay.base) } : null,
       pay_values: Object.keys(payQs).length ? payQs : null,
@@ -303,7 +307,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             <>
               <div><CheckCircle size={14} style={{ verticalAlign: 'middle', color: 'hsl(var(--color-green))', marginRight: 6 }} /><b>Offer letter:</b> {letter.name}</div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                After the letter: {offerAfter(pickedRole, jdFile)}, with a box {first} ticks to say they read the job description.
+                {jdOff ? (offerAfter(pickedRole, '') ? <>After the letter: {offerAfter(pickedRole, '')}. No job description goes out with this role&apos;s offers.</>
+                  : <>No job description goes out with this role&apos;s offers.</>)
+                  : <>After the letter: {offerAfter(pickedRole, jdFile)}, with a box {first} ticks to say they read the job description.</>}
               </div>
               <div style={{ marginTop: 4 }}>
                 {packet ? <>
@@ -452,7 +458,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             onChange={e => setTiming(t => ({ ...t, timings_text: e.target.value }))} placeholder="e.g. Rotating shifts, 40 hours a week" />
       </>
 
-      {jdFile ? (
+      {jdOff ? null : jdFile ? (
         <div><div style={{ ...lbl, marginTop: 26 }}>Job Description</div>
           <div style={{ fontSize: 13 }}>{jdFile}</div>
           <div style={hint}>{pickedRole.name}&apos;s own file - sent after the offer letter exactly as uploaded, with a box {first} ticks to say they read it.</div></div>
@@ -530,7 +536,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           {pv?.loading ? <Spinner size={13} /> : <RefreshCw size={13} />} Refresh
         </button>
         {letterTpl && <button type="button" className="secondary-btn" onClick={() => openTemplate(letterTpl)} style={smallBtn}><ExternalLink size={13} /> Edit Offer Letter In Documents</button>}
-        {!jdFile && jdId && <button type="button" className="secondary-btn" onClick={() => openTemplate(jdId)} style={smallBtn}><ExternalLink size={13} /> Edit Job Description In Documents</button>}
+        {!jdOff && !jdFile && jdId && <button type="button" className="secondary-btn" onClick={() => openTemplate(jdId)} style={smallBtn}><ExternalLink size={13} /> Edit Job Description In Documents</button>}
       </div>
       {jdFile && <div style={hint}>The job description is {pickedRole?.name || 'the role'}&apos;s own file - change it under Settings &gt; People &amp; Access &gt; Roles &gt; Job Description.</div>}
       {pv?.unfilled?.length > 0 && <Warn>These print blank: {pv.unfilled.join(', ')}. Go Back and fill them, or fix the template.</Warn>}
