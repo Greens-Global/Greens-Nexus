@@ -94,7 +94,7 @@ export function UploadZone({ title, hint, onFile, ariaLabel }) {
     <label style={{ ...card, padding: 24, display: 'grid', justifyItems: 'center', gap: 8, cursor: 'pointer', borderStyle: 'dashed', textAlign: 'center',
       ...(ring ? { outline: '2px solid var(--wk-brand, #2b45e1)', outlineOffset: 2 } : null) }}
       onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); onFile(e.dataTransfer.files?.[0]); }}>
-      <span style={{ display: 'inline-flex', padding: 10, borderRadius: 10, background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand, #2b45e1)' }}><Upload size={20} /></span>
+      <span style={{ display: 'inline-flex', padding: 10, borderRadius: 10, background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand-ink, #2b45e1)' }}><Upload size={20} /></span>
       <span style={{ fontWeight: 700, fontSize: 15 }}>{title}</span>
       <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{hint}</span>
       <input type="file" accept=".csv,.xlsx,.xls,text/csv" aria-label={ariaLabel} className="nx-sr" onFocus={(e) => setRing(visible(e.target))} onBlur={() => setRing(false)}
@@ -106,7 +106,7 @@ export function UploadZone({ title, hint, onFile, ariaLabel }) {
 function FileBar({ name, detail, onReset }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-      <FileSpreadsheet size={16} style={{ color: 'var(--wk-brand, #2b45e1)' }} />
+      <FileSpreadsheet size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />
       <strong style={{ fontSize: 14 }}>{name}</strong>
       <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{detail}</span>
       <button type="button" className="secondary-btn" onClick={onReset} style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '4px 10px' }}>
@@ -386,7 +386,7 @@ export function PayrollHoursToQb() {
             <HoursPreview people={everyone} showStatus={source === 'nexus'} isIn={isIn} />
             {everyone.length > PREVIEW && <div style={small}>Showing the first {PREVIEW} of {everyone.length}; the downloads have every one in the file.</div>}
             <p style={{ ...small, margin: 0 }}>
-              QuickBooks matches the employee by name and the payroll items Regular Pay, Overtime Pay, Double-time Pay, Holiday Pay, Sick Pay, Vacation Pay and Personal Pay - they must exist in QuickBooks or be mapped when importing. Nexus time sheets use each company's names, and its QuickBooks company name, from Settings &gt; Time Clock &gt; Pay Rules &gt; Payroll Export Codes.
+              QuickBooks matches the employee by name and the payroll items Regular Pay, Overtime Pay, Double-time Pay, Holiday Pay, Sick Pay, Vacation Pay and Personal Pay - they must exist in QuickBooks or be mapped when importing. Nexus time sheets use each company's names, and its QuickBooks company name, from Settings &gt; Time &amp; Pay &gt; Payroll Export Codes.
             </p>
           </>
         )}

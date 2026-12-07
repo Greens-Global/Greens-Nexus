@@ -15,10 +15,11 @@ import { useRole } from '../contexts/RoleContext';
 import { NX, btn } from '../tasks/theme';
 import { requestMapFocus, shapeWord } from '../sitemodel/mapFocus.js';
 import { openProperty } from './ticketPropertyLink';
+import { openFacility } from '../operations/facilityChoice';
 
-const OPS_FACILITY_KEY = 'nexus.ops.facility';   // FacilityOperations.jsx remembers the facility here
-const card = { border: `1px solid ${NX.border}`, borderRadius: 10, background: NX.surface2, padding: 12, display: 'flex', gap: 12, flexWrap: 'wrap' };
-const head = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: NX.dim };
+// A titled part between hairlines - no box, no tint, no uppercase label (the 11/17/2026 rule).
+const card = { borderTop: `1px solid ${NX.border}`, padding: '12px 0', display: 'flex', gap: 12, flexWrap: 'wrap' };
+const head = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: NX.ink };
 const coords = (s) => (s?.lat != null && s?.lng != null ? `${(+s.lat).toFixed(5)}, ${(+s.lng).toFixed(5)}` : '');
 
 /** A data: URL as a File (the map picture goes up like any other photo). */
@@ -53,8 +54,7 @@ export function MapSpotIntake({ spot, propertyName, snapshot, hasPhoto }) {
 export function openSpotOnMap(spot, canOps) {
   requestMapFocus(spot);
   if (spot.facilityId && canOps) {
-    try { localStorage.setItem(OPS_FACILITY_KEY, spot.facilityId); } catch { /* the page keeps its own facility */ }
-    window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'operations', sub: 'site-map' } }));
+    openFacility(spot.facilityId, 'site-map');
   } else if (spot.propertyId) openProperty(spot.propertyId);
 }
 
@@ -80,8 +80,8 @@ export function TicketMapSpotCard({ ticketId, propertyId, onOpenMap = null }) {
         <div style={head}><MapPin size={14} aria-hidden="true" />Location on Map</div>
         <div style={{ fontWeight: 700, marginTop: 4 }}>{spot.propertyName || spot.modelName || 'Property'}</div>
         <div>{spot.place || 'On the site'}</div>
-        <div style={{ color: NX.faint, fontSize: 12 }}>{shapeWord(spot)}{ll ? <> · <a href={`https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: NX.blue }}>{ll}</a></> : null}</div>
-        {spot.photo && spot.mapImage ? <a href={spot.mapImage} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: NX.blue }}>View the Marked Map</a> : null}
+        <div style={{ color: NX.faint, fontSize: 12 }}>{shapeWord(spot)}{ll ? <> · <a href={`https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: NX.blueInk }}>{ll}</a></> : null}</div>
+        {spot.photo && spot.mapImage ? <a href={spot.mapImage} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: NX.blueInk }}>View the Marked Map</a> : null}
         <div style={{ marginTop: 8 }}>
           <button type="button" style={{ ...btn('outline'), padding: '5px 12px', fontSize: 13 }} onClick={() => { openSpotOnMap(spot, canOps); onOpenMap?.(); }}>Open on Map</button>
         </div>

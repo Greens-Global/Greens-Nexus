@@ -62,7 +62,7 @@ export default function MealWaiverCard({ email }) {
             </button>
           )}
         </div>
-        {err && <span role="alert" style={{ fontSize: 12, color: '#b91c1c' }}>{err}</span>}
+        {err && <span role="alert" style={{ fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)' }}>{err}</span>}
         <details style={{ fontSize: 12, color: 'var(--muted)' }}>
           <summary style={{ cursor: 'pointer' }}>Waiver Wording</summary>
           <p style={{ margin: '6px 0' }}><b>First meal period.</b> {w.firstMeal}</p>

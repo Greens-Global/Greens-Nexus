@@ -295,7 +295,7 @@ _WATCH: contextvars.ContextVar = contextvars.ContextVar("egnyte_watch", default=
 def watch():
     """{"calls": n, "trouble": bool} for every call made inside it - this
     thread, and pool threads started through run_in_context."""
-    state = {"calls": 0, "trouble": False}
+    state = {"calls": 0, "trouble": False, "statuses": []}
     mark = _WATCH.set(state)
     try:
         yield state
@@ -316,6 +316,7 @@ def _note(resp: httpx.Response) -> None:
         state["calls"] += 1
         if not resp.is_success and resp.status_code != 404:
             state["trouble"] = True
+            state["statuses"].append(resp.status_code)
 
 
 def _throttled(resp: httpx.Response) -> bool:

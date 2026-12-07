@@ -215,7 +215,7 @@ export default function CompanyHolidayCalendar({ entity, toastOk, toastErr }) {
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>Holiday is {dateWithWeekday(h.actualDate)}</span>
             )}
             {h.yearNote &&<span style={{ fontSize: 11, color: 'var(--muted)' }}>{h.yearNote}</span>}
-            {h.sameDayNote && <span role="note" style={{ fontSize: 11, color: '#b45309' }}>{h.sameDayNote}</span>}
+            {h.sameDayNote && <span role="note" style={{ fontSize: 11, color: 'var(--dk-amber-ink, #b45309)' }}>{h.sameDayNote}</span>}
             {hint && (
               <span style={{ fontSize: 11, color: 'var(--muted)', display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 {hint}

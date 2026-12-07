@@ -76,7 +76,7 @@ export function DataGapsPanel({ assets, onOpen, onDelete, serverOk, onClose }) {
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="secondary-btn" onClick={() => setDeleteTarget(null)} style={{ fontSize: 13 }}>Keep</button>
-            <button type="button" className="primary-btn" onClick={() => { onDelete(deleteTarget.id); setDeleteTarget(null); }} style={{ fontSize: 13, backgroundColor: 'hsl(var(--color-red))' }}>Move to Trash</button>
+            <button type="button" className="primary-btn" onClick={() => { onDelete(deleteTarget.id); setDeleteTarget(null); }} style={{ fontSize: 13, backgroundColor: 'hsl(var(--color-red-solid))' }}>Move to Trash</button>
           </div>
         </div>
       )}

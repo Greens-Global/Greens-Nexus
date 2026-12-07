@@ -9,6 +9,7 @@ import { requiredHint, TICKET_RESOLUTION, label, field, ticketNoShort } from './
 import { TicketSelect } from './TicketAtoms';
 import { textToHtml, CSAT_LABELS } from './ticketViewShared';
 import DictateButton from '../components/DictateButton';
+import VendorPick from '../components/VendorPick';
 
 // A field label with the mic on its right (Neil, Oct 30 2026): the
 // resolution is required on every resolve and often written in the field.
@@ -46,6 +47,8 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
   // The maintenance record's vendor and cost (Property Tickets) - only for a
   // ticket linked to a property; kept from a previous resolve after a reopen.
   const [vendor, setVendor] = useState(ticket?.maintenanceVendor || '');
+  // The vendor's id when it was picked from the books (One Vendor, 12/05/2026).
+  const [vendorId, setVendorId] = useState(ticket?.maintenanceVendorId || '');
   const [cost, setCost] = useState(ticket?.maintenanceCost || '');
   const onProperty = !!ticket?.propertyAssetId;
   const costBad = onProperty && cost.trim() !== '' && !/^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(cost.trim());
@@ -67,7 +70,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
     setBusy(true);
     const patch = mode === 'resolve'
       ? { status: targetStatus, resolution, resolutionNote: note.trim(),
-          ...(onProperty && (vendor.trim() || ticket?.maintenanceVendor) ? { maintenanceVendor: vendor.trim() } : {}),
+          ...(onProperty && (vendor.trim() || ticket?.maintenanceVendor) ? { maintenanceVendor: vendor.trim(), maintenanceVendorId: vendor.trim() ? vendorId : '' } : {}),
           ...(onProperty && (cost.trim() || ticket?.maintenanceCost) ? { maintenanceCost: cost.trim() } : {}) }
       : mode === 'self_resolve'
         ? { status: 'resolved', ...(comment.trim() ? { comment: textToHtml(comment) } : {}) }
@@ -101,7 +104,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
       )}
       {mode === 'resolve' && (<>
         <div className="nx-fill" style={field}>
-          <MicLabel target={noteRef}>Resolution <span style={{ color: NX.red }}>*</span></MicLabel>
+          <MicLabel target={noteRef}>Resolution <span style={{ color: NX.redInk }}>*</span></MicLabel>
           <textarea ref={noteRef} autoFocus value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={2000}
             placeholder="What was done to fix it? e.g. Replaced the ballast in the front office light."
             style={{ ...inputStyle, resize: 'vertical', fontFamily: FONT, ...(showErr && noteBad ? { borderColor: NX.red } : null) }} />
@@ -116,8 +119,8 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: 10 }}>
             <div style={field}>
               <label style={label}>Vendor</label>
-              <input value={vendor} onChange={(e) => setVendor(e.target.value)} maxLength={200}
-                placeholder="e.g. ABC Plumbing" style={{ ...inputStyle, fontFamily: FONT }} />
+              <VendorPick name={vendor} vendorId={vendorId} style={{ ...inputStyle, fontFamily: FONT }}
+                onChange={(v) => { setVendor(v.name); setVendorId(v.vendorId); }} />
             </div>
             <div style={field}>
               <label style={label}>Cost</label>
@@ -144,7 +147,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
       )}
       {mode === 'confirm' && (<>
         <div style={field}>
-          <label style={label}>How satisfied are you with how your ticket was handled? <span style={{ color: NX.red }}>*</span></label>
+          <label style={label}>How satisfied are you with how your ticket was handled? <span style={{ color: NX.redInk }}>*</span></label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onMouseLeave={() => setHover(0)}>
             {[1, 2, 3, 4, 5].map((n) => (
               <button key={n} type="button" aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => setRating(n)} onMouseEnter={() => setHover(n)}
@@ -169,7 +172,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
       </>)}
       {mode === 'reopen' && (
         <div className="nx-fill" style={field}>
-          <MicLabel target={reasonRef}>Why are you reopening it? <span style={{ color: NX.red }}>*</span></MicLabel>
+          <MicLabel target={reasonRef}>Why are you reopening it? <span style={{ color: NX.redInk }}>*</span></MicLabel>
           <textarea ref={reasonRef} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={1000}
             placeholder="e.g. The light went out again this morning."
             style={{ ...inputStyle, resize: 'vertical', fontFamily: FONT, ...(showErr && invalid ? { borderColor: NX.red } : null) }} />

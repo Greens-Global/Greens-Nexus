@@ -99,7 +99,7 @@ export function FindTransactionWidget({ phone = false }) {
     <DashCard title="Find a Transaction">
       <form role="search" onSubmit={(e) => { e.preventDefault(); openLedger(null); }} style={{ position: 'relative', marginBottom: 6 }}>
         {waiting
-          ? <Loader2 size={14} className="spin" aria-label="Searching" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--wk-brand, #2b45e1)' }} />
+          ? <Loader2 size={14} className="spin" aria-label="Searching" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--wk-brand-ink, #2b45e1)' }} />
           : <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} />}
         <input className="form-input" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a transaction"
           placeholder="Vendor, invoice #, amount, memo..." style={{ paddingLeft: 32, width: '100%', ...(phone ? { fontSize: /* type-ok: iOS zooms a field under 16px */ 16, minHeight: 40 } : null) }} />
@@ -121,7 +121,7 @@ export function FindTransactionWidget({ phone = false }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--line)', fontSize: 12, color: 'var(--muted)' }}>
           <span style={{ fontVariantNumeric: 'tabular-nums' }}>{total.toLocaleString('en-US')} {total === 1 ? 'line' : 'lines'} · {signed(net)} net</span>
           <button type="button" onClick={() => openLedger(null)} className="dash-card-link"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', padding: 0, whiteSpace: 'nowrap' }}>
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', padding: 0, whiteSpace: 'nowrap' }}>
             Open in Ledger <ArrowRight size={13} />
           </button>
         </div>

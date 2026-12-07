@@ -21,7 +21,7 @@ const open = {
     row({ id: 'f2:6', property: 'Greens Fresno', status: 'IN_PROGRESS_HOT', statusLabel: 'Hot', ageDays: 12 }),
   ],
 };
-const props = { onNavigate: () => {}, alerts: [], insights: [], onClearAlert: () => {} };
+const props = { onNavigate: () => {} };
 
 beforeEach(() => {
   vi.clearAllMocks();

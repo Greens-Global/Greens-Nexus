@@ -184,11 +184,11 @@ export default function WorkSiteAddressMap({ lat, lng, radiusM, adjustable = fal
                 borderTop: i ? '1px solid var(--line)' : 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: 'var(--ink)' }}
               onMouseEnter={e => { e.currentTarget.style.background = 'var(--mist)'; }}
               onMouseLeave={e => { e.currentTarget.style.background = 'none'; }}>
-              <MapPin size={13} style={{ flexShrink: 0, marginTop: 2, color: m.exact ? 'hsl(var(--color-green))' : '#b45309' }} />
+              <MapPin size={13} style={{ flexShrink: 0, marginTop: 2, color: m.exact ? 'hsl(var(--color-green))' : 'var(--dk-amber-ink, #b45309)' }} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 {m.address}
                 {!m.exact && (
-                  <span style={{ display: 'block', fontSize: 11, color: '#b45309', marginTop: 2 }}>
+                  <span style={{ display: 'block', fontSize: 11, color: 'var(--dk-amber-ink, #b45309)', marginTop: 2 }}>
                     Approximate - matches the street or area, not the exact building. Drag the pin onto the building after picking it.
                   </span>
                 )}
@@ -200,7 +200,7 @@ export default function WorkSiteAddressMap({ lat, lng, radiusM, adjustable = fal
 
       <div ref={mapElRef} aria-label="Map of the location and its geofence"
         style={{ width: '100%', height: '100%', minHeight: 460, borderRadius: 10, border: '1px solid var(--line)', overflow: 'hidden', position: 'relative', zIndex: 0 }} />
-      <p style={{ fontSize: 11, margin: '6px 0 0', display: 'flex', alignItems: 'center', gap: 5, color: far ? '#b45309' : 'var(--muted)' }}>
+      <p style={{ fontSize: 11, margin: '6px 0 0', display: 'flex', alignItems: 'center', gap: 5, color: far ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)' }}>
         {!point
           ? <><AlertTriangle size={12} /> {showSearch ? 'Search the address to place this location.' : 'Paste the Google Maps link to place this location.'}</>
           : !adjustable

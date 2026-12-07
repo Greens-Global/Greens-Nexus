@@ -21,11 +21,8 @@ import { useRole } from '../contexts/RoleContext';
 import { api } from '../api';
 import { myTasksFootnote, MY_TASKS_RULE } from './myTasksCount';
 import { useTimeStatus } from '../lib/useTimeStatus';
-// The header chip shows today's worked hours as H:MM - the same number and
-// format as the sidebar's time clock chip (Neil, Oct 14 2026), not seconds
-// since the last punch.
-import { SessionChip } from './SessionChip';
-import { deriveMyTime } from './essentials/usePunchClock.jsx';
+import { useIsMobile } from '../lib/useIsMobile';
+import HomeTimeClock from './HomeTimeClock.jsx';
 import { useWorldClockPicks, headerClocks } from '../lib/worldClockZones';
 import { formatDate, formatDayLong, formatTimeIn, formatWeekday, greetingFor } from '../lib/datetime';
 import { LoadingState, CountSkeleton } from '../components/AsyncState';
@@ -159,11 +156,6 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
   // While acting as someone, the greeting greets THEM - this whole screen is
   // their day, and "Good Evening, Visesh" on Pranshu's dashboard read wrong.
   const firstName = ((actingAs?.targetName || accounts[0]?.name) ?? 'there').split(' ')[0];
-  const { status } = useTimeStatus();   // the shared read (lib/useTimeStatus)
-
-  // The same derivation as the sidebar chip (stale shifts and exempt people
-  // read as clocked out), so the two never disagree on whether a shift is live.
-  const mine = deriveMyTime({ status, now });
 
   // The phone header lays the greeting's two lines beside the big clock and
   // the controls (style.css, max-width 640px); each line stops short of what
@@ -234,11 +226,10 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
         {/* View picker + Customize, moved up here from their own title band
             (Neil, Sep 15) - repeating "Dashboard" under the tab strip plus a
             whole separate control row was pure clutter, stealing real estate
-            the greeting/stats should get instead. Session chip sits on the
-            same row as those controls (Neil, Sep 15 follow-up). */}
+            the greeting/stats should get instead. The session chip that sat
+            here is the Time Clock card now (HomeTimeClock, 12/04/2026). */}
         <div className="dk-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {right}
-          <SessionChip mine={mine} onOpen={() => navTo('timeclock')} />
           {/* The Customize menu (portaled; its button is in `right`). */}
           {menu}
         </div>
@@ -308,17 +299,30 @@ function useAttention({ kpis = {}, kpisError = null, notifications = [] }) {
   return { sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary };
 }
 
+// Where Home goes to one column (style.css, .dk-main at 980px): the Time
+// Clock card then leads under the greeting, full width, instead of heading
+// the right column.
+const ONE_COLUMN = '(max-width: 980px)';
+
 // The greeting over a saved view's grid, with the same sentence as Home.
+// A phone keeps the Time Clock card under it on every view (it has no left
+// menu clock); a computer has that clock, and the card in Home's right column.
 export function AttentionGreeting({ kpis, kpisError, notifications, right = null, menu = null }) {
   const { summary } = useAttention({ kpis, kpisError, notifications });
-  return <DeskGreeting summary={summary} right={right} menu={menu} />;
+  const oneColumn = useIsMobile(ONE_COLUMN);
+  return (<>
+    <DeskGreeting summary={summary} right={right} menu={menu} />
+    {oneColumn && <div className="dk-tc-under"><HomeTimeClock /></div>}
+  </>);
 }
+
 
 export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, notifications = [], markRead, headerRight = null, headerMenu = null }) {
   const { can, myEmail } = useRole();
   const now = useNow();
   // `|| {}`: null outside NotificationProvider (render tests).
   const { openPanel } = useNotifications() || {};
+  const oneColumn = useIsMobile(ONE_COLUMN);
 
   // Live extras: session state (the My-hours strip), pending signatures, team
   // KPIs (managers). All read-only, all existing endpoints, all safe to fail
@@ -401,6 +405,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
     <div className="dk-home">
       {/* ── Greeting + session ── */}
       <DeskGreeting summary={summary} right={headerRight} menu={headerMenu} />
+      {oneColumn && <HomeTimeClock />}
 
       {/* ── Stat band + attention queue (left column) + rail ──
           The band lives in the left column with the queue (Neil,
@@ -438,6 +443,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
         </div>
 
         <div className="dk-rail">
+          {!oneColumn && <HomeTimeClock />}
           {can('supervisor') && teamKpis && (
             <div className="dk-card dk-rise" style={{ '--i': 3 }}>
               <div className="dk-pane-head">Team Pulse</div>
@@ -484,7 +490,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
                       style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 5, minWidth: 0, height: '100%' }}>
                       <div style={{ width: '62%', maxWidth: 22, height: Math.max(s.min ? 6 : 3, (s.min / max) * 56), borderRadius: 99,
                         background: !s.min ? 'var(--mist)' : s.today ? 'var(--wk-brand)' : '#b9c4f4' }} />
-                      <span style={{ fontSize: 11, fontWeight: s.today ? 700 : 500, color: s.today ? 'var(--wk-brand)' : 'var(--wk-faint)' }}>{s.wd}</span>
+                      <span style={{ fontSize: 11, fontWeight: s.today ? 700 : 500, color: s.today ? 'var(--wk-brand-ink)' : 'var(--wk-faint)' }}>{s.wd}</span>
                     </div>
                   ))}
                 </div>

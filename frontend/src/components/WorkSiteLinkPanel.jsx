@@ -73,7 +73,7 @@ export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved,
       {!point && searchFor.trim() && (
         <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 0', lineHeight: 1.45 }}>
           <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(searchFor.trim())}`} target="_blank" rel="noreferrer"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--wk-brand, #2b45e1)', fontWeight: 600 }}>
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--wk-brand-ink, #2b45e1)', fontWeight: 600 }}>
             Find It in Google Maps <ExternalLink size={11} />
           </a>{' '}- click the {what}, then Share - Copy link, and paste the link here.
         </p>
@@ -89,7 +89,7 @@ export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved,
         // A state is words in their own color, never a box or a pill (Neil, 11/17/2026).
         <div data-testid="link-result" style={{ marginTop: 8, fontSize: 13 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, color: meta.ok ? 'hsl(var(--color-green))' : '#b45309' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, color: meta.ok ? 'hsl(var(--color-green))' : 'var(--dk-amber-ink, #b45309)' }}>
               {meta.ok ? <CheckCircle size={13} /> : <AlertTriangle size={13} />} {meta.label}
             </span>
             {(point.placeName || point.address) && (
@@ -102,11 +102,11 @@ export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved,
             {meta.note} <span style={{ fontVariantNumeric: 'tabular-nums' }}>{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</span>
           </div>
           <a href={googleMapsUrl(point.lat, point.lng)} target="_blank" rel="noreferrer"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 5, fontSize: 12, color: 'var(--wk-brand, #2b45e1)', fontWeight: 600 }}>
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 5, fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)', fontWeight: 600 }}>
             Check This Point in Google Maps <ExternalLink size={11} />
           </a>
           {savedPoint && moved >= 25 && (
-            <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 6, fontSize: 12, color: moved >= FAR_MOVE_M ? 'hsl(var(--color-red))' : '#b45309', fontWeight: moved >= FAR_MOVE_M ? 700 : 500 }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 6, fontSize: 12, color: moved >= FAR_MOVE_M ? 'hsl(var(--color-red))' : 'var(--dk-amber-ink, #b45309)', fontWeight: moved >= FAR_MOVE_M ? 700 : 500 }}>
               <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
               <span>This moves the location {distText(moved)} from where it is saved now.{moved >= FAR_MOVE_M ? ' Make sure it is the right building before saving.' : ''}</span>
             </div>
@@ -120,7 +120,7 @@ export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved,
       </button>
       {help && (
         <ol style={{ margin: '6px 0 0', paddingLeft: 20, fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-          <li>Open <a href="https://www.google.com/maps" target="_blank" rel="noreferrer" style={{ color: 'var(--wk-brand, #2b45e1)' }}>Google Maps</a> and search the address.</li>
+          <li>Open <a href="https://www.google.com/maps" target="_blank" rel="noreferrer" style={{ color: 'var(--wk-brand-ink, #2b45e1)' }}>Google Maps</a> and search the address.</li>
           <li>Click the building (or the spot where people punch in) so a red pin shows on it.</li>
           <li>Click <b>Share</b> - <b>Copy link</b>, then paste it here.</li>
           <li>Or right-click the exact spot and click the coordinates at the top of the menu to copy them.</li>

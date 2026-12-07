@@ -382,7 +382,7 @@ export default function WordTemplateWizard({ categories, onClose, onOpen, toastE
           {step === 'review' && purpose && (
             <>
               {missingValues.length > 0 && (
-                <span style={{ flex: 1, fontSize: 13, color: '#b45309', fontWeight: 600 }}>Type the value for {missingValues.map(b => b.label).join(', ')}, or pick who fills it.</span>
+                <span style={{ flex: 1, fontSize: 13, color: 'var(--dk-amber-ink, #b45309)', fontWeight: 600 }}>Type the value for {missingValues.map(b => b.label).join(', ')}, or pick who fills it.</span>
               )}
               <button type="button" className="secondary-btn" onClick={onClose} disabled={!!busy}>Cancel</button>
               <button type="button" className="primary-btn" onClick={create} disabled={!!busy || !name.trim() || missingValues.length > 0} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

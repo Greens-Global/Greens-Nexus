@@ -87,7 +87,7 @@ export function MyLetterRow({ r, fresh = false, flash }) {
       style={{ padding: fresh ? '8px 10px' : '8px 0', borderBottom: '1px solid var(--line)', borderRadius: fresh ? 8 : 0,
         background: fresh ? 'hsla(var(--color-blue),0.06)' : 'transparent' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {fresh && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red))', flexShrink: 0 }} />}
+        {fresh && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red-solid))', flexShrink: 0 }} />}
         <FileSignature size={13} aria-hidden="true" style={{ color: 'var(--muted)', flexShrink: 0 }} />
         <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
           {r.typeLabel} · {formatDate(r.createdAt, '-')}
@@ -344,7 +344,7 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
     declining ? (<>
       <button type="button" className="secondary-btn" onClick={() => setDeclining(false)} disabled={!!busy}>Back</button>
       <button type="button" className="primary-btn" onClick={decline} disabled={!!busy || !reason.trim()}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}>
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'hsl(var(--color-red-solid))', borderColor: 'hsl(var(--color-red-solid))' }}>
         {busy === 'decline' ? <Spinner size={13} /> : <X size={13} />} Decline Request
       </button>
     </>) : (<>
@@ -403,7 +403,7 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
                   <div>
                     <label style={lbl} htmlFor="letter-decline">Why Are You Declining It?</label>
                     <textarea id="letter-decline" className="form-input" rows={3} style={{ ...full, resize: 'vertical' }} autoFocus value={reason}
-                      onChange={e => setReason(e.target.value)} placeholder="The employee reads this on My HR" />
+                      onChange={e => setReason(e.target.value)} placeholder="The employee reads this in Workday" />
                   </div>
                 )}
               </div>
@@ -478,7 +478,7 @@ export function HrLettersSettings({ company = '', toastOk, toastErr, onOverride 
   return (
     <div>
       <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>
-        The letters employees can request from My HR. Each prints from a Documents template (the &quot;HR Letter&quot; templates by default - edit them in Documents &gt; Templates and Publish) and is signed by the company&apos;s Authorized Signatory through Nexus Sign.
+        The letters employees can request from Workday. Each prints from a Documents template (the &quot;HR Letter&quot; templates by default - edit them in Documents &gt; Templates and Publish) and is signed by the company&apos;s Authorized Signatory through Nexus Sign.
       </div>
       <SettingCard>
         {cfg.types.map(t => (

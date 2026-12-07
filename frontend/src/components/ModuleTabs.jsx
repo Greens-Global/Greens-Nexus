@@ -162,7 +162,7 @@ function HeaderStrip({ entry, measured = false }) {
     const compact = !!(entry.overflow || entry.compactGroups);
     const renderTab = ({ key, label, Icon, badge, items, landing, tone, count, countTone }, probe) => {
       if (items && !probe) {
-        return <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, badge }} active={entry.active} className="hdr-tab" compact={compact} onSelect={pick} />;
+        return <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, badge, count, countTone }} active={entry.active} className="hdr-tab" compact={compact} onSelect={pick} />;
       }
       // The probe measures what the group button will show, picked item included.
       const cur = items && !compact ? findItem(items, entry.active) : null;
@@ -186,7 +186,7 @@ function HeaderStrip({ entry, measured = false }) {
     <nav className={`hdr-tabs${entry.compactGroups ? ' hdr-tabs--compact' : ''}`} aria-label="Module sections" data-tour="module-tabs">
       {ink}
       {entry.tabs.map(({ key, label, Icon, badge, items, landing, tone, count, countTone }) => (items ? (
-        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing }} active={entry.active} className="hdr-tab" compact={!!entry.compactGroups} onSelect={pick} />
+        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, count, countTone }} active={entry.active} className="hdr-tab" compact={!!entry.compactGroups} onSelect={pick} />
       ) : (
         <button key={key} type="button"
           className={`hdr-tab${entry.active === key ? ' active' : ''}`}
@@ -280,7 +280,7 @@ export default function ModuleTabs({ tabs, active, onChange, mobileInline = true
     <div ref={stripRef} className={`scroll-tabs module-tabs-inline${inline ? ' module-tabs-inline--always' : ''}`}>
       <TabInk key={signature} active={active} variant="line" />
       {tabs.map(({ key, label, Icon, badge, items, landing, tone, count, countTone }) => (items ? (
-        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing }} active={active} onSelect={(k) => onChange?.(k)} className="module-tab-inline-btn" iconSize={16} compact={compactGroups} />
+        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, count, countTone }} active={active} onSelect={(k) => onChange?.(k)} className="module-tab-inline-btn" iconSize={16} compact={compactGroups} />
       ) : (
         <button
           key={key}
@@ -314,7 +314,7 @@ const findItem = (items, active) => {
 
 // The lifted menu shadow every header / module-bar menu shares (style.css --shadow-menu, 11/16/2026).
 const MENU_STYLE = { background: 'var(--bg-card, #fff)', border: '1px solid transparent', borderRadius: 10, boxShadow: 'var(--shadow-menu)', padding: 4, display: 'grid', gap: 1 };
-const rowStyle = (sel, on = sel) => ({ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', borderRadius: 7, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)', font: 'inherit', fontSize: 13, fontWeight: on ? 700 : 500, textAlign: 'left', cursor: 'pointer', whiteSpace: 'nowrap' });
+const rowStyle = (sel, on = sel) => ({ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', borderRadius: 7, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', font: 'inherit', fontSize: 13, fontWeight: on ? 700 : 500, textAlign: 'left', cursor: 'pointer', whiteSpace: 'nowrap' });
 
 // A dropdown worked from the keyboard (11/17/2026: Enter opened the menu and
 // left focus on the tab, with no way into the rows). Opened with Enter, Space
@@ -372,6 +372,8 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
         <span>{label}</span>
         {current && current.label !== label && <span className="tab-group-current">{current.label}</span>}
         {tab.badge > 0 && <span className="hdr-tab-badge">{tab.badge}<ChangeFlash value={tab.badge} /></span>}
+        {/* A dropdown's plain number (Tickets' Other Queues, 12/05/2026) - the same opt-in as a tab's. */}
+        <TabCount count={tab.count} tone={tab.countTone} />
         <ChevronDown size={14} className="tab-group-caret" style={{ opacity: 0.7, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
       </button>
       <AnchoredMenu anchorRef={btn} open={open} onClose={() => setOpen(false)} minWidth={200} aria-label={label} style={MENU_STYLE}
@@ -474,6 +476,9 @@ export function HeaderOverflowTabs({ entry, onPick, renderTab, ink, compact = fa
   const shown = fit >= tabs.length ? tabs : tabs.slice(0, fit);
   const rest = fit >= tabs.length ? [] : tabs.slice(fit);
   const restBadge = rest.reduce((s, t) => s + (Number(t.badge) || 0), 0);
+  // Plain counts folded into More add up the same way, as a plain number.
+  const restCount = rest.reduce((s, t) => s + (Number(t.count) || 0), 0);
+  const restRed = rest.some((t) => t.count && t.countTone === 'red');
   return (
     <>
       <div ref={measure} className="hdr-tabs hdr-tabs-measure" aria-hidden="true">
@@ -487,7 +492,7 @@ export function HeaderOverflowTabs({ entry, onPick, renderTab, ink, compact = fa
         {shown.map((t) => renderTab(t, false))}
         {rest.length > 0 && (
           <TabGroupButton key="__more" className="hdr-tab" compact onSelect={onPick} active={active}
-            tab={{ key: '__more', label: 'More', Icon: MoreHorizontal, badge: restBadge,
+            tab={{ key: '__more', label: 'More', Icon: MoreHorizontal, badge: restBadge, count: restCount, countTone: restRed ? 'red' : undefined,
               items: rest.map(({ key, label, Icon, badge, items, count }) => ({ key, label, Icon, badge, items, ...(count ? { hint: String(count) } : {}) })) }} />
         )}
       </nav>

@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy import String, cast, func, or_, text
 from sqlalchemy.orm import Session, defer
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, Any
 
 import models
@@ -42,6 +42,8 @@ import property_links
 import ticket_property_link
 import ticket_confidential
 import ticket_property_company
+import ticket_followup
+import ticket_bells
 from app_url import app_url
 
 router = APIRouter(tags=["Tickets"], dependencies=[Depends(get_current_user)])
@@ -267,7 +269,12 @@ def ticket_to_dict(t: models.TaskTicket) -> dict:
             # Property Tickets (Oct 2026) - see property_links.py.
             "propertyAssetId": _nz(t.property_asset_id), "propertyName": _nz(t.property_name),
             "batchId": _nz(t.batch_id),
-            "maintenanceVendor": _nz(t.maintenance_vendor), "maintenanceCost": _nz(t.maintenance_cost),
+            # What the work cost is the desk's and the assignee's (Neil,
+            # 12/06/2026: "Maintenance cost should not be on the ticket for
+            # all"): blank here and filled by _desk_side for someone who
+            # _sees_cost, so a dict built anywhere else never carries it.
+            "maintenanceVendor": _nz(t.maintenance_vendor), "maintenanceCost": None,
+            "maintenanceVendorId": _nz(t.maintenance_vendor_id),
             "propertyLocked": bool(t.property_locked), "parentTicketId": _nz(t.parent_ticket_id),
             "serviceId": _nz(t.service_id),
             "propertyUnit": _nz(getattr(t, "property_unit", "")),
@@ -279,7 +286,48 @@ def ticket_to_dict(t: models.TaskTicket) -> dict:
             # the day a preventive ticket is due, and the equipment it is about.
             "pmDueOn": _nz(getattr(t, "pm_due_on", "")),
             "equipmentAssetId": _nz(getattr(t, "equipment_asset_id", "")),
+            # Follow-up day (12/05/2026, ticket_followup.py): when a parked
+            # ticket comes back as its assignee's move, and whether it has.
+            "followUpAt": getattr(t, "follow_up_at", "") or "",
+            "followUpDue": ticket_followup.due(t),
+            # Hand-off note: desk-side words, like an internal note - blank
+            # here and filled only for a viewer who reads internal notes
+            # (_desk_side), so a dict built anywhere else never carries it.
+            "handoffNote": "", "handoffById": "", "handoffAt": "",
             "createdAt": t.created_at or "", "modifiedAt": t.modified_at or ""}
+
+
+def _desk_side(t: models.TaskTicket, d: dict, sees_internal: bool, sees_cost: bool = False) -> dict:
+    """The hand-off note (what the last person told the next assignee), only
+    for a viewer who may read the ticket's internal notes (_sees_internal),
+    and the maintenance cost, only for one who _sees_cost."""
+    if sees_internal and (getattr(t, "handoff_note", "") or ""):
+        d["handoffNote"] = t.handoff_note or ""
+        d["handoffById"] = (getattr(t, "handoff_by_email", "") or "").lower()
+        d["handoffAt"] = getattr(t, "handoff_at", "") or ""
+    if sees_cost:
+        d["maintenanceCost"] = _nz(t.maintenance_cost)
+    return d
+
+
+def _sees_cost(t: models.TaskTicket, user: dict, sees_internal: bool) -> bool:
+    """Who reads what the work cost (Neil, 12/06/2026: "Maintenance cost
+    should not be on the ticket for all"): whoever reads the ticket's
+    internal notes (the desk) and its assignee, who keys it in on Resolve.
+    Never its requester, a watcher, a pending approver or an outside guest.
+    Asset Management has its own rule (property_tickets: the desk and the
+    asset's managers) and the vendor's Work tab its own (vendor_book)."""
+    if sees_internal:
+        return True
+    email = (user.get("email") or "").strip().lower()
+    return bool(email) and email == (t.assignee_email or "").strip().lower()
+
+
+def _dict_for(db: Session, t: models.TaskTicket, user: dict) -> dict:
+    """ticket_to_dict with the caller's desk side - for a route that hands one
+    ticket back outside the list and the PATCH reply."""
+    sees = _sees_internal(db, t, user, _has_desk_grant(user, db))
+    return _desk_side(t, ticket_to_dict(t), sees, _sees_cost(t, user, sees))
 
 
 # ── Latest comment (the list's last column - Neil, Oct 1 2026) ───────────────
@@ -294,6 +342,24 @@ def ticket_to_dict(t: models.TaskTicket) -> dict:
 # caller who would see them in the drawer too (same rule as
 # list_ticket_comments) - a requester always gets the public thread only.
 _LATEST_IN_MAX = 1000   # past this many ids an IN list costs more than the join
+
+
+# ── Who last opened it (12/05/2026 - "Nothing Is Missed") ────────────────────
+# task_ticket_seen: one row per ticket and person, stamped by POST
+# /task-tickets/{id}/seen. Every dict the list (and a save's reply) hands back
+# carries the CALLER's own `seenAt` ("" = never opened) - never anyone else's.
+def _seen_map(db: Session, email: str, ticket_ids: list | None = None) -> dict:
+    """{ticket id: seen_at} for one person - ONE query for a whole list.
+    `ticket_ids` None (or more than an IN list should carry) = every ticket
+    they ever opened; the caller reads only the ids it returns."""
+    email = (email or "").strip().lower()
+    if not email or (ticket_ids is not None and not ticket_ids):
+        return {}
+    S = models.TaskTicketSeen
+    q = db.query(S.ticket_id, S.seen_at).filter(S.email == email)
+    if ticket_ids is not None and len(ticket_ids) <= _LATEST_IN_MAX:
+        q = q.filter(S.ticket_id.in_(list(ticket_ids)))
+    return {tid: at or "" for tid, at in q.all()}
 
 
 def _latest_comments(db: Session, internal_ok: bool, ticket_id: str | None = None,
@@ -391,6 +457,8 @@ def _with_latest_comment(db: Session, t: models.TaskTicket, user: dict, d: dict)
     # inclusive one for the desk, which an internal note would then "answer".
     public_latest = d["latestComment"] if not internal_ok else _latest_comments(db, False, ticket_id=t.id).get(t.id)
     d["needsReply"] = _needs_reply(t, public_latest)
+    d["seenAt"] = _seen_map(db, user.get("email"), [t.id]).get(t.id, "")
+    _desk_side(t, d, internal_ok, _sees_cost(t, user, internal_ok))
     return _for_viewer(db, t, user, d)
 
 
@@ -657,6 +725,10 @@ class TicketBody(BaseModel):
 
 
 class TicketUpdate(BaseModel):
+    # The follow-up day and the hand-off note arrive under the names the
+    # payload uses (followUpAt / handoffNote); server code may pass the field
+    # names as before.
+    model_config = ConfigDict(populate_by_name=True)
     subject: Optional[str] = None
     description: Optional[str] = None
     type: Optional[str] = None
@@ -703,7 +775,19 @@ class TicketUpdate(BaseModel):
     property_asset_id: Optional[str] = None
     maintenance_vendor: Optional[str] = None
     maintenance_cost: Optional[str] = None
+    # The vendor's Intacct VENDORID when it was picked from the books (One
+    # Vendor, 12/05/2026). It only ever travels with maintenance_vendor.
+    maintenance_vendor_id: Optional[str] = None
     property_unit: Optional[str] = None
+    # Follow-up day (12/05/2026, ticket_followup.py): when a ticket parked in
+    # Waiting for User / Waiting for Vendor / On Hold comes back as its
+    # assignee's move. An ISO date (9:00 AM that day on the ticket company's
+    # clock) or datetime; "" / null takes it off. Whoever may change the
+    # status may set it.
+    follow_up_at: Optional[str] = Field(default=None, alias="followUpAt")
+    # Hand-off note: plain text for the next assignee, kept only when the same
+    # save changes the assignee (update_ticket).
+    handoff_note: Optional[str] = Field(default=None, alias="handoffNote")
 
 
 def _next_ticket_code(db: Session) -> str:
@@ -1110,6 +1194,8 @@ def list_tickets(mine: bool = False, user: dict = Depends(get_current_user),
     ids = [t.id for t in rows] if (_cscope is not None or mine or not desk) else None
     public_latest = _latest_comments(db, internal_ok=False, ticket_ids=ids)
     any_latest = _latest_comments(db, internal_ok=True, ticket_ids=ids) if desk else public_latest
+    # When the caller last opened each one - one query for the whole list.
+    seen = _seen_map(db, me, ids)
     out = []
     import maintenance_services   # the Preventive queue's Overdue, on each company's calendar
     pm_today = maintenance_services.TodayCache(db)
@@ -1123,6 +1209,8 @@ def list_tickets(mine: bool = False, user: dict = Depends(get_current_user),
         # thread for everyone, so an internal note never reads as an answer.
         d["needsReply"] = _needs_reply(t, public_latest.get(t.id))
         d["pmOverdue"] = maintenance_services.pm_overdue(t, pm_today)
+        d["seenAt"] = seen.get(t.id, "")
+        _desk_side(t, d, sees, _sees_cost(t, user, sees))
         out.append(_for_viewer(db, t, user, d))
     return out
 
@@ -1145,6 +1233,184 @@ def _needs_reply(t: "models.TaskTicket", latest_public: dict | None) -> bool:
     # `req and`: a mail-in or guest row with no requester, whose last public
     # comment carries no author, must not read "" == "" as the requester.
     return bool(req) and bool(latest_public) and (latest_public.get("authorId") or "") == req
+
+
+# ── Whose move, per assignee (the assign picker - Neil, 12/05/2026) ──────────
+def _is_their_move(t: "models.TaskTicket", latest_public: dict | None) -> bool:
+    """A live ticket that is its assignee's move: the desk owes an answer
+    (_needs_reply), it was reopened, or it is parked and its follow-up day
+    has come. Never while an approval is pending. The server's reading of
+    frontend/src/tickets/move.js `moveOf(t) === 'yours'` - change both."""
+    if (t.status or "open") in ("resolved", "closed") or (t.approval_status or "none") == "pending":
+        return False
+    if ticket_followup.is_parked(t.status):
+        return ticket_followup.due(t)
+    return (t.status or "") == "reopened" or _needs_reply(t, latest_public)
+
+
+def _off_until(db: Session, emails: list) -> dict:
+    """{email: "YYYY-MM-DD"} - the last day of an APPROVED full-day time-off
+    request that covers the person's own today. Dates only: the kind of
+    leave never leaves the Time module. Two queries, whatever the list."""
+    emails = sorted({(e or "").strip().lower() for e in emails if (e or "").strip()})
+    if not emails:
+        return {}
+    R = models.TimeOffRequest
+    utc_today = datetime.now(timezone.utc).date()
+    lo, hi = (utc_today - timedelta(days=1)).isoformat(), (utc_today + timedelta(days=1)).isoformat()
+    rows = (db.query(R.employee_email, R.start_date, R.end_date, R.start_time, R.end_time)
+            .filter(func.lower(R.employee_email).in_(emails), R.status == "approved",
+                    R.start_date != "", R.start_date <= hi, R.end_date >= lo).all())
+    out: dict = {}
+    zones: dict = {}
+    for email, start, end, t_from, t_to in rows:
+        if (t_from or "") or (t_to or ""):
+            continue   # a few hours off is not a day off
+        email = (email or "").strip().lower()
+        if email not in zones:
+            zones[email] = ticket_sla.local_day(ticket_sla.iso(ticket_sla.utcnow()),
+                                                ticket_notify._zone_for(db, email))
+        today = zones[email]
+        end = (end or start or "")[:10]
+        if today and (start or "")[:10] <= today <= end:
+            out[email] = max(out.get(email, ""), end)
+    return out
+
+
+@router.get("/task-tickets/assignees/load")
+def assignee_load(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What each person is carrying, for the assign picker: `open` = the live
+    tickets assigned to them, `yours` = how many of those are their move
+    (_is_their_move), `offUntil` = the last day of approved time off covering
+    today ("" = at work, or not known).
+
+    Counted over what THIS caller's ticket list holds (ListScope - the
+    company wall; off the desk, only the tickets they are part of), so the
+    numbers never count a ticket the caller could not open. Confidential
+    (Ask HR) tickets are not counted for anyone. Listed: everyone holding a
+    live ticket in that scope, plus - for a desk caller - the desk's roster
+    for the companies they reach, at zero."""
+    T_ = models.TaskTicket
+    scope = ListScope(db, user)
+    q = scope.apply(db.query(T_).options(defer(T_.description), defer(T_.images)))
+    q = q.filter(func.coalesce(T_.status, "open").notin_(("resolved", "closed")),
+                 func.coalesce(T_.assignee_email, "") != "")
+    rows = [t for t in q.all() if scope.admits(t) and not ticket_confidential.is_confidential(t)]
+    public_latest = _latest_comments(db, internal_ok=False, ticket_ids=[t.id for t in rows])
+    load: dict = {}
+    for t in rows:
+        who = (t.assignee_email or "").strip().lower()
+        if not who:
+            continue
+        mine = load.setdefault(who, {"email": who, "open": 0, "yours": 0, "offUntil": ""})
+        mine["open"] += 1
+        if _is_their_move(t, public_latest.get(t.id)):
+            mine["yours"] += 1
+    if scope.desk:
+        roster = (all_agents(db) if scope.company is None
+                  else [e for cid in sorted(scope.company) if cid for e in _it_admins(db, cid)])
+        for who in dict.fromkeys((e or "").strip().lower() for e in roster):
+            if who:
+                load.setdefault(who, {"email": who, "open": 0, "yours": 0, "offUntil": ""})
+    for who, until in _off_until(db, list(load)).items():
+        load[who]["offUntil"] = until
+    return sorted(load.values(), key=lambda p: p["email"])
+
+
+# ── Context beside a ticket (read-only - Neil, 12/05/2026) ───────────────────
+HELP_SUBTOPIC_KEY = "svc_helpSubtopic"       # ticketMeta.js HELP_SUBTOPIC_KEY
+CONTEXT_OTHER_OPEN = 5
+_SELF_RESOLVED_NOTE = "Resolved by the requester."   # update_ticket's stand-in for "no note"
+
+
+def _help_topic(t) -> tuple:
+    """What the ticket is about, as ticketMeta.js helpWithLabel reads it:
+    the application (the help topic) and its "Which One?" sub-option."""
+    fields = t.type_fields if isinstance(t.type_fields, dict) else {}
+    return ((t.application or "").strip(), str(fields.get(HELP_SUBTOPIC_KEY) or "").strip())
+
+
+def _resolver_of(db: Session, t: "models.TaskTicket") -> str:
+    """Who resolved it: the actor of the newest move to Resolved in its
+    history (else to Closed), else whoever holds it."""
+    A = models.TaskActivity
+    moves = (db.query(A.actor_email, A.field_change, A.detail)
+             .filter(A.entity_kind == "ticket", A.entity_id == t.id, A.type == "status_changed")
+             .order_by(A.at.desc()).all())
+
+    def _to(change, detail) -> str:
+        if isinstance(change, dict) and change.get("to"):
+            return str(change.get("to"))
+        low = (detail or "").strip().lower()   # a row older than the from / to
+        return "resolved" if low.endswith("to resolved") else "closed" if low.endswith("to closed") else ""
+
+    for want in ("resolved", "closed"):
+        for actor, change, detail in moves:
+            actor = (actor or "").strip().lower()
+            if actor and actor != "system" and _to(change, detail) == want:
+                return actor
+    return (t.assignee_email or "").strip().lower()
+
+
+@router.get("/task-tickets/{ticket_id}/context")
+def ticket_context(ticket_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What helps while working one ticket, read-only: the same requester's
+    OTHER live tickets (newest first, CONTEXT_OTHER_OPEN at most), how many
+    tickets they raised in the last 365 days (this one included), and the
+    most recently resolved OTHER ticket about the same help topic that says
+    what fixed it.
+
+    Rules, not AI: "the same help topic" is the stored application and
+    "Which One?" being EQUAL to this ticket's - nothing fuzzy; a ticket with
+    no topic has no `solvedBefore`. Every row named, and every ticket counted,
+    is one this caller's own ticket list would show them (ListScope and its
+    exact `admits`), and never a confidential (Ask HR) ticket - the queries
+    here do not opt in, so the global hook leaves those out for everyone."""
+    t = _ticket_or_404(db, ticket_id, confidential=True)
+    _require_ticket_participant(db, user, t)
+    T_ = models.TaskTicket
+    scope = ListScope(db, user)
+
+    def _ok(row) -> bool:
+        return row.id != t.id and not ticket_confidential.is_confidential(row) and scope.admits(row)
+
+    def _status(row) -> str:
+        return row.status if (row.status and row.status != "new") else "open"
+
+    other_open, year_ids = [], {t.id}
+    requester = (t.requester_email or "").strip().lower()
+    if requester:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=365)).isoformat()
+        theirs = (scope.apply(db.query(T_).options(defer(T_.description), defer(T_.images)))
+                  .filter(func.lower(func.coalesce(T_.requester_email, "")) == requester)
+                  .order_by(T_.created_at.desc()).all())
+        for row in theirs:
+            if not _ok(row):
+                continue
+            if (row.created_at or "") >= cutoff:
+                year_ids.add(row.id)
+            if _status(row) not in ("resolved", "closed") and len(other_open) < CONTEXT_OTHER_OPEN:
+                other_open.append({"id": row.id, "code": row.code or "", "subject": row.subject or "",
+                                   "status": _status(row)})
+
+    solved = None
+    topic = _help_topic(t)
+    if topic[0]:
+        candidates = (scope.apply(db.query(T_).options(defer(T_.description), defer(T_.images)))
+                      .filter(T_.application == t.application, T_.id != t.id,
+                              T_.status.in_(("resolved", "closed")),
+                              func.coalesce(T_.resolution_note, "") != "")
+                      .order_by(T_.resolved_at.desc()).limit(200).all())
+        for row in candidates:
+            note = (row.resolution_note or "").strip()
+            if not note or note == _SELF_RESOLVED_NOTE or _help_topic(row) != topic or not _ok(row):
+                continue
+            by = _resolver_of(db, row)
+            solved = {"id": row.id, "code": row.code or "", "subject": row.subject or "",
+                      "resolvedAt": row.resolved_at or "", "resolvedById": by,
+                      "resolvedByName": _name_of(db, by) if by else "", "resolutionNote": note}
+            break
+    return {"otherOpen": other_open, "yearCount": len(year_ids), "solvedBefore": solved}
 
 
 def _valid_requester(db: Session, user: dict, requested: str | None) -> str:
@@ -1405,6 +1671,7 @@ def file_ticket(body: TicketBody, background_tasks: BackgroundTasks, user: dict,
     if t.assignee_email and t.status == "open":
         ticket_sla.set_status(t, "in_progress")   # born assigned = already being worked (see update_ticket)
     ticket_sla.sync(t)   # awaiting approval = the SLA clock waits too
+    ticket_followup.apply(db, t, "")   # filed already waiting / on hold: its follow-up day
     if server_fields is not None:
         server_fields(t)
     db.add(t)
@@ -1483,6 +1750,7 @@ def file_ticket(body: TicketBody, background_tasks: BackgroundTasks, user: dict,
         feature_requests.after_filed(db, t, background_tasks, whats_new)
         db.refresh(t)
     out = ticket_to_dict(t)
+    out["seenAt"] = ""   # nobody has opened it yet - the list's field, so the row is whole
     if source is not None:
         out["sourceTaskClosed"] = _finish_source_task(db, source, t, user, bool(body.close_source_task),
                                                       background_tasks)
@@ -1567,7 +1835,9 @@ def _finish_source_task(db: Session, task, t: models.TaskTicket, user: dict, clo
 # requester, or a manager+) gets the full field set. Mirrors the drawer's field
 # gating in TicketsView.jsx - keep the two in step.
 _WORKING_FIELDS = {"type", "status", "priority", "assignee_email", "hr_department_id", "resolution",
-                   "watcher_emails"}
+                   "watcher_emails",
+                   # They ride the status and the assignee (12/05/2026).
+                   "follow_up_at", "handoff_note"}
 # Every field an unrestricted caller may touch, minus reopen_reason (not a
 # column - see TicketUpdate).
 _ALL_TICKET_FIELDS = set(TicketUpdate.model_fields.keys()) - {"reopen_reason"}
@@ -1744,7 +2014,7 @@ def create_task_from_ticket(ticket_id: str, background_tasks: BackgroundTasks,
 
     task = tasks_router._create_task(body, background_tasks, user, db, before_commit=link)
     db.refresh(t)
-    return {"task": task, "ticket": ticket_to_dict(t)}
+    return {"task": task, "ticket": _dict_for(db, t, user)}
 
 
 def _ticket_edit_scope(db: Session, t: models.TaskTicket, user: dict) -> set | None:
@@ -1784,7 +2054,7 @@ def _ticket_edit_scope(db: Session, t: models.TaskTicket, user: dict) -> set | N
 # department head, an asset manager, a task's followers).
 _CONFIDENTIAL_FIELDS = {"subject", "description", "status", "priority", "assignee_email", "watcher_emails",
                         "resolution", "resolution_note", "csat_rating", "csat_comment", "application",
-                        "sla_due_on", "resolved_at"}
+                        "sla_due_on", "resolved_at", "follow_up_at", "handoff_note"}
 
 
 def _guard_confidential_patch(db: Session, t: models.TaskTicket, data: dict) -> None:
@@ -1812,6 +2082,31 @@ def _guard_confidential_patch(db: Session, t: models.TaskTicket, data: dict) -> 
                 raise HTTPException(400, "A collaborator must be someone on the Nexus People list.")
 
 
+HANDOFF_NOTE_MAX = 500
+# History lines that are the desk talking to itself (12/05/2026): shown only
+# to a viewer who reads the ticket's internal notes (list_ticket_activity).
+_DESK_ONLY_ACTIVITY = ("handoff_note", "follow_up_changed")
+
+
+def _tell_previous_assignee(db: Session, t: models.TaskTicket, prev_assignee: str, actor: str) -> None:
+    """A ticket moved AWAY from someone - by a third person, or by the next
+    assignee taking it - is one main-bell notice to whoever had it (Neil,
+    12/05/2026): "Jordan Blake Took Over <subject>" or "<Actor> Handed
+    <subject> to Jordan Blake". Not when they handed it over themselves, not
+    when it went to nobody, and never for a confidential (Ask HR) ticket.
+    One row per ticket and person, updated in place (ticket_bells). The
+    caller holds the ticket's row lock. Does not commit."""
+    prev = (prev_assignee or "").strip().lower()
+    new = (t.assignee_email or "").strip().lower()
+    if not prev or not new or prev in (new, actor) or ticket_confidential.is_confidential(t):
+        return
+    subject = ticket_bells.clip(t.subject or "a Ticket", 80)
+    title = (f"{_name_of(db, new)} Took Over {subject}" if new == actor
+             else f"{_name_of(db, actor)} Handed {subject} to {_name_of(db, new)}")
+    ticket_bells.upsert(db, kind="ticket_handed_off", recipient=prev, ticket=t, title=title,
+                        body=f"{ticket_no(t.code)} · {t.subject}")
+
+
 @router.patch("/task-tickets/{ticket_id}")
 def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: BackgroundTasks,
                   user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -1828,11 +2123,32 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     if not _may_patch_ticket(db, t, user):
         raise HTTPException(403, "You don't have access to this screen")
     data = body.model_dump(exclude_unset=True)
+    # Not a field of its own: it rides with the vendor's name (below), so the
+    # edit scope asks about the name only.
+    vendor_pick = data.pop("maintenance_vendor_id", None)
     reopen_reason = data.pop("reopen_reason", "") or ""   # not a column - see TicketUpdate
     comment_body = data.pop("comment", None) or ""         # nor these - see TicketUpdate
     comment_internal = bool(data.pop("comment_internal", None))
     if _blank_comment(comment_body):
         comment_body = ""
+    # The hand-off note is kept only with an assignee change (below), and who
+    # may change the assignee is the scope check's `assignee_email` - so the
+    # note itself needs no key of its own there.
+    handoff_note = " ".join((data.pop("handoff_note", None) or "").split())[:HANDOFF_NOTE_MAX]
+    # The follow-up day as it will be stored. A save that only sends back the
+    # day the ticket already has (the drawer sends fields it did not change)
+    # is not a change and asks for nothing.
+    follow_req = ticket_followup.UNSET
+    if "follow_up_at" in data:
+        try:
+            follow_req = ticket_followup.clean(db, t, data["follow_up_at"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if follow_req == (t.follow_up_at or ""):
+            follow_req = ticket_followup.UNSET
+            data.pop("follow_up_at")
+        else:
+            data["follow_up_at"] = follow_req
     if comment_body:
         # Replying needs only participation, the same rule as the comments
         # endpoint - never the field-edit scope below.
@@ -1878,6 +2194,11 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     # The one exception (Neil, Oct 1 2026): they may mark their own still-active
     # ticket Resolved (self_resolve, above) - "a colleague helped me".
     is_requester_only = _is_requester_only(db, t, user)
+    # The follow-up day is the desk's: whoever may move the status freely, not
+    # a requester whose only status moves are resolve, confirm and reopen.
+    if is_requester_only and "follow_up_at" in data:
+        raise HTTPException(403, "Only the person working a ticket can set its follow-up day.")
+    data.pop("follow_up_at", None)   # applied by ticket_followup.apply, not the field loop
     if is_requester_only and "status" in data and not self_resolve:
         # Reopen is for a RESOLVED ticket only (Pranshu, Oct 1): once the
         # requester has confirmed it - or it auto-closed - it is closed for
@@ -1972,11 +2293,14 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
         data["maintenance_cost"] = property_links.normalize_cost(data["maintenance_cost"])
     if "maintenance_vendor" in data:
         data["maintenance_vendor"] = " ".join((data["maintenance_vendor"] or "").split())[:200]
+        from routers import vendor_book
+        data["maintenance_vendor_id"] = vendor_book.clean_pick(db, user, vendor_pick, data["maintenance_vendor"])
     prev_property = t.property_asset_id or ""
     prev_vendor, prev_cost = (t.maintenance_vendor or ""), (t.maintenance_cost or "")
     prev_status, prev_assignee, prev_priority = t.status, (t.assignee_email or "").strip().lower(), t.priority
     prev_type, prev_approval = (t.type or ""), (t.approval_status or "none")
     prev_due = (t.sla_due_at or "", t.sla_due_on or "")
+    prev_follow_up = t.follow_up_at or ""
     # Captured for the audit trail below (_log_field_changes) - BEFORE the
     # mutation loop, and compared against the field's value after every
     # server-side re-derivation below has also run (service_area from a
@@ -2065,6 +2389,7 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
             # ticket that had not been through approval.
             t.assignee_email = ""
             t.assigned_by_email = ""
+            t.handoff_note, t.handoff_by_email, t.handoff_at = "", "", ""
             data.pop("assignee_email", None)   # don't log/notify an assignment that just went away
         elif not now_gated and prev_approval == "pending":
             # Re-classified out of the gated types before anyone decided. Clearing
@@ -2084,6 +2409,10 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     # Awaiting approval holds the SLA clock (ticket_sla.held) - start or end
     # that pause for whatever the gate decided above.
     ticket_sla.sync(t)
+    # The follow-up day (ticket_followup.py): two business days out when the
+    # ticket was just parked with none picked, the day this save picked, and
+    # nothing at all on a ticket that is not parked.
+    ticket_followup.apply(db, t, prev_status, follow_req)
 
     # activity trail + notifications for meaningful changes
     changed = []
@@ -2121,9 +2450,35 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
                          + (f" by {t.assigned_by_email}" if t.assigned_by_email else ""),
              change={"field": "assignee", "label": "Assignee", "from": prev_assignee,
                      "to": (t.assignee_email or "").strip().lower()})
+        # The hand-off note belongs to THIS hand-over: a later assignee
+        # change without one clears it, and nobody is left to read one on a
+        # ticket handed to nobody.
+        note = handoff_note if t.assignee_email else ""
+        t.handoff_note = note
+        t.handoff_by_email = user["email"].lower() if note else ""
+        t.handoff_at = now_iso() if note else ""
+        if note:
+            # Desk-side words, like an internal note: its own history line,
+            # which list_ticket_activity shows only to those who read
+            # internal notes - and never the requester's unread dot.
+            log_activity(db, type="handoff_note", actor_email=user["email"], entity_kind="ticket",
+                         entity_id=t.id, entity_code=t.code, entity_title=t.subject,
+                         detail=f'left a hand-off note for {_name_of(db, t.assignee_email)}: "{note}"')
         if t.assignee_email and t.assignee_email != user["email"].lower():
+            assigned_body = f"{ticket_no(t.code)} · {t.subject}"
+            if note:
+                assigned_body = f"{assigned_body} - {_name_of(db, user['email'].lower())}: {note}"[:500]
             task_notify(db, kind="ticket_assigned", for_email=t.assignee_email,
-                        title="You Were Assigned a Ticket", body=f"{ticket_no(t.code)} · {t.subject}", ticket_id=t.id, nexus_action=tk_action)
+                        title="You Were Assigned a Ticket", body=assigned_body, ticket_id=t.id, nexus_action=tk_action)
+        _tell_previous_assignee(db, t, prev_assignee, user["email"].lower())
+    if follow_req is not ticket_followup.UNSET and (t.follow_up_at or "") != prev_follow_up:
+        # Only a day a person picked or took off - the default that comes
+        # with parking a ticket is the status line's news. Desk-side, like
+        # the hand-off note.
+        log_activity(db, type="follow_up_changed", actor_email=user["email"], entity_kind="ticket",
+                     entity_id=t.id, entity_code=t.code, entity_title=t.subject,
+                     detail=(f"set the follow-up day to {ticket_followup.words(db, t)}" if t.follow_up_at
+                             else "took the follow-up day off"))
     if "task_ids" in data or "linked_task_id" in data:
         _sync_ticket_tasks(db, t, prev_task_ids, user["email"].lower())
     if "watcher_emails" in data:
@@ -2573,7 +2928,35 @@ def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: 
                     title="You Were Mentioned in a Ticket Comment",
                     body=f"{ticket_no(t.code)} · {t.subject}", ticket_id=t.id,
                     nexus_action={"view": "tickets", "label": "View Ticket"})
+    if not internal:
+        _tell_assignee_of_reply(db, t, actor, text)
     return c, internal
+
+
+REPLY_BELL_WORDS = 140
+# Bold, a link, a mention: marks inside a sentence, taken out without leaving
+# a gap (_comment_preview turns every tag into a space - "restart .").
+_INLINE_TAG_RE = re.compile(r"</?(?:a|b|i|u|s|em|strong|span|code|mark|sub|sup)\b[^>]*>", re.I)
+
+
+def _tell_assignee_of_reply(db: Session, t: models.TaskTicket, author: str, text: str) -> None:
+    """The requester answered a ticket somebody holds: ONE main-bell notice to
+    the assignee - "Elena Ruiz Replied", the ticket and the start of what was
+    said - so the phone hears it too (Neil, 12/05/2026). One row per ticket,
+    rewritten in place by the next reply (ticket_bells.upsert; every caller
+    holds the ticket's row lock). The module's own "New Comment on a Ticket"
+    notice above is unchanged. Never for a confidential (Ask HR) ticket - no
+    bell at all, so nothing of an HR request reaches a lock screen - and
+    never to the author about their own reply. Does not commit."""
+    assignee = (t.assignee_email or "").strip().lower()
+    requester = (t.requester_email or "").strip().lower()
+    if (not assignee or not requester or author != requester or assignee == author
+            or ticket_confidential.is_confidential(t)):
+        return
+    said = _comment_preview(_INLINE_TAG_RE.sub("", text or ""), REPLY_BELL_WORDS)
+    body = f"{ticket_no(t.code)} · {t.subject}" + ("" if said == "(no text)" else f" - {said}")
+    ticket_bells.upsert(db, kind="ticket_reply", recipient=assignee, ticket=t,
+                        title=f"{_name_of(db, requester)} Replied", body=body)
 
 
 @router.post("/task-tickets/{ticket_id}/comments", status_code=201)
@@ -2683,14 +3066,48 @@ def delete_ticket_comment(comment_id: str, user: dict = Depends(get_current_user
 
 @router.post("/task-tickets/{ticket_id}/seen")
 def mark_ticket_seen(ticket_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """The requester opened their ticket - clears the unread dot on Support.
-    Anyone else opening it is a no-op (the dot is the requester's)."""
+    """The caller opened this ticket: their own task_ticket_seen row is
+    stamped now (12/05/2026 - the list's `seenAt`, per person), and for the
+    requester the unread dot on Support clears as before (`requesterSeenAt`).
+    Whoever may read the ticket may mark it (_require_ticket_participant: the
+    company wall and the confidential rule answer 404).
+
+    Under Act As nothing is written - somebody looking as you has not shown
+    YOU the ticket - and the current values come back."""
+    from sqlalchemy.exc import IntegrityError
     t = _ticket_or_404(db, ticket_id, confidential=True)
     _require_ticket_participant(db, user, t)
-    if (user.get("email") or "").lower() == (t.requester_email or "").lower():
-        t.requester_seen_at = now_iso()
+    me = (user.get("email") or "").strip().lower()
+    S = models.TaskTicketSeen
+
+    def _mine():
+        return db.query(S).filter(S.ticket_id == t.id, S.email == me).first()
+
+    row = _mine()
+    if user.get("acting_as") or not me:
+        return {"seenAt": (row.seen_at or "") if row else "", "requesterSeenAt": t.requester_seen_at or ""}
+    now = now_iso()
+    is_requester = me == (t.requester_email or "").lower()
+    if is_requester:
+        t.requester_seen_at = now
+    if row is None:
+        db.add(S(id=gen_id(), ticket_id=t.id, email=me, seen_at=now))
+    else:
+        row.seen_at = now
+    try:
         db.commit()
-    return {"requesterSeenAt": t.requester_seen_at or ""}
+    except IntegrityError:
+        # Two tabs opened it in the same instant and the other one's row
+        # landed first (ticket + person is unique): stamp that row instead.
+        db.rollback()
+        t = _ticket_or_404(db, ticket_id, confidential=True)
+        if is_requester:
+            t.requester_seen_at = now
+        row = _mine()
+        if row is not None:
+            row.seen_at = now
+        db.commit()
+    return {"seenAt": now, "requesterSeenAt": t.requester_seen_at or ""}
 
 
 @router.get("/task-tickets/{ticket_id}/attachments")
@@ -2778,8 +3195,12 @@ def list_ticket_activity(ticket_id: str, user: dict = Depends(get_current_user),
     # follows the Conversation tab's rule (list_ticket_comments): whoever may
     # not read internal notes does not get their activity lines either.
     desk = _has_desk_grant(user, db)
-    if not _sees_internal(db, t, user, desk):
-        rows = [a for a in rows if not _is_internal_activity(a.detail)]
+    sees = _sees_internal(db, t, user, desk)
+    if not sees:
+        rows = [a for a in rows if not _is_internal_activity(a.detail) and a.type not in _DESK_ONLY_ACTIVITY]
+    if not _sees_cost(t, user, sees):
+        # "set the maintenance vendor / cost to ..." names the figure.
+        rows = [a for a in rows if a.type != "maintenance_changed"]
     if not desk:
         # A default assignee that no longer qualifies is the desk's to fix.
         rows = [a for a in rows if a.type != "auto_assign_gap"]

@@ -25,7 +25,7 @@
 // The screen (CredentialVaultApp) owns the data and every gated call; this
 // file lays the list out.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User } from "lucide-react";
+import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User, Lock } from "lucide-react";
 import { ACCESS_LABEL, flagWords, healthFlags, listLogins, sentenceCounts, siteOf, timeLeft, SORTS } from "./vaultModel";
 import { Monogram } from "./vaultCards";
 import { logoSources } from "../components/LinkIcon";
@@ -154,7 +154,7 @@ function Row({ cred, depts, active, favorite, now, nameOf, myEmail, done, onOpen
 const plural = (n, one, many) => (n === 1 ? one : many);
 
 /** The sentence: each phrase filters the list; the one in force is pressed. */
-function Sentence({ counts, view, onView, everyone, waiting, onWaiting }) {
+function Sentence({ counts, view, onView, everyone, waiting, onWaiting, personal }) {
   const phrases = [
     ["all", `${counts.open} you can open`, ""],
     counts.mine > 0 && ["mine", `${counts.mine} yours`, ""],
@@ -177,6 +177,13 @@ function Sentence({ counts, view, onView, everyone, waiting, onWaiting }) {
           <button type="button" className="cv-sum-btn" onClick={onWaiting} title="People asking for a login you own">{waiting} {plural(waiting, "request", "requests")} waiting</button>
         </span>
       )}
+      {/* Personal Vault is a phrase of the sentence (Pranshu, 12/03/2026: "we can't actually see where is personal"). */}
+      {personal && (
+        <button type="button" className="cv-vault-btn" data-personal-phrase="" aria-pressed={view === "personal"} onClick={() => onView(view === "personal" ? "all" : "personal")}
+          title="Your own passwords - private to you, encrypted in this browser">
+          <Lock size={13} aria-hidden="true" /> Personal Vault
+        </button>
+      )}
     </span>
   );
 }
@@ -190,7 +197,8 @@ export default function LoginList({
   const [showLocked, setShowLocked] = useState(false);
   const box = useRef(null);
   const counts = sentenceCounts(rows, myEmail);
-  const g = listLogins(rows, { view, query, favorites, recents, sort, myEmail, nameOf });
+  const personal = view === "personal";
+  const g = personal ? { sections: [], locked: [] } : listLogins(rows, { view, query, favorites, recents, sort, myEmail, nameOf });
   const shown = g.sections.reduce((n, s) => n + s.rows.length, 0);
   const first = g.sections[0]?.rows[0] || g.locked[0] || null;
   const searching = !!query.trim();
@@ -244,7 +252,7 @@ export default function LoginList({
             <button type="button" className="cv-sum-btn" onClick={() => onView("all")}>Back to All</button>
           </span>
         ) : (
-          <Sentence counts={counts} view={view} onView={onView} everyone={everyone} waiting={waiting} onWaiting={onWaiting} />
+          <Sentence counts={counts} view={view} onView={onView} everyone={everyone} waiting={waiting} onWaiting={onWaiting} personal={!!children} />
         )}
         {sort !== "name" && view !== "trash" && !selecting && (
           <span className="cv-sum-note">sorted by {sortName.toLowerCase()} - <button type="button" className="cv-sum-btn" onClick={() => onSort("name")}>Clear</button></span>
@@ -255,7 +263,7 @@ export default function LoginList({
         </span>
       </div>
 
-      {shown === 0 && !(view === "all" && g.locked.length) && (
+      {shown === 0 && !personal && !(view === "all" && g.locked.length) && (
         <div className="cv-none">
           <strong>{view === "trash" ? "The trash is empty" : searching ? "No logins match" : view === "shared" ? "Nothing shared with you right now"
             : view === "attention" ? "All clear" : view === "nobackup" ? "Every login has a backup owner" : view === "mine" ? "You do not own a login yet" : "Nothing you can open yet"}</strong>
@@ -274,8 +282,8 @@ export default function LoginList({
         </section>
       ))}
 
-      {/* Personal - its own section of the same list (PersonalVault), on the whole list only. */}
-      <div hidden={view !== "all" || selecting}>{children}</div>
+      {/* Personal - its own section of the same list (PersonalVault), under its phrase. */}
+      <div hidden={!personal || selecting}>{children}</div>
 
       {g.locked.length > 0 && view === "all" && !selecting && (<>
         <button type="button" className="cv-fold" onClick={() => setShowLocked((v) => !v)} aria-expanded={lockedOpen}>

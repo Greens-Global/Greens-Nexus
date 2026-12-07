@@ -724,6 +724,51 @@ class VaultHardeningTests(unittest.TestCase):
         ok = self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": new["verifier"]}).json()
         self.assertEqual(ok["pwWrapped"], new["pwWrapped"])
 
+    def test_a_passkey_unlocks_only_with_its_verifier_and_goes_when_the_vault_starts_over(self):
+        v = self._vault()
+        self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        cid = "AbC-_" + "x" * 20
+        pk = {"id": cid, "salt": self._b(32), "wrapped": self._b(60), "verifier": self._b(32), "label": "Windows"}
+        # Adding one takes the password's verifier - a session alone cannot plant a passkey.
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/passkeys", json={**pk, "pwVerifier": self._b(32)}).status_code, 400)
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/passkeys", json={**pk, "pwVerifier": v["verifier"]}).status_code, 200)
+        self._lock(OTHER)
+        st = self._as(OTHER).get("/credvault/personal/lock/status").json()
+        self.assertEqual([(p["id"], p["salt"], p["label"]) for p in st["passkeys"]], [(cid, pk["salt"], "Windows")])
+        self.assertNotIn(pk["wrapped"], json.dumps(st))
+        for wrong in ({"id": cid, "verifier": self._b(32)}, {"id": "nope", "verifier": pk["verifier"]}):
+            self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/passkey", json=wrong).status_code, 400)
+        self.assertEqual(self._as(OTHER).get("/credvault/personal").status_code, 403)
+        ok = self._as(OTHER).post("/credvault/personal/lock/passkey", json={"id": cid, "verifier": pk["verifier"]}).json()
+        self.assertEqual((ok["pkWrapped"], ok["encrypted"]), (pk["wrapped"], True))
+        self.assertEqual(self._as(OTHER).get("/credvault/personal").status_code, 200)
+        self.assertNotEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["passkeys"][0]["lastUsed"], "")
+        self.assertEqual(self._as(OWNER).post("/credvault/personal/lock/passkey", json={"id": cid, "verifier": pk["verifier"]}).status_code, 400)
+        # A new password through the recovery key drops every passkey - one
+        # planted by whoever knew the old password must not outlive the reset.
+        new = {"verifier": self._b(32), "pwSalt": self._b(16), "pwWrapped": self._b(60)}
+        self._as(OTHER).post("/credvault/personal/lock/recover", json={"recoveryVerifier": v["recoveryVerifier"], **new})
+        self.assertEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["passkeys"], [])
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/passkey", json={"id": cid, "verifier": pk["verifier"]}).status_code, 400)
+        # Starting over makes a new vault key: every passkey goes with the old one.
+        self._as(OTHER).post("/credvault/personal/lock/passkeys", json={**pk, "pwVerifier": new["verifier"]})
+        self._lock(OTHER)
+        self._as(OTHER).post("/credvault/personal/lock/reset", json={"challengeId": self._reset_code(OTHER), "code": "123456", **self._vault()})
+        self.assertEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["passkeys"], [])
+        self.assertEqual(self._as(OTHER).post("/credvault/personal/lock/passkey", json={"id": cid, "verifier": pk["verifier"]}).status_code, 400)
+
+    def test_removing_a_passkey_needs_the_vault_open(self):
+        v = self._vault()
+        self._as(OTHER).post("/credvault/personal/lock/setup", json=v)
+        cid = "Zz" * 12
+        self._as(OTHER).post("/credvault/personal/lock/passkeys", json={"id": cid, "salt": self._b(32), "wrapped": self._b(60),
+                                                                        "verifier": self._b(32), "pwVerifier": v["verifier"]})
+        self._lock(OTHER)
+        self.assertEqual(self._as(OTHER).delete(f"/credvault/personal/lock/passkeys/{cid}").status_code, 403)
+        self._as(OTHER).post("/credvault/personal/lock/verify", json={"verifier": v["verifier"]})
+        self.assertEqual(self._as(OTHER).delete(f"/credvault/personal/lock/passkeys/{cid}").status_code, 200)
+        self.assertEqual(self._as(OTHER).get("/credvault/personal/lock/status").json()["passkeys"], [])
+
     # ── daily reminders ────────────────────────────────────────────────────
     def test_expiry_alerts_3_1_0_days_before_then_weekly_to_owner_backup_and_head(self):
         # 11/13/2026: 3 days, 1 day, the day, then weekly while expired - owner, backup owner, department head.

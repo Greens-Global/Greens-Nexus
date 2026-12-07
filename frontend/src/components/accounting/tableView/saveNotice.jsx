@@ -27,7 +27,7 @@ export default function SaveNotice() {
   }, [failure, mine]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!mine || !failure || typeof document === 'undefined') return null;
   return createPortal(
-    <div role="alert" style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: 'hsl(var(--color-red))', color: '#fff', borderRadius: 10, padding: '10px 12px 10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: 'min(560px, 90vw)', display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+    <div role="alert" style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: 'hsl(var(--color-red-solid))', color: '#fff', borderRadius: 10, padding: '10px 12px 10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: 'min(560px, 90vw)', display: 'flex', alignItems: 'flex-start', gap: 10 }}>
       <span style={{ flex: 1, lineHeight: 1.4 }}>{saveFailureText(failure)}</span>
       <button type="button" onClick={dismiss} aria-label="Dismiss" style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', display: 'inline-flex', padding: 2, flexShrink: 0 }}><X size={14} /></button>
     </div>,

@@ -6,7 +6,7 @@
 // superintendent is belled the day before) and its result (Failed bells the
 // managers); a permit the day it expires. Close Out writes each record to the
 // property in Asset Management; one already there is that module's row.
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Plus, Building2 } from 'lucide-react';
 import { api } from '../../api';
 import { StatusLabel } from '../../components/StatusLabel';
@@ -15,11 +15,125 @@ import { DateField } from '../../tasks/components';
 import { formatDate } from '../../lib/datetime';
 import { CARD, TONE } from '../ui';
 import { clientId } from '../lib/job';
+import { openTaskAnywhere } from '../../tasks/openTask';
+
+const TaskCreate = lazy(() => import('../../tasks/TaskCreate'));
+const PreventiveScheduleSheet = lazy(() => import('../../asset/components/maintenance/PreventiveScheduleSheet.jsx'));
 
 export const KIND_LABEL = { warranty: 'Warranty', permit: 'Permit', inspection: 'Inspection', document: 'Document' };
 export const RESULT = { passed: ['Passed', TONE.green], failed: ['Failed', TONE.red], partial: ['Partial', TONE.yellow], pending: ['Pending', TONE.slate] };
 const DOC_CATS = [['as_built', 'As-Built'], ['om_manual', 'O&M Manual'], ['certificate', 'Certificate of Occupancy'], ['other', 'Other']];
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
+
+// A job's permits are the property's permit list (Round Two item 6,
+// 12/04/2026, backend/construction_permits.py): one quiet line says it is
+// there, or why it is not yet.
+function permitListText(r) {
+  const m = r?.written?.permitList;
+  if (!m) return '';
+  if (m.error) return m.error;
+  return r.kind === 'inspection' ? "In the property's Inspections" : "On the property's permit list";
+}
+function permitListLine(r) {
+  const text = permitListText(r);
+  if (!text) return null;
+  const bad = !!r.written.permitList.error;
+  return <div data-permit-list={bad ? 'waiting' : 'on'} style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{text}</div>;
+}
+
+// Waiting on us (Round Two, Tasks - 12/04/2026): a failed inspection, or a
+// permit that failed or partly passed, offers Make a Task - New Task's one
+// door, in the job's own schedule - and the task it made stays on the row
+// (POST /closeout/records/{id}/follow-task). Offered, never made by itself.
+const esc = (t) => String(t || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function followDefaults(r, project, taskProjectId) {
+  const what = r.title || r.number || KIND_LABEL[r.kind];
+  const title = r.kind === 'inspection' ? `Schedule the Re-Inspection: ${what}` : `Clear the Permit: ${what}`;
+  const result = (RESULT[r.result] || ['Failed'])[0];
+  const lines = [`${KIND_LABEL[r.kind]} ${what}${r.ahj ? ` (${r.ahj})` : ''} came back ${result} on the job ${project.name || ''}.`.replace(' .', '.')];
+  if (r.notes) lines.push(r.notes);
+  return { title, description: lines.map((l) => `<p>${esc(l)}</p>`).join(''), projectId: taskProjectId };
+}
+function FollowUp({ r, project, taskProjectId, canAdd, reload }) {
+  const [making, setMaking] = useState(null);
+  const [error, setError] = useState('');
+  const t = r.followTask;
+  if (!r.waitingOnUs && !t) return null;
+  if (t) {
+    return (
+      <div data-follow-task={t.id} style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+        Task: <button type="button" onClick={() => openTaskAnywhere(t.id)} className="link-btn"
+          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>{t.title || 'Open'}</button>
+        {t.completed ? <span style={{ color: 'hsl(var(--color-green))' }}> - Done</span> : null}
+      </div>
+    );
+  }
+  if (!canAdd || !taskProjectId) return null;
+  const made = (task) => {
+    if (!task?.id) return;
+    api.linkCloseoutFollowTask(r.id, task.id).then(reload).catch((e) => setError(e.message || 'The task was made but not kept on this row.'));
+  };
+  return (
+    <div style={{ fontSize: 13 }}>
+      <button type="button" data-make-task={r.id} onClick={() => setMaking(followDefaults(r, project, taskProjectId))}
+        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+        {r.kind === 'inspection' ? 'Make a Task to Schedule the Re-Inspection' : 'Make a Task'}
+      </button>
+      {error && <div role="alert" style={{ color: 'hsl(var(--color-red))' }}>{error}</div>}
+      {making && (
+        <Suspense fallback={null}>
+          <TaskCreate defaults={making} lockedProjectId={taskProjectId} onCreated={made} onClose={() => setMaking(null)} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+// Upkeep that repeats (Round Two, Tickets - 12/04/2026): a warranty or an
+// as-built / O&M document offers Start a Preventive Schedule - the property's
+// own schedule form in Asset Management, for whoever keeps its maintenance
+// (data.canSchedule). Its occurrences file tickets through the same daily
+// scan as every schedule; the one made stays on the row. Never made by itself.
+const SCHEDULE_DOCS = ['as_built', 'om_manual'];
+function scheduleSeed(r, project) {
+  const what = r.title || KIND_LABEL[r.kind];
+  const lines = [`From the ${project.name || 'job'} closeout.`];
+  if (r.kind === 'warranty') lines.push([r.vendor && `Warranty by ${r.vendor}`, r.endOn && `until ${formatDate(r.endOn, r.endOn)}`].filter(Boolean).join(' ') || 'Under warranty.');
+  return { kind: 'calendar', subject: `${what} Service`, description: lines.join(' '), checklist: [''] };
+}
+function ScheduleOffer({ r, project, property, canSchedule, reload }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const s = r.schedule;
+  if (s) {
+    return (
+      <div data-record-schedule={s.id} style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+        Preventive schedule: {s.subject || 'Service'}{s.active ? (s.label ? ` - ${s.label}` : '') : <span style={{ color: 'hsl(var(--color-red))' }}> - Stopped</span>}
+      </div>
+    );
+  }
+  const fits = r.kind === 'warranty' || (r.kind === 'document' && SCHEDULE_DOCS.includes(r.category));
+  if (!fits || !canSchedule || !property) return null;
+  const saved = (res) => {
+    setOpen(false);
+    if (!res?.serviceId) return;
+    api.linkCloseoutSchedule(r.id, res.serviceId).then(reload).catch((e) => setError(e.message || 'The schedule was made but not kept on this row.'));
+  };
+  return (
+    <div style={{ fontSize: 13 }}>
+      <button type="button" data-start-schedule={r.id} onClick={() => setOpen(true)}
+        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+        Start a Preventive Schedule
+      </button>
+      {error && <div role="alert" style={{ color: 'hsl(var(--color-red))' }}>{error}</div>}
+      {open && (
+        <Suspense fallback={null}>
+          <PreventiveScheduleSheet propertyId={property.id} seed={scheduleSeed(r, project)} onClose={() => setOpen(false)} onSaved={saved} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
 
 function AddRecord({ project, kinds, onAdded }) {
   const [kind, setKind] = useState(kinds[0]);
@@ -105,6 +219,11 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
                 <div style={{ fontSize: 14 }}><b>{KIND_LABEL[r.kind]}</b> · {r.title || r.number}</div>
                 <div style={quiet}>{describe(r).filter(Boolean).join(' · ')}</div>
                 {r.written?.error && <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{r.written.error}</div>}
+                {(r.kind === 'permit' || r.kind === 'inspection') && permitListLine(r)}
+                <ScheduleOffer r={r} project={project} property={data.property} canSchedule={data.canSchedule} reload={reload} />
+                {(r.kind === 'permit' || r.kind === 'inspection') && (
+                  <FollowUp r={r} project={project} taskProjectId={data.taskProjectId || project.taskProjectId || ''} canAdd={data.canAdd} reload={reload} />
+                )}
               </div>
               {mayDecide ? (
                 <select className="form-input" aria-label={`Result of ${r.title || r.number}`} value={r.result || ''} style={{ width: 130, padding: '4px 8px', fontSize: 13 }}

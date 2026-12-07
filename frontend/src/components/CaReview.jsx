@@ -128,7 +128,7 @@ export default function CaReview({ onOpenTimecard, toastOk, toastErr, autoRun = 
   return (
     <section data-testid="ca-review" style={{ border: '1px solid var(--wk-line2, var(--line))', borderRadius: 12, background: 'var(--card)', padding: '12px 14px', marginBottom: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <Scale size={16} style={{ color: 'var(--wk-brand)' }} />
+        <Scale size={16} style={{ color: 'var(--wk-brand-ink)' }} />
         <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>California Review</h3>
         {data && (
           <StatusLabel size="sm" label={`${data.openCount} Open`} color={data.openCount ? '#b45309' : '#16a34a'} />
@@ -201,7 +201,7 @@ export default function CaReview({ onOpenTimecard, toastOk, toastErr, autoRun = 
             <div style={{ marginTop: 10, border: '1px dashed var(--line)', borderRadius: 10, padding: '8px 10px' }}>
               <button type="button" onClick={() => setUnknownOpen(o => !o)} aria-expanded={unknownOpen}
                 style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'Inter,sans-serif', fontSize: 13, fontWeight: 700, color: 'var(--ink)', textAlign: 'left' }}>
-                <MapPinOff size={14} style={{ color: '#b45309' }} />
+                <MapPinOff size={14} style={{ color: 'var(--dk-amber-ink, #b45309)' }} />
                 Work State Unknown
                 <StatusLabel size="sm" label={String(unknown.length)} color="#b45309" />
                 <span style={{ flex: 1 }} />
@@ -288,9 +288,9 @@ function FlagRow({ f, busy, onPay, onHandled, onNote, onReopen, onAdjust }) {
       <div style={{ flex: 1, minWidth: 220, display: 'grid', gap: 3, fontSize: 13, lineHeight: 1.45 }}>
         <div style={{ color: 'var(--ink)' }}>{f.what || f.reason}</div>
         {f.means && <div style={{ color: 'var(--muted)' }}>{f.means}</div>}
-        {f.changedSinceResolved && <div style={{ fontSize: 12, color: '#b45309' }}>Resolved before, but the facts changed since.</div>}
+        {f.changedSinceResolved && <div style={{ fontSize: 12, color: 'var(--dk-amber-ink, #b45309)' }}>Resolved before, but the facts changed since.</div>}
         {f.status === 'resolved' && f.resolution && (
-          <div style={{ fontSize: 12, color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--dk-green-ink, #15803d)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <Check size={12} />
             {f.premiumAdded ? f.resolution.note : `Resolved${f.resolution.at ? ` ${formatDateTime(f.resolution.at)}` : ''}: ${f.resolution.note}`}
           </div>

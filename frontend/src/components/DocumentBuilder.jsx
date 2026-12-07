@@ -61,7 +61,7 @@ import { uploadToSupabase, imageFromPaste } from '../lib/docBuilderUpload';
 import { importDocumentFile } from '../lib/docBuilderImport';
 import { slugifyToken, variableFromDrop } from '../lib/mergeFieldTypes';
 import { extractVariables, mergeFieldDefs, sharedDefs, tokensInDoc } from '../lib/extractVariables';
-import { Pagination, paginationKey, planBreaks, measureLines, posAtLineStart, marginGrowth, SHEET_SPACE_PX } from '../lib/docBuilderPagination';
+import { Pagination, paginationKey, planBreaks, measureLines, posAtLineStart, marginGrowth, sheetRange, SHEET_SPACE_PX } from '../lib/docBuilderPagination';
 import { PAGE_SIZES, ORIENTATIONS, MARGIN_PRESETS, DEFAULT_PAGE_SETUP, marginsOf, pageCanvasStyle, textFlowPx, sheetPadding, scrollableAncestor } from '../lib/pageSetup';
 import { useIsMobile } from '../lib/useIsMobile';
 import EgnyteBrowser from './EgnyteBrowser';
@@ -2697,6 +2697,25 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
     setPageMenuOpen('');
     scheduleSave();
   };
+  // Insert > Delete Page: the sheet the cursor is on. A sheet of a longer page
+  // (a Word import is one page over many sheets) loses its text as an edit, so
+  // Ctrl+Z brings it back; a page that is one sheet goes, which needs a hold.
+  const sheetBreaksOf = (ed) => (ed && !ed.isDestroyed ? paginationKey.getState(ed.state)?.breaks || [] : []);
+  const canDeletePage = pages.length > 1 || sheetBreaksOf(activeEditor).length > 0;
+  const deleteCurrentPage = () => {
+    const ed = activeEditor;
+    const breaks = sheetBreaksOf(ed);
+    if (breaks.length) {
+      const { from, to } = sheetRange(ed.state.doc, breaks, ed.state.selection.from);
+      ed.chain().focus().deleteRange({ from, to }).run();
+      return;
+    }
+    if (pages.length <= 1) return;
+    const idx = activeIdx();
+    dialog.confirm(`Delete page ${(sheetStarts[idx] || 0) + 1} and everything on it?`, {
+      hold: true, confirmText: 'Delete Page', doneText: 'Deleted', onConfirm: () => deletePage(idx),
+    });
+  };
 
   const doUploadImage = async (pageId, file) => {
     const replace = changePictureRef.current;
@@ -3007,6 +3026,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
       ] },
       { label: 'Page Break', icon: SeparatorHorizontal, shortcut: 'Mod+Enter', disabled: !editing || !ed, onClick: pageBreak },
       isDoc && { label: 'Blank Page', icon: FilePlus, disabled: !editing, onClick: blankPage },
+      isDoc && { label: 'Delete Page', icon: Trash2, disabled: !editing || !canDeletePage, onClick: deleteCurrentPage },
       '-',
       { label: 'Special Characters...', icon: Smile, disabled: !editing, onClick: () => openOnRibbon('insert', () => setSymbolPopoverOpen(true)) },
       { label: 'Signature Block...', icon: PenLine, disabled: !editing, onClick: () => openOnRibbon('insert', () => { setSigPopoverOpen(true); setSigDraft((d) => ({ ...d, role: d.role || signerOptions[0]?.key || '' })); }) },
@@ -3122,7 +3142,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
               onChange={e => { const f = e.target.files?.[0]; if (f) uploadLhLogo(f); e.target.value = ''; }} />
           </label>
           <button disabled={newLhBusy || newLhLogoBusy} onClick={createLetterhead}
-            style={{ width: '100%', background: 'var(--ink)', color: '#fff', border: 'none', borderRadius: 7, padding: '8px 0', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            style={{ width: '100%', background: 'var(--ink)', color: 'var(--card)', border: 'none', borderRadius: 7, padding: '8px 0', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             {newLhBusy ? <Spinner size={13} /> : <Check size={13} />} Add & Use
           </button>
         </div>
@@ -3537,8 +3557,8 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
             padding: '9px 14px', marginBottom: 10, borderRadius: 9,
             background: 'rgba(251,191,36,0.14)', border: '1px solid rgba(217,119,6,0.35)',
           }}>
-            <Lock size={14} style={{ color: '#b45309', flexShrink: 0 }} />
-            <span style={{ fontSize: 13, color: '#92400e', flex: 1, minWidth: 180 }}>
+            <Lock size={14} style={{ color: 'var(--dk-amber-ink, #b45309)', flexShrink: 0 }} />
+            <span style={{ fontSize: 13, color: 'var(--dk-amber-ink, #92400e)', flex: 1, minWidth: 180 }}>
               This document is final. It carries the approved template language with the values it was
               generated from, so it is read-only.
             </span>
@@ -3691,6 +3711,10 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
                 { label: 'With All Contents', onClick: () => duplicatePage(activeIdx(), true) },
                 { label: 'With Format Only (Layout, No Text)', onClick: () => duplicatePage(activeIdx(), false) },
               ]} />
+            )}
+            {kind === 'document' && (
+              <BigBtn icon={Trash2} label="Delete Page" disabled={!canDeletePage}
+                title={canDeletePage ? 'Delete the page the cursor is on' : 'A document keeps at least one page'} onClick={deleteCurrentPage} />
             )}
           </Group>
           <Group label="Tables">

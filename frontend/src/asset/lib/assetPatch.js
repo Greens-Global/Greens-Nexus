@@ -7,7 +7,7 @@ import { ASSET_SCHEMAS, inferAssetKind } from './vehicleFields.js';
 import { normLabel } from './format.js';
 
 const STAGE_FIELD = (() => { for (const g of PT) for (const f of g.fields) if (f.type === 'stage') return { label: f.label, group: g.group }; return { label: 'Development Stage', group: '' }; })();
-const SNAP_SKIP = new Set(['company', 'egnyte']);
+const SNAP_SKIP = new Set(['company', 'egnyte', 'facility', 'worksites']);
 
 /** Where a top-level key lives in an asset's snapshot: { label, group } (group '' = flat). */
 function snapshotSlot(kind, key) {

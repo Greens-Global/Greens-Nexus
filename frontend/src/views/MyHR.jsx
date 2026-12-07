@@ -478,7 +478,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
       {toast && (
         <div style={{ padding: '9px 14px', borderRadius: 10, marginBottom: 14, fontSize: 13, fontWeight: 600,
           background: toast.ok ? 'hsla(var(--color-green),0.1)' : 'rgba(220,38,38,0.08)',
-          color: toast.ok ? 'hsl(var(--color-green))' : '#b91c1c' }}>{toast.t}</div>
+          color: toast.ok ? 'hsl(var(--color-green))' : 'var(--dk-red-ink, #b91c1c)' }}>{toast.t}</div>
       )}
 
       {/* Top of the page: the Workday actions, then the clock card with its
@@ -909,7 +909,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                               padding: askFresh.has(a.id) ? '8px 10px' : '8px 0', borderRadius: askFresh.has(a.id) ? 8 : 0,
                               background: askFresh.has(a.id) ? 'hsla(var(--color-blue),0.06)' : 'transparent' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              {askFresh.has(a.id) && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red))', flexShrink: 0 }} />}
+                              {askFresh.has(a.id) && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red-solid))', flexShrink: 0 }} />}
                               <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
                                 {ASK_KIND_LABEL[a.type] || 'HR Request'}{a.code ? ` · #${a.code}` : ''} · {fmtD(a.createdAt?.slice(0, 10))}
                               </span>
@@ -937,7 +937,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                           <div key={a.id} data-ask-fresh={askFresh.has(a.id) || undefined} style={{ padding: askFresh.has(a.id) ? '8px 10px' : '8px 0', borderBottom: '1px solid var(--line)',
                             background: askFresh.has(a.id) ? 'hsla(var(--color-blue),0.06)' : undefined, borderRadius: askFresh.has(a.id) ? 8 : undefined }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              {askFresh.has(a.id) && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red))', flexShrink: 0 }} />}
+                              {askFresh.has(a.id) && <span title="Updated by HR" style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--color-red-solid))', flexShrink: 0 }} />}
                               <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
                                 {(ASK_TYPES.find(([v]) => v === a.type)?.[1]) || a.type} · {fmtD(a.createdAt?.slice(0, 10))}
                               </span>

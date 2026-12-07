@@ -786,32 +786,20 @@ def email_tasks_after_commit(db, task_ids: list, by: str) -> None:
     ids = [t for t in (task_ids or []) if t]
     if not ids:
         return
-    import threading
-
-    from sqlalchemy import event as sa_event
+    import after_saved
+    import models
 
     def send():
-        import time
-
-        import models
-        from database import SessionLocal
         from task_notify import notify_task_event
-        for _ in range(150):                  # up to five minutes
-            s2 = SessionLocal()
+        for tid in ids:
             try:
-                found = s2.query(models.Task.id).filter(models.Task.id == ids[0]).first() is not None
-            finally:
-                s2.close()
-            if found:
-                for tid in ids:
-                    try:
-                        notify_task_event(tid, "assigned", by)
-                    except Exception as e:   # noqa: BLE001 - one email never stops the rest
-                        print(f"[checklists] task email for {tid} failed: {e}")
-                return
-            time.sleep(2)
+                notify_task_event(tid, "assigned", by)
+            except Exception as e:   # noqa: BLE001 - one email never stops the rest
+                print(f"[checklists] task email for {tid} failed: {e}")
 
-    sa_event.listen(db, "after_commit", lambda _s: threading.Thread(target=send, daemon=True).start(), once=True)
+    after_saved.run_when_saved(                 # up to five minutes
+        db, lambda s: s.query(models.Task.id).filter(models.Task.id == ids[0]).first() is not None,
+        send, tries=150, label="checklist task emails")
 
 
 def resync_company(db, entity_id: str, by: str) -> list:

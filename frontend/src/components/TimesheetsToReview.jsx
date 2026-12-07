@@ -168,7 +168,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
             style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', background: 'none', border: 'none',
               cursor: 'pointer', padding: '2px 0', fontFamily: 'inherit', textAlign: 'left' }}>
             <ChevronRight size={14} style={{ color: 'var(--muted)', flexShrink: 0, transform: openList ? 'rotate(90deg)' : 'none', transition: 'transform 140ms ease-out' }} />
-            <ClipboardCheck size={15} style={{ color: 'var(--wk-brand)' }} />
+            <ClipboardCheck size={15} style={{ color: 'var(--wk-brand-ink)' }} />
             <span style={{ fontWeight: 800, fontSize: 13, color: 'var(--ink)' }}>Time Sheets to Review</span>
             <span style={{ background: 'var(--wk-red, #dc2626)', color: '#fff', borderRadius: 20, fontSize: 11, fontWeight: 700, padding: '1px 7px', lineHeight: 1.4 }}>{rows.length}</span>
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>waiting on you{openList ? '' : ' - click to work the list'}</span>
@@ -209,7 +209,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
                     <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, whiteSpace: 'nowrap', overflow: 'hidden' }}>
                       <span style={{ fontSize: 13, fontWeight: 700 }}>{r.name}</span>
-                      {r.resubmitted && <span style={{ fontSize: 11, fontWeight: 700, color: '#b45309' }}>Resubmitted</span>}
+                      {r.resubmitted && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)' }}>Resubmitted</span>}
                       {r.forEmail && <ForChip name={r.forName} email={r.forEmail} />}
                       <span style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {formatDate(r.periodStart)} - {formatDate(r.periodEnd)} · {hm(r.workedMin)} · {r.notSubmitted ? 'not submitted - period closed' : `submitted ${formatDate(r.submittedAt)}`}
@@ -221,13 +221,13 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
                       <button type="button" onClick={() => setOpenKey(open ? '' : k)} aria-expanded={open}
                         title={open ? 'Show less' : (warn || `"${r.note}"`)}
                         style={{ display: 'flex', alignItems: 'flex-start', gap: 5, width: '100%', background: 'none', border: 'none', padding: 0, marginTop: 1, cursor: 'pointer', font: 'inherit', textAlign: 'left' }}>
-                        <ChevronRight size={11} style={{ flex: 'none', marginTop: 3, color: warn ? '#b45309' : 'var(--muted)', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 140ms ease-out' }} />
+                        <ChevronRight size={11} style={{ flex: 'none', marginTop: 3, color: warn ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 140ms ease-out' }} />
                         <span style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.45, ...(open ? {} : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>
                           {r.note && <span>"{r.note}"</span>}
                           {r.note && warn ? ' · ' : ''}
-                          {r.agreeBlocker && <span style={{ color: '#b45309' }}>{r.agreeBlocker}</span>}
+                          {r.agreeBlocker && <span style={{ color: 'var(--dk-amber-ink, #b45309)' }}>{r.agreeBlocker}</span>}
                           {/* Approve works, but Review All Clean leaves it: an exception to look at. */}
-                          {!r.agreeBlocker && r.reviewFlag && <span style={{ color: '#b45309' }}>{r.reviewFlag}</span>}
+                          {!r.agreeBlocker && r.reviewFlag && <span style={{ color: 'var(--dk-amber-ink, #b45309)' }}>{r.reviewFlag}</span>}
                         </span>
                       </button>
                     )}
@@ -271,7 +271,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
       {toSign.length > 0 && (
         <div style={card}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <PenLine size={15} style={{ color: 'var(--wk-brand)' }} />
+            <PenLine size={15} style={{ color: 'var(--wk-brand-ink)' }} />
             <span style={{ fontWeight: 800, fontSize: 13 }}>Time Sheets to Sign</span>
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>{toSign.length} waiting on your signature</span>
           </div>
@@ -342,7 +342,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
                   {flagged.map(r => (
                     <li key={rowKey(r)} style={{ fontSize: 13 }}>
                       <strong>{r.name}</strong> - {formatDate(r.periodStart)} - {formatDate(r.periodEnd)}
-                      <div style={{ fontSize: 12, color: '#b45309' }}>{r.agreeBlocker || r.reviewFlag || 'Needs a look first.'}</div>
+                      <div style={{ fontSize: 12, color: 'var(--dk-amber-ink, #b45309)' }}>{r.agreeBlocker || r.reviewFlag || 'Needs a look first.'}</div>
                     </li>
                   ))}
                 </ul>

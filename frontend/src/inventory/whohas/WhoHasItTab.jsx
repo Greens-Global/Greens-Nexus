@@ -315,7 +315,7 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
                           style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, cursor:'pointer', borderRadius:7, padding:'4px 6px', margin:'0 -6px', transition:'background .12s' }}
                           onMouseEnter={e => e.currentTarget.style.background = 'var(--mist)'}
                           onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                          <span style={{ width:6, height:6, borderRadius:'50%', flexShrink:0, background:'hsl(var(--color-blue))' }} />
+                          <span style={{ width:6, height:6, borderRadius:'50%', flexShrink:0, background:'hsl(var(--color-blue-solid))' }} />
                           <span style={{ fontWeight:600, flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}><HighlightMatch text={i.name} query={search} /></span>
                           <span style={{ fontSize:11, color:'var(--muted)', flexShrink:0 }}>{[i.make, i.model].filter(Boolean).join(' ') || i.itemType}</span>
                           {i.photoUrl && (

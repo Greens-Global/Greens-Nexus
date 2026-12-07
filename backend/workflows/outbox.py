@@ -190,7 +190,7 @@ def summary_html(db, to: str, heading: str, items: list[tuple[str, str, str]], w
              if note else "")
     return f"""<div style="background:#f3f4f6;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-collapse:collapse">
-    <tr><td style="background:{band};padding:16px 28px">{theme.logo_block(email_theme.logo_for(db, "", to))}</td></tr>
+    <tr><td style="{theme.band()};padding:16px 28px">{theme.logo_block(email_theme.logo_for(db, "", to))}</td></tr>
     <tr><td style="padding:24px 28px 14px"><div style="font-size:20px;font-weight:600;color:#111827">{escape(heading)}</div></td></tr>
     {''.join(blocks)}
     {extra}

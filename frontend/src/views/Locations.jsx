@@ -275,7 +275,7 @@ export default function Locations({ toastErr, embedded = false }) {
           return (
             <button key={key || 'all'} type="button" role="tab" aria-selected={on} onClick={() => setF(s => ({ ...s, status: key }))}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 8, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap',
-                fontFamily: 'var(--wk-font)', fontSize: 13, fontWeight: 700, background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand)' : 'var(--muted)' }}>
+                fontFamily: 'var(--wk-font)', fontSize: 13, fontWeight: 700, background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>
               {dot && <span style={{ width: 8, height: 8, borderRadius: '50%', background: dot }} />}
               {label} <span style={{ fontWeight: 600, opacity: 0.75 }}>{counts[key] || 0}</span>
             </button>
@@ -319,7 +319,7 @@ export default function Locations({ toastErr, embedded = false }) {
                     <span className="wfl-cell" style={{ display: 'block', fontSize: 13, fontWeight: 700 }}>
                       {p.name}{(p.department || p.companyName) && <span style={{ fontWeight: 500, color: 'var(--muted)', fontSize: 12 }}> · {[p.department, p.companyName].filter(Boolean).join(' · ')}</span>}
                     </span>
-                    <span className="wfl-cell wfl-sub" style={{ color: p.locStale ? '#b45309' : 'var(--muted)', fontSize: 12 }}>
+                    <span className="wfl-cell wfl-sub" style={{ color: p.locStale ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', fontSize: 12 }}>
                       {where} · {ago(p.at)}
                     </span>
                   </span>
@@ -327,7 +327,7 @@ export default function Locations({ toastErr, embedded = false }) {
                 <span className="wfl-cell wfl-flex" style={{ fontWeight: 700, color: c.color }}>
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.color, flexShrink: 0 }} />{c.label}
                 </span>
-                <span className="wfl-cell wfl-flex wfl-loc" style={{ color: p.locStale ? '#b45309' : 'var(--muted)', fontStyle: p.locStale ? 'italic' : 'normal' }}>
+                <span className="wfl-cell wfl-flex wfl-loc" style={{ color: p.locStale ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', fontStyle: p.locStale ? 'italic' : 'normal' }}>
                   <DevIcon size={12} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{where}</span>
                 </span>
                 <span className="wfl-cell wfl-last" style={{ color: 'var(--muted)', textAlign: 'right' }}>{ago(p.at)}</span>
@@ -345,7 +345,7 @@ export default function Locations({ toastErr, embedded = false }) {
       {!embedded && (
         <div className="view-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-            <span style={{ width: 38, height: 38, borderRadius: 10, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><MapPin size={19} /></span>
+            <span style={{ width: 38, height: 38, borderRadius: 10, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><MapPin size={19} /></span>
             <div className="view-title-group">
               <PageTrail title="Locations" />
               <h2 style={{ margin: 0 }}>Locations</h2>
@@ -424,7 +424,7 @@ export default function Locations({ toastErr, embedded = false }) {
               borderRadius: 10, background: 'var(--card)', boxShadow: '0 4px 16px rgba(0,0,0,.25)', fontSize: 12, color: 'var(--muted)' }}>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <strong style={{ color: 'var(--ink)' }}>{selP.name}</strong> · {clockOf(selP).label} · {locStatus(selP).label}.
-                {selP.locStale && <span style={{ color: '#b45309', fontWeight: 600 }}> Last known location ({ago(selP.at)}) - their current session isn't sharing one.</span>}
+                {selP.locStale && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 600 }}> Last known location ({ago(selP.at)}) - their current session isn't sharing one.</span>}
                 {' '}Accuracy {formatAccuracy(selP.accuracyM)}
                 {selP.accuracyM > 1000 ? ' - no GPS on this device (a phone punch gives a precise fix).' : '.'}
               </span>

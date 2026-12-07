@@ -388,7 +388,7 @@ function FilterSelect({ label, value, onChange, options, title = undefined, plai
   const off = value === (plain ?? options[0][0]);
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} title={title}
-      style={{ ...control, ...fitSelect(at, { base: widest(options.map(([, l]) => l)) }), color: off ? 'var(--text-primary)' : 'var(--wk-brand, #2b45e1)' }}>
+      style={{ ...control, ...fitSelect(at, { base: widest(options.map(([, l]) => l)) }), color: off ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
       {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
     </select>
   );
@@ -721,8 +721,8 @@ export default function LoansTab({ canEdit = false }) {
           </td>,
           type: <td style={cell('type', false, { color: r.internal ? 'var(--text-secondary)' : undefined })} title={r.kind === 'intercompany' ? 'Owed to another entity' : KIND[r.kind] || undefined}>{r.internal ? 'Internal' : 'External'}</td>,
           egnyte: <td onClick={stop} style={cell('egnyte', false)}>
-            {r.docsUrl ? <a href={r.docsUrl} target="_blank" rel="noreferrer" aria-label={`Loan documents of ${r.lender}`} title={`Documents: ${folderName(r.docsPath) || 'Egnyte'}`} style={{ marginRight: 8, color: 'var(--wk-brand, #2b45e1)' }}><FolderOpen size={14} /></a> : null}
-            {r.statementsUrl ? <a href={r.statementsUrl} target="_blank" rel="noreferrer" aria-label={`Loan statements of ${r.lender}`} title={`Statements: ${folderName(r.statementsPath) || 'Egnyte'}`} style={{ color: 'var(--wk-brand, #2b45e1)' }}><FileText size={14} /></a> : null}
+            {r.docsUrl ? <a href={r.docsUrl} target="_blank" rel="noreferrer" aria-label={`Loan documents of ${r.lender}`} title={`Documents: ${folderName(r.docsPath) || 'Egnyte'}`} style={{ marginRight: 8, color: 'var(--wk-brand-ink, #2b45e1)' }}><FolderOpen size={14} /></a> : null}
+            {r.statementsUrl ? <a href={r.statementsUrl} target="_blank" rel="noreferrer" aria-label={`Loan statements of ${r.lender}`} title={`Statements: ${folderName(r.statementsPath) || 'Egnyte'}`} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }}><FileText size={14} /></a> : null}
             {!r.docsUrl && !r.statementsUrl && dash}
           </td>,
           principalAccount: <td style={cell('principalAccount', false)}>{r.glAccount || dash}</td>,
@@ -754,14 +754,14 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .loan-sub.soon { color: var(--warn-fg); }
         .acct-loans .loan-sub.past, .acct-loans .loan-sub.bad { color: var(--bad-fg, #dc2626); }
         .acct-loans .loan-open { border: none; background: none; padding: 0; margin: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
-        .acct-loans .loan-open:hover, .acct-loans .loan-open:focus-visible { color: var(--wk-brand, #2b45e1); }
+        .acct-loans .loan-open:hover, .acct-loans .loan-open:focus-visible { color: var(--wk-brand-ink, #2b45e1); }
         .acct-loans tbody.loan-group > tr > td { padding-top: 10px; padding-bottom: 6px; font-weight: 700; border-bottom: 1px solid var(--border-color); background: var(--bg-card); }
         .acct-loans .loan-group-toggle { border: none; background: none; padding: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer; display: inline-flex; align-items: flex-start; gap: 6px; text-align: left; }
         .acct-loans .loan-group-toggle svg { flex-shrink: 0; margin-top: 2px; }
         .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
         .acct-loans .acct-term { text-decoration-style: dotted; }
-        .acct-loans .acct-term-add { color: var(--wk-brand, #2b45e1); text-decoration: none; font-weight: 600; }
-        .acct-loans .acct-term:hover { color: var(--wk-brand, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
+        .acct-loans .acct-term-add { color: var(--wk-brand-ink, #2b45e1); text-decoration: none; font-weight: 600; }
+        .acct-loans .acct-term:hover { color: var(--wk-brand-ink, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
         .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }
         .acct-loan-menu-item:hover, .acct-loan-menu-item:focus-visible { background: var(--bg-secondary) !important; }
         .acct-loan-tabs button { border: none; background: none; padding: 6px 0; margin-right: 22px; font: inherit; font-size: 14px; color: var(--text-secondary); cursor: pointer; border-bottom: 2px solid transparent; }
@@ -790,11 +790,11 @@ export default function LoansTab({ canEdit = false }) {
         <TableViewBar view={tv} />
         <button type="button" aria-label="Column Filters" aria-pressed={showBoxes || boxes.filtering} onClick={() => setShowBoxes((v) => !v)}
           title="A box under each heading to filter that column"
-          style={{ ...control, width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: showBoxes || boxes.filtering ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)' }}>
+          style={{ ...control, width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: showBoxes || boxes.filtering ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)' }}>
           <ListFilter size={14} style={{ flexShrink: 0, color: showBoxes || boxes.filtering ? 'inherit' : 'var(--text-muted)' }} /> <span className="acct-bar-label">Column Filters</span>
         </button>
         <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value); setFolded(new Set()); }} aria-label="Group By"
-          style={{ ...control, ...fitSelect(GROUPS.find(([k]) => k === groupBy)?.[1], { base: widest(GROUPS.map(([, l]) => l)) }), color: groupBy === 'none' ? 'var(--text-primary)' : 'var(--wk-brand, #2b45e1)' }}>
+          style={{ ...control, ...fitSelect(GROUPS.find(([k]) => k === groupBy)?.[1], { base: widest(GROUPS.map(([, l]) => l)) }), color: groupBy === 'none' ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
           {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <div className="acct-bar-end">
@@ -861,7 +861,7 @@ export default function LoansTab({ canEdit = false }) {
       {view === 'loans' && offers.length > 0 && !offersOpen && (
         <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
           Asset Management has the rate or maturity typed for {offers.length} of these {offers.length === 1 ? 'loan' : 'loans'}.{' '}
-          <button type="button" onClick={() => setOffersOpen(true)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer' }}>Review</button>
+          <button type="button" onClick={() => setOffersOpen(true)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Review</button>
         </div>
       )}
       {view === 'loans' && offersOpen && offers.length > 0 && <LoanTermOffers offers={offers} busy={filling} onApply={fillOffers} onClose={() => setOffersOpen(false)} />}

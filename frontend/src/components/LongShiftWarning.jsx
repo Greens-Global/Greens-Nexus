@@ -14,7 +14,7 @@ export default function LongShiftWarning({ issue, manager = false, onFix, onUseS
   return (
     <div role="alert" data-testid="long-shift-warning"
       style={{ marginTop: compact ? 6 : 12, padding: compact ? '8px 10px' : '10px 12px', borderRadius: 10, background: 'rgba(180,83,9,0.09)',
-        border: '1px solid rgba(180,83,9,0.3)', color: '#92400e', fontSize: compact ? 12 : 13, lineHeight: 1.5,
+        border: '1px solid rgba(180,83,9,0.3)', color: 'var(--dk-amber-ink, #92400e)', fontSize: compact ? 12 : 13, lineHeight: 1.5,
         maxWidth: compact ? 340 : undefined, whiteSpace: 'normal', textAlign: 'left' }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
         <AlertTriangle size={compact ? 13 : 15} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -32,7 +32,7 @@ export default function LongShiftWarning({ issue, manager = false, onFix, onUseS
             Use {issue.suggestText}
           </button>
         )}
-        <button type="button" className="secondary-btn" onClick={onConfirm} disabled={busy} style={{ ...btn, color: '#92400e' }}>
+        <button type="button" className="secondary-btn" onClick={onConfirm} disabled={busy} style={{ ...btn, color: 'var(--dk-amber-ink, #92400e)' }}>
           {manager ? 'Save Anyway' : 'Keep and Explain'}
         </button>
       </div>

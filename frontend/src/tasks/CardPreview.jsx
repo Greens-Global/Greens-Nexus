@@ -81,7 +81,7 @@ function ChecklistPreview({ preview, store, canEdit }) {
         );
       })}
       {preview.more > 0 && <div style={{ fontSize: 12, color: NX.faint, paddingLeft: 20 }}>+{preview.more} more</div>}
-      {error && <div role="alert" style={{ fontSize: 12, color: NX.red }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk }}>{error}</div>}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import { CARD, TONE, personName } from '../ui';
 import { clientId, useLoad } from '../lib/job';
 import { formatHoursWords } from '../../lib/hoursText';
+import FleetRows from './FleetRows';
 
 const go = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
 const h3 = { fontSize: 15, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 };
@@ -178,6 +179,7 @@ function Equipment({ project }) {
             </div>
           )}
           {err && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 6 }}>{err}</div>}
+          <FleetRows project={project} data={data} reload={reload} />
         </>
       )}
     </Section>

@@ -22,6 +22,7 @@ import { readSchedule } from '../../lib/maintenanceLog.js';
 import { StatusBadge } from '../shared/StatusBadge.jsx';
 import { EmptyState } from '../shared/EmptyState.jsx';
 import { Modal } from '../shared/Modal.jsx';
+import VendorPick from '../../../components/VendorPick.jsx';
 
 // Preventive schedules (11/03/2026) and the site / equipment tags - their own
 // lazy chunks; the tag sheet is the Items one (ONE tag printer).
@@ -111,7 +112,7 @@ export function AddToMaintenanceModal({ propertyId, t, onClose, onSaved }) {
   const serviceDate = localYmd(t.resolvedAt) || todayYmd();
   const [v, setV] = useState({
     description: t.resolutionNote ? `${t.subject} - ${t.resolutionNote}` : t.subject,
-    vendor: t.vendor || '', cost: t.cost || '', currency: 'USD', notes: '',
+    vendor: t.vendor || '', vendorId: t.vendorId || '', cost: t.cost || '', currency: 'USD', notes: '',
   });
   const [schedule, setSchedule] = useState({ nextDue: '', unit: '', every: 1 });
   const [doc, setDoc] = useState(null);              // { name, url, status }
@@ -136,7 +137,8 @@ export function AddToMaintenanceModal({ propertyId, t, onClose, onSaved }) {
     setBusy(true);
     try {
       await api.addMaintenanceRecord(propertyId, t.id, {
-        description: v.description.trim(), vendor: v.vendor.trim(), cost: v.cost.trim(), currency: v.currency,
+        description: v.description.trim(), vendor: v.vendor.trim(), vendor_id: v.vendor.trim() ? v.vendorId : '',
+        cost: v.cost.trim(), currency: v.currency,
         notes: v.notes.trim(), doc_url: doc?.url || '', doc_name: doc?.name || '', ...sched,
       });
       onSaved();
@@ -164,7 +166,9 @@ export function AddToMaintenanceModal({ propertyId, t, onClose, onSaved }) {
           <textarea className="form-input" rows={2} value={v.description} onChange={set('description')} maxLength={2000} style={{ fontSize: 13 }} />
         </Field>
         <Field label="Contractor / Vendor">
-          <input className="form-input" value={v.vendor} onChange={set('vendor')} maxLength={200} style={{ fontSize: 13 }} />
+          {/* One Vendor (12/05/2026): a name box that offers Intacct's vendors to someone who may pick. */}
+          <VendorPick className="form-input" style={{ fontSize: 13 }} ariaLabel="Contractor / Vendor" placeholder=""
+            name={v.vendor} vendorId={v.vendorId} onChange={(n) => setV((cur) => ({ ...cur, vendor: n.name, vendorId: n.vendorId }))} />
         </Field>
         <Field label="Cost">
           <div style={{ display: 'flex', gap: 6 }}>

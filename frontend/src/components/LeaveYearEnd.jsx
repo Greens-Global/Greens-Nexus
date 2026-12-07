@@ -179,6 +179,53 @@ export function TimeOffApprovalSettings({ toastOk, toastErr, company = '', onOve
   );
 }
 
+// Time Off in Outlook (Neil, 12/05/2026, backend timeoff_calendar.py): one
+// switch, OFF until a company turns it on. Approved time off goes on the
+// person's own Outlook calendar as an all-day Out of Office event; the event
+// never says why. Saves on change, like the approval switch above.
+export function TimeOffOutlookSettings({ toastOk, toastErr, company = '', onOverride }) {
+  const [cfg, setCfg] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setErr('');
+    api.timeOffOutlookGet(company).then(setCfg).catch((e) => setErr(e?.message || 'Could not load the Outlook setting.'));
+  }, [company]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (cfg && company) onOverride?.(!!cfg.hasOverride); }, [cfg, company, onOverride]);
+  if (err) return <div style={{ padding: 14 }}><ErrorBanner message={err} onRetry={load} /></div>;
+  if (!cfg) return <div style={{ padding: 14 }}><SkeletonBlocks count={1} height={44} borderRadius={10} /></div>;
+  async function save(body) {
+    setBusy(true);
+    try {
+      const d = await api.timeOffOutlookSet(body, company);
+      setCfg(d);
+      toastOk?.(body.reset ? 'Back to the default.' : !d.on ? 'Time off no longer goes to Outlook. Upcoming events are being taken off.'
+        : d.outlook?.ready === false ? 'Saved. It starts once Nexus can write to Outlook calendars.' : 'Approved time off now shows in Outlook.');
+    } catch (e) { toastErr?.(e?.message || 'Could not save.'); }
+    setBusy(false);
+  }
+  const waiting = cfg.outlook && cfg.outlook.ready === false ? (cfg.outlook.reason || 'Nexus cannot reach Microsoft 365 right now.') : '';
+  return (
+    <SettingCard>
+      <SwitchRow id={`timeoff-outlook-${company || 'default'}`} title="Show Approved Time Off in Outlook" disabled={busy}
+        desc="An approved time off request goes on the person's Outlook calendar as an all-day Out of Office event, so Outlook and Teams show them as out of office on those days. The event never says why, and cancelling the request takes it off. No automatic email reply is set. Off until a company turns it on."
+        checked={!!cfg.on} onChange={(on) => save({ on })} />
+      {waiting && (
+        <div className="nx-set-note">
+          <span style={{ flex: 1 }}>Nexus cannot write to Outlook calendars yet, so nothing is added until it can. {waiting}</span>
+        </div>
+      )}
+      {company && cfg.hasOverride && (
+        <div className="nx-set-note">
+          <span style={{ flex: 1 }}>This company has its own setting.</span>
+          <button type="button" className="secondary-btn" disabled={busy} onClick={() => save({ on: false, reset: true })} style={{ fontSize: 12 }}>Use the Default</button>
+        </div>
+      )}
+    </SettingCard>
+  );
+}
+
 // ── HR preview ──────────────────────────────────────────────────────────────
 
 function BucketCell({ r, policy }) {
@@ -236,7 +283,7 @@ export function LeaveYearEndPreview({ toastOk, toastErr }) {
     setBusy(false);
   }
   const seg = (on) => ({ padding: '6px 12px', fontSize: 13, fontWeight: 700, borderRadius: 8, cursor: 'pointer', fontFamily: 'var(--wk-font)',
-    border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--wk-line2)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand)' : 'var(--muted)' });
+    border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--wk-line2)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' });
 
   return (
     <section aria-label="Year End" style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, padding: '14px 16px', margin: '14px 0', boxShadow: 'var(--wk-shadow)', fontFamily: 'var(--wk-font)' }}>

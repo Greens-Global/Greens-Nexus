@@ -499,7 +499,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
   // its header (Neil, Sep 22) - both shells render the title as a node.
   const heading = (text) => (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-      <TicketToken size={18} style={{ color: NX.brand ?? 'var(--wk-brand)', flexShrink: 0 }} />
+      <TicketToken size={18} style={{ color: NX.brand ?? 'var(--wk-brand-ink)', flexShrink: 0 }} />
       {onBatch && !fromTask && !done
         ? <CreateModeTabs active="single" onChange={() => { stashDraft({ form, tf, attachments }); onBatch(); }} />
         : text}
@@ -525,7 +525,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
     <Modal title={title} onClose={onClose} footer={footer}>{children}</Modal>
   )); };
 
-  const req = <span style={{ color: NX.red }}>*</span>;
+  const req = <span style={{ color: NX.redInk }}>*</span>;
   const sub = (text) => <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>{text}</div>;
   const err = (k) => showErrors && missing.has(k);
   const brand = NX.brand ?? 'var(--wk-brand)';
@@ -682,7 +682,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
           padding: '10px 12px', marginBottom: 14, fontSize: 13, lineHeight: 1.5, color: NX.dim }}>
           <div>From the task <b style={{ color: NX.ink }}>{fromTask.title}</b>: {carried.join(', ')} filled in.</div>
           {missing.size > 0
-            ? <div style={{ color: NX.red, fontWeight: 600, marginTop: 4 }}>
+            ? <div style={{ color: NX.redInk, fontWeight: 600, marginTop: 4 }}>
                 Still needed: {[...missing].map(fieldLabel).join(', ')}
               </div>
             : <div style={{ color: NX.green, fontWeight: 600, marginTop: 4 }}>Everything required is filled in - check the Type, then convert.</div>}
@@ -838,13 +838,13 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
               <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>
                 Your answers suggest {PRIORITY_META[suggested]?.label}.{' '}
                 <button type="button" onClick={() => { setPrioTouched(false); set('priority', suggested); }}
-                  style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: NX.blue ?? NX.dim, cursor: 'pointer' }}>Use It</button>
+                  style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: NX.blueInk ?? NX.dim, cursor: 'pointer' }}>Use It</button>
               </div>
             )}
           </div>
           {typeFieldDefs.map((f) => (
             <div key={f.key} style={{ ...field, marginBottom: 0, gridColumn: (f.full || f.type === 'textarea' || f.type === 'checklist') ? '1 / -1' : 'auto' }}>
-              <label style={label}>{f.label}{f.req && <span style={{ color: NX.red }}> *</span>}</label>
+              <label style={label}>{f.label}{f.req && <span style={{ color: NX.redInk }}> *</span>}</label>
               <TypeFieldInput field={f} value={tf[f.key]} onChange={(v) => setTfVal(f.key, v)} people={people} projects={projects}
                 invalid={err(f.key)} />
               {err(f.key) && <div style={requiredHint}>Required</div>}
@@ -906,7 +906,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
               {ok
                 ? <CircleCheck size={15} style={{ color: brand, flex: 'none', marginTop: 1 }} aria-label="Done" />
                 : <Circle size={15} style={{ color: NX.faint, flex: 'none', marginTop: 1 }} aria-label="Not yet" />}
-              <span>{name}{!ok && <span style={{ color: required ? NX.red : NX.faint }}> - {required ? 'required' : 'recommended'}</span>}</span>
+              <span>{name}{!ok && <span style={{ color: required ? NX.redInk : NX.faint }}> - {required ? 'required' : 'recommended'}</span>}</span>
             </li>
           ))}
         </ul>
@@ -965,7 +965,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
     footer: (
       <>
         {showErrors && missing.size > 0 && (
-          <span style={{ fontSize: 13, color: NX.red, fontWeight: 600 }}>
+          <span style={{ fontSize: 13, color: NX.redInk, fontWeight: 600 }}>
             {missing.size} required field{missing.size > 1 ? 's' : ''} still empty
           </span>
         )}
@@ -976,7 +976,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
           </label>
         )}
         <button style={{ ...btn('outline'), marginLeft: 'auto' }} onClick={onClose}>Cancel</button>
-        {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.red }}>{STOP_VOICE_FIRST}</span>}
+        {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk }}>{STOP_VOICE_FIRST}</span>}
         <button style={{ ...btn('primary'), opacity: busy || voiceRec ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 7 }} onClick={submit} disabled={busy || voiceRec}
           title={voiceRec ? STOP_VOICE_FIRST : undefined}>
           {!busy && <Send size={14} aria-hidden="true" />}

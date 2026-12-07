@@ -293,7 +293,7 @@ export function RequestBalanceHint({ balance, type, hours }) {
   const have = (Number(x.available) || 0) - (Number(x.upcoming) || 0);
   const over = hours > 0 && hours > have + 0.001;
   return (
-    <div style={{ fontSize: 12, color: over ? '#b45309' : 'var(--muted)' }}>
+    <div style={{ fontSize: 12, color: over ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)' }}>
       {extra ? extra.name : SHORT[bucket]} balance: {fmtLeave(have, balance.policy)} available.
       {over && <> This request is {fmtLeave(hours, balance.policy)} - the part over your balance would be unpaid.</>}
     </div>
@@ -662,7 +662,7 @@ function ImportPanel({ onDone, toastOk, toastErr, cutover }) {
         </button>
       </div>
       {result?.errors?.length > 0 && (
-        <div style={{ fontSize: 12, color: '#b45309' }}>
+        <div style={{ fontSize: 12, color: 'var(--dk-amber-ink, #b45309)' }}>
           {result.errors.length} {result.errors.length === 1 ? 'row was' : 'rows were'} skipped:
           {result.errors.slice(0, 20).map(e => <div key={`${e.row}-${e.email}`}>Row {e.row} ({e.email || 'no email'}): {e.error}</div>)}
         </div>
@@ -751,7 +751,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
                 <span style={{ width: 82, color: 'var(--muted)' }}>{day(l.date)}</span>
                 <span style={{ width: 110, fontWeight: 600 }}>{bucketNames(b)[l.bucket] || l.bucket}</span>
                 <span style={{ width: 120 }}>{l.kind}</span>
-                <span style={{ width: 70, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: l.hours < 0 ? '#b45309' : 'var(--ink)' }}>{formatHoursWords(l.hours, { sign: true })}</span>
+                <span style={{ width: 70, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: l.hours < 0 ? 'var(--dk-amber-ink, #b45309)' : 'var(--ink)' }}>{formatHoursWords(l.hours, { sign: true })}</span>
                 <span style={{ flex: 1, minWidth: 140, color: 'var(--muted)' }}>{l.note}{l.by && l.by !== 'system' ? ` - ${l.by}` : ''}{l.at ? ` (${formatDateTime(l.at)})` : ''}</span>
               </div>
             ))}

@@ -1,6 +1,8 @@
 import { ArrowUpDown } from 'lucide-react'
-import { formatCurrency, formatNumber, formatPercent } from './utils'
-import { useSortable } from './useSortable'
+import { formatNumber, formatPercent } from '../shared/utils'
+import { FS } from '../../lib/typeScale'
+import { useMoney } from './format'
+import { useSortable } from '../shared/useSortable'
 import { C } from '../theme'
 
 function ctr(r) {
@@ -39,17 +41,18 @@ const columns = [
 const td = { padding: '10px', color: C.gray700, whiteSpace: 'nowrap' }
 
 export default function GeoPerformanceCard({ rows }) {
+  const money = useMoney()
   const { sorted, sortKey, sortDir, toggleSort } = useSortable(rows, getValue, 'impressions')
 
   return (
-    <div className="mktg-card" style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', height: '100%' }}>
-      <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900, marginBottom: 12 }}>Geographic Performance</h3>
+    <div className="mktg-card" style={{ paddingTop: 16, height: '100%' }}>
+      <h3 style={{ fontSize: FS.title, fontWeight: 600, color: C.gray900, margin: '0 0 12px' }}>Geographic Performance</h3>
       <div className="mktg-hscroll" style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ borderBottom: '1px solid ' + C.gray100, color: C.gray400, fontSize: 11, textTransform: 'uppercase' }}>
+            <tr style={{ borderBottom: '1px solid ' + C.gray100, color: C.gray500, fontSize: FS.label }}>
               {columns.map((col, i) => (
-                <th key={col.key} style={{ textAlign: 'left', fontWeight: 500, padding: '8px 10px', paddingLeft: i === 0 ? 0 : 10, whiteSpace: 'nowrap' }}>
+                <th key={col.key} style={{ textAlign: 'left', fontWeight: 400, padding: '8px 10px', paddingLeft: i === 0 ? 0 : 10, whiteSpace: 'nowrap' }}>
                   <button
                     onClick={() => toggleSort(col.key)}
                     style={{ display: 'flex', alignItems: 'center', gap: 4, color: sortKey === col.key ? C.gray700 : 'inherit' }}
@@ -72,7 +75,7 @@ export default function GeoPerformanceCard({ rows }) {
             {sorted.map((r) => (
               <tr
                 key={r.location}
-                style={{ borderBottom: '1px solid ' + C.gray50 }}
+                style={{ borderBottom: '1px solid ' + C.gray100 }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(249,250,251,0.6)')}
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               >
@@ -80,8 +83,8 @@ export default function GeoPerformanceCard({ rows }) {
                 <td style={td}>{formatNumber(r.impressions)}</td>
                 <td style={td}>{formatNumber(r.clicks)}</td>
                 <td style={td}>{formatPercent(ctr(r))}</td>
-                <td style={{ ...td, color: C.emerald600, fontWeight: 500 }}>{r.conversions}</td>
-                <td style={td}>{formatCurrency(costPerConv(r))}</td>
+                <td style={{ ...td, color: C.emerald600, fontWeight: 500 }}>{formatNumber(r.conversions)}</td>
+                <td style={td}>{money(costPerConv(r))}</td>
               </tr>
             ))}
           </tbody>

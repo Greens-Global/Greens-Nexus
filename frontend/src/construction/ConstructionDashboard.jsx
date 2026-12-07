@@ -106,10 +106,11 @@ function useTemplates() {
   return list;
 }
 
-function NewProjectModal({ onClose, onCreated }) {
+function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
   const [form, setForm] = useState({ name: '', address: '', phase: '' });
   const [jobType, setJobType] = useState('project');
-  const [propertyId, setPropertyId] = useState('');
+  // Opened from a property in Asset Management (12/04/2026): that property picked.
+  const [propertyId, setPropertyId] = useState(initialPropertyId || '');
   const [templateId, setTemplateId] = useState('');
   const [newId] = useState(() => clientId('job'));
   const properties = useProperties();
@@ -145,6 +146,7 @@ function NewProjectModal({ onClose, onCreated }) {
   const status = hasPoint
     ? `${loc.adjusted ? 'Pin fine-tuned on the map.' : 'Placed from the Google Maps link.'} The weather is read at this exact point.`
     : form.address.trim() ? 'No exact point yet - Nexus will look this address up for its weather. A Google Maps link is exact.'
+    : propertyId ? "Left empty, the job stands at its property's address and map point. Paste a link only for a jobsite somewhere else."
     : 'Not placed yet. Paste the Google Maps link of the jobsite.';
 
   return (
@@ -183,7 +185,7 @@ function NewProjectModal({ onClose, onCreated }) {
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 6 }}>
                 <label className="form-label" htmlFor="project-address">Address</label>
                 <button type="button" onClick={() => setLoc((l) => ({ ...l, manual: !l.manual }))}
-                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>
+                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>
                   {loc.manual ? 'Done' : 'Enter Manually'}
                 </button>
               </div>
@@ -195,7 +197,7 @@ function NewProjectModal({ onClose, onCreated }) {
                 {status}
                 {hasPoint && (
                   <> <a href={/^https?:/i.test(loc.link) ? loc.link : googleMapsUrl(loc.lat, loc.lng)} target="_blank" rel="noreferrer"
-                    style={{ color: 'var(--wk-brand, #2b45e1)', fontWeight: 600, whiteSpace: 'nowrap' }}>Open in Google Maps <ExternalLink size={10} /></a></>
+                    style={{ color: 'var(--wk-brand-ink, #2b45e1)', fontWeight: 600, whiteSpace: 'nowrap' }}>Open in Google Maps <ExternalLink size={10} /></a></>
                 )}
               </div>
               {/* Round Three (11/11/2026): the client is an Intacct customer, picked on Edit Job once the job exists. */}
@@ -292,13 +294,20 @@ function ProjectCard({ p, onOpen, overBudget = false }) {
 }
 
 // ── Dashboard ───────────────────────────────────────────────────────────────
-export default function ConstructionDashboard({ projectId = '', jobTab = 'overview', onOpenProject }) {
+export default function ConstructionDashboard({ projectId = '', jobTab = 'overview', onOpenProject, newJobAsk = null }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [localId, setLocalId] = useState('');
   const [localTab, setLocalTab] = useState('overview');
   const [single, setSingle] = useState(null);
   const [showNew, setShowNew] = useState(false);
+  const [newForProperty, setNewForProperty] = useState('');
+  // New Job on a property (Asset Management, 12/04/2026): each arrival opens the form once.
+  const [seenAsk, setSeenAsk] = useState(0);
+  if (newJobAsk && newJobAsk.n !== seenAsk) {
+    setSeenAsk(newJobAsk.n);
+    if (newJobAsk.n > 0) { setNewForProperty(newJobAsk.propertyId || ''); setShowNew(true); }
+  }
   const { can } = useRole();
   const canReview = !!can?.('manager');
   const isMobile = useIsMobile();
@@ -391,7 +400,7 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
             <ChoicePills label="Jobs view" options={['Cards', 'Table']} value={jobsView === 'Table' ? 'Table' : 'Cards'} onChange={setJobsView} />
           )}
           {/* An empty list offers New Job in its own empty state. */}
-          {!(data && projects.length === 0) && <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={() => setShowNew(true)} />}
+          {!(data && projects.length === 0) && <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={() => { setNewForProperty(''); setShowNew(true); }} />}
         </div>
       </div>
       {data === null ? (
@@ -403,7 +412,7 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
           icon={Folder}
           title="No jobs yet"
           hint="Create a job - a work order or a project - to schedule the crew and collect daily logs from the field."
-          action={<button className="primary-btn" onClick={() => setShowNew(true)}><Plus size={16} />New Job</button>}
+          action={<button className="primary-btn" onClick={() => { setNewForProperty(''); setShowNew(true); }}><Plus size={16} />New Job</button>}
         />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -444,6 +453,7 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
 
       {showNew && (
         <NewProjectModal
+          initialPropertyId={newForProperty}
           onClose={() => setShowNew(false)}
           onCreated={(p) => { setShowNew(false); load(); open(p.id); }}
         />

@@ -132,7 +132,7 @@ export function TicketInboundSettings({ cfg, set }) {
               <Play size={13} /> {busy ? 'Checking…' : 'Check Mailbox Now'}
             </button>
             {result && <span style={{ fontSize: 12, color: NX.green }}>{result}</span>}
-            {err && <span style={{ fontSize: 12, color: NX.red }}>{err}</span>}
+            {err && <span style={{ fontSize: 12, color: NX.redInk }}>{err}</span>}
           </div>
           <div style={{ fontSize: 12, color: NX.faint, marginTop: 6 }}>
             Save first - this uses the saved settings. The deployed API checks the mailbox every minute on its own.
@@ -180,7 +180,7 @@ export default function TicketInboundLog({ enabled = true, mailbox = '' }) {
           options={[['', 'All Messages'], ['created', 'Ticket Created'], ['comment', 'Comment Added'],
             ['refused', 'Refused'], ['failed', 'Failed']]} />
         <button type="button" style={btn('ghost')} onClick={load} title="Refresh" aria-label="Refresh"><RefreshCw size={14} /></button>
-        {err && <span style={{ fontSize: 13, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk }}>{err}</span>}
       </div>
       {rows === null ? <LoadingState compact /> : rows.length === 0 ? (
         <div style={{ fontSize: 13, color: NX.faint, padding: 16, textAlign: 'center' }}>
@@ -199,7 +199,7 @@ export default function TicketInboundLog({ enabled = true, mailbox = '' }) {
                 <span style={{ flexShrink: 0, width: 92 }}>
                   {r.ticketId ? (
                     <button type="button" onClick={() => openTicket(r.ticketId)} title="Open this ticket"
-                      style={{ ...btn('ghost'), padding: 0, fontSize: 13, fontWeight: 700, color: NX.blue }}>
+                      style={{ ...btn('ghost'), padding: 0, fontSize: 13, fontWeight: 700, color: NX.blueInk }}>
                       {ticketNo(r.ticketCode) || 'Open'}
                     </button>
                   ) : <span style={{ color: NX.faint }}>-</span>}

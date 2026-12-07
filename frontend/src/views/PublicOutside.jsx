@@ -16,7 +16,7 @@ const FONT = "'Inter', system-ui, sans-serif";
 const muted = { color: 'var(--text-muted, #5f6358)' };
 const card = { border: '1px solid var(--border-color, #d9d6cc)', borderRadius: 12, padding: 16, background: 'var(--bg-primary, #fff)' };
 const btn = { minHeight: 44, padding: '10px 18px', borderRadius: 10, border: '1px solid var(--wk-brand, #1f7a44)', background: 'var(--wk-brand, #1f7a44)', color: '#fff', fontWeight: 600, fontSize: 15, fontFamily: FONT, cursor: 'pointer' };
-const btn2 = { ...btn, background: 'var(--bg-primary, #fff)', color: 'var(--wk-brand, #1f7a44)' };
+const btn2 = { ...btn, background: 'var(--bg-primary, #fff)', color: 'var(--wk-brand-ink, #1f7a44)' };
 const MAX_FILES = 3;
 
 const pastedFiles = (e) => [...(e.clipboardData?.files || [])].filter((f) => f && f.size);
@@ -55,12 +55,12 @@ function Answer({ token, onDone }) {
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`}>{f.name || 'Pasted image'}{' '}
               <button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${f.name || 'file'}`}
-                style={{ border: 'none', background: 'none', color: 'var(--wk-brand, #1f7a44)', cursor: 'pointer', fontFamily: FONT }}>Remove</button>
+                style={{ border: 'none', background: 'none', color: 'var(--wk-brand-ink, #1f7a44)', cursor: 'pointer', fontFamily: FONT }}>Remove</button>
             </li>
           ))}
         </ul>
       )}
-      {error && <div role="alert" style={{ color: '#b42318', fontSize: 14 }}>{error}</div>}
+      {error && <div role="alert" style={{ color: 'var(--dk-red-ink, #b42318)', fontSize: 14 }}>{error}</div>}
       <div><button type="submit" style={btn} disabled={busy || text.trim().length < 2}>{busy ? 'Sending…' : 'Send Answer'}</button></div>
     </form>
   );
@@ -105,7 +105,7 @@ function PunchItem({ token, item, onDone }) {
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; send(f); }} />
         </>
       )}
-      {error && <div role="alert" style={{ color: '#b42318', fontSize: 14 }}>{error}</div>}
+      {error && <div role="alert" style={{ color: 'var(--dk-red-ink, #b42318)', fontSize: 14 }}>{error}</div>}
     </li>
   );
 }

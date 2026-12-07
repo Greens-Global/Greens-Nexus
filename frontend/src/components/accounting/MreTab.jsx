@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, Check, ChevronDown, FolderOpen, FolderSearch, FolderUp, Mail, MapPin, Pencil, Phone, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Check, ChevronDown, FolderOpen, FolderSearch, FolderUp, Mail, MapPin, MessageSquarePlus, Pencil, Phone, X } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
 import Amount, { AmountInput, formatAmount } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
@@ -27,7 +27,7 @@ import { DateField } from '../../tasks/components';
 import HoldButton from '../../ui/HoldButton';
 import { isBypassing } from '../../lib/dialogGuard';
 import { ExceptionsButton, ExceptionsPanel, MonthNotePanel, clearNoteDrafts } from './MreExceptions';
-import { buildExceptions, exceptionsTable, fixBody, lineItems, mergeMonthNotes, monthNotesText, noteLine, summarizeNotes, taskDefaults, withMonthNotes } from './mreExceptionsModel';
+import { REASON, buildExceptions, exceptionsTable, fixBody, lineItems, mergeMonthNotes, monthNotesText, noteLine, summarizeNotes, taskDefaults, withMonthNotes } from './mreExceptionsModel';
 import { TaskComposer } from '../../forms/entryMounts';
 
 export { CUSTOM_MAX_MONTHS, frequencyLabel, stepMonths };
@@ -923,7 +923,7 @@ function Legend({ value = [], onChange }) {
       })}
       {value.length > 0 && (
         <button type="button" onClick={() => onChange([])} aria-label="Clear the legend filter"
-          style={{ border: 'none', background: 'none', padding: '0 2px', font: 'inherit', fontSize: 12, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer' }}>Clear</button>
+          style={{ border: 'none', background: 'none', padding: '0 2px', font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Clear</button>
       )}
     </span>
   );
@@ -978,7 +978,7 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
             const months = Object.fromEntries(idx.map((i) => {
               const c = r.months[i];
               // 12/02/2026: every month opens - its ledger lines when something posted, and its note either way.
-              return [`m${i}`, c ? <MonthCell cell={c} width={w(`m${i}`)} onOpen={onLines ? () => onLines({ line: r.line, ...monthRange(c.month), title: monthLabel(c.month), month: c.month }) : null} /> : <td />];
+              return [`m${i}`, c ? <MonthCell cell={c} width={w(`m${i}`)} canEdit={canEdit} onOpen={onLines ? () => onLines({ line: r.line, ...monthRange(c.month), title: monthLabel(c.month), month: c.month }) : null} /> : <td />];
             }));
             const optional = Object.fromEntries(OPTIONAL_COLUMNS.map(([k]) => [k, (
               <td className={k === 'variancePct' ? 'acct-num' : undefined} title={optionalValue(r.line, k)}
@@ -992,7 +992,7 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                     <td className="acct-label" style={cellStyle(w('vendor'), nameWrap)}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
                         <VendorName id={r.line.vendorId} name={r.line.vendorName} />
-                        {r.line.egnyteUrl && <a href={r.line.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${r.line.vendorName} in Egnyte`} title={`Documents: ${r.line.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
+                        {r.line.egnyteUrl && <a href={r.line.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${r.line.vendorName} in Egnyte`} title={`Documents: ${r.line.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
                         {canEdit && <button type="button" style={{ ...icon, padding: 2, flexShrink: 0 }} onClick={() => onEdit(r.line)} aria-label={`Edit ${r.line.vendorName}`} title="Edit"><Pencil size={12} /></button>}
                       </span>
                       <span className="mre-sub" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1007,7 +1007,7 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                           style={{ display: 'block', fontSize: 11, fontWeight: 500, lineHeight: 1.35, color: 'var(--warn-fg)', whiteSpace: 'normal' }}>
                           {driftText(r.drift)}
                           {canEdit && <>{' '}<button type="button" onClick={() => onEdit(withDrift(r.line, r.drift))} aria-label={`Update the amount for ${r.line.vendorName}`}
-                            style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Update Amount</button></>}
+                            style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Update Amount</button></>}
                         </span>
                       )}
                     </td>
@@ -1099,50 +1099,91 @@ function Chip({ text }) {
 // A month with nothing posted still opens (its note); only a posted figure is
 // underlined as a drill-down.
 const plainOpen = { border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' };
-// The mark on a month that has a note (12/02/2026): a small dot in the cell's
-// corner. Out of the flow on purpose - beside the figure it made the cell's
-// contents wider than the column and the amount's end was cut off.
-function NoteDot() {
-  return <span data-testid="note-dot" aria-hidden="true" style={{ position: 'absolute', top: 4, left: 4, width: 5, height: 5, borderRadius: '50%', background: 'currentColor', opacity: 0.85 }} />;
+// The mark on a month that has a note (12/02/2026; 12/03/2026 Neil: "if anyone
+// wants to see why something is higher or lower they can understand"): a
+// folded corner at the cell's top right, the mark spreadsheet people already
+// read as "there is a comment here" - in ink, not a status color, so it shows
+// on a red, green or plain cell alike. Out of the flow on purpose - beside the
+// figure it made the cell's contents wider than the column and the amount's
+// end was cut off.
+function NoteMark() {
+  return <span data-testid="note-mark" className="mre-note-mark" aria-hidden="true" />;
 }
 
-function MonthCell({ cell, width, onOpen = null }) {
+// For an editor, a month with no note shows a small "add a note" glyph in the
+// same corner while the pointer is on it (CSS: .mre-note-hint), so the cell
+// says it can take one - no column added (Neil, 12/03/2026).
+function NoteHint() {
+  return <span data-testid="note-hint" className="mre-note-hint" aria-hidden="true"><MessageSquarePlus size={11} strokeWidth={2.25} /></span>;
+}
+
+// What was said about a month, on hover or focus: the reason, the words, who
+// and when - so a reader understands the month without opening it.
+function NoteCard({ anchor, open, setOpen, month, note, canEdit, onEnter, onLeave }) {
+  const reason = note?.reason && REASON[note.reason] ? REASON[note.reason] : '';
+  return (
+    <PopoverPanel anchor={anchor} open={open} setOpen={setOpen} role="tooltip" aria-label={`Note on ${month}`} onMouseEnter={onEnter} onMouseLeave={onLeave}
+      style={{ width: 280, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, boxShadow: 'var(--shadow-md, 0 8px 24px rgba(0,0,0,0.12))', padding: 12, display: 'grid', gap: 4, fontSize: 13, fontWeight: 400, fontStyle: 'normal', color: 'var(--text-primary)', textAlign: 'left', whiteSpace: 'normal' }}>
+      <div style={{ fontWeight: 600 }}>Note on {month}</div>
+      {reason && <div style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{reason}</div>}
+      {(note?.note || '').trim() && <div style={{ lineHeight: 1.45 }}>{note.note.trim()}</div>}
+      {note?.noteBy && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{note.noteBy}{note.noteAt ? `, ${formatDate(note.noteAt)}` : ''}</div>}
+      {canEdit && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Click the amount to change it.</div>}
+    </PopoverPanel>
+  );
+}
+
+function MonthCell({ cell, width, onOpen = null, canEdit = false }) {
   const st = STATUS[cell.status];
   const posted = Math.abs(Number(cell.paid) || 0) > 0.005;
   const said = noteLine(cell.note);
   const noted = said ? ` Note: ${said}` : '';
   const month = monthLabel(cell.month);
-  const cs = (extra) => cellStyle(width, said ? { ...extra, position: 'relative' } : extra);
+  const hint = canEdit && !!onOpen && !said;
+  // A noted month's words are in its hover card, so the browser's own tooltip
+  // does not repeat them; an editor's empty month says it takes a note.
+  const tip = (text) => (said ? text : hint ? `${text} Click to add a note.` : text);
+  const cs = (extra) => cellStyle(width, said || hint ? { ...extra, position: 'relative' } : extra);
+  const ref = useRef(null);
+  const timer = useRef(null);
+  const [card, setCard] = useState(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const showCard = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setCard(true), 250); };
+  const hideCard = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setCard(false), 150); };
+  const keepCard = () => clearTimeout(timer.current);
+  const hover = said ? { ref, onMouseEnter: showCard, onMouseLeave: hideCard, onFocus: showCard, onBlur: hideCard } : {};
+  const marks = <>{said && <NoteMark />}{hint && <NoteHint />}{said && <NoteCard anchor={ref} open={card} setOpen={setCard} month={month} note={cell.note} canEdit={canEdit && !!onOpen} onEnter={keepCard} onLeave={hideCard} />}</>;
   // What the cell shows, as the way into the month: its ledger lines when something posted, its note either way.
-  const open = (shown, style = null) => (!onOpen ? <>{said && <NoteDot />}{shown}</> : (
-    <button type="button" className={posted ? 'acct-drill' : undefined} onClick={onOpen} aria-label={posted ? `Ledger lines for ${month}` : `Open ${month}`}
-      style={posted ? style : { ...plainOpen, ...(style || {}) }}>{said && <NoteDot />}{shown}</button>
+  const open = (shown, style = null) => (!onOpen ? <>{marks}{shown}</> : (
+    <>{marks}<button type="button" className={posted ? 'acct-drill' : undefined} onClick={onOpen} aria-label={posted ? `Ledger lines for ${month}` : `Open ${month}`}
+      style={posted ? style : { ...plainOpen, ...(style || {}) }}>{shown}</button></>
   ));
   if (cell.tenantPays && !posted) {
     // 11/18/2026 (Charmi): the tenant pays it this month - never expected, never Missed.
-    return <td className="acct-num mre-m" data-tenant-pays="true" title={`${month}: the tenant pays this one.${noted}`} style={cs({ color: 'var(--text-muted)', fontSize: 11 })}>{open('Tenant Pays')}</td>;
+    return <td {...hover} className="acct-num mre-m" data-tenant-pays="true" title={tip(`${month}: the tenant pays this one.`)} aria-label={`${month}: the tenant pays this one.${noted}`} style={cs({ color: 'var(--text-muted)', fontSize: 11 })}>{open('Tenant Pays')}</td>;
   }
   if (!st) {
     // Not due this month; what was paid anyway still opens its lines.
     return (
-      <td className="acct-num mre-m" title={said ? `${month}.${noted}` : undefined} style={cs({ color: 'var(--text-muted)' })}>
+      <td {...hover} className="acct-num mre-m" title={said || hint ? tip(`${month}.`) : undefined} aria-label={said ? `${month}.${noted}` : undefined} style={cs({ color: 'var(--text-muted)' })}>
         {open(<Amount value={cell.paid || 0} zero="dash" />)}
       </td>
     );
   }
-  const title = `${monthTitle(cell, st.label)}${noted}`;
+  const title = tip(monthTitle(cell, st.label));
+  const label = `${monthTitle(cell, st.label)}${noted}`;
   const nothingPosted = cell.status === 'missed' || (cell.status === 'covered' && !posted);
   if (cell.cover && cell.status === 'covered' && nothingPosted) {
     // Inside a covered period (12/02/2026): one quiet band across the months it
     // covers - lighter than a paid amount, no line between the months.
-    return <td className="acct-num mre-m" title={title} aria-label={title} data-status="covered" data-cover="true" style={cs({ background: 'rgba(21,128,61,0.07)', color: st.fg, fontWeight: 400, fontSize: 12 })}>{open('Covered')}</td>;
+    return <td {...hover} className="acct-num mre-m" title={title} aria-label={label} data-status="covered" data-cover="true" style={cs({ background: 'rgba(21,128,61,0.07)', color: st.fg, fontWeight: 400, fontSize: 12 })}>{open('Covered')}</td>;
   }
   const over = cell.status === 'over';
   const shown = cell.status === 'missed' ? 'Missed' : nothingPosted ? 'Covered' : cell.status === 'upcoming' && !cell.paid ? <Amount value={cell.expected} zero="dash" />
     : over ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}><ArrowUp size={11} strokeWidth={2.75} aria-hidden="true" /><Amount value={cell.paid} zero="dash" /></span>
       : <Amount value={cell.paid} zero="dash" />;
   return (
-    <td className="acct-num mre-m" title={title} aria-label={title} data-status={cell.status}
+    <td {...hover} className="acct-num mre-m" title={title} aria-label={label} data-status={cell.status}
       style={cs({ background: st.bg, color: st.fg, fontWeight: cell.status === 'paid' ? 500 : over ? 700 : 600, borderLeft: '1px solid var(--bg-card)', ...(cell.status === 'upcoming' ? { fontStyle: 'italic' } : {}) })}>
       {open(shown, { color: 'inherit', fontWeight: 'inherit', fontStyle: 'inherit' })}
     </td>

@@ -74,7 +74,7 @@ export default function SearchResults({ query, me }) {
 
       {(asking || answer) && (
         <section className="kb-card" style={{ borderLeft: '3px solid var(--kb-green)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Sparkles size={16} style={{ color: 'var(--kb-green)' }} /><span className="kb-title">Nexus</span><span className="kb-meta">answers only from published pages</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Sparkles size={16} style={{ color: 'var(--kb-green-ink)' }} /><span className="kb-title">Nexus</span><span className="kb-meta">answers only from published pages</span></div>
           {askBusy && <div className="kb-meta">Reading the pages that match...</div>}
           {!askBusy && answer && answer.answer && (
             <>
@@ -83,7 +83,7 @@ export default function SearchResults({ query, me }) {
                 <span className="kb-meta">Sources:</span>
                 {answer.sources.map((s, i) => (
                   <button key={s.id} type="button" className="kb-btn sm" onClick={() => goKb('page', s.id)} title={[s.verified_at ? `Verified ${fmtDate(s.verified_at)}` : '', s.why].filter(Boolean).join(' · ')}>
-                    [{i + 1}] {s.verified_at && <ShieldCheck size={13} style={{ color: 'var(--kb-green)' }} />}{s.code || s.title}
+                    [{i + 1}] {s.verified_at && <ShieldCheck size={13} style={{ color: 'var(--kb-green-ink)' }} />}{s.code || s.title}
                   </button>
                 ))}
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }} className="kb-meta">Helpful?

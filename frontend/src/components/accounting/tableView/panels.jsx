@@ -381,7 +381,7 @@ function ViewsMenu({ view, saving = false, ...menu }) {
       ) : (
         <button type="button" role="menuitemradio" aria-checked={view.activeId === id} onClick={() => { view.select(id); close(); }}
           style={{ ...item(), background: 'none', flex: 1, minWidth: 0 }}>
-          <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)', flexShrink: 0 }}>{view.activeId === id ? <Check size={14} /> : null}</span>
+          <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }}>{view.activeId === id ? <Check size={14} /> : null}</span>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: view.activeId === id ? 600 : 400 }}>{label}</span>
         </button>
       )}
@@ -418,7 +418,7 @@ function ViewsMenu({ view, saving = false, ...menu }) {
             <div style={hint}>Keeps the filters, sort, column order, widths and hidden columns - not the figures. A name you already use is replaced.</div>
           </form>
         ) : (
-          <button type="button" role="menuitem" style={{ ...item(), fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }} onClick={() => setNaming(true)}>
+          <button type="button" role="menuitem" style={{ ...item(), fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }} onClick={() => setNaming(true)}>
             <Plus size={14} /> Save As a New View...
           </button>
         )}

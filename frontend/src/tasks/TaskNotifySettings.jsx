@@ -34,7 +34,7 @@ const EVENT_LABELS = {
   automation: 'Automation Rule Emails',
 };
 const STATUS_META = {
-  sent: { color: 'var(--nx-tag-green-fg)', Icon: CheckCircle2 }, failed: { color: NX.red, Icon: AlertTriangle },
+  sent: { color: 'var(--nx-tag-green-fg)', Icon: CheckCircle2 }, failed: { color: NX.redInk, Icon: AlertTriangle },
   pending: { color: NX.dim, Icon: Clock }, retrying: { color: 'var(--nx-own)', Icon: RotateCcw },
 };
 // An inbound reply ends in one of four states - see TaskInboundEmail.status.
@@ -172,7 +172,7 @@ export default function TaskNotifySettings({ toastOk, toastErr }) {
         {[['settings', 'Settings'], ['log', 'Delivery Log'], ['replies', 'Replies']].map(([k, lab]) => (
           <button key={k} onClick={() => setTab(k)} style={{
             ...btn('ghost'), fontSize: 13, fontWeight: 600, padding: '8px 12px', borderRadius: 0,
-            color: tab === k ? 'var(--wk-brand)' : NX.dim, borderBottom: `2px solid ${tab === k ? 'var(--wk-brand)' : 'transparent'}`, marginBottom: -1,
+            color: tab === k ? 'var(--wk-brand-ink)' : NX.dim, borderBottom: `2px solid ${tab === k ? 'var(--wk-brand)' : 'transparent'}`, marginBottom: -1,
           }}>{lab}</button>
         ))}
       </div>
@@ -180,7 +180,7 @@ export default function TaskNotifySettings({ toastOk, toastErr }) {
       {tab === 'settings' ? (
         <>
           {notice && (
-            <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.red }}>{notice.text}</div>
+            <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.redInk }}>{notice.text}</div>
           )}
           {/* Two cards side by side on a wide screen: the switches (each saves
               when clicked) first, then the typed mail fields with the one Save
@@ -213,7 +213,7 @@ export default function TaskNotifySettings({ toastOk, toastErr }) {
                 {/* The two reminder numbers are the COMPANY DEFAULT: each
                     person can change their own in Email Settings (My Tasks).
                     This decides whether "Off" is one of their choices. */}
-                <Field label="Let People Turn Off Overdue Reminders" id="task-notify-overdue-off" hint="The reminder settings are everyone's default; each person can adjust their own in Tasks, Email Settings. When this is off, the least anyone can choose is once a week or only once.">
+                <Field label="Let People Turn Off Overdue Reminders" id="task-notify-overdue-off" hint="The reminder settings are everyone's default; each person can adjust their own under Profile > Task Emails. When this is off, the least anyone can choose is once a week or only once.">
                   <Toggle id="task-notify-overdue-off" label="Let People Turn Off Overdue Reminders" on={!!cfg.allowUserOverdueOff}
                     onChange={() => instant({ allowUserOverdueOff: !cfg.allowUserOverdueOff }, 'Overdue reminder choice')} />
                 </Field>
@@ -251,7 +251,7 @@ export default function TaskNotifySettings({ toastOk, toastErr }) {
 
               <InboundSection cfg={cfg} draft={draft} editDraft={editDraft} locked={locked} />
 
-              {err && <div style={{ fontSize: 13, color: NX.red, margin: '14px 0 0' }}>{err}</div>}
+              {err && <div style={{ fontSize: 13, color: NX.redInk, margin: '14px 0 0' }}>{err}</div>}
               <SaveRow dirty={dirty} busy={saving} onSave={save} onDiscard={() => { reset(); setErr(''); }}
                 note="Saves the mailbox, reminder and reply fields in this card. The switches save as you click them." />
             </div>
@@ -346,7 +346,7 @@ function InboundSection({ cfg, draft, editDraft, locked = false }) {
           <Play size={13} /> {busy ? 'Checking…' : 'Check Mailbox Now'}
         </button>
         {result && <span style={{ fontSize: 12, color: 'var(--nx-tag-green-fg)' }}>{result}</span>}
-        {err && <span style={{ fontSize: 12, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 12, color: NX.redInk }}>{err}</span>}
       </div>
       <div style={{ fontSize: 12, color: NX.dim, marginTop: 6 }}>
         Save first - this checks the mailbox using the settings already saved. The deployed
@@ -424,7 +424,7 @@ function RepliesLog({ replyTo, enabled }) {
           <option value="failed">Failed</option>
         </select>
         <button style={btn('ghost')} onClick={load} title="Refresh"><RefreshCw size={14} /></button>
-        {err && <span style={{ fontSize: 13, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk }}>{err}</span>}
       </div>
       {rows === null ? (
         <LoadingState compact />
@@ -451,7 +451,7 @@ function RepliesLog({ replyTo, enabled }) {
                   cursor: task ? 'pointer' : 'default',
                 }}>
                 <meta.Icon size={14} style={{ color: meta.color, flexShrink: 0 }} />
-                <span style={{ fontWeight: 700, flexShrink: 0, width: 78, color: task ? NX.blue : NX.dim }}
+                <span style={{ fontWeight: 700, flexShrink: 0, width: 78, color: task ? NX.blueInk : NX.dim }}
                   title={task?.title}>
                   {task?.code || (r.taskId ? '-' : '')}
                 </span>
@@ -517,7 +517,7 @@ function DeliveryLog() {
           <option value="retrying">Retrying</option>
         </select>
         <button style={btn('ghost')} onClick={load} title="Refresh"><RefreshCw size={14} /></button>
-        {err && <span style={{ fontSize: 13, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk }}>{err}</span>}
       </div>
       {rows === null ? (
         <LoadingState compact />
@@ -535,7 +535,7 @@ function DeliveryLog() {
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.subject}>{r.recipient}</span>
                 <span style={{ color: meta.color, fontWeight: 600, flexShrink: 0, textTransform: 'capitalize' }}>{r.status}</span>
                 <span style={{ color: NX.dim, flexShrink: 0 }}>{r.attempts}x</span>
-                {r.error && <span style={{ color: NX.red, flexShrink: 0, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.error}>{r.error}</span>}
+                {r.error && <span style={{ color: NX.redInk, flexShrink: 0, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.error}>{r.error}</span>}
               </div>
             );
           })}

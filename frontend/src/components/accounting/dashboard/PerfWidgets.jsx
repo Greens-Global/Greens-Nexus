@@ -1,11 +1,16 @@
-import { useMemo } from 'react';
-import { incomeStatement, incomeStatementWindow, isPl, isRevenue, plGroup, priorRange } from '../../../accounting/dashboard/model/ledger';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { api } from '../../../api';
+import { incomeStatement, isPl, isRevenue, plGroup } from '../../../accounting/dashboard/model/ledger';
 import { monthLabel, monthsBetween, mShort, shiftKey } from '../../../accounting/dashboard/model/months';
 import { pctTxt } from '../../../accounting/dashboard/model/money';
 import { Dot, EmptyBox, Eyebrow, Footnote, LoadingBox, Meter, RTh, SERIES_2, mono, num, seriesColor, toneColor, useDashCols } from './Bits';
 import { Bars, Donut } from './Charts';
 import { useDash } from './DashContext';
 import { usePerf, useTrend } from './hooks';
+import { FOLD_COLORS, FOLD_MIN_SHARE, breakdownRows, foldSmall, isAmaRow } from './foldSmall';
+import { useDashNav } from './nav';
 import { DrillFigure, useLineDrill, useStatementOpen, useWindow } from './LineDrill';
 
 // Performance widgets: revenue vs expense bars, NOI by entity, budget
@@ -19,7 +24,7 @@ export function RevExpWidget() {
   if (!data.length) return <EmptyBox title="No activity in this period" />;
   return (
     <div>
-      <Bars data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
+      <Bars data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
       <div style={{ marginTop: 8, display: 'flex', gap: 16, fontSize: 11, color: 'var(--text-muted)' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="var(--wk-brand, #2b45e1)" />Revenue</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={SERIES_2} />Expense</span></div>
     </div>
   );
@@ -43,7 +48,7 @@ export function NoiPropWidget() {
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}{r.assetType ? <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--text-muted)' }}>{r.assetType}</span> : null}</span>
               <span style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, fontVariantNumeric: 'tabular-nums' }}><span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.revenue ? pctTxt(r.noi / r.revenue, 0) : '-'} margin</span><span style={{ fontWeight: 600, color: toneColor(r.noi >= 0) }}>{m(r.noi, { compact: true })}</span></span>
             </div>
-            <Meter height={6} style={{ marginTop: 4 }} segments={[{ share: Math.abs(r.noi) / mx, color: r.noi >= 0 ? 'var(--wk-brand, #2b45e1)' : '#dc2626' }]} />
+            <Meter height={6} style={{ marginTop: 4 }} segments={[{ share: Math.abs(r.noi) / mx, color: r.noi >= 0 ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--dk-red-ink, #dc2626)' }]} />
           </div>
         ))}
       </div>
@@ -124,67 +129,108 @@ export function YtdVarianceWidget() {
   );
 }
 
+// The AMA accounts as the AMA tab reads them (picked in its settings, else found
+// by title); while they load, or if they cannot, the same title rule.
+function useAmaCodes() {
+  const q = useQuery({ queryKey: ['acct-ama-settings'], queryFn: () => api.getAskSettings(), staleTime: 10 * 60_000, retry: false });
+  return useMemo(() => new Set((q.data?.accounts || []).map((a) => String(a.code))), [q.data]);
+}
+
+// Gray for the folded accounts, amber for Ask My Accountant (a line waiting on the accountant).
+const OTHER_COLOR = '#d3dadc';
+const TAIL_COLOR = '#8a9a9f';
+const AMA_COLOR = '#b7791f';
+
 function useBreakdown(kind) {
   const { ledger, period, fromKey } = useDash();
+  const amaCodes = useAmaCodes();
   return useMemo(() => {
     if (!ledger) return null;
-    const pick = (ls) => (kind === 'income' ? ls.filter((l) => l.actual > 0) : ls.filter((l) => l.actual < 0));
-    // Over the selected range; `prior` is the preceding run of the same length.
-    const cur = incomeStatementWindow(ledger, fromKey, period);
+    // Over the selected range, placed by account type (foldSmall.js); `prev` is the preceding run of the same length.
+    const { rows, hasPrev } = breakdownRows(ledger, fromKey, period, kind);
     const pk = shiftKey(period, 1);
-    const hasPrev = ledger.months.includes(priorRange(fromKey, period).to);
-    const rows = pick(cur).map((l) => ({ ...l, amt: Math.abs(l.actual), prev: hasPrev ? Math.abs(l.prior) : 0 })).sort((a, b) => b.amt - a.amt);
+    const sign = kind === 'income' ? 1 : -1;
     const tot = rows.reduce((t, r) => t + r.amt, 0);
     const ptot = rows.reduce((t, r) => t + r.prev, 0);
+    // The accounts that stand on their own, each with its one color; the rest is Other.
+    const fold = foldSmall(rows, { isPinned: (r) => isAmaRow(r, amaCodes) });
+    const lead = [...fold.shown.map((r, i) => ({ ...r, color: i < FOLD_COLORS ? seriesColor(i) : TAIL_COLOR })), ...fold.pinned.map((r) => ({ ...r, color: AMA_COLOR, ama: true }))];
     const keys = monthsBetween(shiftKey(period, 5), period).filter((k) => ledger.months.includes(k));
-    const top = rows.slice(0, 6);
     const trend = keys.map((k) => {
-      const ls = new Map(incomeStatement(ledger, k).map((l) => [l.id, Math.abs(l.actual)]));
+      const ls = new Map(incomeStatement(ledger, k).map((l) => [l.id, sign * l.actual]));
       const o = { label: monthLabel(k) };
       let other = 0;
-      for (const [id, v] of ls.entries()) { const a = ledger.accounts.get(id); if (!a || !isPl(a)) continue; if ((kind === 'income') !== isRevenue(a)) continue; if (!top.some((t) => t.id === id)) other += v; }
-      for (const t of top) o[t.id] = ls.get(t.id) ?? 0;
+      for (const [id, v] of ls.entries()) { const a = ledger.accounts.get(id); if (!a || !isPl(a)) continue; if ((kind === 'income') !== isRevenue(a)) continue; if (!lead.some((t) => t.id === id)) other += v; }
+      for (const t of lead) o[t.id] = ls.get(t.id) ?? 0;
       o.other = other;
       return o;
     });
-    return { rows, tot, ptot, ch: ptot ? (tot - ptot) / ptot : null, top, trend, pk: fromKey === period && ledger.months.includes(pk) ? pk : null, hasPrev };
-  }, [ledger, period, fromKey, kind]);
+    return { rows, lead, other: fold.other, tot, ptot, ch: ptot > 0 ? (tot - ptot) / ptot : null, trend, pk: fromKey === period && ledger.months.includes(pk) ? pk : null, hasPrev };
+  }, [ledger, period, fromKey, kind, amaCodes]);
 }
+
+// A quiet label over a chart or strip - weight, never an uppercase eyebrow (11/17 rule).
+const Label = ({ children }) => <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>{children}</div>;
 
 function Breakdown({ kind }) {
   const { m, noiRows, periodLabel, fromKey, period } = useDash();
+  const nav = useDashNav();
   const d = useBreakdown(kind);
   const [drill, lines] = useLineDrill();
   const openStatement = useStatementOpen();
   const win = useWindow();
   const cols = useDashCols(`breakdown-${kind}`);
+  const [open, setOpen] = useState(false);
   if (!d) return <LoadingBox />;
   // The prior figures are the run of months just before the range, as long as it.
   const back = monthsBetween(fromKey, period).length;
   if (!d.rows.length) return <EmptyBox title={kind === 'income' ? 'No income for this scope and month.' : 'No expenses for this scope and month.'} />;
   const inc = kind === 'income';
   const chGood = d.ch == null ? true : inc ? d.ch >= 0 : d.ch <= 0;
-  const mx = d.rows[0].amt || 1;
-  const groups = ['Cost of Revenue', 'Operating Expenses', 'Other'].map((g) => ({ g: g === 'Other' ? 'Interest & Depreciation' : g, v: d.rows.filter((r) => plGroup(r.account) === g).reduce((t, r) => t + r.amt, 0) })).filter((x) => x.v > 0);
+  const mx = Math.max(...d.rows.map((r) => Math.abs(r.amt))) || 1;
+  // % of the side's total; a side that nets to nothing or less has no meaningful share.
+  const share = (v) => (d.tot > 0 ? pctTxt(v / d.tot, 0) : '-');
+  const groups = ['Cost of Revenue', 'Operating Expenses', 'Other'].map((g) => ({ g: g === 'Other' ? 'Interest & Depreciation' : g, v: d.rows.filter((r) => plGroup(r.account) === g).reduce((t, r) => t + r.amt, 0) })).filter((x) => Math.abs(x.v) >= 0.005);
+  const otherName = inc ? 'Other Income' : 'Other Expenses';
   const diffCell = (cur, prev) => {
     if (!prev) return <td style={{ ...num, color: 'var(--text-muted)' }}>-</td>;
     const diff = cur - prev;
     return <td style={{ ...num, color: toneColor(inc ? diff >= 0 : diff <= 0) }}>{m(diff, { report: true })}</td>;
   };
+  const row = (r, { color, inner = false } = {}) => (
+    <tr key={r.id}>
+      <td style={inner ? { paddingLeft: 32 } : undefined}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginRight: 6 }}>{inner ? null : <Dot color={color} />}<span style={{ ...mono, marginRight: 0 }}>{r.gl}</span></span>
+        <span style={inner ? { color: 'var(--text-secondary)' } : undefined}>{r.name}</span>
+        {r.ama ? (
+          <button type="button" onClick={() => nav('ama')} style={{ marginLeft: 8, border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)' }}>Waiting on the accountant - Open AMA</button>
+        ) : null}
+      </td>
+      <td><Meter height={6} segments={[{ share: Math.abs(r.amt) / mx, color: inner ? OTHER_COLOR : color }]} /></td>
+      <td style={num}>{r.amt ? <DrillFigure onOpen={() => drill(r)}>{m(r.amt, { report: true })}</DrillFigure> : <span style={{ color: 'var(--text-muted)' }}>-</span>}</td>
+      <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{share(r.amt)}</td>
+      <td style={{ ...num, color: 'var(--text-muted)' }}>{r.prev ? <DrillFigure onOpen={() => drill(r, { monthsAgo: back })}>{m(r.prev, { report: true })}</DrillFigure> : '-'}</td>
+      {diffCell(r.amt, r.prev)}
+    </tr>
+  );
+  const o = d.other;
+  const otherLine = o ? { gl: '', name: `${otherName} (${o.rows.length} accounts)`, gls: o.rows.map((r) => r.gl) } : null;
+  // A ring draws parts of a whole: a credit (negative) row is in the table and the total, not a slice.
+  const slices = [...d.lead.map((r) => ({ name: r.name, value: r.amt, color: r.color })), ...(o ? [{ name: otherName, value: o.amt, color: OTHER_COLOR }] : [])].filter((x) => x.value > 0);
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 24 }}>
-        <Donut rows={d.rows.slice(0, 8).map((r, i) => ({ name: r.name, value: r.amt, color: seriesColor(i) }))} total={d.tot} label={inc ? 'Total income' : 'Total expenses'}
+        <Donut rows={slices} total={d.tot} label={inc ? 'Total income' : 'Total expenses'}
           sub={d.ch == null ? undefined : `${d.ch >= 0 ? '▲' : '▼'} ${pctTxt(Math.abs(d.ch))} vs ${d.pk ? monthLabel(d.pk) : 'prior'}`} subColor={toneColor(chGood)} />
         <div style={{ minWidth: 0, flex: 1 }}>
           {inc ? (
             <>
-              <Eyebrow>Six-month trend</Eyebrow>
-              <Bars data={d.trend} series={[...d.top.map((t, i) => ({ key: t.id, label: t.name, color: seriesColor(i) })), { key: 'other', label: 'Other', color: '#b9c4c7' }]} stacked height={150} />
+              <Label>Six-Month Trend</Label>
+              <Bars data={d.trend} series={[...d.lead.map((t) => ({ key: t.id, label: t.name, color: t.color })), { key: 'other', label: otherName, color: OTHER_COLOR }]} stacked height={150} />
             </>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
-              {groups.map((g) => <div key={g.g} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>{g.g}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}><span style={{ fontWeight: 600 }}>{m(g.v)}</span><span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>{pctTxt(g.v / d.tot, 0)}</span></span></div>)}
+              {groups.map((g) => <div key={g.g} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>{g.g}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}><span style={{ fontWeight: 600 }}>{m(g.v)}</span><span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>{share(g.v)}</span></span></div>)}
             </div>
           )}
         </div>
@@ -194,30 +240,42 @@ function Breakdown({ kind }) {
         <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><RTh cols={cols} id="name" label={inc ? 'Income Source' : 'Expense'} /><RTh cols={cols} id="bar" label="Share" style={{ width: 110 }}>{''}</RTh><RTh cols={cols} id="cur" label={periodLabel} style={num} /><RTh cols={cols} id="pct" label="% of Total" style={num} /><RTh cols={cols} id="prev" label={d.pk ? mShort(d.pk) : 'Prior Period'} style={num} /><RTh cols={cols} id="change" label="Change" style={num} /></tr></thead>
           <tbody>
-            {d.rows.map((r, i) => (
-              <tr key={r.id}>
-                <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginRight: 6 }}><Dot color={seriesColor(i)} /><span style={{ ...mono, marginRight: 0 }}>{r.gl}</span></span>{r.name}</td>
-                <td><Meter height={6} segments={[{ share: r.amt / mx, color: seriesColor(i) }]} /></td>
-                <td style={num}><DrillFigure onOpen={() => drill(r)}>{m(r.amt, { report: true })}</DrillFigure></td>
-                <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{pctTxt(r.amt / d.tot, 0)}</td>
-                <td style={{ ...num, color: 'var(--text-muted)' }}>{r.prev ? <DrillFigure onOpen={() => drill(r, { monthsAgo: back })}>{m(r.prev, { report: true })}</DrillFigure> : '-'}</td>
-                {diffCell(r.amt, r.prev)}
+            {d.lead.map((r) => row(r, { color: r.color }))}
+            {o ? (
+              <tr>
+                <td>
+                  <button type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the ${o.rows.length} accounts in ${otherName}`} onClick={() => setOpen((v) => !v)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', textAlign: 'left' }}>
+                    <Dot color={OTHER_COLOR} />
+                    <span>{otherName}</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{o.rows.length} smaller accounts, each under {pctTxt(FOLD_MIN_SHARE, 0)}</span>
+                    {open ? <ChevronUp size={14} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />}
+                  </button>
+                </td>
+                <td><Meter height={6} segments={[{ share: Math.abs(o.amt) / mx, color: OTHER_COLOR }]} /></td>
+                <td style={num}><DrillFigure onOpen={() => drill(otherLine)} title={`See the ledger lines of the ${o.rows.length} accounts`}>{m(o.amt, { report: true })}</DrillFigure></td>
+                <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{share(o.amt)}</td>
+                <td style={{ ...num, color: 'var(--text-muted)' }}>{o.prev ? <DrillFigure onOpen={() => drill(otherLine, { monthsAgo: back })} title={`See the ledger lines of the ${o.rows.length} accounts`}>{m(o.prev, { report: true })}</DrillFigure> : '-'}</td>
+                {diffCell(o.amt, o.prev)}
               </tr>
-            ))}
+            ) : null}
+            {o && open ? o.rows.map((r) => row(r, { inner: true })) : null}
             <tr style={{ fontWeight: 700, borderTop: '2px solid var(--border-color)' }}><td>{inc ? 'Total Income' : 'Total Expenses'}</td><td /><td style={num}><DrillFigure onOpen={() => openStatement(win())} title="Open the Income Statement for these months">{m(d.tot, { report: true })}</DrillFigure></td><td /><td style={num}>{d.ptot ? <DrillFigure onOpen={() => openStatement(win(back))} title="Open the Income Statement for the prior months">{m(d.ptot, { report: true })}</DrillFigure> : '-'}</td>{diffCell(d.tot, d.ptot)}</tr>
           </tbody>
         </table>
       </div>
       {inc && noiRows.length ? (
         <div>
-          <Eyebrow>Income by entity</Eyebrow>
+          <Label>Income by Entity</Label>
           <Meter height={10} style={{ marginTop: 6 }} segments={noiRows.filter((r) => r.revenue > 0).map((r, i) => ({ share: d.tot ? r.revenue / d.tot : 0, color: seriesColor(i), title: `${r.name}: ${m(r.revenue)}` }))} />
           <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 11, color: 'var(--text-muted)' }}>
             {noiRows.filter((r) => r.revenue > 0).slice(0, 8).map((r, i) => <span key={r.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={seriesColor(i)} />{r.name} <span style={{ fontVariantNumeric: 'tabular-nums' }}>{m(r.revenue, { compact: true })}</span></span>)}
           </div>
         </div>
       ) : null}
-      <Footnote>{inc ? 'Entity figures are revenue posted against each Intacct location; income with no location is corporate.' : 'Includes cost of revenue, operating expenses, interest and depreciation. Increases show in red.'}</Footnote>
+      <Footnote>{inc
+        ? 'Revenue and other income accounts, as on the Income Statement: a return or concession shows in parentheses and lowers income. Entity figures are revenue posted against each Intacct location; income with no location is corporate.'
+        : 'Cost of revenue, operating expenses, interest and depreciation, as on the Income Statement: a refund or credit shows in parentheses and lowers expenses. Increases show in red.'}</Footnote>
     </div>
   );
 }

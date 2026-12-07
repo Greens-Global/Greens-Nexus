@@ -18,7 +18,7 @@ import { EmptyState, usePeople, useIsMobile, useEscapeLayer } from '../tasks/com
 import { dialog as appDialog } from '../ui/dialog';
 import MobileTaskBar from '../tasks/MobileTaskBar';
 import { useTableColumns, useTableValue } from '../tasks/tableCols';
-import { useListKeys } from './useListKeys';
+import { useListKeys, listOwnsKey } from './useListKeys';
 import {
   TICKET_TYPE_META,
   TICKET_STATUS_META, CLOSED_STATES,
@@ -36,8 +36,14 @@ import { confirmSwitchTicket } from './drawerGuard';
 import { SuggestPropertyLinksButton } from './TicketPropertyFields';
 import ModuleTabs from '../components/ModuleTabs';
 import {
-  QUEUES, DEFAULT_QUEUE, queueMatches, queueCounts, queueDefaultSort, queueFromLegacyScope, queueFromFilterEvent,
+  QUEUES, DEFAULT_QUEUE, landingQueue, queueMatches, queueCounts, queueDefaultSort, queueFromLegacyScope, queueFromFilterEvent,
 } from './queues';
+import { groupByMove, moveSummary, moveOrder, byUrgency, ownerlessSummary, weekLine } from './move';
+import MoveList, { OwnerlessList } from './MoveList';
+import AssignPicker from './AssignPicker';
+import { TicketAssignSheet } from './TicketAssignSheet';
+import TicketKeysSheet from './TicketKeysSheet';
+import { draftOwner, getReplyDraft, setReplyDraft, toLane } from './ticketDrafts';
 import { useTicketAccess } from './ticketAccess';
 import { registerTour } from '../lib/tours';
 import TicketReports from './TicketReports';
@@ -87,7 +93,15 @@ const UNCOUNTED = new Set(['done', 'open', 'raised']);
 // The header tab that opens Reports (not a queue key, never a saved view's).
 const REPORTS_TAB = '__reports';
 // The queues that stand as tabs on their own; the rest sit under Other Queues (Neil, 11/06/2026).
-const PRIMARY_QUEUES = new Set(['needs_reply', 'unassigned', 'mine', 'open']);
+const PRIMARY_QUEUES = new Set(['mine', 'unassigned', 'needs_reply', 'open']);
+// The queues read as people and sentences (Neil, 12/05/2026, MoveList.jsx):
+// Mine grouped by whose move it is, Unassigned with Take It and Assign on the
+// row. The table stays one click away (View > Show Mine as a Table).
+const MOVE_QUEUES = new Set(['mine', 'unassigned']);
+const ROWS = ['moves', 'table'];
+// What Nudge puts in the reply box - the person reads it, changes it, sends
+// it. Nothing is sent by the button.
+const nudgeWords = (first) => `<p>Hi${first ? ` ${first}` : ''} - just checking in on this. Do you still need help with it? If it is sorted, let me know and I will close the ticket.</p>`;
 
 // What an empty queue says - not "no tickets match your filters", which is
 // for a filter someone set. Title Case titles, sentence-case hints.
@@ -128,13 +142,14 @@ export default function TicketsView() {
   const people = usePeople();
   // For the list's own inline State/Priority dropdown (TicketRow) - mirrors
   // the drawer's canWorking gate exactly, see inlineCanWorking below.
-  const { myLevel } = useRole();
+  const { myLevel, realEmail, actingAs } = useRole();
   // Desk membership comes from the server, not from holding administrator: the
   // roster is configured in Manage, and an agent need not be an admin at all.
   // Admins stay true so a mis-configured desk can always be fixed. Optimistic
   // false while it loads - the queues appear a beat later rather than flashing
   // for someone who should not see them. The backend re-checks every action.
   const [itAdmin, setItAdmin] = useState(false);
+  const [deskKnown, setDeskKnown] = useState(false);
   // Bulk Delete is a supervisor's (ticket_roles.can_delete on the server).
   const { canDelete: canBulkDelete, privileged: deskPrivileged } = useTicketAccess();
   // Manager+ or a Super Administrator (server's _ticket_privileged).
@@ -148,7 +163,8 @@ export default function TicketsView() {
     // their own bell.
     api.getMyTicketAccess()
       .then((r) => { if (alive) setItAdmin(!!r?.onDesk); })
-      .catch(() => { if (alive) setItAdmin(false); });
+      .catch(() => { if (alive) setItAdmin(false); })
+      .finally(() => { if (alive) setDeskKnown(true); });
     return () => { alive = false; };
   }, []);
   const isMobile = useIsMobile();
@@ -186,7 +202,24 @@ export default function TicketsView() {
   // Updated, newest first); a header click overrides it until the next queue.
   const [sort, setSort] = useState(() => queueDefaultSort(DEFAULT_QUEUE));
   const onSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
-  const pickQueue = useCallback((key) => { setQueue(key); setActiveSaved(null); setSort(queueDefaultSort(key)); }, []);
+  // The sentence over Mine narrows the list to one of its groups; a new
+  // queue starts whole again.
+  const [onlyMove, setOnlyMove] = useState(null);
+  // Set the moment anything picks a queue (a tab, a saved view, the bell's
+  // "Tickets to Assign", the tour) - the landing below never overrides it.
+  const [picked, setPicked] = useState(false);
+  const pickQueue = useCallback((key) => { setPicked(true); setQueue(key); setActiveSaved(null); setSort(queueDefaultSort(key)); setOnlyMove(null); }, []);
+  // Where the desk opens (Neil, 12/05/2026): Mine - but a person who only
+  // raises tickets lands on Raised by Me rather than on an empty Mine. Decided
+  // ONCE, when the list and the desk answer are both in (adjusted during
+  // render, the same pattern as selLayoutMobile below) - a ticket assigned a
+  // minute later never moves the person off the queue they are reading.
+  const [landed, setLanded] = useState(false);
+  if (!landed && deskKnown && ticketsLoaded !== false) {
+    setLanded(true);
+    const q = picked ? DEFAULT_QUEUE : landingQueue(counts, itAdmin);
+    if (q !== DEFAULT_QUEUE) { setQueue(q); setSort(queueDefaultSort(q)); }
+  }
   const [search, setSearch] = useState('');
   // The list filters on a debounced copy (~200ms) so a long queue is not
   // re-filtered and re-rendered on every keystroke. Clearing applies at once.
@@ -220,6 +253,9 @@ export default function TicketsView() {
   // Which drawer tab to land on - the Latest Comment cell opens straight onto
   // the Conversation (Neil, Oct 1).
   const [openTab, setOpenTab] = useState(null);
+  // What the ticket opens ready to do - a row's Reply / Send and Wait /
+  // Resolve button, or R / N / E on the highlighted row.
+  const [openMode, setOpenMode] = useState(null);
   // What the open drawer holds unsaved (TicketDrawer keeps it current), and
   // which ticket that is - read by the bell's open-ticket handler below.
   const drawerDirtyRef = useRef(false);
@@ -231,20 +267,21 @@ export default function TicketsView() {
   // One question at a time: while the confirm is up, a second switch (a held
   // arrow key, a double click) is refused rather than stacking dialogs.
   const switchingRef = useRef(false);
-  const switchTo = useCallback(async (id, tab = null) => {
+  const switchTo = useCallback(async (id, tab = null, mode = null) => {
     if (!id) return false;
-    if (id === openIdRef.current) { if (tab) setOpenTab(tab); return true; }
+    if (id === openIdRef.current) { if (tab) setOpenTab(tab); if (mode) setOpenMode(mode); return true; }
     if (openIdRef.current && drawerDirtyRef.current) {
       if (switchingRef.current) return false;
       switchingRef.current = true;
       const ok = await confirmSwitchTicket().finally(() => { switchingRef.current = false; });
       if (!ok) return false;
     }
-    setOpenTab(tab); setOpenId(id);
+    setOpenTab(tab); setOpenMode(mode); setOpenId(id);
     return true;
   }, []);
   const openTicket = useCallback((id, tab = null) => { switchTo(id, tab); }, [switchTo]);
-  const closeTicket = useCallback(() => { setOpenId(null); setOpenTab(null); }, []);
+  const openTicketFor = useCallback((id, mode = null) => { switchTo(id, null, mode); }, [switchTo]);
+  const closeTicket = useCallback(() => { setOpenId(null); setOpenTab(null); setOpenMode(null); }, []);
   // Leaving the open ticket behind (the pane switched off, Board / Reports
   // chosen with a ticket in the pane) asks the same question first, then
   // CLOSES the ticket - it never re-materializes as a popup over the next
@@ -262,6 +299,9 @@ export default function TicketsView() {
   }, [closeTicket]);
   const [layoutPref, setLayoutPref] = useTableValue('tickets-v3', 'layout', 'modal');
   const layout = LAYOUTS.includes(layoutPref) ? layoutPref : 'modal';
+  // Mine and Unassigned as people and sentences, or as the table - per person.
+  const [rowsPref, setRowsPref] = useTableValue('tickets-v3', 'rows', 'moves');
+  const rowsAs = ROWS.includes(rowsPref) ? rowsPref : 'moves';
   const [view, setViewState] = useState('list');   // 'list' | 'board' | 'reports'
   const viewRef = useRef(view);
   useEffect(() => { viewRef.current = view; }, [view]);
@@ -556,6 +596,31 @@ export default function TicketsView() {
     return [...buckets.values()];
   }, [sortedVisible, groupBy, nameOf]);
 
+  // Mine and Unassigned as people and sentences (MoveList.jsx). Off for a
+  // saved view (it names its own list), a grouped list and the Board; the
+  // person's own choice under View brings the table back.
+  const movesOn = view === 'list' && MOVE_QUEUES.has(queue) && !activeSaved && groupBy === 'none' && rowsAs === 'moves';
+  const moveCtx = useMemo(() => ({ ...qctx, nameOf }), [qctx, nameOf]);
+  const moveGroups = useMemo(() => (movesOn && queue === 'mine' ? groupByMove(visible, moveCtx) : null), [movesOn, queue, visible, moveCtx]);
+  const ownerless = useMemo(() => (movesOn && queue === 'unassigned' ? byUrgency(visible, moveCtx) : null), [movesOn, queue, visible, moveCtx]);
+  // The Mine tab's number is what needs the person NOW - Your Move over the
+  // whole workspace, in red when any of it is late - not everything they hold.
+  const myMoves = useMemo(() => {
+    const g = groupByMove(tickets.filter((t) => queueMatches('mine', t, qctx)), moveCtx);
+    return moveSummary(g, moveCtx);
+  }, [tickets, qctx, moveCtx]);
+  const weekWords = useMemo(() => (movesOn && queue === 'mine' ? weekLine(tickets, moveCtx) : ''), [movesOn, queue, tickets, moveCtx]);
+  // Drawn only once there is something to draw - loading, a failed load and
+  // an empty queue keep the page's ordinary states.
+  // The week line opens Reports for this person's own tickets (the report
+  // takes the list's assignee filter; Reports is a computer's tab).
+  const openMyReports = useCallback(() => {
+    if (myEmail) setAssigneeFilter(myEmail.toLowerCase());
+    setView('reports');
+  }, [myEmail, setView]);
+  const movesShown = movesOn && !firstLoad && visible.length > 0;
+  const onPage = movesShown || view === 'reports';
+
   // Compact controls for the floating bulk-action pill - smaller than the
   // standard form idiom so a handful of them fit in one tight row.
   const compactSelStyle = { ...inputStyle, width: 'auto', cursor: 'pointer', appearance: 'auto', color: NX.ink, fontSize: 13, padding: '5px 8px', borderRadius: 8 };
@@ -564,18 +629,20 @@ export default function TicketsView() {
   // Bulk selection (list view only). Selection is cleared when it no longer matches.
   const toggleSel = useCallback((id) => setSelected((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; }), []);
   const clearSel = () => setSelected(new Set());
-  const selIds = [...selected].filter((id) => visible.some((t) => t.id === id));
+  const selIds = movesOn ? [] : [...selected].filter((id) => visible.some((t) => t.id === id));
   // Select-all - the rows actually on screen: each group's first 200. It used
   // to take every filtered ticket, so a bulk Delete also hit rows nobody
   // could see (Oct 2026 review).
-  const allVisibleIds = useMemo(() => groups.flatMap((g) => g.rows.slice(0, 200)).map((t) => t.id), [groups]);
+  const allVisibleIds = useMemo(() => (moveGroups ? moveOrder(moveGroups, onlyMove)
+    : ownerless ? ownerless.slice(0, 200).map((t) => t.id)
+      : groups.flatMap((g) => g.rows.slice(0, 200)).map((t) => t.id)), [groups, moveGroups, ownerless, onlyMove]);
   // Keyboard flow (Neil, 10/31/2026): ↑ ↓ move a highlight through the rows
   // on screen, Enter opens. In the pane the arrows open as they move (the
   // conversation stays in view); as a popup the list goes quiet while a
   // ticket is open, so the keys never reach a list hidden behind it.
   const keysOn = !isMobile && view === 'list' && (pane || !openId);
   const onMove = useCallback((id) => switchTo(id), [switchTo]);
-  const { focusId } = useListKeys({ ids: allVisibleIds, enabled: keysOn, onOpen: openTicket, openId, onMove: pane ? onMove : null });
+  const { focusId, setFocusId } = useListKeys({ ids: allVisibleIds, enabled: keysOn, onOpen: openTicket, openId, onMove: pane ? onMove : null });
   // In the pane the ring IS the open ticket - a row click, Previous / Next
   // or closing the pane moves it, and the hook steps from it (dev pass,
   // 10/31/2026: the ring sat on the row the arrows last visited while a
@@ -640,6 +707,88 @@ export default function TicketsView() {
   const moveOnBoard = useCallback((id, status) => guardedUpdate(id, { status })
     .catch((e) => appDialog.alert(`Could not move the ticket: ${e?.message || e}`)), [guardedUpdate]);
 
+  // What a person may do from a row - the drawer's own gates (ticketRights),
+  // so a row never offers what the ticket would refuse.
+  const canWork = useCallback((t) => ticketRights(t, myEmail, privileged).canEditStatus, [myEmail, privileged]);
+  const canAssign = useCallback((t) => {
+    const r = ticketRights(t, myEmail, privileged);
+    return r.canWorking && !r.requesterOnly && t.approvalStatus !== 'pending' && !CLOSED_STATES.includes(t.status);
+  }, [myEmail, privileged]);
+  // Take It / Assign save at once, with Undo for a few seconds (dialog.undo)
+  // - the same promise every ticket field makes now (Neil, 12/05/2026).
+  const giveOwner = useCallback((t, email, note = '') => {
+    const before = t.assigneeId || '';
+    const who = (email || '').toLowerCase() === (myEmail || '').toLowerCase() ? 'yours' : `assigned to ${nameOf(email) || email}`;
+    return updateTicket(t.id, { assigneeId: email, ...(note ? { handoffNote: note } : {}) })
+      .then(() => appDialog.undo(`Ticket ${ticketNoShort(t.code)} is ${who}.`, () => updateTicket(t.id, { assigneeId: before })
+        .catch((e) => appDialog.alert(`Could not undo: ${e?.message || e}`))))
+      .catch((e) => appDialog.alert(`Could not assign the ticket: ${e?.message || e}`));
+  }, [updateTicket, myEmail, nameOf]);
+  const takeTicket = useCallback((t) => giveOwner(t, myEmail), [giveOwner, myEmail]);
+  // The Assign picker: one, anchored to whichever row's button opened it.
+  const assignAnchor = useRef(null);
+  const [assignFor, setAssignFor] = useState(null);
+  const openAssign = useCallback((t, el) => { assignAnchor.current = el || null; setAssignFor(t.id); }, []);
+  const assignTicket = assignFor ? tickets.find((x) => x.id === assignFor) : null;
+  // Nudge (a waiting ticket whose day came): the words go in the reply box
+  // as a draft the person reads and sends - never sent by the button. A reply
+  // already being written there is left alone.
+  const nudge = useCallback((t) => {
+    const owner = draftOwner({ myEmail, realEmail, actingAs });
+    // The reply's side of the draft only: a note waiting for the desk stays a note.
+    const kept = owner ? toLane(getReplyDraft(t.id, owner), false) : null;
+    if (kept && !kept.body) {
+      const first = String(nameOf(t.requesterId) || '').trim().split(/\s+/)[0] || '';
+      setReplyDraft(t.id, owner, { ...kept, body: nudgeWords(first) });
+    }
+    openTicketFor(t.id, 'wait');
+  }, [myEmail, realEmail, actingAs, nameOf, openTicketFor]);
+
+  // The desk's letter keys (Neil, 12/05/2026; the sheet is TicketKeysSheet):
+  // on the highlighted row R replies, N notes, E resolves, T takes a ticket
+  // nobody owns and A assigns it; "/" goes to the search box and "?" lists
+  // the keys. They ask the same test as the arrows (listOwnsKey), so a letter
+  // typed in a field, a dialog or an open popup never reaches a row.
+  const [keysSheet, setKeysSheet] = useState(false);
+  const searchRef = useRef(null);
+  const keyRef = useRef({});
+  useEffect(() => { keyRef.current = { focusId, tickets, canWork, canAssign, takeTicket, openAssign, openTicketFor }; });
+  useEffect(() => {
+    if (!keysOn) return undefined;
+    const onKey = (e) => {
+      if (!listOwnsKey(e) || e.repeat) return;
+      if (e.key === '?') { e.preventDefault(); setKeysSheet(true); return; }
+      if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); return; }
+      const k = e.key.length === 1 ? e.key.toLowerCase() : '';
+      if (!'rneta'.includes(k) || !k) return;
+      const c = keyRef.current;
+      const t = c.focusId ? c.tickets.find((x) => x.id === c.focusId) : null;
+      if (!t) return;
+      if (k === 't' || k === 'a') {
+        if (t.assigneeId && k === 't') return;
+        if (!c.canAssign(t)) return;
+        e.preventDefault();
+        if (k === 't') c.takeTicket(t);
+        else c.openAssign(t, document.querySelector(`[data-move-id="${CSS.escape(String(t.id))}"] .tk-move-btn`) || document.querySelector(`[data-move-id="${CSS.escape(String(t.id))}"]`));
+        return;
+      }
+      if (!c.canWork(t)) return;
+      e.preventDefault();
+      c.openTicketFor(t.id, k === 'r' ? 'reply' : k === 'n' ? 'note' : 'resolve');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [keysOn]);
+  // The ticket after the open one in Your Move - "Next in Your Move" on the
+  // ticket after Send and Wait or Resolve.
+  const nextMove = useMemo(() => {
+    if (!openId) return null;
+    const mine = groupByMove(tickets.filter((t) => queueMatches('mine', t, qctx)), moveCtx).yours;
+    const at = mine.findIndex((t) => t.id === openId);
+    const next = at >= 0 ? (mine[at + 1] || null) : (mine.find((t) => t.id !== openId) || null);
+    return next ? { id: next.id, subject: next.subject } : null;
+  }, [openId, tickets, qctx, moveCtx]);
+
   // The bar's tabs (Neil, 11/06/2026: "too cluttered ... simpler and more
   // efficient"): the four queues a desk works from - Needs Reply, Unassigned,
   // Mine, All Open - and ONE "Other Queues" dropdown holding the rest in the
@@ -650,27 +799,34 @@ export default function TicketsView() {
   // the dropdown adds up the counts inside it.
   const queueTabs = useMemo(() => {
     const shown = QUEUES.filter((q) => !(q.onlyDesk && !itAdmin) && !(q.hideWhenEmpty && !counts[q.key]));
-    // Preventive counts what is overdue when anything is, in the alarm tone
-    // (the red count is the overdue preventive tickets), else what is open.
+    // Every count is a plain number after the tab's name, never a pill (the
+    // 11/17/2026 rule; Neil, 12/05/2026). Mine says how many need the person
+    // NOW (Your Move), in red when any of it is late; Unassigned is red
+    // because a ticket nobody owns is a call to act; Preventive counts what
+    // is overdue when anything is. Done, All Open and Raised by Me are
+    // tallies, not work waiting - no number.
     const late = counts.preventiveOverdue || 0;
-    const tab = (q) => (q.key === 'preventive'
-      ? { key: q.key, label: q.label, badge: late || counts[q.key], tone: late ? 'alarm' : q.tone }
-      : { key: q.key, label: q.label, badge: UNCOUNTED.has(q.key) ? 0 : counts[q.key], tone: q.tone });
+    const numberOf = (q) => (q.key === 'preventive' ? { n: late || counts[q.key], red: !!late }
+      : q.key === 'mine' ? { n: myMoves.yours, red: !!myMoves.overdue }
+        : { n: UNCOUNTED.has(q.key) ? 0 : counts[q.key], red: q.tone === 'alarm' });
+    const tab = (q) => { const { n, red } = numberOf(q); return { key: q.key, label: q.label, count: n, countTone: n && red ? 'red' : undefined }; };
+    // Inside the dropdown a row's number is its quiet hint.
+    const item = (q) => { const { n } = numberOf(q); return { key: q.key, label: q.label, n, ...(n ? { hint: String(n) } : {}) }; };
     const more = [
-      ...shown.filter((q) => !PRIMARY_QUEUES.has(q.key) && q.key !== 'raised').map(tab),
+      ...shown.filter((q) => !PRIMARY_QUEUES.has(q.key) && q.key !== 'raised').map(item),
       ...ticketViews.map((v) => ({ key: `view:${v.id}`, label: v.name })),
-      ...shown.filter((q) => q.key === 'raised').map(tab),
+      ...shown.filter((q) => q.key === 'raised').map(item),
     ];
     return [
       ...shown.filter((q) => PRIMARY_QUEUES.has(q.key)).map(tab),
       ...(more.length ? [{ key: '__more_queues', label: 'Other Queues', items: more,
-        badge: more.reduce((n, t) => n + (Number(t.badge) || 0), 0) }] : []),
+        count: more.reduce((n, t) => n + (Number(t.n) || 0), 0) }] : []),
       // Reports is a place to go, so it is a tab, last (Neil, 11/13/2026) -
       // it sat in the toolbar's List / Board switch as if it were a way to
       // show the queue. Phones keep it in their view sheet.
       ...(isMobile ? [] : [{ key: REPORTS_TAB, label: 'Reports' }]),
     ];
-  }, [counts, itAdmin, ticketViews, isMobile]);
+  }, [counts, itAdmin, ticketViews, isMobile, myMoves]);
   const activeTab = view === 'reports' && !isMobile ? REPORTS_TAB
     : activeSaved && ticketViews.some((v) => v.id === activeSaved) ? `view:${activeSaved}` : queue;
   const onTab = (key) => {
@@ -749,7 +905,7 @@ export default function TicketsView() {
             {view !== 'reports' && (
               <div style={{ position: 'relative', flex: '0 1 320px', minWidth: 180 }}>
                 <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: NX.faint }} />
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search tickets…" aria-label="Search tickets" style={{ ...inputStyle, width: '100%', boxSizing: 'border-box', paddingLeft: 32 }} />
+                <input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search tickets…" aria-label="Search tickets" style={{ ...inputStyle, width: '100%', boxSizing: 'border-box', paddingLeft: 32 }} />
               </div>
             )}
             <TicketFilterMenu
@@ -767,7 +923,8 @@ export default function TicketsView() {
               <ViewMenu view={view} setView={setView}
                 groupBy={groupBy} setGroupBy={setGroupBy}
                 columns={columnDefs} hidden={hidden} toggleHidden={toggleHidden} cols={fullTable.cols} showColumns={!pane}
-                layout={layout} setLayout={setLayout} />
+                layout={layout} setLayout={setLayout}
+                rowsAs={MOVE_QUEUES.has(queue) && !activeSaved ? rowsAs : undefined} setRowsAs={setRowsPref} />
             )}
             {view !== 'reports' && (
               <MoreMenu views={ticketViews} onApply={applyTicketView} onSave={() => setNamingView(true)} onDelete={removeTicketView}
@@ -786,28 +943,27 @@ export default function TicketsView() {
       )}
 
       {deskFilter === 'hr' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 16px 0', flexWrap: 'wrap' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: NX.ink,
-            background: 'rgba(124,58,237,0.08)', border: '1px solid rgba(124,58,237,0.28)', borderRadius: 999, padding: '4px 6px 4px 11px' }}>
-            HR Requests
-            <button type="button" aria-label="Show All Tickets" title="Show All Tickets" onClick={() => setDeskFilter('all')}
-              style={{ ...btn('ghost'), padding: 2, borderRadius: 999 }}><X size={13} /></button>
-          </span>
-          <span style={{ fontSize: 12, color: NX.faint }}>Confidential Ask HR requests - only their people and HR see them.</span>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '12px 16px 0', flexWrap: 'wrap', fontSize: 13 }}>
+          {/* Words and one plain button, never a tinted pill (Neil, 11/17/2026). */}
+          <span style={{ fontWeight: 600, color: NX.ink }}>HR Requests</span>
+          <span style={{ color: NX.dim }}>Confidential Ask HR requests - only their people and HR see them.</span>
+          <button type="button" onClick={() => setDeskFilter('all')}
+            style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 13, fontWeight: 600, color: NX.primary }}>Show All Tickets</button>
         </div>
       )}
 
-      {/* Body. Desktop: paddingBottom leaves room under the last row. Phones:
-          a small paddingBottom only - the ticket-bar-spacer at the end of the
-          body clears the floating MobileTaskBar, so a larger value here would
-          stack on top of it. */}
       {/* With the pane on, the body is two columns: the list's scroller and
           the open ticket beside it (never under it). Each scrolls on its own. */}
-      <div style={{ flex: 1, minHeight: 0, display: pane ? 'grid' : 'flex', flexDirection: 'column', gridTemplateColumns: pane ? 'minmax(0, 1fr) minmax(420px, 45%)' : undefined, background: NX.canvas }}>
-      <div data-tour="ticket-body" className="nx-scroll nx-gutter" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas,
+      <div style={{ flex: 1, minHeight: 0, display: pane ? 'grid' : 'flex', flexDirection: 'column', gridTemplateColumns: pane ? (movesShown ? 'minmax(340px, 38%) minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(420px, 45%)') : undefined, background: NX.canvas }}>
+      {/* The whose-move lists and Reports sit on the page itself - one
+          surface, no card (Neil, 12/05/2026) - with a reading margin on a
+          computer. */}
+      <div data-tour="ticket-body" className="nx-scroll nx-gutter" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: onPage ? NX.surface : NX.canvas,
         // Longhands only: React warns when a shorthand and its longhand
         // both change on one re-render (rotating the phone, List <-> Board).
-        paddingTop: view === 'board' ? 12 : 16, paddingLeft: view === 'board' ? 12 : 16, paddingRight: view === 'board' ? 12 : 16, paddingBottom: isMobile ? 8 : 76 }}>
+        paddingTop: onPage ? (isMobile ? 18 : 22) : view === 'board' ? 12 : 16,
+        paddingLeft: onPage ? (isMobile ? 18 : pane ? 24 : 32) : view === 'board' ? 12 : 16,
+        paddingRight: onPage ? (isMobile ? 18 : pane ? 20 : 32) : view === 'board' ? 12 : 16, paddingBottom: isMobile ? 8 : 76 }}>
         {view === 'reports' ? (
           <TicketReports listFilters={reportFilters} filterLabels={reportFilterLabels} companies={companies} />
         ) : firstLoad === 'loading' ? (
@@ -816,7 +972,7 @@ export default function TicketsView() {
           </div>
         ) : firstLoad === 'failed' ? (
           <div role="alert" data-testid="tickets-failed" style={{ textAlign: 'center', padding: '56px 20px' }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: NX.red }}>Tickets Could Not Be Loaded</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: NX.redInk }}>Tickets Could Not Be Loaded</div>
             <div style={{ fontSize: 13, color: NX.dim, marginTop: 5 }}>Nothing is lost - the list just did not arrive. Check your connection and try again.</div>
             <button type="button" onClick={retryLoad} style={{ ...btn('outline'), marginTop: 14 }}>Try Again</button>
           </div>
@@ -825,6 +981,16 @@ export default function TicketsView() {
             canMove={(t) => ticketRights(t, myEmail, privileged).canEditStatus} />
         ) : visible.length === 0 ? (
           <EmptyState icon={TicketToken} title={emptyWords.title} hint={emptyWords.hint} />
+        ) : moveGroups ? (
+          <MoveList groups={moveGroups} summary={moveSummary(moveGroups, moveCtx)} ctx={moveCtx} only={onlyMove} onOnly={setOnlyMove}
+            focusedId={ringId} openId={pane ? openId : null} compact={pane} mobile={isMobile}
+            onOpen={openTicketFor} onHighlight={pane ? undefined : setFocusId} onNudge={nudge} canAct={canWork}
+            foot={weekWords} onFoot={isMobile ? null : openMyReports} onKeys={() => setKeysSheet(true)} />
+        ) : ownerless ? (
+          <OwnerlessList rows={ownerless} summary={ownerlessSummary(ownerless, moveCtx)} ctx={moveCtx}
+            focusedId={ringId} openId={pane ? openId : null} compact={pane} mobile={isMobile}
+            onOpen={openTicketFor} onHighlight={pane ? undefined : setFocusId} canAssign={canAssign}
+            onTake={takeTicket} onAssign={openAssign} onKeys={() => setKeysSheet(true)} />
         ) : isMobile ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {groups.map((g) => (
@@ -908,8 +1074,9 @@ export default function TicketsView() {
       {pane && (
         <div data-testid="ticket-pane" role="region" aria-label="Open Ticket" style={{ minHeight: 0, display: 'flex', flexDirection: 'column', borderLeft: `1px solid ${NX.border}`, background: NX.surface }}>
           {openId ? (
-            <TicketDrawer key={openId} inline ticketId={openId} initialTab={openTab} dirtyRef={drawerDirtyRef}
-              onPrev={onPrev} onNext={onNext} onClose={closeTicket} />
+            <TicketDrawer key={openId} inline ticketId={openId} initialTab={openTab} initialMode={openMode} dirtyRef={drawerDirtyRef}
+              onPrev={onPrev} onNext={onNext} onClose={closeTicket}
+              nextTicket={nextMove} onOpenNext={switchTo} />
           ) : (
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
               <EmptyState icon={TicketToken} title="Pick a Ticket" hint="Click a row, or press ↓ to start at the top of the list. ↑ ↓ step through it, Escape clears the pane." />
@@ -967,9 +1134,20 @@ export default function TicketsView() {
 
       {creating && <CreateTicketModal onClose={() => setCreating(false)} />}
       {namingView && <SaveViewDialog onSave={saveTicketView} onClose={() => setNamingView(false)} />}
+      {keysSheet && <TicketKeysSheet onClose={() => setKeysSheet(false)} />}
+      {/* Assign from a row: the picker on a computer, the bottom sheet on a phone. */}
+      {!isMobile && (
+        <AssignPicker anchorRef={assignAnchor} open={!!assignTicket} ticketId={assignFor} onClose={() => setAssignFor(null)} people={people} me={myEmail}
+          onPick={(email, note) => { if (assignTicket) giveOwner(assignTicket, email, note); }} />
+      )}
+      {isMobile && assignTicket && (
+        <TicketAssignSheet value={assignTicket.assigneeId || ''} people={people}
+          onPick={(email) => giveOwner(assignTicket, email || '')} onClose={() => setAssignFor(null)} />
+      )}
       {openId && !pane && (
-        <TicketDrawer key={openId} ticketId={openId} initialTab={openTab} dirtyRef={drawerDirtyRef}
+        <TicketDrawer key={openId} ticketId={openId} initialTab={openTab} initialMode={openMode} dirtyRef={drawerDirtyRef}
           onPrev={onPrev} onNext={onNext} onClose={closeTicket}
+          nextTicket={nextMove} onOpenNext={switchTo}
           navPosition={openIdx >= 0 ? { index: openIdx + 1, total: allVisibleIds.length } : null} />
       )}
       {resolveReq && (

@@ -9,7 +9,10 @@
 import { SettingRow, SettingCard } from '../components/settings/SettingsUI';
 import { useBookChoices } from './lib/money';
 
-export default function BooksRows({ books }) {
+// `propertyEntity` (12/04/2026): the job's property's ledger entity (Asset
+// Management's Link to the Ledger) - offered when the job has none, never set
+// by itself.
+export default function BooksRows({ books, propertyEntity = '' }) {
   const { draft, patch } = books;
   const { data, error } = useBookChoices(draft.intacctEntity, books.show);
   const entities = data?.entities || [];
@@ -19,16 +22,27 @@ export default function BooksRows({ books }) {
   // A code with no lines on the entity saves (the server warns too): Money
   // reads nothing for it until costs post.
   const noLines = !!(data && draft.intacctEntity && draft.intacctProjectId.trim() && !picked?.onEntity);
+  const offer = !draft.intacctEntity && propertyEntity ? propertyEntity : '';
+  const offerEntity = offer ? entities.find((e) => e.code === offer) : null;
+  const offerName = offerEntity?.name ? `${offerEntity.name}, ${offer}` : offer;
   return (
     <SettingCard>
       <SettingRow title="Entity" htmlFor="job-entity" desc="The Intacct entity this job books to."
         control={(
-          <select id="job-entity" aria-label="Entity" className="form-input" style={{ width: 'min(280px, 52vw)' }}
-            value={draft.intacctEntity} onChange={(e) => patch({ intacctEntity: e.target.value })} disabled={loading && !entities.length}>
-            <option value="">{loading ? 'Loading…' : 'Not Mapped'}</option>
-            {draft.intacctEntity && !entities.some((e) => e.code === draft.intacctEntity) && <option value={draft.intacctEntity}>{draft.intacctEntity}</option>}
-            {entities.map((e) => <option key={e.code} value={e.code}>{e.name ? `${e.name} (${e.code})` : e.code}</option>)}
-          </select>
+          <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+            <select id="job-entity" aria-label="Entity" className="form-input" style={{ width: 'min(280px, 52vw)' }}
+              value={draft.intacctEntity} onChange={(e) => patch({ intacctEntity: e.target.value })} disabled={loading && !entities.length}>
+              <option value="">{loading ? 'Loading…' : 'Not Mapped'}</option>
+              {draft.intacctEntity && !entities.some((e) => e.code === draft.intacctEntity) && <option value={draft.intacctEntity}>{draft.intacctEntity}</option>}
+              {entities.map((e) => <option key={e.code} value={e.code}>{e.name ? `${e.name} (${e.code})` : e.code}</option>)}
+            </select>
+            {offer && (
+              <button type="button" data-property-offer="" onClick={() => patch({ intacctEntity: offer })}
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>
+                Use the Property&apos;s Ledger Entity ({offerName})
+              </button>
+            )}
+          </span>
         )} />
       <SettingRow title="Project-Job" htmlFor="job-project-job"
         desc={data?.limited

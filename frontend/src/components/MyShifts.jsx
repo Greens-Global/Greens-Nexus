@@ -22,6 +22,7 @@ import { useShiftRequests } from './useShiftRequests';
 import MyAvailability from './MyAvailability';
 import { formsForShift, jobOfShift } from '../forms/formRules';
 import { ModalLoading } from './AsyncState';
+import { PlaceIndexProvider } from '../lib/placeIndex';
 
 // "Today" is the person's own day, in the zone they work in (/roles/me
 // home_zone - RoleContext's myHomeZone), not the phone's: with the two apart,
@@ -64,7 +65,12 @@ const RANGE_KEY = 'nexus.shifts.teamRange';
 // /shifts/mine?confirm=<publish id>, read once on mount.
 // `trail` (Neil, 11/08/2026): what Workday appends to the week line - the
 // year's time off, since its tile went.
-export default function MyShifts({ part: partProp = 'mine', embedded = false, focusConfirm = '', trail = null }) {
+export default function MyShifts(props) {
+  // One read of the place index for the card: a shift's site opens its property (One Place, 12/05/2026).
+  return <PlaceIndexProvider><MyShiftsBody {...props} /></PlaceIndexProvider>;
+}
+
+function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm = '', trail = null }) {
   const [partState, setPart] = useState(partProp);
   const part = embedded ? partState : partProp;
   const mine = part !== 'team';
@@ -405,7 +411,7 @@ export default function MyShifts({ part: partProp = 'mine', embedded = false, fo
               return (
                 <button key={k} type="button" onClick={() => setRange(k)} aria-pressed={on}
                   style={{ border: 'none', padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                    background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand)' : 'var(--muted)' }}>{label}</button>
+                    background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
               );
             })}
           </div>
@@ -427,7 +433,7 @@ export default function MyShifts({ part: partProp = 'mine', embedded = false, fo
         <div role="note" aria-label="Confirm your schedule" data-confirm-banner={toConfirm.publishId} className="nx-needs-you--card"
           style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, marginBottom: 12,
             background: 'var(--wk-brand-tint)', border: '1px solid var(--wk-brand)' }}>
-          <CalendarCheck size={16} style={{ color: 'var(--wk-brand)', flexShrink: 0 }} />
+          <CalendarCheck size={16} style={{ color: 'var(--wk-brand-ink)', flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 200, fontSize: 13 }}>
             Your schedule was shared{toConfirm.at ? ` on ${formatDate(toConfirm.at)}` : ''}{toConfirm.by ? ` by ${nameOf(toConfirm.by, toConfirm.by)}` : ''}
             {Number(toConfirm.changes) > 0 ? ` (${toConfirm.changes} change${Number(toConfirm.changes) === 1 ? '' : 's'})` : ''} - have a look and confirm.
@@ -618,9 +624,9 @@ function DayHead({ d, first, row = false }) {
   const month = (first || d.date.getDate() === 1) && !d.isToday;
   return (
     <div data-day-head="" style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 5, rowGap: 0, minWidth: 0 }}>
-      <span style={{ fontSize: FS.body, fontWeight: row ? 600 : 800, color: d.isToday ? 'var(--wk-brand)' : 'var(--ink)', whiteSpace: 'nowrap' }}>{dayShort(d.date)}</span>
+      <span style={{ fontSize: FS.body, fontWeight: row ? 600 : 800, color: d.isToday ? 'var(--wk-brand-ink)' : 'var(--ink)', whiteSpace: 'nowrap' }}>{dayShort(d.date)}</span>
       {month && <span style={{ fontSize: FS.meta, fontWeight: 600, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{formatMonthDay(d.date).replace(/ \d+$/, '')}</span>}
-      {d.isToday && <span style={{ fontSize: FS.meta, fontWeight: 700, color: 'var(--wk-brand)', whiteSpace: 'nowrap', marginLeft: row ? 0 : 'auto' }}>Today</span>}
+      {d.isToday && <span style={{ fontSize: FS.meta, fontWeight: 700, color: 'var(--wk-brand-ink)', whiteSpace: 'nowrap', marginLeft: row ? 0 : 'auto' }}>Today</span>}
     </div>
   );
 }
@@ -735,7 +741,7 @@ export function CalendarRow({ prefs, companyOn, hasMailbox = true, onToggle, onF
         )}
         {companyOn && <span aria-hidden="true" style={{ color: 'var(--muted)' }}>·</span>}
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-          style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)' }}>
+          style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)' }}>
           Subscribe in another calendar
         </button>
       </div>

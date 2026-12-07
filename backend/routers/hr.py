@@ -2476,7 +2476,9 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
                          started_by=user["email"], started_at=now)
     db.add(run)
     steps = {}
-    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "asana", "ignite", "welcome_email"]):
+    # No Asana step (12/05/2026): the workspace is gone (Sep 2026). Runs made
+    # before this keep their "asana" row as a record.
+    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "ignite", "welcome_email"]):
         s = HrProvisionStep(id=str(uuid.uuid4()), run_id=run.id, step=name, status="pending", ordinal=i)
         db.add(s)
         steps[name] = s
@@ -2559,9 +2561,7 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     else:
         steps["m365_manager"].status = "skipped"
 
-    # 4/5) Asana + Ignite - manual until tier/API access is confirmed
-    steps["asana"].status = "manual"
-    steps["asana"].detail = "Invite to the Asana workspace by email"
+    # 4) Ignite - manual until tier/API access is confirmed
     steps["ignite"].status = "manual"
     steps["ignite"].detail = "Create the Ignite account per role template"
 
@@ -3120,7 +3120,7 @@ def _welcome_html(emp: NexusEmployee, upn: str) -> str:
     return f"""<div style="background:#f4f5f7;padding:32px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
     <tr>
-      <td style="background:{th.color('#0f3d2e')};padding:34px 36px 30px;text-align:center">
+      <td style="{th.band()};padding:34px 36px 30px;text-align:center">
         {th.logo_block(wordmark=wordmark, height=36, align="center")}
         <div style="color:#ffffff;font-size:26px;font-weight:800;margin-top:22px;line-height:1.3">Welcome aboard, {first}! 🎉</div>
         <div style="color:#cde9d9;font-size:14px;margin-top:8px">We're genuinely glad you're here.</div>
@@ -6241,6 +6241,11 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             m365["nexusSessions"] = dropped
         except Exception as e:
             print(f"[hr] Nexus session revoke failed for {row.id}: {e}")
+    # Leaving shuts the door at the next request, coming back opens it - not
+    # a minute later (auth._external_record keeps its answer for 60 seconds).
+    if did_change and row.work_email and "offboarded" in (body.status, prev_status):
+        import auth
+        auth.invalidate_external_cache(row.work_email)
     if did_change and row.m365_id and body.status in ("active", "onboarding") \
             and prev_status in ("inactive", "offboarded"):
         # Coming back from inactive/left - restore sign-in (best-effort). Only

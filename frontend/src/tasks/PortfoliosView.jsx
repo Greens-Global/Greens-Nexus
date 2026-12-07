@@ -626,7 +626,7 @@ function ProjectRows({ cols, projects, statsFor, empty, selected, onToggle, onOp
               projects: (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <ProjectStatusChip project={p} nameOf={health.nameOf} size="sm" onSave={health.canSet(p) ? health.save : null} />
-              {pr.overdue > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content', fontSize: 11, fontWeight: 600, color: NX.red }}><AlertTriangle size={11} />{pr.overdue} overdue</span>}
+              {pr.overdue > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content', fontSize: 11, fontWeight: 600, color: NX.redInk }}><AlertTriangle size={11} />{pr.overdue} overdue</span>}
             </div>
               ),
               actions: <div />,
@@ -677,7 +677,7 @@ function PortfolioCard({ portfolio: pf, rollup: r, memberProjects, onOpen, onEdi
         <span style={{ width: 32, flexShrink: 0, textAlign: 'right', fontSize: 12, fontWeight: 700 }}>{r.pct}%</span>
       </div>
       {r.overdue > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 7, fontSize: 12, fontWeight: 600, color: NX.red }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 7, fontSize: 12, fontWeight: 600, color: NX.redInk }}>
           <AlertTriangle size={12} />{r.overdue} overdue
         </div>
       )}
@@ -786,7 +786,7 @@ function PortfolioModal({ portfolio, defaultParentId = '', people, projects, onC
       onSave={name.trim() ? save : undefined}
       footer={
         <>
-          {isEdit && <button onClick={remove} disabled={busy} style={{ ...btn('ghost'), color: NX.red, marginRight: 'auto' }}><Trash2 size={15} />Delete</button>}
+          {isEdit && <button onClick={remove} disabled={busy} style={{ ...btn('ghost'), color: NX.redInk, marginRight: 'auto' }}><Trash2 size={15} />Delete</button>}
           {isEdit && <button onClick={toggleArchive} disabled={busy} style={btn('outline')}>{portfolio.archived ? <><ArchiveRestore size={15} />Unarchive</> : <><Archive size={15} />Archive</>}</button>}
           <button onClick={onClose} style={btn('ghost')}>Cancel</button>
           <button onClick={save} disabled={!name.trim() || busy} style={{ ...btn('primary'), opacity: !name.trim() || busy ? 0.55 : 1 }}>{isEdit ? 'Save' : 'Create'}</button>
@@ -947,11 +947,11 @@ function PortfolioDetail({ pf, store, rollup, people, onBack, onNavigate, onEdit
                       <span style={{ fontSize: 12, color: NX.dim, minWidth: 68, textAlign: 'right' }}>{pr.completed}/{pr.total} · {pr.pct}%</span>
                     </div>
                   </div>
-                  {pr.overdue > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: NX.red, flexShrink: 0 }}><AlertTriangle size={12} />{pr.overdue}</span>}
+                  {pr.overdue > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: NX.redInk, flexShrink: 0 }}><AlertTriangle size={12} />{pr.overdue}</span>}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
                     <button title="Move Up" disabled={idx === 0 || busy} onClick={() => move(idx, -1)} style={{ ...btn('ghost'), padding: 5, opacity: idx === 0 ? 0.35 : 1 }}><ArrowUp size={15} /></button>
                     <button title="Move Down" disabled={idx === ids.length - 1 || busy} onClick={() => move(idx, 1)} style={{ ...btn('ghost'), padding: 5, opacity: idx === ids.length - 1 ? 0.35 : 1 }}><ArrowDown size={15} /></button>
-                    <button title="Remove From Portfolio" disabled={busy} onClick={() => removeProject(p.id)} style={{ ...btn('ghost'), padding: 5, color: NX.red }}><X size={16} /></button>
+                    <button title="Remove From Portfolio" disabled={busy} onClick={() => removeProject(p.id)} style={{ ...btn('ghost'), padding: 5, color: NX.redInk }}><X size={16} /></button>
                   </div>
                 </div>
               );

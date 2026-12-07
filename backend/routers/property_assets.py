@@ -29,6 +29,7 @@ from auth import require_module_grant, scoped_ids
 from property_links import can_see_private, viewable
 from models import PropertyAsset, PropertyRecord, PropertyActivityLog, PropertyWorkspaceMeta
 from asset_geocode import place_from_link
+import place_links
 
 router = APIRouter(tags=["Asset Management"])
 
@@ -740,12 +741,99 @@ def asset_egnyte_file(pid: str, path: str, inline: bool = False, db: Session = D
 
 @router.post("/property-assets/changes")
 def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(require_asset_write)):
+    return _apply_changes(ch, db, user)
+
+
+def _job_records_only(db: Session, ch: Changes, property_id: str, job_rows: set) -> None:
+    """The narrow writes a construction job makes without the Asset
+    Management edit grant (Neil, 12/04/2026: "Construction should be able to
+    add and edit permits"): on its OWN property, only the job's own rows
+    (`job_rows`, cx-<record id>) - its permits in the property row's
+    `permits` (nothing else on that row may change) and its inspections in
+    the Inspections collection. Anything else is refused with a 403."""
+    refuse = HTTPException(status_code=403, detail="A job may change only its own permits and inspections on its property.")
+    if any(getattr(ch, c).upsert or getattr(ch, c).delete for c in COLLECTIONS if c != "inspections") \
+            or ch.properties.delete or ch.logs.update or len(ch.properties.upsert) > 1:
+        raise refuse
+    for row in ch.properties.upsert:
+        if str(row.get("id") or "") != property_id:
+            raise refuse
+        existing = db.get(PropertyAsset, property_id)
+        if existing is None:
+            raise refuse
+        was = dict(existing.payload or {})
+        now = _strip_rev(row)
+        if {k: v for k, v in now.items() if k not in ("permits", "id")} != {k: v for k, v in was.items() if k not in ("permits", "id")}:
+            raise refuse
+
+        def others(rows):
+            return [x for x in (rows or []) if not (isinstance(x, dict) and x.get("id") in job_rows)]
+        if others(now.get("permits")) != others(was.get("permits")):
+            raise refuse
+    for row in ch.inspections.upsert:
+        rid = str(row.get("id") or "")
+        if rid not in job_rows or str(row.get("propertyId") or "") != property_id:
+            raise refuse
+        cur = db.get(PropertyRecord, rid)
+        if cur is not None and (cur.property_id != property_id or cur.collection != "inspections"):
+            raise refuse
+    for rid in ch.inspections.delete:
+        cur = db.get(PropertyRecord, str(rid))
+        if str(rid) not in job_rows or (cur is not None and cur.property_id != property_id):
+            raise refuse
+    if any(str(e.get("propertyId") or "") != property_id for e in ch.logs.append):
+        raise refuse
+
+
+def post_job_records(ch: Changes, db: Session, user: dict, property_id: str, job_rows: set):
+    """A construction job's permits and inspections on its property
+    (construction_permits.py), written as the person on the job through this
+    same save - the _rev check, the lock, the stamp and the Activity Log line -
+    with the job, not the Asset Management grant, as the authority, for its
+    own rows only."""
+    _job_records_only(db, ch, property_id, job_rows)
+    return _apply_changes(ch, db, user, job_property=property_id)
+
+
+def post_job_meter(ch: Changes, db: Session, user: dict, asset_id: str, reading_id: str = ""):
+    """A meter reading a construction job's crew logs on a Fleet asset that is
+    on their job (Neil, 12/04/2026, Round Two item 7: the job's crew may add
+    an hours reading, nothing else on the asset). Exactly one of: the
+    equipment's own row with ONLY `hours` changed, or one NEW odometer log
+    row `reading_id` on that vehicle. Through this same save, as the person."""
+    refuse = HTTPException(status_code=403, detail="A job may add only a meter reading to equipment on it.")
+    if any(getattr(ch, c).upsert or getattr(ch, c).delete for c in COLLECTIONS if c != "odometer") \
+            or ch.odometer.delete or ch.properties.delete or ch.logs.update:
+        raise refuse
+    if len(ch.properties.upsert) + len(ch.odometer.upsert) != 1:
+        raise refuse
+    for row in ch.properties.upsert:
+        existing = db.get(PropertyAsset, asset_id)
+        if str(row.get("id") or "") != asset_id or existing is None:
+            raise refuse
+        was, now = dict(existing.payload or {}), _strip_rev(row)
+        if {k: v for k, v in now.items() if k not in ("hours", "id")} != {k: v for k, v in was.items() if k not in ("hours", "id")}:
+            raise refuse
+    for row in ch.odometer.upsert:
+        rid = str(row.get("id") or "")
+        if not reading_id or rid != reading_id or str(row.get("propertyId") or "") != asset_id \
+                or db.get(PropertyRecord, rid) is not None:
+            raise refuse
+    if any(str(e.get("propertyId") or "") != asset_id for e in ch.logs.append):
+        raise refuse
+    return _apply_changes(ch, db, user, job_property=asset_id)
+
+
+def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
     now = _now()
     email = (user or {}).get("email", "")
     sees_private, allowed = _reach(db, user)
     company_scope = _Scope(db, user)
     may_repin = may_repin_egnyte(db, user)
     fill = _FillRevs(db)
+    # One Place (12/05/2026): which property holds which Cubby facility and
+    # work site, kept in step with every row this batch takes.
+    places = place_links.Batch(db, user)
     conflicts: List[str] = []
     refused: List[Dict[str, Any]] = []   # rows the server would not take: {id, status, message}
     refused_new: set = set()             # new assets refused - their records in this batch wait with them
@@ -755,7 +843,10 @@ def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(requir
     def guard(pid: str, existing, payload=None) -> None:
         """403 for an asset outside the caller's reach: a private one they cannot
         see, one outside their scope rows, or a Private flag only an officer may
-        set or clear."""
+        set or clear. A job's own property in post_job_records is in reach: the
+        write was already checked to touch nothing but the job's own rows."""
+        if job_property and pid == job_property:
+            return
         if allowed is not None and pid not in allowed:
             raise HTTPException(status_code=403, detail="That asset is outside your access.")
         if existing is not None and not viewable(existing, user):
@@ -811,7 +902,8 @@ def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(requir
                 row[_COMPANY_KEY] = filled
         payload = _strip_rev(row)
         why = (_check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
-               or place_from_link(payload, (existing.payload or {}) if existing is not None else None))
+               or place_from_link(payload, (existing.payload or {}) if existing is not None else None)
+               or place_links.check_row(db, places, pid, existing, payload))
         if why:
             refused.append({"id": pid, "status": why[0], "message": why[1]})
             if existing is None:
@@ -941,6 +1033,7 @@ def get_metrics(db: Session = Depends(get_db), user=Depends(require_asset_read))
         rows = (db.query(ConstructionProject)
                 .filter(ConstructionProject.property_id != "", ConstructionProject.deleted_at == "")
                 .order_by(ConstructionProject.modified_at.desc()).all())
+        live = []
         for r in rows:
             # The most recently touched live project wins; "live" is the construction
             # router's own definition (status active / on hold and not archived).
@@ -948,6 +1041,16 @@ def get_metrics(db: Session = Depends(get_db), user=Depends(require_asset_read))
                 continue
             if r.property_id in visible and "percentComplete" not in out.get(r.property_id, {}):
                 out.setdefault(r.property_id, {})["percentComplete"] = round(float(r.percent_complete or 0.0), 1)
+                live.append(r)
+        # The Development tab's job line (12/04/2026, Construction and Assets
+        # plan): the live job's name, health and Target Finish - only for a
+        # caller who may read that job (Construction's own wall).
+        from routers.construction import _may_read, health_for
+        readable = [r for r in live if _may_read(db, user, r)]
+        health = health_for(db, readable)
+        for r in readable:
+            out[r.property_id]["job"] = {"id": r.id, "name": r.name or "", "targetFinishOn": r.target_finish_on or "",
+                                         "health": (health.get(r.id) or {}).get("state") or ""}
     except Exception as e:  # noqa: BLE001
         print(f"[property-assets] metrics: construction skipped: {e}")
     return out

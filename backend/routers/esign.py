@@ -1139,7 +1139,7 @@ def _sign_email_html(party: HrSignParty, req: HrSignRequest, sender: dict, link:
     th = email_theme.current()
     return f"""<div style="font-family:Inter,Segoe UI,Arial,sans-serif;background:#f3f4f6;padding:28px 12px">
   <table style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border-collapse:collapse;width:100%">
-    <tr><td style="background:{th.color('#14532d')};padding:26px 36px">{_esign_logo(th)}
+    <tr><td style="{th.band()};padding:26px 36px">{_esign_logo(th)}
       <div style="color:#ffffff;font-size:20px;font-weight:800">Nexus Sign</div>
       <div style="color:#bbf7d0;font-size:12.5px;margin-top:4px">Signature Requested</div>
     </td></tr>
@@ -1294,7 +1294,7 @@ def _sealed_email_html(to_name: str, req: HrSignRequest, attach: bool, open_link
                        f'{";border:1.5px solid " + solid if view_link else ""}">Open in Nexus</a>')
     html = f"""<div style="font-family:Inter,Segoe UI,Arial,sans-serif;background:#f3f4f6;padding:28px 12px">
   <table style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border-collapse:collapse;width:100%">
-    <tr><td style="background:{th.color('#14532d')};padding:26px 36px">{_esign_logo(th)}
+    <tr><td style="{th.band()};padding:26px 36px">{_esign_logo(th)}
       <div style="color:#ffffff;font-size:20px;font-weight:800">Nexus Sign</div>
       <div style="color:#bbf7d0;font-size:12.5px;margin-top:4px">Your document has been completed</div>
     </td></tr>
@@ -2543,6 +2543,35 @@ def _files_only(user: dict, db: Session) -> bool:
         return True
 
 
+def _about(db: Session, req: HrSignRequest, user: dict):
+    """The record an envelope is about, as a record ref the panel can open
+    (Neil, 12/05/2026: an envelope opens the record that sent it): a change
+    order's JOB, else the PERSON it is about. Read by that record's own
+    module rule (record_kinds) - None when the caller could not open it, or
+    when the envelope is about nothing Nexus keeps."""
+    try:
+        import record_kinds
+        ref, label = "", ""
+        if (req.link_kind or "") == "change_order":
+            import models
+            co = db.get(models.ConstructionChangeOrder, req.link_id or "")
+            if co is not None:
+                ref, label = f"job:{co.project_id}", f"Change Order {co.number}".strip()
+        elif (req.employee_id or ""):
+            ref = f"person:{req.employee_id}"
+        if not ref:
+            return None
+        got = (record_kinds.resolve(db, user, [ref]) or {}).get(ref)
+        if not got:
+            return None
+        name = got.get("title") or ""
+        return {"ref": ref, "label": f"{label} - {name}" if label and name else (label or name),
+                "email": got.get("email") or ""}
+    except Exception as e:   # noqa: BLE001 - a link out never costs the panel
+        print(f"[nexus-sign] about: {type(e).__name__}: {e}")
+        return None
+
+
 @router.get("/requests/{rid}")
 def get_request(rid: str, user: dict = Depends(require_sender_read), db: Session = Depends(get_db)):
     req = db.query(HrSignRequest).filter(HrSignRequest.id == rid).first()
@@ -2571,6 +2600,7 @@ def get_request(rid: str, user: dict = Depends(require_sender_read), db: Session
         out["canSend"] = True
     except HTTPException:
         out["canSend"] = False
+    out["about"] = _about(db, req, user)
     out["canSendAgain"] = bool(out["canSend"] and not (req.link_kind or "").strip() and not req.documents
                                and req.source != "template" and req.pdf_storage_path)
     return out
@@ -5542,13 +5572,30 @@ def _certificate_pdf(snapshot: dict) -> bytes:
     return buf.getvalue()
 
 
+def _subject_signer(db: Session, req: HrSignRequest):
+    """The employee an envelope is ABOUT (`employee_id`) when they are also
+    one of its signers and not its sender - the person whose folder a signed
+    copy belongs in. None for everything else, which files as before."""
+    emp = db.get(NexusEmployee, req.employee_id) if (req.employee_id or "") else None
+    email = ((emp.work_email if emp else "") or "").strip().lower()
+    if not email or email == (req.created_by or "").strip().lower():
+        return None
+    signed = {(p.email or "").strip().lower() for p in _parties(db, req.id) if _signs(p)}
+    return emp if email in signed else None
+
+
 def _signed_folder(db: Session, req: HrSignRequest) -> str:
     """Where this envelope's fully executed copy is filed.
 
     Order, strongest first:
       1. the folder frozen onto the envelope at send (a template pointed
          somewhere deliberately) - never second-guessed;
-      2. the REQUESTER's own work folder plus the Nexus Sign subfolder. This is
+      2. a signed CHANGE ORDER: the job's folder (construction_changes.
+         signed_folder); an envelope about an EMPLOYEE who signed it: that
+         person's folder (_subject_signer) - a signed paper is filed by what
+         it is about (Neil, 12/05/2026). Either falls through when the
+         folder cannot be worked out;
+      2b. the REQUESTER's own work folder plus the Nexus Sign subfolder. This is
          the point of the requirement: the person who sent it finds the signed
          copy where they already work, without downloading it from an email and
          filing it by hand;
@@ -5576,11 +5623,24 @@ def _signed_folder(db: Session, req: HrSignRequest) -> str:
         # work folder (Nexus sends it, Oct 20; it once was the manager). '' (not filed) when it cannot be resolved.
         import timesheet_review
         return timesheet_review.egnyte_folder(db, req)
+    if (getattr(req, "link_kind", "") or "") == "change_order":
+        # The JOB's folder (Neil, 12/05/2026: a signed paper is filed by what it
+        # is about) - '' when it cannot be worked out right now, and then the
+        # sender's folder below, as before.
+        import construction_changes
+        got = construction_changes.signed_folder(db, req)
+        if got:
+            return got
     try:
         import egnyte_wiring
-        emp = (db.query(NexusEmployee)
-               .filter(NexusEmployee.work_email == (req.created_by or "").lower()).first())
-        if emp is not None:
+        sender = (db.query(NexusEmployee)
+                  .filter(NexusEmployee.work_email == (req.created_by or "").lower()).first())
+        # The person it is ABOUT, when they signed it, comes first (Neil,
+        # 12/05/2026: a meal period waiver or a policy acknowledgment was
+        # filed under whoever in HR sent it, where nobody looks for it).
+        for emp in (_subject_signer(db, req), sender):
+            if emp is None:
+                continue
             got = egnyte_wiring.resolve_person_folder("people.person-folder", emp, db)
             base = (got or {}).get("folder") or ""
             if base:
@@ -5858,6 +5918,11 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
     req.final_pdf_path = path
     req.final_sha256 = hashlib.sha256(final).hexdigest()
     _log(db, req.id, "completed", f"sealed · sha256 {req.final_sha256[:16]}…")
+    # Workflows hears it here, the one place an envelope completes (12/05/2026).
+    # Never a signed Time Sheet or a performance review - each has its own trail.
+    if (req.link_kind or "") not in ("timesheet", "perf_review"):
+        import workflows
+        workflows.emit(db, "envelope.signed", subject=req, actor="", changes={"status": ("pending", "completed")})
     egnyte_ok, egnyte_note = _egnyte_push(db, req, final)
     if egnyte_note:  # 'archived' only when the copy actually landed
         _log(db, req.id, "archived" if egnyte_ok else "archive_failed", egnyte_note)

@@ -43,7 +43,7 @@ const parseAmount = (s) => {
   const v = Number(t.replace(/[()]/g, ''));
   return Number.isFinite(v) ? (neg ? -v : v) : NaN;
 };
-const linkBtn = { border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 3 };
+const linkBtn = { border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 3 };
 const statusTone = (s) => (s === 'Reconciled' ? 'ok' : s === 'Difference' || s === 'Behind' ? 'bad' : 'wait');
 const lbl = { fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 };
 const factGrid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 };

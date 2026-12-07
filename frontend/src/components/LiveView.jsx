@@ -805,7 +805,7 @@ export default function LiveView({ email, name, onClose, assist = false }) {
                 <span style={{ flex: 1, minWidth: 60, height: 6, borderRadius: 999, background: 'rgba(148,163,184,0.22)', overflow: 'hidden', position: 'relative' }}>
                   <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 999, overflow: 'hidden',
                     width: `${fileProg.status === 'done' ? 100 : fileProg.pct}%`,
-                    background: fileProg.status === 'error' ? 'hsl(var(--color-red))' : fileProg.status === 'done' ? 'hsl(var(--color-green))' : 'hsl(var(--color-blue))',
+                    background: fileProg.status === 'error' ? 'hsl(var(--color-red-solid))' : fileProg.status === 'done' ? 'hsl(var(--color-green-solid))' : 'hsl(var(--color-blue-solid))',
                     transition: 'background 0.3s ease' }}>
                     {fileProg.status === 'sending' && (
                       <span style={{ position: 'absolute', inset: 0,

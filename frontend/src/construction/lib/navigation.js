@@ -25,9 +25,19 @@ export const JOB_TABS = ['overview', 'schedule', 'punch', 'field', 'photos', 'rf
 // address then goes back to the tab.
 export const LOG_TODAY_SUB = 'construction-activity:log';
 
+// New Job on a property (Neil, 12/04/2026): Asset Management's "New Job"
+// lands on /construction/new-job:<property id>, which opens the Project
+// Dashboard's own New Job form with that property picked; the address then
+// goes back to the tab.
+export const NEW_JOB_PREFIX = 'new-job:';
+export const newJobSub = (propertyId) => `${NEW_JOB_PREFIX}${propertyId || ''}`;
+
 export function parseConstructionSub(raw) {
   const sub = SUB_ALIASES[raw] || raw || 'construction-dashboard';
   if (sub === LOG_TODAY_SUB) return { tab: 'construction-activity', projectId: '', startLog: true };
+  if (sub.startsWith(NEW_JOB_PREFIX)) {
+    return { tab: 'construction-dashboard', projectId: '', newJob: true, newJobProperty: sub.slice(NEW_JOB_PREFIX.length) };
+  }
   const m = /^(project|activity):([^:]+)(?::([a-z]+))?$/.exec(sub);
   if (m) {
     const jobTab = m[1] === 'project' && JOB_TABS.includes(m[3]) && m[3] !== 'overview' ? m[3] : undefined;

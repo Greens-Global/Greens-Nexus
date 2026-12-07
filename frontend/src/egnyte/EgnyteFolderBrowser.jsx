@@ -783,7 +783,7 @@ export default function EgnyteFolderBrowser({
                   ? `${results.length} result${results.length === 1 ? '' : 's'} for "${searchTerm}"${path ? ' in this folder' : ''}.`
                   : `No results for "${searchTerm}"${path ? ' in this folder' : ''}.`}
               </span>
-              <button type="button" onClick={clearSearch} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand)', fontSize: 12, fontWeight: 600, padding: '2px 4px', flexShrink: 0 }}>
+              <button type="button" onClick={clearSearch} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 600, padding: '2px 4px', flexShrink: 0 }}>
                 Clear
               </button>
             </div>

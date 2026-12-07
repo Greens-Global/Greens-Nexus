@@ -87,7 +87,7 @@ export function PfsUnlockPanel({ file, onUnlocked }) {
   return (
     <div style={{ ...card, padding: 22, display: 'grid', gap: 12, justifyItems: 'start', maxWidth: 560 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ width: 36, height: 36, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand, #2b45e1)' }}><Lock size={18} /></span>
+        <span style={{ width: 36, height: 36, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--wk-brand-tint, #e8ecfd)', color: 'var(--wk-brand-ink, #2b45e1)' }}><Lock size={18} /></span>
         <div>
           <div style={{ fontSize: 15, fontWeight: 700 }}>{file?.name || 'This File'} Is Locked</div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Opening it takes a one-time code sent to your email.</div>

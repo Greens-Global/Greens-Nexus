@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useConnectionStatus } from '../gbp/useGbp'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useMarketingScope } from '../shared/locationScope'
 
 // The Google Ads connection (backend/routers/marketing_ads.py), read-only.
-// Not connected -> the Google Ads tab keeps its sample data; connected -> the
-// real spend per campaign, mapped to facilities in Nexus.
+// Connected -> the real spend per campaign, mapped to facilities in Nexus.
+// Not connected -> the sample page on dev / local, a plain line elsewhere.
 
 const loadAdsStatus = () => api.getAdsStatus()
 export function useAdsStatus() {
@@ -17,7 +17,7 @@ export function useAdsStatus() {
 }
 
 // A sync or a new campaign mapping changes the spend picture -> the
-// module-wide alerts and Marketing Analyst refresh.
+// Marketing screens that read it (Insights' Findings) refresh.
 export const ADS_CHANGED = 'nexus:ads-changed'
 export function announceAdsChange() {
   window.dispatchEvent(new CustomEvent(ADS_CHANGED))
@@ -41,7 +41,7 @@ export const ADS_BAR = {
   },
 }
 
-// Real spend for the alerts bell and Marketing Analyst; null when not connected,
+// Real spend for the module's Findings; null when not connected,
 // without the grant, or while loading - callers keep the sample figures.
 export function useAdsSummary() {
   const [summary, setSummary] = useState(null)
@@ -63,17 +63,22 @@ export function useAdsReport(range, property, reloadKey) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const facility = property === ALL_PROPERTIES ? '' : property
-  const { group } = useMarketingScope()
+  const { group } = useMarketingScope()   // the picked location group (Neil, 12/04/2026)
+  // Only the latest request may land: a quick range or property change must
+  // not leave the slower, older answer on screen.
+  const latest = useRef(0)
 
   const load = useCallback(async () => {
+    const mine = ++latest.current
     setLoading(true)
     setError('')
     try {
-      setData(await api.getAdsReport({ start: range.start, end: range.end, facility, group }))
+      const out = await api.getAdsReport({ start: range.start, end: range.end, facility, group })
+      if (mine === latest.current) setData(out)
     } catch (e) {
-      setError(e?.message || 'The Google Ads figures could not be loaded.')
+      if (mine === latest.current) setError(e?.message || 'The Google Ads figures could not be loaded.')
     } finally {
-      setLoading(false)
+      if (mine === latest.current) setLoading(false)
     }
   }, [range.start, range.end, facility, group])
 

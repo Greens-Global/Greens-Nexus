@@ -51,6 +51,37 @@ means "in progress / now" and nothing else.**
   green, overdue red, idle gray), dashed remainder, optional end labels, note and
   ringed now marker; the width moves only when motion is allowed.
 
+## Nexus Green and Midnight (Neil, 12/04/2026)
+
+Plan: https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ. Two colors with two jobs,
+and neutrals for about 90% of every screen.
+
+- **Green is the front door.** The sign-in screen's gradient - `#145d2e` ->
+  `#1f7a40` -> `#2c9653` at 100deg (`--wk-hero-dark` / `--wk-hero` /
+  `--wk-hero-light`, from `heroStops` in `lib/brandAccent.js`, so a company's brand
+  color carries through) - on the sign-in screen, the phone header (900px and
+  under), the phone's status bar (`theme-color`, the dark stop) and the header band
+  of every email (`email_theme.Theme.band()`, solid `#1f7a40` where a client drops
+  gradients). The main button stays solid brand green. Never on a computer's
+  header, the left menu or a card.
+- **Midnight is the weight.** `--wk-midnight #16305c` (deep `#0f1f3d`, light
+  `#1d3d72`), the N's own blue: Home's summary card (`.dk-stat--hero`, a 135deg
+  gradient deep -> midnight -> light) and the initials avatar in the header. One
+  heavy thing per page, never a button, never text color.
+- **The phone header's tiles** are one size: every button a 44 x 44 square with
+  10px corners, 8px apart (6px at 340px and under), darker than the header
+  (`rgba(0,30,12,.22)`) with a fine light edge and a white 20px icon. The bolt
+  is the one solid white tile; the profile tile is the photo or white with
+  midnight initials. NEXUS is white and centered in the room between the two
+  groups, tighter beside a Back tile and gone under 389px when Back shows.
+  Measured on the build at 320, 360, 375, 389, 390 and 768px - keep them equal.
+- On a computer the active header tab's line is ink, not the brand.
+- Contrast: white on `#145d2e` 8.0:1, on `#1f7a40` 5.4:1, on `#2c9653` 3.8:1 (icons
+  and the 14px bold wordmark only); white on `#16305c` 13.0:1.
+- Not done, on purpose: a green header on a computer, a green or midnight left menu
+  (Neil, 12/04/2026: "Don't do the left menu" - it stays as it is), a rainbow or
+  colored strip anywhere (the 11/17 rule).
+
 ## Type
 
 **Font: Inter, everywhere (Neil, 11/12/2026)** - it holds up better than

@@ -124,6 +124,12 @@
 .ops-period select { font: 500 13px/1 'Inter', sans-serif; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; cursor: pointer; }
 .ops-period select:focus-visible, .ops-search input:focus-visible { outline: 2px solid var(--ops-s1); outline-offset: 2px; }
 .ops-note { font-size: 13px; color: var(--muted); margin: -8px 0 0; }
+/* This place in the rest of Nexus (One Place, 12/05/2026): one line of words and links, never a strip or a pill. */
+.ops-place { display: flex; flex-wrap: wrap; align-items: baseline; font-size: 13px; line-height: 1.6; color: var(--ink, var(--text-primary)); margin: -4px 0 0; }
+.ops-place-name { font-weight: 600; }
+.ops-place-sep { color: var(--muted); margin: 0 8px; }
+.ops-place-link { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: hsl(var(--color-green)); cursor: pointer; }
+.ops-place-link:hover { text-decoration: underline; }
 .ops-sync { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 /* Search and pager: a long list stays one page tall. */
@@ -197,7 +203,7 @@
   background: var(--card); color: var(--ink); font: 400 13px/1 'Inter', sans-serif;
   cursor: pointer; text-overflow: ellipsis;
 }
-.ops-facility-box select[data-active="true"] { border-color: var(--wk-brand, #2b45e1); color: var(--wk-brand, #2b45e1); font-weight: 600; }
+.ops-facility-box select[data-active="true"] { border-color: var(--wk-brand, #2b45e1); color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
 .ops-facility-box select option, .ops-facility-box select optgroup { color: var(--ink); font-weight: 400; }
 .ops-facility-box select:focus-visible { outline: 2px solid var(--ops-s1); outline-offset: 2px; }
 .ops-facility-box svg { position: absolute; pointer-events: none; color: var(--muted); }
@@ -212,7 +218,7 @@
   background: var(--card); color: var(--ink); font: 400 13px/1 'Inter', sans-serif;
   cursor: pointer; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-.ops-facility-btn[data-active="true"] { border-color: var(--wk-brand, #2b45e1); color: var(--wk-brand, #2b45e1); font-weight: 600; }
+.ops-facility-btn[data-active="true"] { border-color: var(--wk-brand, #2b45e1); color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
 .ops-facility-btn:focus-visible { outline: 2px solid var(--ops-s1); outline-offset: 2px; }
 .ops-fp-pop {
   position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; min-width: 100%; width: max-content; max-width: min(360px, calc(100vw - 32px));
@@ -224,7 +230,7 @@
 .ops-fp-opt, .ops-fp-head { padding: 7px 10px; border-radius: 6px; font: 400 13px/1.3 'Inter', sans-serif; color: var(--ink); white-space: nowrap; }
 .ops-fp-opt { cursor: pointer; }
 .ops-fp-opt[data-active="true"] { background: var(--mist); }
-.ops-fp-opt[aria-selected="true"] { color: var(--wk-brand, #2b45e1); font-weight: 600; }
+.ops-fp-opt[aria-selected="true"] { color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
 .ops-fp-all { font-weight: 700; }
 /* One indent for every facility, under All Facilities and under a TPM heading alike. */
 .ops-fp-in { padding-left: 26px; }
@@ -674,3 +680,7 @@ th.num .ops-hf-pop { left: auto; right: 0; }
 .ops-dash-cell.is-full { grid-column: 1 / -1; }
 .ops-dash-cell > .dash-card { height: 100%; margin: 0; }
 @media (max-width: 900px) { .ops-dash-board { grid-template-columns: minmax(0, 1fr); } }
+
+/* Dark Mode contrast pass (12/03/2026) */
+[data-theme="dark"] .rm-detail-btn-warn { border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.12); color: #fcd34d; }
+[data-theme="dark"] .rm-detail-btn-warn:hover { background: rgba(251,191,36,.2); }

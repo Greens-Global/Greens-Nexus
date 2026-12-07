@@ -14,6 +14,7 @@ import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, goView, fmtDate, fmtDateTime, pageUrl, copyText, typeMeta, plural, subFor } from '../lib';
 import { dialog } from '../../ui/dialog';
+import MentionedIn from '../../components/MentionedIn';
 
 const LANGS = { en: 'English', es: 'Español', hi: 'हिन्दी' };
 
@@ -229,7 +230,7 @@ export default function PageView({ id, me }) {
                     <a className="kb-btn ghost" style={{ justifyContent: 'flex-start' }} href={api.kbPrintUrl(page.id)} target="_blank" rel="noopener noreferrer" onClick={() => setShareOpen(false)}><Printer />Print</a>
                   </div>
                 </AnchoredMenu>
-                <button type="button" className={`kb-btn${page.pinned ? ' on' : ''}`} onClick={() => act(async () => { const r = await api.kbPinPage(page.id); setPage((p) => ({ ...p, pinned: r.pinned })); }, null)}><Pin style={page.pinned ? { fill: 'currentColor', color: 'var(--kb-green)' } : {}} />{page.pinned ? 'Pinned' : 'Pin'}</button>
+                <button type="button" className={`kb-btn${page.pinned ? ' on' : ''}`} onClick={() => act(async () => { const r = await api.kbPinPage(page.id); setPage((p) => ({ ...p, pinned: r.pinned })); }, null)}><Pin style={page.pinned ? { fill: 'currentColor', color: 'var(--kb-green-ink)' } : {}} />{page.pinned ? 'Pinned' : 'Pin'}</button>
                 {/* A language that exists is a switch; one that does not is a
                     "Translate to" action for an editor, and translating is AI -
                     off unless the server carries the switch (me.ai). With AI off
@@ -282,8 +283,8 @@ export default function PageView({ id, me }) {
               {page.status === 'approved' && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 28, padding: '14px 16px', borderRadius: 12, background: 'var(--kb-paper)' }}>
                   <span style={{ fontWeight: 600 }}>Was this page helpful?</span>
-                  <button type="button" className={`kb-btn sm${page.feedback.mine === true ? ' on' : ''}`} onClick={() => vote(true)} style={page.feedback.mine === true ? { borderColor: 'var(--kb-green)', color: 'var(--kb-green)' } : {}}><ThumbsUp />Yes</button>
-                  <button type="button" className={`kb-btn sm`} onClick={() => vote(false)} style={page.feedback.mine === false ? { borderColor: '#dc2626', color: '#dc2626' } : {}}><ThumbsDown />No</button>
+                  <button type="button" className={`kb-btn sm${page.feedback.mine === true ? ' on' : ''}`} onClick={() => vote(true)} style={page.feedback.mine === true ? { borderColor: 'var(--kb-green)', color: 'var(--kb-green-ink)' } : {}}><ThumbsUp />Yes</button>
+                  <button type="button" className={`kb-btn sm`} onClick={() => vote(false)} style={page.feedback.mine === false ? { borderColor: '#dc2626', color: 'var(--dk-red-ink, #dc2626)' } : {}}><ThumbsDown />No</button>
                   {(page.feedback.helpful + page.feedback.not_helpful) > 0 && <span className="kb-meta">{page.feedback.helpful} of {page.feedback.helpful + page.feedback.not_helpful} said yes</span>}
                   <button type="button" className="kb-btn ghost" style={{ marginLeft: 'auto' }} onClick={() => setFlag(true)}><Flag />Report a Problem</button>
                 </div>
@@ -301,7 +302,7 @@ export default function PageView({ id, me }) {
                   <dt>Collection</dt><dd>{page.collection?.map((c) => c.name).join(' / ') || 'None'}</dd>
                   {page.departments?.length > 0 && <><dt>Applies to</dt><dd>{page.departments.join(', ')}</dd></>}
                   {page.published_at && <><dt>Published</dt><dd>{fmtDate(page.published_at)}</dd></>}
-                  {page.review?.next_review && <><dt>Review due</dt><dd style={{ color: page.review.stale ? '#dc2626' : 'inherit' }}>{fmtDate(page.review.next_review)}</dd></>}
+                  {page.review?.next_review && <><dt>Review due</dt><dd style={{ color: page.review.stale ? 'var(--dk-red-ink, #dc2626)' : 'inherit' }}>{fmtDate(page.review.next_review)}</dd></>}
                   {page.tags.length > 0 && <><dt>Tags</dt><dd>{page.tags.join(', ')}</dd></>}
                   {page.require_ack && <><dt>Signing</dt><dd>{page.audience_text}{page.signing === 'nexus_sign' ? ' · Nexus Sign' : ''}</dd></>}
                   <dt>Reading</dt><dd>about {plural(page.reading_minutes, 'minute')}</dd>
@@ -337,6 +338,14 @@ export default function PageView({ id, me }) {
                   </div>
                 </section>
               )}
+              {/* One Record Reference (12/05/2026): notes, tasks and tickets that link here with [[. */}
+              <MentionedIn refKey={`kb:${page.id}`}
+                frame={(title, body) => (
+                  <section className="kb-card" aria-label="Mentioned In">
+                    <h3 className="kb-h3" style={{ marginBottom: 8 }}>{title}</h3>
+                    {body}
+                  </section>
+                )} />
               {page.used_in_courses.length > 0 && (
                 <section className="kb-card">
                   <h3 className="kb-h3" style={{ marginBottom: 8 }}>Used in Training</h3>

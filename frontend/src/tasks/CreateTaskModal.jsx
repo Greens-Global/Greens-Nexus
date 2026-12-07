@@ -26,6 +26,7 @@ import AddSeveralModal from './AddSeveralModal';
 import { pastedTaskList } from './batchPaste';
 import { labelsInUse } from './labels';
 import LocalTimeHint from '../components/LocalTimeHint';
+import AwayHint from '../components/AwayHint';
 import { NX, FONT, input, btn, PRIORITY_META, PRIORITY_ORDER } from './theme';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -269,7 +270,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     { ...(editing || {}), projectId: lockedProjectId || form.projectId, projectIds: editing?.projectIds || [] },
     projects, tasks,
   );
-  const req = <span style={{ color: NX.red }}>*</span>;
+  const req = <span style={{ color: NX.redInk }}>*</span>;
   // A computer shows what is missing at once, as it always has; a phone only after Create (tried).
   const showMissing = (key) => missing.includes(key) && (!phoneForm || tried);
   const missStyle = (key) => (showMissing(key) ? { borderColor: NX.red } : null);
@@ -309,7 +310,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         for (const t of tasks.filter((t) => t.parentTaskId === taskId)) if (!kept.includes(t.id)) await deleteTask(t.id).catch(() => {});
         for (const s of subtasks) if (s.id) { if (store.taskById[s.id]?.title !== s.title) await updateTask(s.id, { title: s.title }).catch(() => {}); }
       } else {
-        created = await createTask(core);
+        // Made from another record (a form entry, a recurring expense): its From line.
+        created = await createTask(defaults.originRef ? { ...core, originRef: defaults.originRef } : core);
         parentId = created.id;
       }
       for (const s of subtasks.filter((s) => !s.id)) await createTask({ title: s.title, parentTaskId: parentId, projectId: form.projectId || '', teamId: form.teamId || '', followerIds: form.followerIds, status: 'not_started', priority: 'medium', type: 'task' }).catch(() => {});
@@ -336,10 +338,10 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   const titleField = (
     <div style={field}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-        <label style={label}>Title <span style={{ color: NX.red }}>*</span></label>
+        <label style={label}>Title <span style={{ color: NX.redInk }}>*</span></label>
         {!isEdit && (
           <button type="button" onClick={() => setSeveral({ text: form.title, source: 'typed' })} title="Add several tasks at once, one per line"
-            style={{ ...btn('ghost'), padding: '0 2px', fontSize: 12, fontWeight: 600, color: NX.primary, marginBottom: 5 }}><ListChecks size={13} /> Add Several</button>
+            style={{ ...btn('ghost'), padding: '0 2px', fontSize: 12, fontWeight: 600, color: NX.primaryInk, marginBottom: 5 }}><ListChecks size={13} /> Add Several</button>
         )}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -429,6 +431,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       </div>
       {/* "It is 9:40 PM for Priya" - only when it is outside their hours (11/13/2026). */}
       <LocalTimeHint emails={form.assigneeIds} me={myEmail} />
+      {/* "Priya is away 12/08 to 12/12, over this due date" - approved time off only, never a block (12/05/2026). */}
+      <AwayHint emails={form.assigneeIds} due={form.dueOn} me={myEmail} />
     </div>
   );
   const collaboratorsField = (
@@ -597,7 +601,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       <label style={label}>Estimated Time</label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <input type="number" min="0" step="1" value={form.estimateHrs} onChange={(e) => set('estimateHrs', e.target.value)} placeholder="hrs" style={{ ...input, flex: 1, minWidth: 0 }} />
-        <span style={{ fontWeight: 700, color: '#6b7280' }}>:</span>
+        <span style={{ fontWeight: 700, color: 'var(--dk-muted, #6b7280)' }}>:</span>
         <input type="number" min="0" max="59" step="5" value={form.estimateMin} onChange={(e) => set('estimateMin', e.target.value)} placeholder="min" style={{ ...input, flex: 1, minWidth: 0 }} />
       </div>
     </div>
@@ -617,7 +621,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   // renders when a project has none.
   const customFieldsList = activeFields.map((f) => (
     <div key={f.id} style={field}>
-      <label style={{ ...label, ...(phoneForm && tried && missingFields.includes(f) ? { color: NX.red } : null) }}>{f.name} {fieldRequired(f) && req}</label>
+      <label style={{ ...label, ...(phoneForm && tried && missingFields.includes(f) ? { color: NX.redInk } : null) }}>{f.name} {fieldRequired(f) && req}</label>
       <CustomFieldInput field={f} value={form.customFieldValues[f.id]} onChange={(v) => set('customFieldValues', { ...form.customFieldValues, [f.id]: v })} />
       {f.description && <span style={{ fontSize: 11, color: NX.faint, marginTop: 3 }}>{f.description}</span>}
     </div>
@@ -727,7 +731,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     // One row: Cancel and Create (11/15/2026). Create always answers - a
     // missing field is pointed at, not hidden behind a grey button.
     <>
-      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.red, marginRight: 'auto' }}>{STOP_VOICE_FIRST}</span>}
+      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk, marginRight: 'auto' }}>{STOP_VOICE_FIRST}</span>}
       <button type="button" style={{ ...btn('ghost'), minHeight: 44 }} onClick={() => onClose(false)}>Cancel</button>
       <button type="button" style={{ ...btn('primary'), minHeight: 44, padding: '0 18px', opacity: busy || voiceRec ? 0.6 : 1 }}
         onClick={submit} disabled={busy || voiceRec}><Plus size={15} /> {busy ? 'Creating...' : 'Create Task'}</button>
@@ -735,7 +739,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   ) : (
     <>
       <button style={btn('ghost')} onClick={() => onClose(false)}>Cancel</button>
-      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.red }}>{STOP_VOICE_FIRST}</span>}
+      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk }}>{STOP_VOICE_FIRST}</span>}
       <button title={voiceRec ? STOP_VOICE_FIRST : missing.length || missingFields.length ? `Fill in the required fields (marked *)${missingFields.length ? ` - ${missingFields.map((f) => f.name).join(', ')}` : ''}` : undefined}
         style={{ ...btn('primary'), opacity: !canSubmit ? 0.6 : 1 }} onClick={submit} disabled={!canSubmit}>
         {isEdit ? <><Save size={15} /> Save Changes</> : <><Plus size={15} /> Create Task</>}
@@ -752,7 +756,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
           {titleField}
           {descriptionField}
           {phoneForm && tried && (missing.length > 0 || missingFields.length > 0) && (
-            <div role="alert" style={{ fontSize: 13, color: NX.red }}>
+            <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>
               Still needed: {[missing.includes('title') && 'a title', missing.includes('due') && 'a due date', missing.includes('assignee') && 'an assignee', ...missingFields.map((f) => f.name)].filter(Boolean).join(', ')}.
             </div>
           )}
@@ -765,7 +769,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
                   <button type="button" aria-expanded={openNow} onClick={() => toggleGroup(g.key)}
                     style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 54, padding: '0 14px', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: FONT, textAlign: 'left', color: NX.ink }}>
                     <span style={{ fontSize: 15, fontWeight: 600, flexShrink: 0 }}>{g.title}</span>
-                    <span style={{ flex: 1, minWidth: 0, textAlign: 'right', fontSize: 13, color: bad ? NX.red : g.need ? NX.dim : NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.summary}</span>
+                    <span style={{ flex: 1, minWidth: 0, textAlign: 'right', fontSize: 13, color: bad ? NX.redInk : g.need ? NX.dim : NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.summary}</span>
                     <ChevronDown size={16} aria-hidden="true" style={{ flexShrink: 0, color: NX.faint, transform: openNow ? 'rotate(180deg)' : 'none', transition: 'transform 160ms ease' }} />
                   </button>
                   {openNow && (

@@ -7,7 +7,7 @@ export default function DiscoveryKeywordsCard({ keywords, split }) {
   const maxImpressions = Math.max(...keywords.map((k) => k.impressions), 1)
 
   return (
-    <div style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', height: '100%' }}>
+    <div style={{ borderTop: '1px solid ' + C.gray200, paddingTop: 16, height: '100%' }}>
       <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900, marginBottom: 4 }}>How Customers Find You</h3>
       <p style={{ fontSize: 12, color: C.gray400, marginBottom: 12 }}>Search queries that led to a Business Profile view.</p>
 

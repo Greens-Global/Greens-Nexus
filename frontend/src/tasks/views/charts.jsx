@@ -340,7 +340,7 @@ export function CustomChartsPanel({ scopeKey, tasks, store }) {
         </div>
         <button onClick={() => setAdding(true)} style={btn('outline')}><Plus size={14} />Add Chart</button>
       </div>
-      {err && <div style={{ fontSize: 12, color: NX.red, marginBottom: 8 }}>{err}</div>}
+      {err && <div style={{ fontSize: 12, color: NX.redInk, marginBottom: 8 }}>{err}</div>}
       {charts.length === 0 ? (
         <div style={{ borderRadius: 16, border: `1px dashed ${NX.border}`, background: NX.surface, padding: '32px 16px', textAlign: 'center', fontSize: 13, color: NX.faint }}>
           No custom charts yet. Click <span style={{ fontWeight: 700, color: NX.ink }}>Add Chart</span> to build one from any dimension, metric and filter.

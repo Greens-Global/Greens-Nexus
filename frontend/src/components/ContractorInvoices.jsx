@@ -172,7 +172,7 @@ export default function ContractorInvoices({ toastOk, toastErr, onChanged }) {
                         )}
                       </div>
                       {inv.status === 'draft' && noRecipients && (
-                        <div style={{ fontSize: 12, color: '#b45309', marginTop: 4, whiteSpace: 'normal', maxWidth: 260, textAlign: 'right' }}>
+                        <div style={{ fontSize: 12, color: 'var(--dk-amber-ink, #b45309)', marginTop: 4, whiteSpace: 'normal', maxWidth: 260, textAlign: 'right' }}>
                           No recipients set for {inv.companyName || 'this company'} - add Contractor Invoice Recipients in Settings &gt; Companies.
                         </div>
                       )}

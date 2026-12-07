@@ -59,7 +59,29 @@ function Expiration({ raw }) {
 
 const MODES = [{ key: 'stage', label: 'By Stage' }, { key: 'permits', label: 'Permits' }, { key: 'timelines', label: 'Timelines' }];
 
-export function DevelopmentTab({ assets, openAsset }) {
+// The property's live construction job (12/04/2026, Construction and Assets
+// plan): its name, health and Target Finish from GET /property-assets/metrics,
+// only for people who may read the job. Health is words in its own color.
+const JOB_HEALTH = { on_track: ['On Track', 'green'], at_risk: ['At Risk', 'orange'], late: ['Late', 'red'], complete: ['Complete', 'quiet'] };
+const openJob = (id) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'ops', sub: `project:${id}` } }));
+
+function JobCell({ job }) {
+  if (!job) return <Faint>-</Faint>;
+  const [words, tone] = JOB_HEALTH[job.health] || ['', 'quiet'];
+  return (
+    <span>
+      <button type="button" onClick={(e) => { e.stopPropagation(); openJob(job.id); }}
+        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 600, color: C.ink, textAlign: 'left' }}>{job.name}</button>
+      <div style={{ fontSize: 12, color: C.muted }}>
+        {words && <span style={{ color: toneColor(tone), fontWeight: 600 }}>{words}</span>}
+        {words && job.targetFinishOn ? ' · ' : ''}
+        {job.targetFinishOn ? `Target ${formatDate(job.targetFinishOn)}` : ''}
+      </div>
+    </span>
+  );
+}
+
+export function DevelopmentTab({ assets, openAsset, metrics }) {
   const [mode, setMode] = useState('stage');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({});
@@ -136,17 +158,18 @@ export function DevelopmentTab({ assets, openAsset }) {
   } else {
     const rows = inFilter.filter((r) => hit(nameOf(r.a), placeOf(r.a), r.a.manager, ...r.permits.flatMap((p) => Object.values(p))));
     body = rows.length ? (
-      <Table label="Pipeline" minWidth={900} head={[{ key: 'p', label: 'Property', style: { width: '32%' } }, { key: 'a', label: 'Approvals', style: { width: 260 } }, { key: 'pe', label: 'Permits' }, { key: 'b', label: 'Ball in Our Court' }, { key: 'm', label: 'Asset Manager' }]}>
+      <Table label="Pipeline" minWidth={1040} head={[{ key: 'p', label: 'Property', style: { width: '28%' } }, { key: 'a', label: 'Approvals', style: { width: 240 } }, { key: 'j', label: 'Construction' }, { key: 'pe', label: 'Permits' }, { key: 'b', label: 'Ball in Our Court' }, { key: 'm', label: 'Asset Manager' }]}>
         {PIPELINE.map((step) => {
           const list = rows.filter((r) => r.step.key === step.key);
           if (!list.length) return null;
           return (
             <tbody key={step.key}>
-              <GroupRow cols={5} label={step.label} count={list.length} tone={step.tone} />
+              <GroupRow cols={6} label={step.label} count={list.length} tone={step.tone} />
               {list.map((r) => (
                 <RowButton key={r.a.id} label={nameOf(r.a)} onOpen={() => openAsset?.(r.a.id, r.ap.total ? 'timeline' : 'property')}>
                   <td style={td}><NameCell src={photoOf(r.a)} name={nameOf(r.a)} sub={placeOf(r.a)} /></td>
                   <td style={td}><Approvals ap={r.ap} /></td>
+                  <td style={td}><JobCell job={metrics?.[r.a.id]?.job} /></td>
                   <td style={td}>{r.open ? <span>{r.open} open <span style={{ color: C.muted }}>of {r.permits.length}</span></span> : r.permits.length ? <span style={{ color: C.green }}>All closed</span> : <Faint>None</Faint>}</td>
                   <td style={td}>{r.ours ? <span style={{ color: C.live, fontWeight: 600 }}>Ours{r.ours > 1 ? ` - ${r.ours}` : ''}</span> : <Faint>-</Faint>}</td>
                   <td style={td}>{text(r.a.manager) || <Faint />}</td>

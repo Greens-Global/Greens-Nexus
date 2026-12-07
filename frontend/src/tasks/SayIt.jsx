@@ -91,10 +91,10 @@ export default function SayIt({ people, myEmail, snapshot, onFill, compact = fal
     return (
       <>
         <button type="button" onClick={start} aria-label="Say It - speak the whole task" title="Say the whole task: what, when, who"
-          style={{ ...btn('outline'), gap: 6, fontWeight: 700, color: NX.primary, borderColor: NX.primary, minHeight: 40, flexShrink: 0 }}>
+          style={{ ...btn('outline'), gap: 6, fontWeight: 700, color: NX.primaryInk, borderColor: NX.primary, minHeight: 40, flexShrink: 0 }}>
           <Mic size={15} aria-hidden="true" /> Say It
         </button>
-        {d.error && <div role="alert" style={{ flexBasis: '100%', fontSize: 12, color: NX.red }}>{d.error}</div>}
+        {d.error && <div role="alert" style={{ flexBasis: '100%', fontSize: 12, color: NX.redInk }}>{d.error}</div>}
       </>
     );
   }
@@ -102,7 +102,7 @@ export default function SayIt({ people, myEmail, snapshot, onFill, compact = fal
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: FONT }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" onClick={start} aria-label="Say It - speak the whole task"
-          style={{ ...btn('outline'), gap: 6, fontWeight: 700, color: NX.primary, borderColor: NX.primary }}>
+          style={{ ...btn('outline'), gap: 6, fontWeight: 700, color: NX.primaryInk, borderColor: NX.primary }}>
           <Mic size={15} aria-hidden="true" /> Say It
         </button>
         {!result && <span style={{ fontSize: 12, color: NX.faint }}>Say the whole task: what, when, who</span>}
@@ -116,7 +116,7 @@ export default function SayIt({ people, myEmail, snapshot, onFill, compact = fal
           Heard "{result.said}". Check the details, then create the task.
         </div>
       )}
-      {d.error && <div role="alert" style={{ fontSize: 12, color: NX.red }}>{d.error}</div>}
+      {d.error && <div role="alert" style={{ fontSize: 12, color: NX.redInk }}>{d.error}</div>}
     </div>
   );
 }

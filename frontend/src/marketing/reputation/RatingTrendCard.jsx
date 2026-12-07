@@ -21,7 +21,7 @@ export default function RatingTrendCard({ reviews, shown = null }) {
   const ticks = Array.from({ length: 6 - floor }, (_, i) => floor + i)
 
   return (
-    <div style={{ borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 16, boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', height: '100%' }}>
+    <div style={{ borderTop: '1px solid ' + C.gray200, paddingTop: 16, height: '100%' }}>
       <h3 style={{ fontSize: 13, fontWeight: 600, color: C.gray900, marginBottom: 8 }}>Rating Trend</h3>
       {data.length === 0 ? (
         <div style={{ color: C.gray400, fontSize: 13, padding: '32px 0', textAlign: 'center' }}>No reviews in this view.</div>

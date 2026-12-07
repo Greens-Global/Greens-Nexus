@@ -59,7 +59,7 @@ const FOLDER = (entryKey) => `forms/${entryKey}`;
 const GPS_MS = 9000;
 const label = { display: 'block', fontSize: 13, fontWeight: 600, color: NX.ink, marginBottom: 5 };
 const hint = { fontSize: 12, color: NX.dim, marginTop: 4, lineHeight: 1.45 };
-const errStyle = { fontSize: 12, color: NX.red, fontWeight: 600, marginTop: 4 };
+const errStyle = { fontSize: 12, color: NX.redInk, fontWeight: 600, marginTop: 4 };
 const chipBtn = { ...btn('outline'), padding: '8px 12px', fontSize: 13 };
 // On a phone every tap target is at least 44px tall (a gloved thumb on a site).
 const tap = (phone) => (phone ? { minHeight: 44 } : null);
@@ -114,7 +114,7 @@ function PhotoField({ value, onChange, entryKey, phone, disabled, label: name = 
             </div>
           ))}
           {uploads.map((u) => (
-            <div key={u.id} role="status" style={{ aspectRatio: '1', borderRadius: 10, border: `1px dashed ${u.error ? NX.red : NX.border}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 11, color: u.error ? NX.red : NX.dim, padding: 6, textAlign: 'center' }}>
+            <div key={u.id} role="status" style={{ aspectRatio: '1', borderRadius: 10, border: `1px dashed ${u.error ? NX.red : NX.border}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 11, color: u.error ? NX.redInk : NX.dim, padding: 6, textAlign: 'center' }}>
               {u.error ? <>Failed<button type="button" onClick={() => setUploads((l) => l.filter((x) => x.id !== u.id))} style={{ ...btn('ghost'), padding: '2px 6px', fontSize: 11 }}>Dismiss</button></>
                 : <><Spinner size="inline" /> {Math.round((u.progress || 0) * 100)}%</>}
             </div>
@@ -322,7 +322,7 @@ function Field({ def, value, error, onChange, ctx, idKey }) {
   const head = (
     <>
       {/* The required mark is an icon, not text, so the label reads as its words alone. */}
-      <span style={{ ...label, display: 'flex', alignItems: 'center', gap: 3 }}>{def.label}{required && <Asterisk size={11} aria-label="Required" style={{ color: NX.red }} />}</span>
+      <span style={{ ...label, display: 'flex', alignItems: 'center', gap: 3 }}>{def.label}{required && <Asterisk size={11} aria-label="Required" style={{ color: NX.redInk }} />}</span>
       {def.description && <div style={{ ...hint, marginTop: -2, marginBottom: 6 }}>{def.description}</div>}
     </>
   );
@@ -345,7 +345,7 @@ function RepeatGroup({ item, rows, errors, ctx, onRow, onAdd, onRemove, groupErr
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: NX.dim }}>{name} {i + 1}</span>
             {!ctx.disabled && (
-              <button type="button" aria-label={`Remove ${name} ${i + 1}`} onClick={() => onRemove(i)} style={{ ...btn('ghost'), padding: '4px 8px', fontSize: 12, color: NX.red, ...tap(ctx.phone) }}>
+              <button type="button" aria-label={`Remove ${name} ${i + 1}`} onClick={() => onRemove(i)} style={{ ...btn('ghost'), padding: '4px 8px', fontSize: 12, color: NX.redInk, ...tap(ctx.phone) }}>
                 <Trash2 size={13} /> Remove
               </button>
             )}
@@ -370,7 +370,7 @@ function RepeatGroup({ item, rows, errors, ctx, onRow, onAdd, onRemove, groupErr
 function QueuedNotice({ id, title }) {
   return (
     <div style={{ textAlign: 'center', padding: '28px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-      <span style={{ width: 54, height: 54, borderRadius: '50%', background: 'hsla(var(--color-blue),0.12)', color: NX.blue, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={28} /></span>
+      <span style={{ width: 54, height: 54, borderRadius: '50%', background: 'hsla(var(--color-blue),0.12)', color: NX.blueInk, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={28} /></span>
       <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: NX.ink }}>Saved on This Phone</h3>
       <div style={{ fontSize: 13, color: NX.dim, lineHeight: 1.5, maxWidth: 360 }}>
         Your {title || 'form'} is saved on this phone with its photos and sends by itself when you are back online. You can close this.
@@ -593,7 +593,7 @@ export default function FillForm({ templateId, template: given = null, preview =
               )}
               {offer && (
                 <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 10, background: 'hsla(var(--color-blue),0.08)', border: `1px solid ${NX.border}`, marginBottom: 14, fontSize: 13, color: NX.ink }}>
-                  <RefreshCw size={14} style={{ color: NX.blue, flexShrink: 0 }} />
+                  <RefreshCw size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />
                   <span style={{ flex: 1, minWidth: 160 }}>{draftNotice(offer)}</span>
                   <button type="button" style={{ ...btn('primary'), padding: '6px 12px', fontSize: 13 }} onClick={continueDraft}>Continue</button>
                   <button type="button" style={{ ...btn('outline'), padding: '6px 12px', fontSize: 13 }} onClick={discardDraft}>Discard</button>
@@ -605,7 +605,7 @@ export default function FillForm({ templateId, template: given = null, preview =
                 </div>
               )}
               {tpl.description && <div style={{ fontSize: 13, color: NX.dim, lineHeight: 1.5, marginBottom: 14 }}>{tpl.description}</div>}
-              {banner && <div role="alert" style={{ padding: '9px 12px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', color: NX.red, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>{banner}</div>}
+              {banner && <div role="alert" style={{ padding: '9px 12px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', color: NX.redInk, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>{banner}</div>}
               {!workSiteId && sites.length > 1 && (
                 <div style={{ marginBottom: 16 }}>
                   <label style={{ display: 'block' }}>

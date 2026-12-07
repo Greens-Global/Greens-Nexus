@@ -163,7 +163,7 @@ function TicketFilterMenu({
   const lab = { ...label, fontSize: 12 };
   return (
     <>
-      <button ref={btnRef} onClick={() => setOpen((o) => !o)} title="Filters" aria-haspopup="dialog" aria-expanded={open} style={{ ...btn('outline'), borderColor: active ? NX.blue : NX.border, color: active ? NX.blue : NX.ink }}>
+      <button ref={btnRef} onClick={() => setOpen((o) => !o)} title="Filters" aria-haspopup="dialog" aria-expanded={open} style={{ ...btn('outline'), borderColor: active ? NX.blue : NX.border, color: active ? NX.blueInk : NX.ink }}>
         <SlidersHorizontal size={15} /> Filters{active ? ` (${active})` : ''}
       </button>
       <AnchoredMenu anchorRef={btnRef} open={open} onClose={() => setOpen(false)} align="end" role="dialog" aria-label="Filters"
@@ -207,7 +207,7 @@ function TicketFilterMenu({
         )}
         {active > 0 && (
           <button onClick={() => { setStatusFilter('all'); setPriorityFilter('all'); setTypeFilter('all'); setSlaFilter('all'); setHrDeptFilter('all'); setServiceAreaFilter('all'); setAssigneeFilter('all'); }}
-            style={{ ...btn('ghost'), width: '100%', justifyContent: 'center', color: NX.red, fontSize: 13 }}>Clear Filters</button>
+            style={{ ...btn('ghost'), width: '100%', justifyContent: 'center', color: NX.redInk, fontSize: 13 }}>Clear Filters</button>
         )}
       </AnchoredMenu>
     </>
@@ -242,7 +242,7 @@ function MoreMenu({ views, onApply, onSave, onDelete, onExport, suggestLinks = n
             <button onClick={() => { setOpen(false); onDelete(v); }} title="Delete view" aria-label={`Delete view ${v.name}`} style={{ ...btn('ghost'), padding: 6, color: NX.faint }}><X size={13} /></button>
           </div>
         ))}
-        <button onClick={() => { onSave(); setOpen(false); }} style={{ ...item, color: NX.blue, fontWeight: 600 }}><Plus size={14} />Save Current View…</button>
+        <button onClick={() => { onSave(); setOpen(false); }} style={{ ...item, color: NX.blueInk, fontWeight: 600 }}><Plus size={14} />Save Current View…</button>
         {rule}
         {onExport && (
           <button onClick={() => { setOpen(false); onExport(); }} style={item} title="Export the tickets on screen to CSV">
@@ -269,8 +269,11 @@ const SHOW_AS = [
   { key: 'list', label: 'List', Icon: ListIcon },
   { key: 'board', label: 'Board', Icon: Columns3 },
 ];
+// `rowsAs` / `setRowsAs` (Neil, 12/05/2026): on Mine and Unassigned the list
+// reads as people and sentences ('moves'); this is the way back to the table.
+// Undefined on every other queue, where the row is not drawn.
 function ViewMenu({ view, setView, groupBy, setGroupBy, columns, hidden, toggleHidden, cols, showColumns = false,
-  layout = undefined, setLayout = undefined }) {
+  layout = undefined, setLayout = undefined, rowsAs = undefined, setRowsAs = undefined }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef(null);
   const sectionLabel = { padding: '8px 12px 4px', fontSize: 12, fontWeight: 600, color: NX.dim };
@@ -296,8 +299,8 @@ function ViewMenu({ view, setView, groupBy, setGroupBy, columns, hidden, toggleH
             <button key={x.key} type="button" role="menuitemradio" aria-checked={x.key === now.key}
               onClick={() => { setOpen(false); setView(x.key); }}
               className="nx-menu-row"
-              style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '7px 6px', border: 'none', borderRadius: 6, background: 'transparent', cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: x.key === now.key ? 600 : 500, color: x.key === now.key ? NX.primary : NX.ink, textAlign: 'left' }}>
-              <x.Icon size={15} style={{ color: x.key === now.key ? NX.primary : NX.faint }} />
+              style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '7px 6px', border: 'none', borderRadius: 6, background: 'transparent', cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: x.key === now.key ? 600 : 500, color: x.key === now.key ? NX.primaryInk : NX.ink, textAlign: 'left' }}>
+              <x.Icon size={15} style={{ color: x.key === now.key ? NX.primaryInk : NX.faint }} />
               <span style={{ flex: 1 }}>{x.label}</span>
               {x.key === now.key && <Check size={14} />}
             </button>
@@ -314,6 +317,16 @@ function ViewMenu({ view, setView, groupBy, setGroupBy, columns, hidden, toggleH
                 Open Tickets in a Side Pane
               </label>
               <div style={{ padding: '0 6px', fontSize: 12, color: NX.faint }}>A row opens beside the list; ↑ ↓ step through the queue.</div>
+              {rowsAs !== undefined && setRowsAs && (
+                <>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '5px 6px', marginTop: 4, boxSizing: 'border-box', borderRadius: 6, cursor: 'pointer', fontSize: 13, color: NX.ink }}>
+                    <input type="checkbox" checked={rowsAs === 'table'}
+                      onChange={(e) => setRowsAs(e.target.checked ? 'table' : 'moves')} />
+                    Show This Queue as a Table
+                  </label>
+                  <div style={{ padding: '0 6px', fontSize: 12, color: NX.faint }}>Columns, sorting and bulk changes, in place of the grouped list.</div>
+                </>
+              )}
             </div>
           </>
         )}

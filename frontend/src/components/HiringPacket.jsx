@@ -314,7 +314,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
             )}
             {ev?.key === 'hire' && needing.length > 0 && (
               <div role="status" style={{ border: '1px solid rgba(180,83,9,0.35)', background: 'rgba(180,83,9,0.07)', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: '#b45309' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)' }}>
                   <AlertTriangle size={14} /> {needing.length === 1 ? 'A role added while hiring has no packet yet' : `${needing.length} roles added while hiring have no packet yet`}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, lineHeight: 1.5 }}>Each was typed in as Other on Add Candidate. Until it has a packet of its own, the company's "Every role" packet goes out for it (if there is one).</div>
@@ -554,7 +554,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
             <select className="form-input" style={{ width: '100%' }} value={f.packet_id} disabled={!packets}
               onChange={e => { setPacketTouched(true); set('packet_id', e.target.value); }}>
               {!packets && <option value="">Finding the packet...</option>}
-              {packets && packets.options.length === 0 && <option value="">No hiring packet set up for this company - add one in Settings &gt; Hiring</option>}
+              {packets && packets.options.length === 0 && <option value="">No hiring packet set up for this company - add one in Settings &gt; Hiring &amp; Onboarding</option>}
               {(packets?.options || []).map(o => (
                 <option key={o.id} value={o.id}>{o.templateName} - {o.why}{o.companyName ? ` (${o.companyName})` : ''}{o.id === packets.pickedId ? ' - matched' : ''}</option>
               ))}
@@ -565,12 +565,12 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
             {/* Ready To Send (Oct 14): say now what would stop this hire later.
                 Signing once is offered on the review, so it is not listed. */}
             {(chosen?.readiness || []).filter(c => !c.ok && !c.key.startsWith('once:')).map(c => (
-              <Problem key={c.key}>{c.label}: {c.detail} Fix it in Settings &gt; Hiring &gt; Hiring Documents.</Problem>
+              <Problem key={c.key}>{c.label}: {c.detail} Fix it in Settings &gt; Hiring &amp; Onboarding &gt; Hiring Documents.</Problem>
             ))}
           </div>
           {isOther && (
             <div style={{ gridColumn: '1 / -1' }}>
-              <Problem>"{f.new_role_name.trim() || 'The new role'}" is not one of this company's roles yet. Sending adds it to the company's roles with NO access - you and the administrators get a reminder to set its access in Settings &gt; Access.</Problem>
+              <Problem>"{f.new_role_name.trim() || 'The new role'}" is not one of this company's roles yet. Sending adds it to the company's roles with NO access - you and the administrators get a reminder to set its access in Settings &gt; People &amp; Access.</Problem>
             </div>
           )}
           <div style={{ gridColumn: '1 / -1' }}>
@@ -716,7 +716,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
               </div>
             )}
             {preview.salaryText && preview.payInLetter === false && <Problem>This packet's letter does not show pay - {preview.salaryText} will be set as their pay when they sign, but they will not read it in the documents. Add {'{{salary}}'} to the template under Documents &gt; Nexus Sign &gt; Templates, or leave pay blank.</Problem>}
-            {preview.newRole && <Problem>New role "{preview.newRole}" will be added to {preview.company}'s roles with no access - set its access in Settings &gt; Access after sending.</Problem>}
+            {preview.newRole && <Problem>New role "{preview.newRole}" will be added to {preview.company}'s roles with no access - set its access in Settings &gt; People &amp; Access after sending.</Problem>}
             <div style={{ fontSize: 13, marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'var(--mist)' }}>
               <b>Nothing goes to {name} until you click Send Packet.</b> {name} signs the finished packet first - your PDFs with this offer's pay and dates printed in - and you countersign for the company after them, never before. If something is wrong, void it and send a corrected packet.
             </div>

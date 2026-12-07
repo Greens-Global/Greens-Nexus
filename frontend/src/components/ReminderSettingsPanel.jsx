@@ -102,7 +102,7 @@ function DayChips({ label, days, min, format, onChange, disabled, rowTitle }) {
           </span>
         )}
       </div>
-      {err && <div role="alert" style={{ fontSize: 12, color: NX.red, marginTop: 4 }}>{err}</div>}
+      {err && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{err}</div>}
     </div>
   );
 }
@@ -236,7 +236,7 @@ export default function ReminderSettingsPanel({ load: loadFn, save: saveFn, rows
             <RotateCcw size={13} /> Reset to Defaults
           </button>
           {dirty && !msg && <span style={{ fontSize: 12, color: 'var(--nx-own)' }}>You have unsaved changes.</span>}
-          {msg && <span role="status" style={{ fontSize: 12, color: msg.ok ? 'var(--nx-tag-green-fg)' : NX.red }}>{msg.text}</span>}
+          {msg && <span role="status" style={{ fontSize: 12, color: msg.ok ? 'var(--nx-tag-green-fg)' : NX.redInk }}>{msg.text}</span>}
         </div>
       )}
       {state.updatedAt && (

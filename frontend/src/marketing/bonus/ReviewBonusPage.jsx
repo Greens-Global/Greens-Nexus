@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, Mail, Plus, Settings2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Mail, Settings2 } from 'lucide-react'
 import { api } from '../../api'
 import { SkeletonBlocks, ErrorBanner } from '../../components/AsyncState'
 import { dialog } from '../../ui/dialog'
 import HoldButton from '../../ui/HoldButton'
+import NewButton from '../../components/NewButton'
 import { formatDate, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
+import { useIsMobile } from '../../lib/useIsMobile'
 import MarketingTabBar from '../shared/MarketingTabBar'
-import MoreMenu from '../shared/MoreMenu'
 import { useGbpPermissions } from '../gbp/useGbp'
 import { C } from '../theme'
 import AddYelpModal from './AddYelpModal'
@@ -29,7 +30,7 @@ function ReviewRow({ review, people, closed, busy, onDecide, onRemove }) {
         {[review.source === 'yelp' ? 'Yelp' : 'Google', review.location, formatDate(review.day), review.reviewer].filter(Boolean).join(' - ')}
         {review.url && <> - <a href={review.url} target="_blank" rel="noreferrer" style={{ color: C.emerald700 }}>{review.source === 'yelp' ? 'Open on Yelp' : 'Open on Google'}</a></>}
       </div>
-      <p style={{ fontSize: FS.read, color: C.gray900, margin: '4px 0 8px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: 820 }}>{review.text}</p>
+      <p style={{ fontSize: FS.read, color: C.gray900, margin: '4px 0 8px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{review.text}</p>
       {review.notEligible?.length > 0 && (
         <p style={{ fontSize: FS.body, color: C.amber700, margin: '0 0 8px' }}>
           Names {review.notEligible.join(' and ')}, who {review.notEligible.length === 1 ? 'is' : 'are'} not eligible - add them in Settings to count it.
@@ -83,8 +84,9 @@ function summaryLine(d) {
   return parts.join(' - ')
 }
 
-export default function ReviewBonusPage({ onNavigate, alerts, insights, onClearAlert }) {
+export default function ReviewBonusPage({ onNavigate }) {
   const perms = useGbpPermissions()
+  const phone = useIsMobile()
   const [month, setMonth] = useState(() => shiftMonth(currentMonth(), -1))
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -151,27 +153,25 @@ export default function ReviewBonusPage({ onNavigate, alerts, insights, onClearA
 
   return (
     <div>
-      {/* One row like every Marketing page (Neil, 12/04/2026): the month is
-          this page's date; the less-used actions sit under "...". */}
-      <MarketingTabBar active="review-bonus" onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert}
-        filters={(
-          <>
-            <button type="button" className="secondary-btn" aria-label="Previous Month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={14} /></button>
-            <span style={{ fontSize: FS.title, fontWeight: 600, color: C.gray900, minWidth: 72, textAlign: 'center' }}>{monthText(month)}</span>
-            <button type="button" className="secondary-btn" aria-label="Next Month" disabled={month >= currentMonth()} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={14} /></button>
-          </>
-        )}
-        actions={(
-          <>
-            {canClose && <button type="button" className="primary-btn" style={btn} disabled={busy} onClick={closeMonth}>Close and Email</button>}
-            {!closed && <button type="button" className="secondary-btn" style={btn} onClick={() => setSheet('yelp')}><Plus size={14} />Yelp Review</button>}
-            <MoreMenu items={[
-              data && !busy && { label: 'Download', Icon: Download, onClick: download },
-              perms.canEditListing && data && !busy && { label: 'Email Me a Copy', Icon: Mail, onClick: () => run(() => api.sendMeReviewBonus(month), 'A copy was emailed to you.') },
-              perms.canEditListing && { label: 'Settings', Icon: Settings2, onClick: () => setSheet('settings') },
-            ]} />
-          </>
-        )} />
+      <div style={{ marginBottom: 16 }}>
+        <MarketingTabBar active="review-bonus" onNavigate={onNavigate} />
+        <p style={{ fontSize: FS.body, color: C.gray500, marginTop: 16 }}>
+          5-star Google and Yelp reviews that name a team member. Names are found by rules, and only the ones a person confirms count.
+        </p>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <button type="button" className="secondary-btn" aria-label="Previous Month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={14} /></button>
+        <span style={{ fontSize: FS.title, fontWeight: 600, color: C.gray900, minWidth: 72, textAlign: 'center' }}>{monthText(month)}</span>
+        <button type="button" className="secondary-btn" aria-label="Next Month" disabled={month >= currentMonth()} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={14} /></button>
+        <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', marginLeft: phone ? 0 : 'auto' }}>
+          {!closed && <NewButton items={[{ key: 'yelp', label: 'Yelp Review' }]} onPick={() => setSheet('yelp')} />}
+          <button type="button" className="secondary-btn" style={btn} disabled={busy || !data} onClick={download}><Download size={14} />Download</button>
+          {perms.canEditListing && <button type="button" className="secondary-btn" style={btn} disabled={busy || !data} onClick={() => run(() => api.sendMeReviewBonus(month), 'A copy was emailed to you.')}><Mail size={14} />Email Me a Copy</button>}
+          {perms.canEditListing && <button type="button" className="secondary-btn" style={btn} onClick={() => setSheet('settings')}><Settings2 size={14} />Settings</button>}
+          {canClose && <button type="button" className="primary-btn" style={btn} disabled={busy} onClick={closeMonth}>Close and Email</button>}
+        </span>
+      </div>
 
       {note && <div role="status" style={{ fontSize: FS.body, color: C.gray700, marginBottom: 12 }}>{note}</div>}
       {error && <ErrorBanner message={error} onRetry={load} />}

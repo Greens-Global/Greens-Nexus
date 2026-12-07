@@ -296,7 +296,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
       <aside className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Ask My Accountant Question" onClick={(e) => e.stopPropagation()}
         style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border-color)' }}>
-          <MessageCircleQuestion size={16} style={{ color: 'var(--wk-brand, #2b45e1)' }} />
+          <MessageCircleQuestion size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />
           <h3 style={{ margin: 0, fontSize: 15, flex: 1 }}>{isThread ? 'Question' : 'Ask My Accountant Line'}</h3>
           <StatusChips r={t} />
           <button type="button" onClick={tryClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>

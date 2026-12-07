@@ -25,7 +25,10 @@ import SchedulePunchOut from './SchedulePunchOut';
 // Lazy: it brings the Egnyte module's connect strip, which the rest of the profile never needs.
 const EgnyteConnectionSection = lazy(() => import('./EgnyteConnectionSection'));
 
-const WK_THEMES = [['cobalt', 'Cobalt', '#2b45e1'], ['warm', 'Warm Sand', '#f5ead0']];
+// The stored key stays 'cobalt' (every saved choice carries it); what people
+// see is "Nexus Green" with the brand green beside it - the name and the blue
+// swatch were left from before green became the brand (12/05/2026).
+const WK_THEMES = [['cobalt', 'Nexus Green', 'hsl(142,60%,30%)'], ['warm', 'Warm Sand', '#f5ead0']];
 
 // "Profile" (header dropdown; "My Profile" until Neil, Oct 13 2026). It holds
 // the user-level settings - "everything as it relates to only you".
@@ -259,7 +262,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
         {profile?.photoUrl ? (
           <img src={profile.photoUrl} alt="" style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', display: 'block' }} />
         ) : (
-          <div aria-hidden="true" style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)', display: 'grid', placeItems: 'center', fontSize: 18, fontWeight: 700 }}>
+          <div aria-hidden="true" style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', display: 'grid', placeItems: 'center', fontSize: 18, fontWeight: 700 }}>
             {profile ? (initials || <User size={24} />) : <User size={24} />}
           </div>
         )}
@@ -276,7 +279,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
               <Info size={13} aria-hidden="true" style={{ flex: 'none', marginTop: 2 }} /> {error}
             </div>
           )}
-          {status && <div style={{ fontSize: 12, color: 'var(--wk-brand)', marginTop: 4 }}>{status}</div>}
+          {status && <div style={{ fontSize: 12, color: 'var(--wk-brand-ink)', marginTop: 4 }}>{status}</div>}
           {error && profile && <div style={{ fontSize: 12, color: 'hsl(var(--color-red))', marginTop: 4 }}>{error}</div>}
         </>)}
       </div>
@@ -480,7 +483,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
         </div>
         <SaveRow dirty={sigDirty} busy={sigBusy} onSave={saveSignature}
           onDiscard={() => { setSig(sigSaved); setLiveSigHtml(null); setSigStatus(''); }}
-          note={sigStatus && <span style={{ color: /Could not/.test(sigStatus) ? 'hsl(var(--color-red))' : 'var(--wk-brand)' }}>{sigStatus}</span>} />
+          note={sigStatus && <span style={{ color: /Could not/.test(sigStatus) ? 'hsl(var(--color-red))' : 'var(--wk-brand-ink)' }}>{sigStatus}</span>} />
       </>
     ),
     // Email Settings (Neil, Oct 13 2026: "no need to have this as a separate
@@ -522,7 +525,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
             } : {
               display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
               fontFamily: 'inherit', fontSize: 13, textAlign: 'left',
-              fontWeight: on ? 600 : 500, color: on ? 'var(--wk-brand)' : 'var(--ink)', background: on ? 'var(--wk-brand-tint)' : 'transparent',
+              fontWeight: on ? 600 : 500, color: on ? 'var(--wk-brand-ink)' : 'var(--ink)', background: on ? 'var(--wk-brand-tint)' : 'transparent',
             }}>
             {!isMobile && <Icon size={16} aria-hidden="true" />} {label}
           </button>

@@ -53,7 +53,7 @@ export function RoleBadge({ role }) {
   return (
     <span style={{
       fontSize: 11, fontWeight: 700, letterSpacing: '.03em', padding: '1px 7px', borderRadius: 999, marginLeft: 6, verticalAlign: 'middle',
-      background: lead ? 'rgba(22,163,74,0.12)' : NX.border2, color: lead ? '#15803d' : NX.dim,
+      background: lead ? 'rgba(22,163,74,0.12)' : NX.border2, color: lead ? 'var(--dk-green-ink, #15803d)' : NX.dim,
     }}>{lead ? 'Lead' : 'Backup'}</span>
   );
 }
@@ -179,7 +179,7 @@ export default function ProfilePanel({
               {p.name}{p.email === me && <span style={{ fontSize: 12, color: NX.faint, fontWeight: 600, marginLeft: 6 }}>(you)</span>}
             </h3>
             <button type="button" onClick={() => onPin(p.email)} title={isPinned ? 'Unpin' : 'Pin to the top of your list'} aria-pressed={isPinned} style={{
-              border: 'none', background: 'none', cursor: 'pointer', color: isPinned ? '#d97706' : NX.faint, padding: 4, flexShrink: 0,
+              border: 'none', background: 'none', cursor: 'pointer', color: isPinned ? 'var(--dk-amber-ink, #d97706)' : NX.faint, padding: 4, flexShrink: 0,
             }}>
               <Star size={17} fill={isPinned ? '#d97706' : 'none'} />
             </button>
@@ -211,7 +211,7 @@ export default function ProfilePanel({
             {p.availability
               ? <AvailabilityChip availability={p.availability} size="lg" />
               : p.status === 'onboarding'
-                ? <span style={{ fontSize: 12, fontWeight: 700, color: NX.blue, background: 'rgba(37,99,235,0.10)', padding: '4px 10px', borderRadius: 999 }}>Starting Soon</span>
+                ? <span style={{ fontSize: 12, fontWeight: 700, color: NX.blueInk, background: 'rgba(37,99,235,0.10)', padding: '4px 10px', borderRadius: 999 }}>Starting Soon</span>
                 : p.status === 'inactive'
                   ? <span style={{ fontSize: 12, fontWeight: 700, color: NX.dim, background: NX.border2, padding: '4px 10px', borderRadius: 999 }}>Inactive</span>
                   : null}
@@ -234,13 +234,13 @@ export default function ProfilePanel({
         </Row>
         {p.officePhone && (
           <Row icon={Phone} label="Office">
-            <a href={telHref(p.officePhone)} style={{ color: mobile ? NX.primary : NX.ink, textDecoration: 'none' }}>{p.officePhone}</a>
+            <a href={telHref(p.officePhone)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{p.officePhone}</a>
             <CopyButton value={p.officePhone} label="office phone" />
           </Row>
         )}
         {p.mobile && (
           <Row icon={Smartphone} label="Mobile">
-            <a href={telHref(p.mobile)} style={{ color: mobile ? NX.primary : NX.ink, textDecoration: 'none' }}>{p.mobile}</a>
+            <a href={telHref(p.mobile)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{p.mobile}</a>
             <CopyButton value={p.mobile} label="mobile" />
           </Row>
         )}
@@ -285,7 +285,7 @@ export default function ProfilePanel({
         <Section icon={Building2} title={`Also in ${p.department}`}>
           {peers.slice(0, 12).map((r) => <Person key={r.email} p={r} onSelect={onSelect} me={me} />)}
           {peers.length > 12 && (
-            <button type="button" onClick={() => onDepartment?.(p.department)} style={{ border: 'none', background: 'none', color: NX.primary, fontFamily: FONT, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+            <button type="button" onClick={() => onDepartment?.(p.department)} style={{ border: 'none', background: 'none', color: NX.primaryInk, fontFamily: FONT, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
               +{peers.length - 12} more
             </button>
           )}

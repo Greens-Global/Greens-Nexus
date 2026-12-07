@@ -29,7 +29,22 @@ import LaborCodesRows from './LaborCodesRows';
 import { useClientDraft, useLaborCodesDraft } from './lib/client';
 import { JOB_TYPE } from './lib/job';
 import { useBooksDraft } from './lib/money';
-import { useNexusPeople, useProperties, savedOf, changesFor, invalidReason, targetMoved } from './lib/jobForm';
+import { useNexusPeople, useProperties, usePropertyFacts, propertyOffers, savedOf, changesFor, invalidReason, targetMoved } from './lib/jobForm';
+
+// "Use the Property's 412" (12/04/2026, backend/construction_property.py): what
+// the job's property already knows, offered under the box - one press fills
+// the draft, the one Save keeps it. Never filled by itself.
+const OFFER_BTN = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', textAlign: 'left' };
+const whole = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
+
+function WithOffer({ label, onUse, children, align = 'flex-end' }) {
+  return (
+    <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: align, gap: 4 }}>
+      {children}
+      {label && <button type="button" style={OFFER_BTN} onClick={onUse} data-property-offer="">{label}</button>}
+    </span>
+  );
+}
 
 export default function EditJobSheet({ project, money = null, onClose, onSaved }) {
   const canCost = Object.prototype.hasOwnProperty.call(project, 'contractValue');
@@ -44,6 +59,8 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
   const reset = () => { resetJob(); books.reset(); client.reset(); labor.reset(); };
   const people = useNexusPeople();
   const properties = useProperties();
+  const facts = usePropertyFacts(draft.propertyId);
+  const offers = propertyOffers(facts, draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // The point the pasted link read - shown under the box (how exact, how far it moves the jobsite).
@@ -103,9 +120,14 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
             <label htmlFor="job-address" style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>Address</label>
             <input id="job-address" aria-label="Address" className="form-input" value={draft.address}
               onChange={(e) => patch({ address: e.target.value })} placeholder="Street, City, State ZIP" />
+            {offers.place && (
+              <WithOffer align="flex-start" label="Use the Property's Address and Map Point"
+                onUse={() => patch({ address: offers.place.address || draft.address,
+                  ...(offers.place.latitude ? { latitude: offers.place.latitude, longitude: offers.place.longitude } : {}) })} />
+            )}
             {hasPoint && (
               <a href={googleMapsUrl(draft.latitude, draft.longitude)} target="_blank" rel="noreferrer"
-                style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-brand, #2b45e1)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 Open in Google Maps <ExternalLink size={11} />
               </a>
             )}
@@ -134,9 +156,17 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
           </SettingRow>
         )}
         <SettingRow title="Units" desc="Storage units in the finished building - for cost per unit."
-          control={<NumberBox value={draft.units} min={0} max={100000} width={96} label="Units" onChange={(v) => patch({ units: v })} />} />
+          control={(
+            <WithOffer label={offers.units ? `Use the Property's ${whole(offers.units)}` : ''} onUse={() => patch({ units: String(offers.units) })}>
+              <NumberBox value={draft.units} min={0} max={100000} width={96} label="Units" onChange={(v) => patch({ units: v })} />
+            </WithOffer>
+          )} />
         <SettingRow title="Square Feet" desc="Gross building area - for cost per square foot."
-          control={<NumberBox value={draft.squareFeet} min={0} max={10000000} width={110} unit="sq ft" label="Square Feet" onChange={(v) => patch({ squareFeet: v })} />} />
+          control={(
+            <WithOffer label={offers.squareFeet ? `Use the Property's ${whole(offers.squareFeet)} sq ft` : ''} onUse={() => patch({ squareFeet: String(offers.squareFeet) })}>
+              <NumberBox value={draft.squareFeet} min={0} max={10000000} width={110} unit="sq ft" label="Square Feet" onChange={(v) => patch({ squareFeet: v })} />
+            </WithOffer>
+          )} />
         {canCost && (
           <SettingRow title="Contract Value" htmlFor="job-cv" desc="Managers only - never shown to the crew."
             control={(
@@ -157,7 +187,7 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
         </SettingRow>
       </SettingCard>
       {client.show && <ClientRows client={client} />}
-      {books.show && <BooksRows books={books} />}
+      {books.show && <BooksRows books={books} propertyEntity={facts?.entityCode || ''} />}
       {labor.show && <LaborCodesRows labor={labor} />}
       <SettingCard>
         <SettingRow title="Crew" desc="Who files daily logs on this job.">

@@ -334,7 +334,7 @@ function CustomRangePanel({ value, onShow, onCancel }) {
   const [from, setFrom] = useState(value?.start || '');
   const [to, setTo] = useState(value?.end || '');
   const problem = rangeProblem(from, to);
-  const chip = (on) => ({ fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '3px 10px', cursor: 'pointer', fontFamily: 'var(--wk-font)', border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--wk-line2)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand)' : 'var(--ink)' });
+  const chip = (on) => ({ fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '3px 10px', cursor: 'pointer', fontFamily: 'var(--wk-font)', border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--wk-line2)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand-ink)' : 'var(--ink)' });
   const box = { border: '1px solid var(--wk-line2)', borderRadius: 8, padding: '5px 8px', width: '100%' };
   return (
     <div data-testid="ts-custom-range">
@@ -350,7 +350,7 @@ function CustomRangePanel({ value, onShow, onCancel }) {
         <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'grid', gap: 3 }}>To
           <DateField value={to} onChange={(iso) => setTo(iso || '')} placeholder="MM/DD/YYYY" title="To" style={box} /></label>
       </div>
-      <div style={{ fontSize: 12, lineHeight: 1.45, color: from && to && problem ? '#b91c1c' : 'var(--muted)', marginBottom: 10 }}>
+      <div style={{ fontSize: 12, lineHeight: 1.45, color: from && to && problem ? 'var(--dk-red-ink, #b91c1c)' : 'var(--muted)', marginBottom: 10 }}>
         {from && to && problem ? problem : 'Up to one year. Overtime is still worked out on full Sunday - Saturday weeks.'}
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -390,7 +390,7 @@ function PeriodFinder({ label, minWidth, periods, goTo, fill = false, custom = n
           <div role="radiogroup" aria-label="Pay periods" style={{ maxHeight: 280, overflowY: 'auto' }}>
             {periods.map(p => (
               <button key={p.key} type="button" role="radio" aria-checked={p.open} onClick={() => { p.pick(); setOpen(false); }}
-                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderRadius: 8, fontSize: 13, fontFamily: 'var(--wk-font)', cursor: 'pointer', whiteSpace: 'nowrap', background: p.open ? 'var(--wk-brand-tint)' : 'transparent', color: p.open ? 'var(--wk-brand)' : 'var(--ink)', fontWeight: p.open ? 700 : 500 }}>
+                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderRadius: 8, fontSize: 13, fontFamily: 'var(--wk-font)', cursor: 'pointer', whiteSpace: 'nowrap', background: p.open ? 'var(--wk-brand-tint)' : 'transparent', color: p.open ? 'var(--wk-brand-ink)' : 'var(--ink)', fontWeight: p.open ? 700 : 500 }}>
                 {p.label}{p.current ? ' (current)' : ''}
               </button>
             ))}
@@ -436,27 +436,27 @@ export function LocCell({ seg, onOpen }) {
   const geoOut = seg.geoOut || '';
   const outDiffers = !!seg.out && geoOut && (geoOut !== geo || (seg.workSiteOut || '') !== site);
   const outTail = outDiffers ? (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, color: geoOut === 'out_of_fence' ? '#b45309' : (geoOut === 'no_location' || geoOut === 'location_off') ? '#b91c1c' : 'var(--muted)' }}
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, color: geoOut === 'out_of_fence' ? 'var(--dk-amber-ink, #b45309)' : (geoOut === 'no_location' || geoOut === 'location_off') ? 'var(--dk-red-ink, #b91c1c)' : 'var(--muted)' }}
       title={geoOut === 'out_of_fence' ? `Out punch: ${outOfLocationHint(seg.workSiteOut, seg.distanceOut)}` : geoOut === 'no_location' ? 'Out punch: no location shared' : geoOut === 'location_off' ? 'Out punch: location was turned off in the browser' : geoOut === 'no_site' ? 'Out punch: none of their locations is on the map yet' : geoOut === 'low_accuracy' ? 'Out punch: only a rough location (no GPS) - too rough to tell which site' : `Out punch: ${seg.workSiteOut || geoOut}`}>
       <ArrowRight size={10} /> {geoOut === 'out_of_fence' ? 'Out of Location' : geoOut === 'no_location' ? 'Out: No Location' : geoOut === 'location_off' ? 'Out: Location Off' : geoOut === 'no_site' ? 'Out: no site mapped' : geoOut === 'low_accuracy' ? 'Out: approx.' : (seg.workSiteOut || (geoOut === 'remote' ? 'Remote' : 'Out'))}
     </span>
   ) : null;
   let chip, title, style = { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 };
   if (geo === 'location_off') {
-    style = { ...style, color: '#b91c1c', fontWeight: 700 };
+    style = { ...style, color: 'var(--dk-red-ink, #b91c1c)', fontWeight: 700 };
     title = 'Location was turned off for Nexus in the browser - the person punched without sharing it.';
     chip = <><MapPinOff size={12} style={{ flexShrink: 0 }} /> <span className="loc-chip-text">Location Off</span>{outTail}</>;
   } else if (geo === 'no_location') {
-    style = { ...style, color: '#b91c1c', fontWeight: 700 };
+    style = { ...style, color: 'var(--dk-red-ink, #b91c1c)', fontWeight: 700 };
     title = 'No location was shared for this punch - the browser could not get one, or the person skipped it.';
     chip = <><MapPinOff size={12} style={{ flexShrink: 0 }} /> <span className="loc-chip-text">No Location</span>{outTail}</>;
   } else if (geo === 'out_of_fence') {
-    style = { ...style, color: '#b45309', fontWeight: 700 };
+    style = { ...style, color: 'var(--dk-amber-ink, #b45309)', fontWeight: 700 };
     title = outOfLocationHint(site, seg.distance);
     chip = <><MapPin size={12} style={{ flexShrink: 0 }} /> <span className="loc-chip-text">Out of Location</span>{outTail}</>;
   } else if (geo === 'no_site') {
     style = { ...style, color: 'var(--muted)' };
-    title = 'Location was shared, but none of their locations is on the map yet. Map it under Settings - Companies - Locations.';
+    title = 'Location was shared, but none of their locations is on the map yet. Map it under Settings > Locations.';
     chip = <><MapPin size={12} style={{ flexShrink: 0 }} /> <span className="loc-chip-text">No Site Mapped</span>{outTail}</>;
   } else if (geo === 'low_accuracy') {
     // A rough location (no GPS - a desktop's IP/Wi-Fi fix, worse than ±500 m) is
@@ -501,7 +501,7 @@ function SideAvatar({ name, email, photos, size = 24 }) {
   const initials = (name || email || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   if (photo) return <img src={photo} alt="" style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />;
   return (
-    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: Math.round(size * 0.4), fontWeight: 700 }}>
+    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: Math.round(size * 0.4), fontWeight: 700 }}>
       {initials}
     </span>
   );
@@ -562,7 +562,7 @@ function NoteCell({ date, note, onSave, locked, placeholder = 'Add a note', addL
     <button type="button" className="ts-note-btn" onClick={() => !locked && setEditing(true)} disabled={locked}
       title={saved ? `${saved}${who}` : (locked ? '' : placeholder)}
       style={{ background: 'none', border: 'none', padding: 0, cursor: locked ? 'default' : 'pointer', textAlign: 'left',
-        fontFamily: 'inherit', fontSize: 12, lineHeight: 1.35, color: saved ? 'var(--ink)' : 'var(--muted)', opacity: saved ? 1 : 0.6,
+        fontFamily: 'inherit', fontSize: 12, lineHeight: 1.35, color: saved ? 'var(--ink)' : 'var(--muted)', opacity: saved ? 1 : 0.85,
         width: '100%', maxWidth, overflow: 'hidden', whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', wordBreak: 'break-word' }}>
       {saved || (locked ? '-' : addLabel)}
     </button>
@@ -975,7 +975,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   })();
   const periodWhenMark = periodWhen && (
     <span data-testid="period-when" title={periodWhen === 'Current' ? 'This is the current pay period' : `Not the current pay period - this one is ${periodWhen === 'Previous' ? 'in the past' : 'ahead'}`}
-      style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', padding: '0 6px', color: periodWhen === 'Current' ? 'var(--wk-brand)' : 'var(--ink)' }}>{periodWhen}</span>
+      style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', padding: '0 6px', color: periodWhen === 'Current' ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>{periodWhen}</span>
   );
   const goToDate = (iso) => { setCustom(null); setPStart(anchorForStart(iso, isMonthly ? 'fixed' : 'hourly')); };
   // Computers only: the phone's day cards switch between two weeks.
@@ -1328,7 +1328,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         <InlineTime seg={r.seg} k="out" meta={pm[r.seg.outId]} showRaw={showRaw} locked={noEdit} onSaved={onTimeSaved} toastErr={toastErr} self={self} locateEmail={hourlyLocate} onLocate={() => setGeoMap(hourlyLocate)} day={r.ds} flash={!!r.seg.outId && flashPunch === r.seg.outId} />
         {(r.seg.flags || []).includes('auto_clock_out') && (
           <span title="Nexus closed this shift automatically - no clock-out was recorded. 0 paid hours until the real end time is set."
-            style={{ fontSize: 11, fontWeight: 800, color: '#b91c1c', background: 'rgba(185,28,28,0.1)', padding: '1px 7px', borderRadius: 6 }}>
+            style={{ fontSize: 11, fontWeight: 800, color: 'var(--dk-red-ink, #b91c1c)', background: 'rgba(185,28,28,0.1)', padding: '1px 7px', borderRadius: 6 }}>
             Auto
           </span>
         )}
@@ -1367,7 +1367,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         <span>
           {parts.map((x, i) => (
             <span key={i} style={{ marginRight: 10, display: 'inline-block' }}>
-              <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 9px', borderRadius: 999, background: 'rgba(124,58,237,0.12)', color: '#7c3aed', marginRight: 6 }}>{x.label}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 9px', borderRadius: 999, background: 'rgba(124,58,237,0.12)', color: 'var(--dk-purple-ink, #7c3aed)', marginRight: 6 }}>{x.label}</span>
               {x.text}{showPay && x.pay != null ? ` - ${fmtM(x.pay)}` : ''}
             </span>
           ))}
@@ -1386,7 +1386,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       )}
       {[['mealPremiumMin', 'mealPremiumPay', 'Meal Premium'], ['restPremiumMin', 'restPremiumPay', 'Rest Premium']]
         .filter(([m]) => r.d[m]).map(([, pay, label]) => (
-          <span key={label} style={{ marginRight: 10, color: '#2563eb' }}>{label}: 1 hour of pay{showPay ? ` (${fmtM(r.d[pay])})` : ''}</span>
+          <span key={label} style={{ marginRight: 10, color: 'var(--dk-blue-ink, #2563eb)' }}>{label}: 1 hour of pay{showPay ? ` (${fmtM(r.d[pay])})` : ''}</span>
         ))}
     </>
   );
@@ -1404,13 +1404,13 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   const hReq = (r, inGrid = false) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
       {!inGrid && <span style={{ fontWeight: 600, color: 'var(--ink)', minWidth: 70 }}><DayDate ds={r.ds} /></span>}
-      <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(180,83,9,0.16)', color: '#b45309', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(180,83,9,0.16)', color: 'var(--dk-amber-ink, #b45309)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
         <AlertTriangle size={10} /> Not Yet Approved
       </span>
-      <span style={{ color: '#b45309', fontWeight: 700 }}>
+      <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 700 }}>
         {r.req.action === 'remove' ? 'Remove a punch' : `Add ${PR_KIND_LABEL[r.req.punchKind] || r.req.punchKind}`}{r.req.action === 'add' && r.req.at ? ` at ${timeWords(r.req.at)}` : ''}{r.req.category ? ` as ${r.req.category}` : ''}
       </span>
-      {r.req.reason && <span style={{ color: '#b45309', fontStyle: 'italic' }}>{self ? 'Your reason' : (r.req.employeeName || 'Employee')}: “{r.req.reason}”</span>}
+      {r.req.reason && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontStyle: 'italic' }}>{self ? 'Your reason' : (r.req.employeeName || 'Employee')}: “{r.req.reason}”</span>}
       {r.req.createdAt && <span style={{ color: 'var(--muted)', fontSize: 11 }}>asked {formatDateTime(r.req.createdAt + (r.req.createdAt.endsWith('Z') ? '' : 'Z'))}</span>}
       <span style={{ flex: 1 }} />
       {self
@@ -1420,7 +1420,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
             <button onClick={() => decideReq(r.req.id, 'rejected')} title="Reject - the employee is notified"
               style={{ borderRadius: 999, padding: '3px 12px', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, border: '1px solid var(--wk-line2)', background: 'var(--card)', color: 'var(--ink)' }}>Reject</button>
             <button onClick={() => decideReq(r.req.id, 'approved')} title="Approve - adds this punch to the time sheet"
-              style={{ borderRadius: 999, padding: '3px 12px', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, border: 'none', background: 'hsl(var(--color-green))', color: '#fff' }}>Approve</button>
+              style={{ borderRadius: 999, padding: '3px 12px', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, border: 'none', background: 'hsl(var(--color-green-solid))', color: '#fff' }}>Approve</button>
           </span>
         )}
     </div>
@@ -1501,9 +1501,9 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         style={{ fontSize: 11, fontWeight: 700, padding: '2px 9px', borderRadius: 999, background: st.bg, color: st.fg, whiteSpace: 'nowrap' }}>{st.label}</span>
     );
   };
-  const fxEffect = (fd) => fd.deduct ? <span style={{ color: '#b91c1c', fontWeight: 700 }}>−{fmtM(fd.deduct)}</span>
-    : fd.bonus ? <span style={{ color: 'var(--wk-brand)', fontWeight: 700 }}>+{fmtM(fd.bonus)}</span>
-    : (icp && fd.extraPay) ? <span style={{ color: 'var(--wk-brand)', fontWeight: 700 }}>+{fmtM(fd.extraPay)}</span>
+  const fxEffect = (fd) => fd.deduct ? <span style={{ color: 'var(--dk-red-ink, #b91c1c)', fontWeight: 700 }}>−{fmtM(fd.deduct)}</span>
+    : fd.bonus ? <span style={{ color: 'var(--wk-brand-ink)', fontWeight: 700 }}>+{fmtM(fd.bonus)}</span>
+    : (icp && fd.extraPay) ? <span style={{ color: 'var(--wk-brand-ink)', fontWeight: 700 }}>+{fmtM(fd.extraPay)}</span>
     : <span style={{ color: 'var(--muted)' }}>no change</span>;
   // `show` false = a later row of the day: the cells stay, empty.
   const fxMid = (ds, show = true) => {
@@ -1675,17 +1675,17 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
               className={`pr-dcard${leave ? ' pr-dcard-leave' : ''}${worked.length ? '' : ' pr-dcard-empty'}${flashDay === ds ? ' ts-flash-t' : ''}`}
               style={miss ? { boxShadow: 'inset 3px 0 0 #b91c1c, var(--wk-shadow)' } : undefined}>
               <div className="pr-dcard-head">
-                <span className="pr-dcard-date" style={{ color: leave ? '#7c3aed' : undefined }}><DateCell ds={ds} /></span>
+                <span className="pr-dcard-date" style={{ color: leave ? 'var(--dk-purple-ink, #7c3aed)' : undefined }}><DateCell ds={ds} /></span>
                 {isFixed && fxPill(fxByDate[ds])}
                 {inline && <span className="pr-dcard-inline-note">{noteCell}</span>}
                 <span style={{ flex: 1 }} />
                 {inline && <WorkLogButton onClick={() => setWorkLogDay(ds)} title={`View the Work Log for ${dow(ds)}`} />}
                 {worked.length > 0 ? (
                   <span className="pr-dcard-total">
-                    {miss ? <span style={{ color: '#b91c1c', fontSize: 13 }}>Missing Out</span> : (
+                    {miss ? <span style={{ color: 'var(--dk-red-ink, #b91c1c)', fontSize: 13 }}>Missing Out</span> : (
                       <>
                         {(otMin > 0 || dtMin > 0) && (
-                          <span style={{ color: dtMin ? '#b91c1c' : '#b45309', fontWeight: 700, fontSize: 12, background: 'rgba(180,83,9,0.1)', padding: '1px 7px', borderRadius: 999 }}>
+                          <span style={{ color: dtMin ? 'var(--dk-red-ink, #b91c1c)' : 'var(--dk-amber-ink, #b45309)', fontWeight: 700, fontSize: 12, background: 'rgba(180,83,9,0.1)', padding: '1px 7px', borderRadius: 999 }}>
                             OT {otText(otMin, dtMin)}
                           </span>
                         )}
@@ -1732,7 +1732,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
                         {shiftEnd && (head.base.category || head.seg.payClass || head.base.deductedMin > 0 || head.base.workSite || head.base.geo || head.base.geoOut) && (!(head.sameCat && head.sameLoc) || head.base.deductedMin > 0) && (
                           <div className="pr-dcard-meta" style={{ padding: '2px 0 4px' }}>
                             {(head.base.category || head.seg.payClass) && !head.sameCat && <span>{hCategory(head)}</span>}
-                            {head.base.deductedMin > 0 && <span style={{ color: '#b45309', fontWeight: 700 }}>−{head.base.deductedMin}m deducted</span>}
+                            {head.base.deductedMin > 0 && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 700 }}>−{head.base.deductedMin}m deducted</span>}
                             {!head.sameLoc && <LocCell seg={head.base} onOpen={(seg) => openGeo(seg, ds)} />}
                           </div>
                         )}
@@ -1935,12 +1935,12 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         const sel = p.email === email;
         return (
           <button key={p.email} onClick={() => setEmail(p.email)} aria-current={sel ? 'true' : undefined}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left', padding: '8px 12px', border: 'none', borderTop: '1px solid var(--line)', cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: 13, background: sel ? 'var(--wk-brand-tint)' : 'transparent', fontWeight: sel ? 700 : 500, color: sel ? 'var(--wk-brand)' : 'var(--ink)' }}>
+            style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left', padding: '8px 12px', border: 'none', borderTop: '1px solid var(--line)', cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: 13, background: sel ? 'var(--wk-brand-tint)' : 'transparent', fontWeight: sel ? 700 : 500, color: sel ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>
             <SideAvatar name={p.name} email={p.email} photos={photos} />
             <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
             <ReviewMark status={p.review} />
-            <span style={{ width: 16, textAlign: 'center', color: '#b91c1c', fontWeight: 800 }} title={p.missing ? `${p.missing} missing punch${p.missing === 1 ? '' : 'es'}` : undefined}>{p.missing || ''}</span>
-            <span style={{ width: 22, textAlign: 'right', color: '#b45309', fontWeight: 800 }} title={p.exceptions ? `${p.exceptions} exception${p.exceptions === 1 ? '' : 's'}` : undefined}>{p.exceptions || ''}</span>
+            <span style={{ width: 16, textAlign: 'center', color: 'var(--dk-red-ink, #b91c1c)', fontWeight: 800 }} title={p.missing ? `${p.missing} missing punch${p.missing === 1 ? '' : 'es'}` : undefined}>{p.missing || ''}</span>
+            <span style={{ width: 22, textAlign: 'right', color: 'var(--dk-amber-ink, #b45309)', fontWeight: 800 }} title={p.exceptions ? `${p.exceptions} exception${p.exceptions === 1 ? '' : 's'}` : undefined}>{p.exceptions || ''}</span>
           </button>
         );
       })}
@@ -2076,10 +2076,10 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         <td colSpan={cols - 1} style={style}>{content}</td>
       </tr>
     );
-    if (r.type === 'auto') return line(hAuto(), { color: '#b91c1c', fontWeight: 600 });
-    if (r.type === 'meal') return line(hMeal(r), { color: '#b45309', fontWeight: 600 });
-    if (r.type === 'premium') return line(hPremium(r), { color: '#6d28d9', fontWeight: 600 });
-    if (r.type === 'holiday') return line(<>{holidayTag(r)}{holidayWords(r, r.worked)}</>, { color: '#2563eb', fontWeight: 600 });
+    if (r.type === 'auto') return line(hAuto(), { color: 'var(--dk-red-ink, #b91c1c)', fontWeight: 600 });
+    if (r.type === 'meal') return line(hMeal(r), { color: 'var(--dk-amber-ink, #b45309)', fontWeight: 600 });
+    if (r.type === 'premium') return line(hPremium(r), { color: 'var(--dk-purple-ink, #6d28d9)', fontWeight: 600 });
+    if (r.type === 'holiday') return line(<>{holidayTag(r)}{holidayWords(r, r.worked)}</>, { color: 'var(--dk-blue-ink, #2563eb)', fontWeight: 600 });
     if (r.type === 'note') return hasNote(r) ? line(hNote(r)) : null;
     if (r.type === 'req') return (
       <tr key={i} className={`ts-req${flash}`} data-ts-day={r.ds}>
@@ -2235,10 +2235,10 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     : '';
   const fixedFacts = () => (
     <>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 10px', borderRadius: 999, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand)', fontWeight: 700 }}>{data.contractor ? 'Fixed fee' : 'Fixed salary'}</span>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 10px', borderRadius: 999, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontWeight: 700 }}>{data.contractor ? 'Fixed fee' : 'Fixed salary'}</span>
       {showPay && <span title="Set on the Pay & Benefits tab of this person's profile"><strong style={{ color: 'var(--ink)' }}>{data.contractor ? 'Monthly fee' : 'Salary'}:</strong> {fmtM(data.monthlySalary)}/mo{biweekly ? ', paid bi-weekly' : ''}</span>}
       {showPay && fixedSplit && (
-        <span title="The salary changed inside this period - each day is paid at the salary in effect that day" style={{ color: 'var(--wk-brand)', fontWeight: 600 }}>{fixedSplit}</span>
+        <span title="The salary changed inside this period - each day is paid at the salary in effect that day" style={{ color: 'var(--wk-brand-ink)', fontWeight: 600 }}>{fixedSplit}</span>
       )}
       {showPay && <span title="Monthly salary x 12, divided by the working days in this calendar year (days minus Saturdays and Sundays; company holidays stay in)">
         <strong style={{ color: 'var(--ink)' }}>Daily:</strong> {fmtM(data.dailyRate)} (annual / {data.workingDaysInYear || T?.workingDaysInYear || 261} working days)
@@ -2356,7 +2356,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
           </span>
           )}
           {showPay && !isFixed && rateSplitText(data.rateSplits, 'rate', v => `${fmtM(v)}/hr`) && (
-            <span title="The rate changed inside this period - each day is paid at the rate in effect that day" style={{ color: 'var(--wk-brand)', fontWeight: 600 }}>
+            <span title="The rate changed inside this period - each day is paid at the rate in effect that day" style={{ color: 'var(--wk-brand-ink)', fontWeight: 600 }}>
               {rateSplitText(data.rateSplits, 'rate', v => `${fmtM(v)}/hr`)}
             </span>
           )}
@@ -2374,7 +2374,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
           {/* One line of facts (Neil, Oct 28 2026: less chunky): the missing
               rate and the how-to-change hint sit here, not in boxes of their own. */}
           {showPay && !data.rateSet && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#b45309' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--dk-amber-ink, #b45309)' }}>
               <AlertTriangle size={12} /> {isFixed ? `No salary set - set it on this person's Pay & Benefits tab. Pay shows ${fmtM(0)} until then.`
                 : `No pay rate set - wages show ${fmtM(0)} until ${self ? 'HR sets one' : 'you set one'}`}
             </span>
@@ -2396,7 +2396,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         {/* Changed since the approval: which days moved, before and after. */}
         {changed.length > 0 && (
           <div className="ts-changed" role="note" data-testid="ts-changed">
-            <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--wk-brand)' }} />
+            <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--wk-brand-ink)' }} />
             <span>
               <b>{self ? 'Changed since your manager approved it' : 'Changed since it was approved'}{data.review?.changedSince ? ` on ${formatDate(data.review.changedSince)}` : ''}:</b>{' '}
               {changed.map((c, ci) => (
@@ -2407,7 +2407,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         )}
         {custom && (
           <div className="ts-changed" role="note" data-testid="ts-range-note">
-            <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--wk-brand)' }} />
+            <Info size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--wk-brand-ink)' }} />
             <span style={{ flex: 1 }}>Showing a custom range ({dates.length} days). Approving and signing happen on a pay period.</span>
             <button type="button" onClick={() => setCustom(null)}>Back to Pay Period</button>
           </div>
@@ -2929,7 +2929,7 @@ function InlineTime({ seg, k, meta, showRaw, locked, onSaved, toastErr, self, lo
           {/* Entered or changed by hand reads bold, as on SwipeClock; on the
               manager / HR card a time HR entered or changed is blue (punchMeta.byHr). */}
           <span className={!self ? (meta?.byHr ? 'pt-time-hr' : meta?.clock ? 'pt-time-clock' : undefined) : undefined}
-            style={{ color: self && id ? 'var(--wk-brand)' : undefined, fontWeight: (meta?.manual || meta?.adjustedAt) ? 800 : self && id ? 600 : undefined }}>
+            style={{ color: self && id ? 'var(--wk-brand-ink)' : undefined, fontWeight: (meta?.manual || meta?.adjustedAt) ? 800 : self && id ? 600 : undefined }}>
             <TimeText iso={rounded} day={day} />
           </span>
         </button>
@@ -2937,7 +2937,7 @@ function InlineTime({ seg, k, meta, showRaw, locked, onSaved, toastErr, self, lo
         {!isPending && adjustNote && (
           /* This punch time was changed - hover the info dot for the reason on record. */
           <span title={`Time changed: ${adjustNote}`} aria-label={`Time changed: ${adjustNote}`}
-            style={{ display: 'inline-flex', color: '#b45309', cursor: 'help', flexShrink: 0, alignSelf: 'center' }}>
+            style={{ display: 'inline-flex', color: 'var(--dk-amber-ink, #b45309)', cursor: 'help', flexShrink: 0, alignSelf: 'center' }}>
             <Info size={12} />
           </span>
         )}
@@ -2953,7 +2953,7 @@ function InlineTime({ seg, k, meta, showRaw, locked, onSaved, toastErr, self, lo
             <>
               <button type="button" title="Approve this time" aria-label="Approve this edited time" style={{ ...mini, color: 'hsl(var(--color-green))' }}
                 onClick={async () => { try { await api.timePunchEditDecide(punchId, { status: 'approved' }); onSaved?.(punchId); } catch (e) { toastErr?.(e?.message || 'Could not approve.'); } }}>&#10003;</button>
-              <button type="button" title="Reject this time" aria-label="Reject this edited time" style={{ ...mini, color: '#b91c1c' }}
+              <button type="button" title="Reject this time" aria-label="Reject this edited time" style={{ ...mini, color: 'var(--dk-red-ink, #b91c1c)' }}
                 onClick={async () => { const note = await dialog.prompt('', { title: 'Reject edit', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true }); if (note === null) return; try { await api.timePunchEditDecide(punchId, { status: 'rejected', note: note || '' }); onSaved?.(punchId); } catch (e) { toastErr?.(e?.message || 'Could not reject.'); } }}>&#10007;</button>
             </>
           )}
@@ -2986,7 +2986,7 @@ function addMinutesInput(v, m) {
 const BREAK_REASONS_SELF = ['Forgot to punch back in', 'A customer came in', 'Took a call', "It didn't record"];
 const BREAK_REASONS_MANAGER = ['Confirmed with the employee', 'Forgot to punch back in', 'A customer came in'];
 const QUICK_CHIP = { fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 999, border: '1px solid var(--wk-line2)', background: 'var(--card)', color: 'var(--ink)', cursor: 'pointer', fontFamily: 'inherit' };
-const QUICK_CHIP_ON = { borderColor: 'var(--wk-brand)', color: 'var(--wk-brand)', background: 'hsla(var(--color-green),0.08)' };
+const QUICK_CHIP_ON = { borderColor: 'var(--wk-brand)', color: 'var(--wk-brand-ink)', background: 'hsla(var(--color-green),0.08)' };
 
 export function BreakFixModal({ day, email = '', self = true, busy, setBusy, onDone, onClose, toastOk, toastErr }) {
   // A break the day's clock-out closed (implicit) is one whose END never landed -
@@ -3110,7 +3110,7 @@ export function BreakFixModal({ day, email = '', self = true, busy, setBusy, onD
         </div>
         <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14 }}>{new Date(day.date + 'T00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
         {unended && !isDelete && (
-          <div style={{ fontSize: 12, lineHeight: 1.55, color: '#b45309', background: 'rgba(180,83,9,0.09)', border: '1px solid rgba(180,83,9,0.25)', borderRadius: 10, padding: '9px 12px', marginBottom: 12 }}>
+          <div style={{ fontSize: 12, lineHeight: 1.55, color: 'var(--dk-amber-ink, #b45309)', background: 'rgba(180,83,9,0.09)', border: '1px solid rgba(180,83,9,0.25)', borderRadius: 10, padding: '9px 12px', marginBottom: 12 }}>
             {self ? 'Your' : 'The'} break started at {t12(unended.start)} and was never ended, so the clock-out closed it
             and all {hhmm(unended.min)} of it counts as unpaid break. Set the time {self ? 'you' : 'they'} actually came back.
           </div>
@@ -3519,7 +3519,7 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
           )}
         </div>
         {err && (
-          <div role="alert" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 9, background: 'rgba(185,28,28,0.08)', border: '1px solid rgba(185,28,28,0.3)', color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>
+          <div role="alert" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 9, background: 'rgba(185,28,28,0.08)', border: '1px solid rgba(185,28,28,0.3)', color: 'var(--dk-red-ink, #b91c1c)', fontSize: 13, fontWeight: 600 }}>
             {err}
           </div>
         )}
@@ -3528,9 +3528,9 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
           onUseSuggestion={(w) => { if (w.index === 0) setInAt(w.suggest); else setOutAt(w.suggest); }}
           onConfirm={() => save({ confirmLong: true })} />
         <div style={{ display: 'flex', gap: 12, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-          {!self && seg?.inId && <button onClick={removeIn} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: '#b91c1c', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete In-Punch</button>}
-          {!self && seg?.outId && <button onClick={removeOut} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: '#b91c1c', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete Out-Punch</button>}
-          {!self && seg?.inId && seg?.outId && <button onClick={removePair} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: '#b91c1c', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete Both</button>}
+          {!self && seg?.inId && <button onClick={removeIn} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--dk-red-ink, #b91c1c)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete In-Punch</button>}
+          {!self && seg?.outId && <button onClick={removeOut} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--dk-red-ink, #b91c1c)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete Out-Punch</button>}
+          {!self && seg?.inId && seg?.outId && <button onClick={removePair} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--dk-red-ink, #b91c1c)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete Both</button>}
           <div style={{ flex: 1 }} />
           <button className="secondary-btn" onClick={onClose}>Cancel</button>
           <button className="primary-btn" onClick={save} disabled={busy}>{busy ? '…' : self ? 'Send Request' : isBreak ? 'Add Break' : 'Save'}</button>

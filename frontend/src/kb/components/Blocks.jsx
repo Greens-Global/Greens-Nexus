@@ -149,7 +149,7 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
         return (
           <div key={key} className="kb-embed" role="link" tabIndex={0} onClick={() => (onOpenPage ? onOpenPage(id) : goKb('page', id))}
                onKeyDown={(ev) => { if (ev.key === 'Enter') (onOpenPage ? onOpenPage(id) : goKb('page', id)); }}>
-            <BookOpen size={18} style={{ color: 'var(--kb-green)', flex: '0 0 auto' }} />
+            <BookOpen size={18} style={{ color: 'var(--kb-green-ink)', flex: '0 0 auto' }} />
             <span className="kb-grow"><span className="kb-title" style={{ display: 'block' }}>{title}</span>
               <span className="kb-meta">{e?.code ? `${e.code} · ` : ''}{e?.summary || 'Open this page'}</span></span>
           </div>

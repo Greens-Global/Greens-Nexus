@@ -22,7 +22,7 @@ import { cloudWords, realMonths, trailingMonths } from './reviewFeed'
 // waiting for a reply, the last 12 months of ratings, and what customers
 // wrote lately. A cloud word searches the
 // review list below (GbpTab holds that search).
-export default function ReputationOverview({ reviews, locationNames = [], activeWord, onSelectWord }) {
+export default function ReputationOverview({ reviews, locationNames = [], activeWord, onSelectWord, onPickReview }) {
   const [selectedStat, setSelectedStat] = useState(null)
   const months = useMemo(() => realMonths(), [])
 
@@ -50,20 +50,19 @@ export default function ReputationOverview({ reviews, locationNames = [], active
   return (
     <div className="mktg-stack" style={{ display: 'grid', gridTemplateColumns: 'repeat(12,minmax(0,1fr))', gap: 16, alignItems: 'start', marginBottom: 16 }}>
       <div style={{ gridColumn: 'span 9', minWidth: 0 }}>
-        <div className="mktg-cols-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 12, marginBottom: 16 }}>
-          <StatCards
-            overallRating={lifetime.overallRating}
-            prevOverallRating={lifetimePrev.overallRating || lifetime.overallRating}
-            totalReviews={lifetime.totalReviews}
-            prevTotalReviews={lifetimePrev.totalReviews}
-            newReviews={monthStats.newReviews}
-            prevNewReviews={prevMonthStats.newReviews}
-            newReviewsLabel={`same days in ${formatMonthLabel(months.previous.start)}`}
-            pending={pendingReviews.length}
-            previousMonthLabel={formatMonthLabel(months.previous.start)}
-            onSelectStat={(key, label) => setSelectedStat({ key, label })}
-          />
-        </div>
+        <StatCards
+          overallRating={lifetime.overallRating}
+          prevOverallRating={lifetimePrev.overallRating || lifetime.overallRating}
+          totalReviews={lifetime.totalReviews}
+          prevTotalReviews={lifetimePrev.totalReviews}
+          newReviews={monthStats.newReviews}
+          prevNewReviews={prevMonthStats.newReviews}
+          newReviewsLabel={`same days in ${formatMonthLabel(months.previous.start)}`}
+          pending={pendingReviews.length}
+          sentiment={sentiment}
+          previousMonthLabel={formatMonthLabel(months.previous.start)}
+          onSelectStat={(key, label) => setSelectedStat({ key, label })}
+        />
         <WordCloudCard
           words={cloud.words}
           activeWord={activeWord || null}
@@ -84,6 +83,7 @@ export default function ReputationOverview({ reviews, locationNames = [], active
           reviewsInMonth={inMonth}
           pendingReviews={pendingReviews}
           sourceSummary={sources}
+          onPickReview={onPickReview && ((r) => { setSelectedStat(null); onPickReview(r) })}
           onClose={() => setSelectedStat(null)}
         />
       )}

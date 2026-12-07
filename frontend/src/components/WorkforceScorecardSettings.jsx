@@ -150,7 +150,7 @@ export default function WorkforceScorecardSettings({ toastOk, toastErr }) {
       <div className="scroll-tabs" style={{ display: 'flex', gap: 4, marginBottom: 18, borderBottom: `1px solid ${NX.border}` }}>
         {[['settings', 'Settings'], ['recipients', 'Recipients'], ['log', 'Delivery Log']].map(([k, lab]) => (
           <button key={k} onClick={() => setTab(k)} style={{ ...btn('ghost'), fontSize: 13, fontWeight: 600, padding: '8px 12px', borderRadius: 0,
-            color: tab === k ? NX.blue : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}` }}>{lab}</button>
+            color: tab === k ? NX.blueInk : NX.dim, borderBottom: `2px solid ${tab === k ? NX.blue : 'transparent'}` }}>{lab}</button>
         ))}
       </div>
 
@@ -159,7 +159,7 @@ export default function WorkforceScorecardSettings({ toastOk, toastErr }) {
       {tab === 'settings' && (
       <>
       {notice && (
-        <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.red }}>{notice.text}</div>
+        <div role="status" style={{ fontSize: 13, fontWeight: 600, marginBottom: 12, color: notice.ok ? 'var(--nx-tag-green-fg)' : NX.redInk }}>{notice.text}</div>
       )}
       <div style={{ marginBottom: 16 }}>
         <label style={fieldLabel}>Mode</label>
@@ -252,7 +252,7 @@ export default function WorkforceScorecardSettings({ toastOk, toastErr }) {
                   return (
                     <button key={d} type="button" aria-pressed={on} title={d} onClick={() => setDays(code, on ? days.filter((x) => x !== i + 1) : [...days, i + 1].sort())}
                       style={{ ...btn('ghost'), width: 32, minHeight: 28, padding: 0, justifyContent: 'center', fontSize: 12, fontWeight: 700,
-                        border: `1px solid ${on ? NX.blue : NX.border}`, color: on ? NX.blue : NX.dim, background: on ? 'var(--wk-brand-tint)' : 'transparent' }}>
+                        border: `1px solid ${on ? NX.blue : NX.border}`, color: on ? NX.blueInk : NX.dim, background: on ? 'var(--wk-brand-tint)' : 'transparent' }}>
                       {d.slice(0, 2)}
                     </button>
                   );
@@ -304,7 +304,7 @@ export default function WorkforceScorecardSettings({ toastOk, toastErr }) {
         </div>
       )}
 
-      {err && <div style={{ fontSize: 13, color: NX.red, marginTop: 12 }}>{err}</div>}
+      {err && <div style={{ fontSize: 13, color: NX.redInk, marginTop: 12 }}>{err}</div>}
       <SaveRow dirty={dirty} busy={saving} onSave={save} onDiscard={() => { reset(); setErr(''); }}
         note="Saves the hours, the scoring thresholds and the lists. Working days save as you click them." />
       </div>
@@ -366,7 +366,7 @@ function TestSend({ testRecipients }) {
         Builds this manager's real scorecard for the last full week and sends it to {testRecipients.length ? testRecipients.join(', ') : 'you'}, whatever
         the mode or day. The manager must already hold the grant. Nothing is logged and nobody else is emailed.
       </div>
-      {result && <div role="status" style={{ fontSize: 13, marginTop: 8, fontWeight: 600, color: result.ok ? 'var(--nx-tag-green-fg)' : NX.red }}>{result.text}</div>}
+      {result && <div role="status" style={{ fontSize: 13, marginTop: 8, fontWeight: 600, color: result.ok ? 'var(--nx-tag-green-fg)' : NX.redInk }}>{result.text}</div>}
     </div>
   );
 }
@@ -381,7 +381,7 @@ function Recipients() {
       <div style={{ fontSize: 13, color: NX.dim, marginBottom: 10 }}>
         Who the next send goes to, and what each one covers. Change it by granting or removing Workforce Scorecard on a job role or access group, or with the company-wide list in Settings.
       </div>
-      {err && <div style={{ fontSize: 13, color: NX.red, marginBottom: 8 }}>{err}</div>}
+      {err && <div style={{ fontSize: 13, color: NX.redInk, marginBottom: 8 }}>{err}</div>}
       {rows.length === 0 ? (
         <div style={{ fontSize: 13, color: NX.dim, padding: 16, textAlign: 'center' }}>Nobody holds the Workforce Scorecard grant yet.</div>
       ) : (
@@ -390,7 +390,7 @@ function Recipients() {
             <div key={r.email} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderBottom: `1px solid ${NX.border2}`, fontSize: 13, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600, minWidth: 140 }}>{r.name}</span>
               <span style={{ flex: 1, color: NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.email}</span>
-              <span style={{ color: r.scope === 'all' || r.scope === 'company' ? NX.blue : NX.dim, fontWeight: 600 }}>
+              <span style={{ color: r.scope === 'all' || r.scope === 'company' ? NX.blueInk : NX.dim, fontWeight: 600 }}>
                 {r.scope === 'all' ? 'Whole company'
                   : r.scope === 'company' ? `Their companies (${r.peopleInScope} ${r.peopleInScope === 1 ? 'person' : 'people'})`
                   : `${r.scope === 'line' ? 'Whole reporting line' : 'Direct reports'} (${r.peopleInScope} ${r.peopleInScope === 1 ? 'person' : 'people'})`}
@@ -461,7 +461,7 @@ function DeliveryLog() {
         <input value={emailFilter} onChange={(e) => setEmailFilter(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { setOffset(0); load(); } }}
           placeholder="Filter by manager email…" style={{ ...inputStyle, width: 260, maxWidth: '100%' }} />
         <button style={btn('ghost')} onClick={() => { setOffset(0); load(); }} title="Refresh" aria-label="Refresh"><RefreshCw size={14} /></button>
-        {err && <span style={{ fontSize: 13, color: NX.red }}>{err}</span>}
+        {err && <span style={{ fontSize: 13, color: NX.redInk }}>{err}</span>}
         {note && <span role="status" style={{ fontSize: 13, color: 'var(--nx-tag-green-fg)', fontWeight: 600 }}>{note}</span>}
       </div>
       {rows === null ? <LoadingState compact /> : rows.length === 0 ? (

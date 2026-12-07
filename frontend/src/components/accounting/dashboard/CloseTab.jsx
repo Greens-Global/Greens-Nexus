@@ -93,7 +93,7 @@ export default function CloseTab({ canEdit, meName = '' }) {
             right={canEdit && state?.status === 'Closed' && !history.some((h) => h.period === period) ? <button type="button" className="secondary-btn" style={{ fontSize: 11, padding: '2px 8px' }} onClick={recordDay}>Record Close Day {state.dayN}</button> : null}>
             {isLoading || !state ? <LoadingBox failed={failed} /> : !state.n ? <EmptyBox title="No close plan yet" body="Add the checklist under Tools > Reference Data, Close Checklist. A default plan is seeded for new companies." setUp={['data', 'Tools > Reference Data']} /> : (
               <>
-                <Lines data={paceData} xKey="label" height={170} count series={[{ key: 'planned', label: 'Planned Pace', color: '#0998c3', dashed: true }, { key: 'actual', label: 'Completed', color: 'var(--wk-brand, #2b45e1)' }]} />
+                <Lines data={paceData} xKey="label" height={170} count series={[{ key: 'planned', label: 'Planned Pace', color: '#0998c3', dashed: true }, { key: 'actual', label: 'Completed', color: 'var(--wk-brand-ink, #2b45e1)' }]} />
                 <Footnote>Business day since period end (0 to 12). Target day {TARGET_CLOSE_DAY}.</Footnote>
               </>
             )}
@@ -175,7 +175,7 @@ export default function CloseTab({ canEdit, meName = '' }) {
           <Panel title="Days to Close · Last Six Months" style={col(6)}>
             {!last6.length ? <EmptyBox title="No close history yet" body="When a month reaches Closed, record its close day and it charts here." /> : (
               <>
-                <ColoredBars data={last6.map((h) => ({ label: monthLabel(h.period), value: h.closed_day, color: h.closed_day <= TARGET_CLOSE_DAY ? 'var(--wk-brand, #2b45e1)' : WARN }))} height={150} valueLabel={(v) => `Day ${v}`} />
+                <ColoredBars data={last6.map((h) => ({ label: monthLabel(h.period), value: h.closed_day, color: h.closed_day <= TARGET_CLOSE_DAY ? 'var(--wk-brand-ink, #2b45e1)' : WARN }))} height={150} valueLabel={(v) => `Day ${v}`} />
                 <Footnote>Target is business day {TARGET_CLOSE_DAY}. Months in the brand color closed by the target{last6.some((h) => h.closed_day > TARGET_CLOSE_DAY) ? <>; <span style={{ color: WARN }}><WarnMark size={11} />the others closed late</span></> : null}.</Footnote>
               </>
             )}

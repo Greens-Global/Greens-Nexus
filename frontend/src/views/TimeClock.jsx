@@ -152,7 +152,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-clock--in .wd-clock-main { background: radial-gradient(circle at 16% 50%, color-mix(in srgb, var(--wk-brand) 8%, transparent) 0, transparent 60%); }
     .wd-clock--break .wd-clock-main { background: radial-gradient(circle at 16% 50%, rgba(180,83,9,.08) 0, transparent 60%); }
     .wd-state { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
-    .wd-state--in { color: var(--wk-brand); background: color-mix(in srgb, var(--wk-brand) 12%, transparent); }
+    .wd-state--in { color: var(--wk-brand-ink); background: color-mix(in srgb, var(--wk-brand) 12%, transparent); }
     .wd-state--break { color: #b45309; background: rgba(180,83,9,.1); }
     .wd-state--out { color: var(--muted); background: var(--mist); }
     .wd-since { margin-top: 6px; font-size: 13px; color: var(--muted); }
@@ -164,14 +164,14 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-clock-side { padding: 14px 22px 16px; border-left: 1px solid var(--line); background: var(--wk-hover); display: flex; flex-direction: column; min-width: 0; }
     .wd-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: none; }
     .wd-side-head > span:first-child { color: var(--ink); font-size: 13px; font-weight: 600; }
-    .wd-link, .wd-flag { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--wk-brand); }
+    .wd-link, .wd-flag { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--wk-brand-ink); }
     .wd-flag { color: #b45309; font-weight: 700; }
     .wd-empty { font-size: 13px; color: var(--muted); padding: 8px 0 2px; }
     .wd-hp-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .wd-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--card); border: 1px solid var(--wk-line2); }
     .wd-seg button { border: none; background: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
     .wd-seg button:hover { color: var(--ink); }
-    .wd-seg button.on { background: color-mix(in srgb, var(--wk-brand) 12%, transparent); color: var(--wk-brand); }
+    .wd-seg button.on { background: color-mix(in srgb, var(--wk-brand) 12%, transparent); color: var(--wk-brand-ink); }
     .wd-seg button:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 1px; }
     .wd-hp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 14px 0 12px; }
     .wd-hp-total { font-size: 32px; font-weight: 800; color: var(--ink); letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -196,7 +196,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-bars-x { display: flex; gap: 8px; margin-top: 6px; }
     .wd-bars-x span { flex: 1; min-width: 0; text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; }
     .wd-bars-x b { display: block; font-weight: 500; font-size: 11px; color: var(--wk-faint); }
-    .wd-bars-x span.is-today, .wd-bars-x span.is-today b { color: var(--wk-brand); font-weight: 800; }
+    .wd-bars-x span.is-today, .wd-bars-x span.is-today b { color: var(--wk-brand-ink); font-weight: 800; }
     .wd-metric { background: var(--card); border: 1px solid var(--wk-line2); border-radius: 10px; padding: 8px 11px; min-width: 0; }
     .wd-metric-l { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .wd-metric-v { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -217,7 +217,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .wd-actions .wd-askhr-sub { font-size: 12px; margin-top: 1px; }
     .wd-actions .wd-askhr-cta { display: none; }
     .wd-actions .wd-askhr-go { margin-left: auto; flex-shrink: 0; color: var(--muted); transition: transform .15s ease, color .15s ease; }
-    .wd-actions .wd-askhr:hover .wd-askhr-go { color: var(--wk-brand, #2b45e1); transform: translateX(2px); }
+    .wd-actions .wd-askhr:hover .wd-askhr-go { color: var(--wk-brand-ink, #2b45e1); transform: translateX(2px); }
     @media (max-width: 1000px) { .wd-actions { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 600px) { .wd-actions { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
     /* Ask HR tile (Oct 15 2026): a light echo of the hero's gradient so it reads
@@ -230,7 +230,7 @@ if (typeof document !== 'undefined' && !document.getElementById('ts-anim')) {
     .dk-stat.wd-stat.wd-askhr:hover { border-color: rgba(43, 69, 225, .35); box-shadow: 0 10px 24px rgba(43, 69, 225, .18); transform: translateY(-1px); }
     .wd-askhr-badge { position: relative; flex-shrink: 0; width: 38px; height: 38px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
       color: #fff; background: linear-gradient(135deg, #4256e8, #16a34a); box-shadow: 0 4px 12px rgba(43, 69, 225, .30); }
-    .wd-askhr-dot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: hsl(var(--color-red)); box-shadow: 0 0 0 2px var(--card); }
+    .wd-askhr-dot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: hsl(var(--color-red-solid)); box-shadow: 0 0 0 2px var(--card); }
     .wd-askhr-title { display: block; font-size: 15px; font-weight: 800; color: var(--ink); letter-spacing: -.01em; }
     .wd-askhr-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .wd-askhr-sub--new { color: hsl(var(--color-red)); font-weight: 700; }
@@ -514,7 +514,7 @@ function GeoChip({ p }) {
       <MapPin size={12} /> at {p.workSiteName || 'site'}
     </span>);
   if (p.geoStatus === 'out_of_fence') return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: '#b45309' }}
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)' }}
       title={`Not inside any of your company's locations${p.workSiteName ? ` (nearest: ${p.workSiteName}, ${formatDistance(p.distanceM)} away)` : ''}. Recorded and flagged for review - this never blocks your punch.`}>
       <AlertTriangle size={12} /> Out of Location · Flagged for Review
     </span>);
@@ -1345,8 +1345,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     <div className="wd-clock-wrap" style={{ marginBottom: 18 }}>
       {showLongBanner && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12, padding: '12px 16px', borderRadius: 12, background: 'rgba(180,83,9,0.09)', border: '1.5px solid rgba(180,83,9,0.4)' }}>
-          <AlertTriangle size={17} style={{ color: '#b45309', flexShrink: 0 }} />
-          <span style={{ fontSize: 13, fontWeight: 600, color: '#b45309', flex: 1, minWidth: 220 }}>
+          <AlertTriangle size={17} style={{ color: 'var(--dk-amber-ink, #b45309)', flexShrink: 0 }} />
+          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--dk-amber-ink, #b45309)', flex: 1, minWidth: 220 }}>
             You've been clocked in for {Math.floor(sessionHours)} hours - still working, or did you forget to punch out?
           </span>
           <button className="secondary-btn" style={{ fontSize: 12 }}
@@ -1400,7 +1400,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                 {onBreak && (
                   <div style={{ display: 'inline-flex', alignSelf: 'flex-start', alignItems: 'center', gap: 7, padding: '7px 13px', borderRadius: 10,
                     background: showAllowance && breakLeftMin < 0 ? 'hsla(var(--color-red),0.1)' : 'rgba(180,83,9,0.09)',
-                    color: showAllowance && breakLeftMin < 0 ? 'hsl(var(--color-red))' : '#b45309', fontSize: 13, fontWeight: 700 }}>
+                    color: showAllowance && breakLeftMin < 0 ? 'hsl(var(--color-red))' : 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700 }}>
                     <Coffee size={14} />
                     {!showAllowance
                       ? `On break for ${breakUsedMin} min today`
@@ -1535,7 +1535,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       {msg && (
         <div role={msg.ok ? 'status' : 'alert'} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 10, marginBottom: 14,
           background: msg.ok ? 'hsla(var(--color-green),0.1)' : 'rgba(220,38,38,0.08)',
-          color: msg.ok ? 'hsl(var(--color-green))' : '#b91c1c', fontSize: 13, fontWeight: 600,
+          color: msg.ok ? 'hsl(var(--color-green))' : 'var(--dk-red-ink, #b91c1c)', fontSize: 13, fontWeight: 600,
           ...(bodMode || monGate || (parked && lostModal) ? MSG_OVER_PROMPT : null) }}>
           {msg.ok ? <CheckCircle size={15} /> : <AlertTriangle size={15} />} {msg.text}
         </div>
@@ -1645,7 +1645,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                           filed by mistake blocked the right one as "already asked"). */}
                       <button onClick={() => cancelReq(r)} disabled={reqBusy === r.id} title="Cancel this request"
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', flexShrink: 0,
-                          cursor: reqBusy === r.id ? 'default' : 'pointer', fontSize: 11, fontWeight: 700, color: '#b91c1c',
+                          cursor: reqBusy === r.id ? 'default' : 'pointer', fontSize: 11, fontWeight: 700, color: 'var(--dk-red-ink, #b91c1c)',
                           padding: '2px 6px', opacity: reqBusy === r.id ? 0.5 : 1 }}>
                         {reqBusy === r.id ? <Spinner size={11} /> : <X size={11} />} Cancel
                       </button>
@@ -1732,7 +1732,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               </label>
             </div>
             <button type="button" onClick={() => setToPast(p => !p)}
-              style={{ justifySelf: 'start', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand)' }}>
+              style={{ justifySelf: 'start', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink)' }}>
               {toPast ? 'Only Upcoming Dates' : 'Request for a Past Date'}
             </button>
 
@@ -1787,7 +1787,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   Specific hours count in hours (Neil, Sep 30: 8:30 AM - 5:30 PM
                   is "9 hours", not "1.13 days"); whole days in working days. */}
               {(toTotalHours > 0 || (!toPartialOk && toTotalDays > 0)) && (
-                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand)', display: 'flex', alignItems: 'baseline', gap: 5, whiteSpace: 'nowrap', paddingBottom: 9 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wk-brand-ink)', display: 'flex', alignItems: 'baseline', gap: 5, whiteSpace: 'nowrap', paddingBottom: 9 }}>
                   Total
                   {toPartialOk ? (
                     <>

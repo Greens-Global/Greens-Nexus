@@ -22,7 +22,7 @@ export function computePeriodStats(reviewsInRange) {
   return {
     newReviews: reviewsInRange.length,
     pending: reviewsInRange.filter((r) => r.status !== 'Posted').length,
-    autoReplied: posted.length,
+    replied: posted.length,
     avgResponseHours: posted.length > 0 ? posted.reduce((a, r) => a + (r.responseHours ?? 0), 0) / posted.length : 0,
   }
 }

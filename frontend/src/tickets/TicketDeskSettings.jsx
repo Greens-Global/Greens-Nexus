@@ -109,7 +109,7 @@ function DepartmentHeads({ companyId, companyName, depts, people, agents, onSetE
   const offCount = depts.filter((d) => d.enabled === false).length;
   const manageLink = (
     <button type="button" onClick={goToCompanySettings}
-      style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 'inherit', color: 'var(--wk-brand)', fontWeight: 600 }}>
+      style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 'inherit', color: 'var(--wk-brand-ink)', fontWeight: 600 }}>
       Settings &gt; Companies
     </button>
   );
@@ -357,9 +357,9 @@ export default function TicketDeskSettings({ company: scoped = '' }) {
                 border: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: FONT,
                 background: active ? 'var(--wk-brand-tint)' : 'transparent',
               }}>
-              <e.Icon size={14} style={{ color: active ? 'var(--wk-brand)' : NX.dim, flexShrink: 0 }} />
+              <e.Icon size={14} style={{ color: active ? 'var(--wk-brand-ink)' : NX.dim, flexShrink: 0 }} />
               <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 13, fontWeight: active ? 700 : 600, color: active ? 'var(--wk-brand)' : NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.name}</span>
+                <span style={{ display: 'block', fontSize: 13, fontWeight: active ? 700 : 600, color: active ? 'var(--wk-brand-ink)' : NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.name}</span>
                 <span style={{ display: 'block', fontSize: 12, color: TONE[st.tone] }}>{st.text}</span>
               </span>
               <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: TONE[st.tone], flexShrink: 0 }} />
@@ -410,7 +410,7 @@ export default function TicketDeskSettings({ company: scoped = '' }) {
           <div aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 14, minHeight: 20 }}>
             {saving && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.dim }}><Spinner size={13} /> Saving…</span>}
             {!saving && <SavedCheck show={saved} />}
-            {err && <span style={{ fontSize: 13, color: NX.red, fontWeight: 600 }}>{err}</span>}
+            {err && <span style={{ fontSize: 13, color: NX.redInk, fontWeight: 600 }}>{err}</span>}
           </div>
           <div style={{ fontSize: 12, color: NX.faint, lineHeight: 1.5, marginTop: 6 }}>
             Every change here saves as you make it. Agents don't need administrator access. Administrators can always

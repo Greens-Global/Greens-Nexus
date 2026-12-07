@@ -4,8 +4,13 @@
 // module's draft store now (tasks/taskDrafts.js - one store, one week), with
 // the ticket's own rules on top:
 //   - ONE draft per ticket and person. The reply box is one box with a
-//     Public Reply / Internal Note switch, so the draft is the words plus
-//     which of the two it was.
+//     Reply / Internal Note switch, so the draft is the words plus which of
+//     the two it was.
+//   - A note's words and a reply's words are TWO sets of words (12/05/2026):
+//     `body` is the side on screen, `internal` says which side that is, and
+//     `other` holds the words written on the other side. The switch SWAPS
+//     them (`toLane`) and never carries words across, so a note for the desk
+//     cannot go out to the requester because the switch was flipped.
 //   - Per person: the key carries whose draft it is, so on a shared computer
 //     the next person to sign in never sees it (an internal note above all).
 //     Under Act As it is the administrator's own draft for that person, not
@@ -43,8 +48,30 @@ const expired = (d) => !!d?.at && Date.now() - d.at >= TTL_MS;
 
 function toReply(d) {
   if (!d || d.kind !== REPLY_KIND || expired(d)) return EMPTY;
-  return { body: d.mem?.body ?? d.text ?? '', internal: !!d.internal };
+  const other = d.mem?.other ?? d.other ?? '';
+  return { body: d.mem?.body ?? d.text ?? '', internal: !!d.internal, ...(other ? { other } : null) };
 }
+
+/** The draft as one side of the switch sees it (`note` = Internal Note):
+ *  already on that side, it is returned as it is; otherwise the two sets of
+ *  words swap places. Never moves words from one side to the other. */
+export function toLane(r, note) {
+  const cur = r || EMPTY;
+  if (!!cur.internal === !!note) return cur;
+  const body = cur.other || '';
+  const other = cur.body || '';
+  return { body, internal: !!note, ...(other ? { other } : null) };
+}
+
+/** What a sent reply or note leaves behind: nothing on its own side, and
+ *  the other side's words untouched. */
+export function afterSent(r) {
+  const other = r?.other || '';
+  return other ? { body: '', internal: !!r.internal, other } : { body: '', internal: false };
+}
+
+/** True when words are waiting on the side that is not on screen. */
+export const hasParked = (r) => !isEmptyDoc(r?.other || '') || /<img\b/i.test(r?.other || '');
 
 /** The reply kept for this ticket and person: { body, internal }. */
 export function getReplyDraft(ticketId, owner) {
@@ -64,9 +91,10 @@ export function setReplyDraft(ticketId, owner, update) {
   if (!next || next === prev) return;
   const body = next.body || '';
   const internal = !!next.internal;
+  const other = next.other || '';
   // Put back to nothing (what a sent reply leaves behind): no draft at all.
-  if (!body && !internal) { clearDraft(key); return; }
-  setDraft(key, { taskId: ticketId, kind: REPLY_KIND, owner }, { text: wordsOnly(body), internal, mem: { body } });
+  if (!body && !internal && !other) { clearDraft(key); return; }
+  setDraft(key, { taskId: ticketId, kind: REPLY_KIND, owner }, { text: wordsOnly(body), internal, other: wordsOnly(other), mem: { body, other } });
 }
 
 /**
@@ -89,7 +117,7 @@ export function useTicketReplyDraft(ticketId, owner) {
   useEffect(() => {
     if (!kept) return undefined;
     if (expired(getDraft(key))) clearDraft(key);
-    return () => { if (isEmptyDoc(toReply(getDraft(key)).body)) clearDraft(key); };
+    return () => { const d = toReply(getDraft(key)); if (isEmptyDoc(d.body) && isEmptyDoc(d.other || '')) clearDraft(key); };
   }, [kept, key]);
   return [reply, setReply];
 }

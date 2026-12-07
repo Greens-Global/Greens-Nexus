@@ -81,7 +81,7 @@ const CAMEL_TO_SNAKE = {
   includeMembers: 'include_members', includeTeams: 'include_teams',
   includeDates: 'include_dates', resetStatus: 'reset_status',
   // Property Tickets (Oct 6) - see backend TicketBody / TicketUpdate.
-  propertyAssetId: 'property_asset_id', maintenanceVendor: 'maintenance_vendor', maintenanceCost: 'maintenance_cost',
+  propertyAssetId: 'property_asset_id', maintenanceVendor: 'maintenance_vendor', maintenanceCost: 'maintenance_cost', maintenanceVendorId: 'maintenance_vendor_id',
   propertyLocked: 'property_locked',
   // Honest SLA (Oct 2026) - server-derived; mapped so it never goes out camelCased.
   slaDueAt: 'sla_due_at',
@@ -93,6 +93,8 @@ const CAMEL_TO_SNAKE = {
   cardPreviewMode: 'card_preview', boardColumns: 'board_columns',
   // Sharing a private task again, keeping its subtasks private (Oct 23 2026).
   keepSubtasksPrivate: 'keep_subtasks_private',
+  // The record a new task is made from (One Record Reference, 12/05/2026).
+  originRef: 'origin_ref',
 };
 function toBody(patch) {
   const out = {};
@@ -893,6 +895,18 @@ export function TasksProvider({ children }) {
     createTicket: async (data) => { const r = await api.createTaskTicket(toBody(data)); setTickets((p) => [r, ...p.filter((x) => x.id !== r?.id)]); return r; },
     updateTicket: mkUpd(api.updateTaskTicket, setTickets),
     deleteTicket: mkDel(api.deleteTaskTicket, setTickets),
+    // The caller opened a ticket (12/05/2026): the server stamps their own
+    // seenAt and the row here follows at once, so the list's unread dot goes
+    // out without waiting for the next refetch. Nothing is kept under Act As
+    // (the server answers the old value, and the row keeps it).
+    markTicketSeen: async (id) => {
+      const r = await api.markTicketSeen(id);
+      if (r && typeof r.seenAt === 'string') {
+        setTickets((p) => p.map((x) => (x.id === id && (x.seenAt || '') !== r.seenAt
+          ? { ...x, seenAt: r.seenAt, ...(r.requesterSeenAt ? { requesterSeenAt: r.requesterSeenAt } : {}) } : x)));
+      }
+      return r;
+    },
     createTicketComponent: mk(api.addTicketComponent, setTicketComponents),
     deleteTicketComponent: mkDel(api.deleteTicketComponent, setTicketComponents),
     // link/escalate return the updated ticket(s); refresh the whole list so the

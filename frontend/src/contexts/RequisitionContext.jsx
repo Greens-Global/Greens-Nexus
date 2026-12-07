@@ -41,6 +41,12 @@ function reqFromApi(r) {
     orderedAt:            r.ordered_at      || null,
     fulfilledAt:          r.fulfilled_at    || null,
     jobId:                r.job_id          || '',
+    // What it should cost, who from and where (12/05/2026) - each optional.
+    estAmount:            r.est_amount      || '',
+    vendorName:           r.vendor_name     || '',
+    vendorId:             r.vendor_id       || '',
+    propertyAssetId:      r.property_asset_id || '',
+    propertyName:         r.property_name   || '',
     fulfillmentNote:      r.fulfillment_note || '',
     fulfilledItemId:      r.fulfilled_item_id || '',
     history:              r.history || [],
@@ -192,7 +198,8 @@ export function RequisitionProvider({ children }) {
 
   // ── Mutations ──────────────────────────────────────────────────────────────
 
-  const submitRequisition = ({ employeeName, employeeDept, item, quantity, reason, employeeEmail, approverEmail, jobId = '' }) => {
+  const submitRequisition = ({ employeeName, employeeDept, item, quantity, reason, employeeEmail, approverEmail, jobId = '',
+    estAmount = '', vendorName = '', vendorId = '', propertyAssetId = '' }) => {
     const id  = `REQ-${Date.now().toString().slice(-6)}`;
     const now = ts();
     // On-behalf requests are tagged to the BENEFICIARY's email so the
@@ -202,6 +209,7 @@ export function RequisitionProvider({ children }) {
       id, employeeName, employeeDept, item,
       quantity: Number(quantity), reason,
       employeeEmail: ownerEmail, submittedByEmail: myEmail,
+      estAmount, vendorName, vendorId, propertyAssetId, propertyName: '',
       status: 'pending_manager',
       supervisorName: 'TBD',   // resolved by the picked approver, not a hardcoded map
       managerName: null, managerApprovalDate: null, rejectionReason: null,
@@ -219,6 +227,7 @@ export function RequisitionProvider({ children }) {
       supervisor_name: 'TBD',
       approver_email: (approverEmail || '').toLowerCase(),  // backend notifies only this manager
       job_id: jobId || '',   // optional construction job (plan phase 4)
+      est_amount: estAmount || '', vendor_name: vendorName || '', vendor_id: vendorId || '', property_asset_id: propertyAssetId || '',
     })
       .then(() => newReq)
       .catch(err => { setRequisitions(prev => prev.filter(r => r.id !== id)); throw err; });

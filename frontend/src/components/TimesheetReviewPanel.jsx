@@ -105,7 +105,7 @@ function SigCard({ label, party, waiting }) {
           {party.signatureKind === 'paper' && <><span aria-hidden="true" style={{ color: 'var(--muted)' }}>·</span><span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>On Paper</span></>}
         </div>
       ) : (
-        <span style={{ fontSize: 13, fontWeight: 700, color: waiting ? '#b45309' : 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: waiting ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           {waiting ? <><Clock size={13} /> Waiting for {party?.name ? <AvatarName email={party.email} name={party.name} size={18} /> : label}</> : party?.name ? <><AvatarName email={party.email} name={party.name} size={18} /> - not yet</> : 'Not yet'}
         </span>
       )}
@@ -220,10 +220,10 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
   // fixed before it reaches the manager (Oct 1) - the server refuses Submit
   // with the same words.
   const submitNote = r.submitBlocker && (
-    <p role="note" style={{ fontSize: 12, margin: '6px 0 0', color: '#b45309' }}>{r.submitBlocker}</p>
+    <p role="note" style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--dk-amber-ink, #b45309)' }}>{r.submitBlocker}</p>
   );
   const blockerNote = r.agreeBlocker && (
-    <p role="note" style={{ fontSize: 12, margin: '6px 0 0', color: '#b45309' }}>{r.agreeBlocker}</p>
+    <p role="note" style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--dk-amber-ink, #b45309)' }}>{r.agreeBlocker}</p>
   );
 
   // The note sits beside its button(s): one line until it is focused or
@@ -328,7 +328,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
         <p style={{ fontSize: 13, margin: '0 0 8px' }}>
           Unlocked by {corr.by ? <AvatarName email={corr.by} name={name(corr.by)} /> : 'HR'}{corr.at ? ` on ${formatDate(corr.at)}` : ''}{why}. Only HR can change these hours now. When they are right, send the time sheet to {emp} to sign. If nothing needed changing, lock it again - no new signature is needed.
         </p>
-        {r.correctionBlocker && <p role="note" style={{ fontSize: 13, margin: '0 0 8px', color: '#b45309' }}>{r.correctionBlocker}</p>}
+        {r.correctionBlocker && <p role="note" style={{ fontSize: 13, margin: '0 0 8px', color: 'var(--dk-amber-ink, #b45309)' }}>{r.correctionBlocker}</p>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {r.canRelock && (
             <button className="secondary-btn" disabled={busy} onClick={() => run(() => api.timesheetReviewRelock(r.id), 'Locked again - the signed copy stands.')}
@@ -390,7 +390,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
   const unsignedBox = showUnsigned && (
     <div data-finalize-unsigned style={{ marginTop: 12, padding: '10px 12px', border: '1px dashed var(--line)', borderRadius: 10 }}>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Employee Not Signing?</div>
-      <p style={{ fontSize: 13, margin: '0 0 8px', color: r.canFinalizeUnsigned ? 'var(--ink)' : '#b45309' }}>
+      <p style={{ fontSize: 13, margin: '0 0 8px', color: r.canFinalizeUnsigned ? 'var(--ink)' : 'var(--dk-amber-ink, #b45309)' }}>
         {r.canFinalizeUnsigned
           ? `${r.employeeLeft ? `${name(r.employeeEmail) || 'This person'} is no longer active. ` : ''}You can finalize this period for payroll without their signature. Say why - it is logged on the time sheet.`
           : r.finalizeUnsignedBlocker}

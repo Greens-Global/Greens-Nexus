@@ -11,6 +11,8 @@ function useInitialFormState(fields, row) {
   const initial = {};
   fields.forEach((f) => {
     if (!f.sec) initial[f.k] = row ? row[f.k] ?? '' : '';
+    // A vendor field keeps the picked vendor's id on a sibling key (One Vendor, 12/05/2026).
+    if (f.idKey) initial[f.idKey] = row ? row[f.idKey] ?? '' : '';
   });
   return useState(initial);
 }
@@ -99,7 +101,7 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
           }
           onDelete(removeReason.trim());
         }}
-        style={{ backgroundColor: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}
+        style={{ backgroundColor: 'hsl(var(--color-red-solid))', borderColor: 'hsl(var(--color-red-solid))' }}
       >
         Confirm Remove
       </button>
@@ -175,6 +177,7 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
             onChange={(k, v) => { handleChange(k, v); if (errors[k]) setErrors((e) => { const n = { ...e }; delete n[k]; return n; }); }}
             error={errors[f.k]}
             propertyId={active?.id || ''}
+            idValue={f.idKey ? values[f.idKey] : ''}
           />
         ))}
       </div>

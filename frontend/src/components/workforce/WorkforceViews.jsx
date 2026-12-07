@@ -14,7 +14,7 @@ const pill = (on) => ({
   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 11px', borderRadius: 9, cursor: 'pointer',
   fontFamily: 'var(--wk-font)', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
   border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--wk-line2)'}`,
-  background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand)' : 'var(--ink)',
+  background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand-ink)' : 'var(--ink)',
 });
 
 /** The picker in the module header: Everyone / a saved team, plus New and Edit. */
@@ -31,7 +31,7 @@ export function WorkforceViewBar({ state }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
       <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-        <Users size={14} style={{ position: 'absolute', left: 10, color: active ? 'var(--wk-brand)' : 'var(--muted)', pointerEvents: 'none' }} />
+        <Users size={14} style={{ position: 'absolute', left: 10, color: active ? 'var(--wk-brand-ink)' : 'var(--muted)', pointerEvents: 'none' }} />
         <select aria-label="Team View" title="Team view - who this screen shows"
           value={active?.id || ''} onChange={e => setActiveId(e.target.value)} disabled={views === null}
           style={{ ...pill(!!active), appearance: 'auto', paddingLeft: 30, maxWidth: 240 }}>
@@ -58,7 +58,7 @@ export function ViewNotice({ shown, total, noun = 'people' }) {
   if (!active) return null;
   return (
     <div style={{ fontSize: 12, color: 'var(--muted)', margin: '0 0 10px' }}>
-      Showing the <strong style={{ color: 'var(--wk-brand)' }}>{active.name}</strong> view
+      Showing the <strong style={{ color: 'var(--wk-brand-ink)' }}>{active.name}</strong> view
       {typeof shown === 'number' && typeof total === 'number' ? ` - ${shown} of ${total} ${noun}` : ''}.
     </div>
   );
@@ -162,7 +162,7 @@ function ViewEditor({ view, onClose, onDone }) {
               <Spinner size={14} /> Loading your teams…
             </div>
           ) : opts === false ? (
-            <div style={{ fontSize: 13, color: '#b91c1c' }}>Could not load the team options - close and try again.</div>
+            <div style={{ fontSize: 13, color: 'var(--dk-red-ink, #b91c1c)' }}>Could not load the team options - close and try again.</div>
           ) : (<>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
               The view shows people who match every filter you set below, plus anyone you pick by name.
@@ -212,7 +212,7 @@ function ViewEditor({ view, onClose, onDone }) {
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
             <input type="checkbox" checked={isDefault} onChange={e => setIsDefault(e.target.checked)} />
-            <Star size={13} style={{ color: '#d97706' }} /> Open Workforce Analytics on this view
+            <Star size={13} style={{ color: 'var(--dk-amber-ink, #d97706)' }} /> Open Workforce Analytics on this view
           </label>
         </div>
 
@@ -222,7 +222,7 @@ function ViewEditor({ view, onClose, onDone }) {
               : counting ? <span style={{ color: 'var(--muted)', fontWeight: 500 }}>Counting…</span>
                 : match.count === null ? '' : `${match.count} ${match.count === 1 ? 'person' : 'people'} match`}
           </span>
-          {err && <span style={{ fontSize: 12, color: '#b91c1c', width: '100%', order: -1 }}>{err}</span>}
+          {err && <span style={{ fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)', width: '100%', order: -1 }}>{err}</span>}
           {view && (
             <button type="button" className="secondary-btn" onClick={remove} disabled={busy} style={{ color: 'hsl(var(--color-red))', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Trash2 size={13} /> Delete
@@ -243,5 +243,5 @@ const chip = (on) => ({
   display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 999, cursor: 'pointer',
   fontFamily: 'var(--wk-font)', fontSize: 13, fontWeight: 600,
   border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--wk-line2)'}`,
-  background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand)' : 'var(--ink)',
+  background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand-ink)' : 'var(--ink)',
 });

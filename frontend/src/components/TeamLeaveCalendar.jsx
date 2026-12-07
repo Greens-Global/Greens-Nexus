@@ -160,7 +160,7 @@ export default function TeamLeaveCalendar({ embedded = false }) {
                   <div key={ds} className="tlc-cell" style={{ minHeight: 56, borderRadius: 10, padding: '5px 6px', minWidth: 0, animationDelay: `${Math.min((d - 1) * 8, 190)}ms`,
                     background: ds === today ? 'var(--wk-brand-tint)' : weekend ? 'transparent' : 'var(--mist)',
                     border: `1px solid ${ds === today ? 'var(--wk-brand)' : 'var(--wk-line2)'}` }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: ds === today ? 'var(--wk-brand)' : weekend ? 'var(--wk-faint, var(--muted))' : 'var(--muted)' }}>{d}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: ds === today ? 'var(--wk-brand-ink)' : weekend ? 'var(--wk-faint, var(--muted))' : 'var(--muted)' }}>{d}</div>
                     {hol.map((h) => (
                       <div key={h.name} title={`Holiday - ${h.name}`} style={{ fontSize: 11, fontWeight: 700, color: 'hsl(var(--color-blue))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.name}</div>
                     ))}

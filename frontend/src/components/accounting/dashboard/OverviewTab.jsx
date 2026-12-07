@@ -248,7 +248,7 @@ export default function OverviewTab({ canEdit: mayEdit }) {
                   <Chip tone={a.severity === 0 ? 'bad' : 'wait'}>{a.text}</Chip>
                 </button>
               ))}
-              {attention.length > 4 ? <button type="button" onClick={() => setAttnAll((v) => !v)} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, color: 'var(--wk-brand, #2b45e1)' }}>{attnAll ? 'Show less' : `+${attention.length - 4} more`}</button> : null}
+              {attention.length > 4 ? <button type="button" onClick={() => setAttnAll((v) => !v)} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)' }}>{attnAll ? 'Show less' : `+${attention.length - 4} more`}</button> : null}
             </>
           )}
         </div>
@@ -283,7 +283,7 @@ export default function OverviewTab({ canEdit: mayEdit }) {
                 <Info size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0 }}><b style={{ color: 'var(--text-primary)' }}>Nothing to show yet:</b> {folded.map((x) => `${WIDGETS[x.type].title} (${empty[x.type]})`).join(' · ')}</span>
                 {[...new Map(folded.map((x) => SETUP_AT[x.type] || SETUP_AT.default).map((at) => [at[0], at])).values()].filter(([to]) => nav.can?.(to) ?? true).map(([to, where]) => (
-                  <button key={to} type="button" onClick={() => nav(to)} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 600, color: 'var(--wk-brand, #2b45e1)' }}>Set Up in {where}</button>
+                  <button key={to} type="button" onClick={() => nav(to)} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>Set Up in {where}</button>
                 ))}
               </div>
             ) : null) : (

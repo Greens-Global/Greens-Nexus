@@ -273,7 +273,7 @@ export default function CustomDashboard() {
       {toast && (
         <div role="status" style={{ padding: '9px 14px', borderRadius: 10, marginBottom: 12, fontSize: 13, fontWeight: 600,
           background: toast.ok ? 'hsla(var(--color-green),0.1)' : 'rgba(220,38,38,0.08)',
-          color: toast.ok ? 'hsl(var(--color-green))' : '#b91c1c',
+          color: toast.ok ? 'hsl(var(--color-green))' : 'var(--dk-red-ink, #b91c1c)',
           // Phone: float it just above the bottom bar - the top of a long
           // scrolled page is where nobody is looking after tapping Save.
           ...(isPhone ? { position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(80px + env(safe-area-inset-bottom))',
@@ -424,7 +424,7 @@ export default function CustomDashboard() {
           <span style={phoneBarSep} />
           <button onClick={save} disabled={!d.dirty} style={{ ...phoneBarBtn, color: d.dirty ? 'hsl(var(--color-blue))' : 'var(--muted)', cursor: d.dirty ? 'pointer' : 'default' }}><Save size={17} /> {saveLabel}</button>
           <span style={phoneBarSep} />
-          <button onClick={guardedDone} style={{ ...phoneBarBtn, background: 'var(--wk-brand, hsl(var(--color-blue)))', color: '#fff' }}><Check size={18} /> Done</button>
+          <button onClick={guardedDone} style={{ ...phoneBarBtn, background: 'var(--wk-brand, hsl(var(--color-blue-solid)))', color: '#fff' }}><Check size={18} /> Done</button>
         </div>
       )}
 

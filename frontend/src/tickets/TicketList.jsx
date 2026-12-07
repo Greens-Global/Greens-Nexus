@@ -75,8 +75,9 @@ function TicketListHeader({ cols, widths, startResize, resetWidth, autofitWidth,
               boxShadow: drag['data-dropping'] ? `inset 2px 0 0 ${NX.blue}` : 'none',
             }}>
             <span style={{
-              flex: 1, minWidth: 0, fontFamily: FONT, fontSize: 11, fontWeight: 700, color: NX.ink,
-              textTransform: 'uppercase', letterSpacing: '0.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              // Title Case as typed, never capitals (Neil, 11/17/2026).
+              flex: 1, minWidth: 0, fontFamily: FONT, fontSize: 12, fontWeight: 600, color: active ? NX.ink : NX.dim,
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>{col.label}</span>
             <SortIcon size={11} style={{ flexShrink: 0, marginLeft: 4, opacity: active ? 1 : 0.4 }} />
             {/* The elastic Title has no px width until someone drags it - the
@@ -132,7 +133,7 @@ function InlineTicketSelect({ value, options, onChange, editable, meta, children
                 onMouseLeave={(e) => { e.currentTarget.style.background = selected ? NX.hover : 'transparent'; }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: m.color || NX.dim, flexShrink: 0 }} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{optLabel}</span>
-                {selected && <Check size={13} style={{ color: NX.blue, flexShrink: 0 }} />}
+                {selected && <Check size={13} style={{ color: NX.blueInk, flexShrink: 0 }} />}
               </div>
             );
           })}
@@ -258,7 +259,7 @@ const TicketRow = memo(function TicketRow({ t, nameOf, hrDeptName, companyName, 
               style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, minHeight: 32, padding: '3px 8px 3px 4px',
                 border: `1px solid ${NX.border}`, borderRadius: 999, background: NX.surface, cursor: 'pointer', fontFamily: FONT }}>
               {t.assigneeId ? <Avatar email={t.assigneeId} name={nameOf(t.assigneeId)} size={22} card={false} /> : <UnassignedAvatar size={22} />}
-              <span style={{ fontSize: 13, color: t.assigneeId ? NX.dim : NX.blue, fontWeight: t.assigneeId ? 400 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>
+              <span style={{ fontSize: 13, color: t.assigneeId ? NX.dim : NX.blueInk, fontWeight: t.assigneeId ? 400 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>
                 {t.assigneeId ? nameOf(t.assigneeId) || t.assigneeId : 'Assign'}
               </span>
               <ChevronDown size={13} style={{ color: NX.faint, flexShrink: 0 }} />

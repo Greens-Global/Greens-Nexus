@@ -15,6 +15,8 @@ export const OK = 'var(--ok-fg, #15803d)';
 export const BAD = 'var(--bad-fg, #dc2626)';
 export const WARN = 'var(--warn-fg)';
 export const BRAND = 'var(--wk-brand, #2b45e1)';
+// Brand as TEXT: the brand in light mode, lifted to read on the dark card (style.css --wk-brand-ink).
+export const BRAND_INK = 'var(--wk-brand-ink)';
 export const toneColor = (good) => (good ? OK : BAD);
 
 export const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
@@ -23,7 +25,7 @@ export const pill = (active) => ({
   padding: '6px 12px', borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
   border: `1px solid ${active ? BRAND : 'var(--border-color)'}`,
   background: active ? 'var(--wk-brand-tint, #e8ecfd)' : 'var(--bg-card)',
-  color: active ? BRAND : 'var(--text-secondary)',
+  color: active ? BRAND_INK : 'var(--text-secondary)',
 });
 
 const CHIP = {
@@ -77,7 +79,7 @@ export function Panel({ title, sub, right, children, style, bodyStyle, flash, on
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {right}
           {onOpenReport ? (
-            <button type="button" onClick={onOpenReport} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: BRAND, fontFamily: 'inherit' }}>
+            <button type="button" onClick={onOpenReport} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: BRAND_INK, fontFamily: 'inherit' }}>
               {reportLabel} <ArrowRight size={12} aria-hidden="true" />
             </button>
           ) : null}
@@ -96,7 +98,7 @@ export function EmptyBox({ title, body, style, setUp }) {
       <Info size={16} style={{ color: 'var(--text-muted)' }} />
       <div style={{ fontSize: 14, fontWeight: 600 }}>{title}</div>
       {body ? <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{body}</div> : null}
-      {setUp && (nav.can?.(setUp[0]) ?? true) ? <button type="button" onClick={() => nav(setUp[0])} style={{ marginTop: 4, border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 600, color: BRAND }}>Set Up in {setUp[1]}</button> : null}
+      {setUp && (nav.can?.(setUp[0]) ?? true) ? <button type="button" onClick={() => nav(setUp[0])} style={{ marginTop: 4, border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 600, color: BRAND_INK }}>Set Up in {setUp[1]}</button> : null}
     </div>
   );
 }

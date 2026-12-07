@@ -1,11 +1,11 @@
-import { Download } from 'lucide-react'
 import MarketingTabBar from '../shared/MarketingTabBar'
-import MarketingFilters from '../shared/MarketingFilters'
-import MoreMenu from '../shared/MoreMenu'
+import FilterRow from '../shared/FilterRow'
 
-// One row like every Marketing page (Neil, 12/04/2026): Location and date on
-// the left, "..." and the module's buttons on the right.
+// The sample Reputation and Business Profile pages' top (`active` picks the
+// tab): the module's tabs, then the one filter row (Neil, 12/04/2026:
+// compact, no title block).
 export default function ReputationHeader({
+  active = 'reputation',
   range,
   onRangeChange,
   property,
@@ -14,22 +14,12 @@ export default function ReputationHeader({
   onDownload,
   onCompare,
   onNavigate,
-  alerts,
-  insights,
-  onClearAlert,
 }) {
   return (
-    <MarketingTabBar
-      active="reputation"
-      onNavigate={onNavigate}
-      alerts={alerts}
-      insights={insights}
-      onClearAlert={onClearAlert}
-      filters={(
-        <MarketingFilters property={property} properties={properties} onPropertyChange={onPropertyChange} onCompare={onCompare}
-          range={range} onRangeChange={onRangeChange} />
-      )}
-      actions={onDownload ? <MoreMenu items={[{ label: 'Download Report', Icon: Download, onClick: onDownload }]} /> : null}
-    />
+    <div style={{ marginBottom: 20 }}>
+      <MarketingTabBar active={active} onNavigate={onNavigate} />
+      <FilterRow property={property} properties={properties} onPropertyChange={onPropertyChange} onCompare={onCompare}
+        range={range} onRangeChange={onRangeChange} onDownload={onDownload} />
+    </div>
   )
 }

@@ -113,7 +113,7 @@ export default function AudienceModal({ value, onChange, onClose, title = 'Who T
           )}
         </div>
         <div className="kb-card soft" style={{ padding: 14, alignSelf: 'start' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Users size={16} style={{ color: 'var(--kb-green)' }} /><span className="kb-title">Matches Now</span><span className="kb-meta" style={{ marginLeft: 'auto' }}>{preview ? preview.count : '...'}</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}><Users size={16} style={{ color: 'var(--kb-green-ink)' }} /><span className="kb-title">Matches Now</span><span className="kb-meta" style={{ marginLeft: 'auto' }}>{preview ? preview.count : '...'}</span></div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '44vh', overflow: 'auto' }}>
             {(preview?.sample || []).map((p) => (
               <div key={p.email} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}><Av name={p.name} email={p.email} size={22} /><span className="kb-grow kb-ellipsis">{p.name}</span><span className="kb-meta kb-ellipsis" style={{ maxWidth: 120 }}>{p.job_title || p.department}</span></div>

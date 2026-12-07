@@ -128,7 +128,7 @@ button.cv-chip { text-decoration: underline; text-underline-offset: 3px; }
 }
 .cv-btn-dark:hover { opacity: .9; }
 .cv-btn-dark:disabled { opacity: .35; cursor: default; }
-.cv-btn-dark.cv-btn-indigo { background: hsl(var(--color-blue)); color: #fff; }
+.cv-btn-dark.cv-btn-indigo { background: hsl(var(--color-blue-solid)); color: #fff; }
 .cv-iconbtn {
   height: 28px; width: 28px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-primary); flex-shrink: 0;
@@ -233,7 +233,7 @@ select.cv-ipt { appearance: auto; }
 .cv-pick-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .cv-pick { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 13px; cursor: pointer; color: var(--ink); }
 .cv-pick:hover { background: var(--bg-secondary); }
-.cv-pick.is-on { background: var(--wk-brand-tint); border-color: var(--wk-brand); color: var(--wk-brand); font-weight: 600; }
+.cv-pick.is-on { background: var(--wk-brand-tint); border-color: var(--wk-brand); color: var(--wk-brand-ink); font-weight: 600; }
 .cv-pick-sub { color: var(--text-muted); font-weight: 400; }
 .cv-audience-rows { border-top: 1px solid var(--line); margin-top: 4px; }
 
@@ -301,6 +301,11 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-sum-btn:disabled { opacity: .45; cursor: default; }
 .cv-sum-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
 .cv-sum-btn.tone-bad, .cv-sum-btn.tone-bad[aria-pressed="true"] { color: var(--cv-bad); }
+/* Personal Vault: a real button after the sentence (12/03/2026), pressed while its section is shown. */
+.cv-vault-btn { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; vertical-align: middle; transition: background var(--transition-fast), border-color var(--transition-fast); }
+.cv-vault-btn:hover { background: var(--wk-hover); border-color: var(--border-hover); }
+.cv-vault-btn[aria-pressed="true"] { background: var(--wk-hover); border-color: currentColor; font-weight: 600; }
+.cv-vault-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .cv-sum-btn.tone-warn, .cv-sum-btn.tone-warn[aria-pressed="true"] { color: var(--cv-warn); }
 .cv-sum-side { margin-left: auto; display: inline-flex; gap: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 

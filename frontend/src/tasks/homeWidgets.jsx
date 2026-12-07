@@ -53,7 +53,7 @@ export function WidgetHeader({ Icon, tone = NX.blue, title, count, sub, action, 
 
 export function ViewAll({ label = 'View All', onClick }) {
   return (
-    <button type="button" onClick={onClick} style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 13, fontWeight: 600, color: NX.blue, gap: 4 }}>
+    <button type="button" onClick={onClick} style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 13, fontWeight: 600, color: NX.blueInk, gap: 4 }}>
       {label} <ArrowRight size={13} />
     </button>
   );
@@ -163,7 +163,7 @@ export function ProjectsAtRiskWidget({ rows, onOpenProject, onViewAll, isMobile 
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, fontSize: 13, minWidth: 0 }}>
                   <ProjectIcon project={p} size={14} fallbackColor={NX.purple} />
                   <span style={{ fontWeight: 600, color: NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{p.name}</span>
-                  {overdue > 0 && <span style={{ padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: tint(NX.red), color: NX.red, whiteSpace: 'nowrap' }}>{overdue} Overdue</span>}
+                  {overdue > 0 && <span style={{ padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: tint(NX.red), color: NX.redInk, whiteSpace: 'nowrap' }}>{overdue} Overdue</span>}
                   {dueWeek > 0 && <span style={{ padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: tint(NX.amber), color: NX.amber, whiteSpace: 'nowrap' }}>{dueWeek} This Week</span>}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -216,9 +216,9 @@ export function WeekAheadWidget({ days, onPickDay, isMobile }) {
           <button key={d.iso} type="button" onClick={() => onPickDay(d.iso)} title={`${dayTitle(d.iso)}: ${d.n} due - show them`}
             aria-label={`${dayTitle(d.iso)}: ${d.n} due`}
             style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '10px 4px', borderRadius: 12, border: 'none', fontFamily: FONT, background: d.today ? NX.primary : NX.hover, minWidth: 0, cursor: 'pointer' }}>
-            <span style={{ fontSize: 11, color: d.today ? 'rgba(255,255,255,.75)' : NX.faint }}>{twoLetterDay(d.iso)}</span>
+            <span style={{ fontSize: 11, color: d.today ? 'rgba(255,255,255,.9)' : NX.faint }}>{twoLetterDay(d.iso)}</span>
             <span style={{ fontSize: 15, fontWeight: 800, color: d.today ? '#fff' : NX.ink, fontVariantNumeric: 'tabular-nums' }}>{Number(d.iso.slice(8, 10))}</span>
-            <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 6px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: d.n > 0 ? (d.today ? 'rgba(255,255,255,.22)' : tint(NX.blue)) : 'transparent', color: d.n > 0 ? (d.today ? '#fff' : NX.blue) : (d.today ? 'rgba(255,255,255,.45)' : NX.faint) }}>
+            <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 6px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: d.n > 0 ? (d.today ? 'rgba(255,255,255,.22)' : tint(NX.blue)) : 'transparent', color: d.n > 0 ? (d.today ? '#fff' : NX.blueInk) : (d.today ? 'rgba(255,255,255,.45)' : NX.faint) }}>
               {d.n > 0 ? d.n : '·'}
             </span>
           </button>
@@ -306,12 +306,12 @@ export function TeamWorkloadWidget({ rows, nameOf, me, onOpenPerson, isMobile })
                 </span>
               </span>
               <span style={{ fontSize: 12, color: NX.faint, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                {r.open} open{r.overdue > 0 && <span style={{ color: NX.red, fontWeight: 600 }}> · {r.overdue} overdue</span>}
+                {r.open} open{r.overdue > 0 && <span style={{ color: NX.redInk, fontWeight: 600 }}> · {r.overdue} overdue</span>}
               </span>
             </button>
           ))}
           {rows.length > WORKLOAD_SHOWN && (
-            <button type="button" onClick={() => setAll((v) => !v)} style={{ ...btn('ghost'), alignSelf: 'flex-start', fontSize: 13, color: NX.blue, padding: '4px 0' }}>
+            <button type="button" onClick={() => setAll((v) => !v)} style={{ ...btn('ghost'), alignSelf: 'flex-start', fontSize: 13, color: NX.blueInk, padding: '4px 0' }}>
               {all ? 'Show Fewer' : `Show All (${rows.length})`}
             </button>
           )}

@@ -67,7 +67,7 @@ export default function ModuleSearch({ value, onChange, onSubmit, waiting = fals
       <button ref={icon} type="button" onClick={openBox} aria-label="Search the Ledger" aria-expanded={false}
         title={lit ? `Search the Ledger: ${value} (Ctrl+F)` : 'Search the Ledger - vendor, customer, invoice, amount, memo (Ctrl+F)'}
         style={{ ...control, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, padding: 0, position: 'relative',
-          color: lit ? 'var(--wk-brand, #2b45e1)' : 'var(--text-secondary)', ...(lit ? { borderColor: 'var(--wk-brand, #2b45e1)', background: 'var(--wk-brand-tint, #e8ecfd)' } : null) }}>
+          color: lit ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-secondary)', ...(lit ? { borderColor: 'var(--wk-brand, #2b45e1)', background: 'var(--wk-brand-tint, #e8ecfd)' } : null) }}>
         {waiting ? <Loader2 size={14} className="spin" aria-label="Searching" /> : <Search size={14} />}
       </button>
     );
@@ -75,7 +75,7 @@ export default function ModuleSearch({ value, onChange, onSubmit, waiting = fals
   return (
     <form role="search" onSubmit={(e) => { e.preventDefault(); onSubmit?.(value); }} style={{ position: 'relative' }}>
       {waiting
-        ? <Loader2 size={14} className="spin" aria-label="Searching" style={{ position: 'absolute', left: 9, top: 8, color: 'var(--wk-brand, #2b45e1)' }} />
+        ? <Loader2 size={14} className="spin" aria-label="Searching" style={{ position: 'absolute', left: 9, top: 8, color: 'var(--wk-brand-ink, #2b45e1)' }} />
         : <Search size={14} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-muted)' }} />}
       <input ref={input} type="text" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Search the ledger" autoFocus
         onBlur={() => { if (!value.trim()) setOpen(false); }}

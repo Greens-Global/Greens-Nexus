@@ -582,7 +582,7 @@ ${FILTER_CSS}`}</style>
                       next: <td style={cellStyle(w('next'))}>{r.nextBilling ? formatDate(r.nextBilling) : dash}</td>,
                       agreement: <td style={cellStyle(w('agreement'), { whiteSpace: 'nowrap' })}>
                         {r.agreementUrl ? (
-                          <a href={r.agreementUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--wk-brand, #2b45e1)', fontSize: 13 }}>
+                          <a href={r.agreementUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--wk-brand-ink, #2b45e1)', fontSize: 13 }}>
                             View Agreement <ExternalLink size={12} />
                           </a>
                         ) : dash}

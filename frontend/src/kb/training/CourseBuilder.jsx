@@ -94,8 +94,8 @@ function QuestionEditor({ q, lessons, onChange, onDelete }) {
         {q.type !== 'tf' && q.options.length < (q.type === 'order' ? 8 : 6) && <button type="button" className="kb-btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set({ options: [...q.options, ''] })}><Plus />{q.type === 'order' ? 'Item' : 'Option'}</button>}
       </div>}
       <input className="kb-input" value={q.explanation} onChange={(e) => set({ explanation: e.target.value })} placeholder="If missed, point to where to reread (never the answer): 'See Lesson 2, step 4'" />
-      {choice && !q.answer.length && <div className="kb-meta" style={{ color: '#b91c1c' }}>Mark the correct option{q.type === 'multi' ? 's' : ''}.</div>}
-      {q.type === 'short' && !(q.keywords || []).length && <div className="kb-meta" style={{ color: '#b91c1c' }}>Add at least one keyword.</div>}
+      {choice && !q.answer.length && <div className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>Mark the correct option{q.type === 'multi' ? 's' : ''}.</div>}
+      {q.type === 'short' && !(q.keywords || []).length && <div className="kb-meta" style={{ color: 'var(--dk-red-ink, #b91c1c)' }}>Add at least one keyword.</div>}
     </div>
   );
 }
@@ -259,7 +259,7 @@ export default function CourseBuilder({ id, me }) {
                       <>
                         <div className="kb-banner blue"><BookOpen /><div className="kb-grow"><b>{lesson.page?.title || 'Library page'}</b> {lesson.page?.code ? `(${lesson.page.code})` : ''} pinned to v{lesson.docVersion}. Later edits to the page do not change this course until you update it.
                           {lesson.page?.newer && <> <button type="button" className="kb-btn sm" style={{ marginLeft: 6 }} onClick={() => patchLesson(lesson._id, { docVersion: lesson.page.current_version })}>Update to v{lesson.page.current_version}</button></>}
-                          {lesson.page?.status && lesson.page.status !== 'approved' && <span style={{ color: '#b91c1c' }}> This page is {lesson.page.status}; publish it before the course.</span>}</div></div>
+                          {lesson.page?.status && lesson.page.status !== 'approved' && <span style={{ color: 'var(--dk-red-ink, #b91c1c)' }}> This page is {lesson.page.status}; publish it before the course.</span>}</div></div>
                         <textarea className="kb-textarea" style={{ minHeight: 60 }} value={lesson.summary || ''} onChange={(e) => patchLesson(lesson._id, { summary: e.target.value })} placeholder="One or two lines to introduce the lesson" />
                         <a href="#p" onClick={(e) => { e.preventDefault(); goKb('page', lesson.docId); }}>Open the page</a>
                       </>

@@ -90,9 +90,9 @@ export const DOCS = [
         title: 'Set Up Your Profile',
         steps: [
           'Click your photo or initials in the top-right corner.',
-          'Click Profile to check your details, photo, signature, Dark Mode and theme.',
+          'Click Profile to set your photo, email signature, Dark Mode, theme and time zone. Your phone number and emergency contact are in Workday > Overview.',
           'Pick your Date Format in Profile - MM/DD/YYYY, DD/MM/YYYY, YYYY-MM-DD or DD MMM YYYY - and every date in Nexus shows that way for you.',
-          'Scroll to Email Settings in Profile to choose which emails Nexus sends you.',
+          'Open Task Emails in Profile to choose which emails Nexus sends you.',
         ],
       },
       {
@@ -1108,9 +1108,10 @@ export const DOCS = [
       {
         title: 'Save Your Own Password',
         steps: [
-          'Click + New > Personal Login, or the Personal line in the list. The first time, choose a Personal Vault password.',
+          'Click + New > Personal Login, or Personal Vault at the end of the line above the list. The first time, choose a Personal Vault password.',
           'Fill in the name, username and password, then save. No one else can see it.',
           'The vault locks itself when the unlock window ends (Settings > Security), or when you click Lock Now.',
+          'Tired of typing the password? After you unlock with it, choose Set Up Passkey - next time your fingerprint, face or PIN opens the vault.',
         ],
       },
     ],
@@ -1130,7 +1131,8 @@ export const DOCS = [
       { name: 'Breach Check', desc: 'Every saved password is checked against Have I Been Pwned (only the first five characters of a scrambled code leave Nexus, never the password), and again every day. A leaked one shows Found in a Breach, and its owners get a bell. It means that exact password is on public lists of leaked passwords - even one you made up yourself, like a keyboard pattern, is often there. Change it with Generate.' },
       { name: 'Six-Digit Codes', desc: 'A login whose site asks for a 6-digit code can hold its authenticator key. Whoever can open the login sees the current code next to the password (and a Code button on the row), so nobody waits on one person\'s phone.' },
       { name: 'Where From', desc: 'Activity records the network address and browser of every reveal, copy and change.' },
-      { name: 'Personal Vault', desc: 'A folded section of the list. Private, encrypted in your browser with your own password (12 characters or more) - nobody else, admins included, can read or recover it. Each row can carry a link, so Open copies the password and takes you to the site. When you set it up you get a one-time recovery key: save it, it is the only way back in if you forget the password.' },
+      { name: 'Personal Vault', desc: 'The last phrase of the line above the list - click it to see only your own logins (it asks you to unlock first). Private, encrypted in your browser with your own password (12 characters or more) - nobody else, admins included, can read or recover it. Each row can carry a link, so Open copies the password and takes you to the site. When you set it up you get a one-time recovery key: save it, it is the only way back in if you forget the password.' },
+      { name: 'Passkey Unlock', desc: 'Open your Personal Vault with your fingerprint, face or PIN instead of the password. Nexus offers it once on each device after a password unlock; Personal > Passkeys lists your passkeys, adds this device (with the password once more) and removes one. The passkey opens the same encrypted vault - your password and recovery key keep working. Starting over, or a new password through the recovery key, removes every passkey - add yours again after you unlock. It needs a browser and device that support passkeys with the PRF extension (recent Chrome, Edge and Safari); others keep the password.' },
       { name: 'Import and Trash', desc: '+ New > Import From a Spreadsheet: Download the Template first - its Company column lists your companies and its Department column only the departments of the company picked on that row. Any Excel or CSV file you already keep works too: match its columns to ours (guessed from the headers), review what is missing and what the vault already holds, pick a fallback department, a backup owner, a location and who can open them - the department each login lists plus any departments, companies, groups or people you add - and import. Removed logins sit in the Trash (under "...") until recovered or deleted for good. Deleting for good takes two people: whoever moved a login to the trash cannot also erase it while it has another owner - that owner (who gets a bell) or an admin confirms.' },
       { name: 'Activity', desc: 'Under "...". Your own actions and every action on the logins you own or manage, searchable by person, login, action and date. Admins see everything.' },
     ],
@@ -1863,7 +1865,7 @@ export const DOCS = [
           'Tick the confirmation and click Send Packet. The new hire is emailed at their personal address and signs first; you countersign for the company after them - the company never signs before the person. If something is wrong, void it and send a corrected packet. A packet sent before 10/22/2026 that is still waiting for your signature shows Sign Now on the candidate card until you do.',
           'The new hire needs no Nexus login: the email carries their own signing link, they confirm a one-time code sent to the same address, and sign. The email says who signs for the company after them.',
           'The candidate card shows who has signed. Void stops a packet; after a decline, void or expiry you can send a new one. While a packet is out you cannot reject the candidate or schedule another interview round - void it first. Correcting the candidate\'s email re-sends the packet to the new address and kills the old link.',
-          "When the new hire signs, Nexus adds them to People as Onboarding, sets their pay from the start date, starts the onboarding checklist and files the signed packet in their Egnyte folder (Human Resources > Employees > their name), which they see in My HR > My Documents. If Egnyte is down it retries; use Retry Filing on the candidate if it says Not Filed. If it keeps failing because the folder cannot be made (for example the company's Human Resources folders are missing in Egnyte), click File Manually and browse to a folder that exists in the Egnyte folder picker (it opens at their folder when Nexus knows it; you can also paste a path or Egnyte link and click Go To Folder), then Use This Folder - the offer letter and hiring packet are filed there together. Once signed they are not shown above the profile tabs: each is one line under Signed Paperwork on the Documents tab, with its Egnyte filing, Retry Filing and File Manually.",
+          "When the new hire signs, Nexus adds them to People as Onboarding, sets their pay from the start date, starts the onboarding checklist and files the signed packet in their Egnyte folder (Human Resources > Employees > their name), which they see in Workday > My Documents. If Egnyte is down it retries; use Retry Filing on the candidate if it says Not Filed. If it keeps failing because the folder cannot be made (for example the company's Human Resources folders are missing in Egnyte), click File Manually and browse to a folder that exists in the Egnyte folder picker (it opens at their folder when Nexus knows it; you can also paste a path or Egnyte link and click Go To Folder), then Use This Folder - the offer letter and hiring packet are filed there together. Once signed they are not shown above the profile tabs: each is one line under Signed Paperwork on the Documents tab, with its Egnyte filing, Retry Filing and File Manually.",
           'If a signed packet could not be applied (the card says Signed, but not applied), the signatures are safe in Nexus Sign - click Retry; if it keeps failing, send the message shown to support.',
         ],
       },
@@ -1882,7 +1884,7 @@ export const DOCS = [
           "Pick the new role, the title in the letter, the effective date (it can be in the past), their new responsibilities, their new pay (in any currency) and the reason (required - it is kept on their Role History), then click Review Letter.",
           'Check the change, the signing order and the Egnyte folder. Any time sheet already signed from that date is listed - it is flagged for review, not repriced.',
           'Tick the confirmation and click Send For Signature. The employee signs first, then their manager. Each gets an email whose button opens their signing screen in Nexus directly.',
-          "When both have signed, the new role (and its access), the title and the pay take effect - the pay dated from the effective date - and the letter is filed in their Egnyte folder under Promotion Documents, where they see it in My HR > My Documents. The employee, their manager and the company's HR contact get a bell.",
+          "When both have signed, the new role (and its access), the title and the pay take effect - the pay dated from the effective date - and the letter is filed in their Egnyte folder under Promotion Documents, where they see it in Workday > My Documents. The employee, their manager and the company's HR contact get a bell.",
           'Promotions are made in People only. The roles themselves are set up in Settings.',
         ],
       },
@@ -2059,7 +2061,7 @@ export const DOCS = [
       { name: 'Performance on the Profile', desc: 'On a person\'s Overview, for their reporting chain and HR only: their numbers this quarter, their current goals and their reviews, with the signed copies of past ones. Anyone else does not see the section at all.' },
       { name: 'Who Sees a Review', desc: 'The employee sees their own self review, and the manager\'s review once HR shares it. Their manager reads the self review once it is submitted. Managers above read the manager\'s review once it is written and the self review once it is shared. HR sees everything. Ready for Promotion and the private note for HR are never shown to the employee or printed on their copy; the private note is seen only by HR and the person who wrote it.' },
       { name: 'Work Mode', desc: 'On an employee profile: On-Site, Remote (punch from anywhere) or Hybrid (their usual locations some days, remote on others - a punch at a company location counts at that site, anywhere else counts as Remote, never Out of Location). For On-Site and Hybrid, optionally click their usual locations - any number of them. A punch inside any company location counts as at that site; their usual sites only win where two sites overlap.' },
-      { name: 'Time Clock Exemptions', desc: 'On an employee profile, under Time & Scheduling > Time Clock: the same three exemptions a role has, for this one person - Exempt From Screen-Share Monitoring, Skip Day and Break Messages, and Exempt From Time Tracking (no time clock, no Time Sheet). Each switch saves on click. One their role already turns on shows on and locked with the role named; change that one on the role in Settings > Access.' },
+      { name: 'Time Clock Exemptions', desc: 'On an employee profile, under Time & Scheduling > Time Clock: the same three exemptions a role has, for this one person - Exempt From Screen-Share Monitoring, Skip Day and Break Messages, and Exempt From Time Tracking (no time clock, no Time Sheet). Each switch saves on click. One their role already turns on shows on and locked with the role named; change that one on the role in Settings > People & Access.' },
     ],
     manager: {
       title: 'HR & Admins',
@@ -2083,14 +2085,14 @@ export const DOCS = [
   },
   {
     id: 'marketing', name: 'Marketing', group: 'Modules', icon: 'Megaphone', view: 'marketing',
-    tagline: 'Ads, reviews, SEO, business listings and leads for every facility.',
+    tagline: 'Ads, reviews, business listings and the leads they bring, for every facility.',
     where: 'Left menu > Marketing',
     access: 'Supervisors and above with the Marketing grant',
-    purpose: 'Marketing shows how each property is found and chosen: Google Ads spend and results, online reviews and replies, search rankings, Google Business Profile health, and the leads that come in. Alerts flag what needs attention, like a low rating awaiting a reply or a budget running out.',
+    purpose: 'Marketing shows how each property is found and chosen: Google Ads spend and results, online reviews and replies, Google Business Profile health, and the leads and move-ins that come in from Cubby. Findings on the Insights tab call out what moved, and the bell tells you when Google Ads spend nears or passes its budget for the month.',
     gains: [
       'See spend, clicks, leads and move-ins by property.',
       'Reply to reviews before they go stale.',
-      'Know where you rank in local search and why.',
+      'See what moved and why under Findings on Insights.',
     ],
     walkthroughs: [
       {
@@ -2113,12 +2115,11 @@ export const DOCS = [
     features: [
       { name: 'Ad Performance', desc: 'Google Ads campaigns: spend, clicks, CTR, conversions and cost per lead, with budgets.' },
       { name: 'Reputation', desc: 'All reviews in a live feed, rating trend, NPS and replies.' },
-      { name: 'Insights', desc: 'Leads and move-ins from Cubby, lead sources, Google Ads and Business Profile results by property, and the Marketing Analyst.' },
-      { name: 'SEO', desc: 'Rank tracker, keyword explorer, local pack rankings, backlinks and competitors.' },
+      { name: 'Insights', desc: 'Leads and move-ins from Cubby, lead sources, Google Ads and Business Profile results by property, and Findings from the connected sources.' },
       { name: 'Business Profile', desc: 'Google Business listings: posts, photos, Q&A and listing alerts.' },
       { name: 'Leads', desc: 'The leads in Cubby - open, moved in and lost - with source, status and target move-in date. Read-only; work them in Cubby.' },
     ],
-    manager: { title: 'Marketing Leads', points: ['Set monthly lead goals and ad budgets per property. Alerts fire when a goal is at risk or a budget is nearly spent.'] },
+    manager: { title: 'Marketing Leads', points: ['Set monthly ad budgets per property. The bell tells you when Google Ads spend nears or passes its budget for the month.'] },
     tips: [],
   },
   {
@@ -2386,7 +2387,7 @@ export const DOCS = [
   {
     id: 'legal', name: 'Legal', group: 'System', icon: 'Scale', view: 'legal',
     tagline: 'The Privacy Policy and the Terms & Conditions.',
-    where: 'Profile menu (top right) > Legal, or Legal in the phone menu',
+    where: 'Profile menu (your photo, top right) > Legal - on a computer and on a phone',
     access: 'Everyone',
     purpose: 'Legal holds the Privacy Policy and the Terms & Conditions for Nexus, one page with a tab each.',
     gains: ['The policies you accepted, always one click away.'],

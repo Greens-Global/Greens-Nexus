@@ -116,7 +116,7 @@ export function PersonCell({ emp, isMe = false, hrs, over = [], viewOnly = false
       {photos && (
         <span style={{ position: 'relative', flexShrink: 0, display: 'flex' }}>
           <Avatar name={emp.name} photoUrl={emp.photoUrl} size={32} />
-          {onNow && <span data-on-dot={onNow === true ? 'shift' : onNow} title={onNow === 'break' ? 'On break now' : onNow === 'working' ? 'Working now' : 'On shift now'} style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: '50%', background: onNow === 'break' ? 'hsl(var(--color-orange))' : 'hsl(var(--color-green))', border: '2px solid var(--card)' }} />}
+          {onNow && <span data-on-dot={onNow === true ? 'shift' : onNow} title={onNow === 'break' ? 'On break now' : onNow === 'working' ? 'Working now' : 'On shift now'} style={{ position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: '50%', background: onNow === 'break' ? 'hsl(var(--color-orange-solid))' : 'hsl(var(--color-green-solid))', border: '2px solid var(--card)' }} />}
         </span>
       )}
       <span style={{ minWidth: 0, flex: 1, lineHeight: 1.35 }}>
@@ -124,7 +124,7 @@ export function PersonCell({ emp, isMe = false, hrs, over = [], viewOnly = false
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', ...ELLIPSIS }}>{emp.name}</span>
           {confirm === 'all' && <span data-confirm="all" title="Confirmed the shared schedule" aria-label="Confirmed the shared schedule" style={{ display: 'inline-flex', color: 'hsl(var(--color-green))', flexShrink: 0, alignSelf: 'center' }}><CircleCheck size={12} /></span>}
           {confirm === 'some' && <span data-confirm="some" title="Has not confirmed the shared schedule yet" aria-label="Has not confirmed the shared schedule yet" style={{ display: 'inline-flex', color: 'var(--muted)', flexShrink: 0, alignSelf: 'center' }}><Circle size={12} /></span>}
-          {isMe && <span style={{ fontWeight: 600, color: 'var(--wk-brand)', fontSize: 12, flexShrink: 0 }}>You</span>}
+          {isMe && <span style={{ fontWeight: 600, color: 'var(--wk-brand-ink)', fontSize: 12, flexShrink: 0 }}>You</span>}
         </div>
         {extra && <div style={{ margin: '2px 0' }}>{extra}</div>}
         {hrs !== null && <div style={{ fontSize: 12, color: over.length ? 'hsl(var(--color-orange))' : 'var(--muted)', fontWeight: over.length ? 700 : 500, display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}
@@ -284,7 +284,7 @@ export function CoverageChip({ c, compact = false, onShort }) {
         {c.expected ? `${c.on} of ${c.expected}` : c.on}{!compact && <span style={{ fontWeight: 500 }}>on</span>}
       </span>
       <span aria-hidden="true" style={{ display: 'block', height: 3, borderRadius: 2, background: 'var(--line)', marginTop: 2, overflow: 'hidden' }}>
-        <span style={{ display: 'block', height: '100%', width: '100%', transformOrigin: 'left', transform: `scaleX(${pct})`, background: c.tone === 'met' ? 'color-mix(in srgb, hsl(var(--color-green)) 55%, transparent)' : color, borderRadius: 2 }} />
+        <span style={{ display: 'block', height: '100%', width: '100%', transformOrigin: 'left', transform: `scaleX(${pct})`, background: c.tone === 'met' ? 'color-mix(in srgb, hsl(var(--color-green-solid)) 55%, transparent)' : color, borderRadius: 2 }} />
       </span>
     </button>
   );
@@ -514,7 +514,7 @@ export default function WeekGrid({ days, compact = false, sections, byCell, open
             {on && g.id && g.canEdit && g.isGroup && (
               <span className="group-tools" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginLeft: 6, opacity: coarse ? 1 : 0 }}>
                 <button type="button" onClick={() => on.addMembers(g)}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--wk-brand)', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, padding: 0, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+                  style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3, padding: 0, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
                   <Plus size={12} /> Add Members
                 </button>
                 <TeamMenu team={g} canReorder={g.canReorder} onAction={(a) => on.teamAction(g, a)} />
@@ -571,7 +571,7 @@ export default function WeekGrid({ days, compact = false, sections, byCell, open
                   {personFill && usualCan(emp.email) && (
                     <button type="button" aria-label={`Fill usual hours for ${emp.name}`} title="Fill Usual Hours - their usual shift on every free day in view"
                       onClick={(e) => { e.stopPropagation(); personFill(emp); }}
-                      style={{ ...TOOL_BTN, flexShrink: 0, color: 'var(--wk-brand)' }}><CalendarDays size={12} /></button>
+                      style={{ ...TOOL_BTN, flexShrink: 0, color: 'var(--wk-brand-ink)' }}><CalendarDays size={12} /></button>
                   )}
                 </span>
               ) : null} />

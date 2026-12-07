@@ -24,6 +24,8 @@ import { usePopupNudge } from '../lib/usePopupNudge';
 import { SHEET_SHADOW, SHEET_EDGE } from '../lib/sheetStack';
 import PurchaseRequestForm from './PurchaseRequestForm';
 import { AvatarName } from '../tasks/components';
+import PlaceLink from './PlaceLink';
+import { usePlaceIndex } from '../lib/placeIndex';
 
 // The inventory Add Item form and the assign flow load only when someone
 // actually receives an item - they live in Item Management's own chunk.
@@ -82,6 +84,17 @@ function Linkify({ text }) {
 
 // The purchase form appends "Reference: <url>" to the reason - split it out
 // so the link renders as its own clean action instead of a wall of URL text.
+// What it should cost and who from, as words (12/05/2026): "About $1,250.50
+// from Acme Plumbing". '' when the request carries neither.
+const usd = (s) => { const n = Number(s); return Number.isFinite(n) ? n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : ''; };
+export function costWords(r) {
+  const cost = r?.estAmount ? usd(r.estAmount) : '';
+  const from = (r?.vendorName || '').trim();
+  if (cost && from) return `About ${cost} from ${from}`;
+  if (cost) return `About ${cost}`;
+  return from ? `From ${from}` : '';
+}
+
 function splitReason(reason) {
   const m = (reason || '').match(/\s*Reference:\s*(https?:\/\/\S+)\s*$/i);
   if (!m) return { text: reason || '', link: null };
@@ -131,6 +144,7 @@ export default function PurchaseRequests({ toast, openNewKey = 0 }) {
   const inventory = useInventory() || {};
   const { userName, userEmail } = useMe();
   const isManager = useIsPurchaseApprover();
+  const places = usePlaceIndex();   // a request's property is a link for someone who may open it
 
   // 'mine' | 'queue'; until someone picks, an approver lands on Approvals
   // (role answers can arrive after the first render).
@@ -239,6 +253,13 @@ export default function PurchaseRequests({ toast, openNewKey = 0 }) {
                 <AvatarName email={r.employeeEmail} name={r.employeeName} size={20}><strong style={{ color:'var(--ink)', fontWeight:600 }}>{r.employeeName}</strong></AvatarName> · {r.employeeDept}
                 {r.createdAt && <> · {fmtDate(r.createdAt)}</>}
               </div>
+              {(costWords(r) || r.propertyName) && (
+                <div data-req-about="" style={{ fontSize:12, color:'var(--muted)', marginTop:2 }}>
+                  {costWords(r)}
+                  {r.propertyName && <>{costWords(r) ? ' - for ' : 'For '}
+                    <PlaceLink propertyId={places.nameOf(r.propertyAssetId) ? r.propertyAssetId : ''}>{r.propertyName}</PlaceLink></>}
+                </div>
+              )}
               {r.allocatorName && ['manager_approved','ordered','fulfilled'].includes(r.status) && (
                 <div style={{ fontSize:12, color:'var(--muted)', marginTop:2 }}>
                   Fulfillment: <AvatarName email={r.allocatorEmail} name={r.allocatorName} size={18}><strong style={{ color:'hsl(var(--color-purple))', fontWeight:600 }}>{r.allocatorName}</strong></AvatarName>
@@ -296,7 +317,7 @@ export default function PurchaseRequests({ toast, openNewKey = 0 }) {
                 style={{ fontSize:13, padding:'8px 12px' }} />
               <div style={{ display:'flex', gap:8, justifyContent:'flex-end' }}>
                 <button className="secondary-btn" style={{ fontSize:12 }} onClick={() => { setRejectingId(null); setRejectReason(''); }} disabled={busyId === r.id}>Cancel</button>
-                <button className="primary-btn" style={{ fontSize:12, background:'hsl(var(--color-red))', display:'inline-flex', alignItems:'center', gap:5 }}
+                <button className="primary-btn" style={{ fontSize:12, background:'hsl(var(--color-red-solid))', display:'inline-flex', alignItems:'center', gap:5 }}
                   disabled={!rejectReason.trim() || busyId === r.id} onClick={() => submitReject(r)}>
                   {busyId === r.id ? <Spinner size={13} /> : <XCircle size={13} />} Confirm Reject
                 </button>

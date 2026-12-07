@@ -179,7 +179,7 @@ export function RentAccountsPicker({ value, onChange, lookedFor }) {
   return (
     <div ref={ref} style={{ position: 'relative', justifySelf: 'start' }}>
       <button type="button" onClick={openIt} aria-haspopup="listbox" aria-expanded={open} aria-label="Rent accounts" title={text}
-        style={{ ...control, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', maxWidth: 520, whiteSpace: 'nowrap', border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--text-primary)', fontWeight: on ? 600 : 400 }}>
+        style={{ ...control, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', maxWidth: 520, whiteSpace: 'nowrap', border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', fontWeight: on ? 600 : 400 }}>
         <ListFilter size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{text}</span>
         <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
@@ -193,7 +193,7 @@ export function RentAccountsPicker({ value, onChange, lookedFor }) {
               {shown.map((a) => (
                 <button key={a.code} type="button" role="option" aria-selected={chosen.has(a.code)} onClick={() => toggle(a.code)}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', borderRadius: 6, background: chosen.has(a.code) ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', padding: '5px 8px', font: 'inherit', fontSize: 13, cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}>
-                  <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand, #2b45e1)' }}>{chosen.has(a.code) ? <Check size={14} /> : null}</span>
+                  <span style={{ width: 14, display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)' }}>{chosen.has(a.code) ? <Check size={14} /> : null}</span>
                   <span className="acct-code">{a.code}</span>
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.title}</span>
                   {a.rent && <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>By Title</span>}

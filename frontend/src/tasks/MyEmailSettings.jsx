@@ -8,16 +8,24 @@
 // "Company default" here follows them. The backend is the real boundary
 // (task_notify_prefs.normalize) - this form only offers valid choices.
 //
+// Every choice here saves the moment it changes (12/05/2026) - they are all
+// switches, selects and lists, and the house rule is that those save on
+// change. The form used to wait for one "Save Email Settings" button two
+// screens down, under digest switches that already saved at once: a switch
+// flipped and the sheet closed lost the change without a word. The switch is
+// the shared one (components/settings/SettingsUI.jsx), never a copy.
+//
 // The header sits OUTSIDE the Task module's provider, so this loads its own
 // project list for "Mute a Project" rather than reading TasksContext.
-import { useEffect, useState } from 'react';
-import { Save, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { api } from '../api';
 import { SearchSelect } from './components';
 import { SkeletonBlocks } from '../components/AsyncState';
 import { ZONE_GROUPS, LOCAL_TZ, zoneOptionLabel } from '../lib/worldClockZones';
 import { NX, FONT, btn, input as inputStyle } from './theme';
 import SavedCheck from '../components/SavedCheck';
+import { Switch } from '../components/settings/SettingsUI';
 
 const label = { display: 'block', fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 4 };
 const hint = { fontSize: 12, color: NX.dim, margin: '0 0 8px', lineHeight: 1.45 };
@@ -35,16 +43,13 @@ const EVENT_LABELS = {
   automation: 'Automation rule emails',
 };
 
-function Toggle({ on, onChange, disabled }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={onChange}
-      style={{ width: 38, height: 22, borderRadius: 999, border: 'none', padding: 2, flexShrink: 0,
-        background: on ? NX.green : NX.border, cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.55 : 1, display: 'flex', justifyContent: on ? 'flex-end' : 'flex-start' }}>
-      <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 2px rgba(0,0,0,.2)' }} />
-    </button>
-  );
-}
+// Which part of the form a preference belongs to - the part that says
+// "Saved" (or why not) right where the person just made the change.
+const PART_OF = {
+  reminderHour: 'time', timezone: 'time', skipWeekends: 'time', dueSoonDays: 'dueSoon',
+  overdueFrequency: 'overdue', reminderDelivery: 'delivery', events: 'instant', followedProjects: 'instant',
+  updateThrottleMinutes: 'instant', mutedTaskIds: 'muted', mutedProjectIds: 'muted',
+};
 
 /** `onUnavailable` fires when the account has no Task module access (the
  *  settings API answers 403) - the modal then says so rather than showing
@@ -53,13 +58,20 @@ export default function EmailSettingsPanel({ onUnavailable }) {
   const [projects, setProjects] = useState([]);
   const [data, setData] = useState(null);   // server payload: prefs + company + muted lists
   const [prefs, setPrefs] = useState(null);
-  const [err, setErr] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState('');       // could not load
+  // The last change: which part of the form, and how its save went.
+  const [last, setLast] = useState({ part: '', state: '', text: '' });   // state: saving | saved | failed
+  const prefsRef = useRef(null);     // the newest choices on screen
+  const savedRef = useRef(null);     // the last payload the server kept
+  const waiting = useRef(null);      // choices still to send
+  const busy = useRef(false);
+  const alive = useRef(true);
+  const savedTimer = useRef(null);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(savedTimer.current); }; }, []);
 
   useEffect(() => {
     api.getMyTaskNotifyPrefs()
-      .then((d) => { setData(d); setPrefs(d.prefs); })
+      .then((d) => { savedRef.current = d; prefsRef.current = d.prefs; setData(d); setPrefs(d.prefs); })
       .catch((e) => {
         if (e?.status === 403) onUnavailable?.();
         else setErr(e.message || 'Could not load your email settings.');
@@ -68,17 +80,52 @@ export default function EmailSettingsPanel({ onUnavailable }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const set = (k, v) => { setPrefs((p) => ({ ...p, [k]: v })); setSaved(false); };
-  const dirty = !!data && JSON.stringify(prefs) !== JSON.stringify(data.prefs);
-
-  const save = async () => {
-    setSaving(true); setErr('');
-    try {
-      const d = await api.saveMyTaskNotifyPrefs(prefs);
-      setData(d); setPrefs(d.prefs); setSaved(true);
-    } catch (e) { setErr(e.message || 'Could not save.'); }
-    setSaving(false);
+  // One save at a time, always of the newest choices: a second change made
+  // while a save is out waits and goes next, so an older answer never lands
+  // on top of a newer choice. The request is sent at once, so it finishes
+  // even when the sheet closes right after the click.
+  const send = async (part) => {
+    if (busy.current) return;
+    busy.current = true;
+    let kept = null; let failed = null;
+    while (waiting.current) {
+      const sending = waiting.current; waiting.current = null;
+      try { kept = await api.saveMyTaskNotifyPrefs(sending); failed = null; }
+      catch (e) { failed = e; waiting.current = null; }
+    }
+    busy.current = false;
+    if (kept) savedRef.current = kept;
+    if (!alive.current) return;
+    if (failed) {
+      // Back to what the server has, and say so: a switch left showing a
+      // choice that was not kept would be a lie.
+      const back = savedRef.current;
+      prefsRef.current = back.prefs; setData(back); setPrefs(back.prefs);
+      setLast({ part, state: 'failed', text: failed.message || 'Could not save. Your change was not kept.' });
+      return;
+    }
+    prefsRef.current = kept.prefs; setData(kept); setPrefs(kept.prefs);
+    setLast({ part, state: 'saved', text: '' });
+    clearTimeout(savedTimer.current);
+    savedTimer.current = setTimeout(() => { if (alive.current) setLast((l) => (l.state === 'saved' ? { ...l, state: '' } : l)); }, 2500);
   };
+  const set = (k, v) => {
+    const next = { ...prefsRef.current, [k]: v };
+    const part = PART_OF[k] || '';
+    prefsRef.current = next; setPrefs(next);
+    setLast({ part, state: 'saving', text: '' });
+    waiting.current = next;
+    send(part);
+  };
+  // A part's heading, with how the last change in it went beside it.
+  const head = (part, text, extra) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+      <span style={{ ...label, marginBottom: 0, ...extra }}>{text}</span>
+      {last.part === part && last.state === 'saving' && <span role="status" style={{ fontSize: 12, color: NX.dim }}>Saving...</span>}
+      <SavedCheck show={last.part === part && last.state === 'saved'} style={{ fontSize: 12 }} />
+      {last.part === part && last.state === 'failed' && <span role="alert" style={{ fontSize: 12, color: NX.redInk }}>{last.text}</span>}
+    </div>
+  );
 
   const company = data?.company || {};
   // The same zone list the rest of Nexus offers (My Profile's World Clock,
@@ -95,12 +142,12 @@ export default function EmailSettingsPanel({ onUnavailable }) {
   return (
       <div style={{ fontFamily: FONT, color: NX.ink }}>
         <p style={{ ...hint, marginBottom: 4 }}>
-          Choose which task emails you get and when. Anything left on the company default follows your company&apos;s settings.
+          Choose which task emails you get and when. Each change saves as you make it. Anything left on the company default follows your company&apos;s settings.
         </p>
         {!prefs ? (err ? null : <SkeletonBlocks count={4} height={56} borderRadius={10} />) : (
           <>
             <div style={section}>
-              <label style={label}>Reminder Time</label>
+              {head('time', 'Reminder Time')}
               <p style={hint}>Due-soon and overdue reminders arrive once a day at this time.</p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <select aria-label="Reminder time" value={prefs.reminderHour} onChange={(e) => set('reminderHour', Number(e.target.value))} style={{ ...sel, width: 140 }}>
@@ -121,12 +168,12 @@ export default function EmailSettingsPanel({ onUnavailable }) {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
                 <span style={{ fontSize: 13 }}>Skip reminders on weekends</span>
-                <Toggle on={prefs.skipWeekends} onChange={() => set('skipWeekends', !prefs.skipWeekends)} />
+                <Switch label="Skip reminders on weekends" checked={prefs.skipWeekends} onChange={(on) => set('skipWeekends', on)} />
               </div>
             </div>
 
             <div style={section}>
-              <label style={label}>Due Soon Reminder</label>
+              {head('dueSoon', 'Due Soon Reminder')}
               <p style={hint}>How early to be reminded before a task is due.</p>
               <select aria-label="Due soon reminder" value={String(prefs.dueSoonDays)} onChange={(e) => {
                 const v = e.target.value; set('dueSoonDays', v === 'company' || v === 'off' ? v : Number(v));
@@ -139,7 +186,7 @@ export default function EmailSettingsPanel({ onUnavailable }) {
             </div>
 
             <div style={section}>
-              <label style={label}>Overdue Reminders</label>
+              {head('overdue', 'Overdue Reminders')}
               <p style={hint}>You always get one on the first day a task is overdue; this sets how often it repeats after that.</p>
               <select aria-label="Overdue reminders" value={prefs.overdueFrequency} onChange={(e) => set('overdueFrequency', e.target.value)} style={sel}>
                 <option value="company">Company default ({company.overdueRepeatDays ? `every ${company.overdueRepeatDays} day${company.overdueRepeatDays === 1 ? '' : 's'}` : 'only once'})</option>
@@ -153,7 +200,7 @@ export default function EmailSettingsPanel({ onUnavailable }) {
             </div>
 
             <div style={section}>
-              <label style={label}>Reminder Delivery</label>
+              {head('delivery', 'Reminder Delivery')}
               <p style={hint}>With many tasks due or overdue, one summary replaces a separate email for each.</p>
               {[['each', 'One email per task'], ['digest', 'One daily summary of all my due and overdue tasks']].map(([v, l]) => (
                 <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '4px 0', cursor: 'pointer' }}>
@@ -163,7 +210,7 @@ export default function EmailSettingsPanel({ onUnavailable }) {
             </div>
 
             <div style={section}>
-              <label style={label}>Instant Emails</label>
+              {head('instant', 'Instant Emails')}
               <p style={hint}>Sent as things happen. Assignments and mentions are always sent.</p>
               {[...(data.lockedEvents || []), ...(data.optionalEvents || [])].map((k) => {
                 const locked = (data.lockedEvents || []).includes(k);
@@ -176,8 +223,8 @@ export default function EmailSettingsPanel({ onUnavailable }) {
                       {locked && <span style={{ color: NX.faint, fontSize: 12 }}> - always on</span>}
                       {companyOff && <span style={{ color: NX.faint, fontSize: 12 }}> - turned off for everyone by your company</span>}
                     </span>
-                    <Toggle on={on && !companyOff} disabled={locked || companyOff}
-                      onChange={() => set('events', { ...prefs.events, [k]: !on })} />
+                    <Switch label={EVENT_LABELS[k] || k} checked={on && !companyOff} disabled={locked || companyOff}
+                      onChange={(next) => set('events', { ...prefs.events, [k]: next })} />
                   </div>
                 );
               })}
@@ -188,7 +235,7 @@ export default function EmailSettingsPanel({ onUnavailable }) {
                   Projects I Follow
                   <span style={{ color: NX.faint, fontSize: 12 }}> - new tasks, completions and comments</span>
                 </span>
-                <Toggle on={prefs.followedProjects !== false} onChange={() => set('followedProjects', prefs.followedProjects === false)} />
+                <Switch label="Projects I Follow" checked={prefs.followedProjects !== false} onChange={(on) => set('followedProjects', on)} />
               </div>
               <div style={{ marginTop: 8 }}>
                 <label style={{ ...label, fontWeight: 600 }}>Combine Task Update Emails</label>
@@ -201,7 +248,7 @@ export default function EmailSettingsPanel({ onUnavailable }) {
             </div>
 
             <div style={{ ...section, borderBottom: 'none' }}>
-              <label style={label}>Muted</label>
+              {head('muted', 'Muted')}
               <p style={hint}>No emails at all about these, except when someone mentions you. Mute a single task from the link at the bottom of any task email.</p>
               {prefs.mutedTaskIds.length === 0 && prefs.mutedProjectIds.length === 0 && (
                 <p style={{ fontSize: 13, color: NX.faint, margin: '0 0 8px' }}>Nothing muted.</p>
@@ -225,15 +272,9 @@ export default function EmailSettingsPanel({ onUnavailable }) {
                   onPick={(id) => set('mutedProjectIds', [...prefs.mutedProjectIds, id])} />
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 4 }}>
-              <button style={{ ...btn('primary'), opacity: saving || !dirty ? 0.6 : 1 }} onClick={save} disabled={saving || !dirty}>
-                <Save size={14} /> {saving ? 'Saving…' : 'Save Email Settings'}
-              </button>
-              <SavedCheck show={saved && !dirty} />
-            </div>
           </>
         )}
-        {err && <div style={{ fontSize: 13, color: NX.red, marginTop: 8 }}>{err}</div>}
+        {err && <div style={{ fontSize: 13, color: NX.redInk, marginTop: 8 }}>{err}</div>}
       </div>
   );
 }

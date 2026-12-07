@@ -165,7 +165,7 @@ function TenantCard({ t, detail, fact, onLedger, pickUnit, openElsewhere }) {
       {t.payments?.length ? (
         <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 3, fontSize: 13 }}>
           {t.payments.map((p, i) => (
-            <li key={i} style={{ display: 'grid', gridTemplateColumns: '78px 1fr auto', gap: 8, color: p.failed ? '#b42318' : undefined }}>
+            <li key={i} style={{ display: 'grid', gridTemplateColumns: '78px 1fr auto', gap: 8, color: p.failed ? 'var(--dk-red-ink, #b42318)' : undefined }}>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatDate(p.date)}</span>
               <span style={{ ...(p.failed ? {} : muted), minWidth: 0 }}>{p.method}{p.status && p.status !== 'Paid' ? ` · ${p.status}` : ''}</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{money(p.amount)}</span>
@@ -199,7 +199,7 @@ function VacantCard({ u, fact, occ, days }) {
         {occ === 'vacant' ? <Figure label="Days Vacant" value={days == null ? 'Not Known' : String(days)} tone={days >= 90 ? '#9a3412' : undefined} /> : null}
         <Figure label="Market Median" value={fact?.marketMedian ? money(fact.marketMedian) : '-'} sub={fact?.market ? (fact.market === 'at' ? 'at market' : `${Math.abs(fact.marketPct || 0)}% ${fact.market}`) : fact?.marketCount ? 'too few rates' : 'no rates'} />
       </Figures>
-      {occ === 'vacant' && typeof days === 'number' && days >= 90 && <p style={{ fontSize: 12, margin: '6px 0 0', color: '#9a3412' }}>Empty {days} days - worth a look at this unit's rate.</p>}
+      {occ === 'vacant' && typeof days === 'number' && days >= 90 && <p style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--dk-amber-ink, #9a3412)' }}>Empty {days} days - worth a look at this unit's rate.</p>}
     </>
   );
 }
@@ -234,7 +234,7 @@ function UnitDetails({ u, fact, maint, facilityId, onOpenTicket, onReport, onLed
     </li>
   );
   let body;
-  if (err) body = <p role="alert" style={{ fontSize: 12, color: '#c43d2f', margin: 0 }}>{err}</p>;
+  if (err) body = <p role="alert" style={{ fontSize: 12, color: 'var(--dk-red-ink, #c43d2f)', margin: 0 }}>{err}</p>;
   else if (occ === 'leased') {
     body = !detail ? <SkeletonBlocks count={5} height={16} borderRadius={4} />
       : t ? <TenantCard t={t} detail={detail} fact={fact} onLedger={() => onLedger(t.customerId)} pickUnit={pickUnit} openElsewhere={openElsewhere} />
@@ -264,7 +264,7 @@ function UnitDetails({ u, fact, maint, facilityId, onOpenTicket, onReport, onLed
         <button type="button" className="secondary-btn" onClick={copy} disabled={link.status === 'busy'} style={{ fontSize: 13, padding: '5px 10px' }}>{link.status === 'copied' ? 'Copied' : 'Copy Customer Link'}</button>
       </div>
       {link.status === 'copied' && <div style={{ fontSize: 12, marginTop: 4, ...muted }}>Route-only map for this unit, no login.</div>}
-      {link.error && <div role="alert" style={{ fontSize: 12, marginTop: 4, color: '#c43d2f' }}>{link.error}</div>}
+      {link.error && <div role="alert" style={{ fontSize: 12, marginTop: 4, color: 'var(--dk-red-ink, #c43d2f)' }}>{link.error}</div>}
       {link.url && link.status === 'shown' && <input readOnly value={link.url} aria-label="Customer link" onFocus={(e) => e.target.select()} style={{ marginTop: 6, width: '100%', fontSize: 12, padding: '4px 6px' }} />}
     </div>
   );
@@ -315,7 +315,7 @@ function CustomerLinkSettings({ facilityId, entrance, template, onSaved, onClose
                 <button type="submit" className="primary-btn" disabled={busy}>Save</button>
                 <button type="button" className="secondary-btn" onClick={() => setEdit(false)} disabled={busy}>Cancel</button>
                 {entrance?.source === 'setting' && <button type="button" className="secondary-btn" onClick={(e) => save(e, true)} disabled={busy}>Use the Model's Gate</button>}
-                {error && <span role="alert" style={{ fontSize: 12, color: '#c43d2f', alignSelf: 'center' }}>{error}</span>}
+                {error && <span role="alert" style={{ fontSize: 12, color: 'var(--dk-red-ink, #c43d2f)', alignSelf: 'center' }}>{error}</span>}
               </div>
             </form>
           )}

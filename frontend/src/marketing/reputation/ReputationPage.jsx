@@ -8,7 +8,7 @@ import RatingTrendCard from './RatingTrendCard'
 import StatDetailModal from './StatDetailModal'
 import WordCloudCard from './WordCloudCard'
 import { allReviews, FACILITIES } from './data'
-import { generateAiReply, replyVariationCount } from './aiReplyEngine'
+import { templateReply, replyVariationCount } from './replyTemplates'
 import {
   asOf,
   computeLifetimeStats,
@@ -39,7 +39,7 @@ const COMPARISON_COLUMNS = [
   { key: 'pending', label: 'Pending Replies', value: (r) => r.pending, format: (r) => String(r.pending) },
 ]
 
-function SampleReputationPage({ banner, range, onRangeChange, property, onPropertyChange, onNavigate, alerts, insights, onClearAlert }) {
+function SampleReputationPage({ banner, range, onRangeChange, property, onPropertyChange, onNavigate }) {
   const [reviews, setReviews] = useState(allReviews)
   const [selectedStat, setSelectedStat] = useState(null)
   const [compareSelection, setCompareSelection] = useState(null)
@@ -60,6 +60,14 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
       setReviewStatusFilter('All')
       feedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
+  }
+
+  // A review picked in a stat sheet: the feed shows just that review.
+  function pickReview(review) {
+    setReviewQuery(review.customer)
+    setReviewStatusFilter('All')
+    setSelectedStat(null)
+    feedRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 
   const comparisonRows = useMemo(() => propertyBreakdownInRange(allReviews, range), [range])
@@ -120,8 +128,8 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
           ? {
               ...r,
               status: 'Posted',
-              aiReply: finalText,
-              wasEdited: finalText.trim() !== r.aiReply.trim(),
+              suggestedReply: finalText,
+              wasEdited: finalText.trim() !== r.suggestedReply.trim(),
               responseHours: hoursSince(r.date),
             }
           : r,
@@ -135,14 +143,14 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
         if (r.id !== id) return r
         const nextIndex = (r.draftIndex + 1) % replyVariationCount()
         const firstName = r.customer.split(' ')[0]
-        const aiReply = generateAiReply({
+        const suggestedReply = templateReply({
           sentiment: r.sentiment,
           facility: r.facility,
           name: firstName,
           reviewText: r.text,
           variantIndex: nextIndex,
         })
-        return { ...r, draftIndex: nextIndex, aiReply }
+        return { ...r, draftIndex: nextIndex, suggestedReply }
       }),
     )
   }
@@ -158,7 +166,7 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
       ['Total Reviews', lifetimeCurrent.totalReviews],
       ['New Reviews', periodStats.newReviews],
       ['Pending Replies', periodStats.pending],
-      ['Auto-Replied by AI', periodStats.autoReplied],
+      ['Replied', periodStats.replied],
       ['Average Response Time (hrs)', periodStats.avgResponseHours.toFixed(1)],
       [],
       ['Platform', 'Reviews', 'Avg Rating', 'Trend'],
@@ -181,28 +189,24 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
         onDownload={downloadReport}
         onCompare={setCompareSelection}
         onNavigate={onNavigate}
-        alerts={alerts}
-        insights={insights}
-        onClearAlert={onClearAlert}
       />
       {banner}
 
       <div className="mktg-stack" style={{ display: 'grid', gridTemplateColumns: 'repeat(12,minmax(0,1fr))', gap: 16, alignItems: 'start' }}>
         <div style={{ gridColumn: 'span 10' }}>
-          <div className="mktg-cols-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 12, marginBottom: 16 }}>
-            <StatCards
-              overallRating={lifetimeCurrent.overallRating}
-              prevOverallRating={lifetimePrevious.overallRating}
-              totalReviews={lifetimeCurrent.totalReviews}
-              prevTotalReviews={lifetimePrevious.totalReviews}
-              newReviews={monthStats.newReviews}
-              prevNewReviews={prevMonthStats.newReviews}
-              pending={monthStats.pending}
-              prevPending={prevMonthStats.pending}
-              previousMonthLabel={previousMonthLabel}
-              onSelectStat={(key, label) => setSelectedStat({ key, label })}
-            />
-          </div>
+          <StatCards
+            overallRating={lifetimeCurrent.overallRating}
+            prevOverallRating={lifetimePrevious.overallRating}
+            totalReviews={lifetimeCurrent.totalReviews}
+            prevTotalReviews={lifetimePrevious.totalReviews}
+            newReviews={monthStats.newReviews}
+            prevNewReviews={prevMonthStats.newReviews}
+            pending={monthStats.pending}
+            prevPending={prevMonthStats.pending}
+            sentiment={sentiment}
+            previousMonthLabel={previousMonthLabel}
+            onSelectStat={(key, label) => setSelectedStat({ key, label })}
+          />
 
           <WordCloudCard
             words={wordFrequency}
@@ -240,6 +244,7 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
           reviewsAsOfEnd={reviewsAsOfEnd}
           reviewsInMonth={reviewsInCurrentMonth}
           sourceSummary={sourceSummary}
+          onPickReview={pickReview}
           onClose={() => setSelectedStat(null)}
         />
       )}
@@ -259,11 +264,11 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
 // Real Google data once Google Business Profile is connected; the sample
 // page above until then (marketing/gbp/GbpTab.jsx).
 export default function ReputationPage(props) {
-  const { onNavigate, alerts, insights, onClearAlert } = props
+  const { onNavigate } = props
   return (
     <GbpTab
       tab="reputation"
-      tabBarProps={{ onNavigate, alerts, insights, onClearAlert }}
+      tabBarProps={{ onNavigate }}
       renderSample={(banner) => <SampleReputationPage {...props} banner={banner} />}
     />
   )

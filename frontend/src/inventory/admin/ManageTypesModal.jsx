@@ -96,7 +96,7 @@ export function ManageTypesModal({ types, counts = {}, onClose, onChanged, toast
                     </label>
                     {st.canEdit && st.borrowableSet != null && (
                       <button type="button" onClick={() => saveSetting(t, { use_default: true }, `${t} follows the default again.`)}
-                        style={{ background:'none', border:'none', padding:0, cursor:'pointer', color:'var(--wk-brand)', fontSize:13, fontWeight:600 }}>Use the Default</button>
+                        style={{ background:'none', border:'none', padding:0, cursor:'pointer', color:'var(--wk-brand-ink)', fontSize:13, fontWeight:600 }}>Use the Default</button>
                     )}
                     <label style={{ display:'inline-flex', alignItems:'center', gap:6 }}>
                       Longest Loan

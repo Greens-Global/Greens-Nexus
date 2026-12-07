@@ -164,7 +164,7 @@ function ClaimForm({ people, editing = null, onDone, flash }) {
             <button key={k} type="button" role="radio" aria-checked={on} onClick={() => setF((x) => ({ ...x, category: k }))}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 999, cursor: 'pointer', fontSize: 13, fontWeight: 700,
                 border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--line)'}`,
-                background: on ? 'var(--wk-brand-tint, rgba(43,69,225,.08))' : 'var(--card)', color: on ? 'var(--wk-brand, #2b45e1)' : 'var(--ink)' }}>
+                background: on ? 'var(--wk-brand-tint, rgba(43,69,225,.08))' : 'var(--card)', color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--ink)' }}>
               <Icon size={14} /> {l}
             </button>
           );

@@ -144,7 +144,7 @@ export function BrandColorPanel({ toastOk, toastErr }) {
           );
         })}
       </div>
-      <div style={{ ...HINT, marginBottom: 14 }}>How the left navigation moves when people hover and click - the default for everyone; a person can choose their own under My Profile &gt; Appearance.</div>
+      <div style={{ ...HINT, marginBottom: 14 }}>How the left navigation moves when people hover and click - the default for everyone; a person can choose their own under Profile &gt; Appearance.</div>
 
       <label style={LABEL}>Preview</label>
       <div style={{ ...ROW, padding: 12, border: '1px solid var(--line)', borderRadius: 10, marginBottom: 14 }}>
@@ -449,7 +449,7 @@ export function SignInPolicyPanel({ toastOk, toastErr }) {
                 {[['not_accepted', 'Not Accepted'], ['accepted', 'Accepted']].map(([k, l]) => (
                   <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setShowAll(false); }}
                     style={{ padding: '7px 12px', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, marginBottom: -1,
-                      color: tab === k ? 'var(--wk-brand)' : 'var(--muted)', borderBottom: `2px solid ${tab === k ? 'var(--wk-brand)' : 'transparent'}` }}>
+                      color: tab === k ? 'var(--wk-brand-ink)' : 'var(--muted)', borderBottom: `2px solid ${tab === k ? 'var(--wk-brand)' : 'transparent'}` }}>
                     {l} ({lists[k].length})
                   </button>
                 ))}

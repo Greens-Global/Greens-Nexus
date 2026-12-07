@@ -221,7 +221,7 @@ export default function EntryPanel({ entry: given, onClose, onChanged, toastOk, 
   const openTicket = () => setComposer({ kind: 'ticket', initial: { subject: entryTitle(entry), description: entryBody(entry, fieldDefs) } });
   const openTask = () => run('task', async () => {
     const files = await filesFor(entryFiles(fieldDefs, answers));
-    setComposer({ kind: 'task', defaults: { title: entryTitle(entry), description: entryBody(entry, fieldDefs), files } });
+    setComposer({ kind: 'task', defaults: { title: entryTitle(entry), description: entryBody(entry, fieldDefs), files, originRef: `entry:${entry.id}` } });
   });
   const linked = (patch) => async (made) => {
     setComposer(null);

@@ -124,6 +124,16 @@ export default function RichDescription({
   // Italic, the two lists and Link. The full row wrapped to two lines of
   // sixteen buttons on a phone.
   short = false,
+  // The ticket screen's reply box (12/05/2026) draws its own frame and its
+  // own bottom row, so the editor can step back: `bare` drops this frame,
+  // `dictateButton={false}` leaves the mic out of the toolbar, and
+  // `handleRef` is filled with { focus(), toggleDictation() } so the box's
+  // own mic and its R / N / E keys reach the editor. `onDictationChange(bool)`
+  // says when the mic is listening. All off by default - nothing else changes.
+  bare = false,
+  dictateButton = true,
+  handleRef = null,
+  onDictationChange = null,
 }) {
   const [addOpen, setAddOpen] = useState(false);
   const [ai, setAi] = useState(null);   // { busy, error, suggestion, original }
@@ -374,11 +384,31 @@ export default function RichDescription({
 
   // (useDictation aborts by itself when the editor unmounts.)
   useEffect(() => { editorRef.current = editor; }, [editor]);
+  // The caller's handle (see `handleRef` above). Read through refs, so the
+  // caller's ref always reaches the live editor and the live dictation.
+  const dictationRef = useRef(dictation);
+  useEffect(() => { dictationRef.current = dictation; });
+  useEffect(() => {
+    if (!handleRef) return undefined;
+    handleRef.current = {
+      focus: () => { const ed = editorRef.current; if (ed && !ed.isDestroyed) ed.chain().focus('end').run(); },
+      toggleDictation: () => {
+        const ed = editorRef.current; const d = dictationRef.current;
+        if (!ed || ed.isDestroyed) return;
+        if (d.listening) { d.stop(); return; }
+        if (!ed.isFocused) ed.view.dispatch(ed.state.tr.setSelection(Selection.atEnd(ed.state.doc)));
+        d.start();
+      },
+    };
+    return () => { handleRef.current = null; };
+  }, [handleRef]);
+  const listening = dictation.listening;
+  useEffect(() => { onDictationChange?.(listening); }, [listening, onDictationChange]);
 
   const can = useMemo(() => editor?.can().chain().focus(), [editor]);
   if (!editor) return null;
 
-  const wrap = { border: `1px solid ${NX.border}`, borderRadius: 10, background: NX.surface, fontFamily: FONT };
+  const wrap = bare ? { fontFamily: FONT } : { border: `1px solid ${NX.border}`, borderRadius: 10, background: NX.surface, fontFamily: FONT };
 
   return (
     <div style={wrap}>
@@ -443,7 +473,7 @@ export default function RichDescription({
 
       {ai?.suggestion && (
         <div style={{ borderTop: `1px solid ${NX.border2}`, padding: '10px 12px', background: NX.hover }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: NX.purple, marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: NX.purpleInk, marginBottom: 6 }}>
             <Sparkles size={13} />Suggested rewrite
           </div>
           <div style={{ fontSize: 13, color: NX.ink, whiteSpace: 'pre-wrap', marginBottom: 8 }}>{ai.suggestion}</div>
@@ -460,12 +490,12 @@ export default function RichDescription({
         </div>
       )}
       {ai?.error && (
-        <div style={{ borderTop: `1px solid ${NX.border2}`, padding: '7px 12px', fontSize: 12, color: NX.red }}>{ai.error}</div>
+        <div style={{ borderTop: `1px solid ${NX.border2}`, padding: '7px 12px', fontSize: 12, color: NX.redInk }}>{ai.error}</div>
       )}
 
       {(dictation.listening || dictation.error) && (
         <div role={dictation.error ? 'alert' : 'status'} style={{ borderTop: `1px solid ${NX.border2}`, padding: '6px 12px', fontSize: 13,
-          color: dictation.error ? NX.red : NX.dim, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          color: dictation.error ? NX.redInk : NX.dim, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           {!dictation.error && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: NX.red, flexShrink: 0 }} />}
           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {dictation.error || (dictation.interim ? `"${dictation.interim}"` : 'Listening… talk and the words are typed where the cursor is.')}
@@ -474,11 +504,11 @@ export default function RichDescription({
       )}
       {(voice.recording || voice.error) && (
         <div role={voice.error ? 'alert' : 'status'} style={{ borderTop: `1px solid ${NX.border2}`, padding: '5px 8px 5px 12px', fontSize: 13,
-          color: voice.error ? NX.red : NX.ink, display: 'flex', alignItems: 'center', gap: 8 }}>
+          color: voice.error ? NX.redInk : NX.ink, display: 'flex', alignItems: 'center', gap: 8 }}>
           {voice.error || (<>
             <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: NX.red, flexShrink: 0 }} />
             <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>Recording a Voice Note {clock(voice.seconds)}</span>
-            {waitForStop && voice.recording && <span style={{ color: NX.red, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{STOP_VOICE_FIRST}</span>}
+            {waitForStop && voice.recording && <span style={{ color: NX.redInk, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{STOP_VOICE_FIRST}</span>}
             <span style={{ flex: 1 }} />
             <button type="button" onClick={voice.stop}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 7, border: 'none', background: NX.red, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: FONT }}>
@@ -496,7 +526,7 @@ export default function RichDescription({
       <div style={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', padding: '5px 8px', borderTop: `1px solid ${NX.border2}` }}>
         {/* First in the row, so on a phone (where the row wraps) the mic is
             the first thing under the thumb. */}
-        {dictateOk && (
+        {dictateOk && dictateButton && (
           <Btn icon={Mic} label={dictation.listening ? 'Stop Dictating' : 'Dictate - type what you say'} active={dictation.listening} danger
             onClick={() => {
               if (dictation.listening) { dictation.stop(); return; }
@@ -509,7 +539,7 @@ export default function RichDescription({
           <Btn icon={AudioLines} label={voice.recording ? 'Stop and Add the Voice Note' : 'Record a Voice Note'} active={voice.recording} danger
             onClick={() => { setWaitForStop(false); if (voice.recording) voice.stop(); else voice.start(); }} />
         )}
-        {(dictateOk || (voiceOk && !short)) && <Divider />}
+        {((dictateOk && dictateButton) || (voiceOk && !short)) && <Divider />}
         {!short && (<>
         <span ref={addRef} style={{ display: 'inline-flex' }}>
           <Btn icon={Plus} label="Attach" active={addOpen} onClick={() => setAddOpen((o) => !o)} />

@@ -65,7 +65,7 @@ function QuickAdd({ onAdd, onSeveral }) {
   return (
     <div style={{ borderBottom: `1px solid ${NX.border}` }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px' }}>
-      <Plus size={16} style={{ color: NX.blue, flexShrink: 0 }} aria-hidden="true" />
+      <Plus size={16} style={{ color: NX.blueInk, flexShrink: 0 }} aria-hidden="true" />
       <input ref={ref} type="text" value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
         // A pasted list (two or more lines) is many tasks for today - Add Several (Oct 31 2026).
@@ -285,7 +285,7 @@ function Suggestions({ groups, day, store, onAdd, onOpen }) {
   }
   return shown.map((g) => (
     <section key={g.key} aria-label={g.label} style={{ marginBottom: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: g.key === 'overdue' ? NX.red : NX.faint }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: g.key === 'overdue' ? NX.redInk : NX.faint }}>
         {g.label}<span style={{ fontWeight: 600, color: NX.faint }}>{g.rows.length}</span>
       </div>
       {g.rows.map((t) => <SuggestionRow key={t.id} t={t} day={day} store={store} onAdd={onAdd} onOpen={onOpen} />)}
@@ -423,7 +423,7 @@ export default function MyDayView({ onOpen }) {
       </div>
       {!isMobile && <div style={{ marginLeft: 16 }}><Progress done={done.length} total={total} /></div>}
       <button type="button" onClick={() => setSuggestOpen((o) => !o)} aria-pressed={suggestOpen} aria-expanded={suggestOpen}
-        style={{ ...btn('outline'), marginLeft: 'auto', padding: '6px 11px', fontSize: 13, color: suggestOpen ? NX.blue : NX.ink, ...(suggestOpen ? { borderColor: NX.blue } : null) }}>
+        style={{ ...btn('outline'), marginLeft: 'auto', padding: '6px 11px', fontSize: 13, color: suggestOpen ? NX.blueInk : NX.ink, ...(suggestOpen ? { borderColor: NX.blue } : null) }}>
         <Lightbulb size={14} style={{ color: NX.amber }} />Suggestions
         {suggestCount > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: NX.faint }}>{suggestCount}</span>}
       </button>

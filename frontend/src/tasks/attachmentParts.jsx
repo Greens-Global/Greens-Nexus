@@ -62,7 +62,7 @@ export function VersionsModal({ att, onClose, onChanged, canRemoveAny = false, m
     <>
       {canRemoveAll && (
         <button type="button" onClick={removeAll} disabled={busy}
-          style={{ ...btn('outline'), color: NX.red, borderColor: NX.red, marginRight: 'auto', opacity: busy ? 0.6 : 1 }}>
+          style={{ ...btn('outline'), color: NX.redInk, borderColor: NX.red, marginRight: 'auto', opacity: busy ? 0.6 : 1 }}>
           Delete All Versions
         </button>
       )}
@@ -71,7 +71,7 @@ export function VersionsModal({ att, onClose, onChanged, canRemoveAny = false, m
   );
   return (
     <Modal title={`Versions of ${att.name}`} onClose={onClose} footer={footer}>
-      {error && <div role="alert" style={{ fontSize: 13, color: NX.red, marginBottom: 10 }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk, marginBottom: 10 }}>{error}</div>}
       <div className="nx-fill" data-testid="versions-list" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {rows === null ? <LoadingState /> : rows.map((r, i) => {
           const href = r.dataUrl || r.url;
@@ -106,7 +106,7 @@ export function EgnyteLinkRow({ a, onRemove }) {
   const Icon = a.egnyteKind === 'folder' ? Folder : HardDrive;
   return (
     <div data-testid="egnyte-link" style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${NX.border}`, borderRadius: 10, padding: '6px 10px', fontSize: 12, maxWidth: '100%' }}>
-      <Icon size={14} style={{ color: NX.blue, flexShrink: 0 }} aria-label={a.egnyteKind === 'folder' ? 'Egnyte folder' : 'Egnyte file'} />
+      <Icon size={14} style={{ color: NX.blueInk, flexShrink: 0 }} aria-label={a.egnyteKind === 'folder' ? 'Egnyte folder' : 'Egnyte file'} />
       <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <span style={{ ...ELLIPSIS, maxWidth: 200, color: NX.ink }} title={a.egnytePath || a.name}>{a.name}</span>
         {crumbs.length > 0 && (
@@ -115,7 +115,7 @@ export function EgnyteLinkRow({ a, onRemove }) {
       </span>
       {href && (
         <a href={href} target="_blank" rel="noopener noreferrer" title="Open In Egnyte"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: NX.blue, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: NX.blueInk, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>
           <ExternalLink size={12} /> Open In Egnyte
         </a>
       )}
@@ -202,7 +202,7 @@ export function EgnyteLinkPicker({ taskId, onClose, onAdded }) {
 
   const row = (item, isFolder) => (
     <div key={`${isFolder ? 'd' : 'f'}:${item.path}`} data-testid="egnyte-pick-row" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderBottom: `1px solid ${NX.border2}`, fontSize: 13 }}>
-      {isFolder ? <Folder size={15} style={{ color: NX.blue, flexShrink: 0 }} /> : <File size={15} style={{ color: NX.dim, flexShrink: 0 }} />}
+      {isFolder ? <Folder size={15} style={{ color: NX.blueInk, flexShrink: 0 }} /> : <File size={15} style={{ color: NX.dim, flexShrink: 0 }} />}
       {isFolder ? (
         <button type="button" onClick={() => go(item.path)} title={`Open ${item.name}`}
           style={{ ...ELLIPSIS, flex: 1, textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: NX.ink, font: 'inherit' }}>{item.name}</button>
@@ -232,7 +232,7 @@ export function EgnyteLinkPicker({ taskId, onClose, onAdded }) {
           {tabBtn('paste', 'Paste Egnyte Link')}
         </div>
       )}
-      {error && <div role="alert" style={{ fontSize: 13, color: NX.red, marginBottom: 10 }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk, marginBottom: 10 }}>{error}</div>}
       {status.loading ? <LoadingState /> : showPaste ? (
         <div className="nx-fill" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {blocked && <div data-testid="egnyte-blocked" style={{ fontSize: 13, color: NX.ink, lineHeight: 1.5 }}>{blocked}</div>}
@@ -246,7 +246,7 @@ export function EgnyteLinkPicker({ taskId, onClose, onAdded }) {
               <button type="submit" disabled={busy || !pasted.trim() || !!pasteProblem} style={{ ...btn('primary'), opacity: busy || !pasted.trim() || pasteProblem ? 0.6 : 1 }}>
                 <Link2 size={13} /> Add Link
               </button>
-              {pasteProblem && <div data-testid="paste-problem" style={{ flexBasis: '100%', fontSize: 12, color: NX.red }}>{pasteProblem}</div>}
+              {pasteProblem && <div data-testid="paste-problem" style={{ flexBasis: '100%', fontSize: 12, color: NX.redInk }}>{pasteProblem}</div>}
               <div style={{ flexBasis: '100%', fontSize: 12, color: NX.faint }}>Copy the link from Egnyte (the address bar, or Copy Link) and paste it here.</div>
             </form>
           )}
@@ -281,7 +281,7 @@ export function EgnyteLinkPicker({ taskId, onClose, onAdded }) {
                 results.length ? results.map((r) => row(r, !!r.isFolder))
                   : <div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: NX.faint }}>Nothing in Egnyte matches that.</div>
               ) : browseErr ? (
-                <div role="alert" style={{ padding: 20, fontSize: 13, color: NX.red }}>{egnyteErrorMessage(browseErr)}</div>
+                <div role="alert" style={{ padding: 20, fontSize: 13, color: NX.redInk }}>{egnyteErrorMessage(browseErr)}</div>
               ) : (listing.folders.length + listing.files.length) === 0 ? (
                 <div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: NX.faint }}>This folder is empty.</div>
               ) : (
@@ -314,12 +314,12 @@ export function WebLinkRow({ a, onEdit, onRemove }) {
   );
   return (
     <div data-testid="web-link" style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${NX.border}`, borderRadius: 10, padding: '6px 10px', fontSize: 12, maxWidth: '100%' }}>
-      <Link2 size={14} style={{ color: NX.blue, flexShrink: 0 }} aria-label="Web link" />
+      <Link2 size={14} style={{ color: NX.blueInk, flexShrink: 0 }} aria-label="Web link" />
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" title={`Open ${a.url} in a new tab`}
           style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, color: 'inherit', textDecoration: 'none' }}>
           {text}
-          <ExternalLink size={12} style={{ color: NX.blue, flexShrink: 0 }} />
+          <ExternalLink size={12} style={{ color: NX.blueInk, flexShrink: 0 }} />
         </a>
       ) : text}
       {onEdit && <button type="button" onClick={onEdit} title="Edit Web Link" aria-label={`Edit link ${label}`} style={{ ...btn('ghost'), padding: 3, color: NX.faint }}><Pencil size={12} /></button>}
@@ -372,14 +372,14 @@ export function WebLinkModal({ taskId, link = null, onClose, onSaved }) {
         <div style={{ fontSize: 13, color: NX.dim }}>
           Links a web page to this task - a SharePoint or OneDrive file, a vendor portal, a listing. It opens in a new tab; nothing is copied into Nexus.
         </div>
-        {error && <div role="alert" style={{ fontSize: 13, color: NX.red }}>{error}</div>}
+        {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>{error}</div>}
         <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13, fontWeight: 600, color: NX.ink }}>
           Web Address
           <input aria-label="Web address" autoFocus value={url} onChange={(e) => { setUrl(e.target.value); setError(''); }}
             placeholder="https://..." inputMode="url" autoComplete="off" spellCheck={false}
             style={{ ...inputStyle, fontSize: 13, fontWeight: 400 }} />
         </label>
-        {problem && <div data-testid="link-problem" style={{ fontSize: 12, color: NX.red, marginTop: -6 }}>{problem}</div>}
+        {problem && <div data-testid="link-problem" style={{ fontSize: 12, color: NX.redInk, marginTop: -6 }}>{problem}</div>}
         <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13, fontWeight: 600, color: NX.ink }}>
           Display Name
           <input aria-label="Display name" value={name} onChange={(e) => setName(e.target.value)} maxLength={250}
@@ -390,7 +390,7 @@ export function WebLinkModal({ taskId, link = null, onClose, onSaved }) {
           <div data-testid="link-preview" style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
             <span style={{ fontSize: 12, color: NX.faint }}>How it shows on the task</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${NX.border}`, borderRadius: 10, padding: '6px 10px', fontSize: 12, maxWidth: '100%', alignSelf: 'flex-start' }}>
-              <Link2 size={14} style={{ color: NX.blue, flexShrink: 0 }} />
+              <Link2 size={14} style={{ color: NX.blueInk, flexShrink: 0 }} />
               <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                 <span style={{ ...ELLIPSIS, maxWidth: 260, color: NX.ink }}>{name.trim() || url.trim()}</span>
                 <span style={{ ...ELLIPSIS, maxWidth: 260, fontSize: 11, color: NX.faint }}>{previewHost}</span>

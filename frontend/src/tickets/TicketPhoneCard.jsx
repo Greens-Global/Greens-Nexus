@@ -20,7 +20,7 @@
 import { useRef, useState } from 'react';
 import {
   ChevronLeft, ChevronRight, X, ChevronDown, Check, Clock, Pencil, Plus, Send, Camera, Lock, MessageSquare,
-  MessageSquareText, MoreHorizontal, CheckCircle2, RotateCcw, ArrowUp, MousePointer2, CircleCheckBig,
+  MessageSquareText, MessagesSquare, MoreHorizontal, CheckCircle2, RotateCcw, ArrowUp, MousePointer2, CircleCheckBig,
 } from 'lucide-react';
 import { NX, FONT, btn, PRIORITY_META } from '../tasks/theme';
 import { Modal, Avatar, UnassignedAvatar, PriorityChip, usePeople } from '../tasks/components';
@@ -28,6 +28,7 @@ import { BottomSheet } from '../tasks/MobileTaskBar';
 import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
 import { richBodyHtml } from '../tasks/lib';
 import PersonActions from '../components/PersonActions';
+import { discussInTeams, DISCUSS_HINT } from '../lib/teamsLinks';
 import { PriorityMark } from '../components/StatusLabel';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { prefersReducedMotion } from '../lib/reducedMotion';
@@ -42,6 +43,7 @@ import { TicketStatusChip, TicketTypeIcon, SlaBadge, FirstResponseIndicator } fr
 import { TicketAssignSheet } from './TicketAssignSheet';
 import { ApprovalChip } from './TicketApproval';
 import { useReplyAttach } from './TicketConversation';
+import { toLane } from './ticketDrafts';
 import { RecordUploadButtons } from './TicketEvidence';
 import SavedReplyPicker from './SavedReplyPicker';
 import TicketJobAction, { useTicketJobState, jobActionShown } from './TicketJobAction';
@@ -74,7 +76,7 @@ function PickSheet({ title, options, value, onPick, onClose }) {
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{o.render || o.label}</span>
               {o.desc && <span style={{ display: 'block', fontSize: 13, color: NX.faint, marginTop: 2, lineHeight: 1.35 }}>{o.desc}</span>}
             </span>
-            {o.id === value && <Check size={17} style={{ color: NX.blue, flexShrink: 0 }} />}
+            {o.id === value && <Check size={17} style={{ color: NX.blueInk, flexShrink: 0 }} />}
           </button>
         ))}
       </div>
@@ -108,7 +110,7 @@ function SlaSheet({ t, onClose }) {
       {clock.kind !== 'none' && (
         <div style={line}>
           <span style={{ color: NX.dim }}>Next Clock</span>
-          <span style={{ textAlign: 'right', color: overdue ? NX.red : NX.ink, fontWeight: overdue ? 700 : 600 }}>
+          <span style={{ textAlign: 'right', color: overdue ? NX.redInk : NX.ink, fontWeight: overdue ? 700 : 600 }}>
             {clock.label}<span style={{ display: 'block', fontSize: 13, fontWeight: 400, color: NX.faint }}>{clock.title}</span>
           </span>
         </div>
@@ -162,7 +164,7 @@ function PersonRow({ role, email, name, placeholder, onPick, actions, extra }) {
 // The reply box pinned to the foot of the card. The reply is still the
 // drawer's held reply (one save with every other change); Send is that save,
 // without closing the ticket, so the reply shows up in the thread.
-function PhoneComposer({ ticket, reply, onReplyChange, onSend, sending, canInternal, savedReplies, myEmail, nameOf,
+function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = null, sending, canInternal, savedReplies, myEmail, nameOf,
   voiceRec, onVoiceRecordingChange, onFocusChange }) {
   const people = usePeople();
   const { attaching, attach } = useReplyAttach(ticket.id, onReplyChange);
@@ -171,13 +173,14 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, sending, canInter
   const photoRef = useRef(null);
   const { body, internal } = reply;
   const empty = isEmptyDoc(body);
-  const setInternal = (i) => onReplyChange((r) => ({ ...r, internal: i }));
+  // A note's words and a reply's words are two drafts: the switch swaps them.
+  const setInternal = (i) => onReplyChange((r) => toLane(r, i));
   const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: isEmptyDoc(r.body) ? html : `${r.body || ''}${html}` }));
   const canSend = !empty && !sending && !voiceRec;
   const pill = (on, isInt) => ({
     ...btn('ghost'), padding: '0 10px', height: 30, fontSize: 13, borderRadius: 999, gap: 5,
     background: on ? (isInt ? 'rgba(245,158,11,0.16)' : 'rgba(37,99,235,0.12)') : 'transparent',
-    color: on ? (isInt ? NX.amber : NX.blue) : NX.dim, fontWeight: on ? 700 : 600,
+    color: on ? (isInt ? NX.amber : NX.blueInk) : NX.dim, fontWeight: on ? 700 : 600,
   });
   return (
     // "Composing" = the text box has the keyboard. Only the box counts: a
@@ -236,7 +239,19 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, sending, canInter
           <Send size={17} />
         </button>
       </div>
-      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.red, padding: '0 4px' }}>{STOP_VOICE_FIRST}</span>}
+      {/* Send and Wait (Neil, 12/05/2026): the reply, then Waiting for User -
+          one tap, offered once there are words to send. Plain words under
+          the box; pointerdown keeps the keyboard up, like Send. */}
+      {onSendAndWait && !internal && !empty && (
+        <button type="button" data-testid="ticket-phone-send-wait" disabled={!canSend}
+          onPointerDown={(e) => e.preventDefault()} onClick={onSendAndWait}
+          title="Send the reply and wait for an answer"
+          style={{ alignSelf: 'flex-end', border: 'none', background: 'transparent', padding: '6px 4px', minHeight: 32, fontFamily: FONT,
+            fontSize: 13, fontWeight: 600, color: NX.ink, opacity: canSend ? 1 : 0.4, cursor: canSend ? 'pointer' : 'default' }}>
+          Send and Wait
+        </button>
+      )}
+      {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk, padding: '0 4px' }}>{STOP_VOICE_FIRST}</span>}
       {pickingReply && (
         <SavedReplyPicker ticket={ticket} agentEmail={myEmail} nameOf={nameOf}
           onInsert={insertSaved} onClose={() => setPickingReply(false)} />
@@ -262,7 +277,7 @@ function DescriptionMessage({ t, v, nameOf, canEditText, onEdit }) {
           <div className="nx-rich-body" style={{ fontSize: 14, color: NX.dim, marginTop: 2 }}
             dangerouslySetInnerHTML={{ __html: richBodyHtml(v.description, nameOf) }} />
         ) : canEditText ? (
-          <button type="button" onClick={onEdit} style={{ ...btn('ghost'), padding: '6px 0', marginTop: 2, fontSize: 13, color: NX.blue, fontWeight: 600 }}>
+          <button type="button" onClick={onEdit} style={{ ...btn('ghost'), padding: '6px 0', marginTop: 2, fontSize: 13, color: NX.blueInk, fontWeight: 600 }}>
             <Plus size={13} /> Add a Description
           </button>
         ) : (
@@ -307,6 +322,7 @@ export default function TicketPhoneCard(p) {
     stage, setStatus, statusOpts, priorityOpts, typeOpts,
     pending, reply, setReply, hasReply, saving, voiceRec, setVoiceRec, send, done,
     openResolve, openConfirm, reopen, escalate, requestControl, removeTicket,
+    sentence = null, sendAndWait = null,
   } = p;
   const [picker, setPicker] = useState(null);   // 'status' | 'priority' | 'type' | 'sla' | 'assign' | 'more'
   const [composing, setComposing] = useState(false);
@@ -380,6 +396,12 @@ export default function TicketPhoneCard(p) {
   if (canReopen && primaryKey !== 'reopen') moreRows.push({ key: 'reopen', label: 'Reopen', icon: RotateCcw, run: reopen });
   if (canEscalate) moreRows.push({ key: 'escalate', label: 'Escalate', icon: ArrowUp, run: escalate, hint: 'Email the department head that it needs urgent care' });
   if (canRequestControl) moreRows.push({ key: 'control', label: 'Request Control', icon: MousePointer2, run: requestControl, hint: `Ask ${nameOf(t.requesterId) || 'them'} to share their screen - nothing shows until they accept` });
+  // Discuss in Teams (Neil, 12/05/2026): one Teams chat with the people on
+  // the ticket. Never on Ask HR.
+  const teamsChat = confidential ? null : discussInTeams({ emails: [t.requesterId, v.assigneeId, ...(v.watcherIds || [])], personById, myEmail, nameOf,
+    topic: [ticketNo(t.code), v.subject].filter(Boolean).join(' '), link: `${window.location.origin}/support?ticket=${t.id}` });
+  if (teamsChat) moreRows.push({ key: 'teams', label: 'Discuss in Teams', icon: MessagesSquare, hint: `With ${teamsChat.who}. ${DISCUSS_HINT}`,
+    run: () => window.open(teamsChat.url, '_blank', 'noopener,noreferrer') });
   if (canEditText && !editing) moreRows.push({ key: 'edit', label: 'Edit Title and Description', icon: Pencil, run: startEdit });
   const hasMore = moreRows.length > 0 || showJob || canDelete;
 
@@ -421,7 +443,7 @@ export default function TicketPhoneCard(p) {
   const footer = (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
       {onConversation && (
-        <PhoneComposer ticket={t} reply={reply} onReplyChange={setReply} onSend={send} sending={saving}
+        <PhoneComposer ticket={t} reply={reply} onReplyChange={setReply} onSend={send} onSendAndWait={sendAndWait} sending={saving}
           canInternal={conversationProps.canInternal} savedReplies={conversationProps.savedReplies} myEmail={myEmail} nameOf={nameOf}
           voiceRec={voiceRec} onVoiceRecordingChange={setVoiceRec} onFocusChange={setComposing} />
       )}
@@ -473,6 +495,8 @@ export default function TicketPhoneCard(p) {
             </div>
           )}
           {t.source === 'email' && <div style={{ fontSize: 12, color: NX.faint, marginTop: 2 }}>Via Email</div>}
+          {/* Whose move it is, in one sentence - the same words as the list. */}
+          {!editing && sentence && <div style={{ marginTop: 6 }}>{sentence}</div>}
 
           {/* The one meta line. */}
           <div data-testid="ticket-phone-chips" style={{ display: 'flex', alignItems: 'center', columnGap: 12, rowGap: 0, flexWrap: 'wrap', margin: '8px 0 2px' }}>
@@ -490,7 +514,7 @@ export default function TicketPhoneCard(p) {
             {clock.kind !== 'none' && (
               <MetaChip testId="chip-sla" label={`SLA: ${clock.label} - details`} onTap={() => setPicker('sla')}>
                 <span title={clock.title} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 13, fontWeight: overdue ? 700 : 600,
-                  color: overdue ? NX.red : clockM ? clockM.color : NX.dim }}>
+                  color: overdue ? NX.redInk : clockM ? clockM.color : NX.dim }}>
                   <Clock size={12} />{clock.label}
                 </span>
               </MetaChip>
@@ -506,7 +530,7 @@ export default function TicketPhoneCard(p) {
           {confidential && (
             <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: NX.ink, background: 'rgba(124,58,237,0.08)',
               border: '1px solid rgba(124,58,237,0.28)', borderRadius: 8, padding: '7px 11px', marginTop: 6 }}>
-              <Lock size={14} style={{ color: NX.purple, flexShrink: 0 }} />
+              <Lock size={14} style={{ color: NX.purpleInk, flexShrink: 0 }} />
               <span><b>Confidential HR Request.</b> Only the person who asked, the people on it and HR can see it.</span>
             </div>
           )}

@@ -72,7 +72,7 @@ def task_email_html(*, task_title: str, status: str, heading: str,
     return f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
     <tr>
-      <td style="background:{th.color('#0f3d2e')};padding:18px 28px">{logo_block}</td>
+      <td style="{th.band()};padding:18px 28px">{logo_block}</td>
     </tr>
     <tr>
       <td style="padding:26px 28px 8px">
@@ -415,7 +415,7 @@ def reminder_digest_email(*, items: list[dict], base_url: str, logo_url: str,
     hello = f"Hi {escape(recipient_name.split(' ')[0])}," if recipient_name else "Hi,"
     html = f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
-    <tr><td style="background:{th.color('#0f3d2e')};padding:18px 28px">{logo_block}</td></tr>
+    <tr><td style="{th.band()};padding:18px 28px">{logo_block}</td></tr>
     <tr><td style="padding:24px 28px 8px">
       <h2 style="margin:0 0 8px;font-size:19px;color:#111827">Your task reminders</h2>
       <p style="margin:0;font-size:13.5px;line-height:1.6;color:#374151">{hello} here is everything that needs your attention today, in one email.</p>
@@ -465,7 +465,7 @@ def batch_email(*, items: list[dict], base_url: str, logo_url: str, recipient_na
               if window_minutes % 60 == 0 else f"{window_minutes} minutes")
     html = f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
-    <tr><td style="background:{th.color('#0f3d2e')};padding:18px 28px">{logo_block}</td></tr>
+    <tr><td style="{th.band()};padding:18px 28px">{logo_block}</td></tr>
     <tr><td style="padding:24px 28px 8px">
       <h2 style="margin:0 0 8px;font-size:19px;color:#111827">{escape(headline or f"Updates on {n} task{'s' if n != 1 else ''}")}</h2>
       <p style="margin:0;font-size:13.5px;line-height:1.6;color:#374151">{hello} here is what changed on your tasks, in one email.</p>
