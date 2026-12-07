@@ -720,15 +720,30 @@ class FillBox(str):
         return s
 
 
-def signing_blanks(setting, snap: Snap, merge: dict) -> dict:
+def left_for_them(token: str, defs: Optional[dict] = None) -> bool:
+    """A detail HR may send unfilled for the new hire to type while signing
+    (Pranshu, 12/07/2026: "reviewed and send"): a built-in or a dotted
+    variable - never pay, and never a standard detail the person left empty
+    (that still stops the packet, Neil 10/22)."""
+    return not is_pay_token(token, defs) and token not in STANDARD_DETAILS and token not in PERSON_KEYS
+
+
+def signing_blanks(setting, snap: Snap, merge: dict, *, any_left: bool = False) -> dict:
     """{token: FillBox} - what a hiring packet's document still leaves unfilled
     that the new hire may type: never pay, a built-in or a dotted variable
-    (those stay problems for HR). Nothing on any other packet."""
+    (those stay problems for HR) - unless HR ticked to send them for the new
+    hire to fill (`any_left`; still never pay or a standard detail). Nothing
+    on any other packet."""
     if setting is None or not _is_hire(setting):
         return {}
     reserved = _reserved_tokens()
     out = {}
     for t in unresolved(snap, merge):
+        if any_left and left_for_them(t, snap.defs):
+            fd = snap.defs.get(t) or {}
+            # Sent on purpose for them to fill: required, so it never comes back blank.
+            out[t] = FillBox(t, str(fd.get("label") or re.sub(r"[._]", " ", t).title())[:120], True, fd.get("sensitive"))
+            continue
         if t in reserved or "." in t or is_pay_token(t, snap.defs):
             continue
         fd = snap.defs.get(t) or {}
@@ -1069,7 +1084,8 @@ def row_snap(db: Session, row: Document) -> Snap:
 
 
 def render_row(db: Session, row: Document, pay: dict, anchors: Optional[list] = None,
-               setting: Optional[HrPacketSetting] = None, blanks: Optional[dict] = None) -> tuple:
+               setting: Optional[HrPacketSetting] = None, blanks: Optional[dict] = None,
+               any_left: bool = False) -> tuple:
     """(pdf, unresolved) for a generated document, pay merged in at render. With
     the packet's `setting`, a hiring packet's leftover fields print as blanks
     the new hire fills while signing (collected into `blanks`)."""
@@ -1078,7 +1094,7 @@ def render_row(db: Session, row: Document, pay: dict, anchors: Optional[list] = 
     merge = full_merge(db, snap, employee_id=row.employee_id or "", candidate_id=row.candidate_id or "",
                        entity_id=row.entity_id or "", overrides=row.merge_overrides or {}, pay=pay)
     if setting is not None:
-        found = signing_blanks(setting, with_sources(setting, [snap])[0], merge)
+        found = signing_blanks(setting, with_sources(setting, [snap])[0], merge, any_left=any_left)
         merge.update(found)
         if blanks is not None:
             blanks.update(found)
@@ -1143,12 +1159,21 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
 
     def them(n):
         return "it" if n == 1 else "them"
+    hire = _is_hire(setting)
+    defs_by_tpl = {s.tpl.id: s.defs for s in p["snaps"]}
+    left_over = []
     for d in docs:
         left = [t for t in d["unresolved"] if t in PERSON_KEYS]
         if left:
             problems.append(f'{first} left {", ".join(labels.get(t, t) for t in left)} empty, and "{d["title"]}" '
                             f'prints {them(len(left))} - click Edit to fill {them(len(left))} in.')
         rest = [t for t in d["unresolved"] if t not in left]
+        # Not a problem but a choice: HR may tick to send these for the new
+        # hire to fill while signing (12/07/2026). Pay never.
+        theirs = [t for t in rest if hire and left_for_them(t, defs_by_tpl.get(d["templateId"]))]
+        if theirs:
+            left_over.append({"title": d["title"], "details": [labels.get(t, re.sub(r"[._]", " ", t)) for t in theirs]})
+        rest = [t for t in rest if t not in theirs]
         if rest:
             problems.append(f'"{d["title"]}" still has unfilled details: '
                             + ", ".join(t.replace("_", " ") for t in rest) + ".")
@@ -1181,6 +1206,8 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
            "offer": offer, "documents": docs, "recipients": p["recipients"], "verifier": p["verifier"],
            "printsPay": p["printsPay"], "problems": list(dict.fromkeys(problems)), "warnings": warnings,
            "outdated": any(stale.values()), "canVerify": can_verify,
+           # Unfilled details HR may send for the new hire to fill (the tick under Confirm and send).
+           "leftForThem": left_over,
            "isVerifier": p["verifier"]["email"] == me,
            "details": {k: v for k, v in (ev.intake or {}).items() if k != "answers"},
            # The packet's Details Form with what was entered (Sensitive ones
@@ -1229,7 +1256,8 @@ def _hire_problems(db: Session, ev) -> list:
 
 
 def verify_and_send(db: Session, ev, user: dict, *, seen: dict, excluded_ack: bool,
-                    can_see_pay: bool, ip: str = "", user_agent: str = "", in_person: bool = False) -> None:
+                    can_see_pay: bool, ip: str = "", user_agent: str = "", in_person: bool = False,
+                    any_left: bool = False) -> None:
     """Only the verifier - the person the packet's verify role resolves to
     today - releases it, after checking every document. The caller holds the
     event row lock; this commits (Nexus Sign commits the envelope)."""
@@ -1269,7 +1297,7 @@ def verify_and_send(db: Session, ev, user: dict, *, seen: dict, excluded_ack: bo
     hle.refresh_due(ev)                    # paperwork after a signed offer never goes out already expired
     status = status_at_send(parties, ev.subject_email)
     out = build_envelope(db, ev, setting, user, p, excluded_ack=excluded_ack, ip=ip, user_agent=user_agent,
-                         in_person=in_person)
+                         in_person=in_person, any_left=any_left)
     now = datetime.now(timezone.utc).isoformat()
     ev.sign_request_id = out["id"]
     ev.status = status
@@ -1481,10 +1509,11 @@ def offer_with_jd(ev, rendered: list, *, signer: str) -> list:
 
 def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dict, *,
                    excluded_ack: bool, ip: str = "", user_agent: str = "", in_person: bool = False,
-                   in_flow: bool = False) -> dict:
+                   in_flow: bool = False, any_left: bool = False) -> dict:
     """Render every document with pay, refuse anything still showing a
     {{variable}}, upload the PDFs, place every signer's fields on the lines
-    the templates drew, and hand Nexus Sign one envelope."""
+    the templates drew, and hand Nexus Sign one envelope. `any_left`: HR
+    ticked to send what is unfilled for the new hire to type (left_for_them)."""
     import io
     import uuid
     import hr_life_events as hle
@@ -1503,7 +1532,7 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
     for e in ev.documents or []:
         row = db.query(Document).filter(Document.id == e["documentId"]).first()
         anchors, blanks = [], {}
-        pdf, missing = render_row(db, row, pay, anchors=anchors, setting=setting, blanks=blanks)
+        pdf, missing = render_row(db, row, pay, anchors=anchors, setting=setting, blanks=blanks, any_left=any_left)
         if missing:
             raise hle.PacketError(f'"{row.title}" still has unfilled details: {", ".join(missing)}.', 409)
         text = "".join(pg.extract_text() or "" for pg in PdfReader(io.BytesIO(pdf)).pages)
