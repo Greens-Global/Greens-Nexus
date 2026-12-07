@@ -17,7 +17,7 @@ import CandidateFormModal from '../components/HiringCandidateForm';
 import { useHiringAi } from '../components/hiring/useHiringAi';
 import { CandidateCard, ClosedColumn, boardSummary } from '../components/hiring/HiringBoard';
 import {
-  Users, Plus, Search, X, Mail, Briefcase, Check, TrendingUp, LogOut,
+  Users, Plus, Search, X, Mail, Briefcase, Check, TrendingUp, LogOut, FileWarning,
   ChevronLeft, Network, UserPlus, Pencil, FileText,
   CheckCircle, ChevronRight, History, Camera,
   Building2, Trash2, Lock,
@@ -103,6 +103,8 @@ const PerformanceAdmin = lazy(() => import('../performance/PerformanceAdmin'));
 // People Analytics and Exits (Oct 27 2026) load with their tab - their own chunks.
 const HrAnalytics = lazy(() => import('../components/HrAnalytics'));
 const ExitsTab = lazy(() => import('../components/ExitsTab'));
+// Corrective Action (Neil, 12/07/2026): incident reports, HR's review and the notice.
+const IncidentsPage = lazy(() => import('../incidents/IncidentsPage'));
 // People > Reports (Neil, Teams 11/02/2026): Company Directory, Employees,
 // Contractors - filterable and exportable, over the rows People already holds.
 const PeopleReports = lazy(() => import('../components/PeopleReports'));
@@ -3775,7 +3777,9 @@ export default function HR({ activeSub, onSubChange }) {
   // People Analytics (Oct 27 2026) is HR's: the manager tier's /hr allowlist
   // does not open it either.
   // A manager also sees Exits - their own people's, the tracker only (Neil, 11/14/2026).
-  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-exits'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-performance'];
+  // Incidents (Corrective Action, 12/07/2026): a manager reports on their own
+  // reporting line; HR sees every case in its companies (the server decides).
+  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-exits', 'hr-incidents'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-incidents', 'hr-performance'];
   const sub = TIME_DEEP_LINKS[activeSub] ? 'hr-time'
     : SUBS.includes(activeSub) ? activeSub : 'hr-people';
   const isMobile = useIsMobile();
@@ -3850,6 +3854,17 @@ export default function HR({ activeSub, onSubChange }) {
   useEffect(() => {
     const m = String(activeSub || '').match(/^hr-hiring-(.+)$/);
     if (m) { setHiringOpenId(m[1]); onSubChange?.('hr-hiring'); }
+  }, [activeSub]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // A bell or an Approvals row lands on hr-incidents:<case id>; the Job tab's
+  // line on hr-incidents-person-<employee id> (Corrective Action, 12/07/2026).
+  const [incidentOpenId, setIncidentOpenId] = useState('');
+  const [incidentPerson, setIncidentPerson] = useState('');
+  useEffect(() => {
+    const s = String(activeSub || '');
+    const m = s.match(/^hr-incidents:(.+)$/);
+    const p = s.match(/^hr-incidents-person-(.+)$/);
+    if (m) { setIncidentOpenId(m[1]); onSubChange?.('hr-incidents'); }
+    else if (p) { setIncidentPerson(p[1]); onSubChange?.('hr-incidents'); }
   }, [activeSub]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [pendingRoles, setPendingRoles] = useState({});   // employeeId -> waiting role change
   useEffect(() => {
@@ -4113,6 +4128,8 @@ export default function HR({ activeSub, onSubChange }) {
     { key: 'hr-reports', label: 'Reports', Icon: FileText },
     // Exits In Progress + the final settlement statement (Neil, Oct 27 2026).
     { key: 'hr-exits', label: 'Exits', Icon: LogOut },
+    // Corrective Action (Neil, 12/07/2026): incident reports and notices.
+    { key: 'hr-incidents', label: 'Incidents', Icon: FileWarning },
     // Performance (Oct 27 2026): review cycles and the company's goals.
     { key: 'hr-performance', label: 'Performance', Icon: Target },
     // The External tab is gone (Neil, Aug 24): external/guest people live in
@@ -4234,6 +4251,12 @@ export default function HR({ activeSub, onSubChange }) {
       {sub === 'hr-exits' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
           <ExitsTab toastOk={toastOk} toastErr={toastErr} />
+        </Suspense>
+      )}
+      {sub === 'hr-incidents' && (
+        <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
+          <IncidentsPage toastOk={toastOk} toastErr={toastErr} openId={incidentOpenId} onOpened={() => setIncidentOpenId('')}
+            personId={incidentPerson} />
         </Suspense>
       )}
       {sub === 'hr-performance' && (

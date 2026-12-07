@@ -208,6 +208,7 @@ export const NAV = [
       { subview: "hr-checklists", label: "Checklists", icon: CheckSquare },
       { subview: "hr-analytics", label: "Analytics", icon: BarChart3 },
       { subview: "hr-exits", label: "Exits", icon: Files },
+      { subview: "hr-incidents", label: "Incidents", icon: Files },
     ],
   },
   {

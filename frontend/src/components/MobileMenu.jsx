@@ -96,6 +96,7 @@ export const SUBMENUS = {
     { sub: 'hr-checklists', label: 'Checklists' },
     { sub: 'hr-analytics', label: 'Analytics' },
     { sub: 'hr-exits', label: 'Exits' },
+    { sub: 'hr-incidents', label: 'Incidents' },
   ],
   marketing: [
     { sub: 'marketing-ads',        label: 'Google Ads Performance' },

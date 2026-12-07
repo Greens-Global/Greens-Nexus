@@ -560,7 +560,8 @@ def document_library(q: str = "", limit: int = 6,
         listed = env_query.filter(or_(
             HrSignRequest.id.in_(ids), HrSignRequest.created_by == me,
             HrSignRequest.link_kind.is_(None),
-            HrSignRequest.link_kind.notin_(("timesheet", "perf_review", "life_event")))).all()
+            HrSignRequest.link_kind.notin_(("timesheet", "perf_review", "life_event",
+                                            "corrective_action")))).all()
     else:
         listed = env_query.filter(or_(HrSignRequest.id.in_(ids), HrSignRequest.created_by == me)).all()
     requests = {}
@@ -2020,7 +2021,8 @@ def search_documents(q: str = "", user: dict = Depends(get_current_user), db: Se
             or_(HrSignRequest.title.ilike(like), HrSignRequest.id.in_(party_matches)),
             # Signed Time Sheets are not Documents results (Neil, Oct 20 2026),
             # nor are performance reviews (Oct 27 2026 - person, chain and HR only).
-            or_(HrSignRequest.link_kind.is_(None), HrSignRequest.link_kind.notin_(("timesheet", "perf_review"))))
+            or_(HrSignRequest.link_kind.is_(None),
+                HrSignRequest.link_kind.notin_(("timesheet", "perf_review", "corrective_action"))))
         for r in esign_query.order_by(HrSignRequest.created_at.desc()).limit(20).all():
             results.append({"type": "esign", "id": r.id, "title": r.title,
                             "subtitle": f"sent by {r.created_by}" if r.created_by else "", "updatedAt": r.created_at})
