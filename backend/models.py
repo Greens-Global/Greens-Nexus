@@ -10858,6 +10858,28 @@ class NexusMcpToken(Base):
     expires_at   = Column(String, default="")
     last_used_at = Column(String, default="")
     revoked_at   = Column(String, default="")
+    # 12/07/2026: True = made with "Can Make Changes" ticked, so it may also
+    # call the write tools (nexus_mcp_write.py). Old tokens stay read only.
+    can_write    = Column(Boolean, default=False)
+
+
+class NexusMcpGrant(Base):
+    """One app a person connected to the Nexus MCP server by signing in
+    (12/07/2026, nexus_mcp_oauth.py) - Claude's own connector list, or any
+    MCP client that does OAuth. Holds the refresh token's sha256 only; the
+    hour-long access tokens are signed, not stored, and die with the grant.
+    New table - create_all builds it; RLS by the startup sweep."""
+    __tablename__ = "nexus_mcp_grants"
+    id           = Column(String, primary_key=True)
+    email        = Column(String, nullable=False, index=True)
+    client_name  = Column(String, default="")
+    redirect_uri = Column(String, default="")
+    can_write    = Column(Boolean, default=False)
+    refresh_hash = Column(String, nullable=False, unique=True, index=True)
+    created_at   = Column(String, default="")
+    expires_at   = Column(String, default="")
+    last_used_at = Column(String, default="")
+    revoked_at   = Column(String, default="")
 
 
 class ReviewBonusMention(Base):

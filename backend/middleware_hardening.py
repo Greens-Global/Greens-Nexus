@@ -228,7 +228,10 @@ class RequestRateLimit(BaseHTTPMiddleware):
                            "/construction-outside/", "/vault-share/")
     SHARED_SOURCE_PER_MIN = int(os.getenv("NEXUS_RL_SHARED", "120"))
     SHARED_SOURCE_PREFIXES = ("/mail-actions/", "/briefing-actions/", "/webhooks/github",
-                              "/webhooks/teams/")   # Graph change notifications (kudos on Teams, 11/12/2026)
+                              "/webhooks/teams/",   # Graph change notifications (kudos on Teams, 11/12/2026)
+                              # Nexus MCP sign-in (12/07/2026): Claude's connector servers register,
+                              # trade codes and refresh for every person from shared addresses.
+                              "/nexus-mcp/oauth/register", "/nexus-mcp/oauth/token", "/.well-known/oauth-")
     EXEMPT_PREFIXES = ("/health", "/version")
     # Public uploads refused by Content-Length before the body is read: the
     # careers resume is capped at 10 MB, the multipart form around it is small.

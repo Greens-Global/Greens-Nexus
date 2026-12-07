@@ -1727,6 +1727,8 @@ def _run_migrations():
             "ALTER TABLE requisitions ADD COLUMN vendor_id VARCHAR DEFAULT ''",
             "ALTER TABLE requisitions ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
             "ALTER TABLE requisitions ADD COLUMN property_name VARCHAR DEFAULT ''",
+            # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+            "ALTER TABLE nexus_mcp_tokens ADD COLUMN can_write BOOLEAN DEFAULT 0",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4163,6 +4165,8 @@ def _run_migrations():
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS vendor_id VARCHAR DEFAULT ''",
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
+        # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+        "ALTER TABLE nexus_mcp_tokens ADD COLUMN IF NOT EXISTS can_write BOOLEAN DEFAULT FALSE",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6416,6 +6420,8 @@ app.include_router(accounting_entities_router.router)  # Accounting > Entities: 
 app.include_router(accounting_entities_router.ir_router)  # Investor Relations: a deal's Legal line and an investor that is one of our entities (11/17/2026)
 from routers import nexus_mcp as nexus_mcp_router  # noqa: E402 - new table nexus_mcp_tokens: create_all + _enable_rls_everywhere
 app.include_router(nexus_mcp_router.router)  # Nexus MCP: a person's own AI assistant reads Nexus as them; read only, off until NEXUS_MCP=true (11/30/2026)
+from routers import nexus_mcp_oauth as nexus_mcp_oauth_router  # noqa: E402 - new table nexus_mcp_grants: create_all + _enable_rls_everywhere
+app.include_router(nexus_mcp_oauth_router.router)  # Nexus MCP sign-in: Claude's connector list connects by OAuth, no token to copy (12/07/2026)
 from routers import hr_handbook as hr_handbook_router  # noqa: E402 - no new table: one nexus_settings row
 app.include_router(hr_handbook_router.router)  # Settings > Hiring & Onboarding > Employee Handbook: the link California employees open from My Documents (Neil, 12/02/2026)
 from routers import place_connections as place_connections_router  # noqa: E402 - no new table: connections live on the property's own row
