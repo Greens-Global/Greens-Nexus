@@ -1,7 +1,8 @@
-// One incident case (Neil, 12/07/2026) - a sheet from the right, in the
-// order the case moves: the report as written, the day's time, then HR's
-// review and decision (HR only - the server never sends it to anyone else),
-// then the notice: edit, preview or print it, and deliver it.
+// One incident case (Neil, 12/07/2026) - a sheet from the right. A notice
+// ready to issue leads: preview or print it, then deliver it. Below it the
+// write-up as written and the day's time; for HR, the review (only on the
+// cases that go to HR first) or HR's notes on its copy - the server never
+// sends either to anyone else.
 //
 // Delivering is the person's choice each time:
 //   * Send in Nexus Sign - the employee signs first, then whoever delivers it
@@ -65,8 +66,9 @@ function Btn({ primary, icon: Icon, children, ...rest }) {
 function HrReview({ c, catalog, act, busy }) {
   const hr = c.hr;
   const rv = hr.review;
-  const [decision, setDecision] = useState(rv.decision || hr.suggested);
-  const [override, setOverride] = useState(rv.overrideReason || '');
+  // An HR-first case opens on the level the manager picked, with their reason.
+  const [decision, setDecision] = useState(rv.decision || c.level || hr.suggested);
+  const [override, setOverride] = useState(rv.overrideReason || (c.level && c.level !== hr.suggested ? c.levelReason : '') || '');
   const [rationale, setRationale] = useState(rv.rationale || '');
   const [notes, setNotes] = useState(rv.notes || '');
   const [hrSide, setHrSide] = useState({ discussedDate: c.discussedDate || todayIso(), employeeReason: c.employeeReason || '' });
@@ -149,6 +151,11 @@ function HrReview({ c, catalog, act, busy }) {
       {canReview && (
         <>
           <span style={{ ...LABEL, marginTop: 16 }}>Decision</span>
+          {c.level && (
+            <div style={{ ...BODY, marginBottom: 4 }}>
+              {first(c.reportedByName)} picked <strong>{levelLabel(c.level)}</strong>{c.levelReason ? `: "${c.levelReason}"` : '.'}
+            </div>
+          )}
           <div style={{ ...BODY, marginBottom: 8 }}>
             Nexus suggests <strong>{levelLabel(hr.suggested)}</strong>
             {hr.priors.some((p) => p.level) ? ', the next step after the earlier notices.' : hr.priors.length >= 2 ? ', because this happened before.' : ', the first step.'}
@@ -180,20 +187,14 @@ function HrReview({ c, catalog, act, busy }) {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
             <Btn primary disabled={busy || !decision || (discipline && !!blocked)}
               onClick={() => act('decide', () => api.incidentDecide(c.id, { decision, overrideReason: override, rationale }),
-                closing ? 'Case closed.' : 'Decision saved.')}>
-              {closing ? `Close as ${levelLabel(decision)}` : 'Save Decision'}
+                closing ? 'Case closed.' : `Handed back to ${first(c.reportedByName)}.`)}>
+              {closing ? `Close as ${levelLabel(decision)}` : decision === 'termination' || decision === 'suspension' ? 'Send for Approval' : `Hand Back to ${first(c.reportedByName)} to Issue`}
             </Btn>
             {c.can.hold && (
               <Btn disabled={busy} onClick={async () => {
                 const note = await dialog.prompt('Why is the case on hold?', { placeholder: 'For example, checking the video' });
                 if (note) act('hold', () => api.incidentHold(c.id, note), 'On hold.');
               }}>Put On Hold</Btn>
-            )}
-            {c.can.release && (
-              <Btn disabled={busy} onClick={async () => {
-                const note = await dialog.prompt('What did HR find?', { placeholder: 'What the investigation showed' });
-                if (note) act('release', () => api.incidentRelease(c.id, note), 'Hold released.');
-              }}>Release Hold</Btn>
             )}
             {c.can.sendBack && (
               <Btn disabled={busy} onClick={async () => {
@@ -286,20 +287,20 @@ function NoticeSection({ c, act, busy, toastErr }) {
             <textarea className="form-input" rows={4} value={form.expectations} onChange={(e) => set({ expectations: e.target.value })} aria-label="What is expected" />
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', columnGap: 16 }}>
-            <label style={{ display: 'block', marginBottom: 10 }}>
+            <div role="group" style={{ display: 'block', marginBottom: 10 }}>
               <span style={LABEL}>Follow-up review</span>
               <DateField value={form.followUpDate} onChange={(v) => set({ followUpDate: v })} />
-            </label>
+            </div>
             {n.level === 'suspension' && (
               <>
-                <label style={{ display: 'block', marginBottom: 10 }}>
+                <div role="group" style={{ display: 'block', marginBottom: 10 }}>
                   <span style={LABEL}>Suspension from</span>
                   <DateField value={form.suspensionFrom} onChange={(v) => set({ suspensionFrom: v })} />
-                </label>
-                <label style={{ display: 'block', marginBottom: 10 }}>
+                </div>
+                <div role="group" style={{ display: 'block', marginBottom: 10 }}>
                   <span style={LABEL}>Suspension through</span>
                   <DateField value={form.suspensionTo} onChange={(v) => set({ suspensionTo: v })} />
-                </label>
+                </div>
               </>
             )}
           </div>
@@ -353,7 +354,9 @@ function NoticeSection({ c, act, busy, toastErr }) {
                 {c.can.switchToPaper && <Btn icon={Printer} disabled={busy} onClick={async () => {
                   if (await act('issue', () => api.incidentIssue(c.id, 'paper', n.meetingDate), 'The Nexus Sign copy was canceled. Print it and record the signature.')) pdf('print');
                 }}>Print Instead</Btn>}
-                {printButtons && !c.can.switchToPaper && printButtons}
+                {c.can.print && (c.can.switchToPaper
+                  ? <Btn icon={Download} disabled={!!pdfBusy} onClick={() => pdf('download')}>{pdfBusy === 'download' ? 'Preparing...' : 'Download PDF'}</Btn>
+                  : printButtons)}
                 <Btn disabled={busy} onClick={() => setResult({ ...result, result: 'refused' })}>Record a Refusal</Btn>
               </div>
             </>
@@ -370,10 +373,10 @@ function NoticeSection({ c, act, busy, toastErr }) {
           {result.result && (
             <div style={{ marginTop: 10, paddingTop: 10, ...HAIR }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', columnGap: 16 }}>
-                <label style={{ display: 'block', marginBottom: 10 }}>
+                <div role="group" style={{ display: 'block', marginBottom: 10 }}>
                   <span style={LABEL}>{result.result === 'signed' ? 'Signed on' : 'Declined on'}</span>
                   <DateField value={result.on} onChange={(v) => setResult({ ...result, on: v })} max={todayIso()} />
-                </label>
+                </div>
                 {result.result === 'refused' && (
                   <label style={{ display: 'block', marginBottom: 10 }}>
                     <span style={LABEL}>Witness</span>
@@ -471,6 +474,8 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
     } finally { setBusy(''); }
   };
 
+  // A notice waiting on its manager leads the sheet: that is the next step.
+  const noticeFirst = !!(c?.notice && ['decided', 'issued'].includes(c.status) && (c.can.issue || c.can.recordResult));
   const footer = c && (
     <div style={{ display: 'flex', gap: 8, width: '100%', alignItems: 'center', flexWrap: 'wrap' }}>
       {c.can.void && (
@@ -488,6 +493,9 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
         const note = await dialog.prompt('Close this case without a follow-up? Add a note (optional).', { placeholder: 'Optional note', required: false });
         if (note !== null && note !== undefined) act('close', () => api.incidentClose(c.id, note || ''), 'Case closed.');
       }}>Close Case</Btn>}
+      {c.can.reopen && <Btn disabled={!!busy} onClick={async () => {
+        if (await act('reopen', () => api.incidentReopen(c.id), 'Back to a draft.')) onEdit?.(await api.incident(c.id));
+      }}>Back to Draft</Btn>}
       <span style={{ flex: 1 }} />
       <Btn onClick={onClose}>Close</Btn>
       {c.can.edit && <Btn primary onClick={() => onEdit?.(c)}>Edit and Send</Btn>}
@@ -507,6 +515,7 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
               c.submittedAt && `sent ${when(c.submittedAt)}`, c.jurisdiction ? `Works in ${c.jurisdiction}` : 'Work state unknown'].filter(Boolean).join(' - ')}
           </div>
           {c.holdMessage && <Warn>{c.holdMessage}</Warn>}
+          {noticeFirst && <NoticeSection key={`${c.status}-${c.notice.delivery}-${c.notice.signState}`} c={c} act={act} busy={!!busy} toastErr={toastErr} />}
           {c.linkedFromId && (
             <div style={{ ...HINT, marginTop: 6 }}>
               Started from a follow-up that was not met. <button type="button" className="link-btn" style={LINK} onClick={() => onOpenCase?.(c.linkedFromId)}>Open the earlier case</button>
@@ -574,7 +583,8 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
             </>
           )}
 
-          {c.hr && <HrReview key={`${c.status}-${c.hr.review.decidedAt}`} c={c} catalog={catalog} act={act} busy={!!busy} />}
+          {c.hr && c.can.review && <HrReview key={`${c.status}-${c.hr.review.decidedAt}`} c={c} catalog={catalog} act={act} busy={!!busy} />}
+          {c.hr && !c.can.review && <HrNotes c={c} act={act} busy={!!busy} />}
 
           {c.can.approve && (
             <section aria-label="Approval">
@@ -597,7 +607,7 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
             </>
           )}
 
-          {c.notice && <NoticeSection key={`${c.status}-${c.notice.delivery}-${c.notice.signState}`} c={c} act={act} busy={!!busy} toastErr={toastErr} />}
+          {c.notice && !noticeFirst && <NoticeSection key={`${c.status}-${c.notice.delivery}-${c.notice.signState}`} c={c} act={act} busy={!!busy} toastErr={toastErr} />}
 
           {c.outcomeNote && c.status === 'closed' && <><h3 style={H2}>Outcome</h3><Line label={c.state.text}>{c.outcomeNote}</Line></>}
 
@@ -618,7 +628,8 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
 }
 
 const TRAIL = {
-  created: 'started the report', submitted: 'sent it to HR', hold: 'put it on hold', released: 'released the hold',
+  created: 'started the report', submitted: 'sent it to HR', sent_to_hr: 'sent it to HR first',
+  ready: 'made the notice ready to issue', reopened: 'took it back to a draft', hr_note: 'added an HR note', hold: 'put it on hold', released: 'released the hold',
   sent_back: 'sent it back', decided: 'decided', approved: 'approved', not_approved: 'did not approve', issued: 'issued the notice',
   signed: 'recorded the signature', employee_signed: 'recorded the employee\'s signature', refused: 'recorded a refusal',
   declined_in_sign: 'declined in Nexus Sign', sign_canceled: 'canceled the signing', sign_expired: 'saw the signing link expire',
@@ -644,5 +655,27 @@ function AddEvidence({ c, catalog, act, busy }) {
         <Btn onClick={() => setOpen(false)}>Cancel</Btn>
       </div>
     </div>
+  );
+}
+
+// HR's copy (Neil, 12/07/2026): HR reads every case and keeps its own notes -
+// never shown to the manager or the employee.
+function HrNotes({ c, act, busy }) {
+  const [notes, setNotes] = useState(c.hr.review.notes || '');
+  const saved = c.hr.review.notes || '';
+  return (
+    <section aria-label="HR notes">
+      <h3 style={H2}>HR Notes</h3>
+      <div style={{ ...HINT, marginBottom: 6 }}>HR's copy. Only HR sees these notes; they are never on the notice.</div>
+      {!!c.hr.priors.length && (
+        <div style={{ ...BODY, marginBottom: 8 }}>
+          Earlier in this category: {c.hr.priors.map((p) => `${day(p.date)} ${p.levelLabel || p.item}`).join(', ')}.
+        </div>
+      )}
+      <textarea className="form-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="HR notes" />
+      <div style={{ marginTop: 8 }}>
+        <Btn primary disabled={busy || notes === saved} onClick={() => act('note', () => api.incidentReview(c.id, { notes }), 'Note saved.')}>Save Note</Btn>
+      </div>
+    </section>
   );
 }

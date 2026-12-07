@@ -64,6 +64,15 @@ def list_cases(person: str = "", user: dict = Depends(get_current_user), db: Ses
     return {"rows": rows, "hr": hr_access.hr_anywhere(db, user), "today": hi.today_for(db, "")}
 
 
+@router.get("/suggest")
+def suggest(employeeId: str, category: str = "", incidentDate: str = "", exclude: str = "",
+            user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The earlier incidents in a category and the level Nexus suggests, for
+    the manager's sheet while it is filled in."""
+    _internal(user)
+    return hi.suggestion(db, user, employeeId, category, incidentDate, exclude)
+
+
 @router.get("/person/{eid}/summary")
 def person_summary(eid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     _internal(user)
@@ -129,8 +138,10 @@ class DraftIn(BaseModel):
     employeeReason: Optional[str] = None
     screenAnswer: Optional[str] = None
     screenNote: Optional[str] = None
-    recommendation: Optional[str] = None
-    recommendationNote: Optional[str] = None
+    level: Optional[str] = None
+    levelReason: Optional[str] = None
+    expectations: Optional[str] = None
+    followUpDate: Optional[str] = None
     evidence: Optional[List[EvidenceIn]] = None
     source: Optional[str] = None
     sourceRef: Optional[str] = None
@@ -167,6 +178,16 @@ def submit(iid: str, user: dict = Depends(get_current_user), db: Session = Depen
     res = hi.submit(db, user, inc)
     db.commit()
     return {**_out(db, user, iid), "result": res}
+
+
+@router.post("/{iid}/reopen")
+def reopen(iid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Back to a draft, before the notice is issued (the manager's own)."""
+    _internal(user)
+    inc = _locked(db, iid)
+    hi.reopen(db, user, inc)
+    db.commit()
+    return _out(db, user, iid)
 
 
 @router.post("/{iid}/evidence")

@@ -2,30 +2,44 @@
 
     HR > Incidents   (routers/hr_incidents.py, frontend/src/incidents/)
 
-Three records, three audiences, so the employee's copy never carries HR's
-screening:
+The manager runs it (Neil, 12/07/2026: "Managers will be using this and
+they need to let HR have a copy but it all doesn't have to go first to HR"):
 
-  Incident report   the supervisor's facts       reporter, manager line, HR
-  HR review         protected reasons, decision  HR only (never in a response
-                                                 to anyone else, never printed)
-  Notice            what the employee receives   employee, issuer, HR
+  draft -> Continue -> decided (Ready to Issue) -> issued -> acknowledged | refused -> closed
+              +-> hold (With HR First) - only the exceptions below
+              +-> closed (Not an Incident: sent home by the company, an approved punch)
 
-The flow (STATUS):
+The manager writes the report AND picks the level (Nexus suggests it from the
+12 months before), the expectations and the follow-up date on one sheet, then
+issues the notice. HR gets a copy - a bell when it is issued and when it is
+signed or refused, and every case in their companies in HR > Incidents, where
+HR adds a note or voids it. Nothing waits on HR.
 
-  draft -> submitted (with HR) -> decided -> issued -> acknowledged | refused
-        \\-> hold (HR investigates)      \\-> closed (No Action / Not an Incident)
-  acknowledged | refused -> closed (follow-up Met / Not Met, or HR closes)
-  anything -> voided (HR, with a reason; every row kept)
+The exceptions go to HR FIRST (Neil confirmed the list, 12/07/2026): an item
+that always holds (harassment, threats, fitness for duty, honesty or falsified
+time, a missing deposit, tenant data, side deals...), sick call-ins (the
+protected paid sick balance), three days of no call / no show, a yes to the
+screening question, and a Final Written Warning, a suspension or a
+termination. HR does the protected-reason check on those, then hands it back
+to the manager to issue (decide) or closes it; a suspension or termination
+also needs a Super Administrator.
 
-Who: the reporter writes the draft; HR is hr_access.is_hr_for_company for the
+Records, so the employee's copy never carries the screening:
+
+  Incident report   the manager's facts and level  reporter, manager line, HR
+  HR review         protected reasons, HR's notes  HR only (never in a response
+                                                   to anyone else, never printed)
+  Notice            what the employee receives     employee, issuer, HR
+
+Who: the reporter writes it; HR is hr_access.is_hr_for_company for the
 employee's company (never on your own record); the manager line is the
 employee's reporting line (routers.timeclock._reporting_line - manager, their
 manager and up, and the backup manager). A case the caller has no part in is
 "not found". Employees only: contractors, externals and guests are refused
-(R1 - a contractor's issue is a contract performance notice).
+(a contractor's issue is a contract performance notice).
 
-Delivering the notice, the person's choice each time:
-  * Nexus Sign (optional): the employee signs FIRST, then the issuer
+Delivering the notice, the manager's choice each time:
+  * Nexus Sign (optional): the employee signs FIRST, then the manager
     countersigns (Neil, 10/22/2026: the company never signs before the
     employee). link_kind "corrective_action"; esign._link_hook calls back here.
   * Paper: print the PDF (GET /hr-incidents/{id}/notice.pdf), meet, and record
@@ -427,7 +441,8 @@ def save_draft(db: Session, user: dict, inc: Optional[models.HrIncident], body: 
                 raise HTTPException(422, "Pick a valid time.")
         inc.incident_time = t
     for key, attr, n in (("facts", "facts", 6000), ("employeeReason", "employee_reason", 4000),
-                         ("screenNote", "screen_note", 2000), ("recommendationNote", "recommendation_note", 2000)):
+                         ("screenNote", "screen_note", 2000), ("levelReason", "level_reason", 2000),
+                         ("expectations", "expectations", 4000)):
         if key in body:
             setattr(inc, attr, (body.get(key) or "").strip()[:n])
     if "employeeAsked" in body:
@@ -437,11 +452,13 @@ def save_draft(db: Session, user: dict, inc: Optional[models.HrIncident], body: 
         if a not in ("", "yes", "no"):
             raise HTTPException(422, "Answer the question Yes or No.")
         inc.screen_answer = a
-    if "recommendation" in body:
-        rec = (body.get("recommendation") or "").strip()
-        if rec and rec not in cat.LEVEL and rec not in dict(cat.CLOSE_DECISIONS):
-            raise HTTPException(422, "Pick a recommendation from the list.")
-        inc.recommendation = rec
+    if "level" in body:
+        lv = (body.get("level") or "").strip()
+        if lv and lv not in cat.LEVEL:
+            raise HTTPException(422, "Pick a level from the list.")
+        inc.level = lv
+    if "followUpDate" in body:
+        inc.follow_up_date = _day(body.get("followUpDate"), "follow-up date")
     if "items" in body:
         _save_items(db, inc, body.get("items") or [])
     if "evidence" in body:
@@ -597,6 +614,10 @@ def hold_reasons(db: Session, inc: models.HrIncident) -> list:
                 out.append(why)
     if inc.employee_asked and inc.screen_answer == "yes":
         out.append("The employee mentioned a reason the law may protect. HR checks it before anything else.")
+    if is_sick_case(db, inc):
+        out.append("Sick call-ins go to HR first: time within the protected paid sick balance can never count.")
+    if (inc.level or "") in cat.HR_FIRST_LEVELS:
+        out.append(f"A {cat.LEVEL[inc.level]} goes to HR first.")
     return list(dict.fromkeys(out))
 
 
@@ -610,13 +631,39 @@ def closes_as_not_incident(db: Session, inc: models.HrIncident) -> str:
     return ""
 
 
+def check_level(db: Session, inc: models.HrIncident, routed: bool) -> list:
+    """The manager's notice choices. A case going to HR first needs none of
+    them (the level the manager picked is then their recommendation)."""
+    if routed:
+        return []
+    problems = []
+    if not inc.level:
+        problems.append("Pick the level.")
+        return problems
+    sug = suggest(priors_for(db, inc.employee_email, inc.category, inc.incident_date, inc.id))
+    if inc.level != sug and len((inc.level_reason or "").strip()) < 5:
+        problems.append(f"Nexus suggests {cat.LEVEL[sug]}. Say in a line why you chose {cat.LEVEL[inc.level]}.")
+    if not (inc.expectations or "").strip():
+        problems.append("Write what is expected from here on.")
+    if inc.follow_up_date and inc.follow_up_date < today_for(db, inc.company_id):
+        problems.append("The follow-up date cannot be in the past.")
+    return problems
+
+
 def submit(db: Session, user: dict, inc: models.HrIncident) -> dict:
+    """Continue: check the report, then either close it (Not an Incident),
+    send it to HR first (the exceptions), or make the notice Ready to Issue
+    for the manager - no waiting on HR."""
     me = _low(user.get("email"))
     if inc.status != "draft" or _low(inc.reported_by) != me:
         raise HTTPException(409, "This report is not a draft of yours.")
     if not inc.discovered_date:
         inc.discovered_date = inc.incident_date
     problems, warnings = check_report(db, inc)
+    closes = closes_as_not_incident(db, inc) if not problems else ""
+    holds = hold_reasons(db, inc) if not problems and not closes else []
+    if not closes:
+        problems += check_level(db, inc, routed=bool(holds))
     if problems:
         raise HTTPException(422, {"message": problems[0], "problems": problems, "warnings": warnings})
     tday = today_for(db, inc.company_id)
@@ -624,28 +671,47 @@ def submit(db: Session, user: dict, inc: models.HrIncident) -> dict:
     inc.is_late = business_days_after(inc.discovered_date or inc.incident_date, tday) > 1
     name = inc.employee_name or name_of(db, inc.employee_email)
     by = name_of(db, me)
-    closes = closes_as_not_incident(db, inc)
     if closes:
         inc.outcome, inc.outcome_note = "not_incident", closes
         inc.closed_at, inc.closed_by = _now(), "nexus"
-        log(db, inc, me, "submitted", "", to_status="submitted")
-        log(db, inc, "nexus", "closed", closes, to_status="closed")
+        log(db, inc, me, "closed", closes, to_status="closed")
         return {"status": inc.status, "message": closes}
-    holds = hold_reasons(db, inc)
     inc.hold_reasons = holds
     if holds:
-        log(db, inc, me, "submitted", "Sent to HR - on hold: " + " ".join(holds), to_status="hold")
-        _tell_hr(db, inc, "Incident On Hold - HR Now",
-                 f"{by} reported {cat.item_label(inc.item_code).lower()} for {name} ({inc.case_no}). "
-                 + holds[0], skip=me)
-        msg = "HR is handling this. Do not discuss discipline with the employee."
-    else:
-        log(db, inc, me, "submitted", "Sent to HR" + (" - late" if inc.is_late else ""), to_status="submitted")
-        _tell_hr(db, inc, "Incident to Review",
-                 f"{by} reported {cat.item_label(inc.item_code).lower()} for {name} ({inc.case_no})"
-                 + (" - sent late." if inc.is_late else "."), skip=me)
-        msg = "Sent to HR for review."
-    return {"status": inc.status, "message": msg, "warnings": warnings}
+        log(db, inc, me, "sent_to_hr", " ".join(holds), to_status="hold")
+        _tell_hr(db, inc, "Corrective Action - HR First",
+                 f"{by} wrote up {cat.item_label(inc.item_code).lower()} for {name} ({inc.case_no}). " + holds[0],
+                 skip=me)
+        return {"status": inc.status, "message": "This one goes to HR first. Do not discuss discipline with the "
+                                                  "employee until HR has.", "warnings": warnings}
+    rv = review_of(db, inc.id, create=True)
+    rv.decision = inc.level
+    rv.suggested = suggest(priors_for(db, inc.employee_email, inc.category, inc.incident_date, inc.id))
+    rv.override_reason = inc.level_reason if inc.level != rv.suggested else ""
+    rv.counts, rv.decided_by, rv.decided_at = True, me, _now()
+    rv.approval_needed, rv.approved_by, rv.approved_at = False, "", ""
+    n = _draft_notice(db, inc, inc.level, issuer=me)
+    n.expectations = inc.expectations or n.expectations
+    if inc.follow_up_date:
+        n.follow_up_date = inc.follow_up_date
+    log(db, inc, me, "ready", cat.LEVEL[inc.level] + (" - sent late" if inc.is_late else ""), to_status="decided")
+    return {"status": inc.status, "message": "Ready to issue.", "warnings": warnings}
+
+
+def reopen(db: Session, user: dict, inc: models.HrIncident) -> None:
+    """The manager changes their mind before issuing: back to a draft. Only a
+    notice the manager made themselves, never one HR decided or handed back."""
+    r = reach_or_404(db, user, inc)
+    rv = review_of(db, inc.id)
+    n = notice_of(db, inc.id)
+    if (inc.status != "decided" or not r.reporter or rv is None or _low(rv.decided_by) != r.me
+            or (n is not None and n.delivery)):
+        raise HTTPException(409, "Only a notice you made and have not issued can go back to a draft.")
+    if n is not None:
+        inc.expectations, inc.follow_up_date = n.expectations or inc.expectations, n.follow_up_date or inc.follow_up_date
+        db.delete(n)
+    rv.decision, rv.decided_by, rv.decided_at, rv.suggested, rv.override_reason = "", "", "", "", ""
+    log(db, inc, r.me, "reopened", "Back to a draft", to_status="draft")
 
 
 # ── HR review (R8, R10) ────────────────────────────────────────────────────
@@ -658,10 +724,14 @@ def _require_hr(r: Reach) -> None:
 def save_review(db: Session, user: dict, inc: models.HrIncident, body: dict) -> None:
     r = reach_or_404(db, user, inc)
     _require_hr(r)
-    if inc.status not in ("submitted", "hold", "decided"):
-        raise HTTPException(409, "HR's review is closed for this case.")
-    _not_issued(db, inc)
+    if inc.status in ("draft", "voided"):
+        raise HTTPException(409, "There is nothing to review on this case.")
     rv = review_of(db, inc.id, create=True)
+    if set(body) - {"notes"}:
+        # The checklist is HR's only while the case is with HR first.
+        if inc.status not in ("submitted", "hold", "decided"):
+            raise HTTPException(409, "HR's review is closed for this case. Add a note instead.")
+        _not_issued(db, inc)
     if "protected" in body:
         keys = [k for k in (body.get("protected") or []) if k in cat.PROTECTED_KEYS]
         rv.protected = list(dict.fromkeys(keys))
@@ -674,6 +744,7 @@ def save_review(db: Session, user: dict, inc: models.HrIncident, body: dict) -> 
         rv.sick_beyond = v if v in ("yes", "no") else ""
     if "notes" in body:
         rv.notes = (body.get("notes") or "").strip()[:4000]
+        log(db, inc, r.me, "hr_note", "", hr_only=True)
     # HR may record the employee's side when HR met them.
     if "employeeAsked" in body:
         inc.employee_asked = bool(body.get("employeeAsked"))
@@ -710,8 +781,6 @@ def discipline_blocked(db: Session, inc: models.HrIncident, rv) -> str:
     if is_sick_case(db, inc) and (rv.sick_beyond or "") != "yes":
         return ("Sick time within the protected paid sick balance cannot count. Confirm the call-ins went beyond "
                 "the balance or came with no notice at all.")
-    if inc.status == "hold":
-        return "Release the hold before choosing discipline."
     if not inc.employee_asked:
         return "The employee has not been asked for their side yet."
     return ""
@@ -758,19 +827,27 @@ def send_back(db: Session, user: dict, inc: models.HrIncident, note: str) -> Non
 # ── Prior incidents and the suggestion (R11) ───────────────────────────────
 
 def priors(db: Session, inc: models.HrIncident) -> list:
+    return priors_for(db, inc.employee_email, inc.category, inc.incident_date, inc.id)
+
+
+def priors_for(db: Session, email: str, category: str, incident_date: str, exclude_id: str = "") -> list:
     """Same employee, same category, the 12 months up to this incident.
     Cases closed as Not an Incident, voided ones and ones HR said do not
     count are left out."""
-    if not inc.incident_date or not inc.category:
+    if not incident_date or not category or not email:
         return []
-    start = (date.fromisoformat(inc.incident_date) - timedelta(days=LOOKBACK_DAYS)).isoformat()
+    try:
+        start = (date.fromisoformat(incident_date) - timedelta(days=LOOKBACK_DAYS)).isoformat()
+    except ValueError:
+        return []
     rows = (db.query(models.HrIncident)
-            .filter(models.HrIncident.employee_email == inc.employee_email,
-                    models.HrIncident.category == inc.category,
-                    models.HrIncident.id != inc.id,
-                    models.HrIncident.status.notin_(("draft", "voided")),
+            .filter(models.HrIncident.employee_email == _low(email),
+                    models.HrIncident.category == category,
+                    models.HrIncident.id != (exclude_id or ""),
+                    # Undecided cases (still with HR first) do not count yet.
+                    models.HrIncident.status.notin_(("draft", "voided", "hold", "submitted")),
                     models.HrIncident.incident_date >= start,
-                    models.HrIncident.incident_date <= inc.incident_date)
+                    models.HrIncident.incident_date <= incident_date)
             .order_by(models.HrIncident.incident_date.desc()).all())
     out = []
     for p in rows:
@@ -785,6 +862,21 @@ def priors(db: Session, inc: models.HrIncident) -> list:
                     "level": (n.level if issued else ""), "levelLabel": cat.LEVEL.get(n.level, "") if issued else "",
                     "state": state_words(db, p)["text"]})
     return out
+
+
+def suggestion(db: Session, user: dict, employee_id: str, category: str, incident_date: str,
+               exclude_id: str = "") -> dict:
+    """What the manager's sheet shows while it is filled in: the earlier
+    incidents in the category (dates and levels only) and the suggested level."""
+    emp = _emp(db, employee_id)
+    if emp is None or not may_report_on(db, user, emp):
+        raise HTTPException(404, "Not found")
+    if category not in cat.CATEGORY:
+        return {"priors": [], "suggested": "coaching"}
+    prior = priors_for(db, emp.work_email, category, _day(incident_date, "incident date") or today_for(db, emp.company),
+                       exclude_id)
+    return {"priors": [{k: p[k] for k in ("date", "item", "level", "levelLabel", "caseNo")} for p in prior],
+            "suggested": suggest(prior)}
 
 
 def suggest(prior: list) -> str:
@@ -846,6 +938,11 @@ def decide(db: Session, user: dict, inc: models.HrIncident, body: dict) -> dict:
     log(db, inc, r.me, "decided", label, to_status="decided")
     if decision in cat.NOTICE_LEVELS:
         _draft_notice(db, inc, decision, issuer=body.get("issuerEmail") or "")
+    if decision in cat.NOTICE_LEVELS:
+        n = notice_of(db, inc.id)
+        if n is not None and inc.expectations and not n.delivery and n.expectations == cat.CATEGORY.get(
+                inc.category, {}).get("expect", ""):
+            n.expectations = inc.expectations
     if rv.approval_needed and not rv.approved_at:
         import vault_head
         for to in vault_head.super_admins(db):
@@ -862,8 +959,8 @@ def _tell_ready(db: Session, inc: models.HrIncident, label: str) -> None:
     n = notice_of(db, inc.id)
     to = (n.issuer_email if n else "") or inc.reported_by
     _bell(db, to, inc, "Corrective Action Ready to Issue",
-          f"{label} for {inc.employee_name} ({inc.case_no}) is ready. Meet with them, then send it in Nexus Sign or "
-          "print it for signature.")
+          f"HR reviewed it: {label} for {inc.employee_name} ({inc.case_no}) is ready for you to issue. Meet with them, "
+          "then send it in Nexus Sign or print it for signature.")
 
 
 def _termination_approved(db: Session, inc: models.HrIncident, by: str, note: str) -> dict:
@@ -913,7 +1010,7 @@ def default_summary(db: Session, inc: models.HrIncident) -> str:
     what = cat.item_label(inc.item_code)
     rel = [cat.item_label(i.item_code).lower() for i in items[1:]]
     when = us_date(inc.incident_date)
-    lead = f"On {when}, {what.lower()}" + (f", with {' and '.join(rel)}" if rel else "") + "."
+    lead = f"{what} on {when}" + (f", with {' and '.join(rel)}" if rel else "") + "."
     return f"{lead} {(inc.facts or '').strip()}".strip()
 
 
@@ -936,7 +1033,8 @@ def _draft_notice(db: Session, inc: models.HrIncident, level: str, issuer: str =
 
 def save_notice(db: Session, user: dict, inc: models.HrIncident, body: dict) -> models.HrCorrectiveNotice:
     r = reach_or_404(db, user, inc)
-    _require_hr(r)
+    if not (r.hr or r.deliver):
+        raise HTTPException(403, "HR or the employee's manager line edits the notice.")
     n = notice_of(db, inc.id)
     if inc.status != "decided" or n is None:
         raise HTTPException(409, "There is no notice to edit.")
@@ -952,7 +1050,7 @@ def save_notice(db: Session, user: dict, inc: models.HrIncident, body: dict) -> 
         n.suspension_from = _day(body.get("suspensionFrom"), "first day of the suspension")
     if "suspensionTo" in body:
         n.suspension_to = _day(body.get("suspensionTo"), "last day of the suspension")
-    if "issuerEmail" in body:
+    if "issuerEmail" in body and r.hr:
         em = _low(body.get("issuerEmail"))
         if em:
             who = _emp_by_email(db, em)
@@ -973,8 +1071,11 @@ def _notice_ready(db: Session, inc: models.HrIncident, n: Optional[models.HrCorr
         return "This needs a Super Administrator's approval first."
     if not inc.employee_asked:
         return "The employee has not been asked for their side yet."
-    if not review_complete(rv):
+    hr_decided = _low(rv.decided_by) != _low(inc.reported_by)
+    if hr_decided and not review_complete(rv):
         return "HR's protected-reason check is not done."
+    if not hr_decided and inc.screen_answer != "no":
+        return "The screening question needs a No, or the case goes to HR first."
     if not (n.summary or "").strip():
         return "Write what happened on the notice."
     if not (n.expectations or "").strip():
@@ -1013,6 +1114,8 @@ def issue(db: Session, user: dict, inc: models.HrIncident, mode: str, meeting_da
         n.delivery, n.meeting_date, n.issued_at, n.issued_by = "paper", meeting, _now(), r.me
         n.sign_state = ""
         log(db, inc, r.me, "issued", "Printed for signature", to_status="issued")
+        if not switching:
+            _copy_hr(db, inc, n, r.me)
         return {"status": inc.status}
     req_id = _send_for_signature(db, inc, n, r.me, ip=ip, user_agent=user_agent)
     n = notice_of(db, inc.id)
@@ -1020,7 +1123,17 @@ def issue(db: Session, user: dict, inc: models.HrIncident, mode: str, meeting_da
     n.delivery, n.meeting_date, n.issued_at, n.issued_by = "sign", meeting, _now(), r.me
     n.sign_request_id, n.sign_state = req_id, "out"
     log(db, inc, r.me, "issued", f"Sent to {first_name(inc.employee_name)} in Nexus Sign", to_status="issued")
+    _copy_hr(db, inc, n, r.me)
     return {"status": inc.status, "signRequestId": req_id}
+
+
+def _copy_hr(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice, by: str) -> None:
+    """HR's copy (Neil, 12/07/2026): one bell per case, rewritten as it moves."""
+    how = "in Nexus Sign" if n.delivery == "sign" else "on paper"
+    _tell_hr(db, inc, "Corrective Action Issued",
+             f"{name_of(db, by)} issued a {cat.LEVEL.get(n.level, 'notice').lower()} to {inc.employee_name} "
+             f"({inc.case_no}) {how}: {cat.item_label(inc.item_code).lower()} on {us_date(inc.incident_date)}.",
+             skip=by)
 
 
 def _send_for_signature(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice, actor: str, *,
@@ -1328,7 +1441,7 @@ def state_words(db: Session, inc: models.HrIncident, today: str = "") -> dict:
     if s == "submitted":
         return {"text": "With HR for Review" + (" - sent late" if inc.is_late else ""), "tone": "warn"}
     if s == "hold":
-        return {"text": "On Hold With HR", "tone": "warn"}
+        return {"text": "With HR First", "tone": "warn"}
     if s == "decided":
         rv = review_of(db, inc.id)
         if rv is not None and rv.approval_needed and not rv.approved_at:
@@ -1532,7 +1645,9 @@ def case_out(db: Session, user: dict, inc: models.HrIncident, r: Optional[Reach]
         "items": [_item_out(i) for i in items], "facts": inc.facts or "",
         "employeeAsked": bool(inc.employee_asked), "employeeReason": inc.employee_reason or "",
         "screenAnswer": inc.screen_answer or "", "screenNote": inc.screen_note or "",
-        "recommendation": inc.recommendation or "", "recommendationNote": inc.recommendation_note or "",
+        "level": inc.level or "", "levelLabel": cat.LEVEL.get(inc.level or "", ""),
+        "levelReason": inc.level_reason or "", "expectations": inc.expectations or "",
+        "followUpDate": inc.follow_up_date or "",
         "submittedAt": inc.submitted_at or "", "late": bool(inc.is_late),
         "outcome": inc.outcome or "", "outcomeNote": inc.outcome_note or "", "closedAt": inc.closed_at or "",
         "linkedFromId": inc.linked_from_id or "", "source": inc.source or "manual",
@@ -1550,7 +1665,8 @@ def case_out(db: Session, user: dict, inc: models.HrIncident, r: Optional[Reach]
         "you": {"hr": r.hr, "line": r.line, "reporter": r.reporter, "issuer": r.issuer, "approver": r.approver},
     }
     if inc.status == "hold" and not r.hr:
-        out["holdMessage"] = "HR is handling this. Do not discuss discipline with the employee."
+        out["holdMessage"] = ("This one went to HR first. Do not discuss discipline with the employee until HR "
+                              "hands it back to you.")
     can = {
         "edit": inc.status == "draft" and r.reporter,
         "submit": inc.status == "draft" and r.reporter,
@@ -1558,7 +1674,10 @@ def case_out(db: Session, user: dict, inc: models.HrIncident, r: Optional[Reach]
         "addEvidence": inc.status not in ("closed", "voided") and (r.hr or r.reporter or r.line),
         "approve": (r.approver and inc.status == "decided" and rv is not None and rv.approval_needed
                     and not rv.approved_at),
-        "editNotice": r.hr and inc.status == "decided" and n is not None and not n.delivery,
+        "editNotice": (r.hr or r.deliver) and inc.status == "decided" and n is not None and not n.delivery,
+        "reopen": (r.reporter and inc.status == "decided" and rv is not None and _low(rv.decided_by) == r.me
+                   and not (n is not None and n.delivery)),
+        "hrNote": r.hr and inc.status not in ("draft", "voided"),
         "issue": (r.deliver and inc.status == "decided" and n is not None and approved and not n.delivery
                   and rv.decision in cat.NOTICE_LEVELS),
         "print": (n is not None and decided and rv.decision in cat.NOTICE_LEVELS and (r.deliver or r.hr)
@@ -1772,15 +1891,15 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
 
     def heading(t):
         need(40)
-        space(4)
-        text(t, "Helvetica-Bold", 11, 15)
-        space(2)
+        space(3)
+        text(t, "Helvetica-Bold", 11, 14)
+        space(1)
 
     level = cat.LEVEL.get(n.level, "Corrective Action")
     # Title block
     if company:
-        text(company, "Helvetica", 9.5, 13, color=muted)
-    text("Corrective Action Notice", "Helvetica-Bold", 18, 24)
+        text(company, "Helvetica", 9.5, 22, color=muted)
+    text("Corrective Action Notice", "Helvetica-Bold", 18, 22)
     issued_on = us_date(n.meeting_date) or us_date(today_for(db, inc.company_id))
     text(f"{level}  -  {inc.case_no}  -  {issued_on}", "Helvetica", 10, 14, color=muted)
     space(6)
@@ -1803,16 +1922,18 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
             c.setFont("Helvetica-Bold" if lbl == "Employee" else "Helvetica", 10)
             for k, ln in enumerate(simpleSplit(val or "-", "Helvetica", 10, col - 12)[:2]):
                 c.drawString(x, y - 12 - k * 12, ln)
-        st["y"] -= 34
+        st["y"] -= 30
     space(2)
     rule()
     # Action taken: every level, the chosen one marked
     heading("Action Taken")
-    need(18)
+    need(32)
     x = m
-    c.setFont("Helvetica", 9.5)
     for key in cat.NOTICE_LEVELS:
         label = cat.LEVEL[key]
+        wide = 13 + c.stringWidth(label, "Helvetica-Bold", 9.5) + 14
+        if x + wide > W - m:          # wrap rather than run past the margin
+            x, st["y"] = m, st["y"] - 15
         c.setStrokeColor(ink)
         c.rect(x, st["y"] - 2, 9, 9, stroke=1, fill=0)
         if key == n.level:
@@ -1820,19 +1941,20 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
             c.drawString(x + 1.6, st["y"] - 0.5, "X")
         c.setFont("Helvetica-Bold" if key == n.level else "Helvetica", 9.5)
         c.drawString(x + 13, st["y"], label)
-        x += 13 + c.stringWidth(label, "Helvetica-Bold", 9.5) + 16
+        x += wide
     st["y"] -= 18
     if n.level == "suspension" and n.suspension_from:
         text(f"Suspension: {us_date(n.suspension_from)} through {us_date(n.suspension_to)}.", size=10)
     heading("What Happened")
     text(n.summary or "", size=10)
     prior = [p for p in priors(db, inc) if p.get("level")]
-    heading("Earlier Notices on This Issue (Last 12 Months)")
     if prior:
+        heading("Earlier Notices on This Issue (Last 12 Months)")
         for p in prior:
             text(f"{us_date(p['date'])}  -  {p['levelLabel']}  -  {p['item']}  ({p['caseNo']})", size=10, indent=6)
     else:
-        text("None.", size=10, indent=6, color=muted)
+        space(3)
+        text("Earlier notices on this issue in the last 12 months: none.", size=10, color=muted)
     heading("What Is Expected")
     text(n.expectations or "", size=10)
     if n.follow_up_date:
@@ -1843,7 +1965,7 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
     # Comments
     heading("Employee Comments (Optional)")
     spots: dict = {}
-    box_h = 78
+    box_h = 60
     need(box_h + 14)
     top = st["y"] + 4
     if for_sign:
@@ -1852,15 +1974,15 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
         spots["comments"] = {"page": st["page"], "box": (m / W, (H - top) / H, (W - 2 * m) / W, box_h / H)}
     else:
         c.setStrokeColor(hair)
-        for k in range(1, 5):
+        for k in range(1, 4):
             yy = top - k * 19
             c.line(m, yy, W - m, yy)
     st["y"] = top - box_h - 14
     # Acknowledgment and signatures - kept together on one page
-    need(150 if for_sign else 210)
+    need(130 if for_sign else 200)
     text("Acknowledgment", "Helvetica-Bold", 11, 15)
     text(cat.ACKNOWLEDGMENT, size=9.5, gap=12.5)
-    space(26)
+    space(18)
 
     def sign_row(label: str, who: str, role: str):
         base = st["y"]
@@ -1871,24 +1993,24 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
         c.line(dx0, base, W - m, base)
         c.setFont("Helvetica", 7.5)
         c.setFillColor(muted)
-        c.drawString(m, base - 10, f"{label} signature" + (f"  -  {who}" if who else ""))
+        c.drawString(m, base - 10, label + (f"  -  {who}" if who else ""))
         c.drawString(dx0, base - 10, "Date")
         c.setFillColor(ink)
         box_h = 0.045 * H
         spots[role] = {"page": st["page"],
                        "sign": (m / W, (H - (base + box_h)) / H, 0.52 * (W - 2 * m) / W, box_h / H),
                        "date": (dx0 / W, (H - (base + 0.028 * H)) / H, (W - m - dx0) / W, 0.028 * H / H)}
-        st["y"] = base - 40
+        st["y"] = base - 34
 
-    sign_row("Employee", inc.employee_name, "employee")
+    sign_row("Employee signature", inc.employee_name, "employee")
     issuer = n.issuer_email or inc.reported_by
-    sign_row("Delivered by", name_of(db, issuer), "issuer")
+    sign_row("Issued by", name_of(db, issuer), "issuer")
     if not for_sign:
-        need(70)
+        need(64)
         text("If the employee declines to sign", "Helvetica-Bold", 10, 14)
         text("The employee was given this notice and declined to sign it. Witness:", size=9.5, gap=12.5)
-        space(24)
-        sign_row("Witness", "", "witness")
+        space(18)
+        sign_row("Witness signature", "", "witness")
     footer()
     c.save()
     return buf.getvalue(), spots

@@ -189,7 +189,7 @@ CONDUCT = (
         ("unapproved_adjust", "Unapproved Refund, Discount or Fee Waiver", ""),
         ("payment_not_recorded", "Payment Not Entered in Cubby", ""),
         ("closeout_skipped", "Close-Out Not Done", ""),
-    ], [_money("amount", "Amount"), _t("cubby_ref", "Cubby transaction reference")])
+    ], [_money("amount", "Amount", required=False), _t("cubby_ref", "Cubby transaction reference")])
     + _conduct("dress", [
         ("no_uniform", "No Uniform or Badge", ""),
         ("unsafe_clothing", "Unsafe Footwear or Clothing", ""),
@@ -356,13 +356,15 @@ LADDER = ["coaching", "verbal", "written", "final", "termination"]
 RANK = {"coaching": 0, "verbal": 1, "written": 2, "final": 3, "suspension": 3, "termination": 4}
 NOTICE_LEVELS = ("coaching", "verbal", "written", "final", "suspension")
 NEEDS_APPROVAL = ("suspension", "termination")
+# A manager issues Coaching, Verbal and Written straight away; these go to HR first (Neil, 12/07/2026).
+HR_FIRST_LEVELS = ("final", "suspension", "termination")
 FOLLOW_UP_DAYS = {"coaching": 30, "verbal": 30, "written": 60, "final": 90, "suspension": 90}
 CLOSE_DECISIONS = [("no_action", "No Action"), ("not_incident", "Not an Incident")]
 
 CONSEQUENCE = ("If the expectations above are not met, further corrective action may follow, up to and "
                "including termination of employment.")
 ACKNOWLEDGMENT = ("My signature confirms that I received this notice and that it was discussed with me. It does "
-                  "not mean I agree with it. I may add comments below or attach a written response, which will be "
+                  "not mean I agree with it. I may add comments on this notice or attach a written response, which will be "
                   "kept with this notice in my personnel file.")
 
 
@@ -383,7 +385,8 @@ def public() -> dict:
         "screenQuestion": SCREEN_QUESTION,
         "protected": [{"key": k, "label": lbl} for k, lbl in PROTECTED],
         "evidenceKinds": [{"key": k, "label": lbl} for k, lbl in EVIDENCE_KINDS],
-        "levels": [{"key": k, "label": lbl, "notice": k in NOTICE_LEVELS, "needsApproval": k in NEEDS_APPROVAL}
+        "levels": [{"key": k, "label": lbl, "notice": k in NOTICE_LEVELS, "needsApproval": k in NEEDS_APPROVAL,
+                    "hrFirst": k in HR_FIRST_LEVELS, "followUpDays": FOLLOW_UP_DAYS.get(k, 0)}
                    for k, lbl in LEVELS],
         "closeDecisions": [{"key": k, "label": lbl} for k, lbl in CLOSE_DECISIONS],
         "labelWords": list(LABEL_WORDS),
