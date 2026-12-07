@@ -110,9 +110,10 @@ def list_tokens(request: Request, user: dict = Depends(auth.get_current_user), d
     if not _may_hold(request, user, db):
         return {"enabled": False, "tokens": [], "apiBase": "", "canWrite": False}
     from app_url import public_base
+    from routers import nexus_mcp_oauth
     rows = _live(db, user["email"]).order_by(models.NexusMcpToken.created_at.desc()).all()
     return {"enabled": True, "tokens": [_row(t) for t in rows], "apiBase": public_base(),
-            "canWrite": W.enabled_for(user["email"])}
+            "canWrite": W.enabled_for(user["email"]), "apps": nexus_mcp_oauth.live_grants(db, user["email"])}
 
 
 class TokenBody(BaseModel):
@@ -155,14 +156,25 @@ def revoke_token(token_id: str, request: Request, user: dict = Depends(auth.get_
 
 
 # ── the MCP endpoint ─────────────────────────────────────────────────────────
-def require_mcp_token(authorization: str = Header(default=None), origin: str = Header(default=None),
+def require_mcp_token(request: Request, authorization: str = Header(default=None), origin: str = Header(default=None),
                       db: Session = Depends(get_db)) -> dict:
     if not enabled():
         raise HTTPException(404, "Not Found")
     if origin:                                # MCP clients are not web pages (DNS rebinding)
         raise HTTPException(403, "Not available from a browser page")
+    from routers import nexus_mcp_oauth
     raw = (authorization or "").removeprefix("Bearer ").strip()
-    no = HTTPException(401, "The token is missing, expired or revoked", headers={"WWW-Authenticate": "Bearer"})
+    # The 401 tells an OAuth client (Claude's connector list) where to sign in.
+    no = HTTPException(401, "The token is missing, expired or revoked", headers={
+        "WWW-Authenticate": f'Bearer resource_metadata="{nexus_mcp_oauth.resource_metadata_url(request)}"'})
+    signed_in = nexus_mcp_oauth.user_for_access_token(raw, db)
+    if signed_in is not None:                 # an app connected by signing in (nexus_mcp_oauth.py)
+        email, can_write = signed_in[0], signed_in[1]
+        if not allowed(email, db):
+            raise HTTPException(403, "Nexus MCP is not enabled for you")
+        role, level = auth._role_for(email, db)
+        auth._note_audit_identity(email)
+        return {"email": email, "role": role, "level": level, "_mcp_write": can_write and W.enabled_for(email)}
     if not raw.startswith(PREFIX):
         raise no
     t = db.query(models.NexusMcpToken).filter(models.NexusMcpToken.token_hash == _hash(raw)).first()
