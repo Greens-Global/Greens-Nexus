@@ -7,19 +7,19 @@ Build Mode only.
 ## What It Is
 
 - Address: `<Nexus API>/nexus-mcp/mcp` (Streamable HTTP, plain JSON).
-- Read only, with ONE exception (below). Tools: `whoami`, `my_work`,
-  `search_tasks`, `get_task`, `search_tickets`, `get_ticket`, `search_kb`,
-  `get_kb_page`, and for holders of the Underwriting grant
-  `underwriting_deals`, `underwriting_deal`, `underwriting_packages`,
-  `underwriting_package_file`, `underwriting_reading_format`,
-  `underwriting_file_reading`.
-- **The one tool that writes** (Neil, 12/09/2026: "Token route is good"):
-  `underwriting_file_reading` files what an assistant read out of a package
-  received as a DRAFT reading - on a package, or as a new package on a deal or
-  on none. It takes Editor in Underwriting. It changes no deal, no model and
-  no market study: a person reviews the draft in Nexus and keeps what they
-  tick (`docs/Underwriting.md`, "Packages received"). Every call is an Audit
-  Log row. Never add a second writing tool on the strength of this one.
+- Reads by default (writing: see Making Changes). Read tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
+  `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`, and for holders of
+  the Underwriting grant `underwriting_deals`, `underwriting_deal`,
+  `underwriting_packages`, `underwriting_package_file`,
+  `underwriting_reading_format`, `underwriting_books`.
+- **Underwriting's one writing tool** (Neil, 12/09/2026: "Token route is
+  good"): `underwriting_file_reading` files what an assistant read out of a
+  package received as a DRAFT reading - on a package, or as a new package on a
+  deal or on none. It sits behind the same three gates as every other change
+  (Making Changes, below) and takes Editor in Underwriting. It changes no
+  deal, no model and no market study: a person reviews the draft in Nexus and
+  keeps what they tick (`docs/Underwriting.md`, "Packages received"). Never
+  widen it.
 - A package's file is handed over as its TEXT, in parts, or - for a scan - as
   one page's picture. A file link never leaves through this server.
 - A person sees what their own Nexus access shows them, decided by each
@@ -59,6 +59,38 @@ same screen. Never paste one into a chat or a repo file.
 
 claude.ai's own connector list signs in with OAuth, which this server does not
 offer yet: it works with clients that can send a header.
+
+## Making Changes (12/07/2026)
+
+Off unless ALL of these hold: `NEXUS_MCP_WRITE` = `true` on the API,
+the person is in `NEXUS_MCP_WRITE_USERS` (its own list, or `everyone`), and
+their token was made with **Can Make Changes** ticked. Tokens made before
+stay read only. Taking someone off the list ends it at their next call.
+On prod, set the settings on the staging slot too.
+
+Code: `backend/nexus_mcp_write.py`. Every write goes through the module's
+own route function as the person, so the same permission checks, company
+wall, bells and emails apply.
+
+| Level | Tools | How |
+|---|---|---|
+| 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `undo_last` | Runs at once |
+| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket` | Preview first, then a confirm code |
+| 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
+
+- **Confirm code:** signed with the server key, names the person, the tool
+  and a hash of the arguments, dies in 10 minutes, used once (its claim is a
+  row in `nexus_idempotency_keys`). A refused write frees it to try again.
+- **Daily cap:** `NEXUS_MCP_WRITE_DAILY` records a day per person
+  (default 100, UTC day; an import counts its rows).
+- **Undo:** `undo_last` takes back the latest change for 15 minutes - tasks
+  to the Trash, fields back, comment removed, off My Day, note to the Trash.
+  A ticket or a reply has been emailed: no undo, and the preview says so.
+- **Marked:** comments and ticket replies end with "(via AI assistant)".
+  Every write leaves an AuditLog row `nexus_mcp_did_<tool>` with the record
+  id and how to undo it, never the words.
+- **Never:** deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
+  Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
 
 ## Adding a Tool
 
