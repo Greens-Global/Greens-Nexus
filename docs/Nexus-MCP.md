@@ -30,7 +30,34 @@ The first deploy creates `nexus_mcp_tokens`: confirm its Row Level Security is
 on with `get_advisors`, on dev and on prod. On prod, set both settings on the
 staging slot too, or the next swap drops them.
 
-## Connect (Each Person)
+## Connect From Claude (Each Person, 12/07/2026)
+
+1. Nexus > Profile > Security > Connect an AI Assistant > Copy Address.
+2. In Claude's own Connectors (desktop, claude.ai or the phone), choose
+   Add Custom Connector, paste the address, click Connect.
+3. Nexus opens, signs you in, names the app and the account, and offers
+   Can Make Changes where writing is on for you. Allow - and you are back in
+   Claude, connected. Disconnect under Profile > Security.
+
+How it works (`routers/nexus_mcp_oauth.py`, OAuth 2.1 as the MCP spec asks):
+the MCP endpoint's 401 points to `/.well-known/oauth-protected-resource`;
+registration stores nothing (the client id is signed) and accepts only
+Claude's return addresses (`https://claude.ai/api/mcp/auth_callback`,
+`https://claude.com/...`) and `http://localhost` / `127.0.0.1` - add exact
+others with `NEXUS_MCP_OAUTH_REDIRECTS`; authorize sends the browser to the
+app's `/connect-ai` page; the code is one-use, five minutes, PKCE S256 only;
+a grant (`nexus_mcp_grants`, RLS by the startup sweep - check `get_advisors`
+on dev and prod) keeps a refresh token's hash only, rotated on every use,
+30 days from last use; access tokens (`nxmcpa_`) are signed, one hour, and
+re-read the grant each call. Every step re-checks the read list; writing
+needs Make Changes on the grant AND the write list. The person gets a bell
+when an app connects. With Claude Team or Enterprise, an admin can add the
+connector once for the organization; each person still signs in.
+
+The register / token / well-known routes are in `SHARED_SOURCE_PREFIXES`
+(Claude's servers call them for everyone from shared addresses).
+
+## Connect With a Token (Claude Code and Other Tools)
 
 1. Nexus > Profile > Security > Connect an AI Assistant > Make a Token.
 2. Copy Command and run it in a terminal:
