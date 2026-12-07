@@ -151,7 +151,7 @@ class TeamScopeTests(unittest.TestCase):
     def test_everything_else_in_people_is_closed(self):
         eid = self.ids[MID]
         for method, path in (("GET", f"/hr/employees/{eid}/documents"), ("PUT", f"/hr/employees/{eid}/compensation"),
-                             ("POST", f"/hr/employees/{eid}/paystubs"), ("GET", "/hr/candidates"),
+                             ("POST", f"/hr/employees/{eid}/paystubs"), ("GET", f"/hr/employees/{eid}/interviews"),
                              ("GET", "/hr/leave"), ("GET", "/hr/requests"), ("GET", "/hr/checklists/board"),
                              ("GET", "/hr/holiday-policies"),
                              ("PATCH", f"/hr/employees/{eid}"), ("POST", "/hr/employees"),
@@ -159,6 +159,43 @@ class TeamScopeTests(unittest.TestCase):
             os.environ["NEXUS_DEV_EMAIL"] = VAL
             r = self.client.request(method, path, json={})
             self.assertEqual(r.status_code, 403, f"{method} {path}: {r.status_code}")
+
+    # ── Hiring in full (Pranshu, 12/08/2026) ───────────────────────────────
+    def _event(self, eid, kind, **kw):
+        db = database.SessionLocal()
+        db.query(models.HrLifeEvent).filter_by(id=eid).delete()
+        db.add(models.HrLifeEvent(id=eid, kind=kind, status="review", entity_id=CO, subject_name="X",
+                                  created_by=PEER, created_at="2026-12-01T00:00:00", updated_at="2026-12-01T00:00:00", **kw))
+        db.commit()
+        db.close()
+
+    def test_a_manager_works_hiring_in_full(self):
+        db = database.SessionLocal()
+        db.query(models.HrCandidate).delete()
+        db.add(models.HrCandidate(id="cand-h", first_name="Hana", last_name="Hire", email="hana@x.com", role_title="Analyst",
+                                  stage="applied", company=CO, created_by=PEER, created_at="2026-12-01T00:00:00"))
+        db.commit()
+        db.close()
+        r = self._get("/hr/candidates")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("cand-h", [c["id"] for c in r.json()])               # not only their team: Hiring is company-wide
+        self.assertEqual(self._get("/hiring/openings").status_code, 200)
+        self.assertEqual(self._get("/hr/interview-templates").status_code, 200)
+        self.assertEqual(self._get("/hr/life-events?candidate_id=cand-h").status_code, 200)
+
+    def test_hiring_never_opens_an_employees_promotion_or_separation(self):
+        self._event("ev-promo", "promotion", employee_id=self.ids[MID])
+        self.assertEqual(self._get("/hr/life-events/ev-promo/review").status_code, 404)
+        self.assertEqual(self._get(f"/hr/life-events?employee_id={self.ids[MID]}").status_code, 403)
+        self._event("ev-offer", "offer", candidate_id="cand-h")
+        self.assertEqual(self._get("/hr/life-events/ev-offer/review").status_code, 200)
+        self.assertEqual(self._get("/hr/life-events/ev-promo/review", who=PEER).status_code, 200)   # HR unchanged
+
+    def test_hiring_routes_are_only_hiring(self):
+        hiring = {(m, r.path) for r in main.app.routes for m in (getattr(r, "methods", None) or ())
+                  if auth.is_hiring_route(r.path, r.path) and r.path.startswith("/hr")}
+        self.assertTrue(hiring)
+        self.assertFalse({p for _m, p in hiring if "/employees/" in p or "offboarding" in p})
 
     def test_every_allowlisted_route_exists(self):
         real = {(m, r.path) for r in main.app.routes for m in (getattr(r, "methods", None) or ())}

@@ -3775,7 +3775,8 @@ export default function HR({ activeSub, onSubChange }) {
   // People Analytics (Oct 27 2026) is HR's: the manager tier's /hr allowlist
   // does not open it either.
   // A manager also sees Exits - their own people's, the tracker only (Neil, 11/14/2026).
-  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-exits'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-performance'];
+  // And Hiring in full (Pranshu, 12/08/2026) - auth.team_people_gate opens its routes.
+  const SUBS = hrTeam ? ['hr-people', 'hr-hiring', 'hr-time', 'hr-exits'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-performance'];
   const sub = TIME_DEEP_LINKS[activeSub] ? 'hr-time'
     : SUBS.includes(activeSub) ? activeSub : 'hr-people';
   const isMobile = useIsMobile();
