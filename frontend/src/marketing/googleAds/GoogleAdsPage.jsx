@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Link2 } from 'lucide-react'
+import { ExternalLink, Link2, ListChecks } from 'lucide-react'
 import GoogleAdsHeader from './GoogleAdsHeader'
 import KpiCards from './KpiCards'
 import PerformanceChart from './PerformanceChart'
@@ -12,6 +12,7 @@ import EditCampaignModal from './EditCampaignModal'
 import SetBudgetModal from './SetBudgetModal'
 import MetricDetailModal from './MetricDetailModal'
 import CampaignFacilitiesModal from './CampaignFacilitiesModal'
+import AdsCheckSheet from './AdsCheckSheet'
 import { filterRange, sumTotals, propertyBreakdownInRange } from './aggregate'
 import { geoRows, initialCampaigns, keywordRows, dailyMetrics } from './data'
 import { downloadCSV, formatCurrency, formatDateLabel, formatNumber, formatPercent, getPreviousPeriod, thisMonth, todayISO } from './utils'
@@ -23,7 +24,6 @@ import MarketingTabBar from '../shared/MarketingTabBar'
 import GbpConnectionBar, { Notice } from '../gbp/GbpConnectionBar'
 import { useGbpPermissions } from '../gbp/useGbp'
 import { SkeletonBlocks } from '../../components/AsyncState'
-import { formatDate, formatDateTime } from '../../lib/datetime'
 import { C } from '../theme'
 
 const STATUS_COLORS = {
@@ -73,9 +73,7 @@ export default function GoogleAdsPage(props) {
   if (ads.loading) {
     return (
       <div>
-        <div style={{ marginBottom: 20 }}>
-          <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} alerts={props.alerts} insights={props.insights} onClearAlert={props.onClearAlert} />
-        </div>
+        <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} alerts={props.alerts} insights={props.insights} onClearAlert={props.onClearAlert} />
         <SkeletonBlocks count={3} height={120} />
       </div>
     )
@@ -181,8 +179,9 @@ function LiveGoogleAds(props) {
   const { liveRange: range, onLiveRangeChange, property, reloadKey, status, onMapped, savedBudgets } = props
   const { data, error, loading, reload } = useAdsReport(range, property, reloadKey)
   const { properties } = useContext(MarketingLive)
-  const { canEditListing: canMap } = useGbpPermissions()
+  const { canEditListing: canMap, canReply: canSync } = useGbpPermissions()
   const [mapping, setMapping] = useState(false)
+  const [checking, setChecking] = useState(false)
   // The server compares with the same number of days just before; name those days.
   const previousRange = useMemo(() => {
     const prev = data?.prevRows || []
@@ -197,23 +196,23 @@ function LiveGoogleAds(props) {
   )
   const comparisonRows = useMemo(() => allGeo.map(breakdownRow), [allGeo])
 
+  // The top row carries Check Against Google; Map Campaigns and Open Google
+  // Ads sit under "..." with Download Report (Neil, 12/04/2026: one row, no
+  // "last synced" line - that lives in Settings > Connections).
+  const headerActions = (
+    <button onClick={() => setChecking(true)} style={linkBtn}><ListChecks size={13} />Check Against Google</button>
+  )
+  const headerMore = [
+    canMap && { label: 'Map Campaigns', Icon: Link2, onClick: () => setMapping(true) },
+    { label: 'Open Google Ads', Icon: ExternalLink, href: GOOGLE_ADS_URL },
+  ]
+  const headerNote = status.unmappedCount > 0
+    ? <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
+    : null
   const liveBar = (
     <>
       {data?.error && <Notice kind="warn">The last sync did not finish for every account: {data.error}</Notice>}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 16, fontSize: 13, color: C.gray500 }}>
-        <span>
-          Figures from Google Ads{data?.firstDate ? ` since ${formatDate(data.firstDate)}` : ''}, last synced {formatDateTime(data?.syncedAt || status.lastSyncAt, 'never')}.
-          {status.unmappedCount > 0 && (
-            <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
-          )}
-        </span>
-        <span style={{ display: 'flex', gap: 8 }}>
-          {canMap && (
-            <button onClick={() => setMapping(true)} style={linkBtn}><Link2 size={13} />Map Campaigns</button>
-          )}
-          <a href={GOOGLE_ADS_URL} target="_blank" rel="noreferrer" style={linkBtn}><ExternalLink size={13} />Open Google Ads</a>
-        </span>
-      </div>
+      {checking && <AdsCheckSheet range={range} canSync={canSync} onClose={() => setChecking(false)} onSynced={reload} />}
       {mapping && <CampaignFacilitiesModal onClose={() => setMapping(false)} onSaved={() => { setMapping(false); onMapped() }} />}
     </>
   )
@@ -235,6 +234,9 @@ function LiveGoogleAds(props) {
       onRangeChange={onLiveRangeChange}
       dates={{ today, min: data?.firstDate || '2020-01-01', max: today }}
       liveBar={liveBar}
+      headerActions={headerActions}
+      headerMore={headerMore}
+      headerNote={headerNote}
       body={body}
       rows={data?.rows || []}
       prevRows={data?.prevRows || []}
@@ -267,6 +269,9 @@ function AdsView({
   properties = FACILITIES,
   dates,
   liveBar = null,
+  headerActions = null,
+  headerMore = [],
+  headerNote = null,
   body = null,
   rows,
   prevRows,
@@ -367,6 +372,9 @@ function AdsView({
         monthlyBudget={monthlyBudget}
         monthSpend={monthSpend}
         dates={dates}
+        actions={headerActions}
+        more={headerMore}
+        note={headerNote}
       />
 
       {bar}

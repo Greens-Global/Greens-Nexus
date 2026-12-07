@@ -39,7 +39,13 @@ export function Notice({ kind = 'info', children, onClose }) {
 // `config`): who is connected, when it last synced, and the admin's Connect /
 // Disconnect plus everyone-with-editor Sync Now. `onSynced` lets the page
 // reload its lists after a sync.
-export default function GbpConnectionBar({ gbp, onSynced, config = GBP_BAR }) {
+//
+// On a Marketing page it shows ONLY when something needs doing (Neil,
+// 12/04/2026: "should only come up if the connection is not established") -
+// not connected, refused, or a sync that did not finish. A healthy connection
+// draws nothing there; `full` (Settings > Connections) always draws it, with
+// Sync Now and Disconnect.
+export default function GbpConnectionBar({ gbp, onSynced, config = GBP_BAR, full = false }) {
   const { isAdmin, canReply } = useGbpPermissions()
   const { status, loading, error, refresh, notice, setNotice } = gbp
   const [busy, setBusy] = useState('')
@@ -130,12 +136,12 @@ export default function GbpConnectionBar({ gbp, onSynced, config = GBP_BAR }) {
                 {isAdmin
                   ? config.adminBlurb
                   : 'An administrator connects the Google account once.'}
-                {' '}The figures below are sample data until then.
+                {!full && " The figures below are sample data until then."}
               </div>
             ) : (
               <div style={{ fontSize: 13, color: C.gray500 }}>
                 {isAdmin ? status.notConfiguredReason : 'The Google connection is not set up on this server yet.'}
-                {' '}The figures below are sample data until then.
+                {!full && " The figures below are sample data until then."}
                 {isAdmin && status.redirectUri && (
                   <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span>Redirect URI for the Google OAuth client:</span>
@@ -155,6 +161,25 @@ export default function GbpConnectionBar({ gbp, onSynced, config = GBP_BAR }) {
         </div>
       </>
     )
+  }
+
+  if (!full) {
+    if (status.needsReconnect) {
+      return (
+        <>
+          {noticeEl}
+          <Notice kind="error">
+            {status.lastError}
+            {isAdmin && (
+              <button onClick={connect} disabled={!!busy} style={{ ...primaryBtn, padding: '4px 10px', marginLeft: 8 }}>
+                <Link2 size={12} />Reconnect Google
+              </button>
+            )}
+          </Notice>
+        </>
+      )
+    }
+    return <>{noticeEl}{status.lastError ? <Notice kind="warn">The last {config.title} sync did not finish: {status.lastError}</Notice> : null}</>
   }
 
   return (

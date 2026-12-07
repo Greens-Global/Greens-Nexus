@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useConnectionStatus } from '../gbp/useGbp'
 import { ALL_PROPERTIES } from '../shared/facilities'
+import { useMarketingScope } from '../shared/locationScope'
 
 // The Google Ads connection (backend/routers/marketing_ads.py), read-only.
 // Not connected -> the Google Ads tab keeps its sample data; connected -> the
@@ -62,18 +63,19 @@ export function useAdsReport(range, property, reloadKey) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const facility = property === ALL_PROPERTIES ? '' : property
+  const { group } = useMarketingScope()
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      setData(await api.getAdsReport({ start: range.start, end: range.end, facility }))
+      setData(await api.getAdsReport({ start: range.start, end: range.end, facility, group }))
     } catch (e) {
       setError(e?.message || 'The Google Ads figures could not be loaded.')
     } finally {
       setLoading(false)
     }
-  }, [range.start, range.end, facility])
+  }, [range.start, range.end, facility, group])
 
   useEffect(() => { load() }, [load, reloadKey])
   return { data, error, loading, reload: load }

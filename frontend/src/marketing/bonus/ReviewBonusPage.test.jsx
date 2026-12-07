@@ -81,7 +81,8 @@ describe('Review Bonus', () => {
 
   it('saves settings with the amount in cents', async () => {
     render(<ReviewBonusPage {...props} />)
-    fireEvent.click(await screen.findByText('Settings'))
+    fireEvent.click(await screen.findByRole('button', { name: 'More Actions' }))   // under "..." (Neil, 12/04/2026)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
     fireEvent.change(await screen.findByLabelText('Bonus per Mention'), { target: { value: '25.50' } })
     fireEvent.click(screen.getByLabelText('Operations'))
     fireEvent.change(screen.getByLabelText('Nicknames for Maria Lee'), { target: { value: 'Mari, Mary' } })

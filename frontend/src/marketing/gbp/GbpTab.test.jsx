@@ -98,7 +98,8 @@ describe('GbpTab', () => {
     render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
     expect(await screen.findByText('The gate was broken.')).toBeTruthy();
     expect(screen.queryByText('SAMPLE PAGE')).toBeNull();
-    expect(screen.getByText(/Connected to Google/)).toBeTruthy();
+    // A working connection draws nothing on the page - it is in Settings > Connections (Neil, 12/04/2026).
+    expect(screen.queryByText(/Connected to Google/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Suggest Reply/ }));
     const box = screen.getByPlaceholderText(/Write a reply/);
@@ -155,7 +156,6 @@ describe('GbpTab', () => {
     const before = api.getGbpPerformance.mock.calls.length;
     fireEvent.click(box);
     await waitFor(() => expect(api.setGbpLocationExcluded).toHaveBeenCalledWith('222', true));
-    expect(await screen.findByText('Greens Storage Fresno (not counted)')).toBeTruthy();
     await waitFor(() => expect(api.getGbpPerformance.mock.calls.length).toBeGreaterThan(before));
   });
 

@@ -10,6 +10,7 @@ import { ALL_PROPERTIES } from './shared/facilities';
 import { useProperties } from './shared/useProperties';
 import { lastNDays, thisMonth, todayISO } from './shared/utils';
 import { MarketingLive } from './shared/liveContext';
+import { MarketingScope, useMyLocationGroups } from './shared/locationScope';
 import { SHOW_SAMPLES, tabAvailable } from './shared/samples';
 import { computeAlerts } from './shared/alerts';
 import { monthlyBudgetByPropertyDefault } from './googleAds/data';
@@ -47,6 +48,11 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   const [liveRange, setLiveRange] = useState(() => lastNDays(30, todayISO()));   // real Google Ads figures
   const [range, setRange] = useState(thisMonth());
   const [property, setProperty] = useState(ALL_PROPERTIES);
+  // The picked location group (Neil, 12/04/2026) - '' = none. A group and a
+  // property are one choice; PropertyFilter clears the other.
+  const [group, setGroup] = useState('');
+  const groups = useMyLocationGroups();
+
   const [action, setAction] = useState(null);
   const [savedBudgets, setSavedBudgets] = useState(null);   // null = nobody has set one
   const [leadGoalByProperty] = useState(leadGoalByPropertyDefault);
@@ -120,6 +126,13 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   };
 
   const properties = useProperties();
+  // What every page's common filter bar reads (shared/MarketingFilters).
+  const scope = useMemo(() => ({
+    shared: true,
+    group, groups, onGroupChange: setGroup,
+    property, properties, onPropertyChange: setProperty,
+    liveRange, onLiveRangeChange: setLiveRange,
+  }), [group, groups, property, properties, liveRange]);
   const isLive = useMemo(() => ({ gbp: !!gbpSummary, properties }), [gbpSummary, properties]);
 
   let page;
@@ -158,7 +171,9 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
     <>
       <style>{MKTG_STYLES}</style>
       <div className="mktg-root" key={tab}>
-        <MarketingLive.Provider value={isLive}>{page}</MarketingLive.Provider>
+        <MarketingScope.Provider value={scope}>
+          <MarketingLive.Provider value={isLive}>{page}</MarketingLive.Provider>
+        </MarketingScope.Provider>
       </div>
     </>
   );

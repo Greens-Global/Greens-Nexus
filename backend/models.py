@@ -10889,3 +10889,23 @@ class RecurringExpenseMonthNote(Base):
     reviewed_paid    = Column(Float, default=0)                  # what the month had posted when it was reviewed
     task_id          = Column(String, default="")                # the task made for this month from Exceptions
     __table_args__ = (UniqueConstraint("line_id", "month", name="ux_recurring_expense_month_note"),)
+
+
+class MarketingLocationGroup(Base):
+    """A group of Marketing places - Storage, Medical, Greens Global (Neil,
+    12/04/2026: "there's no point mixing medical with the storage") - and the
+    People departments that see it. A place is a name Marketing files figures
+    under: a property (Cubby site), a Google listing not mapped to one (its
+    shown name) or "Unassigned" (campaigns given no property). Below
+    Administrator a person sees only the places of the groups naming their
+    department; with no group at all everyone sees everything, as before
+    (marketing_reach.py). New table - create_all builds it; RLS by main.py;
+    enable it on dev and prod at release."""
+    __tablename__ = "marketing_location_groups"
+    id          = Column(String, primary_key=True)    # uuid
+    name        = Column(String, default="")
+    places      = Column(JSON, default=list)          # place names
+    departments = Column(JSON, default=list)          # People department names (matched case-blind)
+    sort_order  = Column(Integer, default=0)
+    updated_by  = Column(String, default="")
+    updated_at  = Column(String, default="")

@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session
 
 import gbp
 import gbp_client
+import marketing_reach
+import models
 from app_url import app_url
 from auth import get_current_user, require_administrator, require_module_grant
 from database import get_db
@@ -71,21 +73,56 @@ def _loc(key: str) -> str:
     return f"locations/{key}"
 
 
+class Reach:
+    """The caller's Marketing places (marketing_reach) - every route reads
+    and writes inside them; the filter bar's place / group only narrows."""
+    def __init__(self, user: dict, db: Session):
+        self.user, self.db = user, db
+        self.places = marketing_reach.reach(user, db)
+        self._hidden = None
+
+    @property
+    def hidden(self) -> list:
+        if self._hidden is None:
+            self._hidden = marketing_reach.hidden_locations(self.db, self.places)
+        return self._hidden
+
+    def loc(self, key: str) -> str:
+        lid = _loc(key)
+        marketing_reach.assert_location(self.db, self.places, lid)
+        return lid
+
+    def only(self, facility: str = "", group: str = ""):
+        """Listing ids the filter bar picked (None = no pick)."""
+        if not (facility or group):
+            return None
+        want = marketing_reach.narrow(None, self.db, facility, group) or set()
+        names = gbp.place_names(self.db)
+        return [x.id for x in self.db.query(models.MarketingGbpLocation).all()
+                if marketing_reach.place_of_location(x, names) in want]
+
+
+def reach(user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> Reach:
+    return Reach(user, db)
+
+
 @router.get("/status", dependencies=[Depends(can_view)])
 def status(db: Session = Depends(get_db)):
     return gbp.status(db)
 
 
 @router.get("/summary", dependencies=[Depends(can_view)])
-def summary(db: Session = Depends(get_db)):
+def summary(db: Session = Depends(get_db), r: Reach = Depends(reach)):
     """Real review figures for Marketing's review lines and the Findings on Insights."""
-    return gbp.summary(db)
+    return gbp.summary(db, hide=r.hidden)
 
 
 @router.get("/performance", dependencies=[Depends(can_view)])
-def performance(start: str, end: str, location: str = "", db: Session = Depends(get_db)):
+def performance(start: str, end: str, location: str = "", facility: str = "", group: str = "",
+                db: Session = Depends(get_db), r: Reach = Depends(reach)):
     try:
-        return gbp.performance(db, _loc(location) if location else "", start, end)
+        return gbp.performance(db, r.loc(location) if location else "", start, end, hide=r.hidden,
+                               only=r.only(facility, group))
     except GbpError as e:
         raise _http(e)
 
@@ -140,8 +177,8 @@ def sync_now(db: Session = Depends(get_db)):
 
 
 @router.get("/locations", dependencies=[Depends(can_view)])
-def locations(db: Session = Depends(get_db)):
-    return gbp.list_locations(db)
+def locations(db: Session = Depends(get_db), r: Reach = Depends(reach)):
+    return gbp.list_locations(db, hide=r.hidden)
 
 
 class FacilityIn(BaseModel):
@@ -149,9 +186,12 @@ class FacilityIn(BaseModel):
 
 
 @router.patch("/locations/{key}/facility", dependencies=[Depends(can_edit_listing)])
-def map_facility(key: str, body: FacilityIn, db: Session = Depends(get_db)):
+def map_facility(key: str, body: FacilityIn, db: Session = Depends(get_db), r: Reach = Depends(reach)):
+    # Mapping moves a listing to another place: both ends must be the caller's.
+    if (body.facility or "").strip() and not marketing_reach.sees(r.places, body.facility.strip()):
+        raise HTTPException(404, marketing_reach.NOT_YOURS)
     try:
-        return gbp.map_facility(db, _loc(key), body.facility)
+        return gbp.map_facility(db, r.loc(key), body.facility)
     except GbpError as e:
         raise _http(e)
 
@@ -161,9 +201,10 @@ class ExcludedIn(BaseModel):
 
 
 @router.patch("/locations/{key}/excluded")
-def set_excluded(key: str, body: ExcludedIn, user: dict = Depends(can_edit_listing), db: Session = Depends(get_db)):
+def set_excluded(key: str, body: ExcludedIn, user: dict = Depends(can_edit_listing), db: Session = Depends(get_db),
+                 r: Reach = Depends(reach)):
     try:
-        return gbp.set_excluded(db, _loc(key), body.excluded, user["email"])
+        return gbp.set_excluded(db, r.loc(key), body.excluded, user["email"])
     except GbpError as e:
         raise _http(e)
 
@@ -177,28 +218,33 @@ class ListingIn(BaseModel):
 
 
 @router.patch("/locations/{key}/listing", dependencies=[Depends(as_yourself)])
-def update_listing(key: str, body: ListingIn, user: dict = Depends(can_edit_listing), db: Session = Depends(get_db)):
+def update_listing(key: str, body: ListingIn, user: dict = Depends(can_edit_listing), db: Session = Depends(get_db),
+                   r: Reach = Depends(reach)):
     try:
-        return gbp.update_listing(db, _loc(key), body.model_dump(exclude_unset=True), user["email"])
+        return gbp.update_listing(db, r.loc(key), body.model_dump(exclude_unset=True), user["email"])
     except GbpError as e:
         raise _http(e)
 
 
 @router.get("/locations/{key}/history", dependencies=[Depends(can_view)])
-def listing_history(key: str, db: Session = Depends(get_db)):
-    return gbp.listing_history(db, _loc(key))
+def listing_history(key: str, db: Session = Depends(get_db), r: Reach = Depends(reach)):
+    return gbp.listing_history(db, r.loc(key))
 
 
 @router.get("/reviews", dependencies=[Depends(can_view)])
 def reviews(replied: str = "", location: str = "", q: str = "", limit: int = 200, offset: int = 0,
-            db: Session = Depends(get_db)):
+            facility: str = "", group: str = "", db: Session = Depends(get_db), r: Reach = Depends(reach)):
     return gbp.list_reviews(db, replied=replied if replied in ("yes", "no") else "",
-                            location_id=_loc(location) if location else "", search=q, limit=limit, offset=offset)
+                            location_id=r.loc(location) if location else "", search=q, limit=limit, offset=offset,
+                            hide=r.hidden, only=r.only(facility, group))
 
 
 @router.get("/reviews/feed", dependencies=[Depends(can_view)])
-def review_feed(db: Session = Depends(get_db)):
-    return gbp.review_feed(db)
+def review_feed(group: str = "", db: Session = Depends(get_db), r: Reach = Depends(reach)):
+    only = r.only("", group)
+    hide = r.hidden if only is None else sorted(set(r.hidden) | {x.id for x in db.query(models.MarketingGbpLocation)
+                                                               if x.id not in set(only)})
+    return gbp.review_feed(db, hide=hide)
 
 
 class ReplyIn(BaseModel):
@@ -206,7 +252,9 @@ class ReplyIn(BaseModel):
 
 
 @router.put("/reviews/{review_id}/reply", dependencies=[Depends(as_yourself)])
-def reply(review_id: str, body: ReplyIn, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
+def reply(review_id: str, body: ReplyIn, user: dict = Depends(can_reply), db: Session = Depends(get_db),
+          r: Reach = Depends(reach)):
+    marketing_reach.assert_review(db, r.places, review_id)
     try:
         return gbp.reply(db, review_id, body.text, user["email"])
     except GbpError as e:
@@ -214,7 +262,9 @@ def reply(review_id: str, body: ReplyIn, user: dict = Depends(can_reply), db: Se
 
 
 @router.delete("/reviews/{review_id}/reply", status_code=204, dependencies=[Depends(as_yourself)])
-def delete_reply(review_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
+def delete_reply(review_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db),
+                 r: Reach = Depends(reach)):
+    marketing_reach.assert_review(db, r.places, review_id)
     try:
         gbp.delete_reply(db, review_id, user["email"])
     except GbpError as e:
@@ -222,7 +272,8 @@ def delete_reply(review_id: str, user: dict = Depends(can_reply), db: Session = 
 
 
 @router.get("/reviews/{review_id}/history", dependencies=[Depends(can_view)])
-def review_history(review_id: str, db: Session = Depends(get_db)):
+def review_history(review_id: str, db: Session = Depends(get_db), r: Reach = Depends(reach)):
+    marketing_reach.assert_review(db, r.places, review_id)
     return gbp.history(db, review_id)
 
 
@@ -236,33 +287,36 @@ class PostIn(BaseModel):
 
 
 @router.get("/locations/{key}/posts", dependencies=[Depends(can_view)])
-def posts(key: str, db: Session = Depends(get_db)):
+def posts(key: str, db: Session = Depends(get_db), r: Reach = Depends(reach)):
     try:
-        return gbp.list_posts(db, _loc(key))
+        return gbp.list_posts(db, r.loc(key))
     except GbpError as e:
         raise _http(e)
 
 
 @router.post("/locations/{key}/posts", dependencies=[Depends(as_yourself)])
-def create_post(key: str, body: PostIn, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
+def create_post(key: str, body: PostIn, user: dict = Depends(can_reply), db: Session = Depends(get_db),
+        r: Reach = Depends(reach)):
     try:
-        return gbp.create_post(db, _loc(key), body.model_dump(), user["email"])
+        return gbp.create_post(db, r.loc(key), body.model_dump(), user["email"])
     except GbpError as e:
         raise _http(e)
 
 
 @router.patch("/locations/{key}/posts/{post_id}", dependencies=[Depends(as_yourself)])
-def update_post(key: str, post_id: str, body: PostIn, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
+def update_post(key: str, post_id: str, body: PostIn, user: dict = Depends(can_reply), db: Session = Depends(get_db),
+        r: Reach = Depends(reach)):
     try:
-        return gbp.update_post(db, _loc(key), post_id, body.model_dump(), user["email"])
+        return gbp.update_post(db, r.loc(key), post_id, body.model_dump(), user["email"])
     except GbpError as e:
         raise _http(e)
 
 
 @router.delete("/locations/{key}/posts/{post_id}", status_code=204, dependencies=[Depends(as_yourself)])
-def delete_post(key: str, post_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
+def delete_post(key: str, post_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db),
+        r: Reach = Depends(reach)):
     try:
-        gbp.delete_post(db, _loc(key), post_id, user["email"])
+        gbp.delete_post(db, r.loc(key), post_id, user["email"])
     except GbpError as e:
         raise _http(e)
 
@@ -270,29 +324,31 @@ def delete_post(key: str, post_id: str, user: dict = Depends(can_reply), db: Ses
 # ── Photos ────────────────────────────────────────────────────────────────────
 
 @router.get("/locations/{key}/photos", dependencies=[Depends(can_view)])
-def photos(key: str, db: Session = Depends(get_db)):
+def photos(key: str, db: Session = Depends(get_db), r: Reach = Depends(reach)):
     try:
-        return gbp.list_photos(db, _loc(key))
+        return gbp.list_photos(db, r.loc(key))
     except GbpError as e:
         raise _http(e)
 
 
 @router.post("/locations/{key}/photos", dependencies=[Depends(as_yourself)])
 async def add_photo(key: str, file: UploadFile = File(...), category: str = Form("ADDITIONAL"),
-                    user: dict = Depends(can_reply), db: Session = Depends(get_db)):
+                    user: dict = Depends(can_reply), db: Session = Depends(get_db), r: Reach = Depends(reach)):
     # async only to read the upload; the Google calls and DB work run in a
     # thread (CLAUDE.md: never block the event loop).
     import asyncio
     data = await file.read(gbp.PHOTO_MAX_BYTES + 1)
+    lid = await asyncio.to_thread(r.loc, key)
     try:
-        return await asyncio.to_thread(gbp.add_photo, db, _loc(key), data, file.content_type or "", category, user["email"])
+        return await asyncio.to_thread(gbp.add_photo, db, lid, data, file.content_type or "", category, user["email"])
     except GbpError as e:
         raise _http(e)
 
 
 @router.delete("/locations/{key}/photos/{photo_id}", status_code=204, dependencies=[Depends(as_yourself)])
-def delete_photo(key: str, photo_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db)):
+def delete_photo(key: str, photo_id: str, user: dict = Depends(can_reply), db: Session = Depends(get_db),
+        r: Reach = Depends(reach)):
     try:
-        gbp.delete_photo(db, _loc(key), photo_id, user["email"])
+        gbp.delete_photo(db, r.loc(key), photo_id, user["email"])
     except GbpError as e:
         raise _http(e)

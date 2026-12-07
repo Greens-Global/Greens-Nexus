@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Camera, Palette, Check, Copy, Mail, CalendarDays, Signature, User, Info, Smartphone, ShieldCheck } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { Camera, Palette, Check, Copy, Mail, CalendarDays, Signature, User, Info, Smartphone, ShieldCheck, Link2 } from 'lucide-react';
 import { api } from '../api';
 import { imageFromPaste } from '../inventory/ui/upload';
 import { dialog } from '../ui/dialog';
@@ -22,6 +22,8 @@ import { useInstallPrompt, usePushSubscription } from '../lib/pwa';
 import { FS } from '../lib/typeScale';
 import { useTimeStatus } from '../lib/useTimeStatus';
 import SchedulePunchOut from './SchedulePunchOut';
+// Lazy: it brings the Egnyte module's connect strip, which the rest of the profile never needs.
+const EgnyteConnectionSection = lazy(() => import('./EgnyteConnectionSection'));
 
 const WK_THEMES = [['cobalt', 'Cobalt', '#2b45e1'], ['warm', 'Warm Sand', '#f5ead0']];
 
@@ -49,6 +51,9 @@ const SECTIONS = [
   ['email', 'Task Emails', Mail],
   ['push', 'Phone Notifications', Smartphone],
   ['security', 'Security', ShieldCheck],
+  // Your own connections to outside services (Neil, 12/04/2026: a connection
+  // that is the person's own lives in My Profile, not on the module's page).
+  ['connections', 'Connections', Link2],
 ];
 
 export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme, setWkTheme, sidebarPinned, onSidebarPinnedChange, focusEmail = false, initialSection = '' }) {
@@ -323,6 +328,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
   );
 
   const body = {
+    connections: <Suspense fallback={<LoadingState label="Checking your connections" />}><EgnyteConnectionSection /></Suspense>,
     appearance: (
       <SettingCard>
         {onThemeToggle && (

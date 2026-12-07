@@ -40,7 +40,7 @@ export default function SeoHeader({ region, onRegionChange, onDownload, onNaviga
             <Download size={13} />
             Download Report
           </button>
-          <PropertyFilter value={region} options={REGIONS.map((r) => r.name)} onChange={onRegionChange} allLabel={ALL_REGIONS} />
+          <PropertyFilter value={region} options={REGIONS.map((r) => r.name)} onChange={onRegionChange} allLabel={ALL_REGIONS} withGroups={false} align="right" />
         </div>
       </div>
     </div>

@@ -172,8 +172,8 @@ describe('AdminConsole', () => {
     expect(within(rail()).queryByRole('group', { name: 'Companies settings' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Applies To')).toHaveValue('');
     const names = within(rail()).getAllByRole('button').filter(b => b.classList.contains('nx-set-rail-item')).map(b => b.textContent);
-    expect(names).toEqual(['Companies', 'Locations', 'People & Access', 'Security', 'Branding & Email', 'Emails & Reminders',
-      'Tickets', 'Time & Pay', 'Time Off & Leave', 'Workforce Analytics', 'Shifts & Scheduling', 'Hiring & Onboarding', 'Performance', 'Items & Equipment', 'Operations', 'Workflows', 'Notes & Boards']);
+    expect(names).toEqual(['Companies', 'Locations', 'People & Access', 'Security', 'Branding & Email', 'Connections', 'Emails & Reminders',
+      'Tickets', 'Time & Pay', 'Time Off & Leave', 'Workforce Analytics', 'Shifts & Scheduling', 'Hiring & Onboarding', 'Performance', 'Items & Equipment', 'Operations', 'Workflows', 'Notes & Boards', 'Marketing']);
     expect(screen.queryByText('For every company')).not.toBeInTheDocument();
   });
 

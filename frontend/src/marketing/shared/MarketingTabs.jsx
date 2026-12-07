@@ -27,7 +27,7 @@ export default function MarketingTabs({ active, onChange }) {
   // below is drawn only where the header has no tabs (900px and under).
   const narrow = useIsMobile(PHONE_QUERY)
   const publish = <ModuleTabs tabs={tabs.map(({ key, label, icon }) => ({ key, label, Icon: icon }))} active={active} onChange={onChange} mobileInline={false} />
-  if (!narrow) return <span className="mktg-tabbar-tabs">{publish}</span>
+  if (!narrow) return <span className="mktg-tabbar-publish">{publish}</span>
   // The baseline is an inset shadow, not a border the tabs overlap with a -1px
   // margin: the strip scrolls now, and that overlap would scroll it vertically.
   return (

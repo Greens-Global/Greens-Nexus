@@ -7,6 +7,8 @@ import StarRating from '../shared/StarRating'
 import { generateAiReply, replyVariationCount } from '../reputation/aiReplyEngine'
 import { C } from '../theme'
 import { announceGbpChange, errorText } from './useGbp'
+import { groupPlaces, useMarketingScope } from '../shared/locationScope'
+import { ALL_PROPERTIES } from '../shared/facilities'
 
 const PAGE = 50
 const REPLY_MAX = 4096   // Google's limit (gbp.REPLY_MAX)
@@ -240,7 +242,9 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
   const query = queryProp ?? ownQuery
   const setQuery = onQueryChange || setOwnQuery
   const [search, setSearch] = useState(query.trim())
-  const [locationKey, setLocationKey] = useState('')
+  // The Location is the page's common filter bar (a property or a group).
+  const { group, groups, property } = useMarketingScope()
+  const facility = property && property !== ALL_PROPERTIES ? property : ''
   const [data, setData] = useState({ total: 0, counts: { all: 0, unreplied: 0, replied: 0 }, reviews: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -260,7 +264,7 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     try {
       const [locs, page] = await Promise.all([
         api.getGbpLocations(),
-        api.getGbpReviews({ replied: filter, location: locationKey, q: search, limit: PAGE, offset: 0 }),
+        api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: 0, group, facility }),
       ])
       if (mine !== seq.current) return   // a newer filter or search is on its way
       setLocations(locs || [])
@@ -270,14 +274,14 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     } finally {
       if (mine === seq.current) setLoading(false)
     }
-  }, [filter, locationKey, search])
+  }, [filter, facility, search, group])
 
   useEffect(() => { load() }, [load, reloadKey])
 
   async function loadMore() {
     setLoadingMore(true)
     try {
-      const page = await api.getGbpReviews({ replied: filter, location: locationKey, q: search, limit: PAGE, offset: data.reviews.length })
+      const page = await api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: data.reviews.length, group, facility })
       setData((d) => ({ ...page, reviews: [...d.reviews, ...page.reviews] }))
     } catch (e) {
       setError(errorText(e))
@@ -302,7 +306,11 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
   }
 
   const locationById = useMemo(() => Object.fromEntries(locations.map((l) => [l.id, l])), [locations])
-  const scope = locationKey ? locations.filter((l) => l.key === locationKey) : locations
+  const inGroup = groupPlaces(groups, group)
+  const scope = locations.filter((l) => {
+    const place = l.facility || l.name
+    return (!facility || place === facility) && (!inGroup || inGroup.includes(place))
+  })
   const totalReviews = scope.reduce((a, l) => a + (l.reviewCount || 0), 0)
   const avgRating = totalReviews ? scope.reduce((a, l) => a + (l.avgRating || 0) * (l.reviewCount || 0), 0) / totalReviews : 0
 
@@ -334,11 +342,6 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
             })}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <select value={locationKey} onChange={(e) => setLocationKey(e.target.value)} aria-label="Location"
-                    style={{ ...btn, paddingRight: 28 }}>
-              <option value="">All Locations</option>
-              {locations.map((l) => <option key={l.key} value={l.key}>{l.name || l.title}</option>)}
-            </select>
             <label style={{ ...btn, cursor: 'text' }}>
               <Search size={12} />
               <input className="nx-inline-edit" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search reviews" aria-label="Search reviews"

@@ -13,14 +13,14 @@ router = APIRouter(prefix="/marketing/leads", tags=["Marketing - Leads"],
                    dependencies=[Depends(get_current_user), Depends(require_module_grant("marketing", "viewer"))])
 
 
-def _list(user: dict, facility: str, view: str) -> dict:
+def _list(user: dict, facility: str, view: str, group: str = "") -> dict:
     db = SessionLocal()
     try:
-        return marketing_leads.listing(db, user, facility, view)
+        return marketing_leads.listing(db, user, facility, view, group=group)
     finally:
         db.close()
 
 
 @router.get("")
-async def leads(facility: str = "", view: str = "open", user: dict = Depends(get_current_user)):
-    return await asyncio.to_thread(_list, user, facility, view)
+async def leads(facility: str = "", view: str = "open", group: str = "", user: dict = Depends(get_current_user)):
+    return await asyncio.to_thread(_list, user, facility, view, group)

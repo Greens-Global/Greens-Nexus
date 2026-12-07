@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink } from 'lucide-react'
+import { Download, ExternalLink } from 'lucide-react'
 import { api } from '../../api'
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState'
 import { formatDate, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
+import { useMarketingScope } from '../shared/locationScope'
 import TenantSheet from '../../operations/TenantSheet'
 import MarketingTabBar from '../shared/MarketingTabBar'
-import PropertyFilter from '../shared/PropertyFilter'
+import MarketingFilters from '../shared/MarketingFilters'
+import MoreMenu from '../shared/MoreMenu'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
 import { downloadCSV } from '../shared/utils'
@@ -67,23 +69,28 @@ function LeadRow({ row, stale, onOpen }) {
 
 export default function LeadsPage({ onNavigate, alerts, insights, onClearAlert }) {
   const properties = useProperties()
-  const [property, setProperty] = useState(ALL_PROPERTIES)
+  // The Location is Marketing's common one - the same pick on every page.
+  const scope = useMarketingScope()
+  const [ownProperty, setOwnProperty] = useState(ALL_PROPERTIES)
+  const property = scope.shared ? scope.property : ownProperty
+  const setProperty = scope.shared ? scope.onPropertyChange : setOwnProperty
   const [view, setView] = useState('open')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [openId, setOpenId] = useState('')
   const facility = property === ALL_PROPERTIES ? '' : property
+  const { group } = scope
 
   useEffect(() => {
     let live = true
     setData(null)
     setError('')
-    api.getMarketingLeads(view, facility)
+    api.getMarketingLeads(view, facility, group)
       .then((d) => { if (live) setData(d) })
       .catch((e) => { if (live) setError(e?.message || 'Leads could not be loaded.') })
     return () => { live = false }
-  }, [view, facility, reload])
+  }, [view, facility, group, reload])
 
   function download() {
     downloadCSV(`leads_${view}.csv`, [
@@ -98,12 +105,9 @@ export default function LeadsPage({ onNavigate, alerts, insights, onClearAlert }
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <MarketingTabBar active="leads" onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert} />
-        <p style={{ fontSize: FS.body, color: C.gray500, marginTop: 16, maxWidth: 720 }}>
-          The leads in Cubby. Add, update and convert them in Cubby - this list follows within 15 minutes.
-        </p>
-      </div>
+      <MarketingTabBar active="leads" onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert}
+        filters={<MarketingFilters property={property} properties={properties} onPropertyChange={setProperty} />}
+        actions={data?.rows.length > 0 ? <MoreMenu items={[{ label: 'Download', Icon: Download, onClick: download }]} /> : null} />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', marginBottom: 12 }}>
         <div role="tablist" aria-label="Which leads" style={{ display: 'flex', gap: 20 }}>
@@ -111,10 +115,7 @@ export default function LeadsPage({ onNavigate, alerts, insights, onClearAlert }
             <button key={v.key} type="button" role="tab" aria-selected={view === v.key} onClick={() => setView(v.key)} style={tab(v.key)}>{v.label}</button>
           ))}
         </div>
-        <span style={{ display: 'inline-flex', gap: 8, marginLeft: 'auto', alignItems: 'center' }}>
-          {data?.rows.length > 0 && <button type="button" className="secondary-btn" onClick={download}>Download</button>}
-          <PropertyFilter value={property} options={properties} onChange={setProperty} />
-        </span>
+        <span style={{ marginLeft: 'auto', fontSize: FS.label, color: C.gray500 }}>Add, update and convert leads in Cubby - this list follows within 15 minutes.</span>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => setReload((x) => x + 1)} />}

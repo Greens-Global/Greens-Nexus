@@ -53,7 +53,7 @@ describe('LeadsPage', () => {
     render(<LeadsPage {...props} />);
     await screen.findByText(/3 open leads/);
     fireEvent.click(screen.getByRole('tab', { name: 'Moved In' }));
-    await waitFor(() => expect(api.getMarketingLeads).toHaveBeenLastCalledWith('converted', ''));
+    await waitFor(() => expect(api.getMarketingLeads).toHaveBeenLastCalledWith('converted', '', ''));
     expect(await screen.findByText('2 leads moved in over the last 90 days')).toBeTruthy();
   });
 
