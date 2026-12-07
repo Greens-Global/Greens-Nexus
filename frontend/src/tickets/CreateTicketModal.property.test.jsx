@@ -109,6 +109,7 @@ describe('Resolving a property ticket', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mark Resolved' })); });
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
       status: 'resolved', resolutionNote: 'Replaced the trap', maintenanceVendor: 'ABC Plumbing', maintenanceCost: '$1,250.50',
+      maintenanceVendorId: '',      // a typed name carries no id (One Vendor, 12/05/2026)
     }));
   });
 

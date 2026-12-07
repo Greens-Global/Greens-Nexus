@@ -35,7 +35,18 @@ function taskDrawerOpen() { return typeof document !== 'undefined' && !!document
 // inline Status / Priority pickers still let ↑ ↓ walk the list around them).
 function onControl(target) {
   if (!target || target === document.body) return false;
-  return closest(target, CONTROL) && !closest(target, '.nx-row-hover');
+  return closest(target, CONTROL) && !closest(target, '.nx-row-hover, .tk-move-row');
+}
+
+/** Does this key press belong to the list? The ONE test - the arrows here
+ *  and the desk's letter keys (R, N, E, T, A, ?, / in TicketsView) both ask
+ *  it, so a letter typed in a field or a dialog never acts on a row. */
+export function listOwnsKey(e, ownsDialog = false) {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return false;
+  if (taskDrawerOpen()) return false;
+  if (inField(e.target)) return false;
+  if (!ownsDialog && inDialog(e.target)) return false;
+  return !onControl(e.target);
 }
 
 export function useListKeys({ ids, enabled = true, onOpen, openId = null, onMove = null, ownsDialog = false }) {
@@ -85,11 +96,7 @@ export function useListKeys({ ids, enabled = true, onOpen, openId = null, onMove
   useEffect(() => {
     if (!enabled) return undefined;
     const onKey = (e) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-      if (taskDrawerOpen()) return;
-      if (inField(e.target)) return;
-      if (!ownsDialog && inDialog(e.target)) return;
-      if (onControl(e.target)) return;
+      if (!listOwnsKey(e, ownsDialog)) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); move(1); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); return; }
       // The highlight may point at a row that has since left the list (a tab

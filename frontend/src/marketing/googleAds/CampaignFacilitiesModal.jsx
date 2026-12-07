@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import Modal from './Modal'
+import Modal from '../shared/Modal'
 import { api } from '../../api'
 import { SkeletonBlocks } from '../../components/AsyncState'
 import { suggestFacility } from '../shared/facilities'
@@ -59,11 +59,11 @@ export default function CampaignFacilitiesModal({ onClose, onSaved }) {
         <div style={{ fontSize: 13, color: C.gray400, padding: '16px 0' }}>No campaigns have synced from Google Ads yet.</div>
       )}
       {campaigns && campaigns.length > 0 && (
-        <div style={{ borderRadius: 8, border: '1px solid ' + C.gray100, overflow: 'hidden', maxHeight: '55vh', overflowY: 'auto' }}>
-          {campaigns.map((c, i) => {
+        <div style={{ maxHeight: '55vh', overflowY: 'auto', borderBottom: '1px solid ' + C.gray100 }}>
+          {campaigns.map((c) => {
             const suggested = !c.facility && choice[c.id]
             return (
-              <div key={c.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: 10, padding: '8px 12px', alignItems: 'center', borderTop: i === 0 ? 'none' : '1px solid ' + C.gray100 }}>
+              <div key={c.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: 10, padding: '8px 0', alignItems: 'center', borderTop: '1px solid ' + C.gray100 }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 500, color: C.gray900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</div>
                   <div style={{ fontSize: 11, color: C.gray400 }}>

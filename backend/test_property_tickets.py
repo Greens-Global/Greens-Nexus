@@ -187,6 +187,35 @@ class PropertyTicketTests(unittest.TestCase):
             T.update_ticket(t["id"], T.TicketUpdate(maintenance_cost="about 300"),
                             BackgroundTasks(), user=ADMIN, db=self.db)
 
+    def test_a_vendor_picked_from_the_books_keeps_its_id_beside_the_name(self):
+        """One Vendor (12/05/2026): the VENDORID rides with the name - kept for
+        someone who may pick, dropped when the name is retyped with no id."""
+        t = self._one(user=ADMIN, property_asset_id="gst")
+        out = T.update_ticket(t["id"], T.TicketUpdate(maintenance_vendor="Acme Plumbing", maintenance_vendor_id="V-100"),
+                              BackgroundTasks(), user=ADMIN, db=self.db)
+        self.assertEqual((out["maintenanceVendor"], out["maintenanceVendorId"]), ("Acme Plumbing", "V-100"))
+        # An id sent by itself is not a field of its own: nothing changes.
+        out = T.update_ticket(t["id"], T.TicketUpdate(maintenance_vendor_id="V-200"), BackgroundTasks(),
+                              user=ADMIN, db=self.db)
+        self.assertEqual(out["maintenanceVendorId"], "V-100")
+        out = T.update_ticket(t["id"], T.TicketUpdate(maintenance_vendor="A Plumber We Called"), BackgroundTasks(),
+                              user=ADMIN, db=self.db)
+        self.assertEqual((out["maintenanceVendor"], out["maintenanceVendorId"] or ""), ("A Plumber We Called", ""))
+        out = T.update_ticket(t["id"], T.TicketUpdate(maintenance_vendor="Acme", maintenance_vendor_id="not an id!"),
+                              BackgroundTasks(), user=ADMIN, db=self.db)
+        self.assertFalse(out["maintenanceVendorId"])
+
+    def test_a_logged_maintenance_record_carries_the_ticket_vendors_id(self):
+        t = self._one(user=ADMIN, property_asset_id="gst", subject="HVAC quarterly service")
+        T.update_ticket(t["id"], T.TicketUpdate(status="resolved", resolution_note="Serviced the unit",
+                                                maintenance_vendor="CoolAir", maintenance_vendor_id="V-7",
+                                                maintenance_cost="300"),
+                        BackgroundTasks(), user=ADMIN, db=self.db)
+        self._record(t["id"])                                   # the form sends the name it was shown, no id
+        rec = self.db.query(models.TicketMaintenanceRecord).filter_by(ticket_id=t["id"]).one()
+        self.assertEqual((rec.vendor, rec.vendor_id), ("CoolAir", "V-7"))
+        self.assertEqual(self.db.get(models.TaskTicket, t["id"]).maintenance_vendor_id, "V-7")
+
     def test_a_closed_property_ticket_cannot_be_deleted_or_moved(self):
         t = self._one(user=ADMIN, property_asset_id="gst")
         T.update_ticket(t["id"], T.TicketUpdate(status="resolved", resolution_note="Fixed", maintenance_cost="90"),

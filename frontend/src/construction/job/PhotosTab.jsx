@@ -9,7 +9,7 @@
 // brings the drawing back here as a new photo beside the original); pick
 // photos and pairs for a Photo Report PDF. Add Photos works with no signal:
 // the photos wait on the phone and the outbox sends them.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Columns2, FileDown, PenLine, X, Search, Tag, MapPin } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
@@ -20,7 +20,7 @@ import { useIsMobile } from '../../lib/useIsMobile';
 import { CARD, TONE } from '../ui';
 import Empty from '../Empty';
 import { useLoad } from '../lib/job';
-import { validate } from '../lib/upload';
+import { validate, filesFromPaste } from '../lib/upload';
 import { addJobPhoto, loadTimeline } from '../constructionOffline';
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
@@ -181,6 +181,23 @@ export default function PhotosTab({ project }) {
     reload();
   };
 
+  // Ctrl+V adds a pasted picture (the house rule for every image upload) - on the
+  // whole tab, so nobody has to click a box first; a text field keeps its own paste.
+  const addRef = useRef(addFiles);
+  addRef.current = addFiles;
+  const canAdd = !!data?.canAdd;
+  useEffect(() => {
+    if (!canAdd) return undefined;
+    const onPaste = (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const files = filesFromPaste(e);
+      if (files.length) { e.preventDefault(); addRef.current(files); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [canAdd]);
+
   if (error) return <ErrorBanner message={error} onRetry={reload} />;
   if (!data) return <SkeletonBlocks count={2} height={160} borderRadius={12} />;
   const anyPicked = picked.length > 0 || pickedPairs.length > 0;
@@ -199,6 +216,7 @@ export default function PhotosTab({ project }) {
           <button className="primary-btn" onClick={() => camRef.current?.click()} style={{ minHeight: 40 }}><Camera size={16} />Add Photos</button>
           <input ref={camRef} type="file" accept="image/*" capture={isMobile ? 'environment' : undefined} multiple hidden
             onChange={(e) => { const fs = e.target.files; addFiles(fs); e.target.value = ''; }} />
+          {!isMobile && <div style={{ ...quiet, width: '100%' }}>Or press Ctrl+V to paste a picture.</div>}
           {queued.length > 0 && (
             <div style={{ width: '100%', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {queued.map((x) => (

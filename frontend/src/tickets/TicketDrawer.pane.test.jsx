@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 
-// The ticket drawer as a pane (Oct 31 2026): `inline` renders the same
-// header / body / footer as a plain column with no popup overlay, so the
-// desk can show it beside the list; `onPrev` / `onNext` add Previous and
-// Next to the header, driven by the [ and ] keys when nobody is typing.
+// The ticket screen as a pane (Oct 31 2026; the 12/05/2026 screen): `inline`
+// renders the same header, thread, reply box and details column as a plain
+// column with no popup overlay, so the desk can show it beside the list;
+// `onPrev` / `onNext` add Previous and Next to the header, driven by the [
+// and ] keys when nobody is typing.
 
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
@@ -42,14 +43,21 @@ afterEach(() => { cleanup(); updateTicket.mockClear(); });
 const key = (k, target = document.body) => fireEvent.keyDown(target, { key: k });
 
 describe('TicketDrawer as a pane', () => {
-  it('inline renders the ticket as a plain column, not a dialog, with the footer actions', () => {
+  it('inline renders the ticket as a plain column, not a dialog: thread, reply box and details, no tabs, no footer', () => {
     render(<TicketDrawer inline ticketId="t1" onClose={() => {}} />);
     expect(screen.queryByRole('dialog')).toBeNull();
     const root = screen.getByTestId('ticket-drawer');
     expect(within(root).getByText('Ticket #1')).toBeTruthy();
-    expect(within(root).getByText('Printer jam')).toBeTruthy();
-    expect(within(root).getByRole('button', { name: 'Done' })).toBeTruthy();
-    expect(within(root).getByRole('button', { name: 'Mark Resolved' })).toBeTruthy();
+    expect(within(root).getByRole('heading', { name: 'Printer jam' })).toBeTruthy();
+    expect(within(root).getByTestId('ticket-thread')).toBeTruthy();
+    expect(within(root).getByTestId('ticket-composer')).toBeTruthy();
+    expect(within(root).getByTestId('ticket-details')).toBeTruthy();
+    // The tab strip, the footer row and Done are retired on a computer;
+    // resolving is a mode of the reply box.
+    expect(within(root).queryByRole('button', { name: /Overview/ })).toBeNull();
+    expect(within(root).queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(within(root).queryByRole('button', { name: 'Mark Resolved' })).toBeNull();
+    expect(within(root).getByRole('button', { name: 'Resolve' })).toBeTruthy();
   });
 
   it('the popup still renders as a dialog when inline is off', () => {
@@ -88,14 +96,41 @@ describe('TicketDrawer as a pane', () => {
     field.remove();
   });
 
-  it('a changed initialTab re-targets the open drawer without a remount - the held edit survives', async () => {
+  it('a changed initialTab re-targets the open screen without a remount - what was set on it survives', async () => {
     const { rerender } = render(<TicketDrawer inline ticketId="t1" onClose={() => {}} />);
-    const prioritySelect = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
-    fireEvent.change(prioritySelect(), { target: { value: 'high' } });
-    rerender(<TicketDrawer inline ticketId="t1" onClose={() => {}} initialTab="conversation" />);
-    expect(await screen.findByText('No comments yet.')).toBeTruthy();   // the Conversation is showing
-    fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
-    expect(prioritySelect().value).toBe('high');
+    expect(await screen.findByText('No comments yet.')).toBeTruthy();   // the conversation is always showing
+    expect(screen.queryByTestId('ticket-more')).toBeNull();
+    // Something a remount would lose: the reply box turned to Resolve.
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+    expect(screen.getByTestId('ticket-composer').getAttribute('data-mode')).toBe('resolve');
+    // 'activity' (and 'attachments') open More Details at that part.
+    rerender(<TicketDrawer inline ticketId="t1" onClose={() => {}} initialTab="activity" />);
+    const more = await screen.findByTestId('ticket-more');
+    expect(within(more).getByRole('heading', { name: 'Activity' })).toBeTruthy();
+    expect(within(more).getByRole('heading', { name: 'Attachments' })).toBeTruthy();
+    expect(screen.getByTestId('ticket-composer').getAttribute('data-mode')).toBe('resolve');
+  });
+
+  it('] with no onNext opens the caller\'s next ticket in Your Move', () => {
+    const onOpenNext = vi.fn();
+    render(<TicketDrawer inline ticketId="t1" onClose={() => {}} nextTicket={{ id: 't2', subject: 'Gate keypad' }} onOpenNext={onOpenNext} />);
+    key(']');
+    expect(onOpenNext).toHaveBeenCalledWith('t2');
+    // No Previous / Next buttons for it - those are the list's own order.
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+  });
+
+  it('with both, ] is the list\'s onNext', () => {
+    const onOpenNext = vi.fn(); const onNext = vi.fn();
+    render(<TicketDrawer inline ticketId="t1" onClose={() => {}} onNext={onNext} nextTicket={{ id: 't2', subject: 'Gate keypad' }} onOpenNext={onOpenNext} />);
+    key(']');
+    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(onOpenNext).not.toHaveBeenCalled();
+  });
+
+  it('says where the ticket sits in the list ("1 of 4") when the caller passes it', () => {
+    render(<TicketDrawer inline ticketId="t1" onClose={() => {}} onPrev={null} onNext={() => {}} navPosition={{ index: 1, total: 4 }} />);
+    expect(screen.getByText('1 of 4')).toBeTruthy();
   });
 
   it('[ and ] from a dialog over the pane are that dialog\'s, not the pane\'s', () => {

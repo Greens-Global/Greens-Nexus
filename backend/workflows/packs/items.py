@@ -25,8 +25,8 @@ from __future__ import annotations
 
 
 import models
-from workflows.catalog import F, entity, event, list_source
-from workflows.packs._people import (attach_property, emails, has_grant, is_admin, person_company,
+from workflows.catalog import F, P, action, entity, event, list_source, option_source
+from workflows.packs._people import (attach_property, emails, has_grant, is_admin, is_manager, person_company,
                                      person_manager)
 
 MODULE = "items"
@@ -192,6 +192,95 @@ event("item_assignment.field_changed", entity="item_assignment", label="Assignme
               "extra": {"field": "status"}, "actor": ""})
 
 
+# ── purchase requests (12/05/2026, the integration pass) ─────────────────────
+# A purchase request is a `requisitions` row: asked for in Workday, decided by
+# a manager, then bought by whoever the manager picked. `purchase_request.
+# decided` is emitted from routers/requisitions.py's approve and reject, in
+# the request's own transaction. A row is seen by the people its own list
+# shows it to: the requester, whoever filed it, the picked buyer, and a
+# manager inside the company wall.
+REQUISITION_STATUSES = [
+    ("pending_manager", "Pending Approval"), ("manager_approved", "Approved"), ("ordered", "Ordered"),
+    ("fulfilled", "Fulfilled"), ("rejected", "Rejected"), ("asset_allocated", "Allocated"),
+    ("return_initiated", "Return Initiated"), ("returned", "Returned"), ("asset_lost", "Asset Lost"),
+]
+
+
+def _pr_may_use(db, user) -> bool:
+    return bool(user) and (is_admin(user) or is_manager(user) or has_grant(db, user, GRANT))
+
+
+def _pr_visible(db, user, row) -> bool:
+    if not user or row is None:
+        return False
+    me = (user.get("email") or "").lower()
+    if me and me in {(row.employee_email or "").lower(), (row.submitted_by_email or "").lower(),
+                     (row.allocator_email or "").lower()}:
+        return True
+    if not is_manager(user):
+        return False
+    import auth
+    sc = auth.company_scope(user, db)
+    return sc is None or auth.company_ok(getattr(row, "company_id", ""), sc)
+
+
+def _est_amount(row):
+    """The request's expected cost as a number (None when none was given), so
+    a rule can say "over 500"."""
+    try:
+        return float(row.est_amount) if (row.est_amount or "").strip() else None
+    except (TypeError, ValueError):
+        return None
+
+
+attach_property(models.Requisition, "wf_est_amount", _est_amount)
+
+entity("purchase_request", label="Purchase Request", model=models.Requisition, module=MODULE,
+       company=lambda row: row.company_id or "",
+       link=lambda row: {"view": "myhr", "sub": "purchase"},      # Workday > Purchase Requests, as its bells open
+       people={"self": lambda db, row: emails(row.employee_email),
+               "manager": lambda db, row: person_manager(db, row.employee_email),
+               "requested_by": lambda db, row: emails(row.submitted_by_email or row.employee_email),
+               "buyer": lambda db, row: emails(row.allocator_email)},
+       people_labels={"self": "Requester", "requested_by": "Filed By", "buyer": "Buyer"},
+       fields=[
+           F("item", "Item", "text"),
+           F("quantity", "Quantity", "number"),
+           F("reason", "Reason", "text"),
+           F("status", "Status", "select", options=REQUISITION_STATUSES),
+           F("employee_email", "Requested For", "person"),
+           F("employee_name", "Requested For (Name)", "text"),
+           F("employee_dept", "Department", "select", options="departments"),
+           F("company_id", "Company", "select", options="companies"),
+           F("submitted_by_email", "Filed By", "person"),
+           F("manager_name", "Decided By (Name)", "text"),
+           F("rejection_reason", "Rejection Reason", "text"),
+           F("allocator_email", "Buyer", "person"),
+           F("created_at", "Requested At", "datetime"),
+           # What it should cost, who from and where (12/05/2026) - each optional on the request.
+           F("amount", "Expected Cost", "money", path="wf_est_amount"),
+           F("vendor_name", "Vendor", "text"),
+           F("property_name", "Property", "text"),
+       ],
+       label_of=lambda row: f"{row.item} - {row.employee_name or row.employee_email}",
+       visible_to=_pr_visible)
+
+SAMPLE_PURCHASE = {
+    "item": "Label Printer", "quantity": 1, "reason": "The front desk printer died", "status": "pending_manager",
+    "employee_email": "priya.shah@greensglobal.com", "employee_name": "Priya Shah", "employee_dept": "Operations",
+    "company_id": "", "submitted_by_email": "priya.shah@greensglobal.com", "manager_name": "",
+    "rejection_reason": "", "allocator_email": "", "created_at": "2026-12-01T16:00:00+00:00",
+    "amount": 289.0, "vendor_name": "Harbor Supply", "property_name": "",
+}
+
+event("purchase_request.decided", entity="purchase_request", label="Purchase Request Is Decided", module=MODULE,
+      group="Purchase Requests", changes=("status",), may_use=_pr_may_use,
+      sample={"subject": dict(SAMPLE_PURCHASE, status="manager_approved", manager_name="Max Miller",
+                              allocator_email="sam.store@greensglobal.com"),
+              "changes": {"status": {"from": "pending_manager", "to": "manager_approved"}},
+              "extra": {"decision": "approve", "note": ""}, "actor": "max.miller@greensglobal.com"})
+
+
 # ── list sources ─────────────────────────────────────────────────────────────
 def overdue_checkouts(db, ctx, params) -> list:
     """Allocated checkouts whose due date (handover plus days) is before
@@ -223,3 +312,93 @@ def overdue_checkouts(db, ctx, params) -> list:
 
 list_source("checkouts.overdue", label="Overdue Checkouts", entity="item_checkout", module=MODULE,
             fn=overdue_checkouts)
+
+
+# ── Assign An Item (12/05/2026, the integration pass) ────────────────────────
+# Item Management's own "Assign" (routers/items.py `assign_item`) as the
+# workflow's owner, with that route's gates: the owner is a manager or holds
+# the Item Management editor grant, the item is theirs to see, it is a
+# permanent item, and it is free - no live assignment, no open checkout. The
+# person accepts it in My Items as for any assignment made by hand. ONE named
+# item, so the step works once per item; a retried step never assigns twice.
+def _free_items(db) -> list:
+    live = {r[0] for r in db.query(models.ItemAssignment.item_id).filter(
+        models.ItemAssignment.status.in_(("pending_acceptance", "active", "return_initiated"))).all()}
+    rows = (db.query(models.Item).filter(models.Item.ownership_type == "permanent")
+            .order_by(models.Item.name, models.Item.id).limit(2000).all())
+    out = []
+    for r in rows:
+        if r.id in live or getattr(r, "deleted_at", ""):
+            continue
+        code = getattr(r, "code", "") or getattr(r, "serial_number", "") or ""
+        out.append({"value": r.id, "label": f"{r.name} ({code})" if code else (r.name or r.id)})
+    return out[:500]
+
+
+option_source("items_free", _free_items)
+
+
+def _item_id(params) -> str:
+    v = params.get("item")
+    if isinstance(v, dict):
+        v = v.get("id") or v.get("value")
+    return str(v or "").strip()
+
+
+def _assign_bits(ctx, params):
+    from workflows.packs.core import resolve_to
+    item = ctx.db.query(models.Item).filter(models.Item.id == _item_id(params)).first() if _item_id(params) else None
+    to, _ = resolve_to(ctx, params.get("to"))
+    return item, (to[0] if to else "")
+
+
+def _assign_allowed(ctx, params) -> str:
+    user = ctx.run_as
+    if not user:
+        return "Assigning an item needs a person's identity"
+    if not (is_manager(user) or has_grant(ctx.db, user, GRANT, "editor")):
+        return "The owner needs to be a manager or hold the Item Management editor grant to assign an item"
+    if not _item_id(params):
+        return "Pick the item to assign"
+    return ""
+
+
+def _assign_plan(ctx, params) -> str:
+    from workflows.context import person_name
+    item, who = _assign_bits(ctx, params)
+    name = item.name if item is not None else "the item"
+    return f"Would assign {name} to {person_name(ctx.db, who) if who else 'nobody'}"
+
+
+def _assign_run(ctx, params) -> dict:
+    from fastapi import HTTPException
+    from routers import items as it
+    from workflows.context import person_name
+    reason = _assign_allowed(ctx, params)
+    if reason:
+        raise PermissionError(reason)
+    item, who = _assign_bits(ctx, params)
+    if item is None:
+        raise RuntimeError("Could not assign the item: it is gone.")
+    if not who:
+        raise RuntimeError("Could not assign the item: there is nobody to assign it to.")
+    name = person_name(ctx.db, who)
+    done = ctx.step_output.get("assignment_id")
+    if not done:
+        try:
+            made = it.assign_item(item.id, it.AssignmentCreate(assignee_email=who, assignee_name=name),
+                                  user=ctx.run_as, db=ctx.db)
+        except HTTPException as e:
+            ctx.db.rollback()
+            raise RuntimeError(f"Could not assign {item.name}: {getattr(e, 'detail', e)}") from None
+        done = made["id"]
+        ctx.step_output["assignment_id"] = done
+    return {"line": f"Assigned {item.name} to {name} - waiting for them to accept it", "sent": [who],
+            "assignment_id": done, "affected": [{"entity": "item_assignment", "id": done, "label": item.name}]}
+
+
+action("item.assign", label="Assign An Item", module=MODULE,
+       params=[P("item", "Item", "select", options="items_free",
+                 hint="Permanent items nobody holds. One item goes to one person, so this step works once."),
+               P("to", "Assign To", "recipients", hint="The first person is the one it goes to")],
+       plan=_assign_plan, run=_assign_run, allowed=_assign_allowed)

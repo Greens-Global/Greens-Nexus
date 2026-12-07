@@ -205,17 +205,17 @@
         },
         {
           "type": "single",
-          "q": "You open the ticket desk at 8:30 AM. Which queue do you work first?",
+          "q": "You open the ticket desk at 8:30 AM. What do you work first?",
           "options": [
             "Done",
-            "Needs Reply",
-            "Mine, since those are yours",
+            "Your Move, at the top of Mine",
+            "Waiting, to see who has not answered",
             "All Open"
           ],
           "answer": [
             1
           ],
-          "explanation": "Needs Reply is where a requester is waiting on the desk. Work it first, every hour you are at the desk.",
+          "explanation": "Your Move is where a requester is waiting on you. Work it first, every hour you are at the desk; then give every Unassigned ticket a person.",
           "lesson": "06-running-the-desk-tickets-as-a-leader.md"
         },
         {
@@ -822,7 +822,7 @@
         "answer": [
           0
         ],
-        "explanation": "Needs Reply, Unassigned, Mine and All Open stand as tabs; the rest sit under Other Queues.",
+        "explanation": "Mine, Unassigned, Needs Reply and All Open stand as tabs; the rest sit under Other Queues.",
         "lesson": "06-running-the-desk-tickets-as-a-leader.md"
       },
       {

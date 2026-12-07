@@ -1,5 +1,3 @@
-import { adaptGoogleAdsReport } from './googleAdsApi'
-
 function mulberry32(seed) {
   let a = seed
   return function () {
@@ -30,9 +28,8 @@ function daysInMonth(year, monthIndex) {
   return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
 }
 
-// Builds rows already shaped like a real Google Ads API GoogleAdsRow, so the
-// only thing a real integration needs to change is where these rows come
-// from - the shape downstream code consumes is identical either way.
+// One sample month of daily figures, in the same shape the real report
+// (GET /marketing/ads/report) returns its rows.
 function generateMonth(year, monthIndex, targets, seedBase) {
   const dim = daysInMonth(year, monthIndex)
   const impressions = distribute(dim, targets.impressions, seedBase + 1)
@@ -58,15 +55,7 @@ function generateMonth(year, monthIndex, targets, seedBase) {
     convRunning += conv
     spendRunning += spd
     const date = new Date(Date.UTC(year, monthIndex, day + 1)).toISOString().slice(0, 10)
-    rows.push({
-      segments: { date },
-      metrics: {
-        impressions: String(imp),
-        clicks: String(clk),
-        conversions: String(conv),
-        costMicros: String(Math.round(spd * 1_000_000)),
-      },
-    })
+    rows.push({ date, impressions: imp, clicks: clk, conversions: conv, spend: spd })
   }
   return rows
 }
@@ -81,25 +70,16 @@ const MARCH = { impressions: 172_180, clicks: 5_320, conversions: 296, spend: 8_
 const FEBRUARY = { impressions: 154_400, clicks: 4_780, conversions: 262, spend: 7_910.6 }
 const JANUARY = { impressions: 138_960, clicks: 4_260, conversions: 231, spend: 7_015.9 }
 
-// This is exactly what `customers.googleAds.search` would return for the
-// GAQL query in googleAdsApi.ts. `fetchGoogleAdsReport` stands in for the
-// real API call; swap its body for an actual fetch and nothing else here
-// needs to change.
-function fetchGoogleAdsReport() {
-  return {
-    fieldMask: 'segments.date,metrics.impressions,metrics.clicks,metrics.conversions,metrics.costMicros',
-    results: [
-      ...generateMonth(2025, 0, JANUARY, 100),
-      ...generateMonth(2025, 1, FEBRUARY, 200),
-      ...generateMonth(2025, 2, MARCH, 300),
-      ...generateMonth(2025, 3, APRIL, 400),
-      ...generateMonth(2025, 4, MAY, 500),
-      ...generateMonth(2025, 5, JUNE, 600),
-    ],
-  }
-}
-
-export const dailyMetrics = adaptGoogleAdsReport(fetchGoogleAdsReport())
+// The sample page's daily figures (dev and local only - shared/samples.js).
+// Real figures come from the server once Google Ads is connected.
+export const dailyMetrics = [
+  ...generateMonth(2025, 0, JANUARY, 100),
+  ...generateMonth(2025, 1, FEBRUARY, 200),
+  ...generateMonth(2025, 2, MARCH, 300),
+  ...generateMonth(2025, 3, APRIL, 400),
+  ...generateMonth(2025, 4, MAY, 500),
+  ...generateMonth(2025, 5, JUNE, 600),
+]
 
 export const initialCampaigns = [
   { id: 'c1', name: 'Storage - Branded', platform: 'Google Search', facility: 'Greens Valley Center', spend: 3240.28, clicks: 1812, conversions: 102, impressions: 42_020, status: 'Active' },

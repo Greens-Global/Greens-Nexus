@@ -12,7 +12,11 @@ Pins:
     "Verified" WITH completed), counts, walls (another company's 404);
   * the milestone move: once, idempotent, old rows kept and marked; health
     reads the task milestones;
-  * the Job chip lookup and the schedule read walls.
+  * the Job chip lookup and the schedule read walls;
+  * Done needs a photo from ANY door (Round Two, 12/04/2026): ticking a punch
+    item done through Tasks' own PATCH or bulk edit is refused with the way
+    to the Punch tab until it has its Done photo; any other task on the job
+    closes as before.
 
 Run: python -m pytest test_construction_jobs_tasks.py -q
 """
@@ -27,7 +31,7 @@ os.environ.pop("ANTHROPIC_API_KEY", None)
 
 import construction_tasks   # noqa: E402
 import models               # noqa: E402
-from construction_jobs_testkit import (A, CREW, CREW2, MGR_A, MGR_A2, MGR_B, OUTSIDER, JobsBase, iso)  # noqa: E402
+from construction_jobs_testkit import (A, ADMIN, CREW, CREW2, MGR_A, MGR_A2, MGR_B, OUTSIDER, JobsBase, iso)  # noqa: E402
 
 
 class TaskProjectStamping(JobsBase):
@@ -190,6 +194,34 @@ class Punch(JobsBase):
         self.as_(OUTSIDER)
         self.assertEqual(self.client.post("/construction/projects/pa/punch", json={"title": "x"}).status_code, 403)
 
+    def test_tasks_own_doors_ask_for_the_done_photo_too(self):
+        self.as_(CREW)
+        self.client.post("/construction/projects/pa/punch", json={"id": "p-3", "title": "Patch drywall"})
+        self.as_(ADMIN)            # the Tasks screen's own grant
+        r = self.client.patch("/tasks/p-3", json={"completed": True})
+        self.assertEqual(r.status_code, 422, r.text)
+        self.assertIn("Punch tab", r.json()["detail"])
+        r = self.client.patch("/tasks/p-3", json={"status": "completed"})
+        self.assertEqual(r.status_code, 422, r.text)
+        self.assertFalse(self.fresh(models.Task, "p-3").completed)
+        # With its Done photo (the punch route's own door), Tasks may reopen
+        # and close it like any task.
+        photo = {"url": "data:image/png;base64,iVBORw0KGgo=", "mime_type": "image/png", "size_bytes": 8}
+        self.as_(CREW)
+        self.assertEqual(self.client.post("/construction/punch/p-3/done", json={"done": True, "photo": photo}).status_code, 200)
+        self.as_(ADMIN)
+        self.assertEqual(self.client.patch("/tasks/p-3", json={"completed": False}).status_code, 200)
+        self.assertEqual(self.client.patch("/tasks/p-3", json={"completed": True}).status_code, 200)
+
+    def test_any_other_task_on_the_job_closes_as_before(self):
+        tp = self.fresh(models.ConstructionProject, "pa").task_project_id
+        sec = next(s for s in self.db.query(models.TaskSection).filter_by(project_id=tp).all()
+                   if s.name != construction_tasks.PUNCH)
+        self.as_(ADMIN)
+        r = self.client.post("/tasks", json={"title": "Order the doors", "project_id": tp, "section_id": sec.id})
+        self.assertIn(r.status_code, (200, 201), r.text)
+        self.assertEqual(self.client.patch(f"/tasks/{r.json()['id']}", json={"completed": True}).status_code, 200)
+
     def test_the_job_chip_lookup_is_walled(self):
         tp = self.fresh(models.ConstructionProject, "pa").task_project_id
         self.as_(CREW)
@@ -241,3 +273,41 @@ class MilestoneMove(JobsBase):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+class PropertyLines(JobsBase):
+    """12/04/2026 (Tasks and Tickets plan): the property's Work rail says each
+    open job's next milestone and how many of its tasks are late, read through
+    Tasks' own walls; the Development tab's line carries the job's name,
+    health and target for people who may read the job."""
+    tmp_db = _tmp.name
+
+    def setUp(self):
+        super().setUp()
+        self.db.add(models.PropertyAsset(id="austin", name="Greens Austin", payload={"name": "Greens Austin"}, updated_at=""))
+        self.db.commit()
+        self.fresh(models.ConstructionProject, "pa").property_id = "austin"
+        self.db.commit()
+        self.as_(MGR_A)
+        self.assertEqual(self.client.post("/construction/projects/pa/task-project", json={}).status_code, 201)
+        tp = self.fresh(models.ConstructionProject, "pa").task_project_id
+        for t in self.db.query(models.Task).filter_by(project_id=tp).all():   # the template's own, out of the way
+            t.completed = True
+        for tid, title, due, ms in (("m1", "Framing Complete", "2099-01-15", True), ("m2", "Slab Poured", "2000-01-01", True),
+                                    ("t1", "Order doors", "2000-01-02", False), ("t2", "Paint", "2099-02-01", False)):
+            self.db.add(models.Task(id=tid, title=title, project_id=tp, due_on=due, is_milestone=ms, completed=False,
+                                    status="not_started", created_at=iso(), modified_at=iso()))
+        self.db.commit()
+
+    def test_the_rail_says_the_next_milestone_and_the_late_tasks(self):
+        self.as_(MGR_A)
+        job = self.client.get("/construction/properties/austin/jobs").json()["open"][0]
+        self.assertEqual(job["nextMilestone"], {"title": "Framing Complete", "dueOn": "2099-01-15"})
+        self.assertEqual(job["lateTasks"], 2)          # the missed milestone and the overdue task
+
+    def test_development_reads_the_job_only_for_its_readers(self):
+        from construction_jobs_testkit import ADMIN
+        self.as_(ADMIN)
+        m = self.client.get("/property-assets/metrics").json()
+        self.assertEqual((m["austin"]["job"]["id"], m["austin"]["job"]["name"]), ("pa", "Job A"))
+        self.assertIn(m["austin"]["job"]["health"], ("late", "at_risk", "on_track"))

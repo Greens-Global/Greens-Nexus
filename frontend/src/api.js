@@ -759,8 +759,14 @@ export const api = {
   updateTaskTicket: (id, data) => req(`/task-tickets/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteTaskTicket: (id) => req(`/task-tickets/${id}`, { method: "DELETE" }),
   getTicketComments: (id) => req(`/task-tickets/${id}/comments`),
-  // The requester opened their ticket - clears its unread dot on Support.
+  // The caller opened the ticket: stamps their own seenAt (every ticket row
+  // carries it back) and, for the requester, clears the unread dot on
+  // Support. Answers { seenAt, requesterSeenAt }; nothing is kept under Act As.
   markTicketSeen: (id) => req(`/task-tickets/${id}/seen`, { method: "POST" }),
+  // Beside the ticket: { otherOpen: [{ id, code, subject, status }], yearCount, solvedBefore }.
+  getTicketContext: (id) => req(`/task-tickets/${id}/context`),
+  // The assign picker: [{ email, open, yours, offUntil }].
+  getTicketAssigneeLoad: () => req("/task-tickets/assignees/load"),
   deleteTicketComment: (cid) => req(`/task-tickets/comments/${cid}`, { method: "DELETE" }),
   getTicketAttachments: (id) => req(`/task-tickets/${id}/attachments`),
   addTicketAttachment: (id, data) => req(`/task-tickets/${id}/attachments`, { method: "POST", body: JSON.stringify(data) }),
@@ -1731,6 +1737,9 @@ export const api = {
   timeOffProofSeen:  (id, data)  => req(`/timeclock/timeoff/${id}/proof-seen`, { method: 'POST', body: JSON.stringify(data) }),
   timeOffApprovalGet: (company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
   timeOffApprovalSet: (body, company = '') => req(`/timeclock/timeoff/approval-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
+  // Time Off in Outlook (12/05/2026): one switch, layered per company, off by default.
+  timeOffOutlookGet: (company = '') => req(`/timeclock/timeoff/outlook-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
+  timeOffOutlookSet: (body, company = '') => req(`/timeclock/timeoff/outlook-settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   // Team Leave Calendar (Oct 27 2026): one month, scoped by the server.
   timeOffCalendar:   (month, company = '') => req(`/timeclock/timeoff/calendar?month=${month}${company ? `&company=${encodeURIComponent(company)}` : ''}`),
   timeBodRecord:     (data)      => req('/timeclock/bod', { method: 'POST', body: JSON.stringify(data) }),
@@ -4062,3 +4071,91 @@ api.reviewMreMonths = (id, months, reviewed = true) => req(`${mreLine(id)}/month
 api.setMreMonthTask = (id, months, taskId) => req(`${mreLine(id)}/months/task`, { method: 'POST', body: JSON.stringify({ months, taskId }) });
 api.getMreAssignees = (id) => req(`${mreLine(id)}/assignees`);
 api.fixMreLine = (id, body) => req(`${mreLine(id)}/fix`, { method: 'POST', body: JSON.stringify(body) });
+
+// A job and its property (Neil, 12/04/2026, backend/construction_property.py):
+// what Edit Job offers from the job's property - its address and map point,
+// units, square feet and ledger entity. Offered, never copied by itself.
+api.getPropertyFacts = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/facts`);
+
+// The property's stage (Round Two item 5, 12/04/2026): the move a job offers
+// its property in Asset Management (start -> Construction, close out ->
+// Lease-Up / Stabilized). Offered, never made by itself; `action` is move or
+// decline, with the move the person saw.
+api.getJobPropertyStage = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`);
+api.decideJobPropertyStage = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-stage`, { method: 'POST', body: JSON.stringify(body) });
+
+// Fleet and heavy equipment on a job (Round Two item 7, 12/04/2026,
+// backend/construction_fleet.py): a manager puts a machine on the job; anyone
+// on the job logs its hours or miles, which become the asset's own reading.
+api.linkJobFleet = (jobId, data) => req(`/construction/projects/${encodeURIComponent(jobId)}/fleet`, { method: 'POST', body: JSON.stringify(data) });
+api.logFleetReading = (linkId, data) => req(`/construction/fleet-links/${encodeURIComponent(linkId)}/reading`, { method: 'POST', body: JSON.stringify(data) });
+// Make a Task from a failed inspection or a permit waiting on us (Round Two,
+// Tasks): the task made through New Task's one door is kept on the record.
+api.linkCloseoutFollowTask = (recordId, taskId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/follow-task`, { method: 'POST', body: JSON.stringify({ task_id: taskId }) });
+// Live warranties on a ticket and the warranty-work mark (Construction Round
+// Two - Tickets, 12/04/2026; backend/ticket_warranties.py).
+api.getTicketWarranties = (ticketId) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranties`);
+api.markTicketWarrantyWork = (ticketId, data) => req(`/task-tickets/${encodeURIComponent(ticketId)}/warranty-work`, { method: 'PUT', body: JSON.stringify(data) });
+// Start a Preventive Schedule from a closeout warranty or O&M document (Round
+// Two, Tickets): the schedule made in the property's own form, kept on the record.
+api.linkCloseoutSchedule = (recordId, serviceId) => req(`/construction/closeout/records/${encodeURIComponent(recordId)}/schedule`, { method: 'POST', body: JSON.stringify({ service_id: serviceId }) });
+// The property's new units and square feet, offered at close out (plan item 9).
+api.getJobPropertyFacts = (jobId) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`);
+api.decideJobPropertyFacts = (jobId, body) => req(`/construction/projects/${encodeURIComponent(jobId)}/property-facts`, { method: 'POST', body: JSON.stringify(body) });
+// The subs who worked on a property's jobs, for its Vendors in Asset
+// Management (12/04/2026) - read only.
+api.getPropertySubs = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/subs`);
+
+// One Place (Neil, 12/05/2026): which property each Cubby facility, work site
+// and investor deal is (backend/place_links.py, routers/place_connections.py).
+// A pick is one confirmed connection, written through the asset's own row
+// save; `expect` is the property the screen showed it on, so a pick made on
+// a stale list is refused.
+api.getPlaceConnections = () => req('/property-assets/connections');
+api.getPlaceOptions = () => req('/property-assets/connections/options');
+api.pickPlaceFacility = (body) => req('/property-assets/connections/facility', { method: 'POST', body: JSON.stringify(body) });
+api.pickPlaceWorkSite = (body) => req('/property-assets/connections/work-site', { method: 'POST', body: JSON.stringify(body) });
+// The whole place on a property's page (One Place, merge 2 - backend/place_view.py):
+// { connected, operations, onSite, tasks, marketing }. Each section is read by
+// its own module's rule; null = not this person's to see, so it is not drawn.
+api.getPropertyPlace = (id) => req(`/property-assets/${encodeURIComponent(id)}/place`);
+// A facility's way out of Operations (One Place, merge 3): for each id its
+// property, open tickets and jobs, tasks and who is on site - null where the
+// person could not open it in its own module.
+api.getFacilityPlaces = (ids) => req(`/facility-ops/places?ids=${encodeURIComponent((ids || []).join(','))}`);
+// The place index (One Place, merge 3 - backend/place_view.py index): for the
+// properties this person may open, which facility, work site, Marketing site
+// and ledger entity each one is - what makes a place's name a link elsewhere.
+// Asset Management's own gate; lib/placeIndex.js reads a refusal as "no links".
+api.getPlaceIndex = () => cachedGet('/property-assets/place-index', 300_000);
+
+// One Record Reference (12/05/2026): the records a few words find, grouped by
+// kind, and each ref as its record is now (backend/record_kinds.py - every
+// kind answers by its own module's access rule).
+api.searchRecords = (q, kinds = [], limit = 5) => req(`/records/search?q=${encodeURIComponent(q)}&kinds=${encodeURIComponent((kinds || []).join(','))}&limit=${limit}`);
+api.resolveRecords = (refs = []) => req(`/records/resolve?refs=${encodeURIComponent((refs || []).join(','))}`);
+
+// One Vendor (Neil, 12/05/2026 - backend/routers/vendor_book.py): Intacct's
+// vendors for the ONE picker a ticket, a property's vendor and warranty rows
+// and a purchase request share. A row is a name, an id, active or not and the
+// papers in words (the one rule, vendor_compliance.state) - never a contact.
+// `vendorBookMe` says whether this person may pick at all (everyone else
+// types a name, as before); `getVendorWork` is where a vendor has worked,
+// each section read by its own module's rule (null = not drawn).
+api.vendorBookMe = () => cachedGet('/vendor-book/me', 300_000);
+api.findVendors = (q) => req(`/vendor-book/find?q=${encodeURIComponent(q)}`);
+api.getVendorPapers = (ids = []) => req(`/vendor-book/papers?ids=${encodeURIComponent((ids || []).join(','))}`);
+api.getVendorWork = (id) => req(`/vendor-book/${encodeURIComponent(id)}/work`);
+
+// One Person (Neil, 12/05/2026, the integration pass - backend/person_holds.py).
+// What Nexus has handed a person, each row from its own module: read by the
+// person, HR for them and their manager line. `leavePersonGroups` is
+// Offboard's Remove From Access Groups (an Administrator's press and hold);
+// `getAwayOn` says who has approved time off over a day - the dates only.
+api.getPersonHolds = (eid) => req(`/person-holds/${encodeURIComponent(eid)}`);
+api.getMyHolds = () => req('/person-holds/me');
+api.leavePersonGroups = (eid) => req(`/person-holds/${encodeURIComponent(eid)}/leave-groups`, { method: 'POST' });
+api.getAwayOn = (emails = [], day = '') => req(`/person-holds/away?emails=${encodeURIComponent((emails || []).join(','))}&on=${encodeURIComponent(day)}`);
+// Settings > Hiring & Onboarding > Offboarding Handover (12/05/2026): who a leaver's work goes to when nobody is named.
+api.offboardHandover = () => req('/hr/offboard-handover');
+api.offboardHandoverSave = (email) => req('/hr/offboard-handover', { method: 'PUT', body: JSON.stringify({ email }) });

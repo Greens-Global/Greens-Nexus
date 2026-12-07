@@ -30,8 +30,11 @@ function fromService(s) {
 
 const lbl = { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' };
 
-export default function PreventiveScheduleSheet({ propertyId, svc = null, onClose, onSaved }) {
-  const [v, setV] = useState(() => fromService(svc));
+// `seed` (a new schedule only): what another module offers to start it with -
+// a construction closeout's warranty or O&M manual (12/04/2026). `onSaved`
+// gets the save's answer ({ serviceId } for a new one).
+export default function PreventiveScheduleSheet({ propertyId, svc = null, seed = null, onClose, onSaved }) {
+  const [v, setV] = useState(() => fromService(svc || seed));
   const [opts, setOpts] = useState(null);
   const [people, setPeople] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -78,9 +81,9 @@ export default function PreventiveScheduleSheet({ propertyId, svc = null, onClos
     if (missing) { setErr(missing); return; }
     setBusy(true); setErr('');
     try {
-      if (svc) await api.updateMaintenanceService(propertyId, svc.id, { ...body(), rev: svc.rev || '' });
-      else await api.createPmSchedule(propertyId, body());
-      onSaved?.();
+      const r = svc ? await api.updateMaintenanceService(propertyId, svc.id, { ...body(), rev: svc.rev || '' })
+        : await api.createPmSchedule(propertyId, body());
+      onSaved?.(r);
     } catch (e) { setErr(e?.message || 'The schedule did not save.'); setBusy(false); }
   };
 

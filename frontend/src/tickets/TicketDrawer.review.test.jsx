@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react';
 
-// Ticket drawer fixes from the Oct 2026 module review: a screenshot pasted into
-// the description or a reply is stored in ticket evidence before Done sends
-// it (never base64 in the ticket), deleting a comment asks first and says when
-// it failed, a save over someone else's change asks first, and a ticket that
-// is not there says so instead of rendering nothing.
+// Ticket drawer fixes from the Oct 2026 module review, as they stand on the
+// 12/05/2026 screen (a computer saves at once - no Done): a screenshot pasted
+// into the description or a reply is stored in ticket evidence before it is
+// sent (never base64 in the ticket), deleting a comment asks first and says
+// when it failed, saving a title or description over someone else's change
+// asks first, and a ticket that is not there says so instead of rendering
+// nothing.
 
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
@@ -68,27 +70,33 @@ afterEach(() => {
 });
 
 describe('TicketDrawer - pasted screenshots', () => {
-  it('stores a screenshot pasted into the description before Done sends it', async () => {
+  it('stores a screenshot pasted into the description before Save sends it', async () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} startEditing />);
     fireEvent.change(screen.getByLabelText('Describe the issue'), { target: { value: `<p>See this</p><img src="${PNG}">` } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(updateTicket).toHaveBeenCalledTimes(1);
     const sent = updateTicket.mock.calls[0][1];
+    expect(Object.keys(sent)).toEqual(['description']);   // the title was not touched
     expect(sent.description).toContain('src="https://store/ticket-evidence/pasted.png"');
     expect(sent.description).not.toContain('data:image');
     // Filed under Attachments too, like the create form does.
     expect(apiMock.addTicketAttachment).toHaveBeenCalledWith('t1', expect.objectContaining({ kind: 'image', url: 'https://store/ticket-evidence/pasted.png' }));
+    // The editor is gone once the save lands.
+    expect(screen.queryByLabelText('Describe the issue')).toBeNull();
   });
 
-  it('stores a screenshot pasted into a reply before Done sends it', async () => {
-    render(<TicketDrawer ticketId="t1" onClose={() => {}} initialTab="conversation" />);
-    const box = await screen.findByLabelText('Public reply…');
+  it('stores a screenshot pasted into a reply before Send sends it', async () => {
+    const onClose = vi.fn();
+    render(<TicketDrawer ticketId="t1" onClose={onClose} initialTab="conversation" />);
+    const box = await screen.findByLabelText('Write a reply…');
     fireEvent.change(box, { target: { value: `<p>Here</p><img src="${PNG}">` } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
     const sent = updateTicket.mock.calls[0][1];
     expect(sent.comment).toContain('https://store/ticket-evidence/pasted.png');
     expect(sent.comment).not.toContain('data:image');
+    expect(sent.comment_internal).toBe(false);
+    expect(apiMock.addTicketAttachment).toHaveBeenCalledWith('t1', expect.objectContaining({ kind: 'image' }));
+    expect(onClose).not.toHaveBeenCalled();   // Send keeps the ticket open
   });
 });
 
@@ -97,20 +105,19 @@ describe('TicketDrawer - a failed save', () => {
     const told = vi.spyOn(dialog, 'alert').mockResolvedValue(undefined);
     uploadTicketEvidence.mockClear();
     updateTicket.mockImplementationOnce(() => Promise.reject(new Error('Network down')));
-    const onClose = vi.fn();
-    render(<TicketDrawer ticketId="t1" onClose={onClose} startEditing />);
+    render(<TicketDrawer ticketId="t1" onClose={() => {}} startEditing />);
     fireEvent.change(screen.getByLabelText('Describe the issue'), { target: { value: `<p>See</p><img src="${PNG}">` } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(told).toHaveBeenCalledWith(expect.stringMatching(/Network down/));
-    expect(onClose).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    // Nothing was lost: the editor is still open, holding the stored copy.
+    expect(screen.getByLabelText('Describe the issue').value).toContain('https://store/ticket-evidence/pasted.png');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(updateTicket).toHaveBeenCalledTimes(2);
     expect(uploadTicketEvidence).toHaveBeenCalledTimes(1);
     expect(updateTicket.mock.calls[1][1].description).toContain('https://store/ticket-evidence/pasted.png');
     // Filed under Attachments once, by the save that landed.
     expect(apiMock.addTicketAttachment).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalled();
+    expect(screen.queryByLabelText('Describe the issue')).toBeNull();
   });
 });
 
@@ -128,29 +135,39 @@ describe('TicketActionDialog - nothing saved', () => {
 });
 
 describe('TicketDrawer - someone else changed it', () => {
-  it('asks before saving over a field another person changed', async () => {
+  // Fields save the moment they change, so the one edit that can be held on a
+  // computer is a title or description open in its editor.
+  it('asks before saving over a description another person changed', async () => {
     const ask = vi.spyOn(dialog, 'confirm').mockResolvedValue(false);
-    const onClose = vi.fn();
-    const { rerender } = render(<TicketDrawer ticketId="t1" onClose={onClose} />);
-    const prio = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
-    fireEvent.change(prio(), { target: { value: 'high' } });
+    const { rerender } = render(<TicketDrawer ticketId="t1" onClose={() => {}} startEditing />);
+    fireEvent.change(screen.getByLabelText('Describe the issue'), { target: { value: '<p>It jams on tray 2</p>' } });
     // Meanwhile the background refresh brings in another agent's save.
-    store.tickets = [{ ...BASE, priority: 'urgent', modifiedAt: '2026-10-01T09:03:00' }];
-    rerender(<TicketDrawer ticketId="t1" onClose={onClose} />);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    store.tickets = [{ ...BASE, description: '<p>It jams every morning</p>', modifiedAt: '2026-10-01T09:03:00' }];
+    rerender(<TicketDrawer ticketId="t1" onClose={() => {}} startEditing />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(ask).toHaveBeenCalledWith(expect.stringMatching(/changed by someone else/), expect.anything());
     expect(updateTicket).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Describe the issue')).toBeTruthy();   // Keep Editing
   });
 
   it('does not ask when nothing it is sending changed underneath', async () => {
     const ask = vi.spyOn(dialog, 'confirm').mockResolvedValue(true);
+    const { rerender } = render(<TicketDrawer ticketId="t1" onClose={() => {}} startEditing />);
+    fireEvent.change(screen.getByLabelText('Describe the issue'), { target: { value: '<p>It jams on tray 2</p>' } });
+    store.tickets = [{ ...BASE, priority: 'urgent', modifiedAt: '2026-10-01T09:03:00' }];
+    rerender(<TicketDrawer ticketId="t1" onClose={() => {}} startEditing />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(ask).not.toHaveBeenCalled();
+    expect(updateTicket).toHaveBeenCalledWith('t1', { description: '<p>It jams on tray 2</p>' });
+  });
+
+  it('a field saves at once whatever else moved underneath', async () => {
+    const ask = vi.spyOn(dialog, 'confirm').mockResolvedValue(false);
     const { rerender } = render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    const prio = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
-    fireEvent.change(prio(), { target: { value: 'high' } });
     store.tickets = [{ ...BASE, subject: 'Printer jam (2nd floor)', modifiedAt: '2026-10-01T09:03:00' }];
     rerender(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Done' })); });
+    const prio = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
+    await act(async () => { fireEvent.change(prio(), { target: { value: 'high' } }); });
     expect(ask).not.toHaveBeenCalled();
     expect(updateTicket).toHaveBeenCalledWith('t1', { priority: 'high' });
   });

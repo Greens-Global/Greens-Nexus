@@ -74,6 +74,8 @@ export const LOG_SECTION_TO_TAB = {
   'Service & Maintenance': 'vservice',
   'Odometer Log': 'odometer',
   Documents: 'vdocs',
+  // A job's lines on its property (12/04/2026, backend/construction_property.py).
+  Construction: 'property',
 };
 
 /** Undo support: maps a spec-sheet field LABEL back to its top-level record KEY, so an

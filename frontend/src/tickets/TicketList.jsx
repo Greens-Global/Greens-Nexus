@@ -75,8 +75,9 @@ function TicketListHeader({ cols, widths, startResize, resetWidth, autofitWidth,
               boxShadow: drag['data-dropping'] ? `inset 2px 0 0 ${NX.blue}` : 'none',
             }}>
             <span style={{
-              flex: 1, minWidth: 0, fontFamily: FONT, fontSize: 11, fontWeight: 700, color: NX.ink,
-              textTransform: 'uppercase', letterSpacing: '0.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              // Title Case as typed, never capitals (Neil, 11/17/2026).
+              flex: 1, minWidth: 0, fontFamily: FONT, fontSize: 12, fontWeight: 600, color: active ? NX.ink : NX.dim,
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>{col.label}</span>
             <SortIcon size={11} style={{ flexShrink: 0, marginLeft: 4, opacity: active ? 1 : 0.4 }} />
             {/* The elastic Title has no px width until someone drags it - the

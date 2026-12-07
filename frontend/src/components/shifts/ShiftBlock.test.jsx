@@ -141,3 +141,44 @@ describe('ShiftBlock', () => {
     expect(block().getAttribute('aria-label')).toBe('Shift 8:00 AM - 5:00 PM General Shift, In Progress');
   });
 });
+
+// One Place (Neil, 12/05/2026): on a card that is read (Workday's own shift),
+// the site's name opens its property; the planner's block stays one click target.
+describe('ShiftBlock - the site opens its property', () => {
+  const at = { ...shift, jobsite: 'site-ws-tem', jobsiteName: 'Temecula Yard' };
+  const index = { properties: [{ id: 'tem', name: 'Temecula Self Storage' }], byFacility: {}, byWorkSite: { 'ws-tem': 'tem' }, byMarketingSite: {}, byEntity: {} };
+
+  it('links the site on a read-only card, and only when the site is a property the person may open', async () => {
+    const { api } = await import('../../api');
+    const { PlaceIndexProvider } = await import('../../lib/placeIndex');
+    const read = vi.spyOn(api, 'getPlaceIndex').mockResolvedValue(index);
+    const seen = [];
+    const on = (e) => seen.push(e.detail);
+    window.addEventListener('nexus:navigate', on);
+    const view = render(<PlaceIndexProvider><ShiftBlock shift={at} /><ShiftBlock shift={{ ...at, id: 's2', jobsite: 'site-ws-other', jobsiteName: 'Elsinore Yard' }} /><ShiftBlock shift={{ ...at, id: 's3', jobsite: 'project-ws-tem', jobsiteName: 'Roof Job' }} /></PlaceIndexProvider>);
+    const link = await view.findByRole('button', { name: 'Temecula Yard' });
+    fireEvent.click(link);
+    expect(seen).toEqual([{ view: 'property-asset', sub: 'a:tem:property' }]);
+    expect(view.queryByRole('button', { name: 'Elsinore Yard' })).toBeNull();
+    expect(view.getByText('Elsinore Yard')).toBeTruthy();
+    // A job is not a work site, whatever its id reads like.
+    expect(view.queryByRole('button', { name: 'Roof Job' })).toBeNull();
+    window.removeEventListener('nexus:navigate', on);
+    read.mockRestore();
+  });
+
+  it('keeps the site as words on the planner block and outside a place index', async () => {
+    const { api } = await import('../../api');
+    const { PlaceIndexProvider } = await import('../../lib/placeIndex');
+    const read = vi.spyOn(api, 'getPlaceIndex').mockResolvedValue(index);
+    const view = render(<PlaceIndexProvider><ShiftBlock shift={at} onOpen={() => {}} /></PlaceIndexProvider>);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(view.container.querySelector('[data-jobsite] button')).toBeNull();
+    view.unmount();
+    const bare = render(<ShiftBlock shift={at} />);
+    expect(bare.container.querySelector('[data-jobsite]').textContent).toBe('Temecula Yard');
+    expect(bare.container.querySelector('[data-jobsite] button')).toBeNull();
+    read.mockRestore();
+  });
+});

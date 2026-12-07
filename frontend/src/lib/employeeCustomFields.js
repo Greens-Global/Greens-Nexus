@@ -17,8 +17,8 @@ export const TYPE_LABEL = Object.fromEntries(FIELD_TYPES);
 
 export const VISIBILITY = [
   ['hr_only', 'HR Only', 'Only People with HR access see it - never the employee or their manager.'],
-  ['employee_view', 'Employee Can See', 'The employee sees it in My HR; HR changes it.'],
-  ['employee_edit', 'Employee Can Edit', 'The employee sees and changes it in My HR.'],
+  ['employee_view', 'Employee Can See', 'The employee sees it in Workday; HR changes it.'],
+  ['employee_edit', 'Employee Can Edit', 'The employee sees and changes it in Workday.'],
 ];
 export const VISIBILITY_LABEL = Object.fromEntries(VISIBILITY.map(([k, l]) => [k, l]));
 

@@ -343,6 +343,55 @@ entity("salary_advance", label="Salary Advance", model=models.SalaryAdvance, mod
        label_of=lambda row: f"{row.employee_name or row.employee_email} - Salary Advance",
        visible_to=_visible_by("employee_email"))
 
+REIMBURSEMENT_STATUSES = [("submitted", "Waiting for Approval"), ("approver_approved", "With HR"),
+                          ("hr_approved", "Approved - To Pay"), ("paid", "Paid"), ("sent_back", "Sent Back"),
+                          ("rejected", "Rejected"), ("canceled", "Canceled")]
+REIMBURSEMENT_CATEGORIES = [("travel", "Travel"), ("meals", "Meals"), ("supplies", "Supplies"),
+                            ("software", "Software"), ("equipment", "Equipment"), ("other", "Other")]
+
+
+def _reimbursement_may_use(db, user) -> bool:
+    """Reimbursements are approved by the manager a person picks, then HR -
+    so a manager may build on the event, as may the HR grant."""
+    if not user:
+        return False
+    return int(user.get("level", 0) or 0) >= 3 or _hr_grant(db, user)
+
+
+def _reimbursement_visible(db, user, row) -> bool:
+    """The claim's own people: the employee, the approver they picked, and HR
+    for the employee (routers/reimbursements._is_hr)."""
+    if not user or row is None:
+        return False
+    me = (user.get("email") or "").strip().lower()
+    if me and me in ((row.employee_email or "").lower(), (row.approver_email or "").lower()):
+        return True
+    import timesheet_review
+    return bool(me) and timesheet_review.is_hr(db, me, row.employee_email)
+
+
+# A reimbursement (12/05/2026, the integration pass): `reimbursement.decided`
+# is emitted from routers/reimbursements.py `decide` for every decision - the
+# approver's, then HR's - with `decision` (approve / send_back / reject) and
+# `step` (approver / hr) in the extras.
+entity("reimbursement", label="Reimbursement", model=models.ExpenseReimbursement, module=MODULE,
+       company=lambda row: row.company or "",
+       link=lambda row: {"view": "myhr", "sub": "reimbursements"},      # Workday > Reimbursements, as its bells open
+       people={"self": _self_of("employee_email"), "manager": _manager_of("employee_email"),
+               "approver": _self_of("approver_email"), "hr_contact": _hr_contact_of_company("company")},
+       fields=[F("name", "Reimbursement", "text", path="__label__"),
+               F("employee", "Person", "person", path="employee_email"), F("employee_name", "Person Name", "text"),
+               F("company", "Company", "select", options="companies"), F("item", "Item", "text"),
+               F("category", "Category", "select", options=REIMBURSEMENT_CATEGORIES), F("vendor", "Vendor", "text"),
+               F("amount", "Amount", "money"), F("currency", "Currency", "text"),
+               F("purchase_date", "Purchase Date", "date"),
+               F("status", "Status", "select", options=REIMBURSEMENT_STATUSES),
+               F("approver", "Approver", "person", path="approver_email"),
+               F("approved_by", "Approved By", "person"), F("hr_by", "Approved By HR", "person")],
+       dates=["purchase_date"],
+       label_of=lambda row: f"{row.employee_name or row.employee_email} - {row.item or 'Reimbursement'}",
+       visible_to=_reimbursement_visible)
+
 HEADCOUNT_STATUSES = [("draft", "Draft"), ("awaiting_approval", "Awaiting Approval"), ("approved", "Approved"),
                       ("declined", "Declined")]
 
@@ -476,6 +525,12 @@ SAMPLE_ADVANCE = {
     "status": "requested", "source": "request", "requested_by": "priya.shah@greensglobal.com", "decided_by": "",
     "decision_note": "", "paid_on": "",
 }
+SAMPLE_REIMBURSEMENT = {
+    "name": "Priya Shah - Site Safety Vests", "employee": "priya.shah@greensglobal.com", "employee_name": "Priya Shah",
+    "company": "", "item": "Site Safety Vests", "category": "supplies", "vendor": "Harbor Supply", "amount": 84.5,
+    "currency": "USD", "purchase_date": "2026-11-28", "status": "submitted",
+    "approver": "max.miller@greensglobal.com", "approved_by": "", "hr_by": "",
+}
 SAMPLE_HEADCOUNT = {
     "name": "HC-0012 - Site Supervisor", "code": "HC-0012", "company": "", "department": "Operations",
     "role_title": "Site Supervisor", "location": "Austin", "employment_type": "full_time", "openings": 1,
@@ -547,6 +602,11 @@ event("salary_advance.decided", entity="salary_advance", label="Salary Advance I
       sample=_full(dict(SAMPLE_ADVANCE, status="approved", decided_by=HR_ACTOR),
                    changes={"status": {"from": "requested", "to": "approved"}},
                    extra={"decision": "approve", "note": "", "installments": 3}))
+event("reimbursement.decided", entity="reimbursement", label="Reimbursement Is Decided", module=MODULE,
+      group="Reimbursements", changes=("status",), may_use=_reimbursement_may_use,
+      sample=_full(dict(SAMPLE_REIMBURSEMENT, status="approver_approved", approved_by="max.miller@greensglobal.com"),
+                   changes={"status": {"from": "submitted", "to": "approver_approved"}},
+                   extra={"decision": "approve", "step": "approver", "note": ""}, actor="max.miller@greensglobal.com"))
 event("headcount.requested", entity="headcount_request", label="Headcount Is Requested", module=MODULE,
       group="Hiring", changes=("status",),
       sample=_full(SAMPLE_HEADCOUNT, changes={"status": {"from": "draft", "to": "awaiting_approval"}},

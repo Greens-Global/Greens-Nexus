@@ -81,7 +81,7 @@ export function useGbpStatus() {
 }
 
 // Anything that changes the review / listing picture (a reply, a sync, a
-// new photo) announces it so the module-wide alerts refresh.
+// new photo) announces it so the summaries behind Findings refresh.
 export const GBP_CHANGED = 'nexus:gbp-changed'
 export function announceGbpChange() {
   window.dispatchEvent(new CustomEvent(GBP_CHANGED))

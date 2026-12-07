@@ -290,21 +290,27 @@ export function OutTodayWidget() {
 }
 
 // ── Pending Purchases ────────────────────────────────────────────────────────
-// Purchase requests still pending - the module is thin (item, vendor, cost,
-// qty, dept, status; no requester or approver), so this is a plain list that
-// opens Purchase Requests. Manager-only, like the module itself.
+// The purchase requests still waiting on a manager's decision - the REAL ones
+// (Workday > Purchase Requests, GET /requisitions), which the server already
+// cuts to what this manager may see. Until 12/05/2026 this read the old
+// purchase_requests table nobody files into any more, so it always read
+// empty. A request's expected cost is optional: the amount shows where one
+// was given, and the header adds up only those. Manager-only, like the list.
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 export function purchaseRows(requests = []) {
   return requests
-    .filter(r => (r.status || 'pending') === 'pending')
-    .map(r => ({
-      id: r.id, title: r.item || 'Purchase request',
-      meta: [r.dept, r.vendor, r.qty > 1 ? `qty ${r.qty}` : ''].filter(Boolean).join(' · '),
-      statusLabel: usd.format((Number(r.cost) || 0) * (Number(r.qty) || 1)), status: 'pending',
-      total: (Number(r.cost) || 0) * (Number(r.qty) || 1),
-    }))
-    .sort((a, b) => b.total - a.total);
+    .filter(r => r.status === 'pending_manager')
+    .map(r => {
+      const total = Number(r.est_amount) || 0;
+      const qty = Number(r.quantity) || 1;
+      return {
+        id: r.id, title: r.item || 'Purchase request',
+        meta: [r.employee_name, r.employee_dept, r.vendor_name, qty > 1 ? `qty ${qty}` : ''].filter(Boolean).join(' · '),
+        statusLabel: total ? usd.format(total) : '', status: 'pending', total, at: r.created_at || '',
+      };
+    })
+    .sort((a, b) => (b.total - a.total) || String(b.at).localeCompare(String(a.at)));
 }
 
 export function PendingPurchasesWidget() {
@@ -313,13 +319,13 @@ export function PendingPurchasesWidget() {
   const retry = () => { setState(s => ({ ...s, loading: true, error: false })); setAttempt(n => n + 1); };
   useEffect(() => {
     let alive = true;
-    api.getPurchaseRequests().then(r => { if (alive) setState({ loading: false, error: false, rows: purchaseRows(r || []) }); })
+    api.getRequisitions().then(r => { if (alive) setState({ loading: false, error: false, rows: purchaseRows(r || []) }); })
       .catch(() => { if (alive) setState({ loading: false, error: true, rows: [] }); });
     return () => { alive = false; };
   }, [attempt]);
   const total = state.rows.reduce((a, r) => a + r.total, 0);
   return (
-    <DashCard title="Pending Purchases" sub={state.loading || state.error ? undefined : state.rows.length ? `${state.rows.length} pending · ${usd.format(total)}` : undefined}
+    <DashCard title="Pending Purchases" sub={state.loading || state.error ? undefined : state.rows.length ? `${state.rows.length} pending${total ? ` · ${usd.format(total)} expected` : ''}` : undefined}
       action={<ShoppingCart size={15} style={{ color: 'var(--muted)' }} />}>
       {state.loading ? (
         <WidgetSkeleton />

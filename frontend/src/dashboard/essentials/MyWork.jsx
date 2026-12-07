@@ -22,7 +22,7 @@
 // single button, and a Complete button cannot sit inside another button.
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckSquare, Ticket as TicketIcon, Check, ArrowRight, Plus, ClipboardCheck, FileSignature, Clock, GraduationCap, KeyRound } from 'lucide-react';
+import { CheckSquare, Ticket as TicketIcon, Check, ArrowRight, Plus, ClipboardCheck, FileSignature, Clock, GraduationCap, KeyRound, HardHat } from 'lucide-react';
 
 import { api } from '../../api';
 import { ModalLoading } from '../../components/AsyncState';
@@ -34,6 +34,7 @@ import { openNotificationTarget } from '../../lib/openTarget';
 import { FS } from '../../lib/typeScale';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { ticketNoShort } from '../../tickets/ticketMeta';
+import { moveOf, MOVE_LABEL } from '../../tickets/move';
 import { DashCard, navigate } from '../widgets.jsx';
 import { noteStyle } from '../workdayWidgets.jsx';
 import { ROW_CAP, GROUPS, rowKey, pickRows, chipsFor, workSub, errorLine } from './myWorkModel';
@@ -69,6 +70,7 @@ const KIND_MARK = {
   task: <CheckSquare size={14} />, ticket: <TicketIcon size={14} />, todo: <ClipboardCheck size={14} />,
   timesheet: <Clock size={14} />, course: <GraduationCap size={14} />, policy: <FileSignature size={14} />,
   sign: <FileSignature size={14} />, vault: <KeyRound size={14} />,
+  dailylog: <HardHat size={14} />,   // yesterday's daily log on a job (construction_field.owed_logs)
 };
 // A Yours To Do row's id is its approvals key ("nexus_sign:<id>"): a document
 // or Time Sheet to sign gets the pen. Anchored - "assignment_accept" has
@@ -124,13 +126,17 @@ export function overdueWords(it, now = new Date()) {
 }
 
 export function WorkRow({ it, overdue, mobile, busy, onOpen, onComplete }) {
-  const tone = overdue ? 'red' : (STATUS_TONE[it.status] || 'blue');
-  const color = tone === 'muted' ? 'var(--muted)' : `hsl(var(--color-${tone}))`;
+  // A ticket that is mine to work says whose move it is, in the Tickets
+  // list's own words (tickets/move.js - the one rule; the server only sends
+  // the facts). A ticket I only raised keeps its status.
+  const move = it.kind === 'ticket' && it.working ? moveOf(it) : '';
+  const tone = overdue ? 'red' : move === 'yours' ? 'ink' : move === 'waiting' ? 'muted' : (STATUS_TONE[it.status] || 'blue');
+  const color = tone === 'muted' ? 'var(--muted)' : tone === 'ink' ? 'var(--ink)' : `hsl(var(--color-${tone}))`;
   const where = it.kind === 'ticket' ? (ticketNoShort(it.code) || it.project) : it.project;
   // A ticket's SLA deadline is a moment (dueAt, Honest SLA) - date and time.
   const due = it.dueAt ? `Due ${formatDate(it.dueAt)} ${formatTime(it.dueAt)}` : it.dueOn ? `Due ${formatDate(it.dueOn)}` : '';
   const meta = [where, due].filter(Boolean).join(' · ');
-  const label = it.statusLabel || titleCase(it.status);
+  const label = (MOVE_LABEL[move] && move !== 'done' ? MOVE_LABEL[move] : '') || it.statusLabel || titleCase(it.status);
   // A phone's second line leads with what matters: an overdue row says how
   // late it is ("312 days overdue", red - the date it was due would be cut
   // off at the line's end), anything else its state; then where it lives.

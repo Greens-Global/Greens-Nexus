@@ -29,7 +29,7 @@ import PersonSearchSelect from './PersonSearchSelect';
 import { DateField, Modal } from '../tasks/components';
 import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
-import { VIEW_TO_PATH } from '../lib/routes';
+import PersonHolds from './PersonHolds';
 
 const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '12px 0 4px', textTransform: 'uppercase', letterSpacing: '.04em' };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 };
@@ -354,10 +354,6 @@ export function MailboxHandoverSteps({ upn, trustees = [], nameOf = (x) => x, to
   );
 }
 
-// Where a setting that names the leaver is changed, opened in a new tab so
-// the Offboard sheet keeps what was typed.
-const settingHref = (link) => `/${VIEW_TO_PATH[link?.view] || link?.view || ''}${link?.sub ? `/${link.sub}` : ''}`;
-
 // `initial` ({ exit_type, reason }) prefills the form - End Employment on a
 // probation opens this with Termination and the probation reason (Oct 27 2026).
 export function OffboardModal({ employee: e, companyName, initial = null, onClose, onSent, toastErr }) {
@@ -605,23 +601,10 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
                   <MailboxHandoverSteps upn={e.workEmail} trustees={trustees} nameOf={nameOf} toastErr={toastErr} />
                 </div>
               )}
-              {(ctx?.rolesHeld || []).length > 0 && (
-                <div style={{ marginTop: 12 }}>
-                  <div style={{ ...lbl, marginTop: 0 }}>Settings That Name Them</div>
-                  <div style={hint}>Nexus does not change these by itself - open each and pick someone else.</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
-                    {ctx.rolesHeld.map((r, i) => (
-                      <div key={`${r.label}-${r.where}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, flexWrap: 'wrap' }}>
-                        <span style={{ flex: 1, minWidth: 0 }}><b>{r.label}</b> - {r.where}</span>
-                        <a href={settingHref(r.link)} target="_blank" rel="noopener noreferrer" className="secondary-btn"
-                          style={{ fontSize: 12, padding: '3px 10px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          Change It <ChevronRight size={12} />
-                        </a>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {/* One Person (Neil, 12/05/2026): everything Nexus has handed them, one list -
+                  the settings that name them (11/14/2026) are one of its rows. The direct
+                  reports are asked about above. Nothing here changes by itself. */}
+              <PersonHolds employeeId={e.id} offboard skip={['reports']} title="What They Hold" />
               {preview.package && preview.engine !== 'documents' && (
                 <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', cursor: 'pointer', marginTop: 14 }}>
                   <input type="checkbox" checked={ack} onChange={ev => setAck(ev.target.checked)} style={{ width: 15, height: 15, marginTop: 1, flexShrink: 0, accentColor: 'var(--pine)' }} />

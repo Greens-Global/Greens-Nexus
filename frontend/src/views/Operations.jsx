@@ -11,17 +11,22 @@ import SiteActivity from '../construction/SiteActivity';
 import { parseConstructionSub, projectSub, activitySub, LOG_TODAY_SUB } from '../construction/lib/navigation';
 
 export default function Operations({ activeSub, onSubChange }) {
-  const { tab, projectId, jobTab, startLog } = parseConstructionSub(activeSub);
+  const { tab, projectId, jobTab, startLog, newJob, newJobProperty } = parseConstructionSub(activeSub);
   // Quick Actions' Daily Log: a bumped counter (not a bool) so a second pick
   // while already here starts again; the address goes back to the tab.
   const [startSignal, setStartSignal] = useState(0);
+  // New Job on a property (12/04/2026): the same pattern - the property and
+  // a counter, so the dashboard opens its form once per arrival.
+  const [newJobAsk, setNewJobAsk] = useState({ n: 0, propertyId: '' });
   const [seenSub, setSeenSub] = useState(null);
   if (activeSub !== seenSub) {
     setSeenSub(activeSub);
     if (startLog) setStartSignal((n) => n + 1);
+    if (newJob) setNewJobAsk((a) => ({ n: a.n + 1, propertyId: newJobProperty || '' }));
   }
   useEffect(() => {
     if (activeSub === LOG_TODAY_SUB) onSubChange?.('construction-activity');
+    if (newJob) onSubChange?.('construction-dashboard');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSub]);
 
@@ -41,7 +46,7 @@ export default function Operations({ activeSub, onSubChange }) {
           lives in construction/ConstructionDashboard.jsx, which also owns the
           New Project modal. */}
       {tab === 'construction-dashboard' && (
-        <ConstructionDashboard projectId={projectId} jobTab={jobTab || 'overview'}
+        <ConstructionDashboard projectId={projectId} jobTab={jobTab || 'overview'} newJobAsk={newJobAsk}
           onOpenProject={(id, t) => onSubChange?.(projectSub(id, t))} />
       )}
 

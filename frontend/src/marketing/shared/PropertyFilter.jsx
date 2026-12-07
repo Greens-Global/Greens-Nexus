@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, GitCompare, ArrowLeft } from 'lucide-react'
 import { C, FONT } from '../theme'
+import { openPlace, usePlaces } from '../../lib/placeIndex'
 
-export default function PropertyFilter({ value, options, onChange, allLabel = 'All Properties', onCompare, compareLabel = 'Compare Properties' }) {
+// `compareOptions` (optional): the properties the comparison can actually
+// show - those with figures in the range. Compare then lists and ticks only
+// those and says how many have no figures, so a ticked name never silently
+// drops out of the table. Without it every option is offered, as before.
+export default function PropertyFilter({ value, options, onChange, allLabel = 'All Properties', onCompare, compareLabel = 'Compare Properties', compareOptions }) {
+  const comparable = compareOptions ? options.filter((o) => compareOptions.includes(o)) : options
+  const missing = options.length - comparable.length
   const [open, setOpen] = useState(false)
   const [compareMode, setCompareMode] = useState(false)
   const [checked, setChecked] = useState(new Set())
   const ref = useRef(null)
+  // One Place (12/05/2026): with one property picked, a quiet way to its page
+  // in Asset Management - only when it is connected and this person's to open.
+  const placeId = usePlaces().forMarketingSite(value === allLabel ? '' : value)
 
   useEffect(() => {
     function onClick(e) {
@@ -15,8 +25,18 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
         setCompareMode(false)
       }
     }
+    function onKey(e) {
+      if (e.key === 'Escape') {
+        setOpen(false)
+        setCompareMode(false)
+      }
+    }
     document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onClick)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [])
 
   function toggleChecked(o) {
@@ -51,8 +71,17 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
   }
 
   return (
-    <div style={{ position: 'relative', fontFamily: FONT }} ref={ref}>
+    <div style={{ position: 'relative', fontFamily: FONT, display: 'flex', alignItems: 'center', gap: 12 }} ref={ref}>
+      {placeId && (
+        <button type="button" className="nx-place-link" onClick={() => openPlace(placeId)}
+          title={`Open ${value} in Asset Management`} style={{ fontSize: 13, fontWeight: 500, color: C.gray600, whiteSpace: 'nowrap' }}>
+          <span className="nx-place-link-text">Open Property</span>
+        </button>
+      )}
       <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         onMouseEnter={(e) => (e.currentTarget.style.background = C.gray50)}
         onMouseLeave={(e) => (e.currentTarget.style.background = C.white)}
@@ -127,7 +156,7 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
               <div style={{ margin: '4px 0', borderTop: '1px solid ' + C.gray100 }} />
               <button
                 onClick={() => {
-                  setChecked(new Set(options))
+                  setChecked(new Set(comparable))
                   setCompareMode(true)
                 }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = C.emerald50)}
@@ -184,19 +213,17 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
               borderRadius: 6,
               fontSize: 12,
               fontWeight: 600,
-              textTransform: 'uppercase',
-              letterSpacing: '0.025em',
-              color: C.gray400,
+              color: C.gray600,
               background: 'transparent',
               border: 'none',
               cursor: 'pointer',
             }}
           >
             <ArrowLeft size={12} />
-            Select properties
+            Select Properties
           </button>
           <div style={{ maxHeight: 224, overflowY: 'auto' }}>
-            {options.map((o) => (
+            {comparable.map((o) => (
               <label
                 key={o}
                 onMouseEnter={(e) => (e.currentTarget.style.background = C.gray50)}
@@ -222,6 +249,11 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
               </label>
             ))}
           </div>
+          {missing > 0 && (
+            <p style={{ fontSize: 12, color: C.gray500, margin: '4px 10px' }}>
+              {missing} {missing === 1 ? 'property has' : 'properties have'} no figures in this range.
+            </p>
+          )}
           <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid ' + C.gray100 }}>
             <button
               onClick={submitCompare}

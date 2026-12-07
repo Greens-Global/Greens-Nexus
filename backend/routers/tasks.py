@@ -56,6 +56,13 @@ router = APIRouter(prefix="/tasks", tags=["Tasks"],
                                  Depends(module_owner_acts_as("tasks", 3))])
 
 
+def _origin_ref(raw) -> str:
+    """A new task's origin as a record ref, or '' - never free text."""
+    from record_kinds import REF
+    ref = (raw or "").strip()
+    return ref if REF.match(ref) else ""
+
+
 # ── Serialisers (snake → export runtime camelCase; email used as person id) ──
 def _nz(v):
     """Empty string → None, so the frontend's `x === null` checks match the export."""
@@ -113,6 +120,8 @@ def task_to_dict(t: models.Task) -> dict:
         "modifiedAt":       t.modified_at or "",
         "syncedWithAsana":  bool(t.synced_with_asana),
         "sourceTicketId":   _nz(t.source_ticket_id),
+        # The record it was made from, as a ref (12/05/2026) - named by GET /records/resolve.
+        "originRef":        _nz(getattr(t, "origin_ref", "")),
         # The Cubby task it mirrors (cubby_tasks.py); the drawer fetches the rest.
         "cubbyTaskId":      _nz(getattr(t, "cubby_task_id", "")),
         # Due-date accountability - see task_due.py.
@@ -259,6 +268,9 @@ class TaskCreate(BaseModel):
     # Show On Card (Oct 22 2026) - a copy's setting (duplicate, template). A
     # picked image is never taken here: a new task has no files yet.
     card_preview:     Optional[str] = ""
+    # The record this task is made from (12/05/2026): `<kind>:<id>` from
+    # record_kinds, kept only when it is a ref; create only, never changed after.
+    origin_ref:       Optional[str] = ""
 
 
 class TaskUpdate(BaseModel):
@@ -1458,7 +1470,13 @@ def _land_completion(db: Session, t: models.Task, new_completed: bool, prev_comp
     """_apply_completion, plus the HR checklist steps that follow the task:
     an HR checklist task closes (or reopens) its checklist steps (Oct 20).
     `exclude_ids`: the tasks whose field history the caller records itself
-    (default: `t`) - the checklist sync records only the others."""
+    (default: `t`) - the checklist sync records only the others.
+    A construction punch item needs its Done photo first, whichever door
+    closes it (construction_tasks.punch_needs_photo, 12/04/2026) - 422."""
+    if new_completed and not prev_completed:
+        import construction_tasks
+        if construction_tasks.punch_needs_photo(db, t):
+            raise HTTPException(status_code=422, detail=construction_tasks.PUNCH_PHOTO_NEEDED)
     _apply_completion(t, new_completed, prev_completed)
     if bool(new_completed) != bool(prev_completed):
         import hr_checklists
@@ -3044,6 +3062,7 @@ def _new_task_row(db: Session, body: TaskCreate, *, tid: str, code: str, company
         comment_ids=[], attachment_ids=[], activity_ids=[],
         created_at=now, modified_at=now, created_by=user["email"],
         card_preview=task_card_preview.copyable(body.card_preview),
+        origin_ref=_origin_ref(body.origin_ref),
     )
 
 

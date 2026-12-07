@@ -26,6 +26,7 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 const { TICKET_COLUMNS } = await import('./ticketViewShared');
 const { __setTablePrefsCache } = await import('../tasks/tableCols');
 
@@ -42,7 +43,7 @@ describe('ticket list columns', () => {
 
   it('widths saved under the old table key do not shrink the Title', async () => {
     __setTablePrefsCache({ tickets: { widths: { title: 120, state: 60 } } });
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     const grid = document.querySelector('[style*="--nx-grid"]');
     expect(grid.style.getPropertyValue('--nx-grid')).toContain('minmax(260px, 1fr)');

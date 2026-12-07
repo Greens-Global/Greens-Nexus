@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Calendar, ChevronDown } from 'lucide-react'
-import { ANCHOR_DATE, DATA_END, DATA_START, lastMonth, lastNDays, thisMonth } from './utils'
+import { ANCHOR_DATE, DATA_END, DATA_START, formatRangeLabel, lastMonth, lastNDays, thisMonth } from './utils'
 import { C, FONT } from '../theme'
 
 const presets = [
@@ -45,8 +45,15 @@ export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, 
     function onClick(e) {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false)
     }
+    function onKey(e) {
+      if (e.key === 'Escape') setOpen(false)
+    }
     document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onClick)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [])
 
   useEffect(() => {
@@ -76,7 +83,12 @@ export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, 
 
   return (
     <div style={{ position: 'relative', fontFamily: FONT }} ref={ref}>
+      {/* The button names the range it shows (Neil, 12/02/2026: not "Filter"). */}
       <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Filter Dates: ${formatRangeLabel(range)}`}
         onClick={() => setOpen((o) => !o)}
         onMouseEnter={(e) => (e.currentTarget.style.background = C.gray50)}
         onMouseLeave={(e) => (e.currentTarget.style.background = C.white)}
@@ -92,15 +104,18 @@ export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, 
           fontWeight: 500,
           color: C.gray700,
           cursor: 'pointer',
+          whiteSpace: 'nowrap',
         }}
       >
         <Calendar size={14} color={C.gray400} />
-        Filter
+        {formatRangeLabel(range)}
         <ChevronDown size={14} color={C.gray400} />
       </button>
 
       {open && (
         <div
+          role="dialog"
+          aria-label="Date Range"
           style={{
             position: 'absolute',
             right: 0,
@@ -142,11 +157,9 @@ export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, 
           <div style={{ borderTop: '1px solid ' + C.gray100, paddingTop: 12 }}>
             <div
               style={{
-                fontSize: 11,
-                fontWeight: 500,
-                color: C.gray400,
-                textTransform: 'uppercase',
-                letterSpacing: '0.025em',
+                fontSize: 12,
+                fontWeight: 600,
+                color: C.gray600,
                 marginBottom: 8,
               }}
             >

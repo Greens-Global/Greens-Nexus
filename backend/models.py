@@ -156,6 +156,13 @@ class Task(Base):
     # {predecessor task id: lag in WORKING days}, negative allowed; a
     # predecessor not listed has lag 0. Keyed like dependency_types.
     dependency_lags   = Column(JSON, default=dict)
+    # The record this task was made from (One Record Reference, 12/05/2026):
+    # `<kind>:<id>` from record_kinds - a Knowledge Base page, a form entry, a
+    # recurring expense. Set once, on create; only the ref is kept, never the
+    # record's name - the task's From line asks GET /records/resolve, so it
+    # shows only to someone who may open that record. A ticket keeps
+    # source_ticket_id, a Cubby task cubby_task_id.
+    origin_ref        = Column(String, default="")
 
 
 class PurchaseRequest(Base):
@@ -458,6 +465,18 @@ class Requisition(Base):
     # a job the requester may read (construction_money.check_job_tag). The
     # job's Money tab lists it as "Requested, Not Yet Billed".
     job_id = Column(String, default="", index=True)
+    # What it is expected to cost, who it would be bought from and the
+    # property it is for (Neil, 12/05/2026, the integration pass - each
+    # optional). `est_amount` is a normalized decimal string like a ticket's
+    # maintenance cost; `vendor_id` is Intacct's VENDORID when the vendor was
+    # picked from the books ('' = a typed name, routers/vendor_book.py); the
+    # property is one the ticket picker would offer the requester
+    # (property_links.require_linkable), its name copied like a ticket's.
+    est_amount        = Column(String, default="")
+    vendor_name       = Column(String, default="")
+    vendor_id         = Column(String, default="")
+    property_asset_id = Column(String, default="", index=True)
+    property_name     = Column(String, default="")
 
 
 class HardwareAsset(Base):
@@ -3940,6 +3959,9 @@ class TaskTicket(Base):
     # log's own cost field, so Total Spend adds both the same way.
     maintenance_vendor  = Column(String, default="")
     maintenance_cost    = Column(String, default="")
+    # The vendor's Intacct VENDORID when it was picked from the books (One
+    # Vendor, 12/05/2026, routers/vendor_book.py); '' = a typed name.
+    maintenance_vendor_id = Column(String, default="", index=True)
     # Raised from the property itself in Asset Management (its Create New
     # Ticket / Start Walkthrough, or opened by a recurring service): the
     # property is fixed for the ticket's life (Pranshu, 10/06).
@@ -3999,6 +4021,27 @@ class TaskTicket(Base):
     # schedule on that asset sets it.
     pm_due_on             = Column(String, default="", index=True)
     equipment_asset_id    = Column(String, default="", index=True)
+    # Warranty work (Neil, 12/04/2026, construction plan Round Two -
+    # Tickets; ticket_warranties.py): {} or the warranty a resolved ticket's
+    # work was claimed under - {source, id, scope, party, expiration, by, at}.
+    # Marked by a person on Resolve, never by itself.
+    warranty_work         = Column(JSON, default=dict)
+    # Follow-up day (Neil, 12/05/2026, ticket_followup.py - "Nothing Rots"):
+    # the moment a ticket parked in Waiting for User / Waiting for Vendor /
+    # On Hold comes back to its assignee as their move. ISO UTC like the SLA
+    # datetimes; '' on a ticket that is not parked. Leaving those states by
+    # any path clears both (ticket_sla.set_status). follow_up_notified_for is
+    # the follow_up_at value the assignee's bell went out for - one bell a
+    # follow-up day, never a status change.
+    follow_up_at            = Column(String, default="")
+    follow_up_notified_for  = Column(String, default="")
+    # Hand-off note (Neil, 12/05/2026): what the person handing a ticket over
+    # told the next assignee - plain text, 500 characters. Stamped with who
+    # and when by the server; a later assignee change without a note clears
+    # all three.
+    handoff_note            = Column(String, default="")
+    handoff_by_email        = Column(String, default="")
+    handoff_at              = Column(String, default="")
 
 
 class TicketEmailLog(Base):
@@ -5661,6 +5704,10 @@ class Lease(Base):
     # documents" in MRI): the lease's Egnyte folder, the same idea as MRE's
     # per-vendor egnyte_folder. A path only - the documents stay in Egnyte.
     egnyte_folder    = Column(String, default="")
+    # One Place (Neil, 12/05/2026): the property in Asset Management this space is
+    # at, picked on the lease ('' = not picked - the lease's ledger entity then
+    # answers when exactly one property keeps those books, place_links.property_for_lease).
+    property_asset_id = Column(String, default="", index=True)
 
 
 class LeaseRate(Base):
@@ -6291,6 +6338,7 @@ class TicketMaintenanceRecord(Base):
     system            = Column(String, default="")   # the Maintenance Log's System / Area
     description       = Column(String, default="")   # work performed
     vendor            = Column(String, default="")
+    vendor_id         = Column(String, default="")   # Intacct VENDORID when picked from the books (12/05/2026)
     cost              = Column(String, default="")   # normalized decimal, "1250.00"
     currency          = Column(String, default="USD")   # ISO 4217 code of `cost` (any world currency)
     doc_url           = Column(String, default="")   # invoice / report (private ticket-evidence bucket)
@@ -10896,3 +10944,49 @@ class RecurringExpenseMonthNote(Base):
     reviewed_paid    = Column(Float, default=0)                  # what the month had posted when it was reviewed
     task_id          = Column(String, default="")                # the task made for this month from Exceptions
     __table_args__ = (UniqueConstraint("line_id", "month", name="ux_recurring_expense_month_note"),)
+
+
+class TaskTicketSeen(Base):
+    """When a person last opened a ticket (Neil, 12/05/2026 - "Nothing Is
+    Missed"): one row per ticket and person, stamped by POST
+    /task-tickets/{id}/seen. The list hands each caller their OWN seen_at
+    (`seenAt`) so the browser can mark what changed since. Never another
+    person's, never under Act As.
+    New table - create_all builds it; RLS by main.py's migration line and the
+    startup sweep (_enable_rls_everywhere); enable it on dev and prod at
+    release."""
+    __tablename__ = "task_ticket_seen"
+    id        = Column(String, primary_key=True)          # uuid
+    ticket_id = Column(String, default="", index=True)    # task_tickets.id
+    email     = Column(String, default="", index=True)    # lowercased
+    seen_at   = Column(String, default="")                # ISO UTC
+    __table_args__ = (UniqueConstraint("ticket_id", "email", name="ux_task_ticket_seen"),)
+
+
+class TimeOffCalendarEvent(Base):
+    """Approved time off on the person's Outlook calendar (Neil, 12/05/2026,
+    timeoff_calendar.py): the "Out of Office" event that mirrors one
+    approved time off request. One row per request that has, or is getting,
+    an event; the reconcile loop reads it beside the approved requests and
+    creates, moves or removes what differs. Nothing of the request is kept
+    here but its id, the person and its last day - never the type or a note.
+    `txn` is the idempotency id sent with the create (stored first, so a
+    create is never made twice); synced_hash is the event last sent, so an
+    unchanged request is never re-sent; last_hash is the one that last
+    FAILED. New table - create_all builds it; RLS by main.py's migration
+    line and the startup sweep (_enable_rls_everywhere); enable it on dev
+    and prod at release."""
+    __tablename__ = "time_off_calendar_events"
+    request_id     = Column(String, primary_key=True)              # time_off_requests.id
+    employee_email = Column(String, default="", index=True)        # lowercased
+    upn            = Column(String, default="")                    # the mailbox the event is in
+    event_id       = Column(String, default="")                    # Graph event id; '' = none yet
+    txn            = Column(String, default="")
+    synced_hash    = Column(String, default="")
+    last_hash      = Column(String, default="")
+    end_date       = Column(String, default="", index=True)        # YYYY-MM-DD, the request's last day
+    state          = Column(String, default="pending")             # pending | ok | error
+    last_error     = Column(String, default="")
+    attempts       = Column(Integer, default=0)
+    synced_at      = Column(String, default="")                    # UTC ISO
+    updated_at     = Column(String, default="")

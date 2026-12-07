@@ -7,7 +7,7 @@
 // engine). Nobody prices anything here: a job manager makes the change order
 // from it. With no signal the whole ticket - photos and signature - waits on
 // the phone and the outbox sends it once (constructionOffline.sendFieldTicket).
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Camera, PenTool, Plus, Trash2, X, Clock } from 'lucide-react';
 import { api } from '../../api';
 import DictateButton from '../../components/DictateButton';
@@ -15,7 +15,8 @@ import SyncState from '../../components/offline/SyncState';
 import { DateField } from '../../tasks/components';
 import { isOffline } from '../../lib/offline/store';
 import { clientId } from '../lib/job';
-import { validate } from '../lib/upload';
+import { validate, filesFromPaste } from '../lib/upload';
+import { useIsMobile } from '../../lib/useIsMobile';
 import { sendFieldTicket } from '../constructionOffline';
 import { formatHoursWords } from '../../lib/hoursText';
 
@@ -68,6 +69,20 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
     for (const f of Array.from(files || [])) { const why = validate(f); if (why) setError(why); else ok.push(f); }
     setPhotos((p) => [...p, ...ok]);
   };
+  const isMobile = useIsMobile();
+  // Ctrl+V adds a pasted picture while the sheet is open; a text field keeps its own paste.
+  const addRef = useRef(addPhotos);
+  addRef.current = addPhotos;
+  useEffect(() => {
+    const onPaste = (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const files = filesFromPaste(e);
+      if (files.length) { e.preventDefault(); addRef.current(files); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
   const adopt = ({ data, typedName: name }) => {
     setPadOpen(false);
     const file = dataUrlFile(data, `signature-${Date.now()}.png`);
@@ -179,6 +194,7 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
                 <button type="button" className="secondary-btn" onClick={() => camRef.current?.click()}><Camera size={14} />Add Photo</button>
                 <input ref={camRef} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
               </div>
+              {!isMobile && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Or press Ctrl+V to paste a picture.</div>}
             </div>
             <div style={row}>
               <label className="form-label" style={{ margin: 0 }}>Customer or Owner

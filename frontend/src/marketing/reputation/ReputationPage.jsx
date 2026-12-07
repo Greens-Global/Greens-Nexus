@@ -39,7 +39,7 @@ const COMPARISON_COLUMNS = [
   { key: 'pending', label: 'Pending Replies', value: (r) => r.pending, format: (r) => String(r.pending) },
 ]
 
-function SampleReputationPage({ banner, range, onRangeChange, property, onPropertyChange, onNavigate, alerts, insights, onClearAlert }) {
+function SampleReputationPage({ banner, range, onRangeChange, property, onPropertyChange, onNavigate }) {
   const [reviews, setReviews] = useState(allReviews)
   const [selectedStat, setSelectedStat] = useState(null)
   const [compareSelection, setCompareSelection] = useState(null)
@@ -189,9 +189,6 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
         onDownload={downloadReport}
         onCompare={setCompareSelection}
         onNavigate={onNavigate}
-        alerts={alerts}
-        insights={insights}
-        onClearAlert={onClearAlert}
       />
       {banner}
 
@@ -267,11 +264,11 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
 // Real Google data once Google Business Profile is connected; the sample
 // page above until then (marketing/gbp/GbpTab.jsx).
 export default function ReputationPage(props) {
-  const { onNavigate, alerts, insights, onClearAlert } = props
+  const { onNavigate } = props
   return (
     <GbpTab
       tab="reputation"
-      tabBarProps={{ onNavigate, alerts, insights, onClearAlert }}
+      tabBarProps={{ onNavigate }}
       renderSample={(banner) => <SampleReputationPage {...props} banner={banner} />}
     />
   )

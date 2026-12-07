@@ -1,0 +1,192 @@
+{
+ "_about": "Whose move a ticket is, case by case (Neil, 12/05/2026). ONE list read by both sides: backend/test_ticket_move_parity.py (routers.tickets._is_their_move) and frontend/src/tickets/move.parity.test.js (move.js moveOf). A case added here is checked against both, so the two readings cannot drift.",
+ "cases": [
+  {
+   "name": "nobody has answered yet",
+   "status": "open",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": false,
+   "lastPublicBy": "",
+   "followUp": "",
+   "yours": true
+  },
+  {
+   "name": "the requester wrote last",
+   "status": "in_progress",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "req@greensglobal.com",
+   "followUp": "",
+   "yours": true
+  },
+  {
+   "name": "the agent wrote last",
+   "status": "in_progress",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "answered, and nothing said since",
+   "status": "in_progress",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "",
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "reopened, whoever wrote last",
+   "status": "reopened",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "followUp": "",
+   "yours": true
+  },
+  {
+   "name": "waiting for the requester, its day still ahead",
+   "status": "waiting_user",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "followUp": "future",
+   "yours": false
+  },
+  {
+   "name": "waiting for the requester, its day has come",
+   "status": "waiting_user",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "followUp": "past",
+   "yours": true
+  },
+  {
+   "name": "waiting for the vendor with no day",
+   "status": "waiting_vendor",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "on hold until today",
+   "status": "on_hold",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "followUp": "past",
+   "yours": true
+  },
+  {
+   "name": "the old Waiting status, its day has come",
+   "status": "waiting",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "agent@greensglobal.com",
+   "followUp": "past",
+   "yours": true
+  },
+  {
+   "name": "parked, and the requester wrote last, but its day is ahead",
+   "status": "waiting_user",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "req@greensglobal.com",
+   "followUp": "future",
+   "yours": false
+  },
+  {
+   "name": "waiting for an approval",
+   "status": "open",
+   "approval": "pending",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": false,
+   "lastPublicBy": "",
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "waiting for an approval, parked and past its day",
+   "status": "waiting_user",
+   "approval": "pending",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "",
+   "followUp": "past",
+   "yours": false
+  },
+  {
+   "name": "resolved",
+   "status": "resolved",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "req@greensglobal.com",
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "closed",
+   "status": "closed",
+   "approval": "none",
+   "requester": "req@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "req@greensglobal.com",
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "filed by its own assignee",
+   "status": "open",
+   "approval": "none",
+   "requester": "agent@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": false,
+   "lastPublicBy": "",
+   "followUp": "",
+   "yours": false
+  },
+  {
+   "name": "reopened by its own assignee",
+   "status": "reopened",
+   "approval": "none",
+   "requester": "agent@greensglobal.com",
+   "assignee": "agent@greensglobal.com",
+   "answered": true,
+   "lastPublicBy": "",
+   "followUp": "",
+   "yours": true
+  }
+ ]
+}

@@ -5,8 +5,10 @@ import { MenuRow } from '../shared/MenuRow.jsx';
 import { inferAssetKind } from '../../lib/vehicleFields.js';
 import { streetCityStateZip, typeLabel } from '../../lib/portfolioCards.js';
 import { companyName, companyIdOf } from '../../lib/companies.js';
+import PersonLink from '../../../components/PersonLink';
 import { measuresOf, fmtInt, stageInk, managerLabel } from '../../lib/portfolioQuery.js';
 import { toNumber, formatNumber } from '../../lib/format.js';
+import { ConnectedTo } from './PlaceLines.jsx';
 
 const MENU = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, boxShadow: 'var(--shadow-menu, var(--shadow-lg))', padding: 6 };
 
@@ -50,7 +52,7 @@ function fleetFacts(asset) {
  * full width, with Report a Problem and Find a Unit right under the name.
  */
 export function AssetTitleBand({
-  asset, all = [], companies = [], metric = null, phone = false, position = null,
+  asset, all = [], companies = [], metric = null, phone = false, position = null, place = null,
   canEdit = false, editing = false, dirty = false, serverOk = true,
   onEdit, onCancel, onSave, onTogglePrivate, onDuplicate, onExportPdf, onExportCsv, onReportProblem, onFindUnit,
 }) {
@@ -87,7 +89,7 @@ export function AssetTitleBand({
   if (asset.entity) meta.push(<span key="o">{asset.entity}</span>);
   if (company && company !== asset.entity) meta.push(<span key="c">{company}</span>);
   meta.push(manager
-    ? <span key="m">{isProperty ? 'Asset manager' : 'Assigned to'} <b>{managerLabel(manager)}</b></span>
+    ? <span key="m">{isProperty ? 'Asset manager' : 'Assigned to'} <b><PersonLink email={asset.contacts?.[isProperty ? 'pm / asset manager' : 'assigned to / operator']?.email}>{managerLabel(manager)}</PersonLink></b></span>
     : <span key="m" className="pt-faint">{isProperty ? 'No asset manager' : 'Not assigned'}</span>);
   if (asset.private) meta.push(<span key="x" style={{ color: 'hsl(var(--color-red))', fontWeight: 600 }} title="Hidden from everyone but officers">Private</span>);
 
@@ -137,6 +139,7 @@ export function AssetTitleBand({
           {meta.map((node, i) => <span key={node.key}>{i > 0 && <span className="pt-sep" aria-hidden="true">·</span>}{node}</span>)}
         </div>
         {facts && !phone && <p className="at-facts">{facts}</p>}
+        {isProperty && place && <ConnectedTo connected={place.connected} mayOpenOperations={!!place.operations} />}
         {phone && (
           <>
             {isProperty && (onReportProblem || onFindUnit) && (

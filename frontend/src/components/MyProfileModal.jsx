@@ -23,7 +23,10 @@ import { FS } from '../lib/typeScale';
 import { useTimeStatus } from '../lib/useTimeStatus';
 import SchedulePunchOut from './SchedulePunchOut';
 
-const WK_THEMES = [['cobalt', 'Cobalt', '#2b45e1'], ['warm', 'Warm Sand', '#f5ead0']];
+// The stored key stays 'cobalt' (every saved choice carries it); what people
+// see is "Nexus Green" with the brand green beside it - the name and the blue
+// swatch were left from before green became the brand (12/05/2026).
+const WK_THEMES = [['cobalt', 'Nexus Green', 'hsl(142,60%,30%)'], ['warm', 'Warm Sand', '#f5ead0']];
 
 // "Profile" (header dropdown; "My Profile" until Neil, Oct 13 2026). It holds
 // the user-level settings - "everything as it relates to only you".

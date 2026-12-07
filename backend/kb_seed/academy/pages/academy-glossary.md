@@ -432,7 +432,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Missed-break report / premium pay**: A California-rule hourly person's report instead of signing; the pay the manager adds for a missed required break.
 - **My Team (Performance)**: Workday > Performance > My Team, a manager's view of their people's numbers, goals, reviews and 1:1s.
 - **Needs Attention / Data Gaps**: The Asset Management Overview cards for what is due or warning, and what the record is missing.
-- **Needs Reply**: The requester spoke last, or nobody has replied; decided by the server.
+- **Needs Reply**: The requester spoke last, or nobody has replied, across the whole ticket desk; decided by the server.
 - **Next Clock**: The one deadline wording on a ticket row (first reply, update or resolution due), red only when overdue.
 - **No-Show bell**: One bell per team and day for people not clocked in after the alert window; resolves as they arrive.
 - **Offboard flow**: The one way an exit runs, through HR.

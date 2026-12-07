@@ -185,8 +185,26 @@ class EndpointTests(unittest.TestCase):
         trow = out["week"][0]
         self.assertEqual(trow, {"kind": "ticket", "id": tk.id, "code": "000027", "title": "VPN down", "project": "IT",
                                 "dueOn": "2026-10-09", "dueAt": "", "slaPaused": False, "status": "open", "statusLabel": "Open", "priority": "urgent",
-                                "unread": False, "view": "support", "sub": "", "ticketId": tk.id,
+                                "unread": False, "working": False, "needsReply": False, "approvalStatus": "none",
+                                "followUpDue": False,
+                                "view": "support", "sub": "", "ticketId": tk.id,
                                 "source": "tickets"})
+
+    def test_a_ticket_i_am_working_carries_the_whose_move_facts(self):
+        # Neil, 12/05/2026: the Dashboard row says Your Move / In Progress /
+        # Waiting from the Tickets list's own rule; the server sends the facts.
+        owed = self._ticket("2026-10-08", requester="elena@example.com", assignee=ME, subject="Owed")
+        answered = self._ticket("2026-10-08", requester="elena@example.com", assignee=ME, subject="Answered",
+                                first_response_at="2026-10-07T10:00:00")
+        raised = self._ticket("2026-10-08", subject="Raised")   # mine as the requester only
+        rows = {x["id"]: x for x in self._call()["today"]}
+        self.assertEqual((rows[owed.id]["working"], rows[owed.id]["needsReply"]), (True, True))
+        self.assertEqual((rows[answered.id]["working"], rows[answered.id]["needsReply"]), (True, False))
+        self.assertEqual((rows[raised.id]["working"], rows[raised.id]["needsReply"]), (False, False))
+        parked = self._ticket("2026-10-08", requester="elena@example.com", assignee=ME, subject="Parked",
+                              status="waiting_user", first_response_at="2026-10-07T10:00:00",
+                              follow_up_at="2026-10-07T16:00:00+00:00")
+        self.assertTrue({x["id"]: x for g in ("overdue", "today", "week", "later") for x in self._call()[g]}[parked.id]["followUpDue"])
 
     def test_desk_agents_open_tickets_on_the_desk(self):
         import auth

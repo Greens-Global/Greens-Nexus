@@ -49,6 +49,7 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 const { __setTablePrefsCache } = await import('../tasks/tableCols');
 
 const key = (k, target = document.body) => fireEvent.keyDown(target, { key: k });
@@ -64,10 +65,16 @@ afterEach(() => { cleanup(); updateTicket.mockClear(); confirmSwitch.mockClear()
 
 // A held field edit (Priority, saved on Done) is what makes the drawer dirty.
 const prioritySelect = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
+// A field saves the moment it changes (12/05/2026), so the one edit the pane
+// can be holding is a title or description still open in its editor.
+const holdAnEdit = () => {
+  fireEvent.click(within(screen.getByTestId('ticket-drawer')).getByRole('button', { name: 'Edit title and description' }));
+  fireEvent.change(within(screen.getByTestId('ticket-drawer')).getByPlaceholderText('Title'), { target: { value: 'Printer jam on floor 2' } });
+};
 
 describe('Tickets desk - side pane', () => {
   it('opens a clicked row beside the list, not as a popup, and Escape clears it', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     expect(screen.getByText('Pick a Ticket')).toBeTruthy();
     fireEvent.click(screen.getByText('Printer jam'));
@@ -84,7 +91,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('↓ opens tickets as it moves, and Next / Previous step through the queue', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     key('ArrowDown');
     let pane = await screen.findByTestId('ticket-drawer');
@@ -104,7 +111,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('is a checkbox in the View menu, on here, and the Board ignores the pane', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByRole('button', { name: 'View: List' }));
     const sw = screen.getByLabelText('Open Tickets in a Side Pane');
@@ -116,11 +123,11 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('asks before ↓ replaces a ticket with unsaved edits; Keep Editing leaves it and the highlight in place', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByText('Printer jam'));
     await screen.findByTestId('ticket-drawer');
-    fireEvent.change(prioritySelect(), { target: { value: 'high' } });   // now dirty
+    holdAnEdit();   // now dirty
     confirmSwitch.mockImplementation(() => Promise.resolve(false));
     await act(async () => { key('ArrowDown'); });
     expect(confirmSwitch).toHaveBeenCalledTimes(1);
@@ -134,12 +141,26 @@ describe('Tickets desk - side pane', () => {
     expect(confirmSwitch).toHaveBeenCalledTimes(2);
   });
 
-  it('closes the pane ticket on the way to the Board (asking first when dirty) - never a popup over it', async () => {
-    render(<TicketsView />);
+  it('a field changed in the pane saves at once, so ↓ moves on without asking', async () => {
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByText('Printer jam'));
     await screen.findByTestId('ticket-drawer');
-    fireEvent.change(prioritySelect(), { target: { value: 'high' } });
+    updateTicket.mockClear();
+    confirmSwitch.mockClear();
+    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'high' } }); });
+    expect(updateTicket).toHaveBeenCalledWith('t1', { priority: 'high' });
+    await act(async () => { key('ArrowDown'); });
+    await waitFor(() => expect(within(screen.getByTestId('ticket-drawer')).getByText('Ticket #2')).toBeTruthy());
+    expect(confirmSwitch).not.toHaveBeenCalled();
+  });
+
+  it('closes the pane ticket on the way to the Board (asking first when dirty) - never a popup over it', async () => {
+    renderOn();
+    await screen.findByText('Printer jam');
+    fireEvent.click(screen.getByText('Printer jam'));
+    await screen.findByTestId('ticket-drawer');
+    holdAnEdit();
     confirmSwitch.mockImplementation(() => Promise.resolve(false));
     await act(async () => { await showAs('Board'); });
     expect(screen.queryByTestId('ticket-board')).toBeNull();            // Keep Editing: still on the list
@@ -152,7 +173,7 @@ describe('Tickets desk - side pane', () => {
   });
 
   it('turning the pane off closes the open ticket instead of popping it up', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     fireEvent.click(screen.getByText('Printer jam'));
     await screen.findByTestId('ticket-drawer');
@@ -168,7 +189,7 @@ describe('Tickets desk - side pane', () => {
 // Reports switch, and on Reports only Filters and Create remain.
 describe('Reports as a tab, List / Board in View', () => {
   it('opens Reports from its tab and comes back to the Board from a queue', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     expect(screen.queryByRole('button', { name: /^List$/ })).toBeNull();
     await showAs('Board');

@@ -10,6 +10,9 @@ const TONE_OF_HR = {
   Signed: 'green', 'Out For Signature': 'blue', 'In Review': 'amber', 'Waiting On Details': 'amber', Declined: 'red',
 };
 
+// A record id as a record ref carries it (lib/recordKinds.js).
+const ID = /^[A-Za-z0-9_\-.]{1,80}$/;
+
 /** An HR Records row in the library's shape. */
 export function hrRow(r) {
   return {
@@ -18,7 +21,30 @@ export function hrRow(r) {
     templateVersion: r.templateVersion, locked: !!r.locked, eventId: r.eventId, documentId: r.documentId,
     signRequestId: r.signRequestId || '', signed: !!r.signed, updatedAt: r.updatedAt || '',
     status: r.status === 'Archived' ? 'archived' : 'final', parties: [],
+    aboutRefs: r.employeeId && ID.test(r.employeeId) ? [`person:${r.employeeId}`] : [],
   };
+}
+
+// ── What a row is about (Neil, 12/05/2026 - filing that follows the record) ──
+// A record ref (`job:<id>`, `person:<id>`, `property:<id>`, `ticket:<id>`) per
+// record a paper belongs to. The library's rows carry the server's answer,
+// already cut to what this person may open; a form entry carries its own links.
+const ENTRY_LINKS = [['linkedProjectId', 'job'], ['linkedAssetId', 'property'], ['linkedTicketId', 'ticket'], ['linkedTaskId', 'task']];
+
+export function aboutRefs(row) {
+  if (row.kind !== 'form_entry') return row.aboutRefs || [];
+  const e = row.entry || {};
+  return ENTRY_LINKS.filter(([k]) => e[k] && ID.test(e[k])).map(([k, kind]) => `${kind}:${e[k]}`);
+}
+
+/** The papers of one record; every row when no record is asked for. */
+export const rowsAbout = (rows, ref) => (ref ? rows.filter((r) => aboutRefs(r).includes(ref)) : rows);
+
+/** The /forms/entries filter that lists a record's own entries, or null. */
+export function entriesQueryFor(ref) {
+  const [kind, id] = String(ref || '').split(/:(.*)/s);
+  const key = { job: 'project', property: 'asset', ticket: 'ticket' }[kind];
+  return key && id ? { [key]: id, page: 1 } : null;
 }
 
 /** The library plus HR Records and form entries; a person's own copy of a packet envelope shows once. */
@@ -53,6 +79,7 @@ const SIGNING_ROLES = ['signer', 'countersigner', 'witness'];
 /** Who a row is for: its person, else whoever signs it. Older documents have neither. */
 export function rowFor(row) {
   if (row.forName) return row.forName;
+  if (row.aboutName) return row.aboutName;
   const names = (row.parties || []).filter((p) => SIGNING_ROLES.includes(p.role) && p.name).map((p) => p.name);
   if (!names.length) return '';
   return names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
@@ -94,7 +121,7 @@ export function searchRows(rows, q, folders = []) {
   if (!needle) return rows;
   const nameOf = new Map(folders.map((f) => [f.id, f.name]));
   return rows.filter((r) => [
-    r.title, r.forName, r.company, nameOf.get(r.folderId), rowStatus(r).label, r.packet,
+    r.title, r.forName, r.aboutName, r.company, nameOf.get(r.folderId), rowStatus(r).label, r.packet,
     ...(r.tags || []), ...(r.parties || []).map((p) => p.name),
   ].some((x) => String(x || '').toLowerCase().includes(needle)));
 }

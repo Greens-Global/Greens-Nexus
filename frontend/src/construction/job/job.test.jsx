@@ -132,6 +132,24 @@ describe('Job tabs and the URL', () => {
     expect(onTab).toHaveBeenCalledWith('rfis');
   });
 
+  it('Open Tickets Here lists the open tickets at the jobsite the caller can open, most urgent first', async () => {
+    api.getJobConnected.mockResolvedValue({
+      needsYou: {}, punch: {}, nextMilestones: [], crew: { people: [] }, tickets: [], names: {},
+      property: { id: 'prop-1', name: 'Escondido Yard' },
+      siteTickets: { total: 3, desk: false, tickets: [
+        { id: 's1', code: 'TK-40', subject: 'Roll-up door off track', priority: 'urgent', assigneeEmail: SAM },
+        { id: 's2', code: 'TK-41', subject: 'Light out in aisle C', priority: 'low', assigneeEmail: '' },
+      ] },
+    });
+    const { container } = render(<JobPage project={{ ...base, propertyId: 'prop-1' }} tab="overview" onTab={() => {}} onBack={() => {}} />);
+    await waitFor(() => expect(container.querySelector('[data-job-card="site-tickets"]')).toBeTruthy());
+    const card = container.querySelector('[data-job-card="site-tickets"]').textContent;
+    expect(card).toMatch(/TK-40 · Roll-up door off track.*Urgent · Sam Lee/);
+    expect(card).toContain('Low · Unassigned');
+    expect(card).toContain('and 1 more');
+    expect(card).toContain('New Ticket Here');
+  });
+
   it('the Meetings card lists the job meeting notes and New Meeting opens a new one; the Safety card says the three facts', async () => {
     api.getJobConnected.mockResolvedValue({
       needsYou: {}, punch: {}, crew: { people: [] }, tickets: [], names: {},

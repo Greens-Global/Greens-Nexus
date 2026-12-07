@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 // Render-smoke + the save round trip for the Task Emails panel (in My Profile): loads the caller's
 // own preferences, shows company defaults, keeps assigned/mentioned locked on,
-// and saves what was changed.
+// and saves each change as it is made.
 
 const payload = {
   prefs: {
@@ -55,18 +55,60 @@ describe('EmailSettingsPanel', () => {
     expect([...tz.options].every(o => !/^[A-Za-z_]+\/[A-Za-z_]+$/.test(o.text))).toBe(true);
   });
 
-  it('saves the changed preferences', async () => {
+  // Every choice saves the moment it changes - there is no Save button to
+  // forget (12/05/2026: a switch flipped and the sheet closed lost the change).
+  it('saves each change as it is made, with no Save button', async () => {
     render(<EmailSettingsPanel />);
     await screen.findByText('Reminder Time');
-    fireEvent.click(screen.getByLabelText(/One daily summary/));
-    fireEvent.change(screen.getByLabelText('Overdue reminders'), { target: { value: 'weekly' } });
-    fireEvent.click(screen.getByRole('button', { name: /Unmute/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Save Email Settings/ }));
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Skip reminders on weekends' }));
     await waitFor(() => expect(api.saveMyTaskNotifyPrefs).toHaveBeenCalledTimes(1));
-    const sent = api.saveMyTaskNotifyPrefs.mock.calls[0][0];
+    expect(api.saveMyTaskNotifyPrefs.mock.calls[0][0].skipWeekends).toBe(true);
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/One daily summary/));
+    await waitFor(() => expect(api.saveMyTaskNotifyPrefs).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByLabelText('Overdue reminders'), { target: { value: 'weekly' } });
+    await waitFor(() => expect(api.saveMyTaskNotifyPrefs).toHaveBeenCalledTimes(3));
+    fireEvent.click(screen.getByRole('button', { name: /Unmute/ }));
+    await waitFor(() => expect(api.saveMyTaskNotifyPrefs).toHaveBeenCalledTimes(4));
+    const sent = api.saveMyTaskNotifyPrefs.mock.calls[3][0];
+    // Each save carries every choice made so far, not only the last one.
+    expect(sent.skipWeekends).toBe(true);
     expect(sent.reminderDelivery).toBe('digest');
     expect(sent.overdueFrequency).toBe('weekly');
     expect(sent.mutedTaskIds).toEqual([]);
+  });
+
+  it('sends the newest choices last when changes come faster than the saves', async () => {
+    const orig = api.saveMyTaskNotifyPrefs;
+    const waits = [];
+    api.saveMyTaskNotifyPrefs = vi.fn((prefs) => new Promise((resolve) => waits.push(() => resolve({ ...payload, prefs }))));
+    render(<EmailSettingsPanel />);
+    await screen.findByText('Reminder Time');
+    fireEvent.click(screen.getByRole('switch', { name: 'Skip reminders on weekends' }));
+    fireEvent.click(screen.getByLabelText(/One daily summary/));
+    fireEvent.change(screen.getByLabelText('Overdue reminders'), { target: { value: 'weekly' } });
+    // One save is out; the two changes made meanwhile wait and go as one.
+    expect(api.saveMyTaskNotifyPrefs).toHaveBeenCalledTimes(1);
+    waits[0]();
+    await waitFor(() => expect(api.saveMyTaskNotifyPrefs).toHaveBeenCalledTimes(2));
+    expect(api.saveMyTaskNotifyPrefs.mock.calls[1][0]).toMatchObject({ skipWeekends: true, reminderDelivery: 'digest', overdueFrequency: 'weekly' });
+    waits[1]();
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Skip reminders on weekends' }).checked).toBe(true);
+    api.saveMyTaskNotifyPrefs = orig;
+  });
+
+  it('puts a switch back and says so when the save is refused', async () => {
+    const orig = api.saveMyTaskNotifyPrefs;
+    api.saveMyTaskNotifyPrefs = vi.fn(async () => { throw new Error('Could not reach Nexus.'); });
+    render(<EmailSettingsPanel />);
+    await screen.findByText('Reminder Time');
+    const sw = screen.getByRole('switch', { name: 'Skip reminders on weekends' });
+    fireEvent.click(sw);
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not reach Nexus.');
+    expect(screen.getByRole('switch', { name: 'Skip reminders on weekends' }).checked).toBe(false);
+    api.saveMyTaskNotifyPrefs = orig;
   });
 
   it('reports "unavailable" instead of rendering for an account without task access', async () => {

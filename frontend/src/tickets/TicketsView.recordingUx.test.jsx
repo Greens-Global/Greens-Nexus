@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 // A computer: the browser can record a screen (Record Screen hides where it cannot - a phone, Oct 30 2026).
 if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: { getDisplayMedia: () => {} }, configurable: true });
@@ -32,21 +32,23 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView, TicketDrawer, CreateTicketModal } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 
 afterEach(cleanup);
 
 describe('The desk bar', () => {
-  // One bar of work queues (Neil, 10/31/2026) in place of the summary tiles:
-  // Needs Reply leads, Unassigned next with its count in amber while anything
-  // has no owner (the Oct 14 call to act, carried over), Create at the end.
-  it('leads with Needs Reply, then Unassigned with an amber count, and no tiles', async () => {
-    const { container } = render(<TicketsView />);
+  // One bar of work queues (Neil, 10/31/2026) in place of the summary tiles.
+  // Mine leads (Neil, 12/05/2026), Unassigned next with a plain red number
+  // while anything has no owner - never a pill - and Create at the end.
+  it('leads with Mine, then Unassigned with a plain red number, and no tiles', async () => {
+    const { container } = renderOn();
     await screen.findByText('Printer jam');
     expect(container.querySelector('[data-tour="ticket-tiles"]')).toBeNull();
     const tabs = [...container.querySelectorAll('[data-tour="ticket-scope"] button')];
-    expect(tabs[0].textContent).toContain('Needs Reply');
+    expect(tabs[0].textContent).toContain('Mine');
     expect(tabs[1].textContent).toContain('Unassigned');
-    expect(tabs[1].querySelector('.hdr-tab-badge--alarm')).toBeTruthy();
+    expect(tabs[1].querySelector('.hdr-tab-badge')).toBeNull();
+    expect(tabs[1].querySelector('.hdr-tab-count')).toBeTruthy();
     expect(tabs[tabs.length - 2].textContent).toContain('Other Queues');   // the rest, in one dropdown (11/06/2026)
     expect(tabs[tabs.length - 1].textContent).toContain('Reports');        // a place, so a tab, last (11/13/2026)
     expect(screen.getByRole('button', { name: 'New Ticket' })).toBeTruthy();
@@ -55,7 +57,7 @@ describe('The desk bar', () => {
 
 describe('Ticket list width', () => {
   it('fills the screen with elastic columns instead of a fixed, wider-than-screen grid', async () => {
-    const { container } = render(<TicketsView />);
+    const { container } = renderOn();
     await screen.findByText('Printer jam');
     const grid = container.querySelector('.nx-list-scroll > div');
     expect(grid.style.width).toBe('100%');
@@ -63,18 +65,22 @@ describe('Ticket list width', () => {
   });
 });
 
+// On the 12/05/2026 ticket screen the reply box is always there and its
+// paperclip opens one menu: a file, a screen recording, a voice note.
 describe('Conversation can record and attach again', () => {
-  it('offers Record Screen and Upload Attachment under the reply', async () => {
+  it('offers Record Screen and Attach File from the reply box', async () => {
     render(<TicketDrawer ticketId="t1" onClose={vi.fn()} initialTab="conversation" />);
-    expect(await screen.findByRole('button', { name: /Record Screen/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Upload Attachment/ })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Attach' }));
+    expect(await screen.findByRole('menuitem', { name: /^Record Screen$/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /Attach File/ })).toBeTruthy();
     expect(screen.getByText(/Saved to Attachments and linked in your reply/)).toBeTruthy();
   });
 
   it('follows the type: a feature request attaches files but does not record', async () => {
     render(<TicketDrawer ticketId="t2" onClose={vi.fn()} initialTab="conversation" />);
-    expect(await screen.findByRole('button', { name: /Upload Attachment/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Record Screen/ })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Attach' }));
+    expect(await screen.findByRole('menuitem', { name: /Attach File/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Record Screen/ })).toBeNull();
   });
 });
 

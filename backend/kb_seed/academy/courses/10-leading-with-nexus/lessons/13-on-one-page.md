@@ -9,7 +9,7 @@ Keep this page open for your first months leading a team. Every line is taught i
 
 - [ ] Check who is here: Team Clocked-In, Time Exceptions and any No-Show bell. Call a no-show before you plan around them.
 - [ ] Clear what is waiting on you in Approvals: time off within a day, punch fixes on the evidence, a note on every no.
-- [ ] Work the ticket desk in order: Needs Reply first, then Unassigned to a person, then Mine.
+- [ ] Work the ticket desk in order: Your Move in Mine first, then Unassigned to a person, then what the team owes in Needs Reply.
 
 ## Every Week
 

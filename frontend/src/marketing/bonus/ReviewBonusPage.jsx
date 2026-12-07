@@ -84,7 +84,7 @@ function summaryLine(d) {
   return parts.join(' - ')
 }
 
-export default function ReviewBonusPage({ onNavigate, alerts, insights, onClearAlert }) {
+export default function ReviewBonusPage({ onNavigate }) {
   const perms = useGbpPermissions()
   const phone = useIsMobile()
   const [month, setMonth] = useState(() => shiftMonth(currentMonth(), -1))
@@ -154,7 +154,7 @@ export default function ReviewBonusPage({ onNavigate, alerts, insights, onClearA
   return (
     <div>
       <div style={{ marginBottom: 16 }}>
-        <MarketingTabBar active="review-bonus" onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert} />
+        <MarketingTabBar active="review-bonus" onNavigate={onNavigate} />
         <p style={{ fontSize: FS.body, color: C.gray500, marginTop: 16 }}>
           5-star Google and Yelp reviews that name a team member. Names are found by rules, and only the ones a person confirms count.
         </p>

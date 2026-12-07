@@ -425,6 +425,9 @@ def _finish(db: Session, c: models.KbCourse, prog: models.KbCourseProgress, emai
     kb_core.issue_certificate(db, c, prog, score=prog.quiz_score or 0, user_name=_name(db, email), assignment_id=asn.id if asn else "")
     kb_core.event(db, kind="course_completed", actor=signed_off_by or email, course_id=c.id, version=str(c.major or 0),
                   actor_name=_name(db, signed_off_by or email), note=f"signed off in person: {email}" if signed_off_by else "")
+    import workflows
+    workflows.emit(db, "course.completed", subject=prog, actor=signed_off_by or email,
+                   extra={"signed_off_by": signed_off_by or ""})
     mgr = kb_access.manager_of(db, email)
     if mgr and mgr != signed_off_by:
         kb_core.notify(db, recipient=mgr, ntype="kb_course_complete", title="Course Completed",
