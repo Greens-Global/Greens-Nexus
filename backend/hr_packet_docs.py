@@ -806,7 +806,9 @@ def event_values(db: Session, kind: str, d: dict) -> dict:
                     "job_title": d.get("job_title", ""), "old_role": d.get("old_role_name") or d.get("old_title", ""),
                     "new_role": d.get("role_name", ""), "department": d.get("department", ""),
                     "effective_date": d.get("effective_date", ""),
-                    "responsibilities": d.get("responsibilities", "")})
+                    "responsibilities": d.get("responsibilities", ""),
+                    # A role's Job Description template may print its duties.
+                    "role_description": d.get("role_description", "")})
         if d.get("manager_email"):
             out["manager"] = name_of(db, d["manager_email"])
     elif kind == "separation":
@@ -1479,6 +1481,49 @@ def offer_with_jd(ev, rendered: list, *, signer: str) -> list:
     return [(row, e, pdf, fields)] + rest
 
 
+def duties_pdf(job_title: str, duties: str) -> bytes:
+    """A role's typed duties as plain Job Description pages - for a promotion,
+    which has no Job Description document to print them through."""
+    import io
+    from xml.sax.saxutils import escape
+    from reportlab.lib.pagesizes import LETTER
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+    st = getSampleStyleSheet()
+    flow = [Paragraph(escape(f"Job Description - {job_title}" if job_title else "Job Description"), st["Title"]),
+            Spacer(1, 12)]
+    flow += [Paragraph(escape(line), st["BodyText"]) if line.strip() else Spacer(1, 8) for line in duties.splitlines()]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=LETTER, leftMargin=72, rightMargin=72, topMargin=72, bottomMargin=72).build(flow)
+    return buf.getvalue()
+
+
+def promotion_with_jd(ev, rendered: list, *, signer: str) -> list:
+    """A promotion letter (the first document) with the new role's job
+    description folded in after it, then the read-it page (Pranshu,
+    12/07/2026: "same like Offer letter"): the role's file, else its template's
+    rendered pages, else its typed duties. No job description = unchanged."""
+    import hr_life_events as hle
+    d = ev.inputs or {}
+    kind = hle.promotion_jd_kind(d)
+    if not kind:
+        return rendered
+    rest, jd_fields = list(rendered[1:]), []
+    if kind == "file":
+        jd_pdf = offer_jd_pdf(ev)
+    elif kind == "template":
+        hit = next((r for r in rest if r[1].get("templateId") == d["jd_template_id"]), None)
+        if hit is None:
+            return rendered          # the template left the packet - the letter goes alone
+        rest.remove(hit)
+        jd_pdf, jd_fields = hit[2], hit[3]
+    else:
+        jd_pdf = duties_pdf(d.get("job_title", ""), d["role_description"])
+    row, e, pdf, fields = rendered[0]
+    pdf, fields = fold_offer(pdf, fields, [(jd_pdf, jd_fields, True)], signer=signer, job_title=d.get("job_title", ""))
+    return [(row, e, pdf, fields)] + rest
+
+
 def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dict, *,
                    excluded_ack: bool, ip: str = "", user_agent: str = "", in_person: bool = False,
                    in_flow: bool = False) -> dict:
@@ -1520,6 +1565,8 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
         rendered.append((row, e, pdf, placed))
     if ev.kind == "offer" and (ev.inputs or {}).get("jd_in_offer"):
         rendered = offer_with_jd(ev, rendered, signer=first["key"])
+    elif ev.kind == "promotion" and rendered:
+        rendered = promotion_with_jd(ev, rendered, signer=first["key"])
     docs = []
     for i, (row, e, pdf, placed) in enumerate(rendered):
         path = f"esign/{uuid.uuid4()}/{hle._safe_name(row.title, 90)}.pdf"
