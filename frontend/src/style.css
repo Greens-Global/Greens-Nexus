@@ -9746,6 +9746,13 @@ body:has(.apv-phone) { overflow-x: clip; }
 .nx-dl-date { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .nx-dl-rowact { text-align: right; white-space: nowrap; }
 .nx-dl-rowact .secondary-btn { font-size: 12px; padding: 4px 10px; }
+/* Tick several rows, then Delete (Pranshu, 12/06/2026) - one plain line, no box. */
+.nx-dl-table .nx-dl-pick { width: 34px; padding-right: 0; }
+.nx-dl-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; vertical-align: middle; }
+.nx-dl-bulk { display: flex; align-items: center; gap: 12px; padding: 8px 10px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.nx-dl-bulk .secondary-btn { font-size: 12px; padding: 4px 12px; }
+.nx-dl-bulk-clear { background: none; border: none; padding: 0; font: inherit; font-weight: 500; color: var(--muted); cursor: pointer; }
+.nx-dl-bulk-clear:hover { color: var(--ink); }
 .nx-dl-status { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .nx-dl-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 .nx-dl-green { background: hsl(var(--color-green-solid)); }

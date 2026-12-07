@@ -25,7 +25,7 @@ const startOffer = vi.fn(() => Promise.resolve({ id: 'ev-offer', candidateId: 'c
 const previewOffer = vi.fn(() => Promise.resolve({ pdf: btoa('%PDF-1.4'), unfilled: [] }));
 URL.createObjectURL = vi.fn(() => 'blob:preview');
 URL.revokeObjectURL = vi.fn();
-const getDocTemplates = vi.fn(() => Promise.resolve([{ id: 'jd-1', name: 'Job Description', publishedVersion: 1 }]));
+const getDocTemplates = vi.fn(() => Promise.resolve([{ id: 'jd-1', name: 'Job Description', category: 'job_description', publishedVersion: 1 }]));
 const plainOptions = { roles: [{ id: 'jr-an', name: 'Analyst', department: 'Accounting', defaultManagerEmail: '', hasDuties: true, jdFile: '' }], departments: ['Accounting'] };
 const hiringOptions = vi.fn(() => Promise.resolve(plainOptions));
 const people = { current: [] };
@@ -169,6 +169,24 @@ describe('OfferModal - the job description after the letter', () => {
     next();
     expect(screen.queryByLabelText('Job Description')).toBeNull();
     expect(screen.getByText('Analyst JD.pdf')).toBeTruthy();
+    next();
+    fireEvent.change(screen.getByLabelText('Probation Period *'), { target: { value: '90 days' } });
+    await previewThenCreate();
+    await waitFor(() => expect(startOffer).toHaveBeenCalled());
+    expect(startOffer.mock.calls[0][1].inputs.jd_template_id).toBe('');
+  });
+
+  // Neil agreed, 12/06/2026: a role may take the job description off its offer.
+  it('a role that took the job description off asks for none and sends none', async () => {
+    startOffer.mockClear();
+    hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], hasDuties: false, jdInOffer: false, offerDocs: [] }] });
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Employee' }));
+    expect(await screen.findByText(/No job description goes out with this role's offers/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    expect(screen.queryByLabelText('Job Description')).toBeNull();
+    expect(screen.queryByText(/has no job description yet/)).toBeNull();
     next();
     fireEvent.change(screen.getByLabelText('Probation Period *'), { target: { value: '90 days' } });
     await previewThenCreate();
