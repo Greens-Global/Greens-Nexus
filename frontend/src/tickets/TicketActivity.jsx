@@ -52,12 +52,12 @@ function CreatedSnapshotCard({ snapshot, nameOf, companies, allDepts }) {
         <ClipboardList size={13} /> Original request (unedited)
       </div>
       <div style={{ marginBottom: snapshot.description ? 8 : 4 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Title</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim }}>Title</div>
         <div style={{ fontSize: 13, fontWeight: 600, color: NX.ink }}>{snapshot.subject || '-'}</div>
       </div>
       {hasRichText(snapshot.description) && (
         <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Description</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim }}>Description</div>
           <div className="nx-rich-body" style={{ fontSize: 13, color: NX.dim }}
             dangerouslySetInnerHTML={{ __html: richBodyHtml(snapshot.description, nameOf) }} />
         </div>
@@ -77,6 +77,38 @@ function CreatedSnapshotCard({ snapshot, nameOf, companies, allDepts }) {
   );
 }
 
+// The same permanent copy on the computer's ticket screen (12/05/2026), where
+// Activity sits in the details column: no box, one column, labels in words.
+function PlainSnapshot({ snapshot, nameOf, companies, allDepts }) {
+  const rows = [
+    ['Title', snapshot.subject || '-'],
+    ['Type', TICKET_TYPE_META[snapshot.type]?.label || snapshot.type || '-'],
+    ['Priority', PRIORITY_META[snapshot.priority]?.label || snapshot.priority || '-'],
+    ['Help With', snapshot.application || '-'],
+    ['Service Area', serviceAreaLabel(snapshot.serviceArea) || '-'],
+    ['Department', allDepts.find((d) => d.id === snapshot.hrDepartmentId)?.name || '-'],
+    ['Company', companies.find((c) => c.id === snapshot.companyId)?.name || '-'],
+    ...Object.keys(snapshot.typeFields || {}).map((k) => {
+      const f = auditFieldDef(snapshot.type, k);
+      return [f.label, readOnlyFieldValue(f, snapshot.typeFields[k], nameOf)];
+    }),
+  ];
+  return (
+    <div style={{ paddingLeft: 28, fontSize: 13, overflowWrap: 'anywhere' }}>
+      <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <ClipboardList size={13} aria-hidden="true" /> Original request (unedited)
+      </div>
+      {rows.map(([k, v]) => (
+        <div key={k} style={{ marginBottom: 3 }}><span style={{ color: NX.faint }}>{k}: </span><span style={{ color: NX.ink }}>{v}</span></div>
+      ))}
+      {hasRichText(snapshot.description) && (
+        <div className="nx-rich-body" style={{ marginTop: 6, color: NX.dim }}
+          dangerouslySetInnerHTML={{ __html: richBodyHtml(snapshot.description, nameOf) }} />
+      )}
+    </div>
+  );
+}
+
 // ── Activity log ─────────────────────────────────────────────────────────────
 // Server-side already drops the notification/auto-close "system" bookkeeping
 // (ticket_notify.py) before this ever sees it - what's left is exactly the
@@ -86,13 +118,15 @@ function CreatedSnapshotCard({ snapshot, nameOf, companies, allDepts }) {
 // attachments and approvals, each with a real actor and timestamp. The
 // "created" entry is the one exception - rendered as the original-submission
 // audit card above, not a one-line "created this ticket".
-function TicketActivity({ ticketId, nameOf, companies = [], allDepts = [] }) {
+// `plain` (the computer's ticket screen): rows parted by space, the time under
+// the line, an internal note said in words - no chip, no tinted box.
+function TicketActivity({ ticketId, nameOf, companies = [], allDepts = [], plain = false }) {
   const [rows, setRows] = useState(null);
   useEffect(() => { api.getTicketActivity(ticketId).then(setRows).catch(() => setRows([])); }, [ticketId]);
   if (rows === null) return <div style={{ padding: '6px 0' }}><SkeletonBlocks count={4} height={44} /></div>;
   if (rows.length === 0) return <div style={{ fontSize: 13, color: NX.faint, textAlign: 'center', padding: 16 }}>No activity yet.</div>;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: plain ? 12 : 10 }}>
       {rows.map((a) => {
         // A row logged before this snapshot existed just has the old plain
         // "created this ticket" text - shown as a normal line rather than a
@@ -119,6 +153,19 @@ function TicketActivity({ ticketId, nameOf, companies = [], allDepts = [] }) {
         // automatically (help topic: Printer or Scanner)".
         if (a.type === 'auto_assigned' || a.type === 'auto_assign_gap') {
           const gap = a.type === 'auto_assign_gap';
+          if (plain) {
+            return (
+              <div key={a.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
+                <span aria-hidden style={{ width: 20, display: 'grid', placeItems: 'center', flexShrink: 0, paddingTop: 2, color: gap ? NX.amber : NX.faint }}>
+                  {gap ? <AlertTriangle size={13} /> : <Zap size={13} />}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: gap ? NX.ink : NX.dim, fontWeight: gap ? 600 : 400 }}>{a.detail}</div>
+                  <div style={{ color: NX.faint, fontSize: 11 }}>{formatDateTime(a.at)}</div>
+                </div>
+              </div>
+            );
+          }
           return (
             <div key={a.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
               <span aria-hidden style={{ width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0,
@@ -127,6 +174,26 @@ function TicketActivity({ ticketId, nameOf, companies = [], allDepts = [] }) {
               </span>
               <span style={{ color: gap ? NX.amber : NX.dim, fontWeight: gap ? 600 : 400 }}>{a.detail}</span>
               <span style={{ color: NX.faint, marginLeft: 'auto', fontSize: 11, whiteSpace: 'nowrap' }}>{formatDateTime(a.at)}</span>
+            </div>
+          );
+        }
+        if (plain) {
+          const did = snapshot ? 'created this ticket' : comment ? (comment.internal ? 'added an internal note' : 'commented')
+            : removed ? `${removed.text || 'deleted a comment'}${removed.internal ? ' (internal)' : ''}` : a.detail;
+          return (
+            <div key={a.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
+                <Avatar email={a.actorId} name={nameOf(a.actorId)} size={20} />
+                <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <span style={{ color: NX.ink, fontWeight: 600 }}>{nameOf(a.actorId) || a.actorId || 'Someone'}</span>{' '}
+                  <span style={{ color: NX.dim }}>{did}</span>
+                  <div style={{ color: NX.faint, fontSize: 11 }}>{formatDateTime(a.at)}</div>
+                </div>
+              </div>
+              {snapshot && <PlainSnapshot snapshot={snapshot} nameOf={nameOf} companies={companies} allDepts={allDepts} />}
+              {comment && comment.preview && (
+                <div style={{ marginLeft: 28, fontSize: 13, color: NX.dim, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{comment.preview}</div>
+              )}
             </div>
           );
         }

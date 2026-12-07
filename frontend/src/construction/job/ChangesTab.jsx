@@ -142,7 +142,10 @@ function COCard({ co, data, me, onChanged, onEdit, canPrice }) {
       </div>
       {co.status === 'signed' && (
         <div style={quiet}>Signed {formatDateTime(co.signedAt, '')}: contract {money(co.contractBefore)} to {money(co.contractAfter)}
-          {co.finishBefore && co.finishAfter !== co.finishBefore ? `, target finish ${formatDate(co.finishBefore, '')} to ${formatDate(co.finishAfter, '')}` : ''}</div>
+          {co.finishBefore && co.finishAfter !== co.finishBefore ? `, target finish ${formatDate(co.finishBefore, '')} to ${formatDate(co.finishAfter, '')}` : ''}
+          {/* The signed copy is Nexus Sign's (12/05/2026): its own screen and its own gates decide who opens it. */}
+          {canPrice && co.esignRequestId && <>{'. '}<a href={`/files/documents-esign-requests?request=${encodeURIComponent(co.esignRequestId)}`} data-co-signed-copy style={{ color: 'hsl(var(--color-blue))' }}>Open the Signed Copy</a></>}
+        </div>
       )}
       {co.declineReason && ['declined', 'draft'].includes(co.status) && <div style={quiet}>{co.status === 'draft' ? 'Sent back' : 'Declined'}: {co.declineReason}</div>}
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}

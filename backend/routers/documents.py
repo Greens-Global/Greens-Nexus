@@ -476,6 +476,52 @@ def _library_party(p: HrSignParty) -> dict:
 _LIBRARY_SIGNING_ROLES = ("signer", "countersigner", "witness")
 
 
+def _stamp_about(db: Session, user: dict, out: list, docs: list, requests: dict) -> None:
+    """What each library row is ABOUT, as record refs (Neil, 12/05/2026 -
+    filing that follows the record), so the library can show "the papers of
+    this job / this person": a change order's envelope names its JOB, a
+    document or envelope with an employee names that PERSON. Each ref is
+    there only for someone who could open that record in its own module (the
+    job's walls, the curated People directory) - never a second access rule,
+    and a failure here never costs the list."""
+    try:
+        import record_kinds
+        from models import ConstructionChangeOrder, ConstructionProject
+        from routers import construction
+        emp_of = {f"sign:{r.id}": r.employee_id for r in requests.values() if r.employee_id}
+        emp_of.update({d.id: d.employee_id for d in docs if d.employee_id})
+        listed = {(p.get("email") or "").lower() for p in record_kinds._people(db, user)}
+        ids = set(emp_of.values())
+        person_ok = ({e.id for e in db.query(NexusEmployee).filter(NexusEmployee.id.in_(ids)).all()
+                      if (e.work_email or "").lower() in listed and record_kinds.split(f"person:{e.id}")[0]}
+                     if ids and listed else set())
+        cos = {r.id: r.link_id for r in requests.values() if (r.link_kind or "") == "change_order" and r.link_id}
+        job_of, jobs = {}, {}
+        if cos:
+            for co in db.query(ConstructionChangeOrder).filter(ConstructionChangeOrder.id.in_(set(cos.values()))).all():
+                if cos.get(co.esign_request_id or "") != co.id:
+                    continue                                   # only the envelope the change order itself sent
+                if co.project_id not in jobs:
+                    p = db.get(ConstructionProject, co.project_id)
+                    jobs[co.project_id] = p if (p is not None and not p.deleted_at
+                                                and construction._may_read(db, user, p)) else None
+                if jobs[co.project_id] is not None:
+                    job_of[co.esign_request_id] = jobs[co.project_id]
+        for row in out:
+            refs, name = [], ""
+            job = job_of.get(row.get("signRequestId") or "")
+            if job is not None:
+                refs.append(f"job:{job.id}")
+                name = job.name or ""
+            emp = emp_of.get(row["id"]) or emp_of.get(f"sign:{row.get('signRequestId') or ''}")
+            if emp in person_ok:
+                refs.append(f"person:{emp}")
+            if refs:
+                row["aboutRefs"], row["aboutName"] = refs, name
+    except Exception as e:   # noqa: BLE001
+        print(f"[documents] library about: {type(e).__name__}: {e}")
+
+
 @router.get("/library")
 def document_library(q: str = "", limit: int = 6,
                      user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -582,6 +628,7 @@ def document_library(q: str = "", limit: int = 6,
                     "company": company(r.entity_id, r.created_by),
                     "updatedAt": r.completed_at or r.created_at or "",
                     "linkKind": r.link_kind or "", **envelope_part(r)})
+    _stamp_about(db, user, out, docs, requests)
     out.sort(key=lambda x: x.get("updatedAt") or "", reverse=True)
     needle = (q or "").strip().lower()
     if needle:

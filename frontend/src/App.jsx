@@ -87,6 +87,7 @@ const PublicVerify        = lazy(() => import("./views/PublicVerify"));
 const PublicUnitFinder    = lazy(() => import("./views/PublicUnitFinder"));
 const PublicFindUnit      = lazy(() => import("./views/PublicFindUnit"));   // /find/<token>: one customer's unit + route (Oct 20)
 const PublicOutside       = lazy(() => import("./views/PublicOutside"));    // /outside/<token>: a construction outside link (11/11/2026)
+const ConnectAi           = lazy(() => import("./views/ConnectAi"));        // /connect-ai: Allow an AI app (Claude) to sign in to Nexus (12/07/2026)
 const ExternalActivate    = lazy(() => import("./views/ExternalActivate"));
 const PrivacyPolicy       = lazy(() => import("./views/PrivacyPolicy"));
 const TermsConditions     = lazy(() => import("./views/TermsConditions"));
@@ -547,7 +548,10 @@ const DEFAULT_SUBS = {
   // activeSub sync for that half).
   myhr:              "overview",
   timeclock:         "overview",   // the Clock tab is a widget on Overview (Oct 2)
-  "admin-console":   "companies",   // Settings opens on Companies (one tab, Oct 23 2026)
+  // Settings opens on its home: Companies on a computer, the list of subjects
+  // on a phone (AdminConsole resolveSub). "companies" here sent phones past
+  // their list, straight into Companies (12/05/2026).
+  "admin-console":   "settings",
   workflows:         "overview",    // Workflows opens on Overview (Oct 28 2026)
 };
 const getDefaultSub = view => DEFAULT_SUBS[view] ?? null;
@@ -670,6 +674,24 @@ export default function App() {
       <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
         <TermsConditions />
       </Suspense>
+    );
+  }
+  // Allow an AI app to sign in to Nexus (/connect-ai?req=..., 12/07/2026,
+  // routers/nexus_mcp_oauth.py). Signed in, but on its own - not the app
+  // shell: the person came from Claude's Connect button and goes back there.
+  if (parsePath().view === 'connect-ai') {
+    return (
+      <>
+        <AuthedGate>
+          <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
+            <ConnectAi />
+          </Suspense>
+        </AuthedGate>
+        <UnauthedGate>
+          <LoginPage />
+        </UnauthedGate>
+        {!_SKIP_MSAL_GATE && <AuthBusyFallback />}
+      </>
     );
   }
   return <MainApp />;
@@ -818,8 +840,11 @@ function MainApp() {
     // Team > Requests -> Dashboard > Approvals, Shifts (Neil, 11/04/2026; see parsePath).
     if (view === 'shifts' && sub === 'requests') { view = 'dashboard'; sub = 'approvals:shifts'; }
     if (view === 'dashboard' && sub === 'external-links') sub = 'links';
-    // Retired Nexus Access Manager -> Settings > Access (see parsePath).
-    if (view === 'admin') { view = 'admin-console'; sub = 'access'; }
+    // Retired Nexus Access Manager -> Settings > Access (see parsePath). A link
+    // that names its own place in Settings keeps it (12/05/2026: the server's
+    // "Open Settings" bells and company links send view 'admin' with a subject,
+    // and every one of them landed on People & Access).
+    if (view === 'admin') { view = 'admin-console'; sub = sub || 'access'; }
     // A module tab's obvious address ({ view: 'notes' } -> Dashboard > Notes, see parsePath).
     const tab = tabAddress(view, sub);
     if (tab) ({ view, sub } = tab);

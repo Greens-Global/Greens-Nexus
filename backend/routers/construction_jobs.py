@@ -489,10 +489,17 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
         created = False
     else:
         prop_id = t.property_asset_id or ""
+        place = t.property_name or ""
         if prop_id:
             prop = db.get(models.PropertyAsset, prop_id)
             if prop is None or not property_links.viewable(prop, user):
                 prop_id = ""
+            else:
+                # The property's own address and point (create_job fills them,
+                # construction_property.py) beat its name as a jobsite.
+                import construction_property
+                if construction_property.address_line(prop.payload or {}) or construction_property.point_of(prop.payload or {}):
+                    place = ""
         desc = (t.description or "").strip()
         req = (t.requester_email or "").lower()
         lines = [f"From ticket {t.code or ''}".strip() + (f", requested by {req}." if req else ".")]
@@ -506,7 +513,7 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
         job_dict = create_job(ProjectBody(
             id=body.id or None, name=(body.name or t.subject or "Work Order").strip()[:200],
             job_type="work_order", description="\n\n".join(lines)[:4000], property_id=prop_id,
-            address=t.property_name or "", worker_emails=body.worker_emails or None,
+            address=place, worker_emails=body.worker_emails or None,
             manager_emails=body.manager_emails or None, task_template_id=body.task_template_id or ""),
             user, db, company_id=company or None)
         job = db.get(models.ConstructionProject, job_dict["id"])
@@ -578,8 +585,17 @@ def job_equipment(job_id: str, user: dict = Depends(get_current_user), db: Sessi
         c = by_id.get(lk.ref_id)
         if c is not None:
             out.append({"linkId": lk.id, "linkedAt": lk.created_at, **_checkout_card(c, names)})
+    # Fleet and heavy equipment (Round Two item 7, construction_fleet.py).
+    import construction_fleet as fleet
+    flinks = fleet.live_links(db, job_id=p.id)
+    assets = {a.id: a for a in db.query(models.PropertyAsset).filter(
+        models.PropertyAsset.id.in_([lk.ref_id for lk in flinks] or [""])).all()}
+    tickets = fleet.open_tickets(db, list(assets))
+    fl = [fleet.card(db, lk, assets[lk.ref_id], tickets) for lk in flinks if lk.ref_id in assets]
+    may_link = _may_review(db, user, p)
     return {"equipment": out, "candidates": [_checkout_card(c, names) for c in held],
-            "canEdit": _may_log(db, user, p)}
+            "canEdit": _may_log(db, user, p), "fleet": fl, "canLinkFleet": may_link,
+            "fleetCandidates": fleet.candidates(db, user, p.id) if may_link else []}
 
 
 class EquipmentIn(BaseModel):
@@ -630,16 +646,82 @@ def link_equipment(job_id: str, body: EquipmentIn, user: dict = Depends(get_curr
 @router.post("/equipment-links/{link_id}/end")
 def end_equipment(link_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     lk = db.get(models.ConstructionJobLink, link_id)
-    if lk is None or lk.kind != "checkout":
+    if lk is None or lk.kind not in ("checkout", "fleet"):
         raise HTTPException(404, "Not found")
     p = _project(db, lk.project_id, user)
-    if not _may_log(db, user, p):
-        raise HTTPException(403, "You are not on this job.")
+    if not (_may_review(db, user, p) if lk.kind == "fleet" else _may_log(db, user, p)):
+        raise HTTPException(403, "Only a job manager takes a machine off the job." if lk.kind == "fleet"
+                            else "You are not on this job.")
     if not lk.ended_at:
         lk.ended_at = _now()
         lk.note = lk.note or "taken off the job"
         db.commit()
     return {"ok": True}
+
+
+class FleetIn(BaseModel):
+    id: Optional[str] = None        # made on the phone - a resend answers with the link
+    asset_id: str
+
+
+@router.post("/projects/{job_id}/fleet", status_code=201)
+def link_fleet(job_id: str, body: FleetIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db),
+               idem: Idem = Depends(idempotency)):
+    """Put a vehicle or a piece of heavy equipment from Asset Management on
+    the job (Round Two item 7). A job manager, picking from the assets they
+    can see; one live job per machine - moving it ends the old link."""
+    import construction_fleet as fleet
+    hit = idem.replay(db, user)
+    if hit is not None:
+        return hit
+    p = _project(db, job_id, user)
+    if not _may_review(db, user, p):
+        raise HTTPException(403, "Only a job manager puts a machine on the job.")
+    lk = fleet.link(db, user, p, body.asset_id, (body.id or "").strip())
+    a = db.get(models.PropertyAsset, lk.ref_id)
+    db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=p.id, entity_kind="project",
+                                       entity_id=p.id, type="equipment_linked", actor_email=_me(user), at=_now(),
+                                       detail=f"{(a.payload or {}).get('name') or a.name or 'equipment'} on the job"))
+    db.flush()
+    idem.remember(db, user, {"linkId": lk.id}, 201)
+    lost = idem.commit(db, user)
+    return lost if lost is not None else {"linkId": lk.id}
+
+
+class ReadingIn(BaseModel):
+    value: float
+    date: Optional[str] = None      # the day read; the jobsite's today when left out
+
+
+@router.post("/fleet-links/{link_id}/reading")
+def log_fleet_reading(link_id: str, body: ReadingIn, user: dict = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Log the machine's hours (or a vehicle's miles) from the job - anyone on
+    the job, the machine on it now (Neil, 12/04/2026). It becomes the
+    asset's own reading in Asset Management, nothing else on the asset."""
+    import construction_fleet as fleet
+    import construction_property
+    lk = db.get(models.ConstructionJobLink, link_id)
+    if lk is None or lk.kind != "fleet":
+        raise HTTPException(404, "Not found")
+    p = _project(db, lk.project_id, user)
+    if not _may_log(db, user, p):
+        raise HTTPException(403, "You are not on this job.")
+    if lk.ended_at:
+        raise HTTPException(409, "That machine is no longer on this job.")
+    if not (0 <= body.value < 10_000_000):
+        raise HTTPException(422, "Give the reading on the meter.")
+    day = (body.date or "").strip() or _jobsite_today(db, p).isoformat()
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(422, "The date must be a full date.")
+    out = fleet.log_reading(db, user, p, lk, float(body.value), day, construction_property._person(db, _me(user)))
+    db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=p.id, entity_kind="project", entity_id=p.id,
+                                       type="meter_reading", actor_email=_me(user), at=_now(),
+                                       detail=f"logged {out['reading']:g} {out['unit']} on the machine"))
+    db.commit()
+    return out
 
 
 # ── Field: crew, hours, forms, photos ────────────────────────────────────────
@@ -710,6 +792,37 @@ def job_photos(job_id: str, limit: int = 60, user: dict = Depends(get_current_us
 
 # ── The Overview's connected facts ───────────────────────────────────────────
 
+SITE_TICKETS_SHOWN = 8
+
+
+def _site_tickets(db: Session, user: dict, p, prop, skip: set) -> dict:
+    """Open tickets at the jobsite (Neil, 12/04/2026, plan Round Two -
+    Tickets): the open tickets at the job's property and its parcels, under
+    the ticket desk's own walls (tickets.ListScope - the company wall, and off
+    the desk only the tickets the caller is part of), so the Overview never
+    names a ticket the caller could not open. The job's own source tickets
+    are left out (their own card shows them). Most urgent first."""
+    import property_links
+    from sqlalchemy import func
+    from routers import tickets as TK
+    if prop is None or not property_links.viewable(prop, user):
+        return {"tickets": [], "total": 0}
+    ids = property_links.group_ids(db, prop, user)
+    T_ = models.TaskTicket
+    scope = TK.ListScope(db, user)
+    q = scope.apply(db.query(T_).filter(T_.property_asset_id.in_(ids or [""]),
+                                        ~func.coalesce(T_.status, "").in_(property_links.CLOSED_STATES)))
+    rows = [t for t in q.all() if t.id not in skip and not (getattr(t, "deleted_at", "") or "") and scope.admits(t)]
+    rank = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
+    rows.sort(key=lambda t: (rank.get(t.priority or "", 9), t.created_at or ""))
+    return {"tickets": [{"id": t.id, "code": t.code or "", "subject": t.subject or "",
+                         "status": "open" if (t.status or "") == "new" else (t.status or ""),
+                         "priority": t.priority or "", "assigneeEmail": (t.assignee_email or "").lower(),
+                         "equipmentAssetId": getattr(t, "equipment_asset_id", "") or ""}
+                        for t in rows[:SITE_TICKETS_SHOWN]],
+            "total": len(rows), "desk": scope.desk}
+
+
 @router.get("/projects/{job_id}/connected")
 def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """What the Job page's Overview shows beside the health row: the next
@@ -745,8 +858,9 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
         if t is not None:
             tickets.append(_ticket_card(db, t))
     prop = None
+    row = db.get(models.PropertyAsset, p.property_id) if p.property_id else None
+    site = _site_tickets(db, user, p, row, {t["id"] for t in tickets})
     if p.property_id:
-        row = db.get(models.PropertyAsset, p.property_id)
         if row is not None and property_links.viewable(row, user):
             pay = row.payload or {}
             prop = {"id": row.id, "name": property_links.display_name(row),
@@ -756,6 +870,7 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
     import construction_closeout
     inspections = construction_closeout.inspection_summary(db, p, today)
     names = _names(db, [c["email"] for c in crew["people"]] + [t.get("requesterEmail") for t in tickets]
+                   + [t["assigneeEmail"] for t in site["tickets"] if t["assigneeEmail"]]
                    + ([last.author_email] if last else []))
     for c in crew["people"]:
         c["name"] = names.get(c["email"], "")
@@ -773,6 +888,7 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
                     if last else None),
         "crew": crew,
         "tickets": tickets,
+        "siteTickets": site,
         "property": prop,
         "inspections": inspections,
         "names": names,
@@ -848,13 +964,11 @@ def job_for_task_project(task_project_id: str, user: dict = Depends(get_current_
     return {"job": {"id": job.id, "name": job.name, "jobType": construction_tasks.job_type_of(job)}}
 
 
-@router.get("/properties/{property_id}/jobs")
-def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """A property's jobs for its Asset Management page (read only): open
-    ones and the five most recent finished ones the caller may read. 404
-    for a property the caller may not see: a private one, or one outside
-    their Asset Management scope rows (nexus_access_scopes, the same reach
-    GET /property-assets/workspace applies)."""
+def _seen_property(db: Session, property_id: str, user: dict):
+    """The property, or 404 for one the caller may not see: a private one,
+    or one outside their Asset Management scope rows (nexus_access_scopes,
+    the same reach GET /property-assets/workspace applies). Returns
+    (property, allowed ids or None)."""
     import property_links
     prop = db.get(models.PropertyAsset, property_id)
     if prop is None or not property_links.viewable(prop, user):
@@ -862,18 +976,251 @@ def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: 
     allowed = auth.scoped_ids(user.get("email", ""), "property-asset", db)
     if allowed is not None and property_id not in allowed:
         raise HTTPException(404, "Property not found")
+    return prop, allowed
+
+
+@router.get("/properties/{property_id}/facts")
+def property_facts(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What Edit Job offers from the job's property (12/04/2026,
+    construction_property.py): its address and point, units, square feet and
+    ledger entity - each OFFERED ("Use the Property's 412"), never copied."""
+    import construction_property
+    prop, _ = _seen_property(db, property_id, user)
+    return construction_property.facts(prop)
+
+
+def _stage_context(db: Session, job_id: str, user: dict):
+    """(job, property) when the caller may be offered a stage move on this
+    job's property: a job manager who can see the property and holds Asset
+    Management's edit grant (its own save checks it again). Else None."""
+    p = _project(db, job_id, user)
+    if not _may_review(db, user, p) or not (p.property_id or "").strip():
+        return None
+    try:
+        prop, _ = _seen_property(db, p.property_id, user)
+        from routers import property_assets as pa
+        pa.require_asset_write(user=user, db=db)
+    except HTTPException:
+        return None
+    return p, prop
+
+
+@router.get("/projects/{job_id}/property-stage")
+def property_stage(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The stage move this job offers its property (Round Two item 5,
+    construction_property.stage_offer) - `offer` is null when there is none
+    or the caller may not make it."""
+    import construction_property
+    ctx = _stage_context(db, job_id, user)
+    return {"offer": construction_property.stage_offer(db, *ctx) if ctx else None}
+
+
+class StageBody(BaseModel):
+    action: str            # move | decline
+    suggest: str           # the move the person saw
+    stage: str = ""        # the stage they saw it from
+
+
+@router.post("/projects/{job_id}/property-stage")
+def decide_property_stage(job_id: str, body: StageBody, user: dict = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Move It (through Asset Management's own per-row save, as the caller)
+    or Not Now (kept on the job for this move). A move that is no longer the
+    one on offer is a 409 - the property changed since the screen read it."""
+    import construction_property as cprop
+    ctx = _stage_context(db, job_id, user)
+    if not ctx:
+        raise HTTPException(403, "Moving the property's stage needs edit access to Asset Management.")
+    p, prop = ctx
+    offer = cprop.stage_offer(db, p, prop)
+    if not offer or offer["suggest"] != body.suggest or offer["stage"] != (body.stage or "").strip():
+        raise HTTPException(409, "The property's stage has changed since this was offered - look again.")
+    if body.action == "decline":
+        db.add(models.ConstructionActivity(
+            id=uuid.uuid4().hex, project_id=p.id, entity_kind="project", entity_id=p.id, type="stage_declined",
+            actor_email=_me(user), at=datetime.now(timezone.utc).isoformat(),
+            detail=f"kept {offer['propertyName']} at {offer['stage'] or 'no stage'} (not {offer['suggest']})",
+            after={"from": offer["stage"], "to": offer["suggest"]}))
+        db.commit()
+        return {"offer": None}
+    if body.action != "move":
+        raise HTTPException(422, "action must be move or decline")
+    from routers import property_assets as pa
+    row, entry = cprop.stage_row(prop, offer["suggest"])
+    entry["user"] = cprop._person(db, _me(user))
+    entry["reason"] = f"Offered by Construction: {p.name or 'a job'}"
+    out = pa.post_changes(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])), db, user)
+    if prop.id in (out.get("conflicts") or []):
+        raise HTTPException(409, "Someone changed the property in Asset Management since - look again.")
+    refused = [r for r in out.get("refused") or [] if r.get("id") == prop.id]
+    if refused:
+        raise HTTPException(409, refused[0].get("message") or "Asset Management did not take the change.")
+    db.add(models.ConstructionActivity(
+        id=uuid.uuid4().hex, project_id=p.id, entity_kind="project", entity_id=p.id, type="stage_moved",
+        actor_email=_me(user), at=datetime.now(timezone.utc).isoformat(),
+        detail=f"moved {offer['propertyName']} from {offer['stage'] or 'no stage'} to {offer['suggest']}",
+        before={"stage": offer["stage"]}, after={"stage": offer["suggest"]}))
+    db.commit()
+    return {"offer": None, "stage": offer["suggest"]}
+
+
+@router.get("/projects/{job_id}/property-facts")
+def property_facts_offer(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The property's new units and building area this closed-out project
+    offers (plan item 9, construction_property.facts_offer) - null when there
+    is none or the caller may not make it (the stage move's own rule)."""
+    import construction_property
+    ctx = _stage_context(db, job_id, user)
+    return {"offer": construction_property.facts_offer(db, *ctx) if ctx else None}
+
+
+class FactsBody(BaseModel):
+    action: str                         # save | decline
+    units: Optional[int] = None         # the figures the person saves (may differ from the offer)
+    square_feet: Optional[int] = None
+
+
+@router.post("/projects/{job_id}/property-facts")
+def decide_property_facts(job_id: str, body: FactsBody, user: dict = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Save (Asset Management's own per-row save, as the caller, only the
+    parts on offer) or Not Now (kept on the job)."""
+    import construction_property as cprop
+    ctx = _stage_context(db, job_id, user)
+    if not ctx:
+        raise HTTPException(403, "Changing the property needs edit access to Asset Management.")
+    p, prop = ctx
+    offer = cprop.facts_offer(db, p, prop)
+    if not offer:
+        raise HTTPException(409, "There is nothing to offer the property now - look again.")
+
+    def note(kind: str, detail: str, after: dict):
+        db.add(models.ConstructionActivity(
+            id=uuid.uuid4().hex, project_id=p.id, entity_kind="project", entity_id=p.id, type=kind,
+            actor_email=_me(user), at=datetime.now(timezone.utc).isoformat(), detail=detail, after=after))
+
+    if body.action == "decline":
+        note("facts_declined", f"kept {offer['propertyName']}'s units and size as they are", {})
+        db.commit()
+        return {"offer": None}
+    if body.action != "save":
+        raise HTTPException(422, "action must be save or decline")
+    values = {}
+    for part, given in (("units", body.units), ("squareFeet", body.square_feet)):
+        if part not in offer or given is None:
+            continue
+        if not isinstance(given, int) or given < 0 or given > 100_000_000:
+            raise HTTPException(422, "Units and square feet are whole numbers.")
+        if given != offer[part]["now"]:
+            values[part] = given
+    if not values:
+        raise HTTPException(422, "Nothing changed - use Not Now to keep the property as it is.")
+    from routers import property_assets as pa
+    row, entry = cprop.facts_row(prop, values)
+    entry["user"] = cprop._person(db, _me(user))
+    entry["reason"] = f"From the job {p.name or ''} at close out".strip()
+    out = pa.post_changes(pa.Changes(properties=pa.RowOps(upsert=[row]), logs=pa.LogOps(append=[entry])), db, user)
+    if prop.id in (out.get("conflicts") or []):
+        raise HTTPException(409, "Someone changed the property in Asset Management since - look again.")
+    refused = [r for r in out.get("refused") or [] if r.get("id") == prop.id]
+    if refused:
+        raise HTTPException(409, refused[0].get("message") or "Asset Management did not take the change.")
+    note("facts_moved", "updated " + offer["propertyName"] + ": " + ", ".join(
+        f"{c['field']} {c['from'] or 'blank'} to {c['to']}" for c in entry["changes"]), {"values": values})
+    db.commit()
+    return {"offer": None, "saved": values}
+
+
+def _schedule_lines(db: Session, jobs: list, user: dict) -> dict:
+    """{job id: {nextMilestone, lateTasks}} for the property's Work rail
+    (12/04/2026, Tasks and Tickets plan): the job's next open milestone and
+    how many of its open tasks are past due on the jobsite's today - read
+    from the job's task project through Tasks' own visibility rule, so a
+    task the caller could not open is never counted."""
+    from routers.task_util import task_is_visible, visible_project_ids
+    out = {}
+    vis = None
+    for j in jobs:
+        tp = construction_tasks.task_project(db, j)
+        if tp is None:
+            continue
+        if vis is None:
+            vis = visible_project_ids(db, user)
+        today = _jobsite_today(db, j).isoformat()
+        rows = [t for t in construction_tasks.project_tasks(db, tp)
+                if not t.completed and task_is_visible(t, user, vis | ({tp.id} if _may_read(db, user, j) else set()))]
+        ms = sorted((t for t in rows if t.is_milestone and (t.due_on or "")[:10] >= today), key=lambda t: t.due_on or "")
+        out[j.id] = {"nextMilestone": {"title": ms[0].title or "", "dueOn": (ms[0].due_on or "")[:10]} if ms else None,
+                     "lateTasks": sum(1 for t in rows if (t.due_on or "")[:10] and (t.due_on or "")[:10] < today)}
+    return out
+
+
+@router.get("/properties/{property_id}/jobs")
+def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A property's jobs for its Asset Management page (read only): open
+    ones and the five most recent finished ones the caller may read. 404
+    for a property the caller may not see (_seen_property)."""
+    import property_links
+    prop, allowed = _seen_property(db, property_id, user)
     ids = set(property_links.group_ids(db, prop, user) or [property_id])
     if allowed is not None:
         ids = {i for i in ids if i in allowed} | {property_id}
     P = models.ConstructionProject
-    rows = [j for j in db.query(P).filter(P.property_id.in_(sorted(ids)), P.deleted_at == "").all()
+    # A vehicle or machine shows the job it is on (Round Two item 7).
+    import construction_fleet
+    on_ids = {lk.project_id for lk in construction_fleet.live_links(db, asset_id=property_id)}
+    rows = [j for j in db.query(P).filter((P.property_id.in_(sorted(ids))) | (P.id.in_(sorted(on_ids) or [""])),
+                                          P.deleted_at == "").all()
             if _may_read(db, user, j)]
     from routers.construction import health_for
     open_ = [j for j in rows if (j.status or "active") in ("active", "on_hold") and not j.archived]
     done = sorted([j for j in rows if j not in open_], key=lambda j: j.modified_at or "", reverse=True)[:5]
     health = health_for(db, open_)
-    return {"open": [project_to_dict(j, with_cost=False, db=db, health=health.get(j.id)) for j in open_],
+    sched = _schedule_lines(db, open_, user)
+    return {"open": [{**project_to_dict(j, with_cost=False, db=db, health=health.get(j.id)), **sched.get(j.id, {})}
+                     for j in open_],
             "recent": [project_to_dict(j, with_cost=False, db=db) for j in done]}
+
+
+@router.get("/properties/{property_id}/subs")
+def property_subs(property_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The subs who worked on this property's jobs, for its Vendors in Asset
+    Management (Neil, 12/04/2026, construction plan
+    https://claude.ai/artifact/42b1pfYfdYoDoRzycPSDBX) - READ ONLY. One row
+    per Intacct VENDORID: its trades, the jobs here it was on (on the job
+    now or not) and its papers' state by vendor_compliance's one rule.
+    Only jobs the caller may read count (a sub is read the way the job's
+    Subs tab reads it); the papers are kept on the Subs tab or the vendor's
+    Compliance tab in Accounting, never here. 404 for a property the caller
+    may not see (_seen_property)."""
+    import property_links
+    import vendor_compliance as vc
+    prop, allowed = _seen_property(db, property_id, user)
+    ids = set(property_links.group_ids(db, prop, user) or [property_id])
+    if allowed is not None:
+        ids = {i for i in ids if i in allowed} | {property_id}
+    P, L = models.ConstructionProject, models.ConstructionJobLink
+    jobs = {j.id: j for j in db.query(P).filter(P.property_id.in_(sorted(ids)), P.deleted_at == "").all()
+            if _may_read(db, user, j)}
+    links = db.query(L).filter(L.kind == "sub", L.project_id.in_(sorted(jobs) or [""])).all() if jobs else []
+    papers = {r.vendor_id: r for r in db.query(models.VendorCompliance)
+              .filter(models.VendorCompliance.vendor_id.in_(sorted({lk.ref_id for lk in links}) or [""])).all()}
+    today = construction_company.local_today(db, next(iter(jobs.values()), None))
+    by_vendor: dict = {}
+    for lk in sorted(links, key=lambda x: x.created_at or ""):
+        row = by_vendor.setdefault(lk.ref_id, {"vendorId": lk.ref_id, "trades": [], "jobs": []})
+        if (lk.note or "") and lk.note not in row["trades"]:
+            row["trades"].append(lk.note)
+        j = jobs[lk.project_id]
+        row["jobs"].append({"id": j.id, "name": j.name or "", "onJob": not (lk.ended_at or ""),
+                            "since": lk.created_at or "", "ended": lk.ended_at or ""})
+    out = []
+    for vid, row in by_vendor.items():
+        c = vc.to_dict(papers.get(vid), today, vid)
+        out.append({**row, "name": c["vendorName"] or vid,
+                    "compliance": {"state": c["state"], "issues": c["issues"]}})
+    out.sort(key=lambda r: (not any(j["onJob"] for j in r["jobs"]), r["name"].lower()))
+    return {"subs": out, "today": today.isoformat()}
 
 
 @router.get("/my-jobs")

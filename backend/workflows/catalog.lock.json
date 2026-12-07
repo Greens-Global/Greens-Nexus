@@ -2,6 +2,74 @@
   "actions": [
     {
       "adminOnly": false,
+      "key": "announcement.post",
+      "label": "Post An Announcement",
+      "module": "core",
+      "needsPerson": true,
+      "params": [
+        {
+          "default": null,
+          "hint": "",
+          "key": "title",
+          "label": "Title",
+          "max": 200,
+          "options": null,
+          "required": true,
+          "type": "template"
+        },
+        {
+          "default": null,
+          "hint": "",
+          "key": "body",
+          "label": "Message",
+          "max": 5000,
+          "options": null,
+          "required": true,
+          "type": "template"
+        },
+        {
+          "default": "company",
+          "hint": "",
+          "key": "audience",
+          "label": "Audience",
+          "max": null,
+          "options": [
+            {
+              "label": "Everyone",
+              "value": "company"
+            },
+            {
+              "label": "One Department",
+              "value": "department"
+            }
+          ],
+          "required": false,
+          "type": "select"
+        },
+        {
+          "default": null,
+          "hint": "Only when the audience is One Department",
+          "key": "department",
+          "label": "Department",
+          "max": null,
+          "options": "departments",
+          "required": false,
+          "type": "select"
+        },
+        {
+          "default": null,
+          "hint": "",
+          "key": "requires_ack",
+          "label": "Ask Each Person To Acknowledge It",
+          "max": null,
+          "options": null,
+          "required": false,
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "adminOnly": false,
       "key": "email",
       "label": "Send An Email",
       "module": "core",
@@ -95,6 +163,45 @@
           "options": null,
           "required": false,
           "type": "bool"
+        }
+      ]
+    },
+    {
+      "adminOnly": false,
+      "key": "form.ask",
+      "label": "Ask For A Form",
+      "module": "documents",
+      "needsPerson": true,
+      "params": [
+        {
+          "default": null,
+          "hint": "Live forms only",
+          "key": "form",
+          "label": "Form",
+          "max": null,
+          "options": "forms_live",
+          "required": true,
+          "type": "select"
+        },
+        {
+          "default": null,
+          "hint": "",
+          "key": "to",
+          "label": "Ask",
+          "max": null,
+          "options": null,
+          "required": true,
+          "type": "recipients"
+        },
+        {
+          "default": null,
+          "hint": "",
+          "key": "note",
+          "label": "Note",
+          "max": 500,
+          "options": null,
+          "required": false,
+          "type": "template"
         }
       ]
     },
@@ -322,6 +429,35 @@
           ],
           "required": false,
           "type": "select"
+        }
+      ]
+    },
+    {
+      "adminOnly": false,
+      "key": "item.assign",
+      "label": "Assign An Item",
+      "module": "items",
+      "needsPerson": true,
+      "params": [
+        {
+          "default": null,
+          "hint": "Permanent items nobody holds. One item goes to one person, so this step works once.",
+          "key": "item",
+          "label": "Item",
+          "max": null,
+          "options": "items_free",
+          "required": true,
+          "type": "select"
+        },
+        {
+          "default": null,
+          "hint": "The first person is the one it goes to",
+          "key": "to",
+          "label": "Assign To",
+          "max": null,
+          "options": null,
+          "required": true,
+          "type": "recipients"
         }
       ]
     },
@@ -1297,6 +1433,60 @@
       ]
     },
     {
+      "dates": [],
+      "fields": [
+        {
+          "key": "course",
+          "label": "Course",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "course_code",
+          "label": "Course Code",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "person",
+          "label": "Person",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "score",
+          "label": "Score",
+          "type": "number",
+          "visibility": "all"
+        },
+        {
+          "key": "passed",
+          "label": "Passed",
+          "type": "bool",
+          "visibility": "all"
+        },
+        {
+          "key": "completed_at",
+          "label": "Completed At",
+          "type": "datetime",
+          "visibility": "all"
+        }
+      ],
+      "key": "course_completion",
+      "label": "Course Completion",
+      "module": "kb",
+      "people": [
+        {
+          "key": "self",
+          "label": "Learner"
+        },
+        {
+          "key": "manager",
+          "label": "Manager"
+        }
+      ]
+    },
+    {
       "dates": [
         {
           "key": "log_date",
@@ -1658,6 +1848,136 @@
         {
           "key": "hr_contact",
           "label": "HR Contact"
+        }
+      ]
+    },
+    {
+      "dates": [],
+      "fields": [
+        {
+          "key": "title",
+          "label": "Document",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "options": [
+            {
+              "label": "Nexus Sign",
+              "value": ""
+            },
+            {
+              "label": "HR Packet",
+              "value": "life_event"
+            },
+            {
+              "label": "HR Letter",
+              "value": "hr_letter"
+            },
+            {
+              "label": "Federal Form",
+              "value": "federal_form"
+            },
+            {
+              "label": "Meal Waiver",
+              "value": "meal_waiver"
+            },
+            {
+              "label": "Policy",
+              "value": "kb_policy"
+            },
+            {
+              "label": "Change Order",
+              "value": "change_order"
+            },
+            {
+              "label": "Owner Sign-Off",
+              "value": "owner_signoff"
+            }
+          ],
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "options": [
+            {
+              "label": "Out for Signature",
+              "value": "pending"
+            },
+            {
+              "label": "Signed",
+              "value": "completed"
+            },
+            {
+              "label": "Declined",
+              "value": "declined"
+            },
+            {
+              "label": "Voided",
+              "value": "voided"
+            },
+            {
+              "label": "Expired",
+              "value": "expired"
+            }
+          ],
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "sender",
+          "label": "Sender",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "subject",
+          "label": "Person It Is About",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "signers",
+          "label": "Signers",
+          "type": "people",
+          "visibility": "all"
+        },
+        {
+          "key": "created_at",
+          "label": "Sent At",
+          "type": "datetime",
+          "visibility": "all"
+        },
+        {
+          "key": "completed_at",
+          "label": "Signed At",
+          "type": "datetime",
+          "visibility": "all"
+        }
+      ],
+      "key": "envelope",
+      "label": "Signed Document",
+      "module": "documents",
+      "people": [
+        {
+          "key": "self",
+          "label": "Person It Is About"
+        },
+        {
+          "key": "manager",
+          "label": "Manager"
+        },
+        {
+          "key": "sender",
+          "label": "Sender"
+        },
+        {
+          "key": "signers",
+          "label": "Signers"
         }
       ]
     },
@@ -3085,6 +3405,341 @@
         {
           "key": "manager",
           "label": "Manager"
+        }
+      ]
+    },
+    {
+      "dates": [],
+      "fields": [
+        {
+          "key": "item",
+          "label": "Item",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "quantity",
+          "label": "Quantity",
+          "type": "number",
+          "visibility": "all"
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "options": [
+            {
+              "label": "Pending Approval",
+              "value": "pending_manager"
+            },
+            {
+              "label": "Approved",
+              "value": "manager_approved"
+            },
+            {
+              "label": "Ordered",
+              "value": "ordered"
+            },
+            {
+              "label": "Fulfilled",
+              "value": "fulfilled"
+            },
+            {
+              "label": "Rejected",
+              "value": "rejected"
+            },
+            {
+              "label": "Allocated",
+              "value": "asset_allocated"
+            },
+            {
+              "label": "Return Initiated",
+              "value": "return_initiated"
+            },
+            {
+              "label": "Returned",
+              "value": "returned"
+            },
+            {
+              "label": "Asset Lost",
+              "value": "asset_lost"
+            }
+          ],
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "employee_email",
+          "label": "Requested For",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "employee_name",
+          "label": "Requested For (Name)",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "employee_dept",
+          "label": "Department",
+          "options": "departments",
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "company_id",
+          "label": "Company",
+          "options": "companies",
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "submitted_by_email",
+          "label": "Filed By",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "manager_name",
+          "label": "Decided By (Name)",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "rejection_reason",
+          "label": "Rejection Reason",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "allocator_email",
+          "label": "Buyer",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "created_at",
+          "label": "Requested At",
+          "type": "datetime",
+          "visibility": "all"
+        },
+        {
+          "key": "amount",
+          "label": "Expected Cost",
+          "type": "money",
+          "visibility": "all"
+        },
+        {
+          "key": "vendor_name",
+          "label": "Vendor",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "property_name",
+          "label": "Property",
+          "type": "text",
+          "visibility": "all"
+        }
+      ],
+      "key": "purchase_request",
+      "label": "Purchase Request",
+      "module": "items",
+      "people": [
+        {
+          "key": "self",
+          "label": "Requester"
+        },
+        {
+          "key": "manager",
+          "label": "Manager"
+        },
+        {
+          "key": "requested_by",
+          "label": "Filed By"
+        },
+        {
+          "key": "buyer",
+          "label": "Buyer"
+        }
+      ]
+    },
+    {
+      "dates": [
+        {
+          "key": "purchase_date",
+          "label": "Purchase Date",
+          "yearly": false
+        }
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Reimbursement",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "employee",
+          "label": "Person",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "employee_name",
+          "label": "Person Name",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "company",
+          "label": "Company",
+          "options": "companies",
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "item",
+          "label": "Item",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "category",
+          "label": "Category",
+          "options": [
+            {
+              "label": "Travel",
+              "value": "travel"
+            },
+            {
+              "label": "Meals",
+              "value": "meals"
+            },
+            {
+              "label": "Supplies",
+              "value": "supplies"
+            },
+            {
+              "label": "Software",
+              "value": "software"
+            },
+            {
+              "label": "Equipment",
+              "value": "equipment"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            }
+          ],
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "vendor",
+          "label": "Vendor",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "money",
+          "visibility": "all"
+        },
+        {
+          "key": "currency",
+          "label": "Currency",
+          "type": "text",
+          "visibility": "all"
+        },
+        {
+          "key": "purchase_date",
+          "label": "Purchase Date",
+          "type": "date",
+          "visibility": "all"
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "options": [
+            {
+              "label": "Waiting for Approval",
+              "value": "submitted"
+            },
+            {
+              "label": "With HR",
+              "value": "approver_approved"
+            },
+            {
+              "label": "Approved - To Pay",
+              "value": "hr_approved"
+            },
+            {
+              "label": "Paid",
+              "value": "paid"
+            },
+            {
+              "label": "Sent Back",
+              "value": "sent_back"
+            },
+            {
+              "label": "Rejected",
+              "value": "rejected"
+            },
+            {
+              "label": "Canceled",
+              "value": "canceled"
+            }
+          ],
+          "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "approver",
+          "label": "Approver",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "approved_by",
+          "label": "Approved By",
+          "type": "person",
+          "visibility": "all"
+        },
+        {
+          "key": "hr_by",
+          "label": "Approved By HR",
+          "type": "person",
+          "visibility": "all"
+        }
+      ],
+      "key": "reimbursement",
+      "label": "Reimbursement",
+      "module": "hr",
+      "people": [
+        {
+          "key": "self",
+          "label": "The Person"
+        },
+        {
+          "key": "manager",
+          "label": "Manager"
+        },
+        {
+          "key": "approver",
+          "label": "Approver"
+        },
+        {
+          "key": "hr_contact",
+          "label": "HR Contact"
         }
       ]
     },
@@ -4586,6 +5241,15 @@
       "volume": "normal"
     },
     {
+      "changes": [],
+      "entity": "course_completion",
+      "group": "Training",
+      "key": "course.completed",
+      "label": "Course Is Completed",
+      "module": "kb",
+      "volume": "normal"
+    },
+    {
       "changes": [
         "status"
       ],
@@ -4667,6 +5331,17 @@
       "key": "employee.status_changed",
       "label": "Person Status Changes",
       "module": "hr",
+      "volume": "normal"
+    },
+    {
+      "changes": [
+        "status"
+      ],
+      "entity": "envelope",
+      "group": "Nexus Sign",
+      "key": "envelope.signed",
+      "label": "Document Is Signed",
+      "module": "documents",
       "volume": "normal"
     },
     {
@@ -4926,6 +5601,28 @@
       "key": "punch.verified",
       "label": "Punch Item Is Verified",
       "module": "construction",
+      "volume": "normal"
+    },
+    {
+      "changes": [
+        "status"
+      ],
+      "entity": "purchase_request",
+      "group": "Purchase Requests",
+      "key": "purchase_request.decided",
+      "label": "Purchase Request Is Decided",
+      "module": "items",
+      "volume": "normal"
+    },
+    {
+      "changes": [
+        "status"
+      ],
+      "entity": "reimbursement",
+      "group": "Reimbursements",
+      "key": "reimbursement.decided",
+      "label": "Reimbursement Is Decided",
+      "module": "hr",
       "volume": "normal"
     },
     {

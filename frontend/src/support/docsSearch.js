@@ -149,7 +149,7 @@ export const SYNONYM_GROUPS = [
   ['daily log', 'site log', 'rfi', 'submittal', 'submittals', 'milestone', 'construction', 'field crew'],
   // Marketing
   ['review', 'reviews', 'reputation', 'google review', 'rating'],
-  ['ad', 'ads', 'advertising', 'ad budget', 'campaign', 'seo', 'leads'],
+  ['ad', 'ads', 'advertising', 'ad budget', 'campaign', 'leads'],
   // Monitoring
   ['monitoring', 'screenshot', 'screenshots', 'activity', 'tracking', 'enroll', 'enrolled computer'],
   // Misc problem words

@@ -14,6 +14,7 @@ import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, goView, fmtDate, fmtDateTime, pageUrl, copyText, typeMeta, plural, subFor } from '../lib';
 import { dialog } from '../../ui/dialog';
+import MentionedIn from '../../components/MentionedIn';
 
 const LANGS = { en: 'English', es: 'Español', hi: 'हिन्दी' };
 
@@ -337,6 +338,14 @@ export default function PageView({ id, me }) {
                   </div>
                 </section>
               )}
+              {/* One Record Reference (12/05/2026): notes, tasks and tickets that link here with [[. */}
+              <MentionedIn refKey={`kb:${page.id}`}
+                frame={(title, body) => (
+                  <section className="kb-card" aria-label="Mentioned In">
+                    <h3 className="kb-h3" style={{ marginBottom: 8 }}>{title}</h3>
+                    {body}
+                  </section>
+                )} />
               {page.used_in_courses.length > 0 && (
                 <section className="kb-card">
                   <h3 className="kb-h3" style={{ marginBottom: 8 }}>Used in Training</h3>

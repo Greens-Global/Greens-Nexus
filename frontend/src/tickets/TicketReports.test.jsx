@@ -53,7 +53,7 @@ vi.mock('../ui/dialog', () => ({ dialog: { alert: vi.fn(() => Promise.resolve())
 
 const { api } = await import('../api');
 const TicketReports = (await import('./TicketReports')).default;
-const { presetRange, fmtHours, weeklyHint } = await import('./ticketReportRange');
+const { presetRange, fmtHours, weeklyHint, reportWords } = await import('./ticketReportRange');
 const { dialog } = await import('../ui/dialog');
 
 beforeEach(() => {
@@ -172,6 +172,32 @@ describe('ticketReportRange', () => {
     expect(presetRange('this_quarter', mon)).toEqual(['2026-10-01', '2026-10-19']);
     expect(presetRange('last_week', new Date(2026, 9, 25))).toEqual(['2026-10-12', '2026-10-18']);   // a Sunday
   });
+  it('says the period in a sentence, never a grid of boxed figures (Neil, 11/17/2026)', async () => {
+    expect(reportWords({ created: 19, resolved: 2, openNow: 17, backlogChange: 17, breachedNow: 3 })).toEqual({
+      lead: '19 tickets came in and 2 were resolved.',
+      lines: [
+        { text: '17 are open now.', tone: '' },
+        { text: 'The backlog grew by 17.', tone: '' },
+        { text: '3 are past their SLA.', tone: 'late' },
+      ],
+    });
+    expect(reportWords({ created: 1, resolved: 1, openNow: 1, backlogChange: 0, breachedNow: 0 })).toEqual({
+      lead: '1 ticket came in and 1 was resolved.',
+      lines: [{ text: '1 is open now.', tone: '' }, { text: 'The backlog held level.', tone: '' }],
+    });
+    expect(reportWords({ created: 2, resolved: 5, openNow: 0, backlogChange: -3, breachedNow: 1 }).lines.slice(1)).toEqual([
+      { text: 'The backlog shrank by 3.', tone: 'good' }, { text: '1 is past its SLA.', tone: 'late' },
+    ]);
+    render(<TicketReports />);
+    await screen.findByText('Sam Patel');
+    const summary = screen.getByTestId('ticket-report-summary');
+    expect(summary.querySelector('h2').textContent).toMatch(/came in and .* resolved\.$/);
+    // No box around a figure: nothing in the summary carries a border radius.
+    expect([...summary.querySelectorAll('*')].some((el) => el.style.borderRadius)).toBe(false);
+    expect(within(summary).getByText('First Reply')).toBeTruthy();
+    expect(within(summary).getByText('Satisfaction')).toBeTruthy();
+  });
+
   it('words durations', () => {
     expect(fmtHours(null)).toBe('-');
     expect(fmtHours(2.5)).toBe('2h 30m');

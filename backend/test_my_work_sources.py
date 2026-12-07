@@ -111,7 +111,7 @@ class RegistryTests(unittest.TestCase):
                               "cta": "Review & Sign", "detail": ""})
 
     def test_the_shipped_sources_in_chip_order(self):
-        self.assertEqual([s.key for s in self._saved], ["tasks", "tickets", "todo", "timesheet", "training", "passwords"])
+        self.assertEqual([s.key for s in self._saved], ["tasks", "tickets", "todo", "timesheet", "training", "passwords", "dailylog"])
 
 
 class YoursToDoTests(unittest.TestCase):
@@ -288,3 +288,26 @@ class EndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DailyLogTests(unittest.TestCase):
+    """Yesterday's daily log (Construction Round Two, 12/04/2026): the morning
+    reminder's own rule (construction_field.owed_logs), one row per job."""
+
+    def setUp(self):
+        self.db = database.SessionLocal()
+        self.addCleanup(self.db.close)
+        S._daily_log_cache.invalidate()
+
+    def test_a_job_owed_a_log_is_a_row_opening_its_site_activity(self):
+        import construction_field
+        job = models.ConstructionProject(id="j9", name="Escondido Phase 2")
+        with mock.patch.object(construction_field, "owed_logs", return_value=[(job, "2026-11-12")]):
+            rows = S._daily_log(self.db, USER, ME, {})
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual((r["kind"], r["id"], r["title"], r["project"], r["dueOn"], r["cta"]),
+                         ("dailylog", "j9:2026-11-12", "File the Daily Log for 11/12/2026", "Escondido Phase 2",
+                          "2026-11-12", "File the Log"))
+        self.assertEqual(r["link"], {"view": "ops", "sub": "activity:j9"})
+        self.assertEqual(MW.bucket_of(r["dueOn"], TODAY), "overdue")

@@ -213,7 +213,7 @@ export default function TaskNotifySettings({ toastOk, toastErr }) {
                 {/* The two reminder numbers are the COMPANY DEFAULT: each
                     person can change their own in Email Settings (My Tasks).
                     This decides whether "Off" is one of their choices. */}
-                <Field label="Let People Turn Off Overdue Reminders" id="task-notify-overdue-off" hint="The reminder settings are everyone's default; each person can adjust their own in Tasks, Email Settings. When this is off, the least anyone can choose is once a week or only once.">
+                <Field label="Let People Turn Off Overdue Reminders" id="task-notify-overdue-off" hint="The reminder settings are everyone's default; each person can adjust their own under Profile > Task Emails. When this is off, the least anyone can choose is once a week or only once.">
                   <Toggle id="task-notify-overdue-off" label="Let People Turn Off Overdue Reminders" on={!!cfg.allowUserOverdueOff}
                     onChange={() => instant({ allowUserOverdueOff: !cfg.allowUserOverdueOff }, 'Overdue reminder choice')} />
                 </Field>

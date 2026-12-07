@@ -27,7 +27,7 @@
 // pattern as tickets/TicketsView.jsx and tasks/QuickCreateTask.jsx. There is no
 // getUserMedia video preview anywhere in this codebase and building one would
 // be worse: the OS camera app is faster, better, and already familiar.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera, Video, Mic, Paperclip, X, Send, AlertTriangle,
   RotateCcw, Square, Trash2, CheckCircle2, MapPin,
@@ -53,6 +53,33 @@ const DELAY_CAUSES = [
   ['weather', 'Weather'], ['inspection', 'Inspection'], ['material', 'Material'], ['labor', 'Labor'],
   ['owner', 'Owner or Client'], ['design', 'Design or RFI'], ['equipment', 'Equipment'], ['other', 'Other'],
 ];
+// The asset's own ticket composer (the desk's own filing) - the same door as
+// Report a Problem on the job's fleet row.
+const PropertyTicketComposer = lazy(() => import('../asset/components/maintenance/ticketMounts.jsx')
+  .then((m) => ({ default: m.PropertyTicketComposer })));
+
+// An Equipment delay offers Report It for a fleet machine on the job (Neil,
+// 12/04/2026, construction plan Round Two): it opens a ticket on that machine
+// through the asset's own composer - the delay line itself files nothing.
+function ReportMachine({ fleet, onReport }) {
+  const [pick, setPick] = useState(fleet[0]?.assetId || '');
+  const chosen = fleet.find((f) => f.assetId === pick) || fleet[0];
+  const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--accent-primary)', fontSize: 13, fontWeight: 600, fontFamily: 'inherit' };
+  return (
+    <div data-report-machine="" style={{ display: 'flex', alignItems: 'center', gap: 8, flexBasis: '100%', fontSize: 13, color: 'var(--text-secondary)' }}>
+      <span>Machine down?</span>
+      {fleet.length > 1 && (
+        <select className="form-input" aria-label="Which machine" value={pick} style={{ flex: '0 1 200px', padding: '4px 8px' }}
+          onChange={(e) => setPick(e.target.value)}>
+          {fleet.map((f) => <option key={f.assetId} value={f.assetId}>{f.name}</option>)}
+        </select>
+      )}
+      <button type="button" style={link} aria-label={`Report a problem with ${chosen.name}`}
+        onClick={() => onReport(chosen)}>{fleet.length > 1 ? 'Report It' : `Report It on ${chosen.name}`}</button>
+    </div>
+  );
+}
+
 const unanswered = (e) => !!e && (e.isNetworkError || !e.status);
 
 // What today's log was drafted from (construction_field.prefill) - shown, so
@@ -148,6 +175,17 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
     let live = true;
     Promise.resolve().then(() => api.getJobSubs?.(project.id))
       .then((d) => { if (live) setJobSubs(d?.subs || []); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [project.id]);
+  // The fleet machines on the job, for an Equipment delay's Report It. A
+  // phone with no signal simply does not offer it.
+  const [fleet, setFleet] = useState([]);
+  const [reporting, setReporting] = useState(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.getJobEquipment?.(project.id))
+      .then((d) => { if (live) setFleet((d?.fleet || []).filter((f) => f.assetId)); })
       .catch(() => {});
     return () => { live = false; };
   }, [project.id]);
@@ -579,8 +617,14 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
                   onChange={(e) => setDelays((x) => x.map((y, j) => (j === i ? { ...y, note: e.target.value } : y)))} />
                 <button type="button" className="secondary-btn" aria-label="Remove this delay" style={{ padding: 8 }}
                   onClick={() => setDelays((x) => x.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
+                {d.cause === 'equipment' && fleet.length > 0 && <ReportMachine fleet={fleet} onReport={setReporting} />}
               </div>
             ))}
+            {reporting && (
+              <Suspense fallback={null}>
+                <PropertyTicketComposer property={{ id: reporting.assetId, name: reporting.name }} onClose={() => setReporting(null)} />
+              </Suspense>
+            )}
           </div>
 
           {/* Subs on site (Round Two, 11/05/2026): one line per subcontractor -

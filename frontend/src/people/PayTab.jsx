@@ -412,7 +412,7 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
             </div>
           )}
           {stubs.length === 0
-            ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>{readOnly ? 'None uploaded.' : 'None uploaded. The employee sees these under My HR.'}</div>
+            ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>{readOnly ? 'None uploaded.' : 'None uploaded. The employee sees these under Workday.'}</div>
             : stubs.map(s => (
               <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--line)' }}>
                 <FileText size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />

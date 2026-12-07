@@ -35,6 +35,38 @@ export function useProperties() {
   return list;
 }
 
+// What the job's property knows (12/04/2026, backend/construction_property.py):
+// { address, latitude, longitude, units, squareFeet, entityCode } - OFFERED on
+// Edit Job, never copied by itself. null while loading or with no property.
+export function usePropertyFacts(propertyId) {
+  const [state, setState] = useState({ id: '', facts: null });
+  useEffect(() => {
+    let live = true;
+    if (!propertyId) return undefined;
+    Promise.resolve()
+      .then(() => api.getPropertyFacts?.(propertyId))
+      .then((r) => { if (live) setState({ id: propertyId, facts: r || null }); })
+      .catch(() => { if (live) setState({ id: propertyId, facts: null }); });
+    return () => { live = false; };
+  }, [propertyId]);
+  return propertyId && state.id === propertyId ? state.facts : null;
+}
+
+/** The property facts Edit Job may offer for this draft: each only when the
+ *  property has it and the job says something else. */
+export function propertyOffers(facts, draft) {
+  if (!facts) return {};
+  const out = {};
+  const n = (v) => Math.round(Number(v) || 0);
+  const hasPoint = Number.isFinite(facts.latitude) && Number.isFinite(facts.longitude);
+  if ((facts.address || hasPoint) && !String(draft.address || '').trim() && !(Number(draft.latitude) && Number(draft.longitude))) {
+    out.place = { address: facts.address || '', latitude: hasPoint ? facts.latitude.toFixed(6) : '', longitude: hasPoint ? facts.longitude.toFixed(6) : '' };
+  }
+  if (n(facts.units) > 0 && n(draft.units) !== n(facts.units)) out.units = n(facts.units);
+  if (n(facts.squareFeet) > 0 && n(draft.squareFeet) !== n(facts.squareFeet)) out.squareFeet = n(facts.squareFeet);
+  return out;
+}
+
 export const savedOf = (p) => ({
   name: p.name || '',
   jobType: p.jobType || 'project',

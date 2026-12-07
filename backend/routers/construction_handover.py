@@ -613,13 +613,45 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
             asset_write = True
         except HTTPException:
             asset_write = False
+    # Start a Preventive Schedule (Round Two, Tickets - 12/04/2026): the
+    # property's own schedule form, for whoever keeps its maintenance
+    # (property_tickets._require_manage - the asset manager, Asset Management
+    # editors, administrators). Its occurrences file tickets by the daily scan.
+    can_schedule = False
+    if prop is not None:
+        try:
+            from routers import property_assets as pa
+            from routers import property_tickets as ptk
+            pa.require_asset_read(user=user, db=db)
+            ptk._require_manage(db, user, prop.id)
+            can_schedule = True
+        except HTTPException:
+            can_schedule = False
     items = {}
     ids = [r.item_id for r in recs if r.item_id]
     if ids:
         items = {i.id: i.name for i in db.query(models.Item).filter(models.Item.id.in_(ids)).all()}
+    # The follow-up task made for a record (Make a Task), with its title and
+    # whether it is done - read from Tasks, never copied onto the record.
+    tids = [(r.written or {}).get("followTask", {}).get("id") for r in recs]
+    tids = [t for t in tids if t]
+    tasks = ({t.id: {"id": t.id, "title": t.title or "", "completed": bool(t.completed)}
+              for t in db.query(models.Task).filter(models.Task.id.in_(tids), models.Task.deleted_at == "").all()}
+             if tids else {})
+    sids = [(r.written or {}).get("schedule", {}).get("id") for r in recs]
+    sids = [x for x in sids if x]
+    M = models.PropertyMaintenanceService
+    import maintenance_services
+    schedules = ({s.id: {"id": s.id, "subject": (s.template or {}).get("subject") or "", "active": bool(s.active),
+                         "label": maintenance_services.schedule_label(s)}
+                  for s in db.query(M).filter(M.id.in_(sids)).all()} if sids else {})
     return {
         "checklist": cx.checklist(db, p),
-        "records": [{**cx.record_to_dict(r), "itemName": items.get(r.item_id, "")} for r in recs],
+        "records": [{**cx.record_to_dict(r), "itemName": items.get(r.item_id, ""),
+                     "followTask": tasks.get((r.written or {}).get("followTask", {}).get("id") or ""),
+                     "schedule": schedules.get((r.written or {}).get("schedule", {}).get("id") or "")} for r in recs],
+        "canSchedule": can_schedule,
+        "taskProjectId": getattr(p, "task_project_id", "") or "",
         "closeout": dict(p.closeout or {}),
         "property": ({"id": prop.id, "name": property_links.display_name(prop), "canWrite": asset_write}
                      if prop is not None and property_links.viewable(prop, user) else None),
@@ -702,6 +734,10 @@ def add_closeout_record(job_id: str, body: RecordBody, user: dict = Depends(get_
     db.add(r)
     _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="created",
                   actor_email=_me(user), detail=f"added a {r.kind} to the closeout")
+    if r.kind in ("permit", "inspection"):   # one list, the property's (Round Two item 6, construction_permits.py)
+        import construction_permits
+        construction_permits.sync(db, user, p, r)
+        r = db.get(models.ConstructionCloseoutRecord, r.id) or r
     return _finish(idem, db, user, cx.record_to_dict(r), 201)
 
 
@@ -726,6 +762,72 @@ def update_closeout_record(record_id: str, body: RecordBody, user: dict = Depend
     r.modified_at = cx.now()
     if r.kind == "inspection" and (r.result or "") == "failed" and was != "failed":
         cx.failed_bell(db, p, r, _me(user))
+    if r.kind in ("permit", "inspection"):
+        import construction_permits
+        construction_permits.sync(db, user, p, r)
+        r = db.get(models.ConstructionCloseoutRecord, r.id) or r
+    db.commit()
+    return cx.record_to_dict(r)
+
+
+class FollowTaskBody(BaseModel):
+    task_id: str
+
+
+@router.post("/closeout/records/{record_id}/follow-task")
+def link_follow_task(record_id: str, body: FollowTaskBody, user: dict = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """A failed inspection, or a permit that failed or partly passed, is
+    waiting on us (Neil, 12/04/2026, plan Round Two - Tasks): Make a Task
+    opens New Task's one door in the job's own task project, and the task it
+    made is kept on the record so the row says it and opens it. Offered,
+    never automatic: nothing here makes a task."""
+    r, p = _record(db, record_id, user)
+    if r.kind not in ("permit", "inspection"):
+        raise HTTPException(422, "Only a permit or an inspection takes a follow-up task here.")
+    t = db.get(models.Task, (body.task_id or "").strip())
+    tp = (getattr(p, "task_project_id", "") or "").strip()
+    if t is None or (t.deleted_at or "") or not tp or (t.project_id or "") != tp:
+        raise HTTPException(422, "Pick a task in this job's schedule.")
+    w = dict(r.written or {})
+    w["followTask"] = {"id": t.id, "at": cx.now(), "by": _me(user)}
+    r.written = w
+    r.modified_at = cx.now()
+    _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="follow_task",
+                  actor_email=_me(user), detail=f"made a task for the {r.kind}: {t.title or ''}".strip())
+    db.commit()
+    return cx.record_to_dict(r)
+
+
+class ScheduleLinkBody(BaseModel):
+    service_id: str
+
+
+SCHEDULE_KINDS = ("warranty", "document")
+
+
+@router.post("/closeout/records/{record_id}/schedule")
+def link_schedule(record_id: str, body: ScheduleLinkBody, user: dict = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """A warranty or an as-built / O&M document handed over with upkeep that
+    repeats (filters, a roof check, a gate operator's service): Start a
+    Preventive Schedule opens the PROPERTY's own schedule form (Asset
+    Management's, its own rule for who may) and the schedule it made is kept
+    on the record so the row says it. Offered, never made by itself; its
+    occurrences file tickets through the same daily scan as every schedule."""
+    r, p = _record(db, record_id, user)
+    if r.kind not in SCHEDULE_KINDS:
+        raise HTTPException(422, "Only a warranty or a document takes a preventive schedule here.")
+    s = db.get(models.PropertyMaintenanceService, (body.service_id or "").strip())
+    if s is None or not p.property_id or (s.property_asset_id or "") != p.property_id:
+        raise HTTPException(422, "Pick a schedule on this job's property.")
+    w = dict(r.written or {})
+    w["schedule"] = {"id": s.id, "at": cx.now(), "by": _me(user)}
+    r.written = w
+    r.modified_at = cx.now()
+    _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="schedule_started",
+                  actor_email=_me(user),
+                  detail=f"started a preventive schedule for the {r.kind}: {(s.template or {}).get('subject') or ''}".strip())
     db.commit()
     return cx.record_to_dict(r)
 
@@ -738,6 +840,9 @@ def remove_closeout_record(record_id: str, user: dict = Depends(get_current_user
     if (r.written or {}).get("asset"):
         raise HTTPException(409, "This record is already in Asset Management - it stays there.")
     r.deleted_at = cx.now()
+    if r.kind in ("permit", "inspection") and (r.written or {}).get("permitList", {}).get("id"):
+        import construction_permits   # its row leaves the property too
+        construction_permits.sync(db, user, p, r, remove=True)
     db.commit()
 
 
@@ -769,6 +874,9 @@ def close_out(job_id: str, body: CloseBody = None, user: dict = Depends(get_curr
         if was != "complete":
             _emit(db, "job.status_changed", p, user, changes={"status": (was, "complete")})
         _emit(db, "job.closed_out", p, user, extra={"records": len(recs)})
+        import construction_property
+        construction_property.log_closed_out(db, p, _me(user), sum(   # rows this close out wrote, not ones already there
+            1 for r in recs if (r.written or {}).get("asset") and not (r.written or {})["asset"].get("already")))
     db.commit()
     return {"closeout": dict(p.closeout or {}), "status": p.status,
             "records": [cx.record_to_dict(r) for r in recs]}

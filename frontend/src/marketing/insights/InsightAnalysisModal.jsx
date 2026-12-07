@@ -2,7 +2,7 @@ import Modal from '../shared/Modal'
 import { formatDate } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
 import { C } from '../theme'
-import { SEVERITY_COLOR, priorityLine } from './severity'
+import { findingColor, priorityLine } from './severity'
 
 const body = { fontSize: FS.read, color: C.gray700, lineHeight: 1.5, margin: '0 0 12px' }
 const h = { fontSize: FS.title, fontWeight: 600, color: C.gray900, margin: '20px 0 6px' }
@@ -12,7 +12,7 @@ const h = { fontSize: FS.title, fontWeight: 600, color: C.gray900, margin: '20px
 export default function InsightAnalysisModal({ insight, onClose }) {
   return (
     <Modal title={insight.title} onClose={onClose} width="max-w-lg">
-      <div style={{ fontSize: FS.label, fontWeight: 500, color: SEVERITY_COLOR[insight.severity], marginBottom: 12 }}>{priorityLine(insight)}</div>
+      <div style={{ fontSize: FS.label, fontWeight: 500, color: findingColor(insight), marginBottom: 12 }}>{priorityLine(insight)}</div>
       <p style={body}>{insight.whatHappened}</p>
       <p style={body}><span style={{ fontWeight: 600, color: C.gray900 }}>Why: </span>{insight.why}</p>
       <p style={body}><span style={{ fontWeight: 600, color: C.gray900 }}>Impact: </span>{insight.impact}</p>
@@ -32,7 +32,7 @@ export default function InsightAnalysisModal({ insight, onClose }) {
         </p>
       )}
 
-      <p style={{ fontSize: FS.meta, color: C.gray500, margin: 0 }}>Generated {formatDate(insight.generatedAt.slice(0, 10))}</p>
+      <p style={{ fontSize: FS.meta, color: C.gray500, margin: 0 }}>Generated {formatDate(insight.generatedAt)}</p>
     </Modal>
   )
 }

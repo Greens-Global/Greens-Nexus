@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Search, ChevronLeft } from 'lucide-react'
-import Modal from './Modal'
+import Modal from '../shared/Modal'
 import { GOOGLE_CHANNELS } from './NewCampaignModal'
 import { FACILITIES } from '../shared/facilities'
-import { formatNumber } from './utils'
+import { formatNumber } from '../shared/utils'
+import { FS } from '../../lib/typeScale'
+import { statusColor } from './format'
 import { C } from '../theme'
 
 const STATUSES = ['Active', 'Paused', 'Completed']
@@ -22,7 +24,7 @@ export default function EditCampaignModal({ campaigns, initialCampaignId, onClos
   const [facility, setFacility] = useState(selected?.facility ?? FACILITIES[0])
   const [channel, setChannel] = useState(selected?.platform ?? channels[0])
   const [status, setStatus] = useState(selected?.status ?? 'Active')
-  const [budget, setBudget] = useState(String(selected?.spend ?? 0))
+  const [budget, setBudget] = useState(String(selected?.budget ?? 0))
   const [error, setError] = useState('')
 
   function selectCampaign(c) {
@@ -31,23 +33,24 @@ export default function EditCampaignModal({ campaigns, initialCampaignId, onClos
     setFacility(c.facility)
     setChannel(c.platform)
     setStatus(c.status)
-    setBudget(String(c.spend))
+    setBudget(String(c.budget ?? 0))
   }
 
   function save() {
     if (!selected || !name.trim()) return
-    const spend = Number(budget)
-    if (Number.isNaN(spend) || spend < 0) {
-      setError('Budget must be a positive number.')
+    // The campaign's budget - never its spend, which only Google reports.
+    const value = Number(budget)
+    if (Number.isNaN(value) || value < 0) {
+      setError('Budget must be zero or more.')
       return
     }
-    onSave(selected.id, { name: name.trim(), facility, platform: channel, status, spend })
+    onSave(selected.id, { name: name.trim(), facility, platform: channel, status, budget: value })
     onClose()
   }
   function handleSave(e) { e.preventDefault(); save() }
   const dirty = !!selected && (name !== (selected.name ?? '') || facility !== (selected.facility ?? FACILITIES[0])
     || channel !== (selected.platform ?? channels[0]) || status !== (selected.status ?? 'Active')
-    || budget !== String(selected.spend ?? 0))
+    || budget !== String(selected.budget ?? 0))
 
   const filtered = query.trim() ? campaigns.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())) : campaigns
 
@@ -78,23 +81,7 @@ export default function EditCampaignModal({ campaigns, initialCampaignId, onClos
                   <div style={{ fontSize: 13, fontWeight: 500, color: C.gray900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</div>
                   <div style={{ fontSize: 12, color: C.gray400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.facility}</div>
                 </div>
-                <span
-                  style={{
-                    flexShrink: 0,
-                    marginLeft: 8,
-                    padding: '2px 8px',
-                    borderRadius: 6,
-                    fontSize: 11,
-                    fontWeight: 500,
-                    ...(c.status === 'Active'
-                      ? { background: C.gray900, color: C.white }
-                      : c.status === 'Paused'
-                      ? { background: C.gray100, color: C.gray500 }
-                      : { background: C.blue50, color: C.blue600 }),
-                  }}
-                >
-                  {c.status}
-                </span>
+                <span style={{ flexShrink: 0, marginLeft: 8, fontSize: FS.label, color: statusColor(c.status) }}>{c.status}</span>
               </button>
             ))}
             {filtered.length === 0 && <div style={{ textAlign: 'center', color: C.gray400, fontSize: 13, padding: '24px 0' }}>No campaigns match your search.</div>}
@@ -113,7 +100,7 @@ export default function EditCampaignModal({ campaigns, initialCampaignId, onClos
         onMouseLeave={(e) => (e.currentTarget.style.color = C.gray500)}
       >
         <ChevronLeft size={13} />
-        Choose a different campaign
+        Choose a Different Campaign
       </button>
 
       <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -171,26 +158,15 @@ export default function EditCampaignModal({ campaigns, initialCampaignId, onClos
           </div>
         </div>
         <div>
-          <label style={labelStyle}>Budget ($)</label>
+          <label style={labelStyle}>Budget</label>
           <input type="number" min={0} step="0.01" value={budget} onChange={(e) => setBudget(e.target.value)} style={fieldStyle} />
         </div>
         {error && <div style={{ fontSize: 13, color: C.red500 }}>{error}</div>}
 
-        <div style={{ borderRadius: 8, background: C.gray50, border: '1px solid ' + C.gray100, padding: 12, display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 8, fontSize: 12 }}>
-          <div>
-            <div style={{ color: C.gray400 }}>Clicks</div>
-            <div style={{ fontWeight: 500, color: C.gray700 }}>{formatNumber(selected.clicks)}</div>
-          </div>
-          <div>
-            <div style={{ color: C.gray400 }}>Conversions</div>
-            <div style={{ fontWeight: 500, color: C.gray700 }}>{formatNumber(selected.conversions)}</div>
-          </div>
-          <div>
-            <div style={{ color: C.gray400 }}>Impressions</div>
-            <div style={{ fontWeight: 500, color: C.gray700 }}>{formatNumber(selected.impressions)}</div>
-          </div>
-        </div>
-        <p style={{ fontSize: 11, color: C.gray400, marginTop: -8 }}>Clicks, conversions, and impressions are tracked automatically and can't be edited.</p>
+        <p style={{ fontSize: FS.body, color: C.gray500, margin: 0 }}>
+          {formatNumber(selected.clicks)} clicks - {formatNumber(selected.conversions)} conversions - {formatNumber(selected.impressions)} impressions.
+          {' '}These are tracked automatically and can't be edited.
+        </p>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
           <button

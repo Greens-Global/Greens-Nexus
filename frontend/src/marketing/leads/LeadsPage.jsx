@@ -65,7 +65,7 @@ function LeadRow({ row, stale, onOpen }) {
   )
 }
 
-export default function LeadsPage({ onNavigate, alerts, insights, onClearAlert }) {
+export default function LeadsPage({ onNavigate }) {
   const properties = useProperties()
   const [property, setProperty] = useState(ALL_PROPERTIES)
   const [view, setView] = useState('open')
@@ -99,7 +99,7 @@ export default function LeadsPage({ onNavigate, alerts, insights, onClearAlert }
   return (
     <div>
       <div style={{ marginBottom: 16 }}>
-        <MarketingTabBar active="leads" onNavigate={onNavigate} alerts={alerts} insights={insights} onClearAlert={onClearAlert} />
+        <MarketingTabBar active="leads" onNavigate={onNavigate} />
         <p style={{ fontSize: FS.body, color: C.gray500, marginTop: 16, maxWidth: 720 }}>
           The leads in Cubby. Add, update and convert them in Cubby - this list follows within 15 minutes.
         </p>

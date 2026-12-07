@@ -313,10 +313,20 @@ def _day_bounds(from_: str, to: str) -> tuple:
 @router.get("/entries")
 def list_entries(template: str = "", site: str = "", status: str = "", from_: str = Query("", alias="from"),
                  to: str = "", person: str = "", page: int = 1,
+                 ticket: str = "", asset: str = "", project: str = "",
                  user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Entries within the caller's reach, newest first, 50 a page."""
+    """Entries within the caller's reach, newest first, 50 a page.
+    `ticket` / `asset` / `project` narrow to the entries LINKED to that
+    record (12/05/2026 - a record shows its form entries); the reach rule is
+    unchanged, so this never lists an entry the caller could not already see."""
     reach = form_audience.viewer_reach(db, user)
     q = db.query(DocFormEntry).filter(DocFormEntry.deleted_at == "")
+    if ticket:
+        q = q.filter(DocFormEntry.linked_ticket_id == ticket.strip()[:80])
+    if asset:
+        q = q.filter(DocFormEntry.linked_asset_id == asset.strip()[:80])
+    if project:
+        q = q.filter(DocFormEntry.linked_project_id == project.strip()[:64])
     if template:
         q = q.filter(DocFormEntry.template_id == template)
     if site:

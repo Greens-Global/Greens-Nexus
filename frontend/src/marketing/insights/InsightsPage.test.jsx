@@ -16,6 +16,7 @@ vi.mock('recharts', async () => {
 import { api } from '../../api';
 import InsightsPage from './InsightsPage';
 import { ALL_PROPERTIES } from '../shared/facilities';
+import { formatDate } from '../../lib/datetime';
 
 const blank = { leads: 0, moveIns: 0, spend: 0, clicks: 0, conversions: 0, calls: 0, directions: 0, websiteClicks: 0 };
 const report = {
@@ -30,8 +31,19 @@ const report = {
 
 const props = {
   liveRange: { start: '2026-11-01', end: '2026-11-30' }, onLiveRangeChange: () => {},
-  property: ALL_PROPERTIES, onPropertyChange: vi.fn(), onNavigate: () => {}, alerts: [], insights: [], onClearAlert: () => {},
-  action: null, onClearAction: () => {},
+  property: ALL_PROPERTIES, onPropertyChange: vi.fn(), onNavigate: () => {}, action: null, onClearAction: () => {},
+  sources: { gbp: null, ads: null, monthlyBudget: 0 },
+};
+const leadSummary = {
+  connected: true, today: '2026-12-03', from: '2026-12-01', prevFrom: '2026-11-01', prevTo: '2026-11-03',
+  leads: { current: 10, previous: 20 }, moveIns: { current: 2, previous: 5 }, spend: { current: 300, previous: 200 },
+  propertyDays: 90, propertyRows: [{ name: 'Greens Murrieta', leads: 6, moveIns: 14 }],
+  staleNew: { count: 2, oldestDays: 9, days: 3 },
+};
+const gbp = {
+  connected: true, reviewCount: 120, unreplied: 0, lowStarUnreplied: 0, overdueUnreplied: 0,
+  rating: { current: 4.1, previous: 4.5 }, positivePct: { current: 80, previous: 80 },
+  recentPositiveTexts: [], recentNegativeTexts: [], platformRatings: [], stalePhotoLocations: [],
 };
 
 beforeEach(() => {
@@ -62,20 +74,54 @@ describe('InsightsPage', () => {
     expect(props.onPropertyChange).toHaveBeenCalledWith('Greens Murrieta');
   });
 
-  it('the Analyst lists findings as rows, priority in words, and opens one in full', async () => {
+  it('Findings list rows from the connected sources, priority in words, and open one in full', async () => {
     api.getMarketingInsights.mockResolvedValue(report);
-    const finding = {
-      id: 'review-rating', severity: 'High', category: 'Risk', title: 'Rating Slipped', summary: 'The rating fell to 4.1.',
-      whatHappened: 'Three 1-star reviews this month.', why: 'Gate trouble.', impact: 'Fewer calls.', actions: ['Reply to each review'],
-      metrics: [{ label: 'Rating', value: '4.1' }], generatedAt: '2026-12-03T10:00:00Z',
-    };
-    render(<InsightsPage {...props} insights={[finding]} />);
-    expect(await screen.findByText('1 finding - 1 high')).toBeTruthy();
-    expect(screen.getByText('High Priority - Risk')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Read More' }));
+    render(<InsightsPage {...props} sources={{ gbp, ads: null, monthlyBudget: 0 }} />);
+    expect(await screen.findByRole('heading', { name: 'Findings' })).toBeTruthy();
+    expect(screen.getByText('Review Rating Dropped to 4.1★')).toBeTruthy();
+    expect(screen.getByText('High Priority - Reputation')).toBeTruthy();
+    expect(screen.getByText('From connected sources only, all properties. Reviews: the Google rating against the start of this month.')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Read More' })[0]);
     expect(await screen.findByText('Recommended Actions')).toBeTruthy();
-    expect(screen.getByText('Rating: 4.1')).toBeTruthy();
-    expect(screen.getByText('Generated 12/03/2026')).toBeTruthy();
+    expect(screen.getByText(`Generated ${formatDate(new Date())}`)).toBeTruthy();
+    expect(screen.queryByText(/Analyst/)).toBeNull();
+  });
+
+  it('with nothing connected, Findings say so and never show a sample finding', async () => {
+    const empty = { ...report, totals: { ...blank }, prevTotals: { ...blank }, sources: [], properties: [], status: { cubby: false, ads: false, gbp: false } };
+    api.getMarketingInsights.mockResolvedValue(empty);
+    render(<InsightsPage {...props} />);
+    expect(await screen.findByText('Nothing to report yet. Findings appear here once Cubby, Google Ads or Business Profile have figures.')).toBeTruthy();
+    expect(screen.queryByText(/Leads Are Up|Leads are up|Website traffic|NPS|keyword/i)).toBeNull();
+  });
+
+  it('Cubby leads: this month so far against the same days of last month, and leads still New - never a property gap', async () => {
+    api.getMarketingInsights.mockResolvedValue(report);
+    render(<InsightsPage {...props} sources={{ leadSummary }} />);
+    expect(await screen.findByText('Leads Are Down 50%')).toBeTruthy();
+    expect(screen.getByText('2 Leads Still New in Cubby')).toBeTruthy();
+    expect(screen.getByText('From connected sources only, all properties. Leads: this month so far (12/01/2026 - 12/03/2026) against the same days of November.')).toBeTruthy();
+    expect(screen.queryByText(/Converting Far Below|Ad Spend per Lead Is/)).toBeNull();   // no gap rule; cost per lead needs Google Ads
+  });
+
+  it('connected but nothing moved says so plainly', async () => {
+    api.getMarketingInsights.mockResolvedValue(report);
+    render(<InsightsPage {...props} sources={{ leadSummary: { ...leadSummary, leads: { current: 20, previous: 20 }, staleNew: { count: 0, oldestDays: 0, days: 3 } } }} />);
+    expect(await screen.findByText(/Nothing notable to report/)).toBeTruthy();
+  });
+
+  it('no lead sources never prints NaN%', async () => {
+    api.getMarketingInsights.mockResolvedValue({ ...report, sources: [{ source: 'Website', leads: 0 }] });
+    render(<InsightsPage {...props} />);
+    expect(await screen.findByText('Website')).toBeTruthy();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+  });
+
+  it('while the Cubby lead summary loads, Findings are a skeleton, never "nothing notable"', () => {
+    api.getMarketingInsights.mockReturnValue(new Promise(() => {}));
+    render(<InsightsPage {...props} sources={{ leadsLoading: true }} />);
+    expect(screen.getByRole('heading', { name: 'Findings' })).toBeTruthy();
+    expect(screen.queryByText(/Nothing notable|Nothing to report/)).toBeNull();
   });
 
   it('a failed load says so with Retry', async () => {
@@ -84,5 +130,16 @@ describe('InsightsPage', () => {
     expect(await screen.findByText(/Server is down/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(await screen.findByText(/40 leads - 12 move-ins/)).toBeTruthy();
+  });
+
+  it('a failed lead summary says the Cubby figures could not load, with Retry', async () => {
+    const retryLeads = vi.fn();
+    api.getMarketingInsights.mockResolvedValue(report);
+    render(<InsightsPage {...props} sources={{ gbp, leadsFailed: true, retryLeads }} />);
+    expect(await screen.findByText('The Cubby figures could not load, so leads are left out.', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/Nothing notable/)).toBeNull();
+    expect(screen.queryByText(/Leads: this month/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retryLeads).toHaveBeenCalled();
   });
 });

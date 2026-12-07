@@ -38,6 +38,11 @@ describe('ProgramTable', () => {
     expect(screen.getByText('No log in 2 days')).toBeTruthy();
   });
 
+  it('says No Property in the Health cell for a job not linked to one', () => {
+    render(<ProgramTable projects={[{ ...job, health: { ...job.health, noProperty: true } }]} onOpen={() => {}} />);
+    expect(screen.getByText('No Property')).toBeTruthy();
+  });
+
   it('shows money in whole dollars with ten columns at most', () => {
     const flags = { j1: { budget: 2450000.5, actual: 1210000, forecast: 2610000 } };
     const { container } = render(<ProgramTable projects={[job]} flags={flags} onOpen={() => {}} />);

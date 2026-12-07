@@ -269,8 +269,11 @@ const SHOW_AS = [
   { key: 'list', label: 'List', Icon: ListIcon },
   { key: 'board', label: 'Board', Icon: Columns3 },
 ];
+// `rowsAs` / `setRowsAs` (Neil, 12/05/2026): on Mine and Unassigned the list
+// reads as people and sentences ('moves'); this is the way back to the table.
+// Undefined on every other queue, where the row is not drawn.
 function ViewMenu({ view, setView, groupBy, setGroupBy, columns, hidden, toggleHidden, cols, showColumns = false,
-  layout = undefined, setLayout = undefined }) {
+  layout = undefined, setLayout = undefined, rowsAs = undefined, setRowsAs = undefined }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef(null);
   const sectionLabel = { padding: '8px 12px 4px', fontSize: 12, fontWeight: 600, color: NX.dim };
@@ -314,6 +317,16 @@ function ViewMenu({ view, setView, groupBy, setGroupBy, columns, hidden, toggleH
                 Open Tickets in a Side Pane
               </label>
               <div style={{ padding: '0 6px', fontSize: 12, color: NX.faint }}>A row opens beside the list; ↑ ↓ step through the queue.</div>
+              {rowsAs !== undefined && setRowsAs && (
+                <>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '5px 6px', marginTop: 4, boxSizing: 'border-box', borderRadius: 6, cursor: 'pointer', fontSize: 13, color: NX.ink }}>
+                    <input type="checkbox" checked={rowsAs === 'table'}
+                      onChange={(e) => setRowsAs(e.target.checked ? 'table' : 'moves')} />
+                    Show This Queue as a Table
+                  </label>
+                  <div style={{ padding: '0 6px', fontSize: 12, color: NX.faint }}>Columns, sorting and bulk changes, in place of the grouped list.</div>
+                </>
+              )}
             </div>
           </>
         )}

@@ -18,7 +18,7 @@
 
 /**
  * @param {object} ctx
- * @param {(k: string) => void} ctx.setQueue   open a queue tab (needs_reply / unassigned / …)
+ * @param {(k: string) => void} ctx.setQueue   open a queue tab (mine / unassigned / …)
  * @param {(k: string) => void} ctx.setView    switch the List / Board / Reports view
  * @param {boolean}             ctx.isMobile   phone layout (toolbar is hidden, Create is the floating +)
  */
@@ -26,9 +26,16 @@ export function buildTicketTourSteps({ setQueue, setView, isMobile }) {
   const steps = [
     {
       target: 'ticket-scope',
-      before: () => { setQueue('needs_reply'); setView('list'); },
-      title: 'Every tab is a queue',
-      body: 'Needs Reply is where a day starts - tickets waiting on an answer from the desk. Unassigned has nobody on it yet; Mine is what you are working. The rest are the same tickets cut other ways, and a view you save becomes a tab too.',
+      before: () => { setQueue('mine'); setView('list'); },
+      title: 'Mine is where a day starts',
+      body: 'Mine sorts your tickets by whose move it is. Your Move needs you now; In Progress is yours with the clock running; Waiting is with someone else and comes back to Your Move by itself on its day. Unassigned has nobody on it yet. The rest are the same tickets cut other ways, and a view you save becomes a queue too.',
+    },
+    {
+      // What is different from the desk people learned (12/05/2026) - said
+      // once, plainly, so nobody goes looking for a button that moved.
+      target: null,
+      title: 'What Changed',
+      body: 'Mine opens first and leads the bar; Needs Reply and every other queue are still here. A ticket has no Done button any more - each change saves as you make it, with Undo. A ticket you set to waiting comes back to Your Move after two business days unless you pick another day, and nothing is ever closed for you.',
     },
     {
       target: 'ticket-views',
@@ -54,16 +61,16 @@ export function buildTicketTourSteps({ setQueue, setView, isMobile }) {
       before: () => setView('list'),
       title: 'Working a ticket',
       body: isMobile
-        ? 'Tap a card to open the full thread, attachments and history. Search sits under the tabs, and the filter button in the bar below narrows and sorts the list. Finished tickets live under Done, out of the way.'
-        : 'Click a row - or press ↓ and Enter - to open the full thread, attachments and history; Previous and Next step through the queue from inside it. Click Status / Priority right in the list to change it without opening anything. The View menu can open tickets in a side pane beside the list instead of over it. Finished tickets live under Done, out of the way.',
+        ? 'Tap a ticket to open it. The line under its title says whose move it is and what happens next, the conversation is the page and the reply box is always at the foot. Send and Wait hands it to the requester with the day it comes back; Send and Resolve finishes it. Search sits under the tabs, and the filter button in the bar below narrows the list.'
+        : 'Click a row - or press ↓ and Enter - to open it. The line under its title says whose move it is and what happens next, the conversation is the page and the reply box is always there. Send and Wait hands it to the requester with the day it comes back; Send and Resolve finishes it. Every field saves as you change it. R replies, N adds a note, E resolves and ? lists every key. The View menu can open tickets in a side pane beside the list instead of over it.',
     },
   ];
 
   steps.push({
     target: 'ticket-scope',
-    before: () => { setQueue('needs_reply'); setView('list'); },
+    before: () => { setQueue('mine'); setView('list'); },
     title: 'That is the tour',
-    body: 'Day to day you will be in Needs Reply, Unassigned or Mine, working tickets straight from the list. You can run this again any time from the profile menu\'s Tour row.',
+    body: 'Day to day you will be in Mine, working down Your Move, with Unassigned beside it for what nobody has picked up. You can run this again any time from the profile menu\'s Tour row.',
   });
 
   // `when` is ours, not GuidedTour's - strip it so the component only ever

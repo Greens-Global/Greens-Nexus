@@ -1,10 +1,10 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Link2 } from 'lucide-react'
 import GoogleAdsHeader from './GoogleAdsHeader'
-import KpiCards from './KpiCards'
+import AdsSummary from './AdsSummary'
 import PerformanceChart from './PerformanceChart'
 import TopCampaignsCard from './TopCampaignsCard'
-import DonutCard from './DonutCard'
+import DonutCard from '../shared/DonutCard'
 import GeoPerformanceCard from './GeoPerformanceCard'
 import KeywordPerformanceCard from './KeywordPerformanceCard'
 import NewCampaignModal from './NewCampaignModal'
@@ -14,16 +14,19 @@ import MetricDetailModal from './MetricDetailModal'
 import CampaignFacilitiesModal from './CampaignFacilitiesModal'
 import { filterRange, sumTotals, propertyBreakdownInRange } from './aggregate'
 import { geoRows, initialCampaigns, keywordRows, dailyMetrics } from './data'
-import { downloadCSV, formatCurrency, formatDateLabel, formatNumber, formatPercent, getPreviousPeriod, thisMonth, todayISO } from './utils'
+import { downloadCSV, formatDateLabel, formatNumber, formatPercent, getPreviousPeriod, thisMonth, todayISO } from '../shared/utils'
+import { AdsCurrency, formatMoney } from './format'
 import { useAdsReport, useAdsStatus, ADS_BAR, announceAdsChange } from './useAds'
 import { ALL_PROPERTIES, FACILITIES } from '../shared/facilities'
 import { MarketingLive } from '../shared/liveContext'
+import { SHOW_SAMPLES } from '../shared/samples'
 import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import MarketingTabBar from '../shared/MarketingTabBar'
 import GbpConnectionBar, { Notice } from '../gbp/GbpConnectionBar'
 import { useGbpPermissions } from '../gbp/useGbp'
 import { SkeletonBlocks } from '../../components/AsyncState'
 import { formatDate, formatDateTime } from '../../lib/datetime'
+import { FS } from '../../lib/typeScale'
 import { C } from '../theme'
 
 const STATUS_COLORS = {
@@ -45,13 +48,13 @@ function scaleRows(rows, share) {
   }))
 }
 
-const COMPARISON_COLUMNS = [
-  { key: 'spend', label: 'Spend', value: (r) => r.spend, format: (r) => formatCurrency(r.spend) },
-  { key: 'budget', label: 'Monthly Budget', value: (r) => r.budget, format: (r) => formatCurrency(r.budget) },
+const comparisonColumns = (money) => [
+  { key: 'spend', label: 'Spend', value: (r) => r.spend, format: (r) => money(r.spend) },
+  { key: 'budget', label: 'Monthly Budget', value: (r) => r.budget, format: (r) => money(r.budget) },
   { key: 'clicks', label: 'Clicks', value: (r) => r.clicks, format: (r) => formatNumber(r.clicks) },
   { key: 'conversions', label: 'Conversions', value: (r) => r.conversions, format: (r) => formatNumber(r.conversions), highlight: true },
   { key: 'ctr', label: 'CTR', value: (r) => r.ctr, format: (r) => formatPercent(r.ctr) },
-  { key: 'costPerConv', label: 'Cost/Conv', value: (r) => r.costPerConv, format: (r) => formatCurrency(r.costPerConv) },
+  { key: 'costPerConv', label: 'Cost/Conv', value: (r) => r.costPerConv, format: (r) => money(r.costPerConv) },
 ]
 
 const PLATFORM_LABEL = 'Google Ads'
@@ -61,20 +64,26 @@ const linkBtn = {
   border: '1px solid ' + C.gray200, fontSize: 13, fontWeight: 500, color: C.gray700, background: C.white, textDecoration: 'none',
 }
 
+const quiet = { fontSize: FS.body, color: C.gray500, margin: '0 0 12px' }
+
 // Google Ads tab. Connected to Google Ads -> the real figures (read-only:
-// campaigns are created and changed in Google Ads). Not connected (or no
-// Marketing grant) -> the sample page, with the connection bar saying so.
+// campaigns are created and changed in Google Ads). Not connected, no
+// Marketing grant or a failed status call -> the sample page on dev and
+// local only (shared/samples.js, Neil 12/02/2026); everywhere else the
+// connection bar and one plain line, never a made-up figure.
 export default function GoogleAdsPage(props) {
   const ads = useAdsStatus()
   const [reloadKey, setReloadKey] = useState(0)
   const reload = () => setReloadKey((k) => k + 1)
-  const bar = <GbpConnectionBar gbp={ads} config={ADS_BAR} onSynced={reload} />
+  // `samples`: the bar says "Sample figures - ..." on dev, the plain
+  // not-connected state on production (gbp/GbpConnectionBar).
+  const bar = <GbpConnectionBar gbp={ads} config={ADS_BAR} onSynced={reload} samples={SHOW_SAMPLES} />
 
   if (ads.loading) {
     return (
       <div>
         <div style={{ marginBottom: 20 }}>
-          <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} alerts={props.alerts} insights={props.insights} onClearAlert={props.onClearAlert} />
+          <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} />
         </div>
         <SkeletonBlocks count={3} height={120} />
       </div>
@@ -83,7 +92,17 @@ export default function GoogleAdsPage(props) {
   if (ads.status?.connected) {
     return <LiveGoogleAds {...props} bar={bar} status={ads.status} reloadKey={reloadKey} onMapped={() => { reload(); ads.refresh(); announceAdsChange() }} />
   }
-  return <SampleGoogleAds {...props} bar={bar} />
+  if (SHOW_SAMPLES) return <SampleGoogleAds {...props} bar={bar} />
+  // Production: the bar says it once - not connected (and who connects it),
+  // no grant, or the status error.
+  return (
+    <div>
+      <div style={{ marginBottom: 20 }}>
+        <MarketingTabBar active="google-ads" onNavigate={props.onNavigate} />
+      </div>
+      {bar}
+    </div>
+  )
 }
 
 function SampleGoogleAds(props) {
@@ -156,6 +175,7 @@ function SampleGoogleAds(props) {
       comparisonRows={comparisonRows}
       budgets={monthlyBudgetByProperty}
       onToggleStatus={toggleStatus}
+      sample
       onCreateCampaign={(c) => setCampaigns((prev) => [c, ...prev])}
       onUpdateCampaign={(id, updates) => setCampaigns((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)))}
     />
@@ -218,18 +238,19 @@ function LiveGoogleAds(props) {
     </>
   )
 
+  // Never the old range's figures under a new range's label: a failed load
+  // says so (with Retry), and a load under way is the skeleton.
   let body = null
-  if (loading && !data) body = <SkeletonBlocks count={3} height={120} />
-  else if (error && !data) {
+  if (error) {
     body = <Notice kind="error">{error} <button onClick={reload} style={{ ...linkBtn, padding: '2px 8px', marginLeft: 6 }}>Retry</button></Notice>
-  } else if (!data?.firstDate) {
-    body = <Notice kind="info">No figures have synced from Google Ads yet. They appear after the first sync finishes.</Notice>
+  } else if (loading || !data) body = <SkeletonBlocks count={3} height={120} />
+  else if (!data.firstDate) {
+    body = <p style={quiet}>No figures have synced from Google Ads yet. They appear after the first sync finishes.</p>
   }
 
   return (
     <AdsView
       {...props}
-      live
       range={range}
       properties={properties}
       onRangeChange={onLiveRangeChange}
@@ -245,6 +266,7 @@ function LiveGoogleAds(props) {
       keywordRows={data?.keywordRows || []}
       comparisonRows={comparisonRows}
       budgets={savedBudgets || {}}
+      currency={data?.currency}
     />
   )
 }
@@ -255,15 +277,11 @@ function AdsView({
   property,
   onPropertyChange,
   onNavigate,
-  alerts,
-  insights,
-  onClearAlert,
-  onChangeMonthlyBudget,
   onSaveBudgets,
   action,
   onClearAction,
   bar,
-  live = false,
+  sample = false,
   properties = FACILITIES,
   dates,
   liveBar = null,
@@ -280,26 +298,24 @@ function AdsView({
   onToggleStatus,
   onCreateCampaign,
   onUpdateCampaign,
+  currency = 'USD',
 }) {
   const [showNewCampaign, setShowNewCampaign] = useState(false)
   const [showEditCampaign, setShowEditCampaign] = useState(false)
   const [showSetBudget, setShowSetBudget] = useState(false)
   const [compareSelection, setCompareSelection] = useState(null)
   const [selectedMetric, setSelectedMetric] = useState(null)
-  const [readOnlyNotice, setReadOnlyNotice] = useState(false)
+  const money = (n, digits) => formatMoney(n, currency, digits)
 
   useEffect(() => {
-    if (action === 'create-campaign' || action === 'edit-campaign') {
-      // Nexus only reads Google Ads - campaigns change in Google Ads itself.
-      if (live) setReadOnlyNotice(true)
-      else if (action === 'create-campaign') setShowNewCampaign(true)
-      else setShowEditCampaign(true)
-      onClearAction?.()
-    } else if (action === 'set-budget') {
-      setShowSetBudget(true)
-      onClearAction?.()
-    }
-  }, [action, onClearAction, live])
+    if (!action) return
+    // Campaigns are made and changed in Google Ads itself; only the sample
+    // page plays them out on screen. The live page ignores those actions.
+    if (action === 'set-budget') setShowSetBudget(true)
+    else if (action === 'create-campaign' && sample) setShowNewCampaign(true)
+    else if (action === 'edit-campaign' && sample) setShowEditCampaign(true)
+    onClearAction?.()
+  }, [action, onClearAction, sample])
 
   const comparisonRowsWithBudget = useMemo(
     () => comparisonRows.map((r) => ({ ...r, budget: activeBudgetByProperty[r.name] ?? 0 })),
@@ -311,7 +327,7 @@ function AdsView({
 
   // Monthly budget usage is always measured against the current calendar
   // month to date, independent of whatever range the user has selected -
-  // same convention as the account-wide budget alert in shared/alerts.
+  // same convention as the server's monthly budget bell (google_ads.py).
   const monthlyBudget =
     property === ALL_PROPERTIES
       ? Object.values(activeBudgetByProperty).reduce((a, b) => a + b, 0)
@@ -336,13 +352,13 @@ function AdsView({
       [`Property: ${property}`],
       [],
       ['Metric', 'Value'],
-      ['Total Spend', formatCurrency(totals.spend)],
+      ['Total Spend', money(totals.spend)],
       ['Impressions', formatNumber(totals.impressions)],
       ['Clicks', formatNumber(totals.clicks)],
       ['Conversions', formatNumber(totals.conversions)],
       ['CTR', formatPercent(totals.ctr)],
-      ['Cost / Conversion', formatCurrency(totals.costPerConv)],
-      ['Avg. CPC', formatCurrency(totals.avgCpc)],
+      ['Cost Per Conversion', money(totals.costPerConv)],
+      ['Cost Per Click', money(totals.avgCpc)],
       [],
       ['Campaign', 'Platform', 'Facility', 'Spend', 'Clicks', 'Conversions', 'Status'],
       ...campaigns.map((c) => [c.name, c.platform, c.facility, c.spend.toFixed(2), c.clicks, c.conversions, c.status]),
@@ -351,7 +367,7 @@ function AdsView({
   }
 
   return (
-    <div>
+    <AdsCurrency.Provider value={currency || 'USD'}>
       <GoogleAdsHeader
         range={range}
         onRangeChange={onRangeChange}
@@ -361,26 +377,18 @@ function AdsView({
         onDownload={downloadReport}
         onCompare={setCompareSelection}
         onNavigate={onNavigate}
-        alerts={alerts}
-        insights={insights}
-        onClearAlert={onClearAlert}
         monthlyBudget={monthlyBudget}
         monthSpend={monthSpend}
+        onSetBudget={onSaveBudgets ? () => setShowSetBudget(true) : undefined}
         dates={dates}
       />
 
       {bar}
       {liveBar}
-      {readOnlyNotice && (
-        <Notice kind="info" onClose={() => setReadOnlyNotice(false)}>
-          Campaigns are created, edited and paused in Google Ads - Nexus reads the figures from it.{' '}
-          <a href={GOOGLE_ADS_URL} target="_blank" rel="noreferrer" style={{ color: 'inherit', fontWeight: 600 }}>Open Google Ads</a>
-        </Notice>
-      )}
 
       {body || (
         <>
-          <KpiCards
+          <AdsSummary
             current={totals}
             previous={prevTotals}
             previousRange={previousRange}
@@ -435,7 +443,6 @@ function AdsView({
         <SetBudgetModal
           facilities={properties}
           googleBudgetByProperty={activeBudgetByProperty}
-          onChangeGoogleBudget={onChangeMonthlyBudget}
           onSaveAll={onSaveBudgets}
           onClose={() => setShowSetBudget(false)}
         />
@@ -445,7 +452,7 @@ function AdsView({
         <PropertyComparisonModal
           title={`Compare Properties - ${PLATFORM_LABEL}`}
           rows={comparisonRowsWithBudget.filter((r) => compareSelection.includes(r.name))}
-          columns={COMPARISON_COLUMNS}
+          columns={comparisonColumns(money)}
           onClose={() => setCompareSelection(null)}
         />
       )}
@@ -460,6 +467,6 @@ function AdsView({
           onClose={() => setSelectedMetric(null)}
         />
       )}
-    </div>
+    </AdsCurrency.Provider>
   )
 }

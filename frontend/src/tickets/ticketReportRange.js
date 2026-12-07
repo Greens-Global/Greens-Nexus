@@ -37,3 +37,23 @@ export function weeklyHint(pref) {
     ? 'You turned on last week\'s report every Monday morning.'
     : 'Off unless you turn it on - each supervisor chooses for themselves.';
 }
+
+// The report's opening words (Neil, 11/17/2026: numbers as words in a
+// sentence, never a grid of boxed figures). Nothing is worked out here: every
+// figure is the server's (ticket_reports.build_report), only worded.
+//   -> { lead, lines: [{ text, tone }] }   tone: '' | 'late' | 'good'
+const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+export function reportWords(k) {
+  if (!k) return { lead: '', lines: [] };
+  const lead = `${many(k.created ?? 0, 'ticket came in', 'tickets came in')} and ${many(k.resolved ?? 0, 'was resolved', 'were resolved')}.`;
+  const lines = [];
+  const open = k.openNow ?? 0;
+  lines.push({ text: `${many(open, 'is open now', 'are open now')}.`, tone: '' });
+  const d = k.backlogChange ?? 0;
+  lines.push({
+    text: d > 0 ? `The backlog grew by ${d}.` : d < 0 ? `The backlog shrank by ${-d}.` : 'The backlog held level.',
+    tone: d < 0 ? 'good' : '',
+  });
+  if (k.breachedNow) lines.push({ text: `${many(k.breachedNow, 'is past its SLA', 'are past their SLA')}.`, tone: 'late' });
+  return { lead, lines };
+}

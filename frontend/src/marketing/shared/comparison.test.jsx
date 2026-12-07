@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { comparison } from './utils'
 import { ratingTrend } from '../reputation/aggregate'
-import ManageButton from './ManageButton'
+import MarketingTabBar from './MarketingTabBar'
+import PropertyFilter from './PropertyFilter'
+import DateRangePicker from './DateRangePicker'
 import { MarketingLive } from './liveContext'
+
+vi.mock('../gbp/useGbp', () => ({ useGbpPermissions: () => ({ canReply: true }) }))
 
 describe('comparison', () => {
   it('shows no arrow or color when nothing moved', () => {
@@ -47,21 +51,81 @@ describe('ratingTrend', () => {
   })
 })
 
-describe('Manage', () => {
-  const open = (gbp) => {
-    render(<MarketingLive.Provider value={{ gbp, properties: [] }}><ManageButton onNavigate={() => {}} /></MarketingLive.Provider>)
-    fireEvent.click(screen.getByRole('button', { name: /Manage/ }))
+describe('the tab bar (12/02/2026)', () => {
+  const draw = (live = { gbp: true, ads: true, properties: [] }) => {
+    const onNavigate = vi.fn()
+    render(<MarketingLive.Provider value={live}><MarketingTabBar active="google-ads" onNavigate={onNavigate} alerts={[{ id: 'x', title: 'Old Alert' }]} insights={[]} onClearAlert={() => {}} /></MarketingLive.Provider>)
+    return onNavigate
   }
 
-  it('offers Facebook and Instagram only on the sample page', () => {
-    open(true)
-    expect(screen.getByText('Google Posts')).toBeTruthy()
-    expect(screen.queryByText('Facebook Posts')).toBeNull()
-    expect(screen.queryByText('Instagram Posts')).toBeNull()
+  it('draws no Analyst, no Marketing bell and no SEO Research or Leads tab', () => {
+    draw()
+    expect(screen.queryByText(/Analyst/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /alert/i })).toBeNull()
+    expect(screen.queryByText('Old Alert')).toBeNull()
+    expect(screen.queryByText('SEO Research')).toBeNull()
+    expect(screen.queryByText('Leads')).toBeNull()
+    expect(screen.queryByText('Manage')).toBeNull()
   })
 
-  it('keeps them while Google is not connected', () => {
-    open(false)
-    expect(screen.getByText('Facebook Posts')).toBeTruthy()
+  it('"+ New" starts a Google Post, and never offers Set Budget', () => {
+    const onNavigate = draw()
+    // Connected: one thing to start, so the button starts it.
+    fireEvent.click(screen.getByRole('button', { name: 'New Google Post' }))
+    expect(onNavigate).toHaveBeenCalledWith('listings', 'google-posts')
+    expect(screen.queryByText('Set Budget')).toBeNull()
+  })
+})
+
+describe('the filters', () => {
+  it('Compare lists only the properties with figures and says how many have none', () => {
+    render(<PropertyFilter value="All Properties" options={['A', 'B', 'C']} compareOptions={['A', 'B']} onChange={() => {}} onCompare={() => {}} />)
+    const trigger = screen.getByRole('button', { name: /All Properties/ })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /Compare Properties/ }))
+    expect(screen.getByText('Select Properties')).toBeTruthy()
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+    expect(screen.getByText('1 property has no figures in this range.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Compare \(2\)/ })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByText('Select Properties')).toBeNull()
+  })
+
+  it('the date button names the range, and Escape closes it', () => {
+    render(<DateRangePicker range={{ start: '2026-11-03', end: '2026-12-02' }} onChange={() => {}} />)
+    const trigger = screen.getByRole('button', { name: /11\/03\/2026 - 12\/02\/2026/ })
+    expect(trigger.textContent).toBe('11/03/2026 - 12/02/2026')
+    fireEvent.click(trigger)
+    expect(screen.getByRole('dialog', { name: 'Date Range' })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+// One Place (Neil, 12/05/2026): with one property picked, Marketing offers the
+// way to its page in Asset Management - only when it is connected and the
+// person may open it.
+describe('PropertyFilter - Open Property', () => {
+  const index = { properties: [{ id: 'tem', name: 'Temecula Self Storage' }], byFacility: {}, byWorkSite: {}, byMarketingSite: { 'Greens Temecula': 'tem' }, byEntity: {} }
+
+  it('opens the picked property, and offers nothing for All Properties or a site nobody connected', async () => {
+    const { api } = await import('../../api')
+    const { PlaceIndexProvider } = await import('../../lib/placeIndex')
+    const read = vi.spyOn(api, 'getPlaceIndex').mockResolvedValue(index)
+    const seen = []
+    const on = (e) => seen.push(e.detail)
+    window.addEventListener('nexus:navigate', on)
+    const options = ['Greens Temecula', 'Greens Elsinore']
+    const view = render(<PlaceIndexProvider><PropertyFilter value="Greens Temecula" options={options} onChange={() => {}} /></PlaceIndexProvider>)
+    fireEvent.click(await view.findByRole('button', { name: 'Open Property' }))
+    expect(seen).toEqual([{ view: 'property-asset', sub: 'a:tem:property' }])
+    view.rerender(<PlaceIndexProvider><PropertyFilter value="Greens Elsinore" options={options} onChange={() => {}} /></PlaceIndexProvider>)
+    expect(view.queryByRole('button', { name: 'Open Property' })).toBeNull()
+    view.rerender(<PlaceIndexProvider><PropertyFilter value="All Properties" options={options} onChange={() => {}} /></PlaceIndexProvider>)
+    expect(view.queryByRole('button', { name: 'Open Property' })).toBeNull()
+    window.removeEventListener('nexus:navigate', on)
+    read.mockRestore()
   })
 })

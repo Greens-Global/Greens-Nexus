@@ -85,6 +85,26 @@ class StartJob(JobsBase):
         self.assertEqual(len(conn["tickets"][0]["photos"]), 1)
         self.assertEqual([j["id"] for j in self.client.get("/construction/tickets/t1/jobs").json()["jobs"]], [job["id"]])
 
+    def test_open_tickets_at_the_jobsite_follow_the_desk_walls_and_leave_out_the_source(self):
+        job = self.fresh(models.ConstructionProject, "pa")
+        job.property_id = "prop-1"
+        self._ticket("t-crew", requester=CREW, property_id="prop-1")
+        self._ticket("t-done", requester=CREW, property_id="prop-1", status="closed")
+        self.db.commit()
+        self.as_(MGR_A)
+        self.assertEqual(self.client.post("/construction/tickets/t1/start-job", json={"project_id": "pa"}).status_code, 201)
+        # The crew member, off the desk: only the tickets they are part of.
+        self.as_(CREW)
+        site = self.client.get("/construction/projects/pa/connected").json()["siteTickets"]
+        self.assertEqual([t["id"] for t in site["tickets"]], ["t-crew"])
+        self.assertEqual(site["total"], 1)
+        # Whoever sees more never sees the source ticket twice or a closed one.
+        self.as_(ADMIN)
+        ids = [t["id"] for t in self.client.get("/construction/projects/pa/connected").json()["siteTickets"]["tickets"]]
+        self.assertIn("t-crew", ids)
+        self.assertNotIn("t1", ids)
+        self.assertNotIn("t-done", ids)
+
     def test_a_private_property_the_caller_cannot_see_is_dropped(self):
         self.as_(MGR_A)
         job = self.client.post("/construction/tickets/t-priv/start-job", json={}).json()["job"]

@@ -1,4 +1,4 @@
-import { formatDate } from '../../lib/datetime'
+import { formatDate, formatMonthName } from '../../lib/datetime'
 
 export const ANCHOR_DATE = '2025-06-30'
 export const DATA_START = '2025-01-01'
@@ -22,12 +22,6 @@ export function addDays(iso, days) {
 export function daysBetween(start, end) {
   const ms = parseISO(end).getTime() - parseISO(start).getTime()
   return Math.round(ms / 86400000) + 1
-}
-
-export function clampToDataRange(iso) {
-  if (iso < DATA_START) return DATA_START
-  if (iso > DATA_END) return DATA_END
-  return iso
 }
 
 function pad2(n) {
@@ -67,17 +61,9 @@ export function formatRangeLabel(range) {
   return `${formatDateLabel(range.start)} - ${formatDateLabel(range.end)}`
 }
 
-export function formatDateShort(iso) {
-  return formatDateUS(iso)
-}
-
+// The month's name ("June") for a YYYY-MM-DD day.
 export function formatMonthLabel(iso) {
-  const d = parseISO(iso)
-  return d.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' })
-}
-
-export function formatRangeLabelShort(range) {
-  return `${formatDateShort(range.start)} - ${formatDateShort(range.end)}`
+  return formatMonthName(iso)
 }
 
 // Compact MM/YYYY range for the "vs …" helper on KPI cards - the full

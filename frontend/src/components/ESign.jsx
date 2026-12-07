@@ -32,6 +32,7 @@ import SendManyPanel from './esign/SendManyPanel';
 import { suggestFromPdf, fieldsFor, linesNamed } from './esign/suggestFields';
 import { kindOf, personOk, titleFor } from './esign/sendMany';
 import { SORTS, sortRequests, stateLine, signedCount, signersOf, requestsCsv, downloadCsv } from './esign/sentRequests';
+import { openRecord } from '../lib/recordKinds';
 
 // ── HR Section C - Native E-Sign (DocuSign-style UX) ──────────────────────────
 // Send wizard (Document → Recipients → Fields → Review) with color-coded
@@ -3974,6 +3975,13 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
             <span data-envelope-status style={{ fontSize: 13, fontWeight: 600, color: sm.fg }}>
               {sm.label}{pending && signers.length ? `, ${signedCount} of ${signers.length} signed` : ''}
             </span>
+          )}
+          {/* The record it is about opens from here (12/05/2026) - only one this person may open. */}
+          {req?.about?.ref && !dirty && (
+            <button type="button" data-envelope-about onClick={() => { onClose(); openRecord(req.about.ref, req.about); }}
+              style={{ border: 'none', background: 'none', padding: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 500, color: 'var(--pine)', cursor: 'pointer', textAlign: 'left' }}>
+              About {req.about.label}
+            </button>
           )}
         </span>
       )}>

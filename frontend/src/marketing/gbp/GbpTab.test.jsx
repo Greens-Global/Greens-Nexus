@@ -43,7 +43,7 @@ import ReputationPage from '../reputation/ReputationPage';
 import { ALL_PROPERTIES } from '../shared/facilities';
 import { thisMonth as sampleMonth } from '../shared/utils';
 
-const tabBarProps = { onNavigate: () => {}, alerts: [], insights: [], onClearAlert: () => {} };
+const tabBarProps = { onNavigate: () => {} };
 const location = {
   id: 'locations/222', key: '222', title: 'Greens Storage Fresno', address: '100 Main St, Fresno, CA 93721',
   phone: '(559) 555-0100', website: 'https://greensstorage.com', placeId: 'ChIJplace',

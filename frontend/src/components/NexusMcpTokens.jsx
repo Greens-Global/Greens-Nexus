@@ -23,6 +23,7 @@ export default function NexusMcpTokens() {
 
   if (!data?.enabled) return null;
   const tokens = data.tokens || [];
+  const apps = data.apps || [];
   const url = `${data.apiBase || 'http://localhost:8000'}/nexus-mcp/mcp`;
   const command = `claude mcp add --transport http greens-nexus ${url} --header "Authorization: Bearer ${made}"`;
 
@@ -62,6 +63,27 @@ export default function NexusMcpTokens() {
           </span>
         </label>
       )}
+      <p style={hint}>
+        <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>Claude:</strong> in Claude&apos;s own Connectors, choose
+        Add Custom Connector, paste this address and click Connect. You sign in to Nexus and choose what it may do - no token needed.
+      </p>
+      <p style={code}>{url}</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 18px' }}>
+        <button type="button" className="secondary-btn" onClick={() => copy(url, 'Address')}>Copy Address</button>
+      </div>
+      {apps.length > 0 && (
+        <SettingCard>
+          {apps.map((a) => (
+            <SettingRow key={a.id} title={`${a.name}${a.canWrite ? ' - Can Make Changes' : ''}`}
+              desc={`Connected ${formatDate(a.createdAt)} from ${a.returnsTo} - ${a.lastUsedAt ? `last used ${formatDateTime(a.lastUsedAt)}` : 'not used yet'}`}
+              control={<HoldButton size="sm" label="Disconnect" doneLabel="Disconnected"
+                onConfirm={() => api.nexusMcpGrantRevoke(a.id)} onDone={load} />} />
+          ))}
+        </SettingCard>
+      )}
+      <p style={{ ...hint, marginTop: apps.length ? 18 : 0 }}>
+        Other assistants, such as Claude Code in a terminal, can use a token instead.
+      </p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
         <input className="form-input" aria-label="Token name" placeholder="Name, such as My laptop" value={label}
           maxLength={120} onChange={(e) => setLabel(e.target.value)} style={{ flex: '1 1 200px', minWidth: 0 }} />

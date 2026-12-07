@@ -31,6 +31,7 @@ vi.mock('../tasks/TasksContext', () => ({
 }));
 
 const { default: TicketsView } = await import('./TicketsView');
+const { renderOn } = await import('./testDesk');
 
 const key = (k, target = document.body) => fireEvent.keyDown(target, { key: k });
 const focusedRow = () => document.querySelector('.nx-row-hover[data-focused="true"]');
@@ -39,7 +40,7 @@ afterEach(() => { cleanup(); updateTicket.mockClear(); for (const k of Object.ke
 
 describe('Tickets desk - keyboard in the popup layout', () => {
   it('↑ ↓ highlight a row and Enter opens it as the popup', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     expect(focusedRow()).toBeNull();
     key('ArrowDown');
@@ -59,7 +60,7 @@ describe('Tickets desk - keyboard in the popup layout', () => {
   });
 
   it('leaves the arrow keys to the search box while typing in it', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     const box = screen.getByLabelText('Search tickets');
     box.focus();
@@ -73,7 +74,7 @@ describe('Tickets desk - keyboard in the popup layout', () => {
 describe('Tickets desk - before the list has loaded', () => {
   it('shows rows loading, not an empty desk, until the first load lands', () => {
     Object.assign(over, { tickets: [], ticketsLoaded: false });
-    render(<TicketsView />);
+    renderOn();
     expect(screen.getByTestId('tickets-loading').getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByText('No Tickets Yet')).toBeNull();
   });
@@ -82,7 +83,7 @@ describe('Tickets desk - before the list has loaded', () => {
     let finish;
     const reloadTickets = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
     Object.assign(over, { tickets: [], ticketsLoaded: true, ticketsFailed: true, reloadTickets });
-    render(<TicketsView />);
+    renderOn();
     expect(screen.getByTestId('tickets-failed').textContent).toContain('Tickets Could Not Be Loaded');
     expect(screen.queryByText('No Tickets Yet')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
@@ -95,7 +96,7 @@ describe('Tickets desk - before the list has loaded', () => {
 
   it('an empty list that did load still says No Tickets Yet', () => {
     Object.assign(over, { tickets: [], ticketsLoaded: true, ticketsFailed: false });
-    render(<TicketsView />);
+    renderOn();
     expect(screen.getByText('No Tickets Yet')).toBeTruthy();
     expect(screen.queryByTestId('tickets-loading')).toBeNull();
     expect(screen.queryByTestId('tickets-failed')).toBeNull();
@@ -105,7 +106,7 @@ describe('Tickets desk - before the list has loaded', () => {
 // A task open over the desk owns the keys (11/17/2026).
 describe('Tickets desk - a task drawer open over it', () => {
   it('the arrows do not walk the list underneath', async () => {
-    render(<TicketsView />);
+    renderOn();
     await screen.findByText('Printer jam');
     const drawer = document.createElement('div');
     drawer.setAttribute('data-nx-task-drawer', '');

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { MoreHorizontal, Download, Trash2, Upload, Plus, Building2, Truck, Wrench, Landmark } from 'lucide-react';
+import PropertySubs from '../components/PropertySubs.jsx';
 
 import { PT } from './lib/propertyFields.js';
 import { ASSET_SCHEMAS, inferAssetKind } from './lib/vehicleFields.js';
@@ -20,7 +21,10 @@ import { exportPortfolioCsv } from './lib/portfolioCsv.js';
 import { useTabSignals } from './lib/tabSignals.js';
 import { useOpenAtTop } from './lib/openAtTop.js';
 import { patchAssetRow } from './lib/assetPatch.js';
+import { isManagerLabel } from './lib/managerPeople.js';
 import { unlinkedProperties } from './lib/ledgerMatch.js';
+import { facilityIdOf, facilityName, joinIds, siteIdsOf, siteNames, splitIds, useAssetPlaces } from './lib/places.js';
+import { usePropertyPlace } from './lib/propertyPlace.js';
 import { LedgerLinkPanel } from './components/portfolio/LedgerLinkPanel.jsx';
 import AnchoredMenu from '../components/AnchoredMenu';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
@@ -76,6 +80,8 @@ const NEW_ITEMS = [
 ];
 const ADD_NOUN = { warranties: 'Warranty', inspections: 'Inspection', documents: 'Plan or Document', utilities: 'Utility', ahj: 'Authority', vendors: 'Vendor', permit: 'Permit', vservice: 'Service Record', odometer: 'Odometer Reading', vdocs: 'Document' };
 const NOOP = () => {};
+// Fields kept as ids on the asset's row, never as snapshot values.
+const ROW_ONLY = new Set(['company', 'egnyte', 'facility', 'worksites']);
 const freshView = () => ({ ...DEFAULT_VIEW, filters: normalizeFilters({}), mode: '' });
 
 export default function App({ activeSub = null, onSubChange = null } = {}) {
@@ -200,6 +206,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
   // The Company picker's list and whether this person may leave an asset with none.
   const companyList = useAssetCompanies();
+  const places = useAssetPlaces();
   // The panel opened in place under a portfolio tab's first row: Trash, Data Gaps, Flagged.
   const [panel, setPanel] = useState(null);
   const { open: moreOpen, setOpen: setMoreOpen, btn: moreBtn, panel: morePanel, close: closeMore } = useMenu();
@@ -356,7 +363,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
   /** The register's bulk line: Set Company / Set Asset Manager / Set Stage on the selected
    *  properties (and their linked parcels) - one row save and one Activity entry per asset. */
-  const bulkSet = useCallback((ids, field, value) => {
+  const bulkSet = useCallback((ids, field, value, person = null) => {
     const names = companyList.companies;
     // [{ id, patch, change }] for every asset the choice would change.
     const plan = (props) => {
@@ -365,7 +372,17 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       return props.filter((p) => pick.has(p.id) && !p.deleted).map((p) => {
         const isProp = inferAssetKind(p) === 'property';
         if (field === 'company') return companyIdOf(p) === value ? null : { id: p.id, patch: { companyId: value }, change: { field: 'Company', from: companyName(names, companyIdOf(p)), to: companyName(names, value) } };
-        if (field === 'manager') return String(p.manager || '') === value ? null : { id: p.id, patch: { manager: value }, change: { field: isProp ? 'PM / Asset Manager' : 'Assigned to / Operator', from: p.manager || '', to: value } };
+        if (field === 'manager') {
+          // A person picked from People (One Person, 12/05/2026) goes on with their email on the
+          // manager's contact, so the asset names a person and not only a name.
+          const label = isProp ? 'PM / Asset Manager' : 'Assigned to / Operator';
+          const key = normLabel(label);
+          const had = String(p.contacts?.[key]?.email || '').toLowerCase();
+          const email = String(person?.email || '').toLowerCase();
+          if (String(p.manager || '') === value && (!email || had === email)) return null;
+          const contacts = email ? { ...(p.contacts || {}), [key]: { ...(p.contacts?.[key] || {}), email: person.email } } : null;
+          return { id: p.id, patch: { manager: value, ...(contacts ? { contacts } : {}) }, change: { field: label, from: p.manager || '', to: value } };
+        }
         return String(p.devStage || '') === value ? null : { id: p.id, patch: { devStage: value }, change: { field: isProp ? 'Development Stage' : 'Status', from: p.devStage || '', to: value } };
       }).filter(Boolean);
     };
@@ -578,14 +595,19 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
   // --- Field-level operations (spec sheet, contacts, flags, privacy, multi-tenant units) -----
 
-  const saveContact = (label, info) => {
+  // `name` comes only from the manager field's Pick From People (One Person, 12/05/2026): the
+  // person's name goes on the asset with their email on the contact, in one row save.
+  const saveContact = (label, info, name) => {
     setStore((s) => {
       const props = [...s.properties];
       const idx = props.findIndex((p) => p.id === activeId);
       if (idx < 0) return s;
       const asset = props[idx];
-      props[idx] = { ...asset, contacts: { ...(asset.contacts || {}), [normLabel(label)]: info } };
-      return appendLog({ ...s, properties: props }, makeLogEntry({ section: 'Property', property: asset.name, propertyId: activeId, action: 'edited', item: `Contact - ${label}`, changes: [] }));
+      const renamed = name && isManagerLabel(label) && String(asset.manager || '') !== name;
+      const base = renamed ? patchAssetRow(asset, { manager: name }) : asset;
+      props[idx] = { ...base, contacts: { ...(asset.contacts || {}), [normLabel(label)]: info } };
+      return appendLog({ ...s, properties: props }, makeLogEntry({ section: 'Property', property: asset.name, propertyId: activeId, action: 'edited', item: `Contact - ${label}`,
+        changes: renamed ? [{ field: label, from: asset.manager || '', to: name }] : [] }));
     });
   };
 
@@ -630,10 +652,30 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
         }
       }
 
+      // One Place (12/05/2026): the Cubby facility and the work sites are ids on
+      // the row, never snapshot values; the log names them. The server checks
+      // the change on the row save (one facility, one work site = one property).
+      if ('Cubby Facility' in draft) {
+        const from = facilityIdOf(asset);
+        const to = String(draft['Cubby Facility'] || '').trim();
+        if (from !== to) {
+          flat.cubbyFacilityId = to;
+          changes.push({ field: 'Cubby Facility', from: facilityName(places, from), to: facilityName(places, to) });
+        }
+      }
+      if ('Work Sites' in draft) {
+        const from = siteIdsOf(asset);
+        const to = splitIds(draft['Work Sites']);
+        if (joinIds(from) !== joinIds(to)) {
+          flat.workSiteIds = to;
+          changes.push({ field: 'Work Sites', from: siteNames(places, from), to: siteNames(places, to) });
+        }
+      }
+
       if (kind === 'property') {
         snapshot = PT.map((group) => ({
           group: group.group,
-          fields: group.fields.filter((f) => f.type !== 'company' && f.type !== 'egnyte').map((f) => {
+          fields: group.fields.filter((f) => !ROW_ONLY.has(f.type)).map((f) => {
             const hasDraftValue = f.label in draft;
             let value = hasDraftValue ? draft[f.label]
               : existing[normLabel(f.label)] !== undefined ? existing[normLabel(f.label)]
@@ -943,6 +985,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   // ---------------------------------------------------------------------------------------
 
   const assetKind = active ? inferAssetKind(active) : null;
+  // The whole place for the open property (One Place, merge 2): one read, re-read when its own connections change.
+  const place = usePropertyPlace(assetKind === 'property' ? active.id : '',
+    active ? `${facilityIdOf(active)}|${joinIds(siteIdsOf(active))}|${active.entityCode || ''}|${active.companyId || ''}` : '');
   const recordViews = active ? recordViewsFor(assetKind) : [];
   const onRecords = recordViews.includes(view);
   const recCount = (key) => (!active ? 0 : key === 'permit' ? (active.permits || []).length : recordsFor(key).length);
@@ -1112,7 +1157,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       {/* ---------------- An open asset ---------------- */}
       {active && (
         <>
-          <AssetTitleBand asset={active} all={visibleProperties} companies={companyList.companies} metric={metrics[active.id]} phone={phone}
+          <AssetTitleBand asset={active} all={visibleProperties} companies={companyList.companies} metric={metrics[active.id]} phone={phone} place={place}
             position={position} canEdit={view === 'property'} editing={editState.editing} dirty={editState.dirty} serverOk={serverOk}
             onEdit={() => editGuard.startEdit?.()} onCancel={() => editGuard.cancel?.()} onSave={() => editGuard.save?.()}
             onTogglePrivate={() => togglePrivate(active.id)} onDuplicate={() => duplicateAsset(false)}
@@ -1138,13 +1183,13 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
           {onRecords && recordHint(view) && <div className="at-hint">{recordLabel(view)} - {recordHint(view)}</div>}
 
           {view === 'property' && (
-            <AssetOverviewPage asset={active} store={store} editing={editState.editing} onTab={navigate} onGoTo={goToLogEntry}
+            <AssetOverviewPage asset={active} store={store} editing={editState.editing} onTab={navigate} onGoTo={goToLogEntry} place={place}
               onStartEdit={(field) => { if (field) setHighlight({ tab: 'property', section: '', field: String(field).toLowerCase(), item: '', at: Date.now() }); editGuard.startEdit?.(); }}
               onSaveEntityCode={(code) => setEntityCode(active.id, code)} onOpenAsset={(id) => openAsset(id, 'property')}
               detailFormProps={{
                 p: active, onSaveImages: saveImages, onSaveDetail: saveDetail, onSaveContact: saveContact,
                 highlight: highlight?.tab === 'property' ? highlight : null, onOpenLead: (id) => openAsset(id, 'property'), onFlag: toggleFlag,
-                companies: companyList.companies, canClearCompany: companyList.canClear, egnyteLocked: !!egnyteFolderOf(active) && !mayRepinEgnyte,
+                companies: companyList.companies, canClearCompany: companyList.canClear, egnyteLocked: !!egnyteFolderOf(active) && !mayRepinEgnyte, places,
               }} />
           )}
 
@@ -1175,6 +1220,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
               />
             )
           ))}
+          {/* The subs from the property's construction jobs, read only (12/04/2026). */}
+          {view === 'vendors' && <PropertySubs propertyId={active.id} />}
 
           {view === 'maintenance' && (
             <PropertyMaintenanceSection p={active} rows={recordsFor('maintenance')} filters={filters} setFilters={setFilters} highlightItem={highlight?.tab === 'maintenance' ? highlight.item : ''} onAdd={() => setModal({ type: 'row', coll: 'maintenance', id: null })} onEdit={(id) => setModal({ type: 'row', coll: 'maintenance', id })} onSaveUnits={(units) => setTenantUnits(active.id, units)} onQuickAdd={(patch) => saveRecord('maintenance', null, patch)} ticketFocus={ticketFocus} />

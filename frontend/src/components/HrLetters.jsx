@@ -403,7 +403,7 @@ export function LetterReviewModal({ id, onClose, onChanged, toastOk, toastErr })
                   <div>
                     <label style={lbl} htmlFor="letter-decline">Why Are You Declining It?</label>
                     <textarea id="letter-decline" className="form-input" rows={3} style={{ ...full, resize: 'vertical' }} autoFocus value={reason}
-                      onChange={e => setReason(e.target.value)} placeholder="The employee reads this on My HR" />
+                      onChange={e => setReason(e.target.value)} placeholder="The employee reads this in Workday" />
                   </div>
                 )}
               </div>
@@ -478,7 +478,7 @@ export function HrLettersSettings({ company = '', toastOk, toastErr, onOverride 
   return (
     <div>
       <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>
-        The letters employees can request from My HR. Each prints from a Documents template (the &quot;HR Letter&quot; templates by default - edit them in Documents &gt; Templates and Publish) and is signed by the company&apos;s Authorized Signatory through Nexus Sign.
+        The letters employees can request from Workday. Each prints from a Documents template (the &quot;HR Letter&quot; templates by default - edit them in Documents &gt; Templates and Publish) and is signed by the company&apos;s Authorized Signatory through Nexus Sign.
       </div>
       <SettingCard>
         {cfg.types.map(t => (

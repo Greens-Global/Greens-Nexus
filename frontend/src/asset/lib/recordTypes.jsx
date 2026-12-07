@@ -191,7 +191,7 @@ export const RECORD_TYPES = {
     fields: [
       { k: 'kind', label: 'Type', type: 'select', options: ['Contractor', 'Subcontractor', 'Manufacturer', 'Other'] },
       { k: 'scope', label: 'Scope / Item Covered', req: true },
-      { k: 'party', label: 'Name', req: true },
+      { k: 'party', label: 'Name', req: true, type: 'vendor', idKey: 'vendorId' },
       { k: 'contactName', label: 'Contact Name' },
       { k: 'phone', label: 'Contact Phone' },
       { k: 'email', label: 'Contact Email' },
@@ -364,7 +364,9 @@ export const RECORD_TYPES = {
     empty: 'No vendors on file. Add landscaping, pest, fire/life safety, elevator service, and gate/door vendors with contract and COI dates.',
     fields: [
       { k: 'category', label: 'Category', type: 'select', options: ['Fire & Life Safety', 'Elevator Service', 'Landscaping', 'Pest Control', 'Gate & Door Service', 'Access Control / Cameras', 'Janitorial / Porter', 'HVAC Service', 'Roofing', 'Other'] },
-      { k: 'company', label: 'Company', req: true },
+      // The company is picked from the Intacct vendor list when the person may (One Vendor,
+      // 12/05/2026); a typed name is kept as before. `vendorId` is the picked vendor's id.
+      { k: 'company', label: 'Company', req: true, type: 'vendor', idKey: 'vendorId' },
       { k: 'contactName', label: 'Contact' },
       { k: 'phone', label: 'Phone' },
       { k: 'email', label: 'Email' },

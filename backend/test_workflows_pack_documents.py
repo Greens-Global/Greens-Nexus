@@ -204,8 +204,8 @@ class DocumentsPackTests(unittest.TestCase):
         ent = catalog.ENTITIES["form_entry"]
         checked = 0
         for key, ev in catalog.EVENTS.items():
-            if ev.module != "documents":
-                continue
+            if ev.module != "documents" or ev.entity != "form_entry":
+                continue          # a signed document (envelope.signed) is test_workflows_pack_round_two's
             checked += 1
             payload = catalog.sample_payload(ev)
             self.assertTrue(payload["subject"], key)

@@ -35,6 +35,8 @@ export function lastLogWords(h) {
 export function healthFacts(h, { overBudget = false, targetMoves = [] } = {}) {
   if (!h) return [];
   const out = [];
+  // No Property (12/04/2026): said from day one, not at Close Out.
+  if (h.noProperty) out.push({ key: 'property', text: 'No Property', tone: 'bad', title: 'Link a property on Edit Job - permits, inspections and the close out records are written to it.' });
   if (h.daysPastTarget > 0) out.push({ key: 'late', text: `${plural(h.daysPastTarget, 'day')} past target`, tone: 'bad' });
   if (overBudget) out.push({ key: 'budget', text: 'Over Budget', tone: 'bad' });
   if ((targetMoves || []).length > 0) {
