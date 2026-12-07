@@ -1,0 +1,659 @@
+"""The WRITE tools of the Nexus MCP server (12/07/2026, docs/Nexus-MCP.md).
+
+routers/nexus_mcp.py serves them only when ALL of these hold:
+  * `NEXUS_MCP_WRITE=true` on the server, and the person is listed in
+    `NEXUS_MCP_WRITE_USERS` (comma separated, or `everyone`) - its own list,
+    apart from the read list;
+  * the token was made with "Can Make Changes" ticked (`can_write`); every
+    token made before this stays read only.
+
+Three levels, one rule each:
+  1. The caller's own things, nobody else is told: run at once.
+  2. Reaches other people (an assigned task, a ticket, a reply): the first
+     call only PREVIEWS - what it would do, in words - and hands back a
+     `confirm` code. Nothing is written until the same tool is called again
+     with the same arguments and that code. The code is signed (HMAC with the
+     server key), names the person, the tool and a hash of the arguments, dies
+     in 10 minutes, and is used once: its claim is a row in
+     `nexus_idempotency_keys` (the outbox's table, unique per person and key).
+  3. Many tasks at once: the same confirm, and the preview IS the import
+     engine's dry run (`task_import.run_import`) - never a loop of creates.
+     50 rows a call at most.
+
+Every write goes through the module's own route function, as the caller, so
+its permission check, company wall, bells and emails are the ones the screen
+uses. Never: deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
+Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
+
+A daily cap per person (`NEXUS_MCP_WRITE_DAILY`, default 100 records, UTC
+day) is counted from the AuditLog rows each write leaves
+(`nexus_mcp_did_<tool>`: the record id and how to undo it, never the
+words). `undo_last` takes back the caller's latest undoable write for 15
+minutes: tasks go to the Trash (restorable), a comment is removed, fields go
+back. A ticket or a ticket reply has been emailed, so it has no undo - its
+preview says so.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import html
+import json
+import os
+import re
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import models
+import secret_box
+import ticket_confidential
+
+CONFIRM_MIN = 10
+UNDO_MIN = 15
+IMPORT_MAX = 50
+DAILY_DEFAULT = 100
+TEXT_MAX = 5000
+MARK = "(via AI assistant)"
+DID = "nexus_mcp_did_"
+UNDONE = "nexus_mcp_undone"
+
+
+def enabled_for(email: str) -> bool:
+    if (os.getenv("NEXUS_MCP_WRITE") or "").strip().lower() != "true":
+        return False
+    listed = {e.strip().lower() for e in (os.getenv("NEXUS_MCP_WRITE_USERS") or "").split(",") if e.strip()}
+    return "everyone" in listed or (email or "").lower() in listed
+
+
+def daily_cap() -> int:
+    try:
+        return max(1, int(os.getenv("NEXUS_MCP_WRITE_DAILY") or DAILY_DEFAULT))
+    except ValueError:
+        return DAILY_DEFAULT
+
+
+# ── the tool list ────────────────────────────────────────────────────────────
+_ID = {"type": "string", "minLength": 1, "maxLength": 100}
+_DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "YYYY-MM-DD."}
+_PRIORITY = {"type": "string", "enum": ["urgent", "high", "medium", "low"]}
+_TEXT = {"type": "string", "minLength": 1, "maxLength": TEXT_MAX}
+_TITLE = {"type": "string", "minLength": 1, "maxLength": 300}
+_EMAILS = {"type": "array", "maxItems": 10, "items": {"type": "string", "minLength": 3, "maxLength": 200},
+           "description": "Work emails of Nexus people."}
+_CONFIRM = {"type": "string", "minLength": 10, "maxLength": 600,
+            "description": "Leave out to get a preview. To go ahead, send the confirm code the preview gave, "
+                           "with exactly the same other arguments - only after the person has agreed."}
+_TZ = {"type": "integer", "minimum": -840, "maximum": 840,
+       "description": "Minutes behind UTC, so 'today' is the caller's day (California 480 or 420, India -330)."}
+
+
+def _obj(props: dict, required: tuple = ()) -> dict:
+    return {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
+
+
+def _tool(name, title, level, description, schema, destructive=False):
+    return {"name": name, "title": title, "description": description, "inputSchema": schema, "level": level,
+            "annotations": {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": False,
+                            "openWorldHint": False}}
+
+
+_CONFIRM_NOTE = (" Two steps: call without `confirm` for a preview, show it to the person, and only if they "
+                 "agree call again with the code.")
+_ROW = {"type": "object", "additionalProperties": False, "properties": {
+    "title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX},
+    "assignees": {"type": "string", "maxLength": 500, "description": "Emails or names, separated by commas."},
+    "due": {"type": "string", "maxLength": 20, "description": "MM/DD/YYYY."},
+    "priority": {"type": "string", "maxLength": 20}, "section": {"type": "string", "maxLength": 120}},
+    "required": ["title"]}
+
+TOOLS = [
+    # Level 1 - the caller's own things.
+    _tool("create_my_task", "Create My Task", 1,
+          "A task for the caller only (assigned to them, nobody else told).",
+          _obj({"title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX}, "due_on": _DATE,
+                "priority": _PRIORITY, "project_id": _ID}, ("title",))),
+    _tool("complete_task", "Complete Task", 1, "Mark one of the caller's own tasks (assigned to or made by them) done.",
+          _obj({"id": _ID}, ("id",))),
+    _tool("reopen_task", "Reopen Task", 1, "Reopen one of the caller's own completed tasks.", _obj({"id": _ID}, ("id",))),
+    _tool("add_task_comment", "Add Task Comment", 1,
+          "Comment on a task the caller can comment on. The task's people see it as usual; it is marked as written "
+          "with an AI assistant.", _obj({"task_id": _ID, "text": _TEXT}, ("task_id", "text"))),
+    _tool("add_to_my_day", "Add to My Day", 1, "Put a task the caller can see on their My Day list.",
+          _obj({"task_id": _ID, "day": _DATE, "tz_offset_min": _TZ}, ("task_id",))),
+    _tool("create_note", "Create Note", 1, "A private note (only the caller can see it).",
+          _obj({"title": _TITLE, "text": {"type": "string", "maxLength": 50000}}, ("title",))),
+    # Level 2 - reaches other people: preview, then confirm.
+    _tool("create_task", "Create Task", 2,
+          "A task assigned to other Nexus people (each gets the usual bell and email)." + _CONFIRM_NOTE,
+          _obj({"title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX}, "assignee_emails": _EMAILS,
+                "due_on": _DATE, "priority": _PRIORITY, "project_id": _ID, "confirm": _CONFIRM},
+               ("title", "assignee_emails"))),
+    _tool("update_task", "Update Task", 2,
+          "Change a task's title, due date, priority, status or assignees, where the caller may edit it." + _CONFIRM_NOTE,
+          _obj({"id": _ID, "title": _TITLE, "due_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
+                                                         "description": "YYYY-MM-DD, or empty to clear."},
+                "priority": _PRIORITY, "status": {"type": "string", "enum": ["not_started", "in_progress", "completed"]},
+                "assignee_emails": _EMAILS, "confirm": _CONFIRM}, ("id",))),
+    _tool("file_ticket", "File a Ticket", 2,
+          "Raise a ticket as the caller (never an Ask HR ticket). The desk is told and the caller gets the receipt. "
+          "It cannot be undone from here." + _CONFIRM_NOTE,
+          _obj({"subject": _TITLE, "description": _TEXT, "priority": _PRIORITY, "confirm": _CONFIRM},
+               ("subject", "description"))),
+    _tool("reply_to_ticket", "Reply to Ticket", 2,
+          "A public reply on a ticket the caller is part of. The requester gets it by email; it cannot be unsent. "
+          "Never an internal note, never an Ask HR ticket." + _CONFIRM_NOTE,
+          _obj({"ticket_id": _ID, "text": _TEXT, "confirm": _CONFIRM}, ("ticket_id", "text"))),
+    # Level 3 - many at once, through the import engine.
+    _tool("import_tasks", "Add Several Tasks", 3,
+          f"Up to {IMPORT_MAX} tasks at once through Nexus's import (one bell and one email per person, not per "
+          "task). The preview is the import's dry run: rows with an error are listed and skipped." + _CONFIRM_NOTE,
+          _obj({"rows": {"type": "array", "minItems": 1, "maxItems": IMPORT_MAX, "items": _ROW},
+                "project_id": _ID, "notify_assignees": {"type": "boolean", "description": "Default true."},
+                "confirm": _CONFIRM}, ("rows",))),
+    _tool("undo_last", "Undo Last Change", 1,
+          f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
+          "Tasks go to the Trash; fields go back; a comment is removed. Tickets and replies cannot be undone.",
+          _obj({}), destructive=True),
+]
+BY_NAME = {t["name"]: t for t in TOOLS}
+
+
+def public_tools() -> list:
+    """What tools/list shows: the MCP shape, without our `level`."""
+    return [{k: v for k, v in t.items() if k != "level"} for t in TOOLS]
+
+
+# ── arguments ────────────────────────────────────────────────────────────────
+def _bad_value(key: str, rule: dict, value) -> str:
+    kind = rule.get("type")
+    if kind == "string":
+        if not isinstance(value, str) or len(value) > rule.get("maxLength", TEXT_MAX):
+            return f"{key} must be text of at most {rule.get('maxLength', TEXT_MAX)} characters"
+        if len(value.strip()) < rule.get("minLength", 0):
+            return f"{key} must not be empty"
+        if "enum" in rule and value not in rule["enum"]:
+            return f"{key} must be one of: {', '.join(rule['enum'])}"
+        if "pattern" in rule and not re.match(rule["pattern"], value):
+            return f"{key} must be {rule.get('description', 'in the right form')}"
+    elif kind == "integer":
+        if isinstance(value, bool) or not isinstance(value, int) or not rule["minimum"] <= value <= rule["maximum"]:
+            return f"{key} must be a whole number in range"
+    elif kind == "boolean":
+        if not isinstance(value, bool):
+            return f"{key} must be true or false"
+    elif kind == "array":
+        if not isinstance(value, list) or len(value) > rule["maxItems"] or len(value) < rule.get("minItems", 0):
+            return f"{key} must be a list of {rule.get('minItems', 0)} to {rule['maxItems']} items"
+        for item in value:
+            bad = _bad_value(key, rule["items"], item)
+            if bad:
+                return bad
+    elif kind == "object":
+        if not isinstance(value, dict):
+            return f"each {key} item must be an object"
+        return _bad_args(rule, value, key + " item")
+    return ""
+
+
+def _bad_args(schema: dict, args: dict, where: str = "") -> str:
+    for key in schema["required"]:
+        if key not in args:
+            return f"{key} is required" + (f" in each {where}" if where else "")
+    for key, value in args.items():
+        rule = schema["properties"].get(key)
+        if rule is None:
+            return f"Unknown argument {key}"
+        bad = _bad_value(key, rule, value)
+        if bad:
+            return bad
+    return ""
+
+
+def check_args(name: str, args: dict) -> str:
+    return _bad_args(BY_NAME[name]["inputSchema"], args)
+
+
+# ── the confirm code ─────────────────────────────────────────────────────────
+def _key() -> bytes:
+    return hmac.new(secret_box.signing_secret("nexus-mcp-local-only"), b"nexus-mcp-confirm", hashlib.sha256).digest()
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def args_hash(name: str, args: dict) -> str:
+    body = json.dumps({k: v for k, v in args.items() if k != "confirm"}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(f"{name}\n{body}".encode()).hexdigest()
+
+
+def make_code(email: str, name: str, args: dict, now: float | None = None) -> str:
+    claims = {"e": email.lower(), "t": name, "h": args_hash(name, args),
+              "x": int((now or time.time()) + CONFIRM_MIN * 60), "n": uuid.uuid4().hex}
+    body = _b64(json.dumps(claims, separators=(",", ":")).encode())
+    return body + "." + _b64(hmac.new(_key(), body.encode(), hashlib.sha256).digest())
+
+
+def read_code(code: str, email: str, name: str, args: dict, now: float | None = None) -> dict:
+    """The claims of a good code, else HTTPException(409) saying why."""
+    try:
+        body, sig = code.split(".", 1)
+        good = hmac.compare_digest(_unb64(sig), hmac.new(_key(), body.encode(), hashlib.sha256).digest())
+        claims = json.loads(_unb64(body)) if good else None
+    except (ValueError, TypeError):
+        claims = None
+    if not isinstance(claims, dict):
+        raise HTTPException(409, "That confirm code is not valid. Ask for a new preview.")
+    if claims.get("e") != email.lower() or claims.get("t") != name:
+        raise HTTPException(409, "That confirm code is for another person or another tool. Ask for a new preview.")
+    if claims.get("h") != args_hash(name, args):
+        raise HTTPException(409, "The arguments changed since the preview. Ask for a new preview and confirm that one.")
+    if int(claims.get("x") or 0) < (now or time.time()):
+        raise HTTPException(409, f"That confirm code expired ({CONFIRM_MIN} minutes). Ask for a new preview.")
+    return claims
+
+
+def _claim(db: Session, email: str, name: str, claims: dict):
+    """Use the code once: a row the unique (person, key) index lets in only once."""
+    row = models.NexusIdempotencyKey(
+        id=str(uuid.uuid4()), idem_key="mcp-confirm:" + claims["n"], user_email=email.lower(),
+        route="MCP " + name, request_hash=claims["h"], response_status=200, response_json="",
+        created_at=datetime.now(timezone.utc).isoformat())
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "That confirm code was already used - the change was made once. "
+                                 "Check Nexus before asking again.")
+    return row.id
+
+
+def _release(db: Session, claim_id: str) -> None:
+    """The write was refused: the person may fix it and confirm again."""
+    db.rollback()
+    db.query(models.NexusIdempotencyKey).filter(models.NexusIdempotencyKey.id == claim_id).delete()
+    db.commit()
+
+
+def _settle(db: Session, claim_id: str, answer: dict) -> None:
+    db.query(models.NexusIdempotencyKey).filter(models.NexusIdempotencyKey.id == claim_id).update(
+        {"response_json": json.dumps(answer, default=str)[:20000]})
+    db.commit()
+
+
+# ── the record: the cap, and what undo reads ─────────────────────────────────
+def _day_start() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00")
+
+
+def used_today(db: Session, email: str) -> int:
+    rows = (db.query(models.AuditLog.details).filter(models.AuditLog.user_email == email,
+                                                     models.AuditLog.action.like(DID + "%"),
+                                                     models.AuditLog.timestamp >= _day_start()).all())
+    total = 0
+    for (details,) in rows:
+        try:
+            total += int(json.loads(details or "{}").get("n") or 1)
+        except (ValueError, AttributeError):
+            total += 1
+    return total
+
+
+def _check_cap(db: Session, email: str, n: int) -> None:
+    left = daily_cap() - used_today(db, email)
+    if n > left:
+        raise HTTPException(429, f"That is more than today's limit for changes through an AI assistant "
+                                 f"({daily_cap()} a day, {max(left, 0)} left). Make the rest in Nexus.")
+
+
+def _record(db: Session, user: dict, name: str, rid: str, n: int, undo: dict | None) -> None:
+    db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
+                           user_role=user.get("role") or "", action=DID + name, resource_type="nexus-mcp",
+                           resource_id=rid or "", details=json.dumps({"n": n, "undo": undo}), ip_address="",
+                           module="settings", kind="create"))
+    db.commit()
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+def _us(day: str) -> str:
+    return f"{day[5:7]}/{day[8:10]}/{day[:4]}" if day and len(day) >= 10 else (day or "none")
+
+
+def _tasks_user(user: dict, db: Session) -> dict:
+    import nexus_mcp_tools
+    return nexus_mcp_tools._tasks_user(user, db)
+
+
+def _names(db: Session, emails: list) -> tuple[list, list]:
+    """(the emails that are current Nexus people, the ones that are not)."""
+    from sqlalchemy import func
+    clean = [e.strip().lower() for e in emails if e and e.strip()]
+    found = {(e or "").lower() for (e,) in db.query(models.NexusEmployee.work_email).filter(
+        func.lower(models.NexusEmployee.work_email).in_(clean),
+        models.NexusEmployee.status == "active").all()}
+    return [e for e in clean if e in found], [e for e in clean if e not in found]
+
+
+def _task_or_404(db: Session, u: dict, task_id: str) -> models.Task:
+    from routers import tasks
+    return tasks._wall_task(db, u, task_id)
+
+
+def _label(t) -> str:
+    return f"{t.code + ' ' if getattr(t, 'code', '') else ''}\"{t.title}\""
+
+
+def _marked(text: str) -> str:
+    return text.rstrip() + "\n\n" + MARK
+
+
+def _note_html(text: str) -> str:
+    parts = [p.strip() for p in re.split(r"\n\s*\n", text or "") if p.strip()]
+    return "".join("<p>" + html.escape(p).replace("\n", "<br>") + "</p>" for p in parts)
+
+
+def _done(summary: str, undo_hint: bool = True, **extra) -> dict:
+    out = {"done": True, "summary": summary, **extra}
+    if undo_hint:
+        out["undo"] = f"undo_last takes this back for {UNDO_MIN} minutes."
+    return out
+
+
+def _preview(user: dict, name: str, args: dict, text: str, **extra) -> dict:
+    return {"preview": True, "wouldDo": text, **extra,
+            "confirm": make_code(user["email"], name, args),
+            "next": "Show this to the person. Only if they agree, call the same tool again with the same "
+                    f"arguments plus this confirm code (valid {CONFIRM_MIN} minutes, once)."}
+
+
+# ── Level 1 ──────────────────────────────────────────────────────────────────
+def _create_my_task(args, user, db, bg):
+    from routers import tasks
+    u = _tasks_user(user, db)
+    from routers.task_util import require_task_creator
+    require_task_creator(u, db)
+    body = tasks.TaskCreate(title=args["title"].strip(), description=args.get("description") or "",
+                            due_on=args.get("due_on") or "", priority=args.get("priority") or "medium",
+                            project_id=args.get("project_id") or "", assignee_emails=[user["email"]])
+    t = tasks._create_task(body, bg, u, db, check_people=True, quiet=True)
+    _record(db, user, "create_my_task", t["id"], 1, {"kind": "trash_tasks", "ids": [t["id"]]})
+    return _done(f"Created your task {t.get('code') or ''} \"{t['title']}\"".replace("  ", " "),
+                 id=t["id"], code=t.get("code") or "")
+
+
+def _own_task(db, user, u, task_id):
+    from routers.task_util import task_assignees
+    t = _task_or_404(db, u, task_id)
+    me = user["email"].lower()
+    mine = me in {e.lower() for e in task_assignees(t)} or me in {(t.created_by or "").lower(),
+                                                                   (t.owner_email or "").lower()}
+    if not mine:
+        raise HTTPException(403, "That task is not yours (not assigned to or made by you). "
+                                 "Use update_task, which asks the person first.")
+    return t
+
+
+def _set_done(args, user, db, bg, done: bool):
+    from routers import tasks
+    u = _tasks_user(user, db)
+    t = _own_task(db, user, u, args["id"])
+    if bool(t.completed) == done:
+        return {"done": False, "summary": f"{_label(t)} is already {'complete' if done else 'open'}."}
+    tasks.update_task(t.id, tasks.TaskUpdate(completed=done), bg, u, db)
+    name = "complete_task" if done else "reopen_task"
+    _record(db, user, name, t.id, 1, {"kind": "task_fields", "id": t.id, "before": {"completed": not done}})
+    return _done(f"{'Completed' if done else 'Reopened'} {_label(t)}.", id=t.id)
+
+
+def _add_task_comment(args, user, db, bg):
+    from routers import tasks
+    u = _tasks_user(user, db)
+    t = _task_or_404(db, u, args["task_id"])
+    c = tasks.add_comment(t.id, tasks.CommentCreate(body=_marked(args["text"])), bg, True, u, db)
+    _record(db, user, "add_task_comment", c["id"], 1, {"kind": "delete_comment", "id": c["id"]})
+    return _done(f"Commented on {_label(t)}.", id=c["id"])
+
+
+def _add_to_my_day(args, user, db, bg):
+    from routers import my_work
+    from routers.task_my_day import MyDayTask, add_to_my_day
+    day = args.get("day") or my_work.local_today(int(args.get("tz_offset_min") or 0))
+    u = _tasks_user(user, db)
+    add_to_my_day(MyDayTask(day=day, task_id=args["task_id"]), u, db)
+    _record(db, user, "add_to_my_day", args["task_id"], 1,
+            {"kind": "my_day_remove", "day": day, "task_id": args["task_id"]})
+    return _done(f"Added to My Day for {_us(day)}.", id=args["task_id"])
+
+
+def _create_note(args, user, db, bg):
+    from routers import notes
+    n = notes.create_note(notes.NoteIn(title=args["title"], body=_note_html(args.get("text") or "")), dict(user), db)
+    _record(db, user, "create_note", n["id"], 1, {"kind": "trash_note", "id": n["id"]})
+    return _done(f"Created your private note \"{n.get('title') or args['title']}\".", id=n["id"])
+
+
+# ── Level 2 ──────────────────────────────────────────────────────────────────
+def _create_task(args, user, db, bg, go: bool):
+    from routers import tasks
+    from routers.task_util import require_task_creator
+    u = _tasks_user(user, db)
+    require_task_creator(u, db)
+    people, unknown = _names(db, args["assignee_emails"])
+    if unknown:
+        raise HTTPException(422, f"Not Nexus people: {', '.join(unknown)}. Use their work emails.")
+    if not people:
+        raise HTTPException(422, "Name at least one person to assign it to.")
+    project = None
+    if args.get("project_id"):
+        project = db.get(models.TaskProject, args["project_id"])
+        if project is None:
+            raise HTTPException(404, "Project not found")
+    if not go:
+        bits = [f"Creates the task \"{args['title'].strip()}\"",
+                f"in the project {project.name}" if project else "with no project",
+                f"assigned to {', '.join(people)} (each gets a bell and an email)",
+                f"due {_us(args['due_on'])}" if args.get("due_on") else "with no due date",
+                f"priority {args.get('priority') or 'medium'}"]
+        return _preview(user, "create_task", args, ", ".join(bits) + ".")
+    body = tasks.TaskCreate(title=args["title"].strip(), description=args.get("description") or "",
+                            due_on=args.get("due_on") or "", priority=args.get("priority") or "medium",
+                            project_id=args.get("project_id") or "", assignee_emails=people)
+    t = tasks._create_task(body, bg, u, db, check_people=True)
+    _record(db, user, "create_task", t["id"], 1, {"kind": "trash_tasks", "ids": [t["id"]]})
+    return _done(f"Created {t.get('code') or ''} \"{t['title']}\" for {', '.join(people)}.".replace("  ", " "),
+                 id=t["id"], code=t.get("code") or "")
+
+
+_FIELDS = ("title", "due_on", "priority", "status", "assignee_emails")
+
+
+def _update_task(args, user, db, bg, go: bool):
+    from routers import tasks
+    from routers.task_util import require_task_role, task_assignees
+    u = _tasks_user(user, db)
+    t = _task_or_404(db, u, args["id"])
+    require_task_role(db, u, t, "editor")
+    change = {k: args[k] for k in _FIELDS if k in args}
+    if not change:
+        raise HTTPException(422, "Say what to change: title, due_on, priority, status or assignee_emails.")
+    if "assignee_emails" in change:
+        people, unknown = _names(db, change["assignee_emails"])
+        if unknown:
+            raise HTTPException(422, f"Not Nexus people: {', '.join(unknown)}. Use their work emails.")
+        change["assignee_emails"] = people
+    before = {"title": t.title, "due_on": t.due_on or "", "priority": t.priority or "",
+              "status": t.status or "", "assignee_emails": sorted(task_assignees(t))}
+    before = {k: before[k] for k in change}
+    if not go:
+        def show(k, v):
+            return _us(v) if k == "due_on" else (", ".join(v) or "nobody") if isinstance(v, list) else (v or "none")
+        lines = [f"{k.replace('_on', '').replace('_emails', 's').replace('_', ' ')}: {show(k, before[k])} -> "
+                 f"{show(k, change[k])}" for k in change]
+        tell = " The people on the task are told as usual." if set(change) - {"title"} else ""
+        return _preview(user, "update_task", args, f"Changes {_label(t)}: " + "; ".join(lines) + "." + tell)
+    tasks.update_task(t.id, tasks.TaskUpdate(**change), bg, u, db)
+    _record(db, user, "update_task", t.id, 1, {"kind": "task_fields", "id": t.id, "before": before})
+    return _done(f"Updated {_label(t)}.", id=t.id)
+
+
+def _file_ticket(args, user, db, bg, go: bool):
+    from routers import tickets
+    if not go:
+        return _preview(user, "file_ticket", args,
+                        f"Files a ticket as you: \"{args['subject'].strip()}\", priority "
+                        f"{args.get('priority') or 'medium'}. The desk is told and you get the receipt email. "
+                        "It cannot be undone from here (you can close it in Nexus).")
+    body = tickets.TicketBody(subject=args["subject"].strip(), description=args["description"],
+                              priority=args.get("priority") or "medium")
+    out = tickets.file_ticket(body, bg, dict(user), db)
+    _record(db, user, "file_ticket", out.get("id") or "", 1, None)
+    return _done(f"Filed ticket {out.get('code') or ''} \"{args['subject'].strip()}\".".replace("  ", " "),
+                 undo_hint=False, id=out.get("id") or "", code=out.get("code") or "")
+
+
+def _reply_to_ticket(args, user, db, bg, go: bool):
+    from routers import tickets
+    t = tickets._conversation_ticket_or_404(db, args["ticket_id"], lock=go)
+    if ticket_confidential.is_confidential(t):
+        raise HTTPException(404, "Ticket not found")
+    try:
+        tickets._require_ticket_participant(db, dict(user), t)
+    except HTTPException:
+        raise HTTPException(404, "Ticket not found")
+    if not go:
+        return _preview(user, "reply_to_ticket", args,
+                        f"Posts this public reply on {t.code or ''} \"{t.subject}\" - the requester "
+                        f"({t.requester_email or 'none'}) gets it by email and it cannot be unsent:\n\n"
+                        f"{_marked(args['text'])}")
+    c = tickets.post_ticket_comment(db, t, dict(user), _marked(args["text"]), False, bg)
+    _record(db, user, "reply_to_ticket", t.id, 1, None)
+    return _done(f"Replied on {t.code or ''} \"{t.subject}\".", undo_hint=False, id=c.id)
+
+
+# ── Level 3 ──────────────────────────────────────────────────────────────────
+def _import_tasks(args, user, db, bg, go: bool, import_id: str = ""):
+    import task_import
+    from routers import tasks
+    from routers.task_util import require_task_creator
+    u = _tasks_user(user, db)
+    require_task_creator(u, db)
+    rows = [{"row": i + 1, **r} for i, r in enumerate(args["rows"])]
+    notify = args.get("notify_assignees", True)
+    body = tasks.TaskImportBody(project_id=args.get("project_id") or "", source="typed", dry_run=not go,
+                                notify_assignees=notify, import_id=import_id, rows=rows)
+    if not go:
+        rep = task_import.run_import(db, u, body, None)
+        db.rollback()
+        if not rep["valid"]:
+            raise HTTPException(422, "Every row has an error, so nothing would be added: "
+                                     + json.dumps(rep["errors"], default=str)[:1500])
+        _check_cap(db, user["email"], rep["valid"])
+        lines = [f"- {r['title']}" + (f" (for {', '.join(r['assignees'])})" if r.get("assignees") else "")
+                 + (f", due {_us(r['dueOn'])}" if r.get("dueOn") else "") for r in rep["rows"] if not r["errors"]]
+        skipped = [f"- row {e['row']} \"{e['title']}\": {'; '.join(e['errors'])}" for e in rep["errors"]]
+        told = " Each person assigned gets one bell and one email for the lot." if notify else " Nobody is told."
+        text = (f"Adds {rep['valid']} task{'s' if rep['valid'] != 1 else ''}"
+                + (" to the project" if args.get("project_id") else " as personal tasks") + "." + told
+                + "\n" + "\n".join(lines)
+                + (f"\nSkipped ({len(skipped)}):\n" + "\n".join(skipped) if skipped else "")
+                + (f"\nPeople dropped (not found): {rep['droppedPeople']}" if rep["droppedPeople"] else ""))
+        return _preview(user, "import_tasks", args, text)
+    out = task_import.run_import(db, u, body, bg.add_task)
+    _record(db, user, "import_tasks", (out.get("taskIds") or [""])[0], out["created"],
+            {"kind": "trash_tasks", "ids": out.get("taskIds") or []})
+    return _done(f"Added {out['created']} tasks" + (f", skipped {out['skipped']}" if out["skipped"] else "") + ".",
+                 ids=out.get("taskIds") or [])
+
+
+# ── undo ─────────────────────────────────────────────────────────────────────
+def _undo_last(args, user, db, bg):
+    from routers import notes, tasks
+    from routers.task_my_day import MyDayTask, remove_from_my_day
+    since = (datetime.now(timezone.utc) - timedelta(minutes=UNDO_MIN)).isoformat()
+    undone = {rid for (rid,) in db.query(models.AuditLog.resource_id).filter(
+        models.AuditLog.user_email == user["email"], models.AuditLog.action == UNDONE,
+        models.AuditLog.timestamp >= since).all()}
+    rows = (db.query(models.AuditLog).filter(models.AuditLog.user_email == user["email"],
+                                              models.AuditLog.action.like(DID + "%"),
+                                              models.AuditLog.timestamp >= since)
+            .order_by(models.AuditLog.timestamp.desc()).all())
+    row = next((r for r in rows if r.id is not None and str(r.id) not in undone), None)
+    if row is None:
+        return {"done": False, "summary": f"Nothing to undo from the last {UNDO_MIN} minutes."}
+    undo = (json.loads(row.details or "{}") or {}).get("undo")
+    what = row.action[len(DID):]
+    if not undo:
+        return {"done": False, "summary": f"The latest change ({what}) cannot be undone from here - "
+                                          "it has been sent. Fix it in Nexus."}
+    u = _tasks_user(user, db) if undo["kind"] in ("trash_tasks", "task_fields", "delete_comment", "my_day_remove") \
+        else dict(user)
+    kind, missed = undo["kind"], 0
+    if kind == "trash_tasks":
+        for tid in undo["ids"]:
+            try:
+                tasks.delete_task(tid, bg, u, db)
+            except HTTPException:
+                db.rollback()
+                missed += 1
+    elif kind == "task_fields":
+        tasks.update_task(undo["id"], tasks.TaskUpdate(**undo["before"]), bg, u, db)
+    elif kind == "delete_comment":
+        tasks.delete_comment(undo["id"], u, db)
+    elif kind == "my_day_remove":
+        remove_from_my_day(MyDayTask(day=undo["day"], task_id=undo["task_id"]), u, db)
+    elif kind == "trash_note":
+        notes.trash_note(undo["id"], dict(user), db)
+    db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
+                           user_role=user.get("role") or "", action=UNDONE, resource_type="nexus-mcp",
+                           resource_id=str(row.id), details="{}", ip_address="", module="settings", kind="update"))
+    db.commit()
+    note = {"trash_tasks": "moved to the Trash (restorable there)", "task_fields": "put back as it was",
+            "delete_comment": "comment removed", "my_day_remove": "taken off My Day",
+            "trash_note": "note moved to the Trash"}[kind]
+    return {"done": True, "summary": f"Undid {what}: {note}" + (f" ({missed} already gone)" if missed else "") + "."}
+
+
+# ── dispatch ─────────────────────────────────────────────────────────────────
+_LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b: _set_done(a, u, d, b, True),
+           "reopen_task": lambda a, u, d, b: _set_done(a, u, d, b, False), "add_task_comment": _add_task_comment,
+           "add_to_my_day": _add_to_my_day, "create_note": _create_note, "undo_last": _undo_last}
+_CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
+              "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks}
+
+
+def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks) -> dict:
+    """Run one write tool as `user`. Raises HTTPException with the reason a
+    write was refused; the router turns it into the tool's error text."""
+    if name in _LEVEL1:
+        if name != "undo_last":
+            _check_cap(db, user["email"], 1)
+        return _LEVEL1[name](args, user, db, bg)
+    fn = _CONFIRMED[name]
+    code = args.get("confirm")
+    if not code:
+        if name != "import_tasks":
+            _check_cap(db, user["email"], 1)
+        return fn(args, user, db, bg, False)
+    claims = read_code(code, user["email"], name, args)
+    clean = {k: v for k, v in args.items() if k != "confirm"}
+    _check_cap(db, user["email"], len(clean["rows"]) if name == "import_tasks" else 1)
+    claim_id = _claim(db, user["email"], name, claims)
+    try:
+        out = (fn(clean, user, db, bg, True, import_id="mcp-" + claims["n"]) if name == "import_tasks"
+               else fn(clean, user, db, bg, True))
+    except Exception:
+        _release(db, claim_id)
+        raise
+    _settle(db, claim_id, out)
+    return out

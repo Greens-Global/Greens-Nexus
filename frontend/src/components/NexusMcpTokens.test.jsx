@@ -25,5 +25,16 @@ describe('Connect an AI Assistant', () => {
     expect(await screen.findByText(/https:\/\/api\.test\/nexus-mcp\/mcp .*Bearer nxmcp_abc/)).toBeTruthy();
     fireEvent.click(screen.getByText('Done'));
     expect(screen.queryByText(/nxmcp_abc/)).toBeNull();
+    expect(screen.queryByText('Can Make Changes')).toBeNull();          // writing is not on for this person
+    expect(api.nexusMcpTokenCreate).toHaveBeenCalledWith('', false);
+  });
+
+  it('offers Can Make Changes only where writing is on, and sends it', async () => {
+    api.nexusMcpTokens.mockResolvedValue({ enabled: true, canWrite: true, apiBase: 'https://api.test', tokens: [] });
+    api.nexusMcpTokenCreate.mockResolvedValue({ id: '3', token: 'nxmcp_w' });
+    render(<NexusMcpTokens />);
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(screen.getByText('Make a Token'));
+    await waitFor(() => expect(api.nexusMcpTokenCreate).toHaveBeenCalledWith('', true));
   });
 });
