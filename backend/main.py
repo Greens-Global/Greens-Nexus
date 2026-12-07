@@ -1706,6 +1706,8 @@ def _run_migrations():
             "ALTER TABLE time_off_requests ADD COLUMN proof_received_at VARCHAR DEFAULT ''",
             "ALTER TABLE time_off_requests ADD COLUMN proof_received_by VARCHAR DEFAULT ''",
             "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
+            # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+            "ALTER TABLE nexus_mcp_tokens ADD COLUMN can_write BOOLEAN DEFAULT 0",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4111,6 +4113,8 @@ def _run_migrations():
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_at VARCHAR DEFAULT ''",
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_by VARCHAR DEFAULT ''",
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_kind VARCHAR DEFAULT ''",
+        # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+        "ALTER TABLE nexus_mcp_tokens ADD COLUMN IF NOT EXISTS can_write BOOLEAN DEFAULT FALSE",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

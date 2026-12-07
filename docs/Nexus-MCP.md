@@ -7,7 +7,7 @@ Build Mode only.
 ## What It Is
 
 - Address: `<Nexus API>/nexus-mcp/mcp` (Streamable HTTP, plain JSON).
-- Read only. Tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
+- Reads by default (writing: see Making Changes). Read tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
   `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`.
 - A person sees what their own Nexus access shows them, decided by each
   module's own rule. Never: confidential (Ask HR) tickets, internal ticket
@@ -46,6 +46,38 @@ same screen. Never paste one into a chat or a repo file.
 
 claude.ai's own connector list signs in with OAuth, which this server does not
 offer yet: it works with clients that can send a header.
+
+## Making Changes (12/07/2026)
+
+Off unless ALL of these hold: `NEXUS_MCP_WRITE` = `true` on the API,
+the person is in `NEXUS_MCP_WRITE_USERS` (its own list, or `everyone`), and
+their token was made with **Can Make Changes** ticked. Tokens made before
+stay read only. Taking someone off the list ends it at their next call.
+On prod, set the settings on the staging slot too.
+
+Code: `backend/nexus_mcp_write.py`. Every write goes through the module's
+own route function as the person, so the same permission checks, company
+wall, bells and emails apply.
+
+| Level | Tools | How |
+|---|---|---|
+| 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `undo_last` | Runs at once |
+| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket` | Preview first, then a confirm code |
+| 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
+
+- **Confirm code:** signed with the server key, names the person, the tool
+  and a hash of the arguments, dies in 10 minutes, used once (its claim is a
+  row in `nexus_idempotency_keys`). A refused write frees it to try again.
+- **Daily cap:** `NEXUS_MCP_WRITE_DAILY` records a day per person
+  (default 100, UTC day; an import counts its rows).
+- **Undo:** `undo_last` takes back the latest change for 15 minutes - tasks
+  to the Trash, fields back, comment removed, off My Day, note to the Trash.
+  A ticket or a reply has been emailed: no undo, and the preview says so.
+- **Marked:** comments and ticket replies end with "(via AI assistant)".
+  Every write leaves an AuditLog row `nexus_mcp_did_<tool>` with the record
+  id and how to undo it, never the words.
+- **Never:** deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
+  Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
 
 ## Adding a Tool
 
