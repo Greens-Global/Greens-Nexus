@@ -75,6 +75,22 @@ describe('PacketReview', () => {
     expect(printInPerson).toHaveBeenCalledWith('ev1');
   });
 
+  it('an unfilled detail is sent only once ticked, for the new hire to fill while signing (12/07/2026)', async () => {
+    review = { ...base, canVerify: true, isVerifier: true, leftForThem: [{ title: 'NDA - Jane Doe', details: ['freelancer phone'] }] };
+    verify.mockClear();
+    render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} toastOk={noop} toastErr={noop} />);
+    await waitFor(() => expect(screen.getByText(/still has unfilled details: freelancer phone/)).toBeTruthy());
+    fireEvent.click(screen.getByText(/I checked every document/));
+    const send = screen.getByText('Verify And Send').closest('button');
+    expect(send.disabled).toBe(true);                                  // not without the tick
+    fireEvent.click(screen.getByText(/Reviewed - send it with the unfilled details/));
+    expect(screen.getByText(/Jane fills freelancer phone while signing/)).toBeTruthy();
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await waitFor(() => expect(verify).toHaveBeenCalled());
+    expect(verify.mock.calls[0][1]).toEqual({ excluded_ack: true, seen: { d1: 1 }, any_left: true });
+  });
+
   it('shows dates as printed (MM/DD/YYYY) even when the reader picked day-first (Neil, 11/04/2026)', async () => {
     const { setDateFormat } = await import('../lib/datetime');
     setDateFormat('DD/MM/YYYY');
