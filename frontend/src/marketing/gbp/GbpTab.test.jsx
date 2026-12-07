@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MarketingScope } from '../shared/locationScope';
 
 // Render-smoke for Marketing > Reputation / Business Profile on real Google
 // data. Not connected (or no grant, or the status call failed): Neil's call
@@ -146,7 +147,8 @@ describe('GbpTab', () => {
     render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
     expect(await screen.findByText('The gate was broken.')).toBeTruthy();
     expect(screen.queryByText('SAMPLE PAGE')).toBeNull();
-    expect(screen.getByText(/Connected to Google/)).toBeTruthy();
+    // A working connection draws nothing on the page - it is in Settings > Connections (Neil, 12/04/2026).
+    expect(screen.queryByText(/Connected to Google/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Suggest Reply/ }));
     const box = screen.getByPlaceholderText(/Write a reply/);
@@ -214,16 +216,24 @@ describe('GbpTab', () => {
     await waitFor(() => expect(screen.queryByText('Thank you!')).toBeNull());
   });
 
+  // The Location is the common filter bar's (Neil, 12/04/2026): a review
+  // picked in a sheet clears it back to every location.
   it('a review with no reviewer name picked in a sheet searches nothing and clears the location', async () => {
     api.getGbpStatus.mockResolvedValue(connected);
     api.getGbpReviewFeed.mockResolvedValue({ ...feed, reviews: feed.reviews.map((r) => (r.id === 'rv1' ? { ...r, reviewer: '' } : r)) });
-    render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    const onPropertyChange = vi.fn();
+    const onGroupChange = vi.fn();
+    render(
+      <MarketingScope.Provider value={{ shared: true, group: '', groups: [], onGroupChange, property: 'All Properties', properties: [], onPropertyChange }}>
+        <GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />
+      </MarketingScope.Provider>,
+    );
     await screen.findByText('The gate was broken.');
-    fireEvent.change(screen.getByLabelText('Location'), { target: { value: '222' } });
-    await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ location: '222' })));
     fireEvent.click(screen.getByRole('button', { name: '2 waiting for a reply' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Show the review from Google User' }));
-    await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ replied: 'no', location: '', q: '' })));
+    await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ replied: 'no', q: '' })));
+    expect(onPropertyChange).toHaveBeenCalledWith('All Properties');
+    expect(onGroupChange).toHaveBeenCalledWith('');
     expect(screen.getByLabelText('Search reviews').value).toBe('');
   });
 
@@ -249,7 +259,6 @@ describe('GbpTab', () => {
     const before = api.getGbpPerformance.mock.calls.length;
     fireEvent.click(box);
     await waitFor(() => expect(api.setGbpLocationExcluded).toHaveBeenCalledWith('222', true));
-    expect(await screen.findByText('Greens Storage Fresno (not counted)')).toBeTruthy();
     await waitFor(() => expect(api.getGbpPerformance.mock.calls.length).toBeGreaterThan(before));
   });
 

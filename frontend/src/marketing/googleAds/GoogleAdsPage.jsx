@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Link2 } from 'lucide-react'
+import { ExternalLink, Link2, ListChecks } from 'lucide-react'
+import AdsCheckSheet from './AdsCheckSheet'
 import GoogleAdsHeader from './GoogleAdsHeader'
 import AdsSummary from './AdsSummary'
 import PerformanceChart from './PerformanceChart'
@@ -201,8 +202,10 @@ function LiveGoogleAds(props) {
   const { liveRange: range, onLiveRangeChange, property, reloadKey, status, onMapped, savedBudgets } = props
   const { data, error, loading, reload } = useAdsReport(range, property, reloadKey)
   const { properties } = useContext(MarketingLive)
-  const { canEditListing: canMap } = useGbpPermissions()
+  const { canEditListing: canMap, canReply: canSync } = useGbpPermissions()
   const [mapping, setMapping] = useState(false)
+  // Check Against Google (Neil, 12/04/2026): these dates' figures beside Google Ads' own.
+  const [checking, setChecking] = useState(false)
   // The server compares with the same number of days just before; name those days.
   const previousRange = useMemo(() => {
     const prev = data?.prevRows || []
@@ -227,7 +230,8 @@ function LiveGoogleAds(props) {
             <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
           )}
         </span>
-        <span style={{ display: 'flex', gap: 8 }}>
+        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={() => setChecking(true)} style={linkBtn}><ListChecks size={13} />Check Against Google</button>
           {canMap && (
             <button onClick={() => setMapping(true)} style={linkBtn}><Link2 size={13} />Map Campaigns</button>
           )}
@@ -235,6 +239,7 @@ function LiveGoogleAds(props) {
         </span>
       </div>
       {mapping && <CampaignFacilitiesModal onClose={() => setMapping(false)} onSaved={() => { setMapping(false); onMapped() }} />}
+      {checking && <AdsCheckSheet range={range} canSync={canSync} onClose={() => setChecking(false)} onSynced={reload} />}
     </>
   )
 

@@ -86,6 +86,8 @@ import {
   Workflow,
   CalendarDays,
   CalendarOff,
+  Megaphone,
+  Link2,
 } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
@@ -204,6 +206,10 @@ const CubbyTasksSettingsPanel = lazy(() => import('../operations/CubbyTasksSetti
 const OpsAccessSettingsPanel = lazy(() => import('../operations/OpsAccessSettings'));
 // One Place (Neil, 12/05/2026): which property each Cubby facility, work site and deal is.
 const PropertyConnectionsPanel = lazy(() => import('../asset/settings/PropertyConnections'));
+// Marketing (Neil, 12/04/2026): location groups by department, and the Google
+// connections the Marketing pages no longer show once they work.
+const LocationGroupsSettingsPanel = lazy(() => import('../marketing/settings/LocationGroupsSettings'));
+const MarketingConnectionsPanel = lazy(() => import('../marketing/settings/MarketingConnectionsSettings'));
 // Performance (Oct 27 2026): the goal and 1:1 reminders, layered per company.
 const PerformanceReminderSettings = lazy(() => import('../performance/PerformanceSettings').then(m => ({ default: m.PerformanceReminderSettings })));
 const PerformanceKudosSettings = lazy(() => import('../performance/PerformanceSettings').then(m => ({ default: m.PerformanceKudosSettings })));
@@ -288,6 +294,13 @@ const SUBJECTS = [
   // Notes & Boards (Neil, 11/08/2026): what the boards may do for everyone.
   { key: 'notes', section: 'ops', label: 'Notes & Boards',        Icon: BoardIcon, faces: 'org',
     desc: 'What the whiteboards in Notes may do for everyone.' },
+  // Connections (Neil, 12/04/2026): outside services once they are connected -
+  // a module page shows one only while it is not. A person's own connection
+  // (Egnyte) is in My Profile > Connections.
+  { key: 'connections', section: 'org', label: 'Connections',       Icon: Link2, faces: 'org',
+    desc: 'The outside services Nexus is connected to, and when each last synced.' },
+  { key: 'marketing', section: 'ops', label: 'Marketing',           Icon: Megaphone, faces: 'org',
+    desc: 'Which locations each department sees in Marketing.' },
 ];
 const SUBJECT_KEYS = new Set(SUBJECTS.map(s => s.key));
 // The rail's four sections (Oct 25). `wide` subjects (whole screens: the
@@ -669,6 +682,17 @@ const GROUPS = [
     needs: { role: 'administrator', orgWide: true },
     sub: 'Whether people drawing on a board may describe a diagram in a sentence for Nexus to write. Off until AI is turned on for Nexus.',
     keywords: 'notes boards whiteboard diagram ai sentence describe draw' },
+  // Connections: the Google side of Marketing (the routes: status for the
+  // Marketing grant, Sync Now for an editor, Connect for an administrator).
+  { id: 'connections-google', subject: 'connections', face: 'org', scope: 'org', icon: Link2, title: 'Google',
+    needs: { role: 'administrator', grant: ['marketing', 'editor'] },
+    sub: 'Google Business Profile (reviews, listings, posts) and Google Ads (spend and conversions) for Marketing.',
+    keywords: 'google business profile gbp ads adwords connect disconnect sync reconnect oauth marketing reviews listings connection connected' },
+  // Marketing location groups (Neil, 12/04/2026); the route is an Administrator's.
+  { id: 'marketing-location-groups', subject: 'marketing', face: 'org', scope: 'org', icon: Megaphone, title: 'Location Groups',
+    needs: { role: 'administrator' },
+    sub: 'Group the locations by business - Storage, Medical, Greens Global - and pick the departments that see each group. Every group is also a choice in the Location filter on every Marketing page.',
+    keywords: 'marketing location groups storage medical department access reviews listings ads filter business' },
 ];
 const GROUP_META = Object.fromEntries(GROUPS.map(g => [g.id, g]));
 // The groups in page order: a subject with an `order` lists its groups in
@@ -2220,6 +2244,8 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'federal-forms':        return <LazyPanelSection key={key} id={id} Panel={FederalFormsStatus} chrome={chrome} />;
       case 'ticket-property-rules': return <LazyPanelSection key={key} id={id} Panel={TicketPropertyRulesPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-unit-rules':       return <LazyPanelSection key={key} id={id} Panel={UnitRulesPanel} chrome={chrome} />;
+      case 'connections-google':   return <LazyPanelSection key={key} id={id} Panel={MarketingConnectionsPanel} chrome={chrome} />;
+      case 'marketing-location-groups': return <LazyPanelSection key={key} id={id} Panel={LocationGroupsSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'app-ratings':          return <LazyPanelSection key={key} id={id} Panel={AppRatingsPanel} chrome={chrome} />;
       case 'employee-custom-fields': return <LazyPanelSection key={key} id={id} Panel={EmployeeCustomFieldsSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'performance-scorecards': return <LazyPanelSection key={key} id={id} Panel={ScorecardSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;

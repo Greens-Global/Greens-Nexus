@@ -56,7 +56,7 @@ def _dates(start: str, end: str) -> tuple[date, date]:
     return d0, d1
 
 
-def report(db: Session, start: str, end: str, facility: str = "") -> dict:
+def report(db: Session, start: str, end: str, facility: str = "", places=None) -> dict:
     """start..end (inclusive), and the period just before it: the month
     before for a calendar month, else the same number of days.
 
@@ -66,6 +66,8 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
       properties            every property over the range (the filter does
                             not narrow this list - Compare reads it)
       status                which sources have anything to say
+    `places` = the caller's Marketing places, narrowed by a picked group
+    (marketing_reach; None = every place) - nothing outside it is counted.
     """
     d0, d1 = _dates(start, end)
     p1 = d0 - timedelta(days=1)
@@ -82,6 +84,8 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
 
     def add(prop: str, day: str, key: str, value) -> None:
         if not day or day < lo or day > hi:
+            return
+        if places is not None and (prop or google_ads.UNASSIGNED) not in places:
             return
         if day >= cur0:
             props.setdefault(prop or google_ads.UNASSIGNED, _blank())[key] += value
@@ -104,7 +108,8 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
             continue
         day = str(created or "")[:10]
         add(sites.get(fid, ""), day, "leads", 1)
-        if cur0 <= day <= hi and (not facility or sites.get(fid, "") == facility):
+        if cur0 <= day <= hi and (not facility or sites.get(fid, "") == facility) \
+                and (places is None or sites.get(fid, "") in places):
             name = _tidy(custom or source)
             sources[name] = sources.get(name, 0) + 1
     q = db.query(models.CubbyRental.facility_id, models.CubbyRental.move_in_date)
@@ -123,14 +128,17 @@ def report(db: Session, start: str, end: str, facility: str = "") -> dict:
         add(prop, r.date, "conversions", float(r.conversions or 0))
 
     # Google Business Profile.
+    import gbp
+    import marketing_reach
     locs = {x.id: x for x in db.query(models.MarketingGbpLocation).all()}
+    shown = gbp.place_names(db)
     gbp_rows = 0
     for r in db.query(models.MarketingGbpDaily).filter(models.MarketingGbpDaily.date >= lo, models.MarketingGbpDaily.date <= hi):
         loc = locs.get(r.location_id)
         if loc is None or loc.excluded:
             continue
         gbp_rows += 1
-        prop = loc.facility_name or loc.title or ""
+        prop = marketing_reach.place_of_location(loc, shown)
         add(prop, r.date, "calls", int(r.call_clicks or 0))
         add(prop, r.date, "directions", int(r.direction_requests or 0))
         add(prop, r.date, "websiteClicks", int(r.website_clicks or 0))
@@ -164,7 +172,7 @@ STALE_NEW_DAYS = 3      # a lead still New this long has waited for its first co
 PROPERTY_DAYS = 90      # the conversion gap between properties needs a long enough window
 
 
-def summary(db: Session, today: date | None = None, now=None) -> dict:
+def summary(db: Session, today: date | None = None, now=None, places=None) -> dict:
     """Cubby's lead figures for the Analyst's lead rules and the bell, account
     wide: this month so far against the same days of last month, leads and
     move-ins per property over the last 90 days, and the leads still New
@@ -179,9 +187,12 @@ def summary(db: Session, today: date | None = None, now=None) -> dict:
     p1 = m0 - timedelta(days=1)
     p0 = p1.replace(day=1)
     p_end = min(p0 + timedelta(days=(today - m0).days), p1)   # the same days of last month
-    cur = report(db, m0.isoformat(), today.isoformat())["totals"]
-    prev = report(db, p0.isoformat(), p_end.isoformat())["totals"]
-    props = report(db, (today - timedelta(days=PROPERTY_DAYS - 1)).isoformat(), today.isoformat())["properties"]
+    cur = report(db, m0.isoformat(), today.isoformat(), places=places)["totals"]
+    prev = report(db, p0.isoformat(), p_end.isoformat(), places=places)["totals"]
+    props = report(db, (today - timedelta(days=PROPERTY_DAYS - 1)).isoformat(), today.isoformat(), places=places)["properties"]
+    if places is not None:
+        names = {f.facility_id: google_ads.site_name(f.name) for f in db.query(models.CubbyFacility).all()}
+        enabled = {fid for fid in enabled if names.get(fid, "") in places}
 
     now = now or datetime.now(timezone.utc)
     ages = []

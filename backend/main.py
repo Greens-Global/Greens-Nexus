@@ -4163,6 +4163,8 @@ def _run_migrations():
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS vendor_id VARCHAR DEFAULT ''",
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
+        # Marketing location groups (Neil, 12/04/2026): new table.
+        "ALTER TABLE marketing_location_groups ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6228,6 +6230,8 @@ app.include_router(ticket_walkthroughs.router)     # Tickets: Property Walkthrou
 from routers import marketing_ads  # noqa: E402
 app.include_router(marketing_ads.router)           # Marketing > Google Ads: spend per campaign, budgets (read-only, Oct 2026)
 app.include_router(marketing_ads.public_router)    # its OAuth callback - Google redirects a browser here, no bearer token
+from routers import marketing_groups  # noqa: E402
+app.include_router(marketing_groups.router)        # Marketing location groups: which listings and properties each department sees (Neil, 12/04/2026)
 from routers import acct_scan  # noqa: E402
 app.include_router(acct_scan.router)               # Accounting: amount by entity x account x customer / vendor x month - the party-months aggregate, entity-scoped (Oct 7)
 from routers import accounting_ama  # noqa: E402

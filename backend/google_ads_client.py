@@ -201,3 +201,29 @@ def keyword_days(token: str, customer: str, start: str, end: str, login_customer
                   "ad_group_criterion.keyword.match_type, segments.date, metrics.impressions, metrics.clicks, "
                   "metrics.conversions, metrics.cost_micros FROM keyword_view "
                   f"WHERE segments.date BETWEEN '{start}' AND '{end}' AND metrics.impressions > 0", login_customer)
+
+
+# ── Check Against Google (google_ads.check) - live reads, nothing stored ──────
+
+def campaign_totals(token: str, customer: str, start: str, end: str, login_customer: str = "") -> list:
+    """One row per campaign, Google's own totals for the range."""
+    return search(token, customer,
+                  "SELECT campaign.id, campaign.name, metrics.impressions, metrics.clicks, "
+                  "metrics.conversions, metrics.cost_micros FROM campaign "
+                  f"WHERE segments.date BETWEEN '{start}' AND '{end}'", login_customer)
+
+
+def conversion_actions(token: str, customer: str, login_customer: str = "") -> list:
+    """What the account counts as a conversion (removed ones left out)."""
+    return search(token, customer,
+                  "SELECT conversion_action.id, conversion_action.name, conversion_action.type, "
+                  "conversion_action.category, conversion_action.status, conversion_action.primary_for_goal "
+                  "FROM conversion_action WHERE conversion_action.status != 'REMOVED'", login_customer)
+
+
+def conversions_by_action(token: str, customer: str, start: str, end: str, login_customer: str = "") -> list:
+    """Conversions in the range split by the action that recorded them."""
+    return search(token, customer,
+                  "SELECT segments.conversion_action, segments.conversion_action_name, metrics.conversions, "
+                  "metrics.all_conversions FROM customer "
+                  f"WHERE segments.date BETWEEN '{start}' AND '{end}'", login_customer)

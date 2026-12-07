@@ -6,7 +6,8 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
 import TenantSheet from '../../operations/TenantSheet'
 import MarketingTabBar from '../shared/MarketingTabBar'
-import PropertyFilter from '../shared/PropertyFilter'
+import FilterRow from '../shared/FilterRow'
+import { useMarketingScope } from '../shared/locationScope'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
 import { downloadCSV } from '../shared/utils'
@@ -66,8 +67,15 @@ function LeadRow({ row, stale, onOpen }) {
 }
 
 export default function LeadsPage({ onNavigate }) {
-  const properties = useProperties()
-  const [property, setProperty] = useState(ALL_PROPERTIES)
+  const ownProperties = useProperties()
+  const [ownProperty, setOwnProperty] = useState(ALL_PROPERTIES)
+  // Under Marketing the Location is the common filter bar's (a property or a
+  // location group, Neil 12/04/2026); a page rendered by itself keeps its own.
+  const scope = useMarketingScope()
+  const property = scope.shared ? scope.property : ownProperty
+  const setProperty = scope.shared ? scope.onPropertyChange : setOwnProperty
+  const properties = scope.shared ? scope.properties : ownProperties
+  const group = scope.shared ? scope.group || '' : ''
   const [view, setView] = useState('open')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -79,11 +87,11 @@ export default function LeadsPage({ onNavigate }) {
     let live = true
     setData(null)
     setError('')
-    api.getMarketingLeads(view, facility)
+    api.getMarketingLeads(view, facility, group)
       .then((d) => { if (live) setData(d) })
       .catch((e) => { if (live) setError(e?.message || 'Leads could not be loaded.') })
     return () => { live = false }
-  }, [view, facility, reload])
+  }, [view, facility, group, reload])
 
   function download() {
     downloadCSV(`leads_${view}.csv`, [
@@ -100,9 +108,10 @@ export default function LeadsPage({ onNavigate }) {
     <div>
       <div style={{ marginBottom: 16 }}>
         <MarketingTabBar active="leads" onNavigate={onNavigate} />
-        <p style={{ fontSize: FS.body, color: C.gray500, marginTop: 16, maxWidth: 720 }}>
-          The leads in Cubby. Add, update and convert them in Cubby - this list follows within 15 minutes.
-        </p>
+        <FilterRow property={property} properties={properties} onPropertyChange={setProperty}
+          note={<p style={{ fontSize: FS.body, color: C.gray500, margin: '10px 0 0', maxWidth: 720 }}>The leads in Cubby. Add, update and convert them in Cubby - this list follows within 15 minutes.</p>}>
+          {data?.rows.length > 0 && <button type="button" className="secondary-btn" onClick={download}>Download</button>}
+        </FilterRow>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -111,10 +120,6 @@ export default function LeadsPage({ onNavigate }) {
             <button key={v.key} type="button" role="tab" aria-selected={view === v.key} onClick={() => setView(v.key)} style={tab(v.key)}>{v.label}</button>
           ))}
         </div>
-        <span style={{ display: 'inline-flex', gap: 8, marginLeft: 'auto', alignItems: 'center' }}>
-          {data?.rows.length > 0 && <button type="button" className="secondary-btn" onClick={download}>Download</button>}
-          <PropertyFilter value={property} options={properties} onChange={setProperty} />
-        </span>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => setReload((x) => x + 1)} />}

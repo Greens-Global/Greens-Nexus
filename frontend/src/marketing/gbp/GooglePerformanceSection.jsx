@@ -9,18 +9,8 @@ import { formatNumber } from '../shared/utils'
 import { C } from '../theme'
 import { errorText } from './useGbp'
 import { Notice } from './GbpConnectionBar'
-
-const RANGES = [
-  { days: 7, label: 'Last 7 Days' },
-  { days: 30, label: 'Last 30 Days' },
-  { days: 90, label: 'Last 90 Days' },
-  { days: 365, label: 'Last 12 Months' },
-]
-
-const select = {
-  padding: '7px 10px', borderRadius: 8, border: '1px solid ' + C.gray200, fontSize: 13,
-  color: C.gray700, background: C.white, cursor: 'pointer',
-}
+import { useMarketingScope } from '../shared/locationScope'
+import { ALL_PROPERTIES } from '../shared/facilities'
 
 function isoDay(d) {
   const p = (n) => String(n).padStart(2, '0')
@@ -71,25 +61,29 @@ function KeywordsCard({ keywords, months }) {
 // Views, website clicks, calls and direction requests from Google's
 // Business Profile Performance API (synced every 6 hours), against the
 // period just before, plus the search terms that found the profile.
-export default function GooglePerformanceSection({ locations, reloadKey = 0 }) {
-  const [days, setDays] = useState(30)
-  const [locationKey, setLocationKey] = useState('')
+// Location and dates are the page's common filter bar (Neil, 12/04/2026);
+// without one (a test, an embed) it reads the last 30 days of every location.
+export default function GooglePerformanceSection({ reloadKey = 0 }) {
+  const { group, property, liveRange } = useMarketingScope()
+  const facility = property && property !== ALL_PROPERTIES ? property : ''
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const range = useMemo(() => rangeFor(days), [days])
+  const fallback = useMemo(() => rangeFor(30), [])
+  const range = liveRange || fallback
+  const days = Math.round((new Date(`${range.end}T12:00:00`) - new Date(`${range.start}T12:00:00`)) / 86_400_000) + 1
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      setData(await api.getGbpPerformance({ ...range, location: locationKey }))
+      setData(await api.getGbpPerformance({ start: range.start, end: range.end, group, facility }))
     } catch (e) {
       setError(errorText(e, 'The Google performance figures could not be loaded.'))
     } finally {
       setLoading(false)
     }
-  }, [range, locationKey])
+  }, [range.start, range.end, facility, group])
 
   useEffect(() => { load() }, [load, reloadKey])
 
@@ -102,15 +96,6 @@ export default function GooglePerformanceSection({ locations, reloadKey = 0 }) {
         <div>
           <h2 style={{ fontSize: 14, fontWeight: 600, color: C.gray900 }}>Google Business Profile Performance</h2>
           {data?.syncedAt && <div style={{ fontSize: 12, color: C.gray400 }}>Updated {formatDateTime(data.syncedAt)} &middot; {data.end && <>{formatDate(`${data.start}T12:00:00`)} - {formatDate(`${data.end}T12:00:00`)}, the last day Google has reported, </>}compared with the {days} days before</div>}
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <select value={locationKey} onChange={(e) => setLocationKey(e.target.value)} style={select} aria-label="Location">
-            <option value="">All Locations</option>
-            {locations.map((l) => <option key={l.key} value={l.key}>{l.name || l.title}{l.excluded ? ' (not counted)' : ''}</option>)}
-          </select>
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={select} aria-label="Date range">
-            {RANGES.map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}
-          </select>
         </div>
       </div>
 

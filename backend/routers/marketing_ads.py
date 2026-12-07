@@ -2,7 +2,7 @@
 against Google: nothing here changes a campaign.
 
 Who may do what:
-  - see the figures:                         Marketing grant (viewer)
+  - see the figures, Check Against Google:   Marketing grant (viewer)
   - Sync Now, set the monthly budgets:       Marketing grant (editor)
   - map campaigns to facilities:             Marketing grant (full)
   - connect / disconnect the Google account: administrators
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 import gbp_client
 import google_ads
 import google_ads_client
+import marketing_reach
 from app_url import app_url
 from auth import get_current_user, require_administrator, require_module_grant
 from database import get_db
@@ -46,28 +47,45 @@ def _http(e: GbpError) -> HTTPException:
     return HTTPException(code, msg)
 
 
+def reach(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The caller's Marketing places (marketing_reach; None = every place)."""
+    return marketing_reach.reach(user, db)
+
+
 @router.get("/status", dependencies=[Depends(can_view)])
 def status(db: Session = Depends(get_db)):
     return google_ads.status(db)
 
 
 @router.get("/summary", dependencies=[Depends(can_view)])
-def summary(db: Session = Depends(get_db)):
+def summary(db: Session = Depends(get_db), places=Depends(reach)):
     """Real spend for Marketing's screens and the Findings on Insights."""
-    return google_ads.summary(db)
+    return google_ads.summary(db, places)
 
 
 @router.get("/report", dependencies=[Depends(can_view)])
-def report(start: str, end: str, facility: str = "", db: Session = Depends(get_db)):
+def report(start: str, end: str, facility: str = "", group: str = "", db: Session = Depends(get_db),
+           places=Depends(reach)):
     try:
-        return google_ads.report(db, start, end, facility.strip())
+        return google_ads.report(db, start, end, facility.strip(), marketing_reach.narrow(places, db, "", group))
+    except GbpError as e:
+        raise _http(e)
+
+
+@router.get("/check", dependencies=[Depends(can_view)])
+def check(start: str, end: str, db: Session = Depends(get_db), places=Depends(reach)):
+    """Check Against Google: Google's own totals for the range beside the
+    figures Nexus shows, and what each account counts as a conversion. Live
+    reads only; nothing is stored or changed."""
+    try:
+        return google_ads.check(db, start, end, places)
     except GbpError as e:
         raise _http(e)
 
 
 @router.get("/properties", dependencies=[Depends(can_view)])
-def properties(db: Session = Depends(get_db)):
-    return google_ads.properties(db)
+def properties(db: Session = Depends(get_db), places=Depends(reach)):
+    return [p for p in google_ads.properties(db) if marketing_reach.sees(places, p)]
 
 
 @router.post("/oauth/start", dependencies=[Depends(require_administrator)])
@@ -118,8 +136,8 @@ def sync_now(db: Session = Depends(get_db)):
 
 
 @router.get("/campaigns", dependencies=[Depends(can_view)])
-def campaigns(db: Session = Depends(get_db)):
-    return google_ads.campaigns_for_mapping(db)
+def campaigns(db: Session = Depends(get_db), places=Depends(reach)):
+    return google_ads.campaigns_for_mapping(db, places)
 
 
 class MappingIn(BaseModel):
@@ -127,16 +145,17 @@ class MappingIn(BaseModel):
 
 
 @router.put("/campaigns/facilities", dependencies=[Depends(can_map)])
-def map_campaigns(body: MappingIn, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def map_campaigns(body: MappingIn, db: Session = Depends(get_db), user: dict = Depends(get_current_user),
+                  places=Depends(reach)):
     try:
-        return google_ads.map_campaigns(db, body.changes, user["email"])
+        return google_ads.map_campaigns(db, body.changes, user["email"], places)
     except GbpError as e:
         raise _http(e)
 
 
 @router.get("/budgets", dependencies=[Depends(can_view)])
-def budgets(db: Session = Depends(get_db)):
-    return google_ads.get_budgets(db)
+def budgets(db: Session = Depends(get_db), places=Depends(reach)):
+    return google_ads.get_budgets(db, places)
 
 
 class BudgetsIn(BaseModel):
@@ -144,8 +163,9 @@ class BudgetsIn(BaseModel):
 
 
 @router.put("/budgets", dependencies=[Depends(can_edit)])
-def set_budgets(body: BudgetsIn, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def set_budgets(body: BudgetsIn, db: Session = Depends(get_db), user: dict = Depends(get_current_user),
+                places=Depends(reach)):
     try:
-        return google_ads.set_budgets(db, body.budgets, user["email"])
+        return google_ads.set_budgets(db, body.budgets, user["email"], places)
     except GbpError as e:
         raise _http(e)
