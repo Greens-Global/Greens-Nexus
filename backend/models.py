@@ -11017,8 +11017,10 @@ class MarketingLocationGroup(Base):
 # release. Nothing here is ever deleted: Void keeps every row.
 
 class HrIncident(Base):
-    """One case. `status`: draft | submitted | hold | decided | issued |
-    acknowledged | refused | closed | voided (hr_incidents.STATUS)."""
+    """One case. `status`: draft | hold (with HR first - the exceptions) |
+    decided (ready to issue) | issued | acknowledged | refused | closed |
+    voided. The manager picks the level and issues the notice; HR gets a copy
+    (Neil, 12/07/2026)."""
     __tablename__ = "hr_incidents"
     id               = Column(String, primary_key=True)                # uuid
     case_no          = Column(String, default="", unique=True)         # INC-2026-0001
@@ -11042,8 +11044,10 @@ class HrIncident(Base):
     employee_reason  = Column(Text, default="")
     screen_answer    = Column(String, default="")                      # yes | no
     screen_note      = Column(Text, default="")
-    recommendation   = Column(String, default="")                      # a level key, optional
-    recommendation_note = Column(Text, default="")
+    level            = Column(String, default="")                      # the level the manager picked
+    level_reason     = Column(Text, default="")                        # why, when it is not the suggested one
+    expectations     = Column(Text, default="")                        # "What is expected" for the notice
+    follow_up_date   = Column(String, default="")                      # the follow-up review
     status           = Column(String, default="draft", index=True)
     hold_reasons     = Column(JSON, default=list)                      # [str] - why it is with HR now
     is_late          = Column(Boolean, default=False)

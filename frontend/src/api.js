@@ -4193,4 +4193,6 @@ api.incidentCopy = (id, url, name) => _incPost(`${_inc(id)}/copy`, { url, name }
 api.incidentFollowUp = (id, result, note) => _incPost(`${_inc(id)}/follow-up`, { result, note });
 api.incidentClose = (id, note) => _incPost(`${_inc(id)}/close`, { note });
 api.incidentVoid = (id, reason) => _incPost(`${_inc(id)}/void`, { reason });
+api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(`/hr-incidents/suggest?employeeId=${encodeURIComponent(employeeId)}&category=${encodeURIComponent(category)}&incidentDate=${encodeURIComponent(incidentDate || '')}&exclude=${encodeURIComponent(exclude)}`);
+api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
 api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);

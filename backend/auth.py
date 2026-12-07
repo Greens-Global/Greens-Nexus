@@ -940,6 +940,24 @@ TEAM_ALLOWED_HR_ROUTES = frozenset({
     # (hr_probation.actor_role checks each record).
     ("GET", "/hr/employees/{eid}/probation"),
     ("POST", "/hr/employees/{eid}/probation/decision"),
+    # Corrective Action (Neil, 12/07/2026): managers write up and issue notices
+    # for their own reporting line; HR gets a copy. Every route checks its own
+    # reach (hr_incidents.Reach) - the manager line, HR for the company, or a
+    # Super Administrator - and HR-only steps refuse everyone else.
+    ("GET", "/hr-incidents"), ("POST", "/hr-incidents"),
+    ("GET", "/hr-incidents/catalog"), ("GET", "/hr-incidents/people"), ("GET", "/hr-incidents/suggest"),
+    ("GET", "/hr-incidents/person/{eid}/summary"),
+    ("GET", "/hr-incidents/{iid}"), ("PUT", "/hr-incidents/{iid}"), ("GET", "/hr-incidents/{iid}/notice.pdf"),
+    ("POST", "/hr-incidents/{iid}/submit"), ("POST", "/hr-incidents/{iid}/reopen"),
+    ("POST", "/hr-incidents/{iid}/evidence"), ("PUT", "/hr-incidents/{iid}/notice"),
+    ("POST", "/hr-incidents/{iid}/issue"), ("POST", "/hr-incidents/{iid}/result"), ("POST", "/hr-incidents/{iid}/copy"),
+    ("POST", "/hr-incidents/{iid}/follow-up"), ("POST", "/hr-incidents/{iid}/void"),
+    # HR's own steps stay listed for a company HR contact who is also on the
+    # manager tier; hr_incidents refuses anyone who is not HR for the company.
+    ("PUT", "/hr-incidents/{iid}/review"), ("POST", "/hr-incidents/{iid}/decide"),
+    ("POST", "/hr-incidents/{iid}/hold"), ("POST", "/hr-incidents/{iid}/release"),
+    ("POST", "/hr-incidents/{iid}/send-back"), ("POST", "/hr-incidents/{iid}/approve"),
+    ("POST", "/hr-incidents/{iid}/close"),
 })
 
 

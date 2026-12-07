@@ -23,8 +23,8 @@ export const first = (name) => String(name || '').split(' ')[0] || name || '';
 export const QUEUES = [
   { key: 'open', label: 'All Open' },
   { key: 'mine', label: 'Waiting on Me' },
+  { key: 'hold', label: 'With HR First' },
   { key: 'review', label: 'Needs Review' },
-  { key: 'hold', label: 'On Hold' },
   { key: 'ready', label: 'Ready to Issue' },
   { key: 'out', label: 'Out for Signature' },
   { key: 'followup', label: 'Follow-Up Due' },
@@ -43,8 +43,8 @@ export function summarySentence(rows) {
   const n = (q) => rows.filter((r) => r.queue === q).length;
   const parts = [];
   const add = (count, one, many) => { if (count) parts.push(`${count} ${count === 1 ? one : many}`); };
+  add(n('hold'), 'with HR first', 'with HR first');
   add(n('review'), 'needs HR review', 'need HR review');
-  add(n('hold'), 'on hold', 'on hold');
   add(n('ready'), 'ready to issue', 'ready to issue');
   add(n('out'), 'out for signature', 'out for signature');
   add(n('followup'), 'follow-up due', 'follow-ups due');

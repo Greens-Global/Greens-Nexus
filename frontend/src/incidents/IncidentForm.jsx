@@ -1,13 +1,15 @@
-// New Incident (Neil, 12/07/2026): the supervisor's report, one scrolling
-// sheet in the order a supervisor thinks - who and when, what happened, the
-// facts and the evidence, the employee's side, and an optional
-// recommendation. Save Draft keeps it to yourself; Send to HR checks it (the
-// server's own rules, every problem listed at once) and sends it.
+// New Incident (Neil, 12/07/2026): the manager's write-up AND the corrective
+// action, one scrolling sheet - who and when, what happened, the facts and
+// the evidence, the employee's side, then the level (Nexus suggests it from
+// the 12 months before), what is expected and the follow-up date. Continue
+// checks it (the server's rules, every problem listed at once) and the case
+// opens ready to issue - nothing waits on HR, who get a copy when it is
+// issued.
 //
-// What the employee mentioned is asked as ONE screening question; HR does the
-// protected-reason check. An item that goes straight to HR (harassment,
-// threats, fitness for duty...) says so the moment it is picked, with the
-// steps to take now.
+// The exceptions go to HR first, and the sheet says so the moment one is
+// chosen: an item like harassment, threats or fitness for duty, sick
+// call-ins, a yes to the screening question, a Final Written Warning, a
+// suspension or a termination.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Paperclip, Plus, Search, Trash2, X } from 'lucide-react';
 import { api } from '../api';
@@ -16,7 +18,7 @@ import { SkeletonBlocks } from '../components/AsyncState';
 import { uploadToSupabase } from '../investor/lib/upload';
 import { filesFromPaste } from '../tasks/lib';
 import { FS } from '../lib/typeScale';
-import { BODY, ERR, H2, HAIR, HINT, LABEL, problemsOf } from './lib';
+import { BODY, ERR, H2, HAIR, HINT, LABEL, day, problemsOf } from './lib';
 
 const todayIso = () => {
   const d = new Date();
@@ -36,13 +38,17 @@ function YesNo({ value, onChange, name }) {
   );
 }
 
-function Field({ label, hint, children, style }) {
+// A field's caption. `group` makes it a captioned group instead of a <label>:
+// a <label> around buttons (Yes / No, a date box) names every button after the
+// whole caption, so a screen reader hears the question instead of "Yes".
+function Field({ label, hint, children, style, group = false }) {
+  const Tag = group ? 'div' : 'label';
   return (
-    <label style={{ display: 'block', marginBottom: 12, ...style }}>
+    <Tag style={{ display: 'block', marginBottom: 12, ...style }} {...(group ? { role: 'group', 'aria-label': label } : {})}>
       <span style={LABEL}>{label}</span>
       {children}
       {hint && <span style={{ ...HINT, display: 'block', marginTop: 4 }}>{hint}</span>}
-    </label>
+    </Tag>
   );
 }
 
@@ -142,7 +148,7 @@ function ItemBlock({ catalog, row, onChange, onRemove, lockCategory, related }) 
           {item.note && <div style={{ ...HINT, marginBottom: 8 }}>{item.note}</div>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', columnGap: 16 }}>
             {item.fields.map((f) => (
-              <Field key={f.key} label={`${f.label}${f.required ? '' : ' (optional)'}`}>
+              <Field key={f.key} group={f.type === 'yesno'} label={`${f.label}${f.required ? '' : ' (optional)'}`}>
                 <DetailInput f={f} value={row.details?.[f.key]} onChange={(v) => onChange({ ...row, details: { ...row.details, [f.key]: v } })} />
               </Field>
             ))}
@@ -230,8 +236,13 @@ function EvidenceEditor({ catalog, rows, onChange, caseId, toastErr }) {
 const EMPTY = (prefill) => ({
   employeeId: '', incidentDate: todayIso(), incidentTime: '', discoveredDate: '', discussedDate: '',
   items: [{ code: '', details: {} }], facts: '', employeeAsked: null, employeeReason: '', screenAnswer: '',
-  screenNote: '', recommendation: '', recommendationNote: '', evidence: [], ...(prefill || {}),
+  screenNote: '', level: '', levelReason: '', expectations: '', followUpDate: '', evidence: [], ...(prefill || {}),
 });
+const addDays = (iso, n) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 function fromCase(c) {
   return {
@@ -239,7 +250,7 @@ function fromCase(c) {
     discussedDate: c.discussedDate, items: c.items.length ? c.items.map((i) => ({ code: i.code, details: i.details || {} })) : [{ code: '', details: {} }],
     facts: c.facts, employeeAsked: c.status === 'draft' && !c.employeeAsked && !c.employeeReason && !c.discussedDate ? null : c.employeeAsked,
     employeeReason: c.employeeReason, screenAnswer: c.screenAnswer, screenNote: c.screenNote,
-    recommendation: c.recommendation, recommendationNote: c.recommendationNote,
+    level: c.level, levelReason: c.levelReason, expectations: c.expectations, followUpDate: c.followUpDate,
     evidence: c.evidence.map((e) => ({ id: e.id, kind: e.kind, note: e.note, reference: e.reference, witness: e.witness, fileUrl: e.fileUrl, fileName: e.fileName })),
   };
 }
@@ -265,6 +276,39 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
   const primary = catalog?.items.find((i) => i.code === form.items[0]?.code);
   const category = catalog?.categories.find((c) => c.key === primary?.category);
   const holdsAnyway = form.items.some((r) => catalog?.items.find((i) => i.code === r.code)?.hold);
+  // The exceptions that go to HR first, as the sheet can tell them (the server decides).
+  const hrFirst = useMemo(() => {
+    if (!catalog) return '';
+    for (const r of form.items) {
+      const it = catalog.items.find((i) => i.code === r.code);
+      if (!it) continue;
+      if (it.hold) return it.holdText;
+      if (it.sick) return 'Sick call-ins go to HR first - time within the protected paid sick balance can never count.';
+      if (it.code === 'ncns' && Number(r.details?.days) >= 3) return 'Three days in a row of no call / no show go to HR first.';
+      if (it.code === 'punch_issue' && ['Punched for someone else', 'Edited the time'].includes(r.details?.what)) return 'An honesty question goes to HR first.';
+    }
+    if ((form.employeeAsked === true || form.employeeAsked === 'yes') && form.screenAnswer === 'yes') return 'The employee mentioned a reason the law may protect, so HR checks it first.';
+    const lv = catalog.levels.find((l) => l.key === form.level);
+    if (lv?.hrFirst) return `A ${lv.label} goes to HR first.`;
+    return '';
+  }, [catalog, form.items, form.employeeAsked, form.screenAnswer, form.level]);
+  // Nexus's suggestion from the 12 months before (the server's rule).
+  const [sug, setSug] = useState(null);
+  useEffect(() => {
+    if (!form.employeeId || !primary?.category) { setSug(null); return undefined; }
+    let live = true;
+    api.incidentSuggest(form.employeeId, primary.category, form.incidentDate, id)
+      .then((r) => { if (live) setSug(r); }).catch(() => { if (live) setSug(null); });
+    return () => { live = false; };
+  }, [form.employeeId, primary?.category, form.incidentDate, id]);
+  // What is expected starts from the category's own words; the follow-up from the level.
+  useEffect(() => {
+    if (category?.expect && !form.expectations) setForm((f) => (f.expectations ? f : { ...f, expectations: category.expect }));
+  }, [category?.key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const pickLevel = (key) => {
+    const lv = catalog.levels.find((l) => l.key === key);
+    set({ level: key, followUpDate: lv?.followUpDays ? addDays(todayIso(), lv.followUpDays) : '' });
+  };
   const labelHits = useMemo(() => {
     const words = catalog?.labelWords || [];
     const low = (form.facts || '').toLowerCase();
@@ -296,7 +340,7 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
       const saved = await save();
       if (what === 'draft') { toastOk?.('Draft saved.'); onSaved?.(saved, { keepOpen: true }); return; }
       const out = await api.incidentSubmit(saved.id);
-      toastOk?.(out.result?.message || 'Sent to HR.');
+      toastOk?.(out.result?.message || 'Ready to issue.');
       onSaved?.(out);
     } catch (e) {
       setProblems(problemsOf(e));
@@ -318,7 +362,7 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
           {busy === 'draft' ? 'Saving...' : 'Save Draft'}
         </button>
         <button type="button" className="primary-btn" disabled={!!busy || !catalog || !!picked?.blocked} onClick={() => run('submit')}>
-          {busy === 'submit' ? 'Sending...' : 'Send to HR'}
+          {busy === 'submit' ? 'Checking...' : hrFirst ? 'Send to HR First' : 'Continue to the Notice'}
         </button>
       </div>
     </div>
@@ -331,19 +375,19 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
       {loadErr ? <div style={ERR}>{loadErr}</div> : !catalog || !people ? <SkeletonBlocks count={4} height={56} /> : (
         <div className="nx-cascade">
           <div style={{ ...HINT, marginBottom: 4 }}>
-            Write down what you saw or checked, as it happened. HR reviews every report before anything goes to the employee.
+            Write down what you saw or checked, as it happened, then pick the corrective action. You issue it yourself; HR gets a copy.
           </div>
 
           <h3 style={H2}>Employee and Dates</h3>
-          <Field label="Employee">
+          <Field group label="Employee">
             <PersonPicker people={people} value={form.employeeId} onChange={(v) => set({ employeeId: v })} />
           </Field>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', columnGap: 16 }}>
-            <Field label="Incident date"><DateField value={form.incidentDate} onChange={(v) => set({ incidentDate: v })} max={todayIso()} /></Field>
+            <Field group label={"Incident date"}><DateField value={form.incidentDate} onChange={(v) => set({ incidentDate: v })} max={todayIso()} /></Field>
             <Field label="Time (optional)">
               <input className="form-input" type="time" value={form.incidentTime} onChange={(e) => set({ incidentTime: e.target.value })} aria-label="Time" />
             </Field>
-            <Field label="Date discovered" hint="If you found it later, for example in the Time Sheet.">
+            <Field group label={"Date discovered"} hint="If you found it later, for example in the Time Sheet.">
               <DateField value={form.discoveredDate || form.incidentDate} onChange={(v) => set({ discoveredDate: v })} max={todayIso()} />
             </Field>
           </div>
@@ -378,18 +422,18 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
 
           <h3 style={H2}>The Employee's Side</h3>
           {holdsAnyway && <div style={{ ...HINT, marginBottom: 8 }}>For this item, leave the conversation to HR if you have not had it yet.</div>}
-          <Field label="Did you ask the employee why it happened?">
-            <YesNo value={asked} onChange={(v) => set({ employeeAsked: v === 'yes' })} name="Did you ask the employee why it happened?" />
+          <Field group label={"Did you ask the employee why it happened?"}>
+            <YesNo value={asked} onChange={(v) => set({ employeeAsked: v === 'yes', ...(v === 'yes' && !form.discussedDate ? { discussedDate: todayIso() } : {}) })} name="Did you ask the employee why it happened?" />
           </Field>
           {asked === 'yes' && (
             <>
-              <Field label="When">
+              <Field group label={"When"}>
                 <DateField value={form.discussedDate} onChange={(v) => set({ discussedDate: v })} max={todayIso()} />
               </Field>
               <Field label="Their reason, in their words">
                 <textarea className="form-input" rows={3} value={form.employeeReason} onChange={(e) => set({ employeeReason: e.target.value })} aria-label="Their reason" />
               </Field>
-              <Field label={catalog.screenQuestion}>
+              <Field group label={catalog.screenQuestion}>
                 <YesNo value={form.screenAnswer} onChange={(v) => set({ screenAnswer: v })} name="Screening question" />
               </Field>
               {form.screenAnswer === 'yes' && (
@@ -406,16 +450,44 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
             </>
           )}
 
-          <h3 style={H2}>Your Recommendation (Optional)</h3>
-          <div style={{ ...HINT, marginBottom: 8 }}>HR decides. Your view helps.</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 260px) 1fr', gap: 12 }}>
-            <select className="form-select" value={form.recommendation} onChange={(e) => set({ recommendation: e.target.value })} aria-label="Recommendation">
-              <option value="">No recommendation</option>
-              {catalog.levels.filter((l) => l.key !== 'termination').map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}
-              {catalog.closeDecisions.map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}
-            </select>
-            <input className="form-input" placeholder="Why (optional)" value={form.recommendationNote} onChange={(e) => set({ recommendationNote: e.target.value })} aria-label="Why" />
+          <h3 style={H2}>Corrective Action</h3>
+          {sug && (
+            <div style={{ ...BODY, marginBottom: 8 }}>
+              {sug.priors.length ? (
+                <>Earlier in the last 12 months: {sug.priors.map((p) => `${day(p.date)} ${p.levelLabel || p.item}`).join(', ')}. </>
+              ) : <>No earlier incidents in this category in the last 12 months. </>}
+              Nexus suggests <strong>{catalog.levels.find((l) => l.key === sug.suggested)?.label}</strong>.
+            </div>
+          )}
+          <div role="radiogroup" aria-label="Level" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', columnGap: 16, marginBottom: 6 }}>
+            {catalog.levels.map((l) => (
+              <label key={l.key} style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '5px 0', ...BODY }}>
+                <input type="radio" name="incident-level" checked={form.level === l.key} onChange={() => pickLevel(l.key)} />
+                <span>{l.label}{sug?.suggested === l.key ? ' (suggested)' : ''}{l.hrFirst ? <span style={HINT}> - HR first</span> : null}</span>
+              </label>
+            ))}
           </div>
+          {form.level && sug && form.level !== sug.suggested && !hrFirst && (
+            <Field label="Why this level instead of the suggested one?">
+              <input className="form-input" value={form.levelReason} onChange={(e) => set({ levelReason: e.target.value })} aria-label="Why this level" />
+            </Field>
+          )}
+          {hrFirst ? (
+            <div style={{ display: 'flex', gap: 8, ...BODY, margin: '6px 0 4px' }}>
+              <AlertTriangle size={15} aria-hidden="true" style={{ color: '#ca8a04', flexShrink: 0, marginTop: 2 }} />
+              <span><strong>This one goes to HR first.</strong> {hrFirst} HR checks it, then hands it back to you to issue. Do not discuss discipline with the employee until then.</span>
+            </div>
+          ) : (
+            <>
+              <Field label="What is expected from here on" hint="Printed on the notice as written.">
+                <textarea className="form-input" rows={3} value={form.expectations} onChange={(e) => set({ expectations: e.target.value })} aria-label="What is expected" />
+              </Field>
+              <Field group label={"Follow-up review"}>
+                <div style={{ maxWidth: 200 }}><DateField value={form.followUpDate} onChange={(v) => set({ followUpDate: v })} /></div>
+              </Field>
+              <div style={HINT}>Next you will see the notice, then send it in Nexus Sign or print it. HR gets a copy when you issue it.</div>
+            </>
+          )}
         </div>
       )}
     </Modal>
