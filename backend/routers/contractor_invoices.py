@@ -671,9 +671,9 @@ def render_pdf(snap: dict) -> bytes:
     meta = Table([[Paragraph("Invoice Number", LBL), Paragraph(esc(str(snap.get("number", ""))), SB)],
                   [Paragraph("Invoice Date", LBL), Paragraph(us_date(snap.get("invoiceDate", "")), S)],
                   [Paragraph("Period", LBL), Paragraph(esc((snap.get("period") or {}).get("text", "")), S)]],
-                 colWidths=[90, 130], hAlign="RIGHT")
+                 colWidths=[90, 150], hAlign="RIGHT")          # the period on one line
     meta.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
-    head = Table([[Paragraph("Invoice", H1), meta]], colWidths=[W - 220, 220])
+    head = Table([[Paragraph("Invoice", H1), meta]], colWidths=[W - 240, 240])
     head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                               ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
 
