@@ -870,8 +870,10 @@ class TeamScope(frozenset):
 
 
 def hr_team_limited(user: dict) -> bool:
-    """Manager tier: People covers their own team, and pay is never shown."""
-    return user.get("level", 0) == _LEVELS["manager"]
+    """Manager tier: People covers their own team, and pay is never shown -
+    except on a Hiring request (`hiring_reach`, set by team_people_gate),
+    where they work like anyone holding the People grant."""
+    return user.get("level", 0) == _LEVELS["manager"] and not user.get("hiring_reach")
 
 
 def team_emails(db: Session, manager_email: str) -> set:
@@ -961,16 +963,38 @@ TEAM_ALLOWED_HR_ROUTES = frozenset({
 })
 
 
+# Hiring is open to the manager tier in full (Pranshu, 12/08/2026: "if the
+# person is having manager tier they should also have the hiring section"):
+# candidates, interviews, offers and hiring packets, openings and headcount
+# (/hiring/...). On these a manager works like anyone with the People grant -
+# the People grant's own level, company reach and Pay & Benefits rule - and
+# the life-event routes admit only offer and hiring packet events
+# (hr_life_events._event_in_scope), never a promotion or a separation.
+HIRING_HR_PREFIXES = ("/hr/candidates", "/hr/interviews", "/hr/interview-templates", "/hr/hiring/",
+                      "/hr/life-events")
+NOT_HIRING_HR_ROUTES = frozenset({"/hr/life-events/{eid}/cancel-offboarding"})
+
+
+def is_hiring_route(path: str, template: str) -> bool:
+    if path.startswith("/hiring/"):
+        return True
+    return template.startswith(HIRING_HR_PREFIXES) and template not in NOT_HIRING_HR_ROUTES
+
+
 def team_people_gate(request: Request, user: dict) -> dict:
-    """Keep a team-limited People caller inside the allowlist above. Runs for
-    every signed-in request (get_current_user), costs nothing off /hr paths."""
+    """Keep a team-limited People caller inside the allowlist above - Hiring
+    aside, where they get the People grant's full reach (`hiring_reach`).
+    Runs for every signed-in request (get_current_user), costs nothing off
+    /hr and /hiring paths."""
     if request is None or not hr_team_limited(user):
         return user
     path = request.url.path or ""
-    if not (path == "/hr" or path.startswith("/hr/") or path.startswith("/hr-")):
-        return user
     route = request.scope.get("route")
     template = getattr(route, "path", path)
+    if is_hiring_route(path, template):
+        return {**user, "hiring_reach": True}
+    if not (path == "/hr" or path.startswith("/hr/") or path.startswith("/hr-")):
+        return user
     if (request.method.upper(), template) in TEAM_ALLOWED_HR_ROUTES:
         return user
     raise HTTPException(status_code=403, detail="As a manager, People shows your own team - this part of People isn't included")
