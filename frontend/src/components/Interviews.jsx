@@ -13,7 +13,7 @@ import { Spinner } from './AsyncState';
 import { useRole } from '../contexts/RoleContext';
 import { DateField, TimeField } from '../tasks/components';
 import { useHiringAi } from './hiring/useHiringAi';
-import { SectionsEditor } from './hiring/QuestionSections';
+import QuestionnaireEditor from './hiring/QuestionnaireEditor';
 import { toSections, toQuestions, starterSections, sectionsProblem, groupBySection, BUILT_IN } from './hiring/sectionModel';
 
 // AI-assisted interviews: Teams invite → live questionnaire → transcript
@@ -37,7 +37,6 @@ const Head = ({ title, sub, onClose }) => (
     <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
   </div>
 );
-const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '10px 0 4px', textTransform: 'uppercase', letterSpacing: '.04em' };
 const STATUS_CHIP = {
   scheduled: ['hsla(var(--color-blue),0.12)', 'hsl(var(--color-blue))'],
   live:      ['hsla(var(--color-orange),0.14)', 'hsl(var(--color-orange))'],
@@ -180,42 +179,11 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
   return (
     <Overlay onClose={guard.requestClose}>
       <Head title="Interview Questionnaires" sub="Linked to roles - an interview uses its role's questionnaire, or the General one, automatically" onClose={guard.requestClose} />
-      <div style={{ overflowY: 'auto', padding: '14px 22px' }}>
-        {editing ? (
-          <div>
-            <label style={lbl}>Name</label>
-            <input className="form-input" style={{ width: '100%' }} value={editing.name} onChange={e => edit({ name: e.target.value })} placeholder='e.g. "Site Manager" or "General"' />
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0 2px', fontSize: 13, cursor: 'pointer' }}>
-              <input type="checkbox" checked={!!editing.isGeneral} onChange={e => edit({ isGeneral: e.target.checked })} style={{ accentColor: 'var(--pine)' }} />
-              General - used for any role that has no questionnaire of its own
-            </label>
-            <label style={lbl}>Used For These Roles</label>
-            <div style={{ border: '1px solid var(--line)', borderRadius: 10, maxHeight: 180, overflowY: 'auto', padding: '6px 10px' }}>
-              {roles.length === 0 ? <div style={{ fontSize: 12, color: 'var(--muted)', padding: 4 }}>No job roles yet - they are set up in Settings &gt; People &amp; Access, with the company picked.</div>
-                : roles.map(r => {
-                  const on = (editing.roleIds || []).includes(r.id);
-                  const other = (tpls || []).find(t => t.id !== editing.id && (t.roleIds || []).includes(r.id));
-                  return (
-                    <label key={r.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', fontSize: 13, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={on} style={{ accentColor: 'var(--pine)' }}
-                        onChange={e => edit({ roleIds: e.target.checked ? [...(editing.roleIds || []), r.id] : (editing.roleIds || []).filter(x => x !== r.id) })} />
-                      <span style={{ flex: 1 }}>{r.name}{r.companyName ? <span style={{ color: 'var(--muted)' }}> - {r.companyName}</span> : null}</span>
-                      {other && !on && <span style={{ fontSize: 11, color: 'var(--muted)' }}>now: {other.name}</span>}
-                    </label>
-                  );
-                })}
-            </div>
-            <label style={lbl}>Sections And Questions</label>
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>Enter adds the next question; pasting several lines adds one question each.</div>
-            <SectionsEditor sections={editing.sections} onChange={sections => edit({ sections })} />
-            <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end', alignItems: 'center' }}>
-              {problem && editing.touched && <span style={{ fontSize: 12, color: 'var(--muted)', marginRight: 'auto' }}>{problem}</span>}
-              <button className="secondary-btn" onClick={() => setEditing(null)}>Cancel</button>
-              <button className="primary-btn" onClick={save} disabled={busy || !!problem}>{busy ? 'Saving…' : 'Save Questionnaire'}</button>
-            </div>
-          </div>
-        ) : (
-          <>
+      {editing ? (
+        <QuestionnaireEditor editing={editing} edit={edit} roles={roles} tpls={tpls} problem={problem} busy={busy}
+          onCancel={() => setEditing(null)} onSave={save} />
+      ) : (
+        <div style={{ overflowY: 'auto', padding: '14px 22px' }}>
             {tpls === null ? <Spinner size="inline" />
               : tpls.length === 0 ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '20px 0', textAlign: 'center' }}>No questionnaires yet - create one per role.</div>
               : tpls.map(t => (
@@ -247,9 +215,8 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
                   <Plus size={14} /> New Questionnaire
                 </button>
               )}
-          </>
-        )}
-      </div>
+        </div>
+      )}
       {guard.confirming && (
         <UnsavedChangesPrompt
           onKeepEditing={guard.keepEditing}
@@ -446,6 +413,7 @@ export function InterviewPanel({ candidate: c, onClose, onDecision, toastOk, toa
                           <span style={{ fontSize: 13, fontWeight: 800, color: a.score >= 7 ? 'hsl(var(--color-green))' : a.score >= 4 ? 'var(--warn-fg)' : 'hsl(var(--color-red))', flexShrink: 0 }}>{a.score}/10</span>
                         )}
                       </div>
+                      {a.guide && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4, whiteSpace: 'pre-wrap' }}>A good answer: {a.guide}</div>}
                       <textarea className="form-input" rows={2} style={{ width: '100%', marginTop: 8, fontSize: 13, resize: 'vertical' }}
                         value={a.answer || ''} placeholder="Their answer"
                         onChange={e => setAnswer(a.qid, e.target.value)}

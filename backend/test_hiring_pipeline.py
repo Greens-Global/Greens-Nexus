@@ -1166,5 +1166,17 @@ class InterviewWhereTests(PipelineCase):
                                             {"label": "North Yard", "address": "9 Yard Rd, Austin, TX"}])
 
 
+class ExpectedAnswerTests(PipelineCase):
+    """12/08/2026: a question may carry what a good answer covers - optional."""
+
+    def test_a_question_keeps_its_expected_answer_and_the_interview_carries_it(self):
+        t = hi.create_template(hi.TemplateIn(name="General", is_general=True, questions=[
+            {"q": "Why us?", "group": "character", "guide": "  Knows what we do  "},
+            {"q": "Notice period?"}]), user=HR_USER, db=self.db)
+        self.assertEqual([q.get("guide") for q in t["questions"]], ["Knows what we do", None])
+        out = self._schedule(self._cand())
+        self.assertEqual([a["guide"] for a in out["answers"]], ["Knows what we do", ""])
+
+
 if __name__ == "__main__":
     unittest.main()

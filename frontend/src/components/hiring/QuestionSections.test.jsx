@@ -72,6 +72,28 @@ describe('the questionnaire editor', () => {
     ]);
   });
 
+  // 12/08/2026: "we can also save answers also for all question this should be optional".
+  it('Expected Answers is off to start with, and an answer typed under a question is saved with it', async () => {
+    create.mockClear();
+    render(<QuestionnairesModal onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('New Questionnaire'));
+    fireEvent.change(screen.getByPlaceholderText(/Site Manager/), { target: { value: 'General' } });
+    expect(screen.queryByLabelText('Expected answer for section 1 question 1')).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Expected Answers' }));
+    fireEvent.change(screen.getByLabelText('Section 1 question 1'), { target: { value: 'Why us?' } });
+    fireEvent.change(screen.getByLabelText('Expected answer for section 1 question 1'), { target: { value: 'Knows what we do' } });
+    fireEvent.change(screen.getByLabelText('Section 2 question 1'), { target: { value: 'Last role?' } });
+    fireEvent.click(screen.getByText('Save Questionnaire'));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0].questions.map(q => [q.q, q.guide])).toEqual([['Why us?', 'Knows what we do'], ['Last role?', undefined]]);
+  });
+
+  it('a saved answer comes back with its question', () => {
+    const s = toSections([{ id: 'a', q: 'Why us?', group: 'character', guide: 'Knows what we do' }, { id: 'b', q: 'Last role?' }]);
+    expect(s[0].rows[0].guide).toBe('Knows what we do');
+    expect(toQuestions(s)[0]).toEqual({ id: 'a', q: 'Why us?', group: 'character', groupLabel: 'Character', guide: 'Knows what we do' });
+  });
+
   it('pasting several lines makes one question each', async () => {
     render(<QuestionnairesModal onClose={() => {}} />);
     fireEvent.click(await screen.findByText('New Questionnaire'));

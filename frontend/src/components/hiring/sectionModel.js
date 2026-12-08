@@ -19,7 +19,9 @@ export const MAX_QUESTIONS = 100;
 
 let seq = 0;
 export const newId = (p) => `${p}${Date.now().toString(36).slice(-4)}${(seq++).toString(36)}`;
-export const row = (q = '', id = '') => ({ key: newId('r'), id, q });
+// `guide` (optional): what a good answer covers - the interviewer sees it.
+export const MAX_GUIDE = 1000;
+export const row = (q = '', id = '', guide = '') => ({ key: newId('r'), id, q, guide });
 
 /** A question's (or an answer's) section name. */
 export const sectionLabel = (q) => q.groupLabel || BUILT_IN[q.group || 'competence']?.[0] || 'Questions';
@@ -36,9 +38,9 @@ export function groupBySection(items) {
   return out;
 }
 
-/** Stored questions -> the editor's sections: [{ id, name, rows: [{ key, id, q }] }]. */
+/** Stored questions -> the editor's sections: [{ id, name, rows: [{ key, id, q, guide }] }]. */
 export const toSections = (questions) =>
-  groupBySection(questions).map(s => ({ id: s.id, name: s.name, rows: s.items.map(q => row(q.q, q.id)) }));
+  groupBySection(questions).map(s => ({ id: s.id, name: s.name, rows: s.items.map(q => row(q.q, q.id, q.guide || '')) }));
 
 /** A new questionnaire: the three sections, one empty row each. */
 export const starterSections = () =>
@@ -47,7 +49,8 @@ export const starterSections = () =>
 /** Sections -> the questions the server stores. Blank rows are dropped, and
  * with them a section left with none. */
 export const toQuestions = (sections) => sections.flatMap(s => s.rows.filter(r => r.q.trim())
-  .map(r => ({ ...(r.id ? { id: r.id } : {}), q: r.q.trim(), group: s.id, groupLabel: s.name.trim() })));
+  .map(r => ({ ...(r.id ? { id: r.id } : {}), q: r.q.trim(), group: s.id, groupLabel: s.name.trim(),
+    ...((r.guide || '').trim() ? { guide: r.guide.trim() } : {}) })));
 
 /** What stops a save, in words ('' = nothing). */
 export function sectionsProblem(sections) {

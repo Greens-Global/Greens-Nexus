@@ -190,7 +190,7 @@ def _ser_iv(i: HrInterview, cand: HrCandidate = None) -> dict:
 # section's id (`group`) and name (`groupLabel`); the three keep their ids so
 # older questionnaires and past interviews read as before.
 GROUPS = {"character": "Character", "competence": "Competence", "availability": "Availability"}
-MAX_SECTIONS, MAX_QUESTIONS = 20, 100
+MAX_SECTIONS, MAX_QUESTIONS, MAX_GUIDE = 20, 100, 1000
 _SECTION_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _QUESTION_ID = re.compile(r"^[A-Za-z0-9-]{1,40}$")
 
@@ -218,7 +218,10 @@ def _questions(items) -> list:
         if not _QUESTION_ID.match(qid) or qid in ids:
             qid = str(uuid.uuid4())[:8]
         ids.add(qid)
-        out.append({"id": qid, "q": q, "group": group, "groupLabel": labels[group]})
+        # Optional: what a good answer covers, shown to the interviewer (12/08/2026).
+        guide = str(d.get("guide") or "").strip()[:MAX_GUIDE]
+        out.append({"id": qid, "q": q, "group": group, "groupLabel": labels[group],
+                    **({"guide": guide} if guide else {})})
     if len(labels) > MAX_SECTIONS:
         raise HTTPException(400, f"A questionnaire can have at most {MAX_SECTIONS} sections.")
     if len(out) > MAX_QUESTIONS:
@@ -559,7 +562,7 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
                      # The section's name is copied with each question, so a later
                      # rename or removal never changes an interview already held.
                      answers=[{"qid": q["id"], "q": q["q"], "group": q.get("group") or "competence",
-                               "groupLabel": q["groupLabel"], "answer": "",
+                               "groupLabel": q["groupLabel"], "guide": q.get("guide") or "", "answer": "",
                                "score": None, "rationale": ""} for q in _with_labels(tpl.questions if tpl else [])],
                      created_by=user["email"], created_at=_now(), updated_at=_now())
 
