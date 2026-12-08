@@ -190,8 +190,14 @@ export function setActAsSessionId(id) {
   else sessionStorage.removeItem(ACT_AS_KEY);
   // Identity just changed - cached GETs (role, directory, pickers) belong to
   // the PREVIOUS identity and must never leak across an Act As boundary.
-  _getCache.clear();
-  _queryClient?.clear();
+  // Only when it changed (12/07/2026): RoleContext calls this with null on
+  // every ordinary page load, and emptying the cache then threw away answers
+  // that were still this person's - the branding read was sent twice on
+  // every load, and the head start on the role (lib/warmStart.js) with it.
+  if (changed) {
+    _getCache.clear();
+    _queryClient?.clear();
+  }
   // ...nor what the phone keeps for offline (lib/offline/auth.js clears it).
   if (changed && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nexus:identity-change'));
 }
