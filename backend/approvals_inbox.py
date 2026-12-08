@@ -2192,3 +2192,42 @@ def _vendor_papers(db: Session, user: dict, ctx: dict) -> list:
                        facts=(("Subcontractor", name), ("On", ", ".join(sorted(p.name or "" for p in on_jobs))),
                               ("Papers", " ".join(issues)))))
     return out
+
+
+# Corrective Action (Neil, 12/07/2026, hr_incidents.py): an incident report
+# waiting on HR's review, a suspension or termination waiting on a Super
+# Administrator, and - the deliverer's own - a notice to issue, a signature or
+# refusal to record and a follow-up that has come due. The words and the rule
+# are hr_incidents._waits_on, the case list's own.
+
+def _incident_kw(r: dict, why: str) -> dict:
+    emp = r.get("employee") or {}
+    title = {"Review": "Incident to Review", "Approve": "Corrective Action to Approve",
+             "Issue the notice": "Issue a Corrective Action", "Record the signature": "Record the Signature",
+             "Record the refusal": "Notice Not Signed", "Record the follow-up": "Follow-Up Due",
+             "Finish and send to HR": "Finish Your Incident Report"}.get(why, why)
+    return dict(person_email=emp.get("email", ""), person_name=emp.get("name", ""),
+                title=f"{title} - {r.get('itemLabel') or 'Incident'}", detail=r["state"]["text"],
+                created_at=r.get("updatedAt") or "", actions=(a_open(why),),
+                link={"view": "hr", "sub": f"hr-incidents:{r['id']}"},
+                due=r.get("followUpDate") if why == "Record the follow-up" else "",
+                facts=(("Case", r.get("caseNo")), ("Incident Date", _us_day(r.get("incidentDate") or "")),
+                       ("Reported By", r.get("reportedByName")), ("Where It Stands", r["state"]["text"])))
+
+
+@source("hr_incident", "Incidents to Review", "people")
+def _hr_incidents(db: Session, user: dict, ctx: dict) -> list:
+    import hr_incidents
+    if user.get("external"):
+        return []
+    return [row("hr_incident", r["id"], **_incident_kw(r, why))
+            for r, why in hr_incidents.waiting_for(db, user) if why in ("Review", "Approve")]
+
+
+@source("hr_incident_step", "Corrective Action Steps", "people", acts=True)
+def _hr_incident_steps(db: Session, user: dict, ctx: dict) -> list:
+    import hr_incidents
+    if user.get("external"):
+        return []
+    return [row("hr_incident_step", r["id"], scope="act", **_incident_kw(r, why))
+            for r, why in hr_incidents.waiting_for(db, user) if why not in ("Review", "Approve")]

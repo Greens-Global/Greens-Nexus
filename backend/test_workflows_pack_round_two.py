@@ -209,7 +209,7 @@ class RoundTwoEvents(unittest.TestCase):
 
     def test_a_time_sheet_or_a_review_is_nobodys_signed_document(self):
         ent = catalog.ENTITIES["envelope"]
-        for i, kind in enumerate(("timesheet", "perf_review")):
+        for i, kind in enumerate(("timesheet", "perf_review", "corrective_action")):
             req = self._envelope(f"wfr2-quiet-{i}", kind)
             self.assertEqual([ent.can_see(self.db, u, req) for u in (U_HR, U_ADMIN)], [False, False], kind)
 
@@ -218,7 +218,7 @@ class RoundTwoEvents(unittest.TestCase):
         from routers import esign
         src = inspect.getsource(esign._finalize)
         self.assertEqual(src.count('workflows.emit(db, "envelope.signed"'), 1)
-        self.assertIn('not in ("timesheet", "perf_review")', src)
+        self.assertIn('not in ("timesheet", "perf_review", "corrective_action")', src)
 
 
 class RoundTwoActions(unittest.TestCase):
