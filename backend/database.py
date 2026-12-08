@@ -138,6 +138,10 @@ _maintenance_pm_sync.wire(SessionLocal)
 # refetch within a second instead of at the next 60s poll.
 import ticket_events as _ticket_events  # noqa: E402
 _ticket_events.wire(SessionLocal)
+# A read asked for several times in one request is answered once
+# (request_memo.py, 12/07/2026); anything the session writes clears it.
+import request_memo as _request_memo  # noqa: E402
+_request_memo.wire(SessionLocal)
 
 
 class Base(DeclarativeBase):
