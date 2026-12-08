@@ -55,6 +55,7 @@ const location = {
 };
 const unreplied = {
   id: 'rv1', locationId: 'locations/222', location: 'Greens Storage Fresno', reviewer: 'Mark T', rating: 2,
+  reviewerPhoto: 'https://lh3.googleusercontent.com/a/mark',
   comment: 'The gate was broken.', createdAt: '2026-10-05T10:00:00Z', replied: false, reply: '', repliedBy: '', repliedByName: '', repliedAt: '',
 };
 const connected = {
@@ -174,6 +175,8 @@ describe('GbpTab', () => {
     fireEvent.click(await screen.findByText('gate'));
     await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ replied: '', q: 'gate' })));
     expect(screen.getByLabelText('Search reviews').value).toBe('gate');
+    // The word is marked in the reviews the search found, any case.
+    await waitFor(() => expect([...document.querySelectorAll('mark')].map((m) => m.textContent)).toContain('gate'));
   });
 
   it('with one property and the last 30 days picked, the rating still counts every review up to then', async () => {
@@ -203,6 +206,17 @@ describe('GbpTab', () => {
     fireEvent.change(await screen.findByLabelText('Sort reviews'), { target: { value: 'lowest' } });
     await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'lowest', offset: 0 })));
     expect([...screen.getByLabelText('Sort reviews').options].map((o) => o.textContent)).toEqual(['Newest First', 'Oldest First', 'Highest Rating', 'Lowest Rating']);
+  });
+
+  it("shows the reviewer's Google photo, and the initial when it will not load", async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    const { container } = render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    await screen.findByText('The gate was broken.');
+    const img = container.querySelector('img[src="https://lh3.googleusercontent.com/a/mark"]');
+    expect(img).toBeTruthy();
+    fireEvent.error(img);
+    await waitFor(() => expect(container.querySelector('img[src="https://lh3.googleusercontent.com/a/mark"]')).toBeNull());
+    expect(screen.getByText('M')).toBeTruthy();
   });
 
   it('filters the review list to one number of stars on the server', async () => {

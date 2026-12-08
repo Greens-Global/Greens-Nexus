@@ -5,6 +5,7 @@ import StarRating from '../shared/StarRating'
 import { formatDateTime } from '../../lib/datetime'
 import { C } from '../theme'
 import { formatHoursWords } from '../../lib/hoursText'
+import { highlightMatches } from '../shared/highlight'
 
 // States are plain colored words on the row's own line (Neil, 11/17/2026).
 const SENTIMENT_COLOR = { Positive: C.emerald700, Neutral: C.gray500, Negative: C.red600 }
@@ -17,23 +18,6 @@ function formatDate(iso) {
 // feed's own search filter uses (ReviewsFeedCard/filterReviews), so what's
 // highlighted is exactly what made this review match, whether `term` came
 // from typing in the search box or clicking a word in the cloud above.
-function highlightMatches(text, term) {
-  if (!term || !term.trim()) return text
-  const escaped = term.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const parts = text.split(new RegExp(`(${escaped})`, 'ig'))
-  return parts.map((part, i) =>
-    i % 2 === 1 ? (
-      // color is a fixed dark shade, not 'inherit' (Sep 19 dark-mode audit) -
-      // the highlight's own yellow background stays the same bright shade in
-      // both themes, but 'inherit' picked up the surrounding paragraph text
-      // colour, which is near-white in dark mode - illegible on bright
-      // yellow.
-      <mark key={i} style={{ background: '#fde047', color: '#1f2937', borderRadius: 2, padding: '0 1px' }}>{part}</mark>
-    ) : (
-      part
-    ),
-  )
-}
 
 export default function ReviewCard({ review, onApprove, onRegenerate, highlightWord }) {
   const [editing, setEditing] = useState(false)
