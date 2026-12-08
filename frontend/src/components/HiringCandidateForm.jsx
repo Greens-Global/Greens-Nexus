@@ -52,9 +52,9 @@ function initialForm(c) {
   };
 }
 
-// `emailOnly` (11/14/2026): from Interview through Offer only the email may
-// change - the rest of the record is settled - and an offer letter already
-// out follows the corrected address (the server reroutes it).
+// `emailOnly` (11/14/2026; from Offer on since 12/08/2026): once the offer is
+// out only the email may change - the rest of the record is settled - and an
+// offer letter already out follows the corrected address (the server reroutes it).
 export default function CandidateFormModal({ candidate, emailOnly = false, onClose, onSaved, toastOk, toastErr }) {
   const editing = !!candidate;
   const onlyEmail = editing && emailOnly;

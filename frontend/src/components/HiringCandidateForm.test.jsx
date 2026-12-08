@@ -85,7 +85,7 @@ describe('Add Candidate', () => {
   });
 });
 
-describe('Edit Email (Interview through Offer)', () => {
+describe('Edit Email (from Offer on)', () => {
   it('only the email can change, and it is saved on its own', async () => {
     updateCandidate.mockClear();
     const onSaved = vi.fn();

@@ -195,6 +195,48 @@ class IntakeTests(PipelineCase):
         self.assertEqual((out["email"], out["roleTitle"], out["department"]), ("jane.doe@gmail.com", "IT Support Associate", "IT"))
 
 
+class EditUpToOfferTests(PipelineCase):
+    """Neil, 12/08/2026: "edit and update at any stage of that process" -
+    up to Offer (Pranshu); from Offer on only the email changes."""
+
+    def _edit(self, cid, **kw):
+        return hr.update_candidate(cid, hr.CandidateUpdate(**kw), user=HR_USER, db=self.db)
+
+    def test_in_decision_everything_still_changes_and_the_timeline_says_what(self):
+        cid = self._cand("decision", role_id="role-analyst")
+        out = self._edit(cid, first_name="Janet", phone="555-0199", role_id="role-shared", expected_start="2027-01-04")
+        self.assertEqual((out["firstName"], out["roleTitle"]), ("Janet", "IT Support Associate"))
+        edits = [r for r in hr.candidate_history(cid, user=HR_USER, db=self.db) if r["kind"] == "edit"]
+        self.assertEqual(len(edits), 1)
+        line = edits[0]["note"]
+        self.assertIn("Role changed from Senior Analyst to IT Support Associate.", line)
+        self.assertIn("Expected start set to 01/04/2027.", line)
+        self.assertIn("Phone changed.", line)
+        self.assertNotIn("555-0199", line)               # contact details are not repeated in the record
+        self.assertEqual(edits[0]["byEmail"], HR_USER["email"])
+
+    def test_saving_the_same_values_writes_no_line(self):
+        cid = self._cand("interview")
+        c = self._stage(cid)
+        self._edit(cid, first_name=c.first_name, phone=c.phone)
+        self.assertFalse([r for r in hr.candidate_history(cid, user=HR_USER, db=self.db) if r["kind"] == "edit"])
+
+    def test_from_offer_on_only_the_email_changes(self):
+        for stage in ("offer", "hired"):
+            cid = self._cand(stage)
+            for change in ({"first_name": "Other"}, {"phone": "555-0111"}, {"role_id": "role-shared"},
+                           {"company": OTHER_ENT}, {"expected_start": "2027-02-01"}):
+                with self.assertRaises(HTTPException) as e:
+                    self._edit(cid, **change)
+                self.assertEqual(e.exception.status_code, 409, (stage, change))
+            self.assertIn("only the email", e.exception.detail)
+        cid = self._cand("offer", email="jane.typo@gmail.com")
+        c = self._stage(cid)
+        out = self._edit(cid, email="jane.doe@gmail.com", first_name=c.first_name)   # unchanged values pass
+        self.assertEqual(out["email"], "jane.doe@gmail.com")
+        self.assertEqual(self._stage(cid).first_name, c.first_name)
+
+
 class StageTests(PipelineCase):
     def _move(self, cid, stage):
         return hr.update_candidate(cid, hr.CandidateUpdate(stage=stage), user=HR_USER, db=self.db)

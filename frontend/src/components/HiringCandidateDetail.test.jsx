@@ -269,10 +269,27 @@ describe('Hiring fixes', () => {
     expect(screen.queryByText('Reschedule')).toBeNull();
   });
 
-  it('from Interview on, Edit opens the email alone', () => {
+  // Neil, 12/08/2026: editable "at any stage" - up to Offer (Pranshu).
+  it('through Decision, Edit opens the whole record', () => {
     reset();
     const onEdit = vi.fn();
     render(<CandidateDetailModal {...props} onEdit={onEdit} candidate={{ ...base, stage: 'decision' }} />);
+    fireEvent.click(screen.getByText('Edit'));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), { emailOnly: false });
+  });
+
+  it('in Decision, Another Round stands in the footer, not under More', () => {
+    reset();
+    const onSchedule = vi.fn();
+    render(<CandidateDetailModal {...props} onSchedule={onSchedule} candidate={{ ...base, stage: 'decision' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Another Round/ }));
+    expect(onSchedule).toHaveBeenCalled();
+  });
+
+  it('from Offer on, Edit opens the email alone', () => {
+    reset();
+    const onEdit = vi.fn();
+    render(<CandidateDetailModal {...props} onEdit={onEdit} candidate={{ ...base, stage: 'offer' }} />);
     fireEvent.click(screen.getByText('Edit Email'));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), { emailOnly: true });
   });
