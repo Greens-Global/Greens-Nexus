@@ -164,6 +164,23 @@ keep the diff minimal.
   401 - when EVERY People row for the address says Left (a rehire's new row
   lets them in). Inactive is unchanged, and so is an address with no People
   row. An Act As session already running on them stays the actor's to end.
+- **Every statement is a round trip (12/07/2026).** The production API (Azure
+  West US 2) and its database (Supabase, us-west-1) are apart: about 27 ms a
+  statement, measured, whatever the statement costs to run. A list that asks
+  one question per row is slow however fast each question is - count the
+  statements, not the milliseconds (`Server-Timing` on every answer says how
+  many a request sent). Read a list's related rows in ONE statement
+  (`GET /requisitions` reads every history together) and a list's people
+  together (`item_due.Zones(db).expect(emails)` works every borrower's zone
+  out in a handful of reads). A read whose answer depends on the database
+  alone and is asked for several times in one request goes through
+  `request_memo.get(db, name, load)` (the backup-manager roster): kept on the
+  session for that request, cleared by anything the session writes - hand out
+  a copy when the value can be changed. An answer that is megabytes of plain
+  JSON is registered with `json_response.rendered_in_thread` (the same bytes,
+  off the event loop, walked once). The pool checks a connection before use
+  only when it has sat idle for `NEXUS_DB_PING_SKIP_SECONDS` (default 10; 0 =
+  before every use, as `pool_pre_ping` did).
 - Photo URLs from clients must pass `_validate_photo_url` (Supabase storage only).
 - **Evidence buckets are PRIVATE** (Sep 22): `checkout-photos`, `item-photos`,
   `return-photos`, `ticket-evidence`, `qa-evidence`, `task-files`,
