@@ -1,11 +1,66 @@
 import os
-from sqlalchemy import create_engine, event
+import time
+from sqlalchemy import create_engine, event, exc
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL",
     "sqlite:///./greens_nexus.db"
 )
+
+# pool_pre_ping sends "SELECT 1" before EVERY use of a pooled connection, and
+# on production each statement is a round trip of about 27 ms from Azure to
+# the Supabase pooler - 31.8 million of the 255 million statements the
+# database had ever been sent were that check (12/07/2026). A connection that
+# came back to the pool healthy a few seconds ago does not need asking again:
+# one handed back within NEXUS_DB_PING_SKIP_SECONDS (default 10) is used as it
+# is; one idle longer than that, or brand new, is checked exactly as before,
+# and a failed check replaces the pool's connections just as pool_pre_ping
+# does. What this gives up: a connection that dies in those few seconds is
+# found by the request's first statement (an error for that one request)
+# rather than by the check. Set NEXUS_DB_PING_SKIP_SECONDS=0 (an Azure app
+# setting, then a restart) to check before every use again.
+def _ping_skip_seconds() -> float:
+    try:
+        return max(0.0, float(os.environ.get("NEXUS_DB_PING_SKIP_SECONDS", "10") or 0))
+    except ValueError:
+        return 10.0
+
+
+PING_SKIP_SECONDS = _ping_skip_seconds()
+_LAST_HEALTHY = "nx_last_healthy"   # on the pool record: when this connection last came back clean
+
+
+def ping_only_when_idle(target_engine, seconds: float) -> None:
+    """Check a pooled connection on checkout only when it has been idle for
+    `seconds` or more (or has never been used)."""
+    @event.listens_for(target_engine, "checkin")
+    def _came_back(dbapi_conn, record):
+        # Runs after the pool's own reset (the rollback) went through; a
+        # connection that failed its reset is invalidated and not stamped.
+        if dbapi_conn is not None and record is not None:
+            record.info[_LAST_HEALTHY] = time.monotonic()
+
+    @event.listens_for(target_engine, "checkout")
+    def _check_if_idle(dbapi_conn, record, _proxy):
+        last = record.info.get(_LAST_HEALTHY)
+        if last is not None and time.monotonic() - last < seconds:
+            return
+        # The dialect's own ping (the one pool_pre_ping runs). A connection
+        # that is gone answers False or raises a disconnect error, depending
+        # on the driver (psycopg2 raises); either way it is the same error
+        # pool_pre_ping raises, so the pool drops its older connections and
+        # hands out a fresh one. Any other error is raised as it is.
+        dialect = target_engine.dialect
+        try:
+            alive = dialect.do_ping(dbapi_conn)
+        except Exception as err:   # noqa: BLE001 - sorted into "gone" or re-raised just below
+            if not (isinstance(err, dialect.loaded_dbapi.Error) and dialect.is_disconnect(err, dbapi_conn, None)):
+                raise
+            alive = False
+        if not alive:
+            raise exc.InvalidatePoolError()
+
 
 if DATABASE_URL.startswith("sqlite"):
     # `timeout` is how long a statement waits for the write lock before giving
@@ -70,9 +125,14 @@ else:
         pool_size=2,
         max_overflow=3,
         pool_timeout=10,
-        pool_pre_ping=True,
+        # The check that a pooled connection is still alive is asked only of
+        # one that has sat unused (ping_only_when_idle above); with the
+        # setting at 0 this is pool_pre_ping exactly as before.
+        pool_pre_ping=PING_SKIP_SECONDS <= 0,
         pool_recycle=300,
     )
+    if PING_SKIP_SECONDS > 0:
+        ping_only_when_idle(engine, PING_SKIP_SECONDS)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
