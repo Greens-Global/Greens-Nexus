@@ -16,13 +16,45 @@ other routes call these directly and read the dict):
     router.get("/things")(rendered_in_thread(list_things))
 """
 import functools
+import json
 
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 
+def _dumps(content) -> bytes:
+    # Exactly starlette's JSONResponse.render.
+    return json.dumps(content, ensure_ascii=False, allow_nan=False, indent=None,
+                      separators=(",", ":")).encode("utf-8")
+
+
+def render(content) -> bytes:
+    """The bytes JSONResponse(jsonable_encoder(content)) carries, without
+    walking a plain answer twice (12/07/2026: on the task list, 11 MB on
+    production, the encoder's walk in Python cost more than writing the JSON).
+
+    An answer made only of what JSON writes natively (dict, list, tuple, str,
+    int, float, bool, None) comes out of the encoder unchanged, so it is
+    written directly. Anything else is left to the encoder exactly as before:
+    a value json cannot write (a date, a Decimal, a model) raises and falls
+    through, and so does any answer where a key could start with "_sa" - the
+    one thing the encoder drops from a plain dict."""
+    try:
+        body = _dumps(content)
+    except (TypeError, ValueError):
+        body = None
+    if body is None or b'"_sa' in body:
+        body = _dumps(jsonable_encoder(content))
+    return body
+
+
+class RenderedJSON(JSONResponse):
+    def render(self, content) -> bytes:
+        return render(content)
+
+
 def rendered_in_thread(fn):
     @functools.wraps(fn)   # FastAPI reads the dependencies from fn's signature
     def route(*args, **kwargs):
-        return JSONResponse(jsonable_encoder(fn(*args, **kwargs)))
+        return RenderedJSON(fn(*args, **kwargs))
     return route
