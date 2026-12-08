@@ -3789,8 +3789,7 @@ _MONITORING_NOTICE = (
     "your browser (the site only - never the page or a search), and an overall "
     "activity level with any idle stretches (how much you're at the keyboard/mouse - "
     "never what you type). It also checks for input that repeats on a machine-regular "
-    "beat. Idle time never changes your hours. You can see your own activity in "
-    "Workday > My Activity. Capture runs only during your shift and stops the moment "
+    "beat. Idle time never changes your hours. Capture runs only during your shift and stops the moment "
     "you clock out. Clock in to start your shift and begin monitoring."
 )
 
@@ -6580,29 +6579,6 @@ def insights(email: str = "", start: str = "", end: str = "", tz: int = 0,
 def _person_stretches(db: Session, email: str, start: str, end: str) -> list:
     import agent_stretches
     return agent_stretches.for_person(db, email, start, end)
-
-
-@router.get("/my-activity")
-def my_activity(start: str = "", end: str = "", tz: int = 0, shots_date: str = "",
-                user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Workday > My Activity (Neil, 12/07/2026): a person's OWN monitoring
-    data, read-only - the same Insights a manager with the grant sees for
-    them (apps, sites, active level, idle and unusual stretches) and their
-    own screenshots for one day. Nothing here is anyone else's, so it takes
-    no grant; nobody deletes a screenshot (evidence, never a way to change
-    hours)."""
-    me = (user["email"] or "").lower()
-    data = insights(email=me, start=start, end=end, tz=tz, user=user, db=db)
-    data["byMember"] = []
-    day = (shots_date or end or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
-    rows = (db.query(TimeScreenshot).filter(TimeScreenshot.employee_email == me, TimeScreenshot.local_date == day)
-            .order_by(TimeScreenshot.at).all())
-    urls = _sign_shot_rows(rows)
-    data["shotsDate"] = day
-    data["shots"] = [{"id": s.id, "at": s.at, "idleSec": s.idle_sec or 0, "url": urls.get(s.storage_path, "")}
-                     for s in rows]
-    data["exempt"] = _is_monitoring_exempt(db, me)
-    return data
 
 
 @router.get("/ratings")

@@ -1,6 +1,6 @@
 """Desktop agent upgrade (Neil, 12/07/2026 - the Time Doctor gap review):
 sites by hostname only, idle / unusual / offline stretches, the idle bell,
-Monitoring Alerts flags, company ratings, My Activity, Time on Tasks and the
+Monitoring Alerts flags, company ratings, Time on Tasks and the
 Scorecard's work patterns. Hours are never changed by any of it.
 
 Uses a throwaway sqlite file.
@@ -161,14 +161,28 @@ class AgentStretchTests(unittest.TestCase):
         u = self.db.query(models.AgentStretch).filter_by(kind="unusual").one()
         self.assertEqual(u.detail, {"regularity": 0.02})          # only known counts survive
 
-    # ── My Activity, ratings ─────────────────────────────────────────────
-    def test_my_activity_is_my_own_with_the_unrated_list(self):
+    # ── No self-view of monitoring data, ever (Neil, 12/07/2026) ──────────
+    def test_nobody_sees_their_own_monitoring_data(self):
+        """Neil: "I do not want each person to see their own activity ... Remove
+        and never let that happen." No route serves a person their own
+        activity, sites, stretches or screenshots, and every monitoring read
+        stays behind the Employee Tracking grant."""
+        import main
+        paths = [getattr(r, "path", "") for r in main.app.routes]
+        for bad in ("my-activity", "my-screenshots", "my-monitoring", "me/activity"):
+            self.assertFalse([p for p in paths if bad in p], bad)
+        gated = {"/timeclock/insights", "/timeclock/screenshots", "/timeclock/team-screenshots",
+                 "/timeclock/monitoring/alerts", "/timeclock/ratings"}
+        for r in main.app.routes:
+            if getattr(r, "path", "") in gated and "GET" in getattr(r, "methods", set()):
+                calls = repr([d.call for d in r.dependant.dependencies])
+                self.assertIn("require_tracking", calls, r.path)
+
+    def test_unrated_list_leads_with_the_most_time(self):
         self._clock_in()
         self._post(segments=[{"app": "Figma", "seconds": 600}, {"app": "Slack", "seconds": 60}])
-        out = timeclock.my_activity(user={"email": PRIYA, "level": 1}, db=self.db)
+        out = timeclock.insights(email=PRIYA, user=dict(ADMIN), db=self.db)
         self.assertEqual([u["label"] for u in out["unrated"]], ["Figma", "Slack"])
-        self.assertEqual(out["byMember"], [])
-        self.assertIn("shots", out)
 
     def test_a_company_rating_wins_and_can_be_cleared(self):
         timeclock.set_rating(body=timeclock.RatingIn(key="Figma", rating="productive", company_id="co1"),
