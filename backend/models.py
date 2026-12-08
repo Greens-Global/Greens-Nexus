@@ -2957,6 +2957,8 @@ class AgentActivity(Base):
     category       = Column(String, default="")         # productive | neutral | unproductive | "" (from ratings)
     seconds        = Column(Integer, default=0)
     active_pct     = Column(Integer, default=0)         # 0-100, non-idle share of this sample
+    # The task whose timer was running (Time on Tasks, Neil 12/07/2026) - "" = none.
+    task_id        = Column(String, default="", index=True)
 
 
 class AppRating(Base):
@@ -3280,6 +3282,18 @@ class MonitoringPolicy(Base):
     track_input      = Column(Integer, default=1)   # aggregate active/idle % - NEVER keystroke content
     updated_by       = Column(String, default="")
     updated_at       = Column(String, default="")
+    # Agent upgrade (Neil, 12/07/2026 - the Time Doctor gap review; no browser
+    # extension). track_sites: the agent reads the browser's address bar and
+    # keeps the HOSTNAME only (never a path, a query or page content), off =
+    # browser time stays under the app. The minutes drive AgentStretch: the
+    # quiet tray prompt after this much idle (0 = no prompt), the manager's
+    # one bell a day once a shift's idle passes the next, and the Monitoring
+    # Alerts row for an unusual-activity stretch this long. Nothing here ever
+    # changes a punch or a Time Sheet.
+    track_sites       = Column(Integer, default=1)
+    idle_prompt_min   = Column(Integer, default=10)
+    idle_alert_min    = Column(Integer, default=45)
+    unusual_alert_min = Column(Integer, default=30)
 
 
 class PunchRequest(Base):
@@ -3395,6 +3409,10 @@ class TaskProject(Base):
     # form's Estimated Time. "" = automatic (shown only when a task in the
     # project already has a time or actual on it), "on", "off".
     time_tracking = Column(String, default="")
+    # Who this project's time is billed to (Time on Tasks, Neil 12/07/2026):
+    # a Greens entity, a property or an outside client, typed by the owner -
+    # the report totals by it. "" = not billed to anyone.
+    billed_to     = Column(String, default="")
     # Soft delete -> Recycle Bin (Sept 2026). A non-empty deleted_at means
     # binned: hidden from every read by database.py's _hide_soft_deleted hook
     # (one hook rather than a filter at 72 query sites), restorable for the
@@ -11160,3 +11178,50 @@ class HrIncidentEvent(Base):
     to_status   = Column(String, default="")
     note        = Column(Text, default="")
     hr_only     = Column(Boolean, default=False)
+
+
+class AgentStretch(Base):
+    """A stretch of a shift the desktop agent saw (Neil, 12/07/2026 - the
+    Time Doctor gap review): `idle` = no keyboard or mouse input past the
+    policy's prompt threshold; `unusual` = input arriving on a machine-regular
+    beat (or the pointer twitching inside a few pixels) on ONE unchanged
+    window - what a mouse jiggler or auto-clicker looks like. The agent sends
+    an open stretch every minute under its own id and the server upserts it,
+    so a stretch is kept even when the shift ends before it does; rows are
+    written only while clocked in, and a start never reaches before the
+    shift's clock-in. A FLAG for a person to look at - never a change to a
+    punch or a Time Sheet (hourly time on the clock is hours worked).
+    `detail` holds only counts the agent worked out (resets, regularity) -
+    never what was typed or where the pointer went.
+    New table - main._enable_rls_everywhere turns RLS on at startup; the
+    Postgres migration list carries the explicit line too."""
+    __tablename__ = "agent_stretches"
+    id             = Column(String, primary_key=True)          # "<device id>:<agent's own id>"
+    device_id      = Column(String, default="", index=True)
+    employee_email = Column(String, default="", index=True)
+    kind           = Column(String, default="idle", index=True)  # idle | unusual
+    local_date     = Column(String, default="", index=True)      # the person's day the stretch STARTED
+    started_at     = Column(String, default="")                  # UTC ISO
+    ended_at       = Column(String, default="")                  # UTC ISO, the last moment seen
+    seconds        = Column(Integer, default=0)
+    open           = Column(Integer, default=1)                  # 1 while the agent still reports it
+    detail         = Column(JSON, default=dict)
+    created_at     = Column(String, default="")
+    updated_at     = Column(String, default="")
+
+
+class AppRatingCompany(Base):
+    """One company's own productivity rating for an app or site (Neil,
+    12/07/2026): it wins over the organization's AppRating for that company's
+    people, so a marketer's YouTube can be Productive where it is not for
+    everyone else. Removing the row = the company uses the organization's
+    rating again. New table - RLS on at startup and in the Postgres list."""
+    __tablename__ = "app_rating_companies"
+    id         = Column(String, primary_key=True)     # "<company id>:<key>"
+    company_id = Column(String, default="", index=True)
+    key        = Column(String, default="", index=True)   # lowercased app name or hostname
+    kind       = Column(String, default="app")            # app | domain
+    label      = Column(String, default="")
+    rating     = Column(String, default="neutral")        # productive | neutral | unproductive
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")

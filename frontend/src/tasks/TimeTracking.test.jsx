@@ -10,6 +10,7 @@ vi.mock('../api', () => ({
   api: {
     getTaskTime: () => Promise.resolve(serverEntries),
     getMyTaskTime: (...a) => calls.mine(...a),
+    getTimeOnTasks: async () => ({ totalMinutes: 0, byProject: [], byBilledTo: [], byPerson: [] }),
     addTaskTime: (...a) => calls.add(...a),
     deleteTaskTime: (...a) => calls.del(...a),
     updateTaskTime: (...a) => calls.upd(...a),

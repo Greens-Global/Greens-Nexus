@@ -576,6 +576,8 @@ export const api = {
   stopTaskTimer: (data = {}) => req("/tasks/time/stop", { method: "POST", body: JSON.stringify(data) }),
   getRunningTaskTimer: () => req("/tasks/time/running"),
   getMyTaskTime: (from = "", to = "") => req(`/tasks/time/mine?from=${from}&to=${to}`),
+  // Time on Tasks (Neil, 12/07/2026): by project, billed-to and person.
+  getTimeOnTasks: (start = "", end = "") => req(`/tasks/time/report?start=${start}&end=${end}`),
   updateTaskTime: (entryId, data) => req(`/tasks/time/${entryId}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteTaskTime: (entryId) => req(`/tasks/time/${entryId}`, { method: "DELETE" }),
   // Description editor's AI rephrase - returns a suggestion the user accepts or
@@ -1896,6 +1898,9 @@ export const api = {
   timeInsights:      (email, start, end) => req(`/timeclock/insights?email=${encodeURIComponent(email || '')}&start=${start || ''}&end=${end || ''}&tz=${new Date().getTimezoneOffset()}`),
   timeRatings:       ()          => req('/timeclock/ratings'),
   timeSetRating:     (data)      => req('/timeclock/ratings', { method: 'PUT', body: JSON.stringify(data) }),
+  // Agent upgrade (Neil, 12/07/2026): a company's own ratings.
+  timeCompanyRatings:     (companyId)      => req(`/timeclock/ratings?company_id=${encodeURIComponent(companyId || '')}`),
+  timeClearCompanyRating: (companyId, key) => req(`/timeclock/ratings/company/${encodeURIComponent(companyId)}/${encodeURIComponent(key)}`, { method: 'DELETE' }),
 
   // ── Credential Vault (secrets only ever come back from the /reveal endpoints) ──
   cvCredentials:    ()           => req('/credvault/credentials'),

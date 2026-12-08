@@ -8,6 +8,15 @@ policy it records:
   (`avatar → Admin → Insights / Activity`), and
 - a **screenshot of every monitor** on a server-set cadence → the **Screenshots**
   gallery,
+- the **website** open in a browser, as a bare hostname only (never a page,
+  a search or content) - read from the address bar through Windows UI
+  Automation (`src/siteprobe.ps1`; no browser extension) or the browser's own
+  answer on a Mac (`src/sites.js`),
+- **idle, unusual-activity and offline stretches** (`src/stretches.js`): no
+  input for the policy's idle minutes (a quiet tray prompt, hours unchanged),
+  input on a machine-regular beat or a pointer twitching inside a few pixels
+  on one window (a jiggler - counts only, never what was typed or where the
+  pointer went), and time the agent could not reach Nexus,
 
 and reports an **active/idle %**. It posts to the same `/timeclock/agent/*` APIs
 the system already exposes, so the data lands in the same tables/galleries the web
