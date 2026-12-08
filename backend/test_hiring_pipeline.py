@@ -795,6 +795,39 @@ class DecisionTests(PipelineCase):
         self.assertEqual(task.assignee_emails, [self.HEAD, NEIL])
 
 
+class HiringSetupCheckTests(PipelineCase):
+    """Neil, 12/08/2026: "built properly, but not yet set up" - one list of
+    what hiring needs and does not have, by hiring's own rules."""
+
+    def _kinds(self, scope=None):
+        import hiring_readiness
+        return [(i["kind"], i["companyId"], i.get("department", ""), tuple(i.get("roles", [])))
+                for i in hiring_readiness.check(self.db, scope)]
+
+    def test_lists_a_department_with_no_head_an_offer_letter_and_questionnaires_then_clears(self):
+        self._cand("decision", role_id="role-analyst")
+        got = self._kinds()
+        self.assertIn(("department_head", ENT, "Accounting", ("Senior Analyst",)), got)
+        self.assertIn(("offer_letter", ENT, "", ()), got)
+        self.assertIn(("questionnaire", ENT, "", ("Senior Analyst",)), got)
+        self.assertNotIn("offer_letter", [k for k, c, *_ in got if c == OTHER_ENT])   # not hiring there
+        # Set up: a head for Accounting and a General questionnaire.
+        self.db.add(models.HrDepartment(id="d-acct", company_id=ENT, name="Accounting", lead_email=NEIL))
+        self.db.add(models.HrInterviewTemplate(id="q-gen", name="General", questions=[{"id": "1", "q": "Why us?"}], is_general=True))
+        self.db.commit()
+        got = self._kinds()
+        self.assertFalse([k for k in got if k[0] == "questionnaire" or (k[0] == "department_head" and k[1] == ENT)])
+        self.assertIn(("offer_letter", ENT, "", ()), got)
+
+    def test_a_shared_role_counts_only_where_it_is_in_use_and_reach_is_the_callers(self):
+        self.assertFalse([k for k in self._kinds() if k[3] == ("IT Support Associate",)])
+        self._cand("screening", role_id="role-shared", company=OTHER_ENT)
+        self.assertIn(("department_head", OTHER_ENT, "IT", ("IT Support Associate",)), self._kinds())
+        self.assertEqual({c for _, c, *_ in self._kinds([OTHER_ENT])}, {OTHER_ENT})
+        out = hr.hiring_setup_check(user=HR_USER, db=self.db)
+        self.assertTrue(out["items"])
+
+
 class HiringFixesTests(PipelineCase):
     """The hiring fixes of 11/14/2026: a rejected or moved-back candidate's
     booked rounds are withdrawn, the same email twice asks first, and the
