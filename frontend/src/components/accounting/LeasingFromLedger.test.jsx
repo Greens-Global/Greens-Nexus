@@ -68,7 +68,7 @@ describe('LeasingFromLedger', () => {
     await screen.findByText('No rent postings found.');
     expect(screen.getByText(/Rent, Rental, Lease \/ Leasing, Tenant in 3 active entities/)).toBeTruthy();
     expect(screen.getByText(/41101 Rental Income/)).toBeTruthy();
-    expect(screen.getByText(/add the lease by hand with New Lease/)).toBeTruthy();
+    expect(screen.getByText(/add the lease by hand with \+ New > Lease/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Create/ })).toBeNull();
   });
 
@@ -106,8 +106,8 @@ describe('LeasingFromLedger', () => {
   // the dialog and its endpoints stay, but + Add on MRI no longer offers it.
   it('is no longer on the MRI + Add menu', async () => {
     render(<LeasingTab canEdit />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
-    expect(screen.getByRole('menuitem', { name: /New Lease/ })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'New' }));
+    expect(screen.getByRole('menuitem', { name: /^Lease/ })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: /Set Up From the Ledger/ })).toBeNull();
   });
 

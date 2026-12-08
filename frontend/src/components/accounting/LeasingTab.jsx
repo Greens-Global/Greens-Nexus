@@ -666,10 +666,10 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
             {/* The last to move into More, at 1100 with the sidebar open (the three section buttons stay). */}
             {canEdit && (
               <BarMore level={6}>
-              <AddMenu ariaLabel="Add an income source" items={[
-                { key: 'lease', label: 'New Lease', hint: 'A tenant, the dates and the rent', Icon: Home, onPick: () => setEditing({ lease: blank('lease') }) },
-                { key: 'cam', label: 'New CAM Charge', hint: 'Common area maintenance billed to a tenant', Icon: Building2, onPick: () => setEditing({ lease: blank('cam') }) },
-                { key: 'interest', label: 'New Interest or Loan Payment', hint: 'Who pays, how much, from when', Icon: Landmark, onPick: () => setEditing({ lease: blank('interest') }) },
+              <AddMenu ariaLabel="New Income Source" items={[
+                { key: 'lease', label: 'Lease', hint: 'A tenant, the dates and the rent', Icon: Home, onPick: () => setEditing({ lease: blank('lease') }) },
+                { key: 'cam', label: 'CAM Charge', hint: 'Common area maintenance billed to a tenant', Icon: Building2, onPick: () => setEditing({ lease: blank('cam') }) },
+                { key: 'interest', label: 'Interest or Loan Payment', hint: 'Who pays, how much, from when', Icon: Landmark, onPick: () => setEditing({ lease: blank('interest') }) },
               ]} />
               </BarMore>
             )}
@@ -962,7 +962,7 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
   if (!rows.length && !boxed) {
     return (
       <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span>{any ? 'Nothing matches these filters.' : `No leases yet.${canEdit ? ' + Add > New Lease: the tenant, the dates and the rent.' : ''}`}</span>
+        <span>{any ? 'Nothing matches these filters.' : `No leases yet.${canEdit ? ' + New > Lease: the tenant, the dates and the rent.' : ''}`}</span>
         {any && view.dirty && <button type="button" className="secondary-btn" onClick={view.clear} style={{ fontSize: 12 }}>Clear</button>}
       </div>
     );

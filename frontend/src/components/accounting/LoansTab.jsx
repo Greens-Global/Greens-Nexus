@@ -764,8 +764,6 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .acct-term:hover { color: var(--wk-brand-ink, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
         .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }
         .acct-loan-menu-item:hover, .acct-loan-menu-item:focus-visible { background: var(--bg-secondary) !important; }
-        .acct-loan-tabs button { border: none; background: none; padding: 6px 0; margin-right: 22px; font: inherit; font-size: 14px; color: var(--text-secondary); cursor: pointer; border-bottom: 2px solid transparent; }
-        .acct-loan-tabs button[aria-selected="true"] { color: var(--text-primary); font-weight: 600; border-bottom-color: var(--wk-brand, #2b45e1); }
         .acct-loan-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
         .acct-loan-summary { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
         .acct-loan-summary strong { color: var(--text-primary); }
@@ -773,8 +771,8 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loan-summary .pick.bad { color: var(--bad-fg, #dc2626); }
         .acct-loan-summary .pick.warn { color: var(--warn-fg); }${FILTER_CSS}
       `}</style>
-      {/* 12/02/2026 (Neil): plain tabs, the active one underlined - no filled pills. */}
-      <div className="scroll-tabs acct-loan-tabs" role="tablist" aria-label="Loans & Financing" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)' }}>
+      {/* 12/02/2026 (Neil): plain tabs, the active one underlined - no filled pills. The look is `.acct-tabs` in style.css, shared since 12/06/2026. */}
+      <div className="scroll-tabs acct-tabs acct-loan-tabs" role="tablist" aria-label="Loans & Financing" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)' }}>
         {[['loans', 'Loans'], ['stress', 'Stress Test'], ['planning', 'Loan Planning']].map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>
         ))}

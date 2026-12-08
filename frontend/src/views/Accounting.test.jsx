@@ -122,6 +122,17 @@ describe('Accounting view', () => {
     vi.useRealTimers();
   });
 
+  // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): a screen with no
+  // toolbar of its own keeps the search at the right end of the page line,
+  // never on a row by itself above it (that row pushed the line 46px down).
+  it('keeps the ledger search on the page line when the screen has no toolbar', async () => {
+    apiMock.getMyAccountingAccess.mockResolvedValue({ limited: false });
+    const { container } = render(<Accounting activeSub="cash" onSubChange={() => {}} />);
+    await screen.findByText('cash-tab');
+    expect(screen.getByRole('button', { name: 'Search the Ledger' }).closest('.acct-line-search')).toBeTruthy();
+    expect(container.querySelector('.acct-page-line').textContent).toBe('DashboardCash');
+  });
+
   // Oct 24 (bundle budget): every screen is fetched the first time it is
   // opened. A screen imported up front again would put it back in the
   // Accounting file, which had grown past its 1,000 KB budget.

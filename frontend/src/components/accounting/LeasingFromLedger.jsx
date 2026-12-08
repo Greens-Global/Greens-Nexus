@@ -113,7 +113,7 @@ export default function LeasingFromLedger({ onClose, onCreated, pollMs = POLL_MS
                     ? ` ${data.entitiesWithRentAccounts} had one (${(data.rentAccounts || []).map((a) => `${a.code} ${a.title}`).join(', ')}) but no customer posted to it in this window.`
                     : failed.length ? ' none of those had one.' : ' none had one.'}
                 </span>
-                <span>Pick the rent accounts above if their titles say something else, post rent in Intacct with the tenant as the customer, or add the lease by hand with New Lease.</span>
+                <span>Pick the rent accounts above if their titles say something else, post rent in Intacct with the tenant as the customer, or add the lease by hand with + New &gt; Lease.</span>
               </div>
             )
           ) : (
