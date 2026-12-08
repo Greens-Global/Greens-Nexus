@@ -14,7 +14,7 @@ const move = (list, i, by) => {
 
 const iconBtn = { background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'inline-flex', padding: 4, borderRadius: 6 };
 const addBtn = { background: 'none', border: 'none', cursor: 'pointer', color: 'var(--pine)', fontWeight: 600, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 0', fontFamily: 'inherit' };
-const bare = { flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontFamily: 'inherit' };
+const bare = { flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit' };
 
 /** The editor: a name per section, one box per question, + and x on both. */
 export function SectionsEditor({ sections, onChange }) {
