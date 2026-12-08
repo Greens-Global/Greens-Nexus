@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useOnMarketingRefresh } from '../shared/marketingSync'
 import { ExternalLink } from 'lucide-react'
 import { api } from '../../api'
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState'
@@ -83,15 +84,22 @@ export default function LeadsPage({ onNavigate }) {
   const [openId, setOpenId] = useState('')
   const facility = property === ALL_PROPERTIES ? '' : property
 
+  // Auto sync re-reads in place (shared/marketingSync.js): the rows on screen
+  // stay until the new ones land; a new view or filter starts from blank.
+  const [quiet, setQuiet] = useState(0)
+  useOnMarketingRefresh(() => setQuiet((n) => n + 1))
+  const shown = useRef('')
   useEffect(() => {
     let live = true
-    setData(null)
+    const asked = `${view}|${facility}|${group}|${reload}`
+    if (asked !== shown.current) setData(null)
+    shown.current = asked
     setError('')
     api.getMarketingLeads(view, facility, group)
       .then((d) => { if (live) setData(d) })
       .catch((e) => { if (live) setError(e?.message || 'Leads could not be loaded.') })
     return () => { live = false }
-  }, [view, facility, group, reload])
+  }, [view, facility, group, reload, quiet])
 
   function download() {
     downloadCSV(`leads_${view}.csv`, [

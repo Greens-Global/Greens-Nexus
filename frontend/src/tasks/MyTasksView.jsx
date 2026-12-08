@@ -407,7 +407,7 @@ export default function MyTasksView({ onNavigate }) {
   // Custom grouping: the person's own sections (customSections.js) - theirs
   // alone, saved with their My Tasks settings.
   const sec = useCustomSections('');
-  const groups = useMemo(() => groupTasks(mine, group, { ...ctx, sections: sec.sections, sectionOf: sec.sectionOf }),
+  const groups = useMemo(() => groupTasks(mine, group, { ...ctx, sections: sec.sections, sectionOf: sec.sectionOf, cubbySection: true }),
     [mine, group, nameOf, store.projectName, store.teamName, store.taskById, sec.sections, sec.sectionOf]);
   // Drag a task onto a section to file it there (Custom grouping only).
   const [dragTask, setDragTask] = useState(null);

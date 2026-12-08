@@ -18,6 +18,8 @@ export const EMPTY_FILTER = {
   tags: [], due: 'any', dueFrom: null, dueTo: null, search: '',
   // Only tasks made from (or linked to) a ticket - Task.sourceTicketId (Oct 14 2026).
   fromTicket: false,
+  // Only tasks that came in from Cubby - Task.cubbyTaskId (12/09/2026).
+  fromCubby: false,
   // {fieldId: [selectedOptionId, ...]} - only select-type fields are filterable;
   // a free-text or number field has no bounded option list to offer.
   customFields: {},
@@ -199,6 +201,7 @@ export function matchesFilter(task, f = EMPTY_FILTER, taskById = null, formulaMa
     if (!(task.tags || []).some((t) => want.has(labelKey(t)))) return false;
   }
   if (f.fromTicket && !task.sourceTicketId) return false;
+  if (f.fromCubby && !task.cubbyTaskId) return false;
   // Each selected field narrows independently (AND across fields, OR within
   // one) - the same shape as the assignee/status/priority filters above.
   for (const [fieldId, wanted] of Object.entries(f.customFields || {})) {
@@ -914,12 +917,18 @@ export function groupTasks(list, group, ctx = {}) {
       { key: 'week', label: 'Do Next Week', tasks: [] },
       { key: 'later', label: 'Do Later', tasks: [] },
     ];
+    // From Cubby (Sagar, 12/09/2026): on My Tasks (`ctx.cubbySection`) the
+    // tasks that came in from Cubby are one section of their own, after the
+    // four, shown only when there are some - so a person sees their Cubby
+    // work apart from the rest, and both still count toward their load.
+    const cubby = { key: 'cubby', label: 'From Cubby', tasks: [] };
     const by = Object.fromEntries(out.map((b) => [b.key, b]));
     for (const t of list) {
+      if (ctx.cubbySection && t.cubbyTaskId) { cubby.tasks.push(t); continue; }
       const k = !t.dueOn ? 'recent' : t.dueOn <= today ? 'today' : t.dueOn <= weekEnd ? 'week' : 'later';
       by[k].tasks.push(t);
     }
-    return out;
+    return cubby.tasks.length ? [...out, cubby] : out;
   }
   // Custom: the person's own sections (Oct 13 2026 - "make my own categories
   // and name them", e.g. annual vs. general recurring tasks). ctx.sections is
