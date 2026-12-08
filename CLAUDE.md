@@ -712,6 +712,23 @@ keep the diff minimal.
   `dialog.undo`). Keyboard holds work, and a click with no press behind it
   (assistive tech) falls back to the ordinary confirm - keep both. Never
   lengthen the holds or add a second confirm component.
+- **A button that does work carries its own answer (Neil, 12/08/2026, the
+  Roll, options https://claude.ai/artifact/TTiB8zyQjegYbUyrzeJnon):**
+  `ui/LoadingButton.jsx` - the label rolls up into a ring and the working
+  word, the ring becomes a check in the same spot while the word rolls on
+  ("Creating…" to "Created"), then the label comes back. Success always
+  rolls forward (up); only a refusal rolls back (down), and a save that
+  threw also nudges the button - the caller still says why. The timing is
+  the rule, in the component, never per screen: an answer inside 120 ms
+  shows no ring, a ring that shows stays 320 ms, the check holds 1.6 s, and
+  `onDone` (the check has been seen, 450 ms) is when a form closes. The
+  button never changes width. Drive it with a promise from `onClick`
+  (resolve `false` = nothing happened) or with `busy` / `done`. It is on
+  Settings' Save (`SaveRow`) and New Task (both forms). A new button that
+  saves, creates, sends or submits uses it - never a hand-written
+  `busy ? 'Saving...' : 'Save'`, a second ring-in-a-button or a Lottie
+  file; older buttons move over one module at a time. Not for a row's
+  quiet actions, a switch that saves on change, or Hold to Confirm.
 - **Passwords is a Dashboard tab and ONE list (Neil, 11/18/2026, plan
   https://claude.ai/artifact/3vdxK7zcuFPeiKkVvKc1xu; `frontend/src/credvault/`):**
   the module that was Credentials (Credential Vault before 10/28/2026) left

@@ -10747,11 +10747,44 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 /* Loading Button: the faces share one grid cell; the hidden ::before / ::after
    carry the other faces' words so the button keeps its widest width. */
 .nx-lbtn { display: inline-grid !important; justify-items: center; align-items: center; }
-.nx-lbtn::before, .nx-lbtn::after { grid-area: 1 / 1; visibility: hidden; height: 0; overflow: hidden; padding-left: 19px; white-space: nowrap; }
+/* Every face sits in one cell and the longest label sizes it, so the button
+   never changes width. */
+.nx-lbtn::before, .nx-lbtn::after { grid-area: 1 / 1; visibility: hidden; height: 0; overflow: hidden; white-space: nowrap; padding-left: 21px; }
 .nx-lbtn::before { content: attr(data-w-busy); }
 .nx-lbtn::after { content: attr(data-w-done); }
-.nx-lbtn-face { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.nx-lbtn[data-state="busy"] .nx-lbtn-face, .nx-lbtn[data-state="done"] .nx-lbtn-face { animation: nx-lbtn-in var(--dur-sm) var(--ease-out); }
+.nx-lbtn-face { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.nx-lbtn-face.is-off { visibility: hidden; }
+.nx-lbtn-words { position: relative; display: inline-block; }
+.nx-lbtn-word { display: inline-block; }
+.nx-lbtn-word.is-out { position: absolute; left: 0; top: 0; }
+/* The Roll (Neil, 12/08/2026): what leaves goes up and what arrives comes
+   from below; a refusal (data-back) runs the other way. */
+.nx-lbtn .is-out { opacity: 0; pointer-events: none; animation: nx-lbtn-out-up var(--dur-md) var(--ease-out); }
+.nx-lbtn[data-from="idle"] > .nx-lbtn-face.is-in,
+.nx-lbtn[data-state="idle"][data-from] > .nx-lbtn-face.is-in,
+.nx-lbtn[data-state="done"][data-from="busy"] .nx-lbtn-word.is-in,
+.nx-lbtn[data-state="busy"][data-from="done"] .nx-lbtn-word.is-in { animation: nx-lbtn-in-up var(--dur-md) var(--ease-out); }
+.nx-lbtn[data-back] .is-out { animation-name: nx-lbtn-out-down; }
+.nx-lbtn[data-back][data-from] > .nx-lbtn-face.is-in { animation-name: nx-lbtn-in-down; }
+.nx-lbtn[data-nudge] { animation: nx-lbtn-no 360ms cubic-bezier(.36, .07, .19, .97); }
+/* Working and done read at full strength, whatever the button's own disabled look. */
+.nx-lbtn[data-state="busy"]:disabled, .nx-lbtn[data-state="done"]:disabled { opacity: 1 !important; cursor: default; }
+.nx-lbtn-mark { position: relative; width: 14px; height: 14px; flex: none; }
+.nx-lbtn-mark > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.nx-lbtn-ring { stroke-width: 2; }
+.nx-lbtn-trk { opacity: .28; }
+.nx-lbtn-arc { stroke-dasharray: 11 27; transform-origin: 8px 8px; animation: nx-lbtn-turn 700ms linear infinite; }
+.nx-lbtn-mark[data-mark="done"] .nx-lbtn-ring { opacity: 0; animation: nx-lbtn-ring-out var(--dur-sm) var(--ease-out); }
+.nx-lbtn-ck { stroke-width: 2.2; }
+.nx-lbtn-ck path { stroke-dasharray: 15; animation: nx-lbtn-draw var(--dur-lg) var(--ease-out) 60ms backwards; }
+@keyframes nx-lbtn-in-up { from { opacity: 0; transform: translateY(85%); filter: blur(2px); } 60% { opacity: 1; } }
+@keyframes nx-lbtn-in-down { from { opacity: 0; transform: translateY(-85%); filter: blur(2px); } 60% { opacity: 1; } }
+@keyframes nx-lbtn-out-up { from { opacity: 1; transform: none; filter: none; } 60% { opacity: 0; } to { opacity: 0; transform: translateY(-85%); filter: blur(2px); } }
+@keyframes nx-lbtn-out-down { from { opacity: 1; transform: none; filter: none; } 60% { opacity: 0; } to { opacity: 0; transform: translateY(85%); filter: blur(2px); } }
+@keyframes nx-lbtn-turn { to { transform: rotate(360deg); } }
+@keyframes nx-lbtn-ring-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.5); } }
+@keyframes nx-lbtn-draw { from { stroke-dashoffset: 15; } to { stroke-dashoffset: 0; } }
+@keyframes nx-lbtn-no { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
 @keyframes nx-lbtn-in { from { opacity: 0; transform: translateY(3px); } }
 /* New Items Pill: floats at the top of its scrolling list, takes no room. */
 .nx-newpill-wrap { position: sticky; top: 6px; height: 0; z-index: 3; display: flex; justify-content: center; }
@@ -10768,7 +10801,8 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .nx-reorder.is-dragging .nx-reorder-row.is-lifted { transition: none; z-index: 2; border-radius: 8px; background: var(--card); box-shadow: 0 8px 24px rgba(15,23,42,.16); }
 @media (prefers-reduced-motion: reduce) {
   .nx-copy-icon > svg, .nx-reorder.is-dragging .nx-reorder-row { transition: none; }
-  .nx-lbtn-face, .nx-newpill, .nx-fieldnote { animation: none !important; }
+  .nx-lbtn, .nx-lbtn-face, .nx-lbtn-word, .nx-lbtn-ring, .nx-lbtn-ck path, .nx-newpill, .nx-fieldnote { animation: none !important; }
+  .nx-lbtn-arc { animation: none; stroke-dasharray: 26 12; }
 }
 
 /* ── People > person record (pass of 11/08/2026) ───────────────────────────
