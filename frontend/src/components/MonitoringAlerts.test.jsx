@@ -57,6 +57,21 @@ describe('monitoring alerts', () => {
     expect(screen.getByText('No agent reporting')).toBeTruthy();
   });
 
+  it('lists idle time and unusual activity beside the quiet agents (12/07/2026)', async () => {
+    api.timeMonitoringAlerts.mockResolvedValue({ alerts: [], flags: [
+      { email: 'c@greensglobal.com', name: 'Cara Diaz', kind: 'unusual', severity: 'high', reason: 'Unusual activity',
+        detail: '41 minutes of machine-regular input on one window', startedAt: '2026-12-07T18:00:00Z' },
+      { email: 'c@greensglobal.com', name: 'Cara Diaz', kind: 'idle', severity: 'warning', reason: 'Idle time',
+        detail: '52 minutes idle while clocked in. Hours are unchanged.', localDate: '2026-12-07' },
+    ] });
+    render(<MonitoringAlertsPanel />);
+    const head = await screen.findByRole('button', { name: /Monitoring Alerts/ });
+    expect(head.textContent).toContain('2 idle or unusual to look at');
+    fireEvent.click(head);
+    expect(screen.getByText('Unusual activity')).toBeTruthy();
+    expect(screen.getByText('Idle time')).toBeTruthy();
+  });
+
   it('draws nothing when all is well', async () => {
     api.timeMonitoringAlerts.mockResolvedValue({ alerts: [] });
     const { container } = render(<><MonitoringAlertsLine /><MonitoringAlertsPanel /></>);

@@ -259,6 +259,9 @@ export default function Scorecard() {
                           p.activePct != null ? `${p.activePct}% active at the computer` : ''].filter(Boolean).join(' - ')}
                       </div>
                     )}
+                    {patternWords(p.patterns) && (
+                      <div style={{ fontSize: 12, color: NX.faint }}>{patternWords(p.patterns)}</div>
+                    )}
                   </div>
                   <span>{hrs(p.expectedMin)}</span>
                   <span style={{ fontWeight: 600 }}>{hrs(p.workedMin)}</span>
@@ -289,4 +292,16 @@ export default function Scorecard() {
       </div>
     </div>
   );
+}
+
+// After hours, weekend, meetings and offline time (backend work_patterns.py,
+// Neil 12/07/2026) - one quiet line, never part of the score. Mirrors
+// work_patterns.words so the screen and the email say the same thing.
+export function patternWords(pt) {
+  if (!pt) return '';
+  const h = (m) => (m < 60 ? `${m}m` : `${String(Math.round(m / 6) / 10)}h`);
+  return [pt.afterHoursMin ? `${h(pt.afterHoursMin)} after hours` : '',
+    pt.weekendMin ? `${h(pt.weekendMin)} on the weekend` : '',
+    pt.meetingMin ? `${h(pt.meetingMin)} in meetings (estimated)` : '',
+    pt.offlineMin ? `${h(pt.offlineMin)} offline` : ''].filter(Boolean).join(' - ');
 }
