@@ -545,7 +545,10 @@ def role_paperwork(role) -> dict:
     if role is None:
         return {"role_description": "", "role_docs": [], "role_jd_file": {}, "role_jd_template": "",
                 "role_offer_docs": []}
-    docs = [{"templateId": str(r.get("templateId") or ""), "replaces": str(r.get("replaces") or "")}
+    # country / region: the place a document is kept for ('' = every hire) -
+    # hr_packet_docs.role_doc_applies picks by where this person is hired.
+    docs = [{"templateId": str(r.get("templateId") or ""), "replaces": str(r.get("replaces") or ""),
+             "country": str(r.get("country") or ""), "region": str(r.get("region") or "")}
             for r in (getattr(role, "hiring_docs", None) or []) if isinstance(r, dict) and r.get("templateId")]
     f = getattr(role, "jd_file", None) or {}
     return {"role_description": (getattr(role, "job_description", "") or role.description or "").strip(),
@@ -1181,7 +1184,7 @@ def offer_from_people(db: Session, company: str, department: str) -> dict:
 
 
 def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", role_id: str = "",
-              kind: str = "offer", role_docs=None, offer_docs=None) -> Optional[dict]:
+              kind: str = "offer", role_docs=None, offer_docs=None, country: str = "", region: str = "") -> Optional[dict]:
     """What a letter or packet needs from HR, for the offer form - with the
     documents it adds for this person's team and role (a hiring packet with
     the role's own documents filled in)."""
@@ -1189,6 +1192,7 @@ def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", r
         return None
     import hr_packet_docs as hpd
     ids = hpd.template_ids_for(s, {"department": department, "role_id": role_id, "role_docs": role_docs or [],
+                                   "country": country, "region": region,
                                    "jd_in_offer": True, "role_offer_docs": offer_docs or []}, kind)
     snaps, problems = hpd.load_snaps(db, ids)
     snaps = hpd.with_sources(s, snaps)
@@ -1231,7 +1235,7 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     out["offerLetter"] = _describe(db, letter, department, role_id,
                                    offer_docs=role_paperwork(role)["role_offer_docs"])
     out["hiringPacket"] = _describe(db, packet, department, role_id, kind="hire",
-                                    role_docs=role_paperwork(role)["role_docs"])
+                                    role_docs=role_paperwork(role)["role_docs"], country=country, region=region)
     from hr_packet_docs import name_of
     out["offerFrom"] = {k: {"email": e, "name": name_of(db, e) if e else ""}
                         for k, e in offer_from_people(db, cand.company, department).items()}

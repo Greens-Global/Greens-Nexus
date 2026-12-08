@@ -7,6 +7,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Modal } from '../../tasks/components';
 import { TEMPLATE_CATEGORIES } from '../../lib/templateCategories';
 import { formatDate } from '../../lib/datetime';
+import { WORKS_IN_COUNTRIES, statesOf, stateName } from '../../lib/usStates';
 
 export const categoryLabel = (key) => TEMPLATE_CATEGORIES.find(([v]) => v === key)?.[1] || 'General';
 
@@ -83,13 +84,20 @@ export function TemplateList({ templates, action, dim = () => '', searchLabel = 
   );
 }
 
-// Add a Document to the offer or the hiring packet. A packet document asks one
-// more thing after Add: added to the packet, or taking the place of one of its.
-// `start` = { t, replaces } opens straight on Where It Goes (a packet row's Change).
+// Add a Document to the offer or the hiring packet. A packet document asks two
+// more things after Add: added to the packet or taking the place of one of
+// its, and who it is for - every hire, or only those hired in one country or
+// state (12/08/2026: the US NDA for US hires, the India one for India hires).
+// `start` = { t, replaces, country, region } opens straight there (a packet row's Change).
 export default function TemplatePicker({ title, subtitle, templates, takenIds, takenWhy, extra = [], askPlace = false, start = null, onAdd, onClose }) {
   const [pending, setPending] = useState(start?.t || null);
   const [replaces, setReplaces] = useState(start?.replaces || '');
-  const add = (t) => (askPlace ? (setPending(t), setReplaces('')) : onAdd(t, ''));
+  const [country, setCountry] = useState(start?.country || '');
+  const [region, setRegion] = useState(start?.region || '');
+  const add = (t) => (askPlace ? (setPending(t), setReplaces(''), setCountry(''), setRegion('')) : onAdd(t, ''));
+  // A country or state saved before it left the list still shows as it was.
+  const countries = country && !WORKS_IN_COUNTRIES.some(c => c.code === country) ? [...WORKS_IN_COUNTRIES, { code: country, name: country }] : WORKS_IN_COUNTRIES;
+  const states = [...new Set([...statesOf(country), ...(region ? [region] : [])])];
   return (
     <Modal title={title} onClose={onClose} width="620px" minHeight="70vh">
       <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14 }}>{subtitle}</div>
@@ -113,8 +121,24 @@ export default function TemplatePicker({ title, subtitle, templates, takenIds, t
               </select>
             </label>
           </div>
+          <div style={{ fontSize: 13, fontWeight: 600, margin: '22px 0 4px' }}>Who It Is For</div>
+          <div style={{ ...muted, marginTop: 0, marginBottom: 10 }}>Every hire of this role, or only the people hired in one country or state - so each place gets its own document.</div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <select className="form-input" aria-label="Country" value={country} style={{ flex: '1 1 200px', minWidth: 0 }}
+              onChange={(e) => { setCountry(e.target.value); setRegion(''); }}>
+              <option value="">Every Hire, Any Country</option>
+              {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
+            {states.length > 0 && (
+              <select className="form-input" aria-label="State" value={region} style={{ flex: '1 1 200px', minWidth: 0 }}
+                onChange={(e) => setRegion(e.target.value)}>
+                <option value="">Any State</option>
+                {states.map((s) => <option key={s} value={s}>{stateName(s)}</option>)}
+              </select>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
-            <button type="button" className="primary-btn" onClick={() => onAdd(pending, replaces)}>{start ? 'Save' : 'Add'}</button>
+            <button type="button" className="primary-btn" onClick={() => onAdd(pending, replaces, { country, region: country ? region : '' })}>{start ? 'Save' : 'Add'}</button>
             {!start && <button type="button" className="secondary-btn" onClick={() => setPending(null)}>Back</button>}
           </div>
         </div>

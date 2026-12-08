@@ -1,8 +1,9 @@
 // Hiring Setup (Neil, 12/08/2026: "there's a lot of stuff that's been built,
 // but not correctly set up"). What hiring needs and does not have yet, read by
 // hiring's own rules on the server (hiring_readiness.py): a department with no
-// head (the final call falls to HR), a hiring company with no offer letter, and
-// roles with no interview questionnaire. Each line opens the place to fix it.
+// head (the final call falls to HR), a hiring company with no offer letter,
+// roles with no interview questionnaire, and a role's own document (its NDA)
+// that nobody in the packet signs for the company. Each line opens the place to fix it.
 // One quiet sentence and hairline rows - no boxes, no counts in pills.
 import { useEffect, useState } from 'react';
 import { api } from '../../api';
@@ -17,6 +18,12 @@ function line(it) {
     return {
       text: `${it.department || 'A role with no department'}${at} has no department head, so HR makes the final call on its hires${roles}.`,
       fix: 'Set a Head', sub: `companies:company-profile@${it.companyId}`,
+    };
+  }
+  if (it.kind === 'document_signer') {
+    return {
+      text: `"${it.document}"${roles} has a signature spot for "${it.signer}", but nobody in the ${it.packet} packet${at} signs it - hires would wait until someone is added.`,
+      fix: 'Open Hiring Documents', sub: `hiring:hiring-documents@${it.companyId}`,
     };
   }
   if (it.kind === 'offer_letter') {
