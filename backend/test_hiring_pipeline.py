@@ -779,6 +779,54 @@ class DecisionTests(PipelineCase):
             self.db.query(models.NexusRole).delete()
             self.db.commit()
 
+    def _no_head_with_hr(self):
+        """Ops before 12/08/2026: no department head, so the HR contact got the final call."""
+        hr_contact = "hr.contact@greensglobal.com"
+        self.db.add(models.NexusEmployee(id="e-hrc", work_email=hr_contact, first_name="Cara", last_name="Hr",
+                                         company=ENT, status="active"))
+        self.db.query(models.HrEntity).filter_by(id=ENT).update({"hr_contact_email": hr_contact})
+        self.db.query(models.HrDepartment).filter_by(id="d-acct").update({"lead_email": ""})
+        self.db.commit()
+        self._end()
+        self.assertEqual(self._task().assignee_emails, [NEIL, hr_contact])
+        return hr_contact
+
+    def test_a_head_set_after_the_task_opened_takes_the_final_call_on_it(self):
+        # Neil, 12/08/2026: Denise's task still asked Charmi after Ops got its head.
+        hr_contact = self._no_head_with_hr()
+        out = hr.candidate_decision(self.cid, user=HR_USER, db=self.db)
+        self.assertEqual((out["noHead"], out["department"], out["companyId"]), (True, "Accounting", ENT))
+        hr.update_department(ENT, "d-acct", hr.DepartmentUpdate(lead_email=self.HEAD), user=HR_USER, db=self.db)
+        t = self._task()
+        self.assertEqual(t.assignee_emails, [NEIL, self.HEAD])         # the old final call comes off
+        self.assertIn("Hedy Lead makes the final call", t.description)
+        self.assertNotIn(hr_contact, t.assignee_emails)
+        bells = lambda: self.db.query(models.NexusNotification).filter(   # noqa: E731
+            models.NexusNotification.recipient == self.HEAD,
+            models.NexusNotification.title.like("Decide on %")).count()
+        self.assertEqual(bells(), 1)
+        out = hr.candidate_decision(self.cid, user=HR_USER, db=self.db)
+        self.assertEqual((out["decider"], out["noHead"]), (self.HEAD, False))
+        hr.update_department(ENT, "d-acct", hr.DepartmentUpdate(backup_email=NEIL), user=HR_USER, db=self.db)
+        self.assertEqual(bells(), 1)                                     # the same head: no second bell
+
+    def test_the_morning_pass_catches_a_head_set_any_other_way(self):
+        import hiring_decision as hd
+        self._no_head_with_hr()
+        self.db.query(models.HrDepartment).filter_by(id="d-acct").update({"lead_email": self.HEAD})
+        self.db.commit()
+        self.assertEqual(hd.run_daily(), 1)
+        self.assertEqual(self._task().assignee_emails, [NEIL, self.HEAD])
+        self.assertEqual(hd.run_daily(), 0)                              # idempotent
+
+    def test_a_decided_task_is_left_alone(self):
+        import hiring_decision as hd
+        self._no_head_with_hr()
+        self.db.query(models.HrCandidate).filter_by(id=self.cid).update({"decision": "hire"})
+        self.db.query(models.HrDepartment).filter_by(id="d-acct").update({"lead_email": self.HEAD})
+        self.db.commit()
+        self.assertEqual(hd.run_daily(), 0)
+
     def test_parse_vote(self):
         from hiring_decision import parse_vote
         for text, want in (("Yes - great", "yes"), ("yes.", "yes"), ("Hire", "yes"), ("\U0001F44D", "yes"),

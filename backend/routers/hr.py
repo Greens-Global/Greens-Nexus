@@ -1577,6 +1577,13 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
     row.updated_at = now
     db.commit()
     db.refresh(row)
+    # A role, department or company changed in Decision: the open "Decide on"
+    # task follows whoever makes the final call now (Neil, 12/08/2026).
+    if decision_task is None and any(getattr(body, k) is not None for k in ("role_id", "department", "company")):
+        import hiring_decision
+        if hiring_decision.follow(db, row, user["email"]):
+            db.commit()
+            db.refresh(row)
     if decision_task is not None and background is not None:
         from task_notify import notify_task_event
         background.add_task(notify_task_event, decision_task.id, "assigned", user["email"])
@@ -4023,6 +4030,9 @@ def update_department(entity_id: str, dept_id: str, body: DepartmentUpdate,
         db.flush()
         import hr_checklists
         hr_checklists.resync_company(db, entity_id, user["email"].lower())
+        # Open hiring decisions follow the new head too (Neil, 12/08/2026).
+        import hiring_decision
+        hiring_decision.resync_company(db, entity_id, user["email"].lower())
     db.commit()
     rows = db.query(HrDepartment).filter(HrDepartment.company_id == entity_id).order_by(HrDepartment.sort_order, HrDepartment.name).all()
     return [_serialize_dept(d) for d in rows]
@@ -4050,6 +4060,8 @@ def delete_department(entity_id: str, dept_id: str, reassign_to: Optional[str] =
         db.flush()
         import hr_checklists                 # its open checklist steps go back to HR
         hr_checklists.resync_company(db, entity_id, user["email"].lower())
+        import hiring_decision               # and its open hiring decisions follow
+        hiring_decision.resync_company(db, entity_id, user["email"].lower())
         db.commit()
     rows = db.query(HrDepartment).filter(HrDepartment.company_id == entity_id).order_by(HrDepartment.sort_order, HrDepartment.name).all()
     return [_serialize_dept(d) for d in rows]
