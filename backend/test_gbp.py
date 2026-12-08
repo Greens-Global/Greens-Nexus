@@ -391,6 +391,20 @@ class ReplyTests(_Case):
         self.assertEqual(who("lowest"), ["Customer 2", "Customer 3", "Customer 1"])
         self.assertEqual(who("sideways"), who("newest"))                             # unknown = newest
 
+    def test_rating_filter_narrows_the_list_and_its_counts(self):
+        R = models.MarketingReview
+        for n, rating in {1: 5, 2: 1, 3: 5}.items():
+            self.db.query(R).filter(R.external_id.endswith(f"/r{n}")).update({R.rating: rating}, synchronize_session=False)
+        self.db.commit()
+        five = gbp.list_reviews(self.db, rating=5)
+        self.assertEqual([x["reviewer"] for x in five["reviews"]], ["Customer 3", "Customer 1"])
+        self.assertEqual((five["total"], five["counts"]["all"]), (2, 2))
+        self.assertEqual(gbp.list_reviews(self.db, rating=1)["counts"]["all"], 1)
+        self.assertEqual(gbp.list_reviews(self.db, rating=4)["total"], 0)
+        self.assertEqual(gbp.list_reviews(self.db, rating=0)["total"], 3)          # 0 = every rating
+        self.assertEqual([x["reviewer"] for x in gbp.list_reviews(self.db, rating=5, sort="oldest")["reviews"]],
+                         ["Customer 1", "Customer 3"])
+
     def test_search_reaches_every_review_and_reply(self):
         def who(**kw):
             return [x["reviewer"] for x in gbp.list_reviews(self.db, **kw)["reviews"]]

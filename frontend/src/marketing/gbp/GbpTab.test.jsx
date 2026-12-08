@@ -202,7 +202,16 @@ describe('GbpTab', () => {
     render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
     fireEvent.change(await screen.findByLabelText('Sort reviews'), { target: { value: 'lowest' } });
     await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'lowest', offset: 0 })));
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Newest First', 'Oldest First', 'Highest Rating', 'Lowest Rating']);
+    expect([...screen.getByLabelText('Sort reviews').options].map((o) => o.textContent)).toEqual(['Newest First', 'Oldest First', 'Highest Rating', 'Lowest Rating']);
+  });
+
+  it('filters the review list to one number of stars on the server', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    const pick = await screen.findByLabelText('Filter by rating');
+    expect([...pick.options].map((o) => o.textContent)).toEqual(['All Ratings', '5 Stars', '4 Stars', '3 Stars', '2 Stars', '1 Star']);
+    fireEvent.change(pick, { target: { value: '1' } });
+    await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ rating: '1', offset: 0 })));
   });
 
   it('the review sentence opens its sheet, and a waiting review picked there is shown in the list', async () => {

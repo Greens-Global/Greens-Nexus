@@ -372,7 +372,7 @@ function AdsView({
       ['Cost Per Click', money(totals.avgCpc)],
       [],
       ['Campaign', 'Platform', 'Facility', 'Spend', 'Clicks', 'Conversions', 'Status'],
-      ...campaigns.map((c) => [c.name, c.platform, c.facility, c.spend.toFixed(2), c.clicks, c.conversions, c.status]),
+      ...campaigns.map((c) => [c.name, c.platform, c.facility, c.spend.toFixed(2), c.clicks, Number(c.conversions.toFixed(2)), c.status]),
     ]
     downloadCSV(`google-ads-report_${range.start}_${range.end}.csv`, rowsCsv)
   }

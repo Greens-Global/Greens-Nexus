@@ -233,12 +233,13 @@ def listing_history(key: str, db: Session = Depends(get_db), r: Reach = Depends(
 
 @router.get("/reviews", dependencies=[Depends(can_view)])
 def reviews(replied: str = "", location: str = "", q: str = "", limit: int = 200, offset: int = 0,
-            facility: str = "", group: str = "", sort: str = "newest", db: Session = Depends(get_db),
-            r: Reach = Depends(reach)):
+            facility: str = "", group: str = "", sort: str = "newest", rating: int = 0,
+            db: Session = Depends(get_db), r: Reach = Depends(reach)):
     return gbp.list_reviews(db, replied=replied if replied in ("yes", "no") else "",
                             location_id=r.loc(location) if location else "", search=q, limit=limit, offset=offset,
                             hide=r.hidden, only=r.only(facility, group),
-                            sort=sort if sort in gbp.REVIEW_SORTS else "newest")
+                            sort=sort if sort in gbp.REVIEW_SORTS else "newest",
+                            rating=rating if 1 <= rating <= 5 else 0)
 
 
 @router.get("/reviews/feed", dependencies=[Depends(can_view)])

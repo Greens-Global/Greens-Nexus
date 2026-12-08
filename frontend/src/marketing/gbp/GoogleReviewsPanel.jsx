@@ -203,6 +203,11 @@ function ReviewItem({ review, location, canReply, onChange }) {
   )
 }
 
+const RATINGS = [
+  { key: '', label: 'All Ratings' },
+  ...[5, 4, 3, 2, 1].map((n) => ({ key: String(n), label: `${n} Star${n === 1 ? '' : 's'}` })),
+]
+
 const SORTS = [
   { key: 'newest', label: 'Newest First' },
   { key: 'oldest', label: 'Oldest First' },
@@ -229,6 +234,8 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
   const [search, setSearch] = useState(query.trim())
   // By date or by stars (12/08/2026); the server orders every page.
   const [sort, setSort] = useState('newest')
+  // Only one number of stars (12/09/2026); '' = every rating. The split's counts follow it.
+  const [rating, setRating] = useState('')
   const [data, setData] = useState({ total: 0, counts: { all: 0, unreplied: 0, replied: 0 }, reviews: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -248,7 +255,7 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     try {
       const [locs, page] = await Promise.all([
         api.getGbpLocations(),
-        api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: 0, group, facility, sort }),
+        api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: 0, group, facility, sort, rating }),
       ])
       if (mine !== seq.current) return   // a newer filter or search is on its way
       setLocations(locs || [])
@@ -258,14 +265,14 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     } finally {
       if (mine === seq.current) setLoading(false)
     }
-  }, [filter, facility, search, group, sort])
+  }, [filter, facility, search, group, sort, rating])
 
   useEffect(() => { load() }, [load, reloadKey])
 
   async function loadMore() {
     setLoadingMore(true)
     try {
-      const page = await api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: data.reviews.length, group, facility, sort })
+      const page = await api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: data.reviews.length, group, facility, sort, rating })
       setData((d) => ({ ...page, reviews: [...d.reviews, ...page.reviews] }))
     } catch (e) {
       setError(errorText(e))
@@ -330,6 +337,10 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
             })}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <select value={rating} onChange={(e) => setRating(e.target.value)} aria-label="Filter by rating"
+                    style={{ ...btn, cursor: 'pointer', fontSize: 12, color: C.gray700 }}>
+              {RATINGS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select>
             <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort reviews"
                     style={{ ...btn, cursor: 'pointer', fontSize: 12, color: C.gray700 }}>
               {SORTS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
