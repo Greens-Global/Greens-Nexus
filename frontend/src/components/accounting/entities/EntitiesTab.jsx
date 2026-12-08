@@ -4,7 +4,7 @@ import { SkeletonBlocks } from '../../AsyncState';
 import { FS } from '../../../lib/typeScale';
 import { formatDate } from '../../../lib/datetime';
 import Amount from '../Amount';
-import { ColumnResizer } from '../reportControls';
+import { BarSearchSlot, ColumnResizer } from '../reportControls';
 import { useColumnWidths } from '../tableHooks';
 import StructureChart from './StructureChart';
 import { wholeGraph } from './structureModel';
@@ -126,6 +126,8 @@ export default function EntitiesTab({ onOpen }) {
             </select>
           </label>
         )}
+        {/* The ledger search docks at the right end of this row (12/06/2026, One Page Frame). */}
+        <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><BarSearchSlot /></span>
       </div>
       <p className="ent-summary">
         {legal.length} legal {legal.length === 1 ? 'entity' : 'entities'}

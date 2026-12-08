@@ -13,6 +13,7 @@ const preview = {
   salaryText: '$40.00 per hour', unresolved: [], signedPeriods: [{ label: '09/06/2026 - 09/19/2026' }],
 };
 const send = vi.fn(() => Promise.resolve({ id: 'ev1' }));
+const getCompensation = vi.fn(() => Promise.resolve({ compensation: {} }));
 const changeRoleNow = vi.fn(() => Promise.resolve({ employeeId: 'e1', roleName: 'IT Dev Associate II', warning: '' }));
 vi.mock('../api', () => ({
   api: {
@@ -20,6 +21,7 @@ vi.mock('../api', () => ({
     previewPromotion: () => Promise.resolve(preview),
     sendPromotion: (...a) => send(...a),
     changeRoleNow: (...a) => changeRoleNow(...a),
+    getCompensation: (...a) => getCompensation(...a),
   },
 }));
 vi.mock('./ESign', () => ({ SignModal: () => null, AttachmentPlacer: () => null, MERGE_FIELDS: [['salary', 'Salary']] }));
@@ -51,6 +53,19 @@ describe('PromoteModal', () => {
     render(<PromoteModal employee={erin} canSeePay={false} onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
     expect(screen.getByText('Promote - Erin Lee')).toBeTruthy();
     expect(screen.getByPlaceholderText(/unchanged/)).toBeTruthy();
+  });
+
+  it('Increase By adds to their pay now and New Pay shows the sum (hourly 20 + 10 = 30)', async () => {
+    getCompensation.mockResolvedValueOnce({ compensation: { base: 20, payBasis: 'hourly', currency: 'USD' } });
+    render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Now USD 20 an hour')).toBeTruthy());
+    expect(screen.getByDisplayValue('Hourly')).toBeTruthy();          // the new pay starts on their footing
+    fireEvent.change(screen.getByLabelText('Increase By'), { target: { value: '10' } });
+    expect(screen.getByLabelText('New Pay').value).toBe('30');
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '32.5' } });
+    expect(screen.getByLabelText('Increase By').value).toBe('12.5');  // typed the other way, it still adds up
+    fireEvent.change(screen.getByDisplayValue('Hourly'), { target: { value: 'salary' } });
+    expect(screen.getByLabelText('Increase By')).toBeDisabled();      // salary from hourly is not an increase
   });
 
   it('offers any currency, not only USD and INR', () => {

@@ -190,8 +190,14 @@ export function setActAsSessionId(id) {
   else sessionStorage.removeItem(ACT_AS_KEY);
   // Identity just changed - cached GETs (role, directory, pickers) belong to
   // the PREVIOUS identity and must never leak across an Act As boundary.
-  _getCache.clear();
-  _queryClient?.clear();
+  // Only when it changed (12/07/2026): RoleContext calls this with null on
+  // every ordinary page load, and emptying the cache then threw away answers
+  // that were still this person's - the branding read was sent twice on
+  // every load, and the head start on the role (lib/warmStart.js) with it.
+  if (changed) {
+    _getCache.clear();
+    _queryClient?.clear();
+  }
   // ...nor what the phone keeps for offline (lib/offline/auth.js clears it).
   if (changed && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nexus:identity-change'));
 }
@@ -576,6 +582,8 @@ export const api = {
   stopTaskTimer: (data = {}) => req("/tasks/time/stop", { method: "POST", body: JSON.stringify(data) }),
   getRunningTaskTimer: () => req("/tasks/time/running"),
   getMyTaskTime: (from = "", to = "") => req(`/tasks/time/mine?from=${from}&to=${to}`),
+  // Time on Tasks (Neil, 12/07/2026): by project, billed-to and person.
+  getTimeOnTasks: (start = "", end = "") => req(`/tasks/time/report?start=${start}&end=${end}`),
   updateTaskTime: (entryId, data) => req(`/tasks/time/${entryId}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteTaskTime: (entryId) => req(`/tasks/time/${entryId}`, { method: "DELETE" }),
   // Description editor's AI rephrase - returns a suggestion the user accepts or
@@ -1896,6 +1904,9 @@ export const api = {
   timeInsights:      (email, start, end) => req(`/timeclock/insights?email=${encodeURIComponent(email || '')}&start=${start || ''}&end=${end || ''}&tz=${new Date().getTimezoneOffset()}`),
   timeRatings:       ()          => req('/timeclock/ratings'),
   timeSetRating:     (data)      => req('/timeclock/ratings', { method: 'PUT', body: JSON.stringify(data) }),
+  // Agent upgrade (Neil, 12/07/2026): a company's own ratings.
+  timeCompanyRatings:     (companyId)      => req(`/timeclock/ratings?company_id=${encodeURIComponent(companyId || '')}`),
+  timeClearCompanyRating: (companyId, key) => req(`/timeclock/ratings/company/${encodeURIComponent(companyId)}/${encodeURIComponent(key)}`, { method: 'DELETE' }),
 
   // ── Credential Vault (secrets only ever come back from the /reveal endpoints) ──
   cvCredentials:    ()           => req('/credvault/credentials'),
@@ -4164,3 +4175,35 @@ api.getAwayOn = (emails = [], day = '') => req(`/person-holds/away?emails=${enco
 // Settings > Hiring & Onboarding > Offboarding Handover (12/05/2026): who a leaver's work goes to when nobody is named.
 api.offboardHandover = () => req('/hr/offboard-handover');
 api.offboardHandoverSave = (email) => req('/hr/offboard-handover', { method: 'PUT', body: JSON.stringify({ email }) });
+
+// Corrective Action (Neil, 12/07/2026 - backend/routers/hr_incidents.py): an
+// incident report from a supervisor, HR's review and decision, and the notice
+// the employee receives - signed in Nexus Sign, or printed and signed on paper.
+// HR's review only ever comes back to HR for the employee's company.
+const _inc = (id) => `/hr-incidents/${encodeURIComponent(id)}`;
+const _incPost = (path, body) => req(path, { method: 'POST', body: JSON.stringify(body || {}) });
+api.incidentCatalog = () => cachedGet('/hr-incidents/catalog', 600_000);
+api.incidentPeople = () => req('/hr-incidents/people');
+api.incidents = (person = '') => req(`/hr-incidents${person ? `?person=${encodeURIComponent(person)}` : ''}`);
+api.incident = (id) => req(_inc(id));
+api.incidentCreate = (data) => _incPost('/hr-incidents', data);
+api.incidentSave = (id, data) => req(_inc(id), { method: 'PUT', body: JSON.stringify(data) });
+api.incidentSubmit = (id) => _incPost(`${_inc(id)}/submit`);
+api.incidentAddEvidence = (id, data) => _incPost(`${_inc(id)}/evidence`, data);
+api.incidentReview = (id, data) => req(`${_inc(id)}/review`, { method: 'PUT', body: JSON.stringify(data) });
+api.incidentHold = (id, note) => _incPost(`${_inc(id)}/hold`, { note });
+api.incidentRelease = (id, note) => _incPost(`${_inc(id)}/release`, { note });
+api.incidentSendBack = (id, note) => _incPost(`${_inc(id)}/send-back`, { note });
+api.incidentDecide = (id, data) => _incPost(`${_inc(id)}/decide`, data);
+api.incidentApprove = (id, ok, note = '') => _incPost(`${_inc(id)}/approve`, { ok, note });
+api.incidentNotice = (id, data) => req(`${_inc(id)}/notice`, { method: 'PUT', body: JSON.stringify(data) });
+api.incidentNoticePdf = (id) => reqBlob(`${_inc(id)}/notice.pdf`);
+api.incidentIssue = (id, mode, meetingDate = '') => _incPost(`${_inc(id)}/issue`, { mode, meetingDate });
+api.incidentResult = (id, data) => _incPost(`${_inc(id)}/result`, data);
+api.incidentCopy = (id, url, name) => _incPost(`${_inc(id)}/copy`, { url, name });
+api.incidentFollowUp = (id, result, note) => _incPost(`${_inc(id)}/follow-up`, { result, note });
+api.incidentClose = (id, note) => _incPost(`${_inc(id)}/close`, { note });
+api.incidentVoid = (id, reason) => _incPost(`${_inc(id)}/void`, { reason });
+api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(`/hr-incidents/suggest?employeeId=${encodeURIComponent(employeeId)}&category=${encodeURIComponent(category)}&incidentDate=${encodeURIComponent(incidentDate || '')}&exclude=${encodeURIComponent(exclude)}`);
+api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
+api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);

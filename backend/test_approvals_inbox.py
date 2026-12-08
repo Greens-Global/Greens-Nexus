@@ -20,7 +20,7 @@
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -41,6 +41,15 @@ DEE = "dee.ai@greensglobal.com"                                      # a stand-i
 HRC = "hana.ai@greensglobal.com"                                     # the company's HR contact
 ADM = "ada.ai@greensglobal.com"                                      # an administrator (added per test)
 ENTITY = "ent-ai"
+
+
+def _utc_today() -> date:
+    """The day the server counts a wait from. `date.today()` is the machine's
+    own day, which is a day behind UTC every evening in California - there the
+    two aging tests read one day more than they expect."""
+    return datetime.now(timezone.utc).date()
+
+
 SOON = (date.today() + timedelta(days=3)).isoformat()
 TODAY = date.today().isoformat()
 
@@ -157,10 +166,10 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(self._inbox(MGR)["departments"], {"No Department": 1})
 
     def test_aging_counts_only_what_the_caller_decides(self):
-        self._time_off("to-3", EMP, created=(date.today() - timedelta(days=9)).isoformat() + "T08:00:00+00:00")
-        self._time_off("to-4", MATE, created=(date.today() - timedelta(days=1)).isoformat() + "T08:00:00+00:00")
+        self._time_off("to-3", EMP, created=(_utc_today() - timedelta(days=9)).isoformat() + "T08:00:00+00:00")
+        self._time_off("to-4", MATE, created=(_utc_today() - timedelta(days=1)).isoformat() + "T08:00:00+00:00")
         self.db.add(models.ItemAssignment(id="asg-2", item_id="it-2", item_name="Phone", assignee_email=MGR, assigned_by_email=EMP,
-                                          status="pending_acceptance", created_at=(date.today() - timedelta(days=30)).isoformat() + "T08:00:00+00:00"))
+                                          status="pending_acceptance", created_at=(_utc_today() - timedelta(days=30)).isoformat() + "T08:00:00+00:00"))
         self.db.commit()
         ag = self._inbox(MGR)["aging"]
         self.assertEqual((ag["counted"], ag["oldestDays"], ag["over3"], ag["over7"], ag["avgDays"]), (2, 9, 1, 1, 5.0))
@@ -170,7 +179,7 @@ class InboxCase(unittest.TestCase):
         res = self.client.post("/approvals/decided", json={"kind": "time_off", "id": "to-9", "group": "timeoff", "action": "approve",
                                                            "title": "Vacation - 3 days", "personEmail": EMP, "personName": "Erin Test",
                                                            "department": "Accounting", "company": ENTITY,
-                                                           "createdAt": (date.today() - timedelta(days=4)).isoformat() + "T00:00:00+00:00"})
+                                                           "createdAt": (_utc_today() - timedelta(days=4)).isoformat() + "T00:00:00+00:00"})
         self.assertEqual(res.status_code, 201, res.text)
         self.assertEqual(self.client.post("/approvals/decided", json={"kind": "time_off", "id": "", "action": "approve"}).status_code, 400)
         h = self.client.get("/approvals/history").json()

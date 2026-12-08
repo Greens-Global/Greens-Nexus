@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileStack, Hammer, Search, Users } from 'lucide-react';
+import { FileStack, Search, Users } from 'lucide-react';
 import { api } from '../../api';
 import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
@@ -8,6 +8,7 @@ import { BarSearchSlot, control } from './reportControls';
 import { catalogue, standardEntries } from './reportCatalog';
 import { parkSavedReport } from './drill';
 import { StatusLabel } from '../StatusLabel';
+import NewButton from '../NewButton';
 
 // Accounting -> Reports -> Report Center (Neil, 10/22 call, item 05: "All
 // Reports doesn't actually bring up anything different ... change all reports
@@ -109,9 +110,7 @@ export default function ReportCenter({ groups = [], limited = false, onOpen }) {
             </button>
           )}
           {leafKeys.has('report-builder') && (
-            <button type="button" className="primary-btn" onClick={() => onOpen?.('report-builder')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 12px' }}>
-              <Hammer size={14} /> New Report
-            </button>
+            <NewButton items={[{ key: 'report', label: 'Report' }]} onPick={() => onOpen?.('report-builder')} title="Build a report of your own in the Report Builder" style={{ fontSize: 13, height: 30, padding: '0 12px' }} />
           )}
           <BarSearchSlot />
         </div>

@@ -129,6 +129,14 @@ export function RoleChangeModal({ employee: e, roles: givenRoles, onClose, onPro
   );
 }
 
+// What follows a promotion letter (12/07/2026) - the new role's own job description.
+const JD_LINE = {
+  file: "The new role's job description file follows the letter, then a page to tick that they read it.",
+  template: "The new role's job description follows the letter, then a page to tick that they read it.",
+  duties: "The new role's duties follow the letter as its job description, then a page to tick that they read it.",
+  '': 'The new role has no job description yet - the letter goes alone.',
+};
+
 export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClose, onSent, toastErr }) {
   const changeType = mode;
   const [roles, setRoles] = useState(null);
@@ -139,9 +147,34 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState('');
   const [mail, setMail] = useState(null);
+  // Increase By (Pranshu, 12/07/2026): the raise is added to their current pay
+  // and New Pay shows the sum - hourly 20 increased by 10 = 30.
+  const [cur, setCur] = useState(null);       // their pay now, or null when it can't be read
+  const [inc, setInc] = useState('');
   useEffect(() => { api.hiringOptions(e.company || '').then(o => setRoles(o.roles || [])).catch(() => setRoles([])); }, [e.company]);
+  useEffect(() => {
+    if (!canSeePay) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.getCompensation(e.id)).then(r => {
+      const c = r?.compensation || {};
+      if (!live || !(Number(c.base) > 0)) return;
+      setCur(c);
+      // The new pay starts on the same footing as the old.
+      setPay(p => ({ ...p, payBasis: c.payBasis || p.payBasis, frequency: c.frequency || p.frequency, currency: c.currency || p.currency }));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [e.id, canSeePay]);
   const set = (k, v) => { setF(p => ({ ...p, [k]: v })); setPreview(null); };
   const setP = (k, v) => { setPay(p => ({ ...p, [k]: v })); setPreview(null); };
+  // An increase only adds up on the same footing: hourly to hourly, the same frequency and currency.
+  const sameBasis = !!cur && pay.payBasis === (cur.payBasis || 'salary') && pay.currency === (cur.currency || 'USD')
+    && (pay.payBasis !== 'salary' || pay.frequency === (cur.frequency || 'annual'));
+  const cents = (n) => Math.round(n * 100) / 100;
+  const curPer = !cur ? '' : cur.payBasis === 'hourly' ? 'an hour'
+    : ((FREQUENCIES.find(([v]) => v === (cur.frequency || 'annual')) || [])[1] || '').toLowerCase();
+  const setIncrease = (v) => { setInc(v); setP('base', String(v).trim() === '' ? '' : String(cents(Number(cur.base) + Number(v)))); };
+  const setNewPay = (v) => { setP('base', v); setInc(sameBasis && String(v).trim() !== '' ? String(cents(Number(v) - Number(cur.base))) : ''); };
+  const setFooting = (k, v) => { setP(k, v); setInc(''); };
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
   const role = (roles || []).find(r => r.id === f.role_id);
   const past = f.effective_date && f.effective_date < todayIso();
@@ -226,18 +259,24 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
             placeholder="What changes in their day-to-day - printed in the letter" value={f.responsibilities} onChange={ev => set('responsibilities', ev.target.value)} />
           {canSeePay ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0 14px' }}>
+              <div><label style={lbl}>Increase By</label>
+                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={inc} disabled={!sameBasis}
+                  onChange={ev => setIncrease(ev.target.value)} placeholder={sameBasis ? 'Added to their pay now' : 'Set New Pay instead'} aria-label="Increase By" />
+                <div style={hint}>{!cur ? 'Their current pay is not on file.'
+                  : sameBasis ? `Now ${cur.currency || 'USD'} ${cents(Number(cur.base))} ${curPer}`
+                  : 'Only when the pay basis, frequency and currency stay the same.'}</div></div>
               <div><label style={lbl}>New Pay</label>
-                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setP('base', ev.target.value)} placeholder="Leave blank if pay stays" /></div>
+                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setNewPay(ev.target.value)} placeholder="Leave blank if pay stays" aria-label="New Pay" /></div>
               <div><label style={lbl}>Paid</label>
-                <select className="form-input" style={{ width: '100%' }} value={pay.payBasis} onChange={ev => setP('payBasis', ev.target.value)}>
+                <select className="form-input" style={{ width: '100%' }} value={pay.payBasis} onChange={ev => setFooting('payBasis', ev.target.value)}>
                   <option value="salary">Salary</option><option value="hourly">Hourly</option>
                 </select></div>
               {pay.payBasis === 'salary' && <div><label style={lbl}>Frequency</label>
-                <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={ev => setP('frequency', ev.target.value)}>
+                <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={ev => setFooting('frequency', ev.target.value)}>
                   {FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>}
               <div><label style={lbl}>Currency</label>
-                <select className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={ev => setP('currency', ev.target.value)}>
+                <select className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={ev => setFooting('currency', ev.target.value)}>
                   {currencyOptions().map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select></div>
             </div>
@@ -255,6 +294,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
                 <div>
                   <div style={{ ...lbl, marginTop: 0 }}>Documents</div>
                   {preview.documents.map((d, i) => <div key={i} style={{ fontSize: 13 }}>{i + 1}. {d}</div>)}
+                  {changeType === 'promotion' && <div style={hint}>{JD_LINE[preview.jobDescription || '']}</div>}
                 </div>
                 <div>
                   <div style={{ ...lbl, marginTop: 0 }}>Signing Order</div>

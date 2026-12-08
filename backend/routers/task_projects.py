@@ -96,6 +96,7 @@ def project_to_dict(p: models.TaskProject) -> dict:
     return {
         "id": p.id, "name": p.name, "description": p.description or "", "color": _nz(p.color),
         "icon": _nz(getattr(p, "icon", "")),
+        "billedTo": _nz(getattr(p, "billed_to", "")),
         "ownerId": _nz(p.owner_email), "memberIds": p.member_emails or [], "memberRoles": p.member_roles or {},
         "portfolioId": _nz(p.portfolio_id),
         "hrDepartmentId": _nz(p.hr_department_id), "hrDepartmentName": _nz(p.hr_department_name),
@@ -260,6 +261,8 @@ class ProjectBody(BaseModel):
     due_on: Optional[str] = ""
     archived: Optional[bool] = None
     custom_field_values: Optional[dict] = None
+    # Who the project's time is billed to - see models.TaskProject.billed_to.
+    billed_to: Optional[str] = None
     # "" (automatic) | "on" | "off" - see models.TaskProject.time_tracking.
     time_tracking: Optional[str] = None
     # A project's People-module department. Auto-resolved from the creator at
@@ -637,6 +640,8 @@ def update_project(project_id: str, body: ProjectBody, user: dict = Depends(get_
             v = coerce_custom_field_values(db, v or {})
         if k == "time_tracking":
             v = v if v in ("on", "off") else ""
+        if k == "billed_to":
+            v = str(v or "").strip()[:120]
         if k == "color":
             v = clean_project_color(v)
         if k == "icon":

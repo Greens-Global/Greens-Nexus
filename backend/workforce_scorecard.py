@@ -609,7 +609,8 @@ def _context(db: Session, people: list, ws: date, cfg: dict) -> dict:
            # {company id: (team_tz, default_grace)} - each person reads their own company's (_defaults_of).
            "company_defaults": shift_expect.defaults_by_company(db, [(e.company or "") for e in people]),
            "scheduled": {}, "assigned": {}, "presets": {}, "time_off": {}, "holidays": {},
-           "punches": {}, "activity": {}, "rates": {}, "company_country": {}, "managers": {}}
+           "punches": {}, "activity": {}, "rates": {}, "company_country": {}, "managers": {},
+           "patterns": {}}
     if not emails:
         return ctx
     ctx["company_country"] = {r.id: (r.country or "").strip().upper()
@@ -647,6 +648,9 @@ def _context(db: Session, people: list, ws: date, cfg: dict) -> dict:
                               .group_by(models.AgentActivity.employee_email).all()):
         if total:
             ctx["activity"][(em or "").lower()] = int(round((active or 0) / total))
+    # After hours, weekend, meetings and offline time (work_patterns.py, 12/07/2026).
+    import work_patterns
+    ctx["patterns"] = work_patterns.patterns(db, people, start, end, ctx.get("team_tz") or "")
     ctx["rates"] = {(r.employee_email or "").lower(): r for r in
                     db.query(models.PayrollRate).filter(func.lower(models.PayrollRate.employee_email).in_(emails)).all()}
     mgr_emails = {(e.manager_email or "").lower() for e in people if e.manager_email}
@@ -748,6 +752,7 @@ def score_person(emp, ws: date, ctx: dict, cfg: dict, complete: bool = False) ->
         "score": min(100, int(round(coverage))) if coverage is not None else None,
         "band": band, "bandLabel": BANDS[band][0],
         "activePct": ctx["activity"].get(em),
+        "patterns": ctx.get("patterns", {}).get(em) or {},
         **totals, "days": days,
     }
 
@@ -818,6 +823,9 @@ def _rows_html(rows: list, color: str) -> str:
             notes.append(_plural(r["missingPunches"], "missing punch"))
         if r.get("activePct") is not None:
             notes.append(f"{r['activePct']}% active at the computer")
+        if r.get("patterns"):
+            import work_patterns
+            notes.append(work_patterns.words(r["patterns"]))
         if notes:
             who += f"<div style='font-size:11.5px;color:{daily._MUTED}'>{escape('; '.join(notes))}</div>"
         score = f"{r['score']}%" if r["score"] is not None else "-"

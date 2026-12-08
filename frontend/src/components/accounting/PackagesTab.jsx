@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, FileDown, Loader2, MessageSquareText, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, FileDown, Loader2, MessageSquareText, Search, Trash2, Users, X } from 'lucide-react';
 import { api } from '../../api';
 import Amount, { AmountInput } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
@@ -10,6 +10,7 @@ import { bookLabel, downloadBlob, entityText, periodText, reportDef, resolveConf
 import { isBuilderConfig } from './builderModel';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { dialog } from '../../ui/dialog';
+import NewButton from '../NewButton';
 
 // Accounting -> Packages (Neil, Sep 25). A lender asks for the same set of
 // statements every quarter, for every property with a loan. A package is that
@@ -136,9 +137,8 @@ export default function PackagesTab() {
         <div style={{ ...card, padding: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
             <strong style={{ fontSize: 14 }}>Packages</strong>
-            <button type="button" className="secondary-btn" onClick={() => { setDraft(blank()); setNote(''); setError(''); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '4px 10px' }}>
-              <Plus size={13} /> New Package
-            </button>
+            {/* The house create button (12/06/2026, One Page Frame): read aloud as "New Package". */}
+            <NewButton items={[{ key: 'package', label: 'Package' }]} onPick={() => { setDraft(blank()); setNote(''); setError(''); }} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />
           </div>
           {(packages || []).length === 0 && <div style={{ fontSize: 13, color: 'var(--text-secondary)', padding: '6px 2px' }}>No packages yet. A package is a set of memorized reports sent out as one PDF.</div>}
           <div style={{ display: 'grid', gap: 2 }}>
@@ -161,7 +161,7 @@ export default function PackagesTab() {
           {error && <div style={{ border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 10 }}>{error}</div>}
           {!draft ? (
             <div style={{ fontSize: 14, color: 'var(--text-secondary)', padding: '18px 4px' }}>
-              Start with New Package. You will need memorized reports to put in it - set one up on the Reports tab and press Memorize.
+              Start with + New. You will need memorized reports to put in it - set one up on the Reports tab and press Memorize.
             </div>
           ) : (
             <>

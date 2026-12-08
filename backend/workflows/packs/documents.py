@@ -130,7 +130,7 @@ ENVELOPE_STATUSES = [("pending", "Out for Signature"), ("completed", "Signed"), 
 ENVELOPE_KINDS = [("", "Nexus Sign"), ("life_event", "HR Packet"), ("hr_letter", "HR Letter"),
                   ("federal_form", "Federal Form"), ("meal_waiver", "Meal Waiver"), ("kb_policy", "Policy"),
                   ("change_order", "Change Order"), ("owner_signoff", "Owner Sign-Off")]
-ENVELOPE_QUIET_KINDS = ("timesheet", "perf_review")
+ENVELOPE_QUIET_KINDS = ("timesheet", "perf_review", "corrective_action")
 
 
 def _envelope_subject(row) -> str:

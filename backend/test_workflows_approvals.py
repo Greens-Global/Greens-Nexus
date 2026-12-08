@@ -16,7 +16,7 @@
 """
 import os
 import tempfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -290,7 +290,7 @@ def test_delegate_may_decide_for_approver(client, db):
     _wf(db, _approval([{"kind": "manager"}]))
     _run(db)
     ap = _ask(db)
-    today = date.today().isoformat()
+    today = datetime.now(timezone.utc).date().isoformat()   # the server's day, not the machine's
     db.add(models.ApprovalDelegation(id="d1", delegator_email=MAX, delegate_email=DEE, start_date=today,
                                      end_date=today, created_by=MAX, created_at=today))
     db.commit()

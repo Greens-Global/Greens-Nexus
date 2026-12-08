@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Monitor, Globe, Activity, Clock, Zap, TrendingUp, ChevronDown, Coffee, Users, Trophy, SlidersHorizontal, X } from 'lucide-react';
 import { api } from '../api';
+import { formatTime } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import { useRole } from '../contexts/RoleContext';
 
@@ -155,34 +156,61 @@ function ItemRow({ name, seconds, pct, max, rating, isSite }) {
   );
 }
 
+// Stretch times carry their own offset ("+00:00"), unlike the log's bare times.
+const stretchTime = (iso) => formatTime(iso);
+const STRETCH_WORDS = { idle: 'No activity', unusual: 'Unusual activity', offline: 'Agent offline' };
+
 // ── Rate apps & URLs ──────────────────────────────────────────────────────────
 // Managers tag apps/domains productive / neutral / unproductive; the ratings drive
 // the ring, the composition bar and the pills across the dashboard.
 // The rated list (Settings > Workforce Analytics > App & Website Ratings since
 // Oct 23); the modal below wraps it for the Activity tab.
-export function RatingsList({ seed, onChanged }) {
+// A company may keep its own ratings over the organization's (Neil,
+// 12/07/2026): `companyId` set = that company's view - its own rows say so and
+// "Use the Default" goes back to the organization's rating. Apps and sites
+// nobody has rated yet (`unrated`, most time first) lead the list.
+export function RatingsList({ seed, onChanged, companyId = '', unrated = [] }) {
   const [ratings, setRatings] = useState({});   // key -> rating
+  const [own, setOwn] = useState({});           // key -> true when the company rated it itself
   const [items, setItems] = useState(seed);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.timeRatings().then(rs => {
-      const m = {}; rs.forEach(r => { m[r.key] = r.rating; });
-      setRatings(m);
+    setLoading(true);
+    (companyId ? api.timeCompanyRatings(companyId) : api.timeRatings()).then(rs => {
+      const m = {}, o = {}; rs.forEach(r => { m[r.key] = r.rating; if (r.own) o[r.key] = true; });
+      setRatings(m); setOwn(o);
       const known = new Set(seed.map(i => i.key));
       const extra = rs.filter(r => !known.has(r.key)).map(r => ({ key: r.key, kind: r.kind, label: r.label || r.key }));
       setItems([...seed, ...extra]);
     }).catch(() => {}).finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [companyId]);
 
   async function setRate(item, rating) {
     setRatings(m => ({ ...m, [item.key]: rating }));
-    try { await api.timeSetRating({ key: item.key, kind: item.kind, label: item.label, rating }); onChanged?.(); } catch { /* optimistic - the rating already shows locally */ }
+    if (companyId) setOwn(o => ({ ...o, [item.key]: true }));
+    try {
+      await api.timeSetRating({ key: item.key, kind: item.kind, label: item.label, rating, ...(companyId ? { company_id: companyId } : {}) });
+      onChanged?.();
+    } catch { /* optimistic - the rating already shows locally */ }
   }
 
-  const apps = items.filter(i => i.kind === 'app');
-  const sites = items.filter(i => i.kind === 'domain');
+  async function restoreDefault(item) {
+    setOwn(o => { const n = { ...o }; delete n[item.key]; return n; });
+    try {
+      await api.timeClearCompanyRating(companyId, item.key);
+      const rs = await api.timeCompanyRatings(companyId);
+      const m = {}; rs.forEach(r => { m[r.key] = r.rating; });
+      setRatings(m);
+      onChanged?.();
+    } catch { /* the next open shows the truth */ }
+  }
+
+  const unratedKeys = new Set((unrated || []).map(u => u.key));
+  const notRated = items.filter(i => unratedKeys.has(i.key) && !ratings[i.key]);
+  const apps = items.filter(i => i.kind === 'app' && !notRated.includes(i));
+  const sites = items.filter(i => i.kind === 'domain' && !notRated.includes(i));
   const Group = ({ title, icon: Icon, list }) => list.length === 0 ? null : (
     <div style={{ marginBottom: 16 }}>
       <div style={{ ...H, marginBottom: 8 }}><Icon size={12} /> {title}</div>
@@ -191,6 +219,12 @@ export function RatingsList({ seed, onChanged }) {
         return (
           <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>
             <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
+            {companyId && own[it.key] && (
+              <button type="button" onClick={() => restoreDefault(it)}
+                style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: 12, color: 'var(--wk-brand-ink)', fontFamily: 'inherit' }}>
+                Use the Default
+              </button>
+            )}
             <div style={{ display: 'inline-flex', border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden' }}>
               {['productive', 'neutral', 'unproductive'].map(rk => {
                 const on = cur === rk; const R = rateOf(rk);
@@ -209,10 +243,13 @@ export function RatingsList({ seed, onChanged }) {
 
   if (loading) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="inline" /></div>;
   if (apps.length + sites.length === 0) return <div style={{ fontSize: 13, color: 'var(--muted)', textAlign: 'center', padding: 20 }}>No apps or websites tracked yet - they'll appear here once activity comes in.</div>;
-  return <><Group title="Applications" icon={Monitor} list={apps} /><Group title="Websites" icon={Globe} list={sites} /></>;
+  return <><Group title="Not rated yet" icon={SlidersHorizontal} list={notRated} /><Group title="Applications" icon={Monitor} list={apps} /><Group title="Websites" icon={Globe} list={sites} /></>;
 }
 
-function RatingsModal({ seed, onClose, onChanged }) {
+function RatingsModal({ seed, onClose, onChanged, unrated }) {
+  const [companies, setCompanies] = useState([]);
+  const [companyId, setCompanyId] = useState('');
+  useEffect(() => { api.timeMonitoringCompanies?.().then(cs => setCompanies(Array.isArray(cs) ? cs : [])).catch(() => {}); }, []);
   return (
     <div onClick={e => e.target === e.currentTarget && onClose()}
       style={{ position: 'fixed', inset: 0, zIndex: 1500, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18, fontFamily: 'var(--wk-font)' }}>
@@ -226,7 +263,16 @@ function RatingsModal({ seed, onClose, onChanged }) {
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ padding: '16px 22px', overflowY: 'auto' }}>
-          <RatingsList seed={seed} onChanged={onChanged} />
+          {companies.length > 0 && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, fontSize: 13 }}>
+              <span style={{ fontWeight: 600 }}>Applies to</span>
+              <select className="form-input" value={companyId} onChange={e => setCompanyId(e.target.value)} style={{ fontSize: 13, minWidth: 200 }}>
+                <option value="">Every company</option>
+                {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+          )}
+          <RatingsList key={companyId} seed={seed} onChanged={onChanged} companyId={companyId} unrated={unrated} />
         </div>
       </div>
     </div>
@@ -254,6 +300,8 @@ export default function TimeInsights({ start, end, people = [] }) {
 
   const rateSeed = useMemo(() => {
     const seen = new Map();
+    // Unrated first, most time first (12/07/2026), so the ratings that matter get set first.
+    (data?.unrated || []).forEach(u => seen.set(u.key, { key: u.key, kind: u.kind, label: u.label }));
     (data?.topApps || []).forEach(a => seen.set(a.name.toLowerCase(), { key: a.name.toLowerCase(), kind: 'app', label: a.name }));
     (data?.topSites || []).forEach(s => seen.set(s.name, { key: s.name, kind: 'domain', label: s.name }));
     return [...seen.values()];
@@ -268,7 +316,7 @@ export default function TimeInsights({ start, end, people = [] }) {
 
   const selector = (
     <>
-    {rateOpen && <RatingsModal seed={rateSeed} onClose={() => setRateOpen(false)} onChanged={() => setReloadKey(k => k + 1)} />}
+    {rateOpen && <RatingsModal seed={rateSeed} unrated={data?.unrated || []} onClose={() => setRateOpen(false)} onChanged={() => setReloadKey(k => k + 1)} />}
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
       <div style={{ position: 'relative' }}>
         <select value={email} onChange={e => setEmail(e.target.value)} className="form-input"
@@ -386,6 +434,23 @@ export default function TimeInsights({ start, end, people = [] }) {
             </div>
           ))}
         </div>
+      )}
+
+      {/* Idle, unusual and offline stretches for one person (Neil, 12/07/2026,
+          agent_stretches.py) - plain rows, never a change to hours. */}
+      {!isTeam && (data.stretches || []).length > 0 && (
+        <section style={{ margin: '4px 0 18px' }}>
+          <h3 style={{ margin: '0 0 6px', fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>Stretches</h3>
+          <p style={{ margin: '0 0 6px', fontSize: 12, color: 'var(--muted)' }}>No activity, unusual activity (input on a machine-regular beat) and time the agent was offline. Hours are never changed by these.</p>
+          {data.stretches.map(st => (
+            <div key={`${st.kind}-${st.startedAt}`} style={{ display: 'flex', gap: 12, padding: '8px 0', borderTop: '1px solid var(--line)', fontSize: 13 }}>
+              <span style={{ flex: 1, minWidth: 0, color: st.kind === 'unusual' ? 'hsl(var(--color-red))' : 'var(--ink)' }}>
+                {STRETCH_WORDS[st.kind] || st.kind}, {st.localDate} {stretchTime(st.startedAt)} to {stretchTime(st.endedAt)}{st.open ? ', still going' : ''}
+              </span>
+              <span style={{ color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{fmtDur(st.seconds)}</span>
+            </div>
+          ))}
+        </section>
       )}
 
       {/* Activity log - a chronological timeline of foreground app/window, each
