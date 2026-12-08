@@ -90,8 +90,8 @@ describe('HR > Incidents', () => {
     await screen.findByText('Maria Delgado');
     fireEvent.click(screen.getByTestId('incident-new'));
     await waitFor(() => expect(screen.getByText('Continue to the Notice')).toBeTruthy());
-    fireEvent.click(screen.getByLabelText('Final Written Warning', { exact: false }));
-    expect(screen.getByText('This one goes to HR first.')).toBeTruthy();
-    expect(screen.getByText('Send to HR First')).toBeTruthy();
+    fireEvent.click(await screen.findByLabelText('Final Written Warning', { exact: false }));
+    expect(await screen.findByText('This one goes to HR first.')).toBeTruthy();
+    expect(await screen.findByText('Send to HR First')).toBeTruthy();
   });
 });
