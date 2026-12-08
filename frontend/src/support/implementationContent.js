@@ -129,7 +129,7 @@ export const IMPL_PHASES = [
     id: 'microsoft-365', n: 1, title: 'Connect Microsoft 365', icon: 'Cloud', owner: 'Nexus Team + Client IT', time: 'Half a day',
     summary: 'Sign-in, the directory, Teams and email - the plumbing everything else runs on.',
     why: 'People sign in to Nexus with their Microsoft 365 work account, and Nexus reads and writes the directory (titles, offices, phones, managers), posts to Teams and sends email through Microsoft 365. Until this is connected nothing else can be tested. The client’s IT grants the permissions once; Nexus never sees anyone’s password.',
-    needs: ['A Microsoft 365 Super Administratoristrator on the client side for admin consent.'],
+    needs: ['A Microsoft 365 administrator on the client side who can grant admin consent.'],
     decisions: [
       'Which mailbox Nexus sends email from (usually a shared inbox like nexus@company.com).',
       'Whether Outlook Actionable Messages (act on task emails inside Outlook) are wanted now or later.',
@@ -151,12 +151,21 @@ export const IMPL_PHASES = [
         'For Teams status on Team > Directory, add the Presence.Read.All application permission and grant admin consent (docs/Teams-Presence-Setup.md). Until then the Directory simply shows no status.',
         'To put shared shifts on Outlook calendars, add Calendars.ReadWrite (application) and grant consent (docs/Outlook-Calendar-Setup.md). Nothing is written until a company also turns it on in Settings > Shifts & Scheduling > Sharing.',
       ]},
+      { title: 'Optional: Phone Push, Time Off in Outlook and AI Assistants', items: [
+        'Phone push for the bell stays off until the Nexus team sets the three push key settings on the server (never generated or kept in the code). People then turn on Profile > Phone Notifications on their phone.',
+        'Time Off in Outlook uses the same Calendars.ReadWrite permission as shift calendars: an approved request becomes one all-day Out of Office event that never says why. Each company turns it on in Settings > Time Off & Leave > Time Off in Outlook.',
+        'Discuss in Teams needs no setup: it opens a Teams chat link with the record\'s people.',
+        'The Nexus MCP server (docs/Nexus-MCP.md) lets a person\'s own AI assistant read their tasks, tickets and Knowledge Base, read only. It stays off until the Nexus team sets its two server settings and names who may use it - decide first which AI plans people may use, because what an assistant reads goes to its provider.',
+      ]},
     ],
     checks: [
       { id: 'm365.signin', text: 'An admin from the client can sign in to Nexus with their Microsoft 365 account.' },
       { id: 'm365.consent', text: 'Admin consent granted for directory, Teams and Mail.Send permissions.' },
       { id: 'm365.domains', text: 'Every company’s email domains entered.' },
       { id: 'm365.mail', text: 'A test notification email arrived from the sending mailbox.' },
+      { id: 'm365.presence', text: 'Teams status permission granted for the Directory, or confirmed not wanted.' },
+      { id: 'm365.push', text: 'Phone push for the bell set up and tested on a phone, or confirmed off.' },
+      { id: 'm365.mcp', text: 'Nexus MCP for AI assistants decided: off, or on for named people with an agreed AI plan.' },
     ],
     pitfalls: [
       'Pushing to Microsoft 365 from a test site. Test and production share one tenant - only production writes, and that switch must stay as it is.',
@@ -405,6 +414,9 @@ export const IMPL_PHASES = [
       { id: 'time.readiness', text: 'Payroll Readiness on the test period shows everyone Ready.' },
       { id: 'time.leave', text: 'Leave policies, year-end rule, time-off approval and opening balances set (or leave balances confirmed not used).' },
       { id: 'time.india', text: 'India Contractor Policy on with its start month, and an HR contact set for Extra Time (or no India contractors).' },
+      { id: 'time.approvedue', text: 'Time Sheet Approval Due set for every company (default: 2 days after the period, 5:00 PM) and managers told.' },
+      { id: 'time.outlook', text: 'Time Off in Outlook turned on or left off for every company.' },
+      { id: 'time.balances', text: 'Leave balances compared with the old payroll system (Compare With QuickBooks) and every difference explained.' },
     ],
     pitfalls: [
       'Wrong Reports To sends time sheets and time off to the wrong approver.',
@@ -495,12 +507,21 @@ export const IMPL_PHASES = [
         'Nothing else to set up. My Numbers come from what Nexus already records (arrival, hours, Time Sheets, tasks, tickets, training), reviews use one fixed form with three questions and a four-word rating (Exceeds, Meets, Partly Meets, Below), and review reminders are automatic.',
         'The first review: People > Performance > New Review Cycle - a name, the company and a due date. Everyone at that company who is past probation is in it.',
       ]},
+      { title: 'Handbook, Handover and Federal Forms', where: 'Settings > Hiring & Onboarding', view: 'admin-console', sub: 'hiring', items: [
+        'Employee Handbook: the Egnyte folder that holds the handbook. Only California employees see it, in Workday > My Documents.',
+        'Offboarding Handover: who gets a leaver\'s open work when the Offboard form names nobody and they have no supervisor. Pick a person - never type an address into a rule.',
+        'Federal Forms: whether the W-4, I-9 and Direct Deposit Authorization go in US hiring packets. Nexus refuses to send a lapsed edition and warns HR 60 days ahead.',
+      ]},
     ],
     checks: [
       { id: 'checklists.templates', text: 'Onboarding, offboarding and leave templates reviewed and owners set.' },
       { id: 'checklists.probation', text: 'Probation length, reminders and letter templates set for every company that tracks probation.' },
       { id: 'checklists.letters', text: 'Letterheads uploaded and the HR letters each company offers set up.' },
       { id: 'checklists.performance', text: 'Performance reminders agreed and the first review cycle planned (or Performance confirmed not used).' },
+      { id: 'checklists.handbook', text: 'Employee Handbook folder set (if the client has California employees).' },
+      { id: 'checklists.handover', text: 'Offboarding Handover person picked for every company.' },
+      { id: 'checklists.federal', text: 'Federal forms in hiring packets decided for US companies, and the editions current.' },
+      { id: 'checklists.kudos', text: 'Kudos values set, and Kudos on Teams pointed at each company\'s channel (or left off).' },
     ],
     pitfalls: [
       'Offboarding is a checklist plus Offboard, the only way to mark someone Left: it records the termination date and signs the person out everywhere - start the checklist first.',
@@ -537,6 +558,10 @@ export const IMPL_PHASES = [
       { title: 'Files (Egnyte)', where: 'Files > Browse Files', view: 'documents', items: [
         'Connect Egnyte, map Folder Groups, and set where property folders and signed documents are filed.',
       ]},
+      { title: 'Forms and Notes', where: 'Files > Forms', view: 'documents', sub: 'documents-forms', items: [
+        'Build the field forms the crews use (inspections, incident reports, vehicle checks) and publish them, with who fills each and whether it shows on shift cards.',
+        'Notes, Boards and Meeting Notes need no setup; Meeting Notes reads each person\'s own calendar and the Teams transcript.',
+      ]},
     ],
     checks: [
       { id: 'work.tasks', text: 'Task teams, fields, statuses and notification batching set.' },
@@ -544,6 +569,7 @@ export const IMPL_PHASES = [
       { id: 'work.kb', text: 'Core policies loaded with sign-offs assigned.' },
       { id: 'work.documents', text: 'Document templates uploaded; a test document was signed and filed.' },
       { id: 'work.files', text: 'Egnyte connected and folder groups mapped (if used).' },
+      { id: 'work.forms', text: 'Launch forms built, published and filled once on a phone (or Forms confirmed not used).' },
     ],
     pitfalls: [
       'Due and overdue ticket reminders are sent on Teams from each assignee’s manager. Tell the managers before switching them on in Ticket Manager > Notifications.',
@@ -584,6 +610,12 @@ export const IMPL_PHASES = [
         'Marketing: connect Google Business Profile and Google Ads; set ad budgets per property.',
         'Investor Relations, Construction, IT and Insights: give the grants to their owners and load their records.',
       ]},
+      { title: 'Connect Each Property Once', where: 'Settings > Companies > Property Connections', view: 'admin-console', sub: 'companies', items: [
+        'Confirm each property\'s company, ledger entity, Cubby facility and work sites. Nexus suggests them by rules; nothing connects until a person confirms, and every module then reads the same answer.',
+        'Settings > Operations > Tenants And Facility Access: which roles or people see tenant details for which facilities (Administrators always do; names are open to everyone in Operations).',
+        'Settings > Operations > Cubby Tasks: map each facility to its Tasks project, and decide whether Done goes back to Cubby.',
+        'Marketing: connect Google under Settings > Connections, and set Location Groups under Settings > Marketing if departments should see only their own locations.',
+      ]},
     ],
     checks: [
       { id: 'ops.items', text: 'Item types set and the catalog imported (if used).' },
@@ -592,6 +624,9 @@ export const IMPL_PHASES = [
       { id: 'ops.cubby', text: 'Cubby connected and every facility showing on Operations (if used).' },
       { id: 'ops.links', text: 'Company links on the Dashboard.' },
       { id: 'ops.others', text: 'Every other launch module has its owner and starting data.' },
+      { id: 'ops.connections', text: 'Every property\'s connections confirmed in Property Connections.' },
+      { id: 'ops.tenants', text: 'Tenants And Facility Access rules set for everyone below Administrator who works the stores.' },
+      { id: 'ops.marketing', text: 'Google connected for Marketing and Location Groups set (if used).' },
     ],
   },
 
@@ -649,6 +684,7 @@ export const IMPL_PHASES = [
       { id: 'workflows.settings', text: 'Workflow settings and ceilings set for every company (or workflows confirmed off).' },
       { id: 'workflows.automations', text: 'Built-in automations reviewed with the client; the unwanted ones switched off.' },
       { id: 'workflows.first', text: 'The first workflows built from templates, tested and published, with their owners named.' },
+      { id: 'workflows.sms', text: 'Workflow text messages decided (they are billed per message) for every company.' },
     ],
     pitfalls: [
       'A workflow runs as its owner and can only do what the owner could do by hand. When the owner leaves, re-own it before it starts failing.',

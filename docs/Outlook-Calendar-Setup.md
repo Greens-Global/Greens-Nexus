@@ -9,7 +9,7 @@ portal; no code or deploy is involved.
 
 **Off by default (Neil, Oct 15 2026).** Even with the permission granted,
 nothing is written until a company turns on "Add shared shifts to people's
-Outlook calendars" in Global Settings > Shifts (`outlookCalendarOn`).
+Outlook calendars" in Settings > Shifts & Scheduling > Sharing (`outlookCalendarOn`).
 Turning it off again takes the events already added back off people's
 calendars on the next sync tick (`queue_switched_off`).
 
@@ -23,9 +23,9 @@ calendars on the next sync tick (`queue_switched_off`).
   `POST / PATCH / DELETE /users/{id}/events` with the same client-credential
   token every other Graph feature uses (`graph_mail.access_token`).
 - Only people linked to a Microsoft 365 account (`nexus_employees.m365_id`,
-  set by the M365 sync) get events. The company switch (Settings > Global
-  Settings > Shifts > Sharing, on by default) and each person's own switch
-  (My Shifts > "In your Outlook calendar", on by default) both have to be on.
+  set by the M365 sync) get events. The company switch (Settings > Shifts &
+  Scheduling > Sharing, off by default) and each person's own switch
+  (Workday > My Schedule > "In your Outlook calendar", on by default) both have to be on.
   A person who turns theirs off has every Nexus event taken off their
   calendar at the next tick, past shifts included.
 - The event: subject `Shift · 7:00 AM - 3:30 PM · GSV` (the label, else the
