@@ -1522,6 +1522,7 @@ export const api = {
   candidateDecision:   (id)       => req(`/hr/candidates/${id}/decision`),   // Decision step votes (Oct 19)
   hiringOptions:       (companyId = '') => req(`/hr/hiring/options?company_id=${encodeURIComponent(companyId || '')}`),
   hiringAllRoles:      ()         => req('/hr/hiring/options?all_roles=true'),
+  hiringSetupCheck:    ()         => req('/hr/hiring/setup-check'),   // Settings > Hiring Setup (12/08/2026)
 
   // HR - life events through Nexus Sign (hiring packet, Oct 2026)
   getPackets:          ()         => req('/hr/packets'),

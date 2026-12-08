@@ -1011,6 +1011,14 @@ def _check_candidate_email(email: str) -> str:
     return email
 
 
+@router.get("/hiring/setup-check")
+def hiring_setup_check(user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """What hiring needs and does not have yet (Neil, 12/08/2026), inside the
+    caller's People reach - hiring_readiness.check. Read only."""
+    import hiring_readiness
+    return {"items": hiring_readiness.check(db, hr_scope(user, db))}
+
+
 @router.get("/hiring/options")
 def hiring_options(company_id: str = "", all_roles: bool = False,
                    user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
