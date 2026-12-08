@@ -2473,7 +2473,7 @@ def certificate_of_record(rid: str, user: dict = Depends(require_hr_read),
     if not req:
         raise HTTPException(404, "Request not found")
     import auth
-    if (req.link_kind or "") in ("timesheet", "perf_review"):
+    if (req.link_kind or "") in ("timesheet", "perf_review", "corrective_action"):
         _require_view(db, req, user)
     else:
         auth.assert_company(auth.company_of(req.created_by or "", db), user, db)
@@ -2518,7 +2518,8 @@ def list_requests(status: str = "", user: dict = Depends(require_hr_read), db: S
     # Nor do performance reviews (Oct 27 2026): a review is for the person,
     # their manager chain and HR for the company - not every HR reader here.
     q = db.query(HrSignRequest).filter(or_(HrSignRequest.link_kind.is_(None),
-                                           HrSignRequest.link_kind.notin_(("timesheet", "perf_review"))))
+                                           HrSignRequest.link_kind.notin_(("timesheet", "perf_review",
+                                                                           "corrective_action"))))
     if status:
         q = q.filter(HrSignRequest.status == status)
     rows = q.order_by(HrSignRequest.created_at.desc()).all()
@@ -2840,6 +2841,13 @@ def _require_view(db: Session, req: HrSignRequest, user: dict) -> None:
         if not perf_reviews.can_view_envelope(db, req, user):
             raise HTTPException(404, "Request not found")
         return
+    # A Corrective Action notice (hr_incidents.py, 12/07/2026): HR for the
+    # company, the manager line, the issuer and the employee it is for.
+    if req is not None and (getattr(req, "link_kind", "") or "") == "corrective_action":
+        import hr_incidents
+        if not hr_incidents.can_view_envelope(db, req, user):
+            raise HTTPException(404, "Request not found")
+        return
     if req is None or (getattr(req, "link_kind", "") or "") != "timesheet":
         return
     import timesheet_review
@@ -2867,6 +2875,10 @@ def _require_manage(db: Session, req: HrSignRequest, user: dict) -> None:
         if (r is None or me == (r.employee_email or "").strip().lower()
                 or not performance.hr_for(db, user, r.company_id or "")):
             raise HTTPException(403, "Only HR changes a performance review's envelope")
+    if req is not None and (getattr(req, "link_kind", "") or "") == "corrective_action":
+        import hr_incidents
+        if not hr_incidents.can_manage_envelope(db, req, user):
+            raise HTTPException(403, "Only HR or the person delivering it changes a notice's envelope")
 
 
 def _require_manage_rid(db: Session, rid: str, user: dict) -> None:
@@ -2958,7 +2970,7 @@ def download_final(rid: str, user: dict = Depends(get_current_user), db: Session
     req = db.query(HrSignRequest).filter(HrSignRequest.id == rid).first()
     if not req or not req.final_pdf_path:
         raise HTTPException(404, "No completed document")
-    if (req.link_kind or "") in ("timesheet", "perf_review"):
+    if (req.link_kind or "") in ("timesheet", "perf_review", "corrective_action"):
         # The approving manager opens it from the Time Sheet without an HR grant
         # (Neil, Oct 20: "Valinda should be able to see this"); a performance
         # review opens for whoever may see the review (perf_reviews.py).
@@ -3504,6 +3516,15 @@ def _link_hook(event: str, db: Session, req: HrSignRequest, *args) -> None:
               "expired": getattr(mod, "on_expired", None)}.get(event)
         if fn:
             mod.safe(fn, db, req, *args)
+    elif kind == "corrective_action":
+        # A Corrective Action notice (hr_incidents.py, 12/07/2026): the
+        # employee signs first, then the person delivering it.
+        import hr_incidents
+        fn = {"progress": hr_incidents.on_progress, "declined": hr_incidents.on_declined,
+              "voided": hr_incidents.on_voided, "completed": hr_incidents.on_completed,
+              "expired": hr_incidents.on_expired}.get(event)
+        if fn:
+            hr_incidents.safe(fn, db, req, *args)
     elif kind == "kb_policy":
         # A Knowledge Base policy signed through Nexus Sign (kb_policy_sign.py, Oct 29 2026).
         import kb_policy_sign
@@ -5920,7 +5941,7 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
     _log(db, req.id, "completed", f"sealed · sha256 {req.final_sha256[:16]}…")
     # Workflows hears it here, the one place an envelope completes (12/05/2026).
     # Never a signed Time Sheet or a performance review - each has its own trail.
-    if (req.link_kind or "") not in ("timesheet", "perf_review"):
+    if (req.link_kind or "") not in ("timesheet", "perf_review", "corrective_action"):
         import workflows
         workflows.emit(db, "envelope.signed", subject=req, actor="", changes={"status": ("pending", "completed")})
     egnyte_ok, egnyte_note = _egnyte_push(db, req, final)

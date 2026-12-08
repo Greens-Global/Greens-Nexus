@@ -11007,3 +11007,156 @@ class MarketingLocationGroup(Base):
     sort_order  = Column(Integer, default=0)
     updated_by  = Column(String, default="")
     updated_at  = Column(String, default="")
+
+
+# ── Corrective Action (Neil, 12/07/2026, hr_incidents.py) ─────────────────────
+# An incident a supervisor reports, HR's review and decision, and the notice
+# the employee receives - three audiences, three records, so the employee's
+# copy never carries HR's screening. New tables: create_all builds them; RLS by
+# main.py's migration lines and the startup sweep; enable it on dev and prod at
+# release. Nothing here is ever deleted: Void keeps every row.
+
+class HrIncident(Base):
+    """One case. `status`: draft | hold (with HR first - the exceptions) |
+    decided (ready to issue) | issued | acknowledged | refused | closed |
+    voided. The manager picks the level and issues the notice; HR gets a copy
+    (Neil, 12/07/2026)."""
+    __tablename__ = "hr_incidents"
+    id               = Column(String, primary_key=True)                # uuid
+    case_no          = Column(String, default="", unique=True)         # INC-2026-0001
+    company_id       = Column(String, default="", index=True)          # the employee's company at report
+    employee_id      = Column(String, default="", index=True)          # nexus_employees.id
+    employee_email   = Column(String, default="", index=True)          # lowercased
+    employee_name    = Column(String, default="")                      # as it read at report
+    job_title        = Column(String, default="")
+    site             = Column(String, default="")
+    jurisdiction     = Column(String, default="")                      # two-letter state; '' = unknown
+    manager_email    = Column(String, default="")                      # the employee's manager at report
+    reported_by      = Column(String, default="", index=True)          # who wrote it
+    incident_date    = Column(String, default="", index=True)          # YYYY-MM-DD
+    incident_time    = Column(String, default="")                      # HH:MM, optional
+    discovered_date  = Column(String, default="")
+    discussed_date   = Column(String, default="")                      # asked the employee for their side
+    category         = Column(String, default="")                      # hr_incidents_catalog.CATEGORY
+    item_code        = Column(String, default="")                      # the primary item
+    facts            = Column(Text, default="")
+    employee_asked   = Column(Boolean, default=False)
+    employee_reason  = Column(Text, default="")
+    screen_answer    = Column(String, default="")                      # yes | no
+    screen_note      = Column(Text, default="")
+    level            = Column(String, default="")                      # the level the manager picked
+    level_reason     = Column(Text, default="")                        # why, when it is not the suggested one
+    expectations     = Column(Text, default="")                        # "What is expected" for the notice
+    follow_up_date   = Column(String, default="")                      # the follow-up review
+    status           = Column(String, default="draft", index=True)
+    hold_reasons     = Column(JSON, default=list)                      # [str] - why it is with HR now
+    is_late          = Column(Boolean, default=False)
+    submitted_at     = Column(String, default="")
+    outcome          = Column(String, default="")                      # met | not_met | no_action | not_incident | termination | closed
+    outcome_note     = Column(Text, default="")
+    closed_at        = Column(String, default="")
+    closed_by        = Column(String, default="")
+    linked_from_id   = Column(String, default="")                      # the case whose follow-up was Not Met
+    source           = Column(String, default="manual")                # manual | time
+    source_ref       = Column(String, default="")
+    created_at       = Column(String, default="")
+    updated_at       = Column(String, default="")
+
+
+class HrIncidentItem(Base):
+    """The primary item and up to two related items, with their details."""
+    __tablename__ = "hr_incident_items"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, default="", index=True)
+    item_code   = Column(String, default="")
+    is_primary  = Column(Boolean, default=False)
+    details     = Column(JSON, default=dict)
+    sort_order  = Column(Integer, default=0)
+
+
+class HrIncidentEvidence(Base):
+    """A fact behind the case: what was seen, a witness, a Cubby or gate
+    reference, a file in the private task-files bucket. Removed, never deleted."""
+    __tablename__ = "hr_incident_evidence"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, default="", index=True)
+    kind        = Column(String, default="observation")
+    note        = Column(Text, default="")
+    reference   = Column(String, default="")
+    witness     = Column(String, default="")
+    file_url    = Column(String, default="")
+    file_name   = Column(String, default="")
+    added_by    = Column(String, default="")
+    added_at    = Column(String, default="")
+    removed_at  = Column(String, default="")
+    removed_by  = Column(String, default="")
+
+
+class HrIncidentReview(Base):
+    """HR's side - never sent to anyone else, never on the notice."""
+    __tablename__ = "hr_incident_reviews"
+    incident_id      = Column(String, primary_key=True)
+    protected        = Column(JSON, default=list)                      # hr_incidents_catalog.PROTECTED keys
+    none_confirmed   = Column(Boolean, default=False)                  # "None of these"
+    sick_beyond      = Column(String, default="")                      # sick items: yes | no
+    counts           = Column(Boolean, default=True)                   # counts as an occurrence
+    decision         = Column(String, default="")                      # a level, no_action or not_incident
+    suggested        = Column(String, default="")                      # what Nexus suggested at the decision
+    override_reason  = Column(Text, default="")
+    rationale        = Column(Text, default="")
+    decided_by       = Column(String, default="")
+    decided_at       = Column(String, default="")
+    approval_needed  = Column(Boolean, default=False)                  # suspension / termination
+    approved_by      = Column(String, default="")
+    approved_at      = Column(String, default="")
+    notes            = Column(Text, default="")                        # HR's working notes
+    updated_by       = Column(String, default="")
+    updated_at       = Column(String, default="")
+
+
+class HrCorrectiveNotice(Base):
+    """What the employee receives. Signed in Nexus Sign or printed and
+    signed on paper - the employee always signs first, then the company."""
+    __tablename__ = "hr_corrective_notices"
+    id               = Column(String, primary_key=True)
+    incident_id      = Column(String, default="", index=True)
+    level            = Column(String, default="")
+    summary          = Column(Text, default="")                        # the neutral statement of facts
+    expectations     = Column(Text, default="")
+    follow_up_date   = Column(String, default="")
+    suspension_from  = Column(String, default="")
+    suspension_to    = Column(String, default="")
+    issuer_email     = Column(String, default="")                      # who delivers and countersigns
+    delivery         = Column(String, default="")                      # '' | sign | paper
+    issued_at        = Column(String, default="")
+    issued_by        = Column(String, default="")
+    meeting_date     = Column(String, default="")
+    sign_request_id  = Column(String, default="")
+    sign_state       = Column(String, default="")                      # '' | out | declined | signed
+    sign_note        = Column(Text, default="")
+    acknowledged_at  = Column(String, default="")
+    employee_statement = Column(Text, default="")
+    refused          = Column(Boolean, default=False)
+    refused_on       = Column(String, default="")
+    witness_name     = Column(String, default="")
+    signed_copy_url  = Column(String, default="")                      # a scan of the paper copy
+    signed_copy_name = Column(String, default="")
+    follow_up_result = Column(String, default="")                      # met | not_met
+    follow_up_note   = Column(Text, default="")
+    follow_up_by     = Column(String, default="")
+    follow_up_at     = Column(String, default="")
+    updated_at       = Column(String, default="")
+
+
+class HrIncidentEvent(Base):
+    """The trail: who did what, when, and the status before and after."""
+    __tablename__ = "hr_incident_events"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, default="", index=True)
+    at          = Column(String, default="")
+    by          = Column(String, default="")
+    action      = Column(String, default="")
+    from_status = Column(String, default="")
+    to_status   = Column(String, default="")
+    note        = Column(Text, default="")
+    hr_only     = Column(Boolean, default=False)
