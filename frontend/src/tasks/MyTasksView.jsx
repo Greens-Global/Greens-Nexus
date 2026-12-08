@@ -315,7 +315,7 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
 }
 
 
-export default function MyTasksView({ onNavigate }) {
+export default function MyTasksView({ onNavigate, actions }) {
   const store = useTasks();
   const { tasks, projects, myEmail, nameOf } = store;
   // View / grouping / sort ride in the user's profile with their columns -
@@ -504,6 +504,9 @@ export default function MyTasksView({ onNavigate }) {
             <Palette size={13} />Row Colors
           </button>
         )}
+        {/* The module's Manage and + New (views/Tasks.jsx), on a computer -
+            on this line, not a row of their own (Neil, 12/08/2026). */}
+        {!isMobile && actions?.(null)}
       </div>
 
       {/* Desktop: view tabs + toolbar. Mobile: replaced by the floating MobileTaskBar. */}
