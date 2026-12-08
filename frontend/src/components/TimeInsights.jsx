@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Monitor, Globe, Activity, Clock, Zap, TrendingUp, ChevronDown, Coffee, Users, Trophy, SlidersHorizontal, X } from 'lucide-react';
 import { api } from '../api';
+import { formatTime } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import { useRole } from '../contexts/RoleContext';
 
@@ -156,7 +157,7 @@ function ItemRow({ name, seconds, pct, max, rating, isSite }) {
 }
 
 // Stretch times carry their own offset ("+00:00"), unlike the log's bare times.
-const stretchTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '');
+const stretchTime = (iso) => formatTime(iso);
 const STRETCH_WORDS = { idle: 'No activity', unusual: 'Unusual activity', offline: 'Agent offline' };
 
 // ── Rate apps & URLs ──────────────────────────────────────────────────────────
