@@ -2,8 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 
 // Managers see their own team in People (Pranshu, 10/06): the Manager tier
-// with the People grant sees People and Time only - no
-// Hiring / Org Chart / Leave / Checklists, no Add Person - and each person's
+// with the People grant sees People, Hiring (in full since 12/08/2026) and
+// Time - no Org Chart / Leave / Checklists, no Add Person - and each person's
 // profile has read-only tabs (Overview, Job, Time & Scheduling, Access, Assets - seven
 // tabs since 11/08/2026): no Pay, Compliance, Documents or Checklist, no Edit. The
 // server enforces all of it; this is the matching screen.
@@ -48,7 +48,8 @@ describe('People limited to my team', () => {
     expect(screen.getByText('Showing: Your Team')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Add Person/ })).toBeNull();
     expect(screen.getAllByText('Time').length).toBeGreaterThan(0);   // the strip is there...
-    for (const gone of ['Hiring', 'Organizational Chart', 'Leave', 'Checklists', 'Analytics']) {   // ...without these
+    expect(screen.getByRole('button', { name: 'Hiring' })).toBeTruthy();   // Hiring in full (Pranshu, 12/08/2026)
+    for (const gone of ['Organizational Chart', 'Leave', 'Checklists', 'Analytics']) {   // ...without these
       expect(screen.queryByRole('button', { name: gone })).toBeNull();
     }
     expect(calls).not.toContain('getChecklistProgress');
@@ -63,7 +64,7 @@ describe('People limited to my team', () => {
   }, 20000);
 
   it('falls back to People when a deep link points at a hidden section', async () => {
-    await renderPeople('hr-hiring');
+    await renderPeople('hr-org');
     expect(screen.getByText('Showing: Your Team')).toBeTruthy();
   }, 20000);
 
