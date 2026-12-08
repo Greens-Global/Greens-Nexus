@@ -1490,8 +1490,13 @@ keep the diff minimal.
   the clock-in. NOTHING changes a punch or a Time Sheet: idle rings ONE bell a
   day to the manager / backup manager only if they may already see monitoring
   (Employee Tracking grant or Administrator), and flags stand in Monitoring
-  Alerts. Workday > My Activity is the person's own data (`/timeclock/my-activity`,
-  no grant, read-only). Ratings layer per company (`app_rating_companies`).
+  Alerts. **Nobody sees their own monitoring data - ever** (Neil, 12/07/2026:
+  "I do not want each person to see their own activity ... Remove and never
+  let that happen"): no Workday tile, no "my" route, no self-view of
+  activity, sites, stretches or screenshots anywhere; every monitoring read
+  stays behind the Employee Tracking grant (`test_agent_stretches`
+  `test_nobody_sees_their_own_monitoring_data` pins it). Ratings layer per
+  company (`app_rating_companies`).
   A task timer stops at clock-out; Time on Tasks is `GET /tasks/time/report`
   (projects' `billed_to`). Work patterns in the Scorecard are `work_patterns.py`.
 - **Shifts (Oct 14-15 2026, PRs #589-#594, plan https://claude.ai/artifact/1cU9Zec3fXwyWUrEEAadbN).**
