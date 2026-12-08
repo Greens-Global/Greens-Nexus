@@ -279,10 +279,10 @@ class StageTests(PipelineCase):
         self.assertEqual(none["answers"], [])
 
     def test_linking_a_role_moves_it_off_the_old_questionnaire_and_one_general(self):
-        # Questions carry what they check (Oct 14): a plain string is competence.
+        # Questions carry their section (Oct 14; any section since 12/08/2026): a plain string is competence.
         grouped = hi.create_template(hi.TemplateIn(name="G", questions=[{"q": "Start when?", "group": "availability"}, "Last role?",
-                                                                        {"q": "x", "group": "bogus"}]), user=HR_USER, db=self.db)
-        self.assertEqual([q["group"] for q in grouped["questions"]], ["availability", "competence", "competence"])
+                                                                        {"q": "x", "group": "s-own"}]), user=HR_USER, db=self.db)
+        self.assertEqual([q["group"] for q in grouped["questions"]], ["availability", "competence", "s-own"])
         q1 = hi.create_template(hi.TemplateIn(name="A", questions=["q"], role_ids=["role-analyst"], is_general=True),
                                 user=HR_USER, db=self.db)
         q2 = hi.create_template(hi.TemplateIn(name="B", questions=["q"], role_ids=["role-analyst"], is_general=True),
@@ -292,6 +292,41 @@ class StageTests(PipelineCase):
         t2 = self.db.query(models.HrInterviewTemplate).filter_by(id=q2["id"]).first()
         self.assertEqual((t1.role_ids, bool(t1.is_general)), ([], False))
         self.assertEqual((t2.role_ids, bool(t2.is_general)), (["role-analyst"], True))
+
+    def test_any_number_of_named_sections_and_questions_that_keep_their_ids(self):
+        # Neil, 12/08/2026: "as many sections and as many questions as I want".
+        body = [{"q": "Tell me about a hard customer", "group": "character"},
+                {"q": "Walk me through a move-in", "group": "s-ops", "groupLabel": "Site Operations"},
+                {"q": "How do you audit a unit?", "group": "s-ops", "groupLabel": "Site Operations"},
+                {"q": "Which software?", "group": "s-tools", "groupLabel": "Tools"}, {"q": "   ", "group": "s-empty"}]
+        t = hi.create_template(hi.TemplateIn(name="Site Manager", questions=body), user=HR_USER, db=self.db)
+        qs = t["questions"]
+        self.assertEqual([(q["group"], q["groupLabel"]) for q in qs], [
+            ("character", "Character"), ("s-ops", "Site Operations"), ("s-ops", "Site Operations"), ("s-tools", "Tools")])
+        # A save keeps each question's id; a renamed section renames every question in it.
+        again = [{**q, "groupLabel": "Operations" if q["group"] == "s-ops" else q["groupLabel"]} for q in qs]
+        t2 = hi.update_template(t["id"], hi.TemplateIn(name="Site Manager", questions=again), user=HR_USER, db=self.db)
+        self.assertEqual([q["id"] for q in t2["questions"]], [q["id"] for q in qs])
+        self.assertEqual({q["groupLabel"] for q in t2["questions"] if q["group"] == "s-ops"}, {"Operations"})
+        # An interview copies the section name, so a later rename leaves it alone.
+        self.db.query(models.HrInterviewTemplate).filter_by(id=t["id"]).update({"role_ids": ["role-analyst"]})
+        self.db.commit()
+        iv = self._schedule(self._cand("screening", role_id="role-analyst"))
+        self.assertEqual([a["groupLabel"] for a in iv["answers"]], ["Character", "Operations", "Operations", "Tools"])
+
+    def test_sections_and_questions_have_limits_and_older_ones_read_with_names(self):
+        with self.assertRaises(HTTPException):
+            hi.create_template(hi.TemplateIn(name="Too many", questions=[{"q": f"Q{i}", "group": f"s-{i}"} for i in range(21)]),
+                               user=HR_USER, db=self.db)
+        with self.assertRaises(HTTPException):
+            hi.create_template(hi.TemplateIn(name="Too many", questions=[f"Q{i}" for i in range(101)]), user=HR_USER, db=self.db)
+        with self.assertRaises(HTTPException):
+            hi.create_template(hi.TemplateIn(name="Bad", questions=[{"q": "x", "group": "<b>"}]), user=HR_USER, db=self.db)
+        self.db.add(models.HrInterviewTemplate(id="q-old", name="Old", questions=[{"id": "1", "q": "Why us?", "group": "availability"},
+                                                                                {"id": "2", "q": "No group"}]))
+        self.db.commit()
+        old = next(t for t in hi.list_templates(user=HR_USER, db=self.db) if t["id"] == "q-old")
+        self.assertEqual([q["groupLabel"] for q in old["questions"]], ["Availability", "Competence"])
 
     def test_another_round_from_offer_goes_back_to_interview(self):
         cid = self._cand("offer")
