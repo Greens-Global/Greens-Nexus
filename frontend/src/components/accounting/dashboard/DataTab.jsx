@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { SkeletonBlocks } from '../../AsyncState';
-import { EmptyBox, SectionTabs, card, input } from './Bits';
+import { EmptyBox, card, input } from './Bits';
 import { useDash } from './DashContext';
-import { EntityPicker } from '../reportControls';
+import { BarSearchSlot, EntityPicker } from '../reportControls';
+import NewButton from '../../NewButton';
 import { DateField } from '../../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
 
@@ -21,6 +22,12 @@ import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
 // Oct 7: no browser dialogs - a row that cannot save says why in a line under
 // it (a schedule that is not JSON, or the server's answer), and Delete is a
 // press and hold on the row (11/12/2026). Headers and buttons in Title Case.
+//
+// 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): the grids are
+// plain underlined tabs (the Loans look, `.acct-tabs`), with Seed Defaults,
+// "+ New" (the house create button; it was "Add Row" inside the grid) and the
+// ledger search at the right end of the same line. A screen of one grid
+// (Intercompany, Investments) has its one-line description there instead.
 
 const GRIDS = [
   { id: 'loans', title: 'Loans', table: 'fin_loans', key: 'loans', desc: 'Every loan - external, intercompany, and loans given - set up once: loan number, lender, entity, and the GL account the principal sits on. With Balance from set to Ledger, the balance is read from Intacct as of the month shown; rate, fixed or variable, maturity, monthly principal and interest, DSCR and the covenant minimum are typed.',
@@ -57,6 +64,7 @@ export default function DataTab({ only = null, exclude = null }) {
   const { tables, tablesLoading, tablesDown, act, ix } = useDash();
   const grids = GRIDS.filter((g) => (!only || only.includes(g.id)) && !(exclude || []).includes(g.id));
   const [tab, setTab] = useState(grids[0]?.id);
+  const [adding, setAdding] = useState(null);     // the new row being typed, in the grid on screen
   const [seeding, setSeeding] = useState(false);
   const [seedProblem, setSeedProblem] = useState('');
   const def = grids.find((g) => g.id === tab) || grids[0];
@@ -66,36 +74,43 @@ export default function DataTab({ only = null, exclude = null }) {
     setSeedProblem('');
     try { await act('seed'); } catch (e) { setSeedProblem(e?.message || 'Could not seed the defaults.'); } finally { setSeeding(false); }
   };
+  const lead = `${def.desc} Edits save when you leave a field.`;
+  const ready = !tablesLoading && !tablesDown;
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-        {grids.length > 1 && <SectionTabs tabs={grids.map((g) => ({ id: g.id, label: g.title }))} value={def.id} onChange={setTab} />}
-        {!only && <button type="button" className="secondary-btn" style={{ marginLeft: 'auto', fontSize: 12, padding: '4px 10px' }} disabled={seeding || !tables} onClick={seed}>{seeding ? 'Seeding...' : 'Seed Defaults'}</button>}
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div className="acct-tabs-row">
+        {grids.length > 1 ? (
+          <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Reference Data">
+            {grids.map((g) => <button key={g.id} type="button" role="tab" aria-selected={g.id === def.id} onClick={() => { setTab(g.id); setAdding(null); }}>{g.title}</button>)}
+          </div>
+        ) : <p className="acct-tabs-lead">{lead}</p>}
+        <div className="acct-tabs-actions">
+          {!only && <button type="button" className="secondary-btn" style={{ fontSize: 13, height: 30, padding: '0 12px' }} disabled={seeding || !tables} onClick={seed}>{seeding ? 'Seeding...' : 'Seed Defaults'}</button>}
+          {ready && <NewButton items={[{ key: 'row', label: `${def.title} Row` }]} onPick={() => setAdding(def.blank())} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />}
+          <BarSearchSlot />
+        </div>
       </div>
       {seedProblem ? <div role="alert" style={{ fontSize: 12, color: 'var(--bad-fg, #dc2626)' }}>{seedProblem}</div> : null}
-      <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{def.desc} Edits save when you leave a field.</p>
+      {grids.length > 1 && <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{lead}</p>}
       {/* A failed read is never an empty grid to fill in (11/12/2026). */}
-      {tablesLoading ? <SkeletonBlocks count={1} height={200} /> : tablesDown ? <EmptyBox title="Could not load" body="The reference data could not be read. Refresh to try again." /> : <Grid key={def.id} def={def} rows={tables?.[def.key] ?? []} act={act} ix={ix} />}
+      {tablesLoading ? <SkeletonBlocks count={1} height={200} /> : tablesDown ? <EmptyBox title="Could not load" body="The reference data could not be read. Refresh to try again." />
+        : <Grid key={def.id} def={def} rows={tables?.[def.key] ?? []} act={act} ix={ix} adding={adding} setAdding={setAdding} canSeed={!only} />}
     </div>
   );
 }
 
-function Grid({ def, rows, act, ix }) {
-  const [adding, setAdding] = useState(null);
+function Grid({ def, rows, act, ix, adding, setAdding, canSeed }) {
   // Confirmed by holding the row's Delete (11/12/2026, Hold to confirm) - never a browser dialog.
   const remove = (r) => act('row-delete', { table: def.table, match: def.match ? def.match(r) : { id: r.id } });
   return (
     <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px', borderBottom: '1px solid var(--border-color)' }}>
-        <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setAdding(def.blank())}><Plus size={13} /> Add Row</button>
-      </div>
       <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
         <table className="req-table">
           <thead><tr>{def.cols.map((c) => <th key={c[0]}>{c[1]}</th>)}<th style={{ width: 36 }} /></tr></thead>
           <tbody>
             {rows.map((r) => <EditRow key={def.keyOf ? def.keyOf(r) : r.id} def={def} row={r} act={act} ix={ix} onDelete={() => remove(r)} />)}
             {adding ? <EditRow def={def} row={adding} isNew act={act} ix={ix} onSaved={() => setAdding(null)} onDelete={() => setAdding(null)} /> : null}
-            {!rows.length && !adding ? <tr><td colSpan={def.cols.length + 1} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Nothing here yet. Add a row, or seed the defaults.</td></tr> : null}
+            {!rows.length && !adding ? <tr><td colSpan={def.cols.length + 1} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>{canSeed ? 'Nothing here yet. Start a row with New, or bring in the standard set with Seed Defaults.' : 'Nothing here yet. Start a row with New.'}</td></tr> : null}
           </tbody>
         </table>
       </div>

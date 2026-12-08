@@ -2957,6 +2957,8 @@ class AgentActivity(Base):
     category       = Column(String, default="")         # productive | neutral | unproductive | "" (from ratings)
     seconds        = Column(Integer, default=0)
     active_pct     = Column(Integer, default=0)         # 0-100, non-idle share of this sample
+    # The task whose timer was running (Time on Tasks, Neil 12/07/2026) - "" = none.
+    task_id        = Column(String, default="", index=True)
 
 
 class AppRating(Base):
@@ -3280,6 +3282,18 @@ class MonitoringPolicy(Base):
     track_input      = Column(Integer, default=1)   # aggregate active/idle % - NEVER keystroke content
     updated_by       = Column(String, default="")
     updated_at       = Column(String, default="")
+    # Agent upgrade (Neil, 12/07/2026 - the Time Doctor gap review; no browser
+    # extension). track_sites: the agent reads the browser's address bar and
+    # keeps the HOSTNAME only (never a path, a query or page content), off =
+    # browser time stays under the app. The minutes drive AgentStretch: the
+    # quiet tray prompt after this much idle (0 = no prompt), the manager's
+    # one bell a day once a shift's idle passes the next, and the Monitoring
+    # Alerts row for an unusual-activity stretch this long. Nothing here ever
+    # changes a punch or a Time Sheet.
+    track_sites       = Column(Integer, default=1)
+    idle_prompt_min   = Column(Integer, default=10)
+    idle_alert_min    = Column(Integer, default=45)
+    unusual_alert_min = Column(Integer, default=30)
 
 
 class PunchRequest(Base):
@@ -3395,6 +3409,10 @@ class TaskProject(Base):
     # form's Estimated Time. "" = automatic (shown only when a task in the
     # project already has a time or actual on it), "on", "off".
     time_tracking = Column(String, default="")
+    # Who this project's time is billed to (Time on Tasks, Neil 12/07/2026):
+    # a Greens entity, a property or an outside client, typed by the owner -
+    # the report totals by it. "" = not billed to anyone.
+    billed_to     = Column(String, default="")
     # Soft delete -> Recycle Bin (Sept 2026). A non-empty deleted_at means
     # binned: hidden from every read by database.py's _hide_soft_deleted hook
     # (one hook rather than a filter at 72 query sites), restorable for the
@@ -11007,3 +11025,203 @@ class MarketingLocationGroup(Base):
     sort_order  = Column(Integer, default=0)
     updated_by  = Column(String, default="")
     updated_at  = Column(String, default="")
+
+
+# ── Corrective Action (Neil, 12/07/2026, hr_incidents.py) ─────────────────────
+# An incident a supervisor reports, HR's review and decision, and the notice
+# the employee receives - three audiences, three records, so the employee's
+# copy never carries HR's screening. New tables: create_all builds them; RLS by
+# main.py's migration lines and the startup sweep; enable it on dev and prod at
+# release. Nothing here is ever deleted: Void keeps every row.
+
+class HrIncident(Base):
+    """One case. `status`: draft | hold (with HR first - the exceptions) |
+    decided (ready to issue) | issued | acknowledged | refused | closed |
+    voided. The manager picks the level and issues the notice; HR gets a copy
+    (Neil, 12/07/2026)."""
+    __tablename__ = "hr_incidents"
+    id               = Column(String, primary_key=True)                # uuid
+    case_no          = Column(String, default="", unique=True)         # INC-2026-0001
+    company_id       = Column(String, default="", index=True)          # the employee's company at report
+    employee_id      = Column(String, default="", index=True)          # nexus_employees.id
+    employee_email   = Column(String, default="", index=True)          # lowercased
+    employee_name    = Column(String, default="")                      # as it read at report
+    job_title        = Column(String, default="")
+    site             = Column(String, default="")
+    jurisdiction     = Column(String, default="")                      # two-letter state; '' = unknown
+    manager_email    = Column(String, default="")                      # the employee's manager at report
+    reported_by      = Column(String, default="", index=True)          # who wrote it
+    incident_date    = Column(String, default="", index=True)          # YYYY-MM-DD
+    incident_time    = Column(String, default="")                      # HH:MM, optional
+    discovered_date  = Column(String, default="")
+    discussed_date   = Column(String, default="")                      # asked the employee for their side
+    category         = Column(String, default="")                      # hr_incidents_catalog.CATEGORY
+    item_code        = Column(String, default="")                      # the primary item
+    facts            = Column(Text, default="")
+    employee_asked   = Column(Boolean, default=False)
+    employee_reason  = Column(Text, default="")
+    screen_answer    = Column(String, default="")                      # yes | no
+    screen_note      = Column(Text, default="")
+    level            = Column(String, default="")                      # the level the manager picked
+    level_reason     = Column(Text, default="")                        # why, when it is not the suggested one
+    expectations     = Column(Text, default="")                        # "What is expected" for the notice
+    follow_up_date   = Column(String, default="")                      # the follow-up review
+    status           = Column(String, default="draft", index=True)
+    hold_reasons     = Column(JSON, default=list)                      # [str] - why it is with HR now
+    is_late          = Column(Boolean, default=False)
+    submitted_at     = Column(String, default="")
+    outcome          = Column(String, default="")                      # met | not_met | no_action | not_incident | termination | closed
+    outcome_note     = Column(Text, default="")
+    closed_at        = Column(String, default="")
+    closed_by        = Column(String, default="")
+    linked_from_id   = Column(String, default="")                      # the case whose follow-up was Not Met
+    source           = Column(String, default="manual")                # manual | time
+    source_ref       = Column(String, default="")
+    created_at       = Column(String, default="")
+    updated_at       = Column(String, default="")
+
+
+class HrIncidentItem(Base):
+    """The primary item and up to two related items, with their details."""
+    __tablename__ = "hr_incident_items"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, default="", index=True)
+    item_code   = Column(String, default="")
+    is_primary  = Column(Boolean, default=False)
+    details     = Column(JSON, default=dict)
+    sort_order  = Column(Integer, default=0)
+
+
+class HrIncidentEvidence(Base):
+    """A fact behind the case: what was seen, a witness, a Cubby or gate
+    reference, a file in the private task-files bucket. Removed, never deleted."""
+    __tablename__ = "hr_incident_evidence"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, default="", index=True)
+    kind        = Column(String, default="observation")
+    note        = Column(Text, default="")
+    reference   = Column(String, default="")
+    witness     = Column(String, default="")
+    file_url    = Column(String, default="")
+    file_name   = Column(String, default="")
+    added_by    = Column(String, default="")
+    added_at    = Column(String, default="")
+    removed_at  = Column(String, default="")
+    removed_by  = Column(String, default="")
+
+
+class HrIncidentReview(Base):
+    """HR's side - never sent to anyone else, never on the notice."""
+    __tablename__ = "hr_incident_reviews"
+    incident_id      = Column(String, primary_key=True)
+    protected        = Column(JSON, default=list)                      # hr_incidents_catalog.PROTECTED keys
+    none_confirmed   = Column(Boolean, default=False)                  # "None of these"
+    sick_beyond      = Column(String, default="")                      # sick items: yes | no
+    counts           = Column(Boolean, default=True)                   # counts as an occurrence
+    decision         = Column(String, default="")                      # a level, no_action or not_incident
+    suggested        = Column(String, default="")                      # what Nexus suggested at the decision
+    override_reason  = Column(Text, default="")
+    rationale        = Column(Text, default="")
+    decided_by       = Column(String, default="")
+    decided_at       = Column(String, default="")
+    approval_needed  = Column(Boolean, default=False)                  # suspension / termination
+    approved_by      = Column(String, default="")
+    approved_at      = Column(String, default="")
+    notes            = Column(Text, default="")                        # HR's working notes
+    updated_by       = Column(String, default="")
+    updated_at       = Column(String, default="")
+
+
+class HrCorrectiveNotice(Base):
+    """What the employee receives. Signed in Nexus Sign or printed and
+    signed on paper - the employee always signs first, then the company."""
+    __tablename__ = "hr_corrective_notices"
+    id               = Column(String, primary_key=True)
+    incident_id      = Column(String, default="", index=True)
+    level            = Column(String, default="")
+    summary          = Column(Text, default="")                        # the neutral statement of facts
+    expectations     = Column(Text, default="")
+    follow_up_date   = Column(String, default="")
+    suspension_from  = Column(String, default="")
+    suspension_to    = Column(String, default="")
+    issuer_email     = Column(String, default="")                      # who delivers and countersigns
+    delivery         = Column(String, default="")                      # '' | sign | paper
+    issued_at        = Column(String, default="")
+    issued_by        = Column(String, default="")
+    meeting_date     = Column(String, default="")
+    sign_request_id  = Column(String, default="")
+    sign_state       = Column(String, default="")                      # '' | out | declined | signed
+    sign_note        = Column(Text, default="")
+    acknowledged_at  = Column(String, default="")
+    employee_statement = Column(Text, default="")
+    refused          = Column(Boolean, default=False)
+    refused_on       = Column(String, default="")
+    witness_name     = Column(String, default="")
+    signed_copy_url  = Column(String, default="")                      # a scan of the paper copy
+    signed_copy_name = Column(String, default="")
+    follow_up_result = Column(String, default="")                      # met | not_met
+    follow_up_note   = Column(Text, default="")
+    follow_up_by     = Column(String, default="")
+    follow_up_at     = Column(String, default="")
+    updated_at       = Column(String, default="")
+
+
+class HrIncidentEvent(Base):
+    """The trail: who did what, when, and the status before and after."""
+    __tablename__ = "hr_incident_events"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, default="", index=True)
+    at          = Column(String, default="")
+    by          = Column(String, default="")
+    action      = Column(String, default="")
+    from_status = Column(String, default="")
+    to_status   = Column(String, default="")
+    note        = Column(Text, default="")
+    hr_only     = Column(Boolean, default=False)
+
+
+class AgentStretch(Base):
+    """A stretch of a shift the desktop agent saw (Neil, 12/07/2026 - the
+    Time Doctor gap review): `idle` = no keyboard or mouse input past the
+    policy's prompt threshold; `unusual` = input arriving on a machine-regular
+    beat (or the pointer twitching inside a few pixels) on ONE unchanged
+    window - what a mouse jiggler or auto-clicker looks like. The agent sends
+    an open stretch every minute under its own id and the server upserts it,
+    so a stretch is kept even when the shift ends before it does; rows are
+    written only while clocked in, and a start never reaches before the
+    shift's clock-in. A FLAG for a person to look at - never a change to a
+    punch or a Time Sheet (hourly time on the clock is hours worked).
+    `detail` holds only counts the agent worked out (resets, regularity) -
+    never what was typed or where the pointer went.
+    New table - main._enable_rls_everywhere turns RLS on at startup; the
+    Postgres migration list carries the explicit line too."""
+    __tablename__ = "agent_stretches"
+    id             = Column(String, primary_key=True)          # "<device id>:<agent's own id>"
+    device_id      = Column(String, default="", index=True)
+    employee_email = Column(String, default="", index=True)
+    kind           = Column(String, default="idle", index=True)  # idle | unusual
+    local_date     = Column(String, default="", index=True)      # the person's day the stretch STARTED
+    started_at     = Column(String, default="")                  # UTC ISO
+    ended_at       = Column(String, default="")                  # UTC ISO, the last moment seen
+    seconds        = Column(Integer, default=0)
+    open           = Column(Integer, default=1)                  # 1 while the agent still reports it
+    detail         = Column(JSON, default=dict)
+    created_at     = Column(String, default="")
+    updated_at     = Column(String, default="")
+
+
+class AppRatingCompany(Base):
+    """One company's own productivity rating for an app or site (Neil,
+    12/07/2026): it wins over the organization's AppRating for that company's
+    people, so a marketer's YouTube can be Productive where it is not for
+    everyone else. Removing the row = the company uses the organization's
+    rating again. New table - RLS on at startup and in the Postgres list."""
+    __tablename__ = "app_rating_companies"
+    id         = Column(String, primary_key=True)     # "<company id>:<key>"
+    company_id = Column(String, default="", index=True)
+    key        = Column(String, default="", index=True)   # lowercased app name or hostname
+    kind       = Column(String, default="app")            # app | domain
+    label      = Column(String, default="")
+    rating     = Column(String, default="neutral")        # productive | neutral | unproductive
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")

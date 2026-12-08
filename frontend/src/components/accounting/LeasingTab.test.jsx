@@ -387,18 +387,18 @@ describe('LeasingTab - one list of every income source (10/07)', () => {
     expect(within(screen.getByText('Note - Oversite Inv2').closest('tr')).getByText('Interest')).toBeTruthy();
   });
 
-  it('has one + Add menu: New Lease, New CAM Charge, New Interest or Loan Payment - no Set Up From the Ledger', async () => {
+  it('has one + New menu: Lease, CAM Charge, Interest or Loan Payment - no Set Up From the Ledger', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
     expect(screen.queryByRole('button', { name: /^New Lease/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    const menu = screen.getByRole('menu', { name: 'Add an income source' });
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    const menu = screen.getByRole('menu', { name: 'New Income Source' });
     expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
-    expect(within(menu).getByRole('menuitem', { name: /New Lease/ })).toBeTruthy();
-    expect(within(menu).getByRole('menuitem', { name: /New CAM Charge/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /^Lease/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /^CAM Charge/ })).toBeTruthy();
     // Oct 14 (Charmi): "Set up ledger option needs to be taken out from MRI".
     expect(within(menu).queryByRole('menuitem', { name: /Set Up From the Ledger/ })).toBeNull();
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /New Interest or Loan Payment/ }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Interest or Loan Payment/ }));
     const dialog = screen.getByRole('dialog', { name: 'New interest or loan payment' });
     expect(within(dialog).getByLabelText('Type').value).toBe('interest');
     fireEvent.change(within(dialog).getByLabelText('Source'), { target: { value: 'Note - Oversite Inv2' } });
@@ -411,8 +411,8 @@ describe('LeasingTab - one list of every income source (10/07)', () => {
   it('starts a new lease on the 1st of the month and moves the first rent with the lease start', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /New Lease/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Lease/ }));
     const dialog = screen.getByRole('dialog', { name: 'New lease' });
     expect(within(dialog).getByLabelText('Lease Start').value.endsWith('-01')).toBe(true);
     fireEvent.change(within(dialog).getByLabelText('Lease Start'), { target: { value: '2026-01-01' } });
@@ -517,8 +517,8 @@ describe('LeasingTab - one list of every income source (10/07)', () => {
   it('picks the tenant from the Intacct customers, code left of the name, and keeps a typed name', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /New Lease/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Lease/ }));
     const dialog = screen.getByRole('dialog', { name: 'New lease' });
     const box = within(dialog).getByLabelText('Tenant Name');
     fireEvent.focus(box);
@@ -533,8 +533,8 @@ describe('LeasingTab - one list of every income source (10/07)', () => {
   it('has CAM as a type', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /New CAM Charge/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^CAM Charge/ }));
     const dialog = screen.getByRole('dialog', { name: 'New CAM charge' });
     expect(within(dialog).getByLabelText('Type').value).toBe('cam');
     expect(within(within(dialog).getByLabelText('Type')).getByRole('option', { name: 'CAM' })).toBeTruthy();

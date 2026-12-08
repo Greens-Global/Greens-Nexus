@@ -403,6 +403,15 @@ export default defineConfig(({ command }) => ({
           // and import()s, so they stay out of the catch-all and ride those
           // lazy chunks (11/03/2026: about 600 KB off first paint).
           if (EDITOR_AND_MARKDOWN.test(id)) return undefined;
+          // Libraries only lazy screens reach stay out of the catch-all too
+          // (12/07/2026: vendor-react was 338 KB on first paint and 216 KB of
+          // it was the country and region list, which StateSelect already
+          // loads with import() - the catch-all pulled it back in). The
+          // country list, the floating / scroll-lock helpers the whiteboard
+          // engine's menus use, its path helpers and the editor's equality
+          // check now ride the lazy chunks that import them. Measured on
+          // main: first paint 2,043 KB -> 1,817 KB, total unchanged.
+          if (/[\\/]node_modules[\\/](country-region-data|@floating-ui|react-remove-scroll|react-remove-scroll-bar|aria-hidden|use-sidecar|use-callback-ref|react-style-singleton|get-nonce|path-data-parser|points-on-curve|points-on-path|fast-equals)[\\/]/.test(id)) return undefined;
           if (id.includes('node_modules'))            return 'vendor-react';
         } },
         ] },

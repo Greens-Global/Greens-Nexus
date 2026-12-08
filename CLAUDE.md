@@ -164,6 +164,23 @@ keep the diff minimal.
   401 - when EVERY People row for the address says Left (a rehire's new row
   lets them in). Inactive is unchanged, and so is an address with no People
   row. An Act As session already running on them stays the actor's to end.
+- **Every statement is a round trip (12/07/2026).** The production API (Azure
+  West US 2) and its database (Supabase, us-west-1) are apart: about 27 ms a
+  statement, measured, whatever the statement costs to run. A list that asks
+  one question per row is slow however fast each question is - count the
+  statements, not the milliseconds (`Server-Timing` on every answer says how
+  many a request sent). Read a list's related rows in ONE statement
+  (`GET /requisitions` reads every history together) and a list's people
+  together (`item_due.Zones(db).expect(emails)` works every borrower's zone
+  out in a handful of reads). A read whose answer depends on the database
+  alone and is asked for several times in one request goes through
+  `request_memo.get(db, name, load)` (the backup-manager roster): kept on the
+  session for that request, cleared by anything the session writes - hand out
+  a copy when the value can be changed. An answer that is megabytes of plain
+  JSON is registered with `json_response.rendered_in_thread` (the same bytes,
+  off the event loop, walked once). The pool checks a connection before use
+  only when it has sat idle for `NEXUS_DB_PING_SKIP_SECONDS` (default 10; 0 =
+  before every use, as `pool_pre_ping` did).
 - Photo URLs from clients must pass `_validate_photo_url` (Supabase storage only).
 - **Evidence buckets are PRIVATE** (Sep 22): `checkout-photos`, `item-photos`,
   `return-photos`, `ticket-evidence`, `qa-evidence`, `task-files`,
@@ -1479,6 +1496,26 @@ keep the diff minimal.
   The screen and the email are built by the same `build_report` - never add a
   second calculation path.
 
+- **Desktop agent sites, stretches and Time on Tasks (Neil, 12/07/2026, the
+  Time Doctor gap review, plan https://claude.ai/artifact/29Mux9RpQUq2VsJk9QNJX5).**
+  No browser extension: the agent reads the address bar itself
+  (`desktop-agent/src/siteprobe.ps1` UI Automation, a Mac's own answer) and
+  keeps the HOSTNAME only - `agent_stretches.clean_host` on the server too;
+  policy `track_sites`. `agent_stretches.py` keeps idle / unusual (machine-
+  regular input or pointer-only twitches on one window - rules, no AI) /
+  offline stretches, upserted per agent id, only on a live shift, clipped to
+  the clock-in. NOTHING changes a punch or a Time Sheet: idle rings ONE bell a
+  day to the manager / backup manager only if they may already see monitoring
+  (Employee Tracking grant or Administrator), and flags stand in Monitoring
+  Alerts. **Nobody sees their own monitoring data - ever** (Neil, 12/07/2026:
+  "I do not want each person to see their own activity ... Remove and never
+  let that happen"): no Workday tile, no "my" route, no self-view of
+  activity, sites, stretches or screenshots anywhere; every monitoring read
+  stays behind the Employee Tracking grant (`test_agent_stretches`
+  `test_nobody_sees_their_own_monitoring_data` pins it). Ratings layer per
+  company (`app_rating_companies`).
+  A task timer stops at clock-out; Time on Tasks is `GET /tasks/time/report`
+  (projects' `billed_to`). Work patterns in the Scorecard are `work_patterns.py`.
 - **Shifts (Oct 14-15 2026, PRs #589-#594, plan https://claude.ai/artifact/1cU9Zec3fXwyWUrEEAadbN).**
   ONE expected-start / Late rule: `backend/shift_expect.py` (earliest live
   placement for the day - a weather-cancelled day is none, never the preset;
@@ -2047,6 +2084,34 @@ keep the diff minimal.
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
 
+- **Corrective Action (Neil, 12/07/2026, `hr_incidents.py`,
+  `hr_incidents_catalog.py`, `routers/hr_incidents.py`, `frontend/src/incidents/`,
+  process https://claude.ai/artifact/2YCFFMizm7HVTo7X4kTAW8).** HR > Incidents.
+  MANAGERS run it: the employee's manager line (or HR for the company) writes
+  the incident AND picks the level on one sheet - Nexus suggests it from the
+  12 months before (`suggest`: Coaching, Verbal, Written, Final, Termination
+  Review; another level needs a one-line reason) - then issues the notice
+  themselves. HR gets a COPY (a bell when issued and when signed or refused,
+  every case in HR > Incidents, HR Notes, Void); nothing waits on HR ("it all
+  doesn't have to go first to HR"). ONLY the exceptions go to HR first (Neil
+  confirmed the list): an item that always holds (harassment, threats,
+  fitness for duty, honesty or falsified time, a missing deposit, tenant
+  data...), sick call-ins, three days of no call / no show, a yes to the
+  screening question, and a Final Written Warning, a suspension or a
+  termination (`HR_FIRST_LEVELS`); HR does the protected-reason check, then
+  hands it back to the manager to issue; a suspension or termination also
+  needs a Super Administrator. Employees only (never a contractor). The
+  notice is delivered the manager's way each time: Nexus Sign (link_kind
+  `corrective_action`, the employee signs FIRST, then the manager; kept out of
+  the broad envelope lists like a performance review) or printed (Print and
+  Download PDF any time; record Signed or Refused to Sign - a witness is
+  required - and attach the scan). The notice never carries the screening
+  answer, pay notes, evidence or HR's notes; HR's review is stripped from
+  every response to anyone else. Pay is never priced here - a case points at
+  the Time Sheet. Nothing is deleted (Void keeps every row). Six tables, RLS
+  on dev and prod at release; the routes are on `auth.TEAM_ALLOWED_HR_ROUTES`
+  (each checks its own reach). Counsel reviews the notice before the first
+  production notice.
 - **Employee Compensation (Neil, 12/01/2026, `routers/accounting_compensation.py`,
   `components/accounting/CompensationReport.jsx`):** what a person COST is the
   Intacct ledger's (the lines carrying the employee); what they are PAID is

@@ -773,8 +773,8 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
             </BarMore>
             {canDelete && <BarMore level={1}><RecurringSettingsButton onChecked={load} recheck={recheck} /></BarMore>}
             {canEdit && (
-              <AddMenu ariaLabel="Add a recurring expense" items={[
-                { key: 'manual', label: 'Manual', hint: 'One vendor, accounts and amount by hand', Icon: Pencil, onPick: () => setEditing(blankLine(picked[0], entities)) },
+              <AddMenu ariaLabel="New Recurring Expense" items={[
+                { key: 'manual', label: 'Recurring Expense', hint: 'One vendor, accounts and amount by hand', Icon: Pencil, onPick: () => setEditing(blankLine(picked[0], entities)) },
               ]} />
             )}
           </div>
@@ -813,7 +813,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
             <span>
               {(data?.rows || []).length
                 ? `${hidden} ${hidden === 1 ? 'line is' : 'lines are'} hidden by the search, the category, the legend${states.length ? ` (${states.map((k) => STATUS[k].label).join(', ')})` : ''}${endedOnly ? ', Possibly Ended' : ''} or Customize (ended lines, inactive vendors, lines with nothing this year).`
-                : canEdit ? 'Use + Add > Manual to add one: the vendor, the expense accounts it posts to and the amount expected.' : 'Someone with edit access to Accounting adds them.'}
+                : canEdit ? 'Use + New to add one: the vendor, the expense accounts it posts to and the amount expected.' : 'Someone with edit access to Accounting adds them.'}
             </span>
           </div>
         ) : (
