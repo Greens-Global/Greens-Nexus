@@ -128,6 +128,29 @@ class PacketDocsTests(unittest.TestCase):
         base.update(kw)
         return models.HrPacketSetting(**base)
 
+    # Found end to end, 12/08/2026: a role's NDA set to take the standard one's
+    # place went out WITH it - the packet's own list was added back at send.
+    def test_a_document_the_role_replaced_does_not_go_out(self):
+        db = database.SessionLocal()
+        try:
+            db.add(models.DocTemplate(id="t-nda-role", name="Role NDA", category="hr", status="active", version=1, content=NDA,
+                                      department="", published_version=1,
+                                      published_meta={"fieldDefs": [], "signerRoles": [], "mergeOverrides": {},
+                                                      "letterheadId": "", "requiresLetterhead": False}))
+            db.add(models.DocTemplateVersion(id="v-t-nda-role", template_id="t-nda-role", version_no=1, content=NDA))
+            db.flush()
+            s = self._setting()
+            ids = hpd.template_ids_for(s, {"role_docs": [{"templateId": "t-nda-role", "replaces": "t-nda"}]}, "hire")
+            out = hpd.plan(db, s, ctx=self._ctx(db), overrides={}, pay=None, can_see_pay=False,
+                           candidate_id="cand-1", entity_id=CO, extra_template_ids=ids)
+            self.assertEqual([x.name for x in out["snaps"]], ["Offer Letter", "Role NDA"])
+            # With no list given, the packet is its own documents, as before.
+            own = hpd.plan(db, s, ctx=self._ctx(db), overrides={}, pay=None, can_see_pay=False, candidate_id="cand-1", entity_id=CO)
+            self.assertEqual([x.name for x in own["snaps"]], ["Offer Letter", "NDA"])
+        finally:
+            db.rollback()
+            db.close()
+
     def _problems(self, **kw):
         db = database.SessionLocal()
         try:

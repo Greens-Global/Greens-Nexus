@@ -583,6 +583,8 @@ class IntakePreviewIn(BaseModel):
     field_sources:    Optional[dict] = None      # the editor's Filled By choices, unsaved (Nov 3 2026)
     entity_id:        Optional[str] = None       # the packet's company - its roles' own documents
     role_ids:         Optional[list] = None      # the packet's roles, when it is for some only
+    country:          Optional[str] = None       # the packet's place - a role document kept for another is left out
+    region:           Optional[str] = None
 
 
 @router.post("/packets/intake-preview")
@@ -596,7 +598,8 @@ def packet_intake_preview(body: IntakePreviewIn, user: dict = Depends(require_hr
     try:
         return hpd.intake_preview(db, ids, body.details_form or [], entity_id=body.entity_id or "",
                                   role_ids=[str(r) for r in (body.role_ids or []) if r],
-                                  field_sources=body.field_sources or {})
+                                  field_sources=body.field_sources or {},
+                                  country=body.country or "", region=body.region or "")
     except hpd.PacketProblem as e:
         raise HTTPException(400, str(e))
 

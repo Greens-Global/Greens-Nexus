@@ -16,6 +16,7 @@ import { Modal } from '../tasks/components';
 import { PdfPreview } from './DocumentSidePanel';
 import TemplatePicker, { TemplateMeta, rowStyle, muted, smallBtn } from './roleDocs/TemplatePicker';
 import JobDescriptionSheet, { jdSource } from './roleDocs/JobDescriptionSheet';
+import { hiresIn } from '../lib/usStates';
 
 const h2 = { margin: '22px 0 4px', fontSize: 15, fontWeight: 700, color: 'var(--ink)' };
 const lead = { margin: '0 0 12px', fontSize: 13, lineHeight: 1.55, color: 'var(--muted)' };
@@ -27,7 +28,8 @@ const READ_IT = 'then a page they tick to say they read it';
 
 // The role's offer documents as stored: [{kind: 'jd'} | {kind: 'doc', templateId}] - no jd row = taken off.
 const offerRows = (role) => (role.offer_docs || []).map((d) => (d.kind === 'jd' ? { kind: 'jd' } : { kind: 'doc', templateId: d.templateId || '' }));
-const packetRows = (role) => (role.hiring_docs || []).map((d) => ({ templateId: d.templateId, replaces: d.replaces || '' }));
+// country / region: who the document is for ('' = every hire) - 12/08/2026.
+const packetRows = (role) => (role.hiring_docs || []).map((d) => ({ templateId: d.templateId, replaces: d.replaces || '', country: d.country || '', region: d.region || '' }));
 // What the server is sent: a list without the job description says so (`no_jd`).
 const offerWire = (rows) => (rows.some((d) => d.kind === 'jd') ? rows : [{ kind: 'no_jd' }, ...rows]);
 
@@ -148,7 +150,7 @@ export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
         disabled={offer.length >= 11} onClick={() => setSheet('offer')} aria-label="Add a Document to the Offer"><Plus size={13} /> Add a Document</button>
 
       <h3 style={{ ...h2, marginTop: 30 }}>The Hiring Packet</h3>
-      <p style={lead}>Signed after the offer is accepted, with the packet for where the person is hired. A document here is added to that packet, or takes the place of one of its documents.</p>
+      <p style={lead}>Signed after the offer is accepted, with the packet for where the person is hired. A document here is added to that packet, or takes the place of one of its documents - for every hire, or only for those hired in one country or state.</p>
       <div role="list" aria-label="Sent with the hiring packet" style={{ borderTop: '1px solid var(--line)' }}>
         {packet.length === 0 && <div style={{ ...rowStyle, ...muted, marginTop: 0, fontSize: 13 }}>Nothing extra - this role signs exactly what its place&apos;s packet holds.</div>}
         {packet.map((d, i) => (
@@ -156,7 +158,7 @@ export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={name}>{tplName(d.templateId)}</div>
               {templates && <TemplateMeta t={byId[d.templateId]}
-                after={d.replaces ? ` - takes the place of ${tplName(d.replaces)}` : ' - added after the packet\'s own documents'} />}
+                after={`${d.replaces ? ` - takes the place of ${tplName(d.replaces)}` : ' - added after the packet\'s own documents'} - for ${hiresIn(d.country, d.region)}`} />}
             </div>
             <button type="button" className="secondary-btn" style={smallBtn} disabled={!byId[d.templateId]}
               onClick={() => setSheet({ packetAt: i })}>Change</button>
@@ -182,11 +184,11 @@ export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
           <TemplatePicker title={row ? tplName(row.templateId) : 'Add a Document to the Hiring Packet'}
             subtitle={`${role.name} - signed with whatever packet the person is hired with.`}
             templates={templates} takenIds={packetIds} takenWhy="already in the packet" askPlace
-            start={row ? { t: byId[row.templateId], replaces: row.replaces } : null}
+            start={row ? { t: byId[row.templateId], replaces: row.replaces, country: row.country, region: row.region } : null}
             onClose={() => setSheet(null)}
-            onAdd={(t, replaces) => {
+            onAdd={(t, replaces, place) => {
               setSheet(null);
-              const entry = { templateId: t.id, replaces };
+              const entry = { templateId: t.id, replaces, country: place?.country || '', region: place?.region || '' };
               savePacket(row ? packet.map((x, j) => (j === at ? entry : x)) : [...packet, entry], row ? 'Saved.' : `${t.name} added to the packet.`);
             }} />
         );

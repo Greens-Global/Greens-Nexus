@@ -27,6 +27,16 @@ export const WORKS_IN = [
   { key: 'US-TX', country: 'US', region: 'TX', label: 'United States - TX' },
   { key: 'IN', country: 'IN', region: '', label: 'India' },
 ];
+// Who a role's own document is for (12/08/2026): every hire, a country, or
+// one state of it - picked as a country, then a state, from the same places.
+export const WORKS_IN_COUNTRIES = [...new Map(WORKS_IN.map(w => [w.country, { code: w.country, name: w.label.split(' - ')[0] }])).values()];
+export const statesOf = (country) => WORKS_IN.filter(w => w.country === country && w.region).map(w => w.region);
+/** "every hire", "hires in India", "hires in California" */
+export const hiresIn = (country, region) => {
+  if (!country) return 'every hire';
+  const name = WORKS_IN_COUNTRIES.find(c => c.code === country)?.name || country;
+  return `hires in ${region ? stateName(region) : name}`;
+};
 export const worksInKey = (country, region) => (country ? (country === 'US' ? `US-${region || ''}` : country) : '');
 /** The label of a saved place, one of the three or an older one kept as it was. */
 export const worksInLabel = (country, region, countryNames = {}) =>

@@ -29,6 +29,18 @@ describe('Hiring Setup', () => {
     window.removeEventListener('nexus:navigate', seen);
   });
 
+  // 12/08/2026: a role's NDA with a company signature spot nobody in the packet signs.
+  it('names a role document nobody signs for the company, and opens Hiring Documents', async () => {
+    ctl.items = [{ kind: 'document_signer', companyId: 'e1', companyName: 'Greens', document: 'NDA - India', packet: 'India Packet', signer: 'company', roles: ['Accounting Associate'] }];
+    const seen = vi.fn();
+    window.addEventListener('nexus:navigate', seen);
+    render(<HiringSetupCheck />);
+    expect(await screen.findByText(/"NDA - India" \(Accounting Associate\) has a signature spot for "company", but nobody in the India Packet packet at Greens signs it/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Open Hiring Documents'));
+    expect(seen.mock.calls[0][0].detail.sub).toBe('hiring:hiring-documents@e1');
+    window.removeEventListener('nexus:navigate', seen);
+  });
+
   it('says so when everything is set up, and never looks empty when the check fails', async () => {
     ctl.items = [];
     const { unmount } = render(<HiringSetupCheck />);

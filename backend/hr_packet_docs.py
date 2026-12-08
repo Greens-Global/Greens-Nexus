@@ -850,8 +850,7 @@ def plan(db: Session, setting: HrPacketSetting, *, ctx: dict, overrides: dict, p
     """The packet as it would go out: its documents (with what is still
     unfilled in each), the signing order with real names, the verifier, and
     every problem. Writes nothing."""
-    ids = list(setting.doc_template_ids or [])
-    ids += [t for t in (extra_template_ids or []) if t and t not in ids]
+    ids = _whole_packet(setting, extra_template_ids)
     snaps, snap_problems = load_snaps(db, ids)
     snaps = with_sources(setting, signed_snaps(setting, snaps))
     problems = config_problems(db, setting, snaps, snap_problems)
@@ -2111,14 +2110,13 @@ class FormView:
 def form_view(db: Session, setting: Optional[HrPacketSetting], template_ids: Optional[list] = None) -> FormView:
     if setting is None:
         return FormView(None, [])
-    ids = list(setting.doc_template_ids or [])
-    ids += [t for t in (template_ids or []) if t and t not in ids]
-    snaps, _ = load_snaps(db, ids)
+    snaps, _ = load_snaps(db, _whole_packet(setting, template_ids))
     return FormView(setting, snaps)
 
 
 def intake_preview(db: Session, template_ids: list, details_form, entity_id: str = "",
-                   role_ids: Optional[list] = None, field_sources=None) -> dict:
+                   role_ids: Optional[list] = None, field_sources=None,
+                   country: str = "", region: str = "") -> dict:
     """What the new hire will be asked, for a packet as its editor has it now
     (saved or not): the SAME FormView the intake page reads, each field with
     the documents that print it, plus what HR answers at the offer - and what
@@ -2146,7 +2144,7 @@ def intake_preview(db: Session, template_ids: list, details_form, entity_id: str
         rq = rq.filter(NexusGroup.company_id.in_(("", entity_id)))
     asked, names, roles = {f.get("key") for f in view.details_form}, {s.tpl.id: s.name for s in snaps}, []
     for r in sorted(rq.all(), key=lambda r: (r.name or "").lower()):
-        mine = with_role_docs(ids, r.hiring_docs or [])
+        mine = with_role_docs(ids, r.hiring_docs or [], country, region)     # only what this packet's place gets
         added, _ = load_snaps(db, [t for t in mine if t not in ids])
         if not added:
             continue
@@ -2219,16 +2217,40 @@ def all_block_ids(setting: Optional[HrPacketSetting]) -> list:
     return out
 
 
-def with_role_docs(ids: list, role_docs) -> list:
+def role_doc_applies(r: dict, country: str = "", region: str = "") -> bool:
+    """A role document kept for one place goes only to people hired there
+    (Pranshu, 12/08/2026: "if I want that NDA only to be applicable for US
+    based employees ... if that candidate is for India, the India should go to
+    them"). No country on the row = every hire; a country with no state = the
+    whole country. A blank on the other side - a packet for anywhere, a hire
+    whose state is not known - fits."""
+    rc, rr = str(r.get("country") or "").upper(), str(r.get("region") or "").upper()
+    c, g = (country or "").upper(), (region or "").upper()
+    return not rc or not c or (rc == c and (not rr or not g or rr == g))
+
+
+def _whole_packet(setting, given: Optional[list]) -> list:
+    """The documents a packet prints for ONE person. A list a caller gives is
+    template_ids_for's - the packet's own documents with the team's and the
+    role's filled in - and it is the whole packet: a document the role
+    REPLACED is not in it and must not come back from the packet's own list
+    (it did until 12/08/2026 - the hire signed the standard NDA and the
+    role's). No list = the packet's own documents."""
+    ids = given if given is not None else (setting.doc_template_ids or [])
+    return list(dict.fromkeys(t for t in ids if t))
+
+
+def with_role_docs(ids: list, role_docs, country: str = "", region: str = "") -> list:
     """The packet's documents with the role's own filled in (Neil, Oct 22: "the
     role gets filled into the hiring packet"): a role document that replaces
     one of the packet's - the standard confidentiality agreement - takes its
     place in the order; any other is added after the packet's own. So one
     California packet serves every role, and the construction associate still
-    signs the construction confidentiality agreement."""
+    signs the construction confidentiality agreement. A document kept for
+    another place than `country` / `region` is left out (role_doc_applies)."""
     out = list(ids)
     for r in role_docs or []:
-        if not isinstance(r, dict):
+        if not isinstance(r, dict) or not role_doc_applies(r, country, region):
             continue
         tid, rep = str(r.get("templateId") or ""), str(r.get("replaces") or "")
         if not tid or tid in out:
@@ -2249,7 +2271,7 @@ def template_ids_for(setting: Optional[HrPacketSetting], inputs: dict, kind: str
     ids = list((setting.doc_template_ids or []) if setting is not None else [])
     ids += [t for t in block_ids(setting, d.get("department", ""), d.get("role_id", "")) if t not in ids]
     if kind != "offer":
-        ids = with_role_docs(ids, d.get("role_docs"))
+        ids = with_role_docs(ids, d.get("role_docs"), d.get("country", ""), d.get("region", ""))
     if kind == "offer":
         jd = ("" if not d.get("jd_in_offer") or d.get("role_jd_file") or not offer_has_jd(d)
               else d.get("jd_template_id") or "")

@@ -94,5 +94,35 @@ class RoleDocsTests(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
 
+    # 12/08/2026: "if I want that NDA only to be applicable for US based
+    # employees ... if that candidate is for India, the India should go to them."
+    def test_a_document_kept_for_a_place_goes_only_to_hires_there(self):
+        for tid, name in (("t-nda-us", "NDA - United States"), ("t-nda-in", "NDA - India"), ("t-ca", "California Notice")):
+            self.db.add(models.DocTemplate(id=tid, name=name, category="hr", status="active", content={}))
+        self.db.commit()
+        r = self.client.put("/jobroles/jr-acct", json={"hiring_docs": [
+            {"templateId": "t-nda-us", "replaces": "t-nda", "country": "us"},
+            {"templateId": "t-nda-in", "replaces": "t-nda", "country": "IN"},
+            {"templateId": "t-ca", "country": "US", "region": "ca"},
+            {"templateId": "t-safety"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([(d["templateId"], d["country"], d["region"]) for d in r.json()["hiring_docs"]],
+                         [("t-nda-us", "US", ""), ("t-nda-in", "IN", ""), ("t-ca", "US", "CA"), ("t-safety", "", "")])
+        self.db.expire_all()
+        docs = hle.role_paperwork(self.db.get(models.NexusGroup, "jr-acct"))["role_docs"]
+
+        def packet_for(country, region=""):
+            return hpd.template_ids_for(self.packet, {"role_docs": docs, "country": country, "region": region}, "hire")
+        # Same role, three places: each gets its own NDA in the standard one's place.
+        self.assertEqual(packet_for("US", "CA"), ["t-agreement", "t-nda-us", "t-ca", "t-safety"])
+        self.assertEqual(packet_for("US", "TX"), ["t-agreement", "t-nda-us", "t-safety"])
+        self.assertEqual(packet_for("IN"), ["t-agreement", "t-nda-in", "t-safety"])
+        # A place with no document of its own keeps the packet's standard one.
+        self.assertEqual(packet_for("GB"), ["t-agreement", "t-nda", "t-safety"])
+        # A state needs its country, and a country comes from the list.
+        for bad in ({"templateId": "t-ca", "region": "CA"}, {"templateId": "t-ca", "country": "United States"}):
+            self.assertEqual(self.client.put("/jobroles/jr-acct", json={"hiring_docs": [bad]}).status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

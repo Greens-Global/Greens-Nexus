@@ -952,6 +952,34 @@ class HiringSetupCheckTests(PipelineCase):
         out = hr.hiring_setup_check(user=HR_USER, db=self.db)
         self.assertTrue(out["items"])
 
+    # 12/08/2026: a role's NDA with a company signature spot needs someone in
+    # the packet to sign it - found in Settings, not when a new hire is waiting.
+    def test_a_role_document_nobody_signs_for_the_company_is_listed_for_its_place_only(self):
+        import hiring_readiness
+        for m in (models.DocTemplate, models.DocTemplateVersion, models.HrPacketSetting):
+            self.db.query(m).delete()
+        block = lambda role: {"type": "signatureBlock", "attrs": {"role": role, "label": role}}      # noqa: E731
+        self.db.add(models.DocTemplate(id="t-nda-in", name="NDA - India", category="hr", status="active",
+                                       content={"type": "doc", "content": [block("employee"), block("company")]}))
+        person = {"key": "employee", "role": "employee", "action": "sign"}
+        self.db.add(models.HrPacketSetting(id="p-in", entity_id=ENT, event="hire", engine="documents", name="India Packet",
+                                           country="IN", flow=[person]))
+        self.db.add(models.HrPacketSetting(id="p-ca", entity_id=ENT, event="hire", engine="documents", name="California Packet",
+                                           country="US", region="CA", flow=[person]))
+        self.db.query(models.NexusGroup).filter_by(id="role-analyst").update(
+            {"hiring_docs": [{"templateId": "t-nda-in", "replaces": "", "country": "IN", "region": ""}]})
+        self.db.commit()
+
+        def signers():
+            return [(i["document"], i["packet"], i["signer"], tuple(i["roles"]))
+                    for i in hiring_readiness.check(self.db, None) if i["kind"] == "document_signer"]
+        # Only the India packet gets the India NDA, so only it is missing a signer.
+        self.assertEqual(signers(), [("NDA - India", "India Packet", "company", ("Senior Analyst",))])
+        self.db.query(models.HrPacketSetting).filter_by(id="p-in").update(
+            {"flow": [person, {"key": "company", "role": "signatory", "action": "sign", "once": True}]})
+        self.db.commit()
+        self.assertEqual(signers(), [])
+
 
 class HiringFixesTests(PipelineCase):
     """The hiring fixes of 11/14/2026: a rejected or moved-back candidate's

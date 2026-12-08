@@ -121,6 +121,21 @@ describe('RoleHiringDocs - the hiring packet', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add Confidentiality Agreement - Construction' }));
     fireEvent.change(screen.getByLabelText("The packet's document it takes the place of"), { target: { value: 't-nda' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(lastBody()).toEqual({ hiring_docs: [{ templateId: 't-nda-con', replaces: 't-nda' }] }));
+    await waitFor(() => expect(lastBody()).toEqual({ hiring_docs: [{ templateId: 't-nda-con', replaces: 't-nda', country: '', region: '' }] }));
+  });
+
+  // 12/08/2026: "that NDA only to be applicable for US based employees ... the India should go to them".
+  it('keeps a document for one country or state, and the row says who it is for', async () => {
+    render(<Host start={base} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a Document to the Hiring Packet' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Confidentiality Agreement - Construction' }));
+    expect(screen.queryByLabelText('State')).toBeNull();                      // no state until a country with states is picked
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'US' } });
+    fireEvent.change(screen.getByLabelText('State'), { target: { value: 'CA' } });
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'IN' } });   // another country drops the state
+    expect(screen.queryByLabelText('State')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(lastBody()).toEqual({ hiring_docs: [{ templateId: 't-nda-con', replaces: '', country: 'IN', region: '' }] }));
+    expect(await screen.findByText(/for hires in India/)).toBeTruthy();
   });
 });
