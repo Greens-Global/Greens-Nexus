@@ -2467,8 +2467,8 @@ export const api = {
   mapGbpLocation: (key, facility) => req(`/marketing/gbp/locations/${key}/facility`, { method: 'PATCH', body: JSON.stringify({ facility }) }),
   setGbpLocationExcluded: (key, excluded) => req(`/marketing/gbp/locations/${key}/excluded`, { method: 'PATCH', body: JSON.stringify({ excluded }) }),
   updateGbpListing: (key, changes) => req(`/marketing/gbp/locations/${key}/listing`, { method: 'PATCH', body: JSON.stringify(changes) }),
-  getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0, group = '', facility = '' } = {}) =>
-    req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset), group, facility })}`),
+  getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0, group = '', facility = '', sort = 'newest' } = {}) =>
+    req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset), group, facility, sort })}`),
   getGbpReviewFeed: (group = '') => req(`/marketing/gbp/reviews/feed?${new URLSearchParams({ group })}`),
   replyGbpReview: (id, text) => req(`/marketing/gbp/reviews/${id}/reply`, { method: 'PUT', body: JSON.stringify({ text }) }),
   deleteGbpReply: (id) => req(`/marketing/gbp/reviews/${id}/reply`, { method: 'DELETE' }),

@@ -13,7 +13,7 @@ import {
   computeWordFrequency,
   filterByRange,
 } from '../reputation/aggregate'
-import { formatMonthLabel } from '../shared/utils'
+import { addDays, formatDateLabel, formatMonthLabel, getPreviousPeriod } from '../shared/utils'
 import { cloudWords, realMonths, trailingMonths } from './reviewFeed'
 
 // The charts the sample Reputation page has, drawn from the real Google
@@ -22,14 +22,33 @@ import { cloudWords, realMonths, trailingMonths } from './reviewFeed'
 // waiting for a reply, the last 12 months of ratings, and what customers
 // wrote lately. A cloud word searches the
 // review list below (GbpTab holds that search).
-export default function ReputationOverview({ reviews, locationNames = [], activeWord, onSelectWord, onPickReview }) {
+//
+// With `range` (the common bar's dates, Neil 12/04/2026) the same figures are
+// read for those dates: the rating and review count as of the range's end,
+// the new reviews inside it against the same number of days before it. The
+// reviews passed in are EVERY review of the picked Location - never cut to
+// the range, or the rating would be the window's alone.
+export default function ReputationOverview({ reviews, range = null, locationNames = [], activeWord, onSelectWord, onPickReview }) {
   const [selectedStat, setSelectedStat] = useState(null)
-  const months = useMemo(() => realMonths(), [])
+  const rangeStart = range?.start || ''
+  const rangeEnd = range?.end || ''
+  const months = useMemo(() => {
+    const real = realMonths()
+    if (!rangeStart || !rangeEnd) return { ...real, period: real.current, label: formatMonthLabel(real.previous.start), newWords: 'new this month', compareLabel: `same days in ${formatMonthLabel(real.previous.start)}` }
+    const current = { start: rangeStart, end: rangeEnd }
+    const before = getPreviousPeriod(current)
+    const span = `${formatDateLabel(before.start)} - ${formatDateLabel(before.end)}`
+    return {
+      today: rangeEnd < real.today ? rangeEnd : real.today, period: current,
+      previous: { start: before.start, end: addDays(rangeStart, -1) }, previousToDate: before,
+      label: span, newWords: 'new in these dates', compareLabel: span,
+    }
+  }, [rangeStart, rangeEnd])
 
   const asOfToday = useMemo(() => asOf(reviews, months.today), [reviews, months])
   const lifetime = useMemo(() => computeLifetimeStats(asOfToday), [asOfToday])
   const lifetimePrev = useMemo(() => computeLifetimeStats(asOf(reviews, months.previous.end)), [reviews, months])
-  const inMonth = useMemo(() => filterByRange(reviews, months.current), [reviews, months])
+  const inMonth = useMemo(() => filterByRange(reviews, months.period), [reviews, months])
   const monthStats = useMemo(() => computePeriodStats(inMonth), [inMonth])
   const prevMonthStats = useMemo(() => computePeriodStats(filterByRange(reviews, months.previousToDate)), [reviews, months])
   // The whole backlog, whenever the review was written - the same count as
@@ -57,10 +76,11 @@ export default function ReputationOverview({ reviews, locationNames = [], active
           prevTotalReviews={lifetimePrev.totalReviews}
           newReviews={monthStats.newReviews}
           prevNewReviews={prevMonthStats.newReviews}
-          newReviewsLabel={`same days in ${formatMonthLabel(months.previous.start)}`}
+          newReviewsLabel={months.compareLabel}
+          newWords={months.newWords}
           pending={pendingReviews.length}
           sentiment={sentiment}
-          previousMonthLabel={formatMonthLabel(months.previous.start)}
+          previousMonthLabel={months.label}
           onSelectStat={(key, label) => setSelectedStat({ key, label })}
         />
         <WordCloudCard

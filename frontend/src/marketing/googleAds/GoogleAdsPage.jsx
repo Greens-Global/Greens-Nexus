@@ -220,24 +220,24 @@ function LiveGoogleAds(props) {
   )
   const comparisonRows = useMemo(() => allGeo.map(breakdownRow), [allGeo])
 
+  // The figures' source is the quiet line under the filters; Check Against
+  // Google stands on the filter row and the rest sit under its "..." menu.
+  const syncNote = (
+    <>
+      Figures from Google Ads{data?.firstDate ? ` since ${formatDate(data.firstDate)}` : ''}, last synced {formatDateTime(data?.syncedAt || status.lastSyncAt, 'never')}.
+      {status.unmappedCount > 0 && (
+        <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
+      )}
+    </>
+  )
+  const actions = <button onClick={() => setChecking(true)} style={linkBtn}><ListChecks size={13} />Check Against Google</button>
+  const moreItems = [
+    canMap && { key: 'map', label: 'Map Campaigns', Icon: Link2, onClick: () => setMapping(true) },
+    { key: 'open', label: 'Open Google Ads', Icon: ExternalLink, href: GOOGLE_ADS_URL },
+  ]
   const liveBar = (
     <>
       {data?.error && <Notice kind="warn">The last sync did not finish for every account: {data.error}</Notice>}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 16, fontSize: 13, color: C.gray500 }}>
-        <span>
-          Figures from Google Ads{data?.firstDate ? ` since ${formatDate(data.firstDate)}` : ''}, last synced {formatDateTime(data?.syncedAt || status.lastSyncAt, 'never')}.
-          {status.unmappedCount > 0 && (
-            <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
-          )}
-        </span>
-        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button onClick={() => setChecking(true)} style={linkBtn}><ListChecks size={13} />Check Against Google</button>
-          {canMap && (
-            <button onClick={() => setMapping(true)} style={linkBtn}><Link2 size={13} />Map Campaigns</button>
-          )}
-          <a href={GOOGLE_ADS_URL} target="_blank" rel="noreferrer" style={linkBtn}><ExternalLink size={13} />Open Google Ads</a>
-        </span>
-      </div>
       {mapping && <CampaignFacilitiesModal onClose={() => setMapping(false)} onSaved={() => { setMapping(false); onMapped() }} />}
       {checking && <AdsCheckSheet range={range} canSync={canSync} onClose={() => setChecking(false)} onSynced={reload} />}
     </>
@@ -261,6 +261,9 @@ function LiveGoogleAds(props) {
       onRangeChange={onLiveRangeChange}
       dates={{ today, min: data?.firstDate || '2020-01-01', max: today }}
       liveBar={liveBar}
+      headerActions={actions}
+      moreItems={moreItems}
+      syncNote={syncNote}
       body={body}
       rows={data?.rows || []}
       prevRows={data?.prevRows || []}
@@ -290,6 +293,9 @@ function AdsView({
   properties = FACILITIES,
   dates,
   liveBar = null,
+  headerActions = null,
+  moreItems = [],
+  syncNote = null,
   body = null,
   rows,
   prevRows,
@@ -386,6 +392,9 @@ function AdsView({
         monthSpend={monthSpend}
         onSetBudget={onSaveBudgets ? () => setShowSetBudget(true) : undefined}
         dates={dates}
+        actions={headerActions}
+        moreItems={moreItems}
+        syncNote={syncNote}
       />
 
       {bar}

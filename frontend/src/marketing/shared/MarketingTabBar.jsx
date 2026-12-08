@@ -48,8 +48,11 @@ export default function MarketingTabBar({ active, onNavigate }) {
   const publish = <ModuleTabs tabs={tabs.map(({ key, label, icon }) => ({ key, label, Icon: icon }))} active={active} onChange={onNavigate} mobileInline={false} />
   const newButton = items.length > 0 && (
     <ModuleActions>
-      <NewButton items={items} menuLabel="New in Marketing" testId="marketing-new"
-        onPick={(key) => { const it = items.find((i) => i.key === key); if (it) onNavigate(it.tab, it.key) }} />
+      {/* order 1: after the page's filter row, which shares this row (FilterRow). */}
+      <span style={{ order: 1, display: 'inline-flex' }}>
+        <NewButton items={items} menuLabel="New in Marketing" testId="marketing-new"
+          onPick={(key) => { const it = items.find((i) => i.key === key); if (it) onNavigate(it.tab, it.key) }} />
+      </span>
     </ModuleActions>
   )
   if (!narrow) return <>{publish}{newButton}</>
