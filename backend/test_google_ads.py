@@ -320,6 +320,14 @@ class ReportTests(_Case):
         self.assertEqual((kw["keyword"], kw["clicks"], kw["spend"]), ("storage near me", 8, 14.0))
         self.assertEqual(r["monthSpend"], 38.0)
 
+    def test_rows_keep_google_micros_so_the_total_matches_google(self):
+        # Three days of $0.335: rounded to the cent each day they summed to
+        # $1.02; Google's own total is $1.005.
+        row = {"conversions": 1.0, "spend": 0.335}
+        self.assertEqual(google_ads._round(row)["spend"], 0.335)
+        self.assertAlmostEqual(sum(google_ads._round(row)["spend"] for _ in range(3)), 1.005)
+        self.assertEqual(google_ads._round({"conversions": 1 / 3, "spend": 1.2345678})["spend"], 1.234568)
+
     def test_one_facility_scopes_everything_but_geo(self):
         r = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat(), "Greens Valley Center")
         self.assertEqual(r["rows"][0]["spend"], 25.0)

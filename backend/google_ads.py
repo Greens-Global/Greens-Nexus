@@ -480,8 +480,12 @@ def _add(acc: dict, r) -> None:
     acc["spend"] += r.cost or 0
 
 
+# Google reports cost in micros. Rows keep that precision and only the
+# screen rounds, as Google does (12/09/2026): a month of days each rounded to
+# the cent summed to $2,266.74 where Google had more, so cost per conversion
+# read $52.71 against Google's $52.72.
 def _round(d: dict) -> dict:
-    return {**d, "conversions": round(d["conversions"], 2), "spend": round(d["spend"], 2)}
+    return {**d, "conversions": round(d["conversions"], 6), "spend": round(d["spend"], 6)}
 
 
 def _dates(start: str, end: str) -> tuple:

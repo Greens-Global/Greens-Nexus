@@ -424,8 +424,10 @@ REVIEW_SORTS = ("newest", "oldest", "highest", "lowest")
 
 def list_reviews(db: Session, *, replied: str = "", location_id: str = "", search: str = "",
                  limit: int = 200, offset: int = 0, hide: list | None = None, only: list | None = None,
-                 sort: str = "newest") -> dict:
-    """Newest first unless `sort` says otherwise (REVIEW_SORTS; anything
+                 sort: str = "newest", rating: int = 0) -> dict:
+    """`rating` 1-5 lists only reviews with that many stars, and the split's
+    counts follow it (12/09/2026); 0 = every rating.
+    Newest first unless `sort` says otherwise (REVIEW_SORTS; anything
     else reads as newest). The order is the server's, across every page -
     never a sort of the loaded page alone. replied = "yes" | "no" | "" (all) - the Replied /
     Unreplied split Neil asked for. `search` matches the review, the
@@ -438,6 +440,9 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
     if only is not None:
         base = base.filter(models.MarketingReview.location_id.in_(list(only)))
     q = db.query(models.MarketingReview).filter(models.MarketingReview.location_id == location_id) if location_id else base
+    if rating in (1, 2, 3, 4, 5):
+        base = base.filter(models.MarketingReview.rating == rating)
+        q = q.filter(models.MarketingReview.rating == rating)
     search = (search or "").strip()[:100]
     if search:
         like = "%" + search.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
