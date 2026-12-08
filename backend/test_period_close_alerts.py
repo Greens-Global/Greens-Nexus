@@ -143,6 +143,24 @@ class PeriodCloseAlertTests(unittest.TestCase):
         self.assertEqual(self._scan(_at(2026, 10, 19, 19)), {"opened": 0, "updated": 0, "resolved": 0})
         self.assertEqual(len(self._bells(ta.CLOSE, MGR, open_only=False)), 1)
 
+    def test_an_india_period_before_the_date_asks_nobody(self):
+        # Ann works in India: 10/04 - 10/17/2026 ended before 12/01/2026 (REVIEW_INDIA_FROM), so it was
+        # paid outside Nexus and her approver is never asked. Ben, in the US, is asked as always.
+        self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == A).update({"country": "IN"})
+        self.db.commit()
+        self._scan(_at(2026, 10, 19))
+        [n] = self._bells(ta.CLOSE, MGR)
+        self.assertIn("1 time sheet is waiting on your approval: Ben Test.", n.body)
+        # The same period once India is reviewed from its last day: both are waiting.
+        import timesheet_review as tr
+        prev, tr.REVIEW_INDIA_FROM = tr.REVIEW_INDIA_FROM, PE
+        try:
+            self._scan(_at(2026, 10, 19, 19))
+        finally:
+            tr.REVIEW_INDIA_FROM = prev
+        [n] = self._bells(ta.CLOSE, MGR)
+        self.assertIn("Ann Test, Ben Test", n.body)
+
     def test_updates_in_place_then_resolves(self):
         self._scan(_at(2026, 10, 19))
         n = self._bells(ta.CLOSE, MGR)[0]

@@ -54,8 +54,11 @@ class ContractorInvoices(unittest.TestCase):
         self._prev = os.environ.get("NEXUS_DEV_EMAIL")
         auth.invalidate_role_cache()
         self.db = database.SessionLocal()
+        # PayrollRateHistory too: a Pay & Benefits save in one test (the GSTIN / PAN ones) leaves a dated
+        # row that would price the next test's hours.
         for m in (models.NexusEmployee, models.HrEntity, models.NexusRole, models.TimePunch, models.PayrollRate,
-                  models.TimeApproval, models.ContractorInvoice, models.NexusNotification, models.TimecardBonus):
+                  models.PayrollRateHistory, models.TimeApproval, models.ContractorInvoice, models.NexusNotification,
+                  models.TimecardBonus):
             self.db.query(m).delete()
         self.db.add(models.HrEntity(id=CO, name="GGCon", legal_name="GGCon Private Limited", tax_id="29AAAAA0000A1Z5",
                                     physical_address="1 MG Road, Bengaluru", main_phone="+91 80 0000 0000",
@@ -244,6 +247,75 @@ class ContractorInvoices(unittest.TestCase):
         text = " ".join(pg.extract_text() for pg in PdfReader(io.BytesIO(ci.render_pdf(inv.snapshot | {
             "number": inv.number, "currency": inv.currency, "amount": inv.amount}))).pages)
         self.assertIn("Go-live weekend", text)
+
+    # ── the accounting of the amount (Neil, 12/08/2026) ────────────────────
+
+    def _pdf_text(self, inv):
+        import io
+        from pypdf import PdfReader
+        return " ".join(" ".join(pg.extract_text() for pg in PdfReader(io.BytesIO(ci.render_pdf(inv.snapshot))).pages).split())
+
+    def test_hours_are_billed_by_kind_with_paid_leave_and_its_days(self):
+        # 8 h worked on 10/05 and a paid Sick day on 10/06, both at Rs 500 an hour.
+        for i, (kind, at) in enumerate((("in", "2026-10-06T03:30:00+00:00"), ("out", "2026-10-06T11:30:00+00:00"))):
+            self.db.add(models.TimePunch(id=f"p-sick-{i}", employee_email=CON, kind=kind, at=at, local_date="2026-10-06",
+                                         tz_offset_min=-330, category="Sick"))
+        self.db.commit()
+        self._finalize(CON)
+        inv = self._invoices()[0]
+        self.assertEqual(inv.amount, 8000.0)
+        self.assertEqual(inv.snapshot["lines"], [
+            {"description": "Regular hours: 8h 00m", "detail": "IT Development", "amount": 4000.0, "rate": 500.0, "per": "hour"},
+            {"description": "Paid leave - Sick: 8h 00m", "detail": "10/06/2026 (8h 00m)", "amount": 4000.0, "rate": 500.0,
+             "per": "hour"}])
+        text = self._pdf_text(inv)
+        for words in ("Regular hours: 8h 00m", "Paid leave - Sick: 8h 00m", "10/06/2026 (8h 00m)", "500.00 per hour"):
+            self.assertIn(words, text)
+        self.assertNotIn("8.00 hours", text)                          # hours and minutes, never decimal hours
+
+    def test_a_fixed_fee_is_the_fee_less_its_unpaid_days(self):
+        # A fixed fee before the India Contractor policy's start: October 2026, one day worked.
+        rate = self.db.query(models.PayrollRate).filter_by(employee_email=CON).one()
+        rate.pay_type, rate.monthly_salary, rate.currency = "fixed", 30000.0, "INR"
+        self.db.commit()
+        t = tc._fixed_card(self.db, CON, "2026-10-01")["totals"]
+        self.assertTrue(t["deduction"] and t["totalPay"])
+        tc.finalize_timecard(tc.FinalizeIn(email=CON, start="2026-10-01", end="2026-10-31", allow_exceptions=True),
+                             user=HR_USER, db=self.db)
+        inv = self._invoices()[0]
+        self.assertEqual(inv.amount, t["totalPay"])
+        fee, less = inv.snapshot["lines"]
+        self.assertEqual((fee["description"], fee["detail"], fee["amount"]),
+                         ("Monthly fee for October 2026", "IT Development", t["salaryForPeriod"]))
+        days = t["missedFullDays"] + t["missedHalfDays"] / 2
+        self.assertEqual((less["description"], less["amount"]), (f"Less {days:g} unpaid days", -t["deduction"]))
+        self.assertIn("Absent:", less["detail"])
+        self.assertEqual(round(fee["amount"] + less["amount"], 2), inv.amount)
+        self.assertNotIn("days", inv.snapshot)                         # the day-by-day table is the India policy's
+        text = self._pdf_text(inv)
+        self.assertIn("Monthly fee for October 2026", text)
+        self.assertIn(f"Less {days:g} unpaid days", text)
+
+    def test_lines_that_do_not_add_up_are_never_printed(self):
+        real, ci.hours_lines = ci.hours_lines, lambda card, description="": [
+            {"description": "Regular hours: 8h 00m", "detail": "", "amount": 1.0}]
+        try:
+            self._finalize(CON)
+        finally:
+            ci.hours_lines = real
+        inv = self._invoices()[0]
+        self.assertEqual(inv.amount, 4000.0)
+        self.assertNotIn("lines", inv.snapshot)                        # the one line, as before
+        self.assertIn("IT Development", self._pdf_text(inv))
+
+    def test_the_bank_details_stand_beside_the_parties_and_nothing_shouts(self):
+        self._finalize(CON)
+        text = self._pdf_text(self._invoices()[0])
+        for words in ("Billed By", "Billed To", "Bank Details", "Account: 0012345", "IFSC: HDFC0000001",
+                      "Amount in Words:", "does not require a signature"):
+            self.assertIn(words, text)
+        for shout in ("BILLED", "INVOICE", "DESCRIPTION", "TOTAL", "BANK DETAILS"):
+            self.assertNotIn(shout, text)
 
     def test_card_payloads_carry_contractor_and_invoice(self):
         self._as(CON)

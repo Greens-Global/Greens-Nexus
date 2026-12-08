@@ -139,9 +139,22 @@ Saturday 5 h claimed and approved; Sunday 3 h not claimed.
 - The PDF time sheet: the same reconciliation and the Extra Time claims with their notes,
   above the employee's signature.
 - The contractor invoice: the monthly fee, less the unpaid days, plus Extra Time as its own
-  line (from the finalize snapshot).
+  line (from the finalize snapshot). Each deduction names its days and the daily rate, Extra
+  Time its days and hourly rate, and under the total "Days in <Month>" says how the month's
+  working days were spent - worked, paid leave by kind, made up from extra hours, off without
+  pay (with the reason), days paid, company holidays - each with its dates (Neil, 12/08/2026).
 - People > Time > Extra Time: the claims waiting on a decision and the last 60 days of
   decisions.
+
+## When India started paying from Nexus
+
+December 2026 is the first India month reviewed, signed and invoiced in Nexus (Neil,
+12/08/2026). An India pay period that ended before 12/01/2026
+(`timesheet_review.REVIEW_INDIA_FROM`) was paid outside Nexus: it never asks an approver, and
+HR closes it out with "Paid outside Nexus" (`closeout_india_periods.py`, dry run first) - the
+period is locked and no invoice is drafted. Close a person's earlier months BEFORE their
+Employment Type becomes Contractor: this policy applies by that field from 11/01/2026, so an
+open November would re-price under it. A closed-out month keeps the rules it was closed under.
 
 ## Finalized months
 
