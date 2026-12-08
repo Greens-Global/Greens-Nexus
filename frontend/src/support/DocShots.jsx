@@ -12,7 +12,7 @@
 import {
   Bell, Search, LayoutDashboard, Contact, CheckSquare, BookOpen, Package,
   HelpCircle, LogIn, Coffee, ShoppingCart, PenTool, Users, Ticket,
-  Plus, Star, Sparkles, ClipboardList, CircleHelp, GraduationCap,
+  Plus, Star, Sparkles, ClipboardList, CircleHelp, GraduationCap, Zap,
 } from 'lucide-react';
 
 const BRAND = 'var(--wk-brand, #2b45e1)';
@@ -81,6 +81,10 @@ function Stat({ label, value, color }) {
   );
 }
 
+// A plain line of words for the 11/17 look (no tiles, no pills): a state is
+// colored words in the row's own line.
+const Words = ({ children, color, strong }) => <span style={{ fontSize: 10, fontWeight: strong ? 700 : 500, color: color ? solid(color) : 'var(--muted)', whiteSpace: 'nowrap' }}>{children}</span>;
+
 // The window chrome: a slim rail, a header with the module's tabs, and a body.
 // railMark / tabMark put a numbered marker on the active rail icon / tab
 // (markedTab points tabMark at a tab other than the active one).
@@ -125,36 +129,35 @@ function Frame({ title, tabs = [], active, activeRail, headerMark, railMark, tab
 // (index 0 = marker 1).
 const SHOTS = {
   layout: {
-    legend: ['Left menu - moves you between modules', 'Module tabs - the parts of the module you are in', 'Search - or press Ctrl+F anywhere', 'Bell - every alert meant for you'],
+    legend: ['Left menu - moves you between modules', 'Module tabs - the parts of the module you are in', 'Quick Actions - start a task, ticket, note or board from anywhere', 'Bell - every alert meant for you'],
     render: () => (
-      <Frame title="Dashboard" tabs={['Dashboard', 'Links']} active="Dashboard" activeRail={0} railMark={1} tabMark={2}
+      <Frame title="Dashboard" tabs={['Home', 'Approvals', 'Notes', 'Links']} active="Home" activeRail={0} railMark={1} tabMark={2}
         headerMark={<Row gap={22} style={{ marginRight: 8 }}>
-          <Mark n={3}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9.5, color: 'var(--muted)', border: '1px solid var(--line)', borderRadius: 6, padding: '3px 7px', background: 'var(--mist)', whiteSpace: 'nowrap' }}><Search size={10} /> Ctrl+F</span></Mark>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9.5, color: 'var(--muted)', border: '1px solid var(--line)', borderRadius: 6, padding: '3px 7px', background: 'var(--mist)', whiteSpace: 'nowrap' }}><Search size={10} /> Ctrl+F</span>
+          <Mark n={3}><Zap size={14} style={{ color: solid('green') }} /></Mark>
           <Mark n={4}><Bell size={14} style={{ color: 'var(--ink)' }} /></Mark>
         </Row>}>
         <Col>
           <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>Good Morning, Alex</div>
-          <Row><Stat label="Open Tasks" value="6" color="blue" /><Stat label="Checked-out Items" value="2" color="orange" /><Stat label="Signatures" value="1" color="green" /></Row>
-          <Card><Col gap={6}><Line w="60%" /><Line w="85%" o={0.7} /><Line w="40%" o={0.7} /></Col></Card>
+          <Words>4 need your action - 1 overdue - 2 due this week</Words>
+          <Col gap={6} style={{ marginTop: 4 }}><Line w="60%" /><Line w="85%" o={0.7} /><Line w="40%" o={0.7} /></Col>
         </Col>
       </Frame>
     ),
   },
   dashboard: {
-    legend: ['Greeting and your clock status', 'Stat tiles - click one to open that list', 'Quick Actions - start common jobs in one click', 'Customize - build your own view'],
+    legend: ['Greeting and one line that counts what needs you', 'The band - open tasks, items, equipment and signatures; click a count to open it', 'Time Clock card - punch in and out right here', 'Customize - edit the layout or switch views'],
     render: () => (
-      <Frame title="Dashboard" tabs={['Dashboard', 'Links']} active="Dashboard" activeRail={0}
+      <Frame title="Dashboard" tabs={['Home', 'Approvals', 'Notes', 'Links']} active="Home" activeRail={0}
         headerMark={<Mark n={4}><Btn icon={Star}>Customize</Btn></Mark>}>
         <Col gap={10}>
-          <Mark n={1} block><div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>Good Morning, Alex <span style={{ fontSize: 10, color: solid('green'), fontWeight: 700 }}>● Clocked in 8:02 AM</span></div></Mark>
-          <Row>
-            <Mark n={2} style={{ flex: 1, minWidth: 0 }}><Stat label="Open Tasks" value="6" color="blue" /></Mark>
-            <Stat label="Checked-out Items" value="2" color="orange" />
-            <Stat label="My Equipment" value="3" color="purple" />
-          </Row>
+          <Col gap={3} style={{ alignItems: 'flex-start' }}><Mark n={1}><div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)' }}>Good Morning, Alex</div></Mark><Words>3 need your action - 1 to sign</Words></Col>
           <Row style={{ alignItems: 'stretch' }}>
-            <Card style={{ flex: 2 }}><Col gap={6}><Line w="50%" /><Line o={0.7} /><Line w="80%" o={0.7} /></Col></Card>
-            <Mark n={3} style={{ flex: 1, minWidth: 0 }}><Card style={{ width: '100%' }}><Col gap={5}><Btn icon={Plus}>New Task</Btn><Btn icon={Package}>Request Item</Btn></Col></Card></Mark>
+            <Col gap={8} style={{ flex: 2, minWidth: 0 }}>
+              <Row gap={14} style={{ paddingBottom: 6, borderBottom: '1px solid var(--line)' }}><Mark n={2}><Words strong color="blue">6 Open Tasks</Words></Mark><Words>2 checked out</Words><Words>3 equipment</Words><Words>1 to sign</Words></Row>
+              <Col gap={6}><Line w="50%" /><Line o={0.7} /><Line w="80%" o={0.7} /></Col>
+            </Col>
+            <Mark n={3} style={{ flex: 1, minWidth: 0 }}><Card style={{ width: '100%' }}><Col gap={5} style={{ alignItems: 'center' }}><div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)' }}>9:41 AM</div><Words>Not clocked in</Words><Btn primary icon={LogIn}>Punch In</Btn></Col></Card></Mark>
           </Row>
         </Col>
       </Frame>
@@ -208,29 +211,24 @@ const SHOTS = {
     ),
   },
   tickets: {
-    legend: ['Unassigned tile - filters to tickets nobody owns yet', 'Click a row to open the full thread', 'Change the state right from the list'],
+    legend: ['Queues - Mine, Unassigned, Needs Reply and All Open; the rest under Other Queues', 'Whose move it is - the list is grouped by it', 'The reason, in the row\'s own line', 'Click a row to open the conversation'],
     render: () => (
-      <Frame title="Tickets" tabs={['All', 'My Requests', 'Assigned to Me']} active="All" activeRail={-1}
-        headerMark={<Btn primary icon={Plus}>New</Btn>}>
-        <Col gap={10}>
-          <Row gap={6}>
-            <Stat label="Open" value="14" color="blue" />
-            <Mark n={1} style={{ flex: 1, minWidth: 0 }}><Stat label="Unassigned" value="3" color="orange" /></Mark>
-            <Stat label="SLA Breached" value="1" color="red" />
-            <Stat label="Resolved" value="9" color="green" />
-          </Row>
-          <Card style={{ padding: 0 }}>
-            <Row style={{ padding: '8px 16px 8px 9px', borderBottom: '1px solid var(--line)' }}>
-              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)', width: 50, flexShrink: 0 }}>#000231</span>
-              <Mark n={2} style={{ flex: 1, minWidth: 0 }}><span style={{ fontSize: 10.5, color: 'var(--ink)', whiteSpace: 'nowrap' }}>Laptop will not charge</span></Mark>
-              <Mark n={3}><span style={pill('blue')}>New</span></Mark>
+      <Frame title="Tickets" tabs={['Mine', 'Unassigned', 'Needs Reply', 'All Open', 'Other Queues']} active="Mine" activeRail={-1} tabMark={1}
+        headerMark={<Btn primary icon={Plus}>Create</Btn>}>
+        <Col gap={8}>
+          <div style={{ paddingBottom: 4, borderBottom: '1px solid var(--line)' }}><Mark n={2}><span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--ink)' }}>Your Move</span></Mark></div>
+          {[['Laptop will not charge', 'Ana replied 2 hours ago', 'Due today, 4:00 PM', 'red', false, true], ['Access to Sage Intacct', 'Reopened by Bo', 'Due 12/09/2026', '', true, false]].map(([t, why, due, c, markTitle, markWhy]) => (
+            <Row key={t} style={{ padding: '4px 4px 6px', borderBottom: '1px solid var(--line)' }}>
+              <span style={{ width: 16, height: 16, borderRadius: '50%', background: 'var(--mist)', flexShrink: 0 }} />
+              <Col gap={2} style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
+                {markTitle ? <Mark n={4}><span style={{ fontSize: 10.5, color: 'var(--ink)', fontWeight: 600, whiteSpace: 'nowrap' }}>{t}</span></Mark> : <span style={{ fontSize: 10.5, color: 'var(--ink)', fontWeight: 600, whiteSpace: 'nowrap' }}>{t}</span>}
+                {markWhy ? <Mark n={3}><Words>{why}</Words></Mark> : <Words>{why}</Words>}
+              </Col>
+              <Words color={c || undefined}>{due}</Words>
             </Row>
-            <Row style={{ padding: '8px 16px 8px 9px' }}>
-              <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--ink)', width: 50, flexShrink: 0 }}>#000230</span>
-              <span style={{ flex: 1, minWidth: 0, fontSize: 10.5, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Access to Sage Intacct</span>
-              <span style={pill('purple')}>In Progress</span>
-            </Row>
-          </Card>
+          ))}
+          <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--ink)', paddingBottom: 4, borderBottom: '1px solid var(--line)' }}>Waiting</div>
+          <Row style={{ padding: '2px 4px' }}><Line w="45%" o={0.7} /><span style={{ flex: 1 }} /><Words>Comes back 12/10/2026</Words></Row>
         </Col>
       </Frame>
     ),

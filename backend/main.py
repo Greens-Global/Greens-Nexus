@@ -4173,6 +4173,13 @@ def _run_migrations():
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
         # Marketing location groups (Neil, 12/04/2026): new table.
         "ALTER TABLE marketing_location_groups ENABLE ROW LEVEL SECURITY",
+        # Corrective Action (Neil, 12/07/2026, hr_incidents.py): six new tables.
+        "ALTER TABLE hr_incidents ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_incident_items ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_incident_evidence ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_incident_reviews ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_corrective_notices ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_incident_events ENABLE ROW LEVEL SECURITY",
         # Desktop agent: sites, idle and unusual-activity stretches (Neil,
         # 12/07/2026). models.MonitoringPolicy, models.AgentStretch (new table).
         "ALTER TABLE monitoring_policy ADD COLUMN IF NOT EXISTS track_sites INTEGER DEFAULT 1",
@@ -6452,3 +6459,5 @@ from routers import person_holds as person_holds_router  # noqa: E402 - no table
 app.include_router(person_holds_router.router)  # GET /person-holds/{id}, /me, /away: one list of what a person holds (Neil, 12/05/2026, One Person)
 from routers import hr_handover as hr_handover_router  # noqa: E402 - no new table: one nexus_settings row
 app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)
+from routers import hr_incidents as hr_incidents_router  # noqa: E402
+app.include_router(hr_incidents_router.router)  # /hr-incidents: Corrective Action - incident reports, HR review, the notice (Neil, 12/07/2026)

@@ -200,6 +200,8 @@ def _action_counts(db: Session, user: dict) -> dict:
                          # Role changes are an Approvals source (Oct 28 2026), counted once there.
                          + a("role_change", 0)
                          + a("probation", 0),   # recommendations (Oct 27 2026; past the end with none = passed, Oct 29)
+            # Corrective Action (12/07/2026): reports to review, approvals and the deliverer's steps.
+            "hr-incidents": a("hr_incident", 0) + a("hr_incident_step", 0),
         },
         # Construction (Neil, 11/03/2026): daily logs to review, RFIs to
         # answer and submittals to decide - the Approvals sources, counted once.

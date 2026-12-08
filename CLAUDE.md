@@ -2067,6 +2067,34 @@ keep the diff minimal.
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
 
+- **Corrective Action (Neil, 12/07/2026, `hr_incidents.py`,
+  `hr_incidents_catalog.py`, `routers/hr_incidents.py`, `frontend/src/incidents/`,
+  process https://claude.ai/artifact/2YCFFMizm7HVTo7X4kTAW8).** HR > Incidents.
+  MANAGERS run it: the employee's manager line (or HR for the company) writes
+  the incident AND picks the level on one sheet - Nexus suggests it from the
+  12 months before (`suggest`: Coaching, Verbal, Written, Final, Termination
+  Review; another level needs a one-line reason) - then issues the notice
+  themselves. HR gets a COPY (a bell when issued and when signed or refused,
+  every case in HR > Incidents, HR Notes, Void); nothing waits on HR ("it all
+  doesn't have to go first to HR"). ONLY the exceptions go to HR first (Neil
+  confirmed the list): an item that always holds (harassment, threats,
+  fitness for duty, honesty or falsified time, a missing deposit, tenant
+  data...), sick call-ins, three days of no call / no show, a yes to the
+  screening question, and a Final Written Warning, a suspension or a
+  termination (`HR_FIRST_LEVELS`); HR does the protected-reason check, then
+  hands it back to the manager to issue; a suspension or termination also
+  needs a Super Administrator. Employees only (never a contractor). The
+  notice is delivered the manager's way each time: Nexus Sign (link_kind
+  `corrective_action`, the employee signs FIRST, then the manager; kept out of
+  the broad envelope lists like a performance review) or printed (Print and
+  Download PDF any time; record Signed or Refused to Sign - a witness is
+  required - and attach the scan). The notice never carries the screening
+  answer, pay notes, evidence or HR's notes; HR's review is stripped from
+  every response to anyone else. Pay is never priced here - a case points at
+  the Time Sheet. Nothing is deleted (Void keeps every row). Six tables, RLS
+  on dev and prod at release; the routes are on `auth.TEAM_ALLOWED_HR_ROUTES`
+  (each checks its own reach). Counsel reviews the notice before the first
+  production notice.
 - **Employee Compensation (Neil, 12/01/2026, `routers/accounting_compensation.py`,
   `components/accounting/CompensationReport.jsx`):** what a person COST is the
   Intacct ledger's (the lines carrying the employee); what they are PAID is
