@@ -72,7 +72,8 @@ export function SectionsEditor({ sections, onChange }) {
 
   return (
     <div className="nx-qs">
-      <div className="nx-qs-switches">
+      {/* Showing the answer boxes is not a change to save (data-nx-noguard). */}
+      <div className="nx-qs-switches" data-nx-noguard="">
         <SwitchRow id="nx-qs-guides" title="Expected Answers" checked={guides} onChange={setGuides}
           desc="Optional. Write what a good answer covers under any question - the interviewer sees it in the Interview Room." />
       </div>

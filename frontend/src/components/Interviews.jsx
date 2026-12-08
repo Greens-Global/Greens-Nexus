@@ -21,8 +21,10 @@ import { toSections, toQuestions, starterSections, sectionsProblem, groupBySecti
 
 // A sheet from the right (style.css "Sheets": .modal-overlay > .modal-content.nx-popup),
 // the bottom sheet on a phone (11/14/2026).
-const Overlay = ({ children, onClose }) => (
-  <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()} style={{ zIndex: 4100 }}>
+// `dirty` (when the sheet knows its own): the app-wide guard (lib/dialogGuard.js)
+// marks a sheet unsaved on any typing, and only this clears the mark after a save.
+const Overlay = ({ children, onClose, dirty }) => (
+  <div className="modal-overlay" data-nx-dirty={dirty ? '1' : undefined} onClick={e => e.target === e.currentTarget && onClose()} style={{ zIndex: 4100 }}>
     <div className="modal-content nx-popup" role="dialog" aria-modal="true" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'Inter,sans-serif' }}>
       {children}
     </div>
@@ -177,7 +179,7 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
   const guard = useUnsavedGuard(dirty, onClose, save);
 
   return (
-    <Overlay onClose={guard.requestClose}>
+    <Overlay onClose={guard.requestClose} dirty={dirty}>
       <Head title="Interview Questionnaires" sub="Linked to roles - an interview uses its role's questionnaire, or the General one, automatically" onClose={guard.requestClose} />
       {editing ? (
         <QuestionnaireEditor editing={editing} edit={edit} roles={roles} tpls={tpls} problem={problem} busy={busy}
