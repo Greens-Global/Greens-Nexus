@@ -4,7 +4,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import CopyButton from './CopyButton';
-import LoadingButton from './LoadingButton';
+import LoadingButton, { GATE_MS, MIN_MS, SEEN_MS } from './LoadingButton';
+import { setMotionEnabled } from '../lib/motion';
 import NewItemsPill, { useHeldItems } from './NewItemsPill';
 import { useFieldCheck, FieldNote } from './FieldCheck';
 import ReorderList, { landingIndex, moved } from './ReorderList';
@@ -14,7 +15,7 @@ if (typeof window.PointerEvent === 'undefined') {
   window.PointerEvent = class PointerEvent extends MouseEvent { constructor(type, init = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; } };
 }
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); setMotionEnabled(false); });
 
 describe('Copy Button', () => {
   it('copies and turns into Copied, then back', async () => {
@@ -65,6 +66,94 @@ describe('Loading Button', () => {
     expect(screen.getByRole('button', { name: /Saved/ })).toBeTruthy();
     act(() => { vi.advanceTimersByTime(1700); });
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+
+  it('rolls back, with no check, when the click says nothing happened', async () => {
+    let finish;
+    render(<LoadingButton onClick={() => new Promise((r) => { finish = r; })}>Save</LoadingButton>);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await act(async () => { finish(false); });
+    const back = screen.getByRole('button', { name: 'Save' });
+    expect(back.disabled).toBe(false);
+    expect(back.getAttribute('data-state')).toBe('idle');
+  });
+
+  it('keeps its label in the button the whole time, so it never gets narrower', () => {
+    const { container } = render(<LoadingButton busy>Save</LoadingButton>);
+    expect(screen.getByRole('button', { name: /Saving…/ })).toBeTruthy();
+    expect(container.querySelector('.nx-lbtn-face.is-off').textContent).toBe('Save');
+  });
+
+  // The Roll's timing rules (12/08/2026), with motion switched on.
+  describe('with motion on', () => {
+    const tick = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const btn = () => screen.getByRole('button');
+    const press = (ms, how = 'ok') => {
+      render(<LoadingButton onClick={() => new Promise((res, rej) => { setTimeout(() => (how === 'throw' ? rej(new Error('no')) : res(how === 'no' ? false : undefined)), ms); })}>Save</LoadingButton>);
+      fireEvent.click(btn());
+    };
+    // The minimum is measured on the monotonic clock, so that one is faked too.
+    const on = () => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] }); setMotionEnabled(true); };
+
+    it('an answer inside the gate never shows the ring: the label rolls straight to the check', async () => {
+      on(); press(60);
+      expect(btn().getAttribute('data-state')).toBe('idle');
+      expect(btn().disabled).toBe(true);   // pressed all the same
+      await tick(60);
+      expect(btn().getAttribute('data-state')).toBe('done');
+      expect(btn().getAttribute('data-from')).toBe('idle');
+      expect(btn().querySelector('.nx-lbtn-ring')).toBeNull();
+    });
+
+    it('the ring waits behind the gate, and once shown it stays its minimum', async () => {
+      on(); press(GATE_MS + 30);
+      await tick(GATE_MS - 1);
+      expect(btn().getAttribute('data-state')).toBe('idle');
+      await tick(1);
+      expect(btn().getAttribute('data-state')).toBe('busy');
+      await tick(30);                       // the answer is in, the ring is 30 ms old
+      expect(btn().getAttribute('data-state')).toBe('busy');
+      expect(btn().disabled).toBe(true);
+      await tick(MIN_MS - 31);
+      expect(btn().getAttribute('data-state')).toBe('busy');
+      await tick(1);
+      expect(btn().getAttribute('data-state')).toBe('done');
+      expect(btn().getAttribute('data-back')).toBeNull();
+    });
+
+    it('a save that threw rolls back and nudges; one that only said no rolls back', async () => {
+      on(); press(400, 'throw');
+      await tick(400);
+      expect(btn().getAttribute('data-state')).toBe('busy');   // still inside its minimum
+      await tick(GATE_MS + MIN_MS - 400);
+      expect(btn().getAttribute('data-state')).toBe('idle');
+      expect(btn().hasAttribute('data-back')).toBe(true);
+      expect(btn().hasAttribute('data-nudge')).toBe(true);
+      cleanup();
+      press(500, 'no');
+      await tick(500);
+      expect(btn().getAttribute('data-state')).toBe('idle');
+      expect(btn().hasAttribute('data-back')).toBe(true);
+      expect(btn().hasAttribute('data-nudge')).toBe(false);
+    });
+
+    it('says the check has been seen a moment after it lands, and the label comes back forward', async () => {
+      on();
+      const onDone = vi.fn();
+      const { rerender } = render(<LoadingButton busy onDone={onDone}>Save</LoadingButton>);
+      rerender(<LoadingButton busy={false} done onDone={onDone}>Save</LoadingButton>);
+      await tick(MIN_MS - 1);                 // born working: its ring still gets its minimum
+      expect(btn().getAttribute('data-state')).toBe('busy');
+      await tick(1);
+      expect(btn().getAttribute('data-state')).toBe('done');
+      await tick(SEEN_MS - 1);
+      expect(onDone).not.toHaveBeenCalled();
+      await tick(1);
+      expect(onDone).toHaveBeenCalledTimes(1);
+      await tick(1700);
+      expect(btn().getAttribute('data-state')).toBe('idle');
+      expect(btn().hasAttribute('data-back')).toBe(false);
+    });
   });
 });
 

@@ -26,6 +26,7 @@ import AddSeveralModal from './AddSeveralModal';
 import { pastedTaskList } from './batchPaste';
 import { labelsInUse } from './labels';
 import LocalTimeHint from '../components/LocalTimeHint';
+import LoadingButton from '../ui/LoadingButton';
 import AwayHint from '../components/AwayHint';
 import { NX, FONT, input, btn, PRIORITY_META, PRIORITY_ORDER } from './theme';
 
@@ -150,6 +151,11 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   // New files only (File objects); quick create's Full Details hands its picks over.
   const [attachments, setAttachments] = useState(() => (editing ? [] : defaults.files || []));
   const [busy, setBusy] = useState(false);
+  // The task is saved: the button shows its check, then `finish` closes the
+  // form (12/08/2026). Cancel and Escape in that moment finish it too.
+  const [landed, setLanded] = useState(false);
+  const finish = useRef(null);
+  const close = (ok) => { const f = finish.current; finish.current = null; if (f) f(); else onClose(ok); };
   const [creatingProject, setCreatingProject] = useState(false);
   // Add Several (Oct 31 2026): a pasted list in the Title, or the button
   // beside it, hands the form's shared fields and the lines to AddSeveralModal.
@@ -325,8 +331,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       // The task itself saved, so the form closes either way - but a file
       // that did not attach is named, never dropped without a word.
       if (notAttached.length) dialog.alert(notAttachedText(notAttached, isEdit ? 'saved' : 'created'), { title: 'Some Files Did Not Attach' });
-      if (created) onCreated?.(created);
-      onClose(true);
+      finish.current = () => { if (created) onCreated?.(created); onClose(true); };
+      setLanded(true);
     } catch (e) { dialog.alert(`Could not save task: ${e.message || e}`); setBusy(false); }
   };
 
@@ -732,24 +738,28 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     // missing field is pointed at, not hidden behind a grey button.
     <>
       {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk, marginRight: 'auto' }}>{STOP_VOICE_FIRST}</span>}
-      <button type="button" style={{ ...btn('ghost'), minHeight: 44 }} onClick={() => onClose(false)}>Cancel</button>
-      <button type="button" style={{ ...btn('primary'), minHeight: 44, padding: '0 18px', opacity: busy || voiceRec ? 0.6 : 1 }}
-        onClick={submit} disabled={busy || voiceRec}><Plus size={15} /> {busy ? 'Creating...' : 'Create Task'}</button>
+      <button type="button" style={{ ...btn('ghost'), minHeight: 44 }} onClick={() => close(false)}>Cancel</button>
+      <LoadingButton className="" style={{ ...btn('primary'), minHeight: 44, padding: '0 18px', opacity: voiceRec ? 0.6 : 1 }}
+        onClick={submit} busy={busy && !landed} done={landed} onDone={() => close(true)} disabled={voiceRec || landed}
+        icon={<Plus size={15} />} busyLabel="Creating…" doneLabel="Created">Create Task</LoadingButton>
     </>
   ) : (
     <>
-      <button style={btn('ghost')} onClick={() => onClose(false)}>Cancel</button>
+      <button style={btn('ghost')} onClick={() => close(false)}>Cancel</button>
       {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk }}>{STOP_VOICE_FIRST}</span>}
-      <button title={voiceRec ? STOP_VOICE_FIRST : missing.length || missingFields.length ? `Fill in the required fields (marked *)${missingFields.length ? ` - ${missingFields.map((f) => f.name).join(', ')}` : ''}` : undefined}
-        style={{ ...btn('primary'), opacity: !canSubmit ? 0.6 : 1 }} onClick={submit} disabled={!canSubmit}>
-        {isEdit ? <><Save size={15} /> Save Changes</> : <><Plus size={15} /> Create Task</>}
-      </button>
+      <LoadingButton title={voiceRec ? STOP_VOICE_FIRST : missing.length || missingFields.length ? `Fill in the required fields (marked *)${missingFields.length ? ` - ${missingFields.map((f) => f.name).join(', ')}` : ''}` : undefined}
+        className="" style={{ ...btn('primary'), opacity: !canSubmit && !busy ? 0.6 : 1 }} onClick={submit} disabled={!canSubmit || landed}
+        busy={busy && !landed} done={landed} onDone={() => close(true)}
+        icon={isEdit ? <Save size={15} /> : <Plus size={15} />}
+        busyLabel={isEdit ? 'Saving…' : 'Creating…'} doneLabel={isEdit ? 'Saved' : 'Created'}>
+        {isEdit ? 'Save Changes' : 'Create Task'}
+      </LoadingButton>
     </>
   );
 
   return (
-    <Modal title={isEdit ? 'Edit Task' : 'New Task'} onClose={() => onClose(false)}
-      isDirty={dirty} onSave={canSubmit ? submit : undefined} footer={footer}>
+    <Modal title={isEdit ? 'Edit Task' : 'New Task'} onClose={() => close(false)}
+      isDirty={dirty && !landed} onSave={canSubmit ? submit : undefined} footer={footer}>
       {fileInputs}
       {phoneForm ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
