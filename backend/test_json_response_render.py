@@ -60,6 +60,25 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(json_response.render(content), self._old(content), repr(content)[:80])
         self.assertNotIn(b"_sa_instance_state", json_response.render({"_sa_instance_state": "x", "id": 1}))
 
+    def test_only_a_key_sends_an_answer_back_to_the_encoder(self):
+        """The same letters in somebody's words are not a key: one task that
+        mentions "_sa" must not put the whole task list on the slow path."""
+        from unittest import mock
+        plain = [{"description": 'the "_sa" column'}, {"tags": ["_sa", "_sales", "a,"]}, ["_sa"],
+                 {"note": '{"_sa": 1}'}, {"note": ',"_sa":'}, {"a": "x,", "b": "_sa"}, {"k": ["x", "_sa:"]},
+                 {"note": 'ends with a backslash \\', "next": "_sa"}]
+        keyed = [{"_sa": 1}, {"a": 1, "_sa_x": 2}, [{"deep": [{"_sa_instance_state": None}]}],
+                 {"_sa\"quoted": 1, "ok": 2}, {"_sa\\slash": 1}, {"a": "x", "_sa\u00e9": 1}]
+        for content in plain + keyed:
+            self.assertEqual(json_response.render(content), self._old(content), repr(content)[:80])
+        with mock.patch.object(json_response, "jsonable_encoder", side_effect=AssertionError("slow path")):
+            for content in plain:
+                json_response.render(content)
+        for content in keyed:
+            with mock.patch.object(json_response, "jsonable_encoder", wraps=jsonable_encoder) as enc:
+                json_response.render(content)
+            self.assertEqual(enc.call_count, 1, repr(content))
+
     def test_a_number_json_refuses_is_still_refused(self):
         for bad in (float("nan"), float("inf")):
             with self.assertRaises(ValueError):
