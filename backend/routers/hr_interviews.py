@@ -136,7 +136,7 @@ def _json_block(text: str):
 
 
 def _ser_tpl(t: HrInterviewTemplate) -> dict:
-    return {"id": t.id, "name": t.name, "questions": t.questions or [],
+    return {"id": t.id, "name": t.name, "questions": _with_labels(t.questions),
             "roleIds": t.role_ids or [], "isGeneral": bool(t.is_general),
             "createdBy": t.created_by, "updatedAt": t.updated_at}
 
@@ -183,22 +183,52 @@ def _ser_iv(i: HrInterview, cand: HrCandidate = None) -> dict:
 # ── Questionnaire templates ───────────────────────────────────────────────────
 
 # What an interview checks (Neil, Oct 14): "we're checking person's character,
-# we're checking their competence ... and availability. Everything else is
-# later." Every question belongs to one of the three.
-GROUPS = ("character", "competence", "availability")
+# we're checking their competence ... and availability" - the three sections a
+# new questionnaire starts with. Neil, 12/08/2026: "I should be able to add in
+# as many sections and as many questions as I want." A question carries its
+# section's id (`group`) and name (`groupLabel`); the three keep their ids so
+# older questionnaires and past interviews read as before.
+GROUPS = {"character": "Character", "competence": "Competence", "availability": "Availability"}
+MAX_SECTIONS, MAX_QUESTIONS = 20, 100
+_SECTION_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+_QUESTION_ID = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+
+
+def _label(group: str, label: str = "") -> str:
+    return (label or "").strip()[:80] or GROUPS.get(group, "") or "Questions"
 
 
 def _questions(items) -> list:
-    """Questions as stored - [{id, q, group}] - from strings (older callers)
-    or {q, group} objects."""
-    out = []
+    """Questions as stored - [{id, q, group, groupLabel}] - from strings (older
+    callers, under Competence) or {q, group, groupLabel, id} objects. A
+    question keeps its id across saves (a fresh one only when it has none);
+    a section's name is the first one given for its id."""
+    out, ids, labels = [], set(), {}
     for it in items or []:
-        q = (it.get("q") if isinstance(it, dict) else str(it or "")).strip()[:500]
+        d = it if isinstance(it, dict) else {"q": str(it or "")}
+        q = str(d.get("q") or "").strip()[:500]
         if not q:
             continue
-        group = (it.get("group") if isinstance(it, dict) else "") or "competence"
-        out.append({"id": str(uuid.uuid4())[:8], "q": q, "group": group if group in GROUPS else "competence"})
+        group = str(d.get("group") or "competence").strip().lower()
+        if not _SECTION_ID.match(group):
+            raise HTTPException(400, "A section id is not valid.")
+        labels.setdefault(group, _label(group, str(d.get("groupLabel") or "")))
+        qid = str(d.get("id") or "")
+        if not _QUESTION_ID.match(qid) or qid in ids:
+            qid = str(uuid.uuid4())[:8]
+        ids.add(qid)
+        out.append({"id": qid, "q": q, "group": group, "groupLabel": labels[group]})
+    if len(labels) > MAX_SECTIONS:
+        raise HTTPException(400, f"A questionnaire can have at most {MAX_SECTIONS} sections.")
+    if len(out) > MAX_QUESTIONS:
+        raise HTTPException(400, f"A questionnaire can have at most {MAX_QUESTIONS} questions.")
     return out
+
+
+def _with_labels(questions) -> list:
+    """Questions saved before sections had names carry their built-in name."""
+    return [{**q, "groupLabel": _label(q.get("group") or "competence", q.get("groupLabel") or "")}
+            for q in questions or [] if isinstance(q, dict)]
 
 
 class TemplateIn(BaseModel):
@@ -483,8 +513,11 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
                      template_id=tpl.id if tpl else "", template_name=tpl.name if tpl else "",
                      status="scheduled", at=at_iso, duration_min=max(15, min(240, body.duration_min)),
                      organizer_email=user["email"], interviewer_emails=who,
-                     answers=[{"qid": q["id"], "q": q["q"], "group": q.get("group") or "competence", "answer": "",
-                               "score": None, "rationale": ""} for q in (tpl.questions if tpl else [])],
+                     # The section's name is copied with each question, so a later
+                     # rename or removal never changes an interview already held.
+                     answers=[{"qid": q["id"], "q": q["q"], "group": q.get("group") or "competence",
+                               "groupLabel": q["groupLabel"], "answer": "",
+                               "score": None, "rationale": ""} for q in _with_labels(tpl.questions if tpl else [])],
                      created_by=user["email"], created_at=_now(), updated_at=_now())
 
     graph_error = ""

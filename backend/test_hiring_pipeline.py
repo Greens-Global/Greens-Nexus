@@ -195,6 +195,48 @@ class IntakeTests(PipelineCase):
         self.assertEqual((out["email"], out["roleTitle"], out["department"]), ("jane.doe@gmail.com", "IT Support Associate", "IT"))
 
 
+class EditUpToOfferTests(PipelineCase):
+    """Neil, 12/08/2026: "edit and update at any stage of that process" -
+    up to Offer (Pranshu); from Offer on only the email changes."""
+
+    def _edit(self, cid, **kw):
+        return hr.update_candidate(cid, hr.CandidateUpdate(**kw), user=HR_USER, db=self.db)
+
+    def test_in_decision_everything_still_changes_and_the_timeline_says_what(self):
+        cid = self._cand("decision", role_id="role-analyst")
+        out = self._edit(cid, first_name="Janet", phone="555-0199", role_id="role-shared", expected_start="2027-01-04")
+        self.assertEqual((out["firstName"], out["roleTitle"]), ("Janet", "IT Support Associate"))
+        edits = [r for r in hr.candidate_history(cid, user=HR_USER, db=self.db) if r["kind"] == "edit"]
+        self.assertEqual(len(edits), 1)
+        line = edits[0]["note"]
+        self.assertIn("Role changed from Senior Analyst to IT Support Associate.", line)
+        self.assertIn("Expected start set to 01/04/2027.", line)
+        self.assertIn("Phone changed.", line)
+        self.assertNotIn("555-0199", line)               # contact details are not repeated in the record
+        self.assertEqual(edits[0]["byEmail"], HR_USER["email"])
+
+    def test_saving_the_same_values_writes_no_line(self):
+        cid = self._cand("interview")
+        c = self._stage(cid)
+        self._edit(cid, first_name=c.first_name, phone=c.phone)
+        self.assertFalse([r for r in hr.candidate_history(cid, user=HR_USER, db=self.db) if r["kind"] == "edit"])
+
+    def test_from_offer_on_only_the_email_changes(self):
+        for stage in ("offer", "hired"):
+            cid = self._cand(stage)
+            for change in ({"first_name": "Other"}, {"phone": "555-0111"}, {"role_id": "role-shared"},
+                           {"company": OTHER_ENT}, {"expected_start": "2027-02-01"}):
+                with self.assertRaises(HTTPException) as e:
+                    self._edit(cid, **change)
+                self.assertEqual(e.exception.status_code, 409, (stage, change))
+            self.assertIn("only the email", e.exception.detail)
+        cid = self._cand("offer", email="jane.typo@gmail.com")
+        c = self._stage(cid)
+        out = self._edit(cid, email="jane.doe@gmail.com", first_name=c.first_name)   # unchanged values pass
+        self.assertEqual(out["email"], "jane.doe@gmail.com")
+        self.assertEqual(self._stage(cid).first_name, c.first_name)
+
+
 class StageTests(PipelineCase):
     def _move(self, cid, stage):
         return hr.update_candidate(cid, hr.CandidateUpdate(stage=stage), user=HR_USER, db=self.db)
@@ -279,10 +321,10 @@ class StageTests(PipelineCase):
         self.assertEqual(none["answers"], [])
 
     def test_linking_a_role_moves_it_off_the_old_questionnaire_and_one_general(self):
-        # Questions carry what they check (Oct 14): a plain string is competence.
+        # Questions carry their section (Oct 14; any section since 12/08/2026): a plain string is competence.
         grouped = hi.create_template(hi.TemplateIn(name="G", questions=[{"q": "Start when?", "group": "availability"}, "Last role?",
-                                                                        {"q": "x", "group": "bogus"}]), user=HR_USER, db=self.db)
-        self.assertEqual([q["group"] for q in grouped["questions"]], ["availability", "competence", "competence"])
+                                                                        {"q": "x", "group": "s-own"}]), user=HR_USER, db=self.db)
+        self.assertEqual([q["group"] for q in grouped["questions"]], ["availability", "competence", "s-own"])
         q1 = hi.create_template(hi.TemplateIn(name="A", questions=["q"], role_ids=["role-analyst"], is_general=True),
                                 user=HR_USER, db=self.db)
         q2 = hi.create_template(hi.TemplateIn(name="B", questions=["q"], role_ids=["role-analyst"], is_general=True),
@@ -292,6 +334,41 @@ class StageTests(PipelineCase):
         t2 = self.db.query(models.HrInterviewTemplate).filter_by(id=q2["id"]).first()
         self.assertEqual((t1.role_ids, bool(t1.is_general)), ([], False))
         self.assertEqual((t2.role_ids, bool(t2.is_general)), (["role-analyst"], True))
+
+    def test_any_number_of_named_sections_and_questions_that_keep_their_ids(self):
+        # Neil, 12/08/2026: "as many sections and as many questions as I want".
+        body = [{"q": "Tell me about a hard customer", "group": "character"},
+                {"q": "Walk me through a move-in", "group": "s-ops", "groupLabel": "Site Operations"},
+                {"q": "How do you audit a unit?", "group": "s-ops", "groupLabel": "Site Operations"},
+                {"q": "Which software?", "group": "s-tools", "groupLabel": "Tools"}, {"q": "   ", "group": "s-empty"}]
+        t = hi.create_template(hi.TemplateIn(name="Site Manager", questions=body), user=HR_USER, db=self.db)
+        qs = t["questions"]
+        self.assertEqual([(q["group"], q["groupLabel"]) for q in qs], [
+            ("character", "Character"), ("s-ops", "Site Operations"), ("s-ops", "Site Operations"), ("s-tools", "Tools")])
+        # A save keeps each question's id; a renamed section renames every question in it.
+        again = [{**q, "groupLabel": "Operations" if q["group"] == "s-ops" else q["groupLabel"]} for q in qs]
+        t2 = hi.update_template(t["id"], hi.TemplateIn(name="Site Manager", questions=again), user=HR_USER, db=self.db)
+        self.assertEqual([q["id"] for q in t2["questions"]], [q["id"] for q in qs])
+        self.assertEqual({q["groupLabel"] for q in t2["questions"] if q["group"] == "s-ops"}, {"Operations"})
+        # An interview copies the section name, so a later rename leaves it alone.
+        self.db.query(models.HrInterviewTemplate).filter_by(id=t["id"]).update({"role_ids": ["role-analyst"]})
+        self.db.commit()
+        iv = self._schedule(self._cand("screening", role_id="role-analyst"))
+        self.assertEqual([a["groupLabel"] for a in iv["answers"]], ["Character", "Operations", "Operations", "Tools"])
+
+    def test_sections_and_questions_have_limits_and_older_ones_read_with_names(self):
+        with self.assertRaises(HTTPException):
+            hi.create_template(hi.TemplateIn(name="Too many", questions=[{"q": f"Q{i}", "group": f"s-{i}"} for i in range(21)]),
+                               user=HR_USER, db=self.db)
+        with self.assertRaises(HTTPException):
+            hi.create_template(hi.TemplateIn(name="Too many", questions=[f"Q{i}" for i in range(101)]), user=HR_USER, db=self.db)
+        with self.assertRaises(HTTPException):
+            hi.create_template(hi.TemplateIn(name="Bad", questions=[{"q": "x", "group": "<b>"}]), user=HR_USER, db=self.db)
+        self.db.add(models.HrInterviewTemplate(id="q-old", name="Old", questions=[{"id": "1", "q": "Why us?", "group": "availability"},
+                                                                                {"id": "2", "q": "No group"}]))
+        self.db.commit()
+        old = next(t for t in hi.list_templates(user=HR_USER, db=self.db) if t["id"] == "q-old")
+        self.assertEqual([q["groupLabel"] for q in old["questions"]], ["Availability", "Competence"])
 
     def test_another_round_from_offer_goes_back_to_interview(self):
         cid = self._cand("offer")
@@ -779,6 +856,54 @@ class DecisionTests(PipelineCase):
             self.db.query(models.NexusRole).delete()
             self.db.commit()
 
+    def _no_head_with_hr(self):
+        """Ops before 12/08/2026: no department head, so the HR contact got the final call."""
+        hr_contact = "hr.contact@greensglobal.com"
+        self.db.add(models.NexusEmployee(id="e-hrc", work_email=hr_contact, first_name="Cara", last_name="Hr",
+                                         company=ENT, status="active"))
+        self.db.query(models.HrEntity).filter_by(id=ENT).update({"hr_contact_email": hr_contact})
+        self.db.query(models.HrDepartment).filter_by(id="d-acct").update({"lead_email": ""})
+        self.db.commit()
+        self._end()
+        self.assertEqual(self._task().assignee_emails, [NEIL, hr_contact])
+        return hr_contact
+
+    def test_a_head_set_after_the_task_opened_takes_the_final_call_on_it(self):
+        # Neil, 12/08/2026: Denise's task still asked Charmi after Ops got its head.
+        hr_contact = self._no_head_with_hr()
+        out = hr.candidate_decision(self.cid, user=HR_USER, db=self.db)
+        self.assertEqual((out["noHead"], out["department"], out["companyId"]), (True, "Accounting", ENT))
+        hr.update_department(ENT, "d-acct", hr.DepartmentUpdate(lead_email=self.HEAD), user=HR_USER, db=self.db)
+        t = self._task()
+        self.assertEqual(t.assignee_emails, [NEIL, self.HEAD])         # the old final call comes off
+        self.assertIn("Hedy Lead makes the final call", t.description)
+        self.assertNotIn(hr_contact, t.assignee_emails)
+        bells = lambda: self.db.query(models.NexusNotification).filter(   # noqa: E731
+            models.NexusNotification.recipient == self.HEAD,
+            models.NexusNotification.title.like("Decide on %")).count()
+        self.assertEqual(bells(), 1)
+        out = hr.candidate_decision(self.cid, user=HR_USER, db=self.db)
+        self.assertEqual((out["decider"], out["noHead"]), (self.HEAD, False))
+        hr.update_department(ENT, "d-acct", hr.DepartmentUpdate(backup_email=NEIL), user=HR_USER, db=self.db)
+        self.assertEqual(bells(), 1)                                     # the same head: no second bell
+
+    def test_the_morning_pass_catches_a_head_set_any_other_way(self):
+        import hiring_decision as hd
+        self._no_head_with_hr()
+        self.db.query(models.HrDepartment).filter_by(id="d-acct").update({"lead_email": self.HEAD})
+        self.db.commit()
+        self.assertEqual(hd.run_daily(), 1)
+        self.assertEqual(self._task().assignee_emails, [NEIL, self.HEAD])
+        self.assertEqual(hd.run_daily(), 0)                              # idempotent
+
+    def test_a_decided_task_is_left_alone(self):
+        import hiring_decision as hd
+        self._no_head_with_hr()
+        self.db.query(models.HrCandidate).filter_by(id=self.cid).update({"decision": "hire"})
+        self.db.query(models.HrDepartment).filter_by(id="d-acct").update({"lead_email": self.HEAD})
+        self.db.commit()
+        self.assertEqual(hd.run_daily(), 0)
+
     def test_parse_vote(self):
         from hiring_decision import parse_vote
         for text, want in (("Yes - great", "yes"), ("yes.", "yes"), ("Hire", "yes"), ("\U0001F44D", "yes"),
@@ -793,6 +918,39 @@ class DecisionTests(PipelineCase):
         cand = self.db.query(models.HrCandidate).filter_by(id=c["id"]).one()
         task = self.db.query(models.Task).filter_by(id=cand.screen_task_id).one()
         self.assertEqual(task.assignee_emails, [self.HEAD, NEIL])
+
+
+class HiringSetupCheckTests(PipelineCase):
+    """Neil, 12/08/2026: "built properly, but not yet set up" - one list of
+    what hiring needs and does not have, by hiring's own rules."""
+
+    def _kinds(self, scope=None):
+        import hiring_readiness
+        return [(i["kind"], i["companyId"], i.get("department", ""), tuple(i.get("roles", [])))
+                for i in hiring_readiness.check(self.db, scope)]
+
+    def test_lists_a_department_with_no_head_an_offer_letter_and_questionnaires_then_clears(self):
+        self._cand("decision", role_id="role-analyst")
+        got = self._kinds()
+        self.assertIn(("department_head", ENT, "Accounting", ("Senior Analyst",)), got)
+        self.assertIn(("offer_letter", ENT, "", ()), got)
+        self.assertIn(("questionnaire", ENT, "", ("Senior Analyst",)), got)
+        self.assertNotIn("offer_letter", [k for k, c, *_ in got if c == OTHER_ENT])   # not hiring there
+        # Set up: a head for Accounting and a General questionnaire.
+        self.db.add(models.HrDepartment(id="d-acct", company_id=ENT, name="Accounting", lead_email=NEIL))
+        self.db.add(models.HrInterviewTemplate(id="q-gen", name="General", questions=[{"id": "1", "q": "Why us?"}], is_general=True))
+        self.db.commit()
+        got = self._kinds()
+        self.assertFalse([k for k in got if k[0] == "questionnaire" or (k[0] == "department_head" and k[1] == ENT)])
+        self.assertIn(("offer_letter", ENT, "", ()), got)
+
+    def test_a_shared_role_counts_only_where_it_is_in_use_and_reach_is_the_callers(self):
+        self.assertFalse([k for k in self._kinds() if k[3] == ("IT Support Associate",)])
+        self._cand("screening", role_id="role-shared", company=OTHER_ENT)
+        self.assertIn(("department_head", OTHER_ENT, "IT", ("IT Support Associate",)), self._kinds())
+        self.assertEqual({c for _, c, *_ in self._kinds([OTHER_ENT])}, {OTHER_ENT})
+        out = hr.hiring_setup_check(user=HR_USER, db=self.db)
+        self.assertTrue(out["items"])
 
 
 class HiringFixesTests(PipelineCase):
