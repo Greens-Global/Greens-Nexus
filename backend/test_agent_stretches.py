@@ -135,11 +135,17 @@ class AgentStretchTests(unittest.TestCase):
         self.assertEqual(row.id, "dev1:s1")
 
     def test_idle_past_the_alert_bells_the_manager_with_the_grant_once_and_never_the_backup(self):
-        self._clock_in(240)
-        for i, (a, b) in enumerate(((200, 170), (160, 140))):     # 30 + 20 = 50 minutes > 45
+        self._clock_in(300)
+        # 30 + 20 = 50 minutes > 45, both on ONE day: the day is the stretch's
+        # own, so a pair straddling midnight would be two days of 30 and 20
+        # (CI ran this at 02:55 UTC once). Shortly after midnight, use the
+        # last hour of yesterday instead.
+        midnight = self.now.replace(hour=0, minute=0, second=0, microsecond=0)
+        anchor = self.now if self.now - midnight >= timedelta(minutes=215) else midnight
+        for i, (a, b) in enumerate(((200, 170), (160, 140)) if anchor is self.now else ((60, 30), (25, 5))):
             self._post(stretches=[{"id": f"s{i}", "kind": "idle", "closed": True,
-                                   "started_at": _iso(self.now - timedelta(minutes=a)),
-                                   "ended_at": _iso(self.now - timedelta(minutes=b))}])
+                                   "started_at": _iso(anchor - timedelta(minutes=a)),
+                                   "ended_at": _iso(anchor - timedelta(minutes=b))}])
         bells = self.db.query(models.NexusNotification).all()
         self.assertEqual([b.recipient for b in bells], [MGR])
         self.assertIn("50 minutes", bells[0].body)
