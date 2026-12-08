@@ -31,6 +31,7 @@ extraResources:
 asarUnpack:
   - node_modules/active-win/**
   - src/inputsink.ps1
+  - src/siteprobe.ps1
 
 # Windows — per-machine MSI, for deployment as a MANAGED company application via
 # Intune (or another MDM). A per-machine MSI installs under Program Files and can
