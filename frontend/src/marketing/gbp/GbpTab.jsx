@@ -31,11 +31,13 @@ function ConnectedReputation({ canReply, reloadKey }) {
   const [filter, setFilter] = useState('no')
   const [query, setQuery] = useState('')
   const listRef = useRef(null)
-  const reviews = useMemo(() => (feed.reviews || []).filter((r) => {
-    const day = String(r.date || '').slice(0, 10)
-    return (!property || property === ALL_PROPERTIES || r.facility === property)
-      && (!liveRange || (day >= liveRange.start && day <= liveRange.end))
-  }), [feed.reviews, property, liveRange])
+  // The picked Location only. The dates are the overview's to apply
+  // (12/08/2026): its rating and review count are every review UP TO the
+  // range's end, so cutting the reviews to the range here made "5.0 stars
+  // from 2 reviews" out of a 30-day window and 0 for most single properties.
+  const reviews = useMemo(() => (feed.reviews || []).filter((r) => (
+    !property || property === ALL_PROPERTIES || r.facility === property
+  )), [feed.reviews, property])
   const charts = !feed.loading && reviews.length > 0
   const locationNames = useMemo(() => [...new Set(reviews.map((r) => r.facility))], [reviews])
 
@@ -66,7 +68,7 @@ function ConnectedReputation({ canReply, reloadKey }) {
         </Notice>
       )}
       {charts && (
-        <ReputationOverview reviews={reviews} locationNames={locationNames} activeWord={query.trim()} onSelectWord={pickWord} onPickReview={pickReview} />
+        <ReputationOverview reviews={reviews} range={liveRange} locationNames={locationNames} activeWord={query.trim()} onSelectWord={pickWord} onPickReview={pickReview} />
       )}
       <div ref={listRef}>
         <GoogleReviewsPanel canReply={canReply} reloadKey={reloadKey} showStats={!charts && !feed.loading}

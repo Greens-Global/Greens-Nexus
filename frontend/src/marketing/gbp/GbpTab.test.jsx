@@ -176,6 +176,35 @@ describe('GbpTab', () => {
     expect(screen.getByLabelText('Search reviews').value).toBe('gate');
   });
 
+  it('with one property and the last 30 days picked, the rating still counts every review up to then', async () => {
+    // 12/08/2026: the charts were handed only the range's reviews, so "5.0 stars
+    // from 2 reviews" was a 30-day window and most single properties read 0.
+    api.getGbpStatus.mockResolvedValue(connected);
+    const today = new Date().toISOString().slice(0, 10);
+    const scope = {
+      shared: true, group: '', groups: [], onGroupChange: () => {},
+      property: 'Greens Storage Fresno', properties: ['Greens Storage Fresno', 'Greens Storage Clovis'], onPropertyChange: () => {},
+      liveRange: { start: `${thisMonth}-01`, end: today }, onLiveRangeChange: () => {},
+    };
+    render(
+      <MarketingScope.Provider value={scope}>
+        <GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />
+      </MarketingScope.Provider>,
+    );
+    expect(await screen.findByRole('button', { name: '3.5 stars' })).toBeTruthy();       // 2024's two reviews too
+    expect(screen.getByRole('button', { name: '4 reviews' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '2 new in these dates' })).toBeTruthy();    // only this month's
+    expect(screen.getByRole('button', { name: '2 waiting for a reply' })).toBeTruthy();
+  });
+
+  it('sorts the review list by stars on the server', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    fireEvent.change(await screen.findByLabelText('Sort reviews'), { target: { value: 'lowest' } });
+    await waitFor(() => expect(api.getGbpReviews).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'lowest', offset: 0 })));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Newest First', 'Oldest First', 'Highest Rating', 'Lowest Rating']);
+  });
+
   it('the review sentence opens its sheet, and a waiting review picked there is shown in the list', async () => {
     api.getGbpStatus.mockResolvedValue(connected);
     render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);

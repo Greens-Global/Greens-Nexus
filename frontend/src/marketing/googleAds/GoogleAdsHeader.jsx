@@ -1,11 +1,16 @@
+import { Download } from 'lucide-react'
 import MarketingTabBar from '../shared/MarketingTabBar'
 import FilterRow from '../shared/FilterRow'
+import MoreMenu from '../shared/MoreMenu'
 import { FS } from '../../lib/typeScale'
 import { useMoney } from './format'
 import { C } from '../theme'
 
 // Ad Performance's top: the module's tabs, the one filter row (Neil,
-// 12/04/2026: compact, no title block), and the budget as one quiet line.
+// 12/04/2026: compact, no title block) and ONE quiet line under it - where
+// the figures come from, then the budget. The row carries the page's one
+// standing button (`actions`, Check Against Google) and "..." for the rest
+// (`moreItems`, then Download Report).
 export default function GoogleAdsHeader({
   range,
   onRangeChange,
@@ -20,6 +25,9 @@ export default function GoogleAdsHeader({
   // Editors only (the Marketing editor grant saves budgets); absent = no button.
   onSetBudget,
   dates,
+  actions = null,
+  moreItems = [],
+  syncNote = null,
 }) {
   const money = useMoney()
   const pct = monthlyBudget > 0 ? (monthSpend / monthlyBudget) * 100 : 0
@@ -29,9 +37,10 @@ export default function GoogleAdsHeader({
     <div style={{ marginBottom: 20 }}>
       <MarketingTabBar active="google-ads" onNavigate={onNavigate} />
       <FilterRow property={property} properties={properties} onPropertyChange={onPropertyChange} onCompare={onCompare}
-        range={range} onRangeChange={onRangeChange} dates={dates} onDownload={onDownload}
+        range={range} onRangeChange={onRangeChange} dates={dates}
         note={(
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginTop: 10 }}>
+            {syncNote && <span style={{ fontSize: FS.body, color: C.gray500 }}>{syncNote}</span>}
             {monthlyBudget > 0 ? (
               <span style={{ fontSize: FS.body, color: C.gray500 }}>
                 Monthly budget {money(monthlyBudget, 0)} -{' '}
@@ -48,7 +57,10 @@ export default function GoogleAdsHeader({
             )}
           </div>
         )}
-      />
+      >
+        {actions}
+        <MoreMenu items={[...moreItems, onDownload && { key: 'download', label: 'Download Report', Icon: Download, onClick: onDownload }]} />
+      </FilterRow>
     </div>
   )
 }

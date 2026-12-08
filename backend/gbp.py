@@ -417,9 +417,17 @@ def review_dict(r: models.MarketingReview, loc_titles: dict, names: dict) -> dic
     }
 
 
+# The review list's orders (12/08/2026: "sort the reviews by amount of
+# stars"). Every order ends newest first, so equal stars keep their dates.
+REVIEW_SORTS = ("newest", "oldest", "highest", "lowest")
+
+
 def list_reviews(db: Session, *, replied: str = "", location_id: str = "", search: str = "",
-                 limit: int = 200, offset: int = 0, hide: list | None = None, only: list | None = None) -> dict:
-    """Newest first. replied = "yes" | "no" | "" (all) - the Replied /
+                 limit: int = 200, offset: int = 0, hide: list | None = None, only: list | None = None,
+                 sort: str = "newest") -> dict:
+    """Newest first unless `sort` says otherwise (REVIEW_SORTS; anything
+    else reads as newest). The order is the server's, across every page -
+    never a sort of the loaded page alone. replied = "yes" | "no" | "" (all) - the Replied /
     Unreplied split Neil asked for. `search` matches the review, the
     reviewer and the reply across EVERY review, not just a loaded page.
     An excluded location's reviews are listed only when it is asked for.
@@ -441,7 +449,13 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
     elif replied == "no":
         q = q.filter((models.MarketingReview.reply_text == "") | (models.MarketingReview.reply_text.is_(None)))
     total = q.count()
-    rows = q.order_by(models.MarketingReview.reviewed_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 500)).all()
+    R = models.MarketingReview
+    order = {
+        "oldest": [R.reviewed_at.asc()],
+        "highest": [R.rating.desc(), R.reviewed_at.desc()],
+        "lowest": [R.rating.asc(), R.reviewed_at.desc()],
+    }.get(sort, [R.reviewed_at.desc()])
+    rows = q.order_by(*order, R.id).offset(max(0, offset)).limit(min(max(1, limit), 500)).all()
     titles = place_names(db)
     names = _names(db, {r.replied_by for r in rows})
     counts = {

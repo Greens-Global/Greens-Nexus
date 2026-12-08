@@ -203,6 +203,13 @@ function ReviewItem({ review, location, canReply, onChange }) {
   )
 }
 
+const SORTS = [
+  { key: 'newest', label: 'Newest First' },
+  { key: 'oldest', label: 'Oldest First' },
+  { key: 'highest', label: 'Highest Rating' },
+  { key: 'lowest', label: 'Lowest Rating' },
+]
+
 // Real Google reviews (marketing_reviews, synced from Google) with the
 // Replied / Unreplied split, reply / edit / delete, and the record of who
 // in Nexus did each - Google itself shows every reply as the owner's.
@@ -220,6 +227,8 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
   const { group, groups, property } = useMarketingScope()
   const facility = property && property !== ALL_PROPERTIES ? property : ''
   const [search, setSearch] = useState(query.trim())
+  // By date or by stars (12/08/2026); the server orders every page.
+  const [sort, setSort] = useState('newest')
   const [data, setData] = useState({ total: 0, counts: { all: 0, unreplied: 0, replied: 0 }, reviews: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -239,7 +248,7 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     try {
       const [locs, page] = await Promise.all([
         api.getGbpLocations(),
-        api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: 0, group, facility }),
+        api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: 0, group, facility, sort }),
       ])
       if (mine !== seq.current) return   // a newer filter or search is on its way
       setLocations(locs || [])
@@ -249,14 +258,14 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     } finally {
       if (mine === seq.current) setLoading(false)
     }
-  }, [filter, facility, search, group])
+  }, [filter, facility, search, group, sort])
 
   useEffect(() => { load() }, [load, reloadKey])
 
   async function loadMore() {
     setLoadingMore(true)
     try {
-      const page = await api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: data.reviews.length, group, facility })
+      const page = await api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: data.reviews.length, group, facility, sort })
       setData((d) => ({ ...page, reviews: [...d.reviews, ...page.reviews] }))
     } catch (e) {
       setError(errorText(e))
@@ -321,6 +330,10 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
             })}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort reviews"
+                    style={{ ...btn, cursor: 'pointer', fontSize: 12, color: C.gray700 }}>
+              {SORTS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select>
             <label style={{ ...btn, cursor: 'text' }}>
               <Search size={12} />
               <input className="nx-inline-edit" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search reviews" aria-label="Search reviews"

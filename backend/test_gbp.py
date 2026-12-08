@@ -376,6 +376,21 @@ class ReplyTests(_Case):
         self.assertEqual([x["reviewer"] for x in out["reviews"]], ["Customer 2", "Customer 1"])   # newest first
         self.assertEqual([x["reply"] for x in gbp.list_reviews(self.db, replied="yes")["reviews"]], ["Thanks!"])
 
+    def test_sort_by_stars_and_date(self):
+        R = models.MarketingReview
+        for n, rating in {1: 5, 2: 1, 3: 5}.items():
+            self.db.query(R).filter(R.external_id.endswith(f"/r{n}")).update({R.rating: rating}, synchronize_session=False)
+        self.db.commit()
+        self.assertEqual([self._row(n).rating for n in (1, 2, 3)], [5, 1, 5])
+
+        def who(sort):
+            return [x["reviewer"] for x in gbp.list_reviews(self.db, sort=sort)["reviews"]]
+        self.assertEqual(who("newest"), ["Customer 3", "Customer 2", "Customer 1"])
+        self.assertEqual(who("oldest"), ["Customer 1", "Customer 2", "Customer 3"])
+        self.assertEqual(who("highest"), ["Customer 3", "Customer 1", "Customer 2"])   # equal stars: newest first
+        self.assertEqual(who("lowest"), ["Customer 2", "Customer 3", "Customer 1"])
+        self.assertEqual(who("sideways"), who("newest"))                             # unknown = newest
+
     def test_search_reaches_every_review_and_reply(self):
         def who(**kw):
             return [x["reviewer"] for x in gbp.list_reviews(self.db, **kw)["reviews"]]
