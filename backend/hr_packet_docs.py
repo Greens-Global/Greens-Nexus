@@ -850,8 +850,7 @@ def plan(db: Session, setting: HrPacketSetting, *, ctx: dict, overrides: dict, p
     """The packet as it would go out: its documents (with what is still
     unfilled in each), the signing order with real names, the verifier, and
     every problem. Writes nothing."""
-    ids = list(setting.doc_template_ids or [])
-    ids += [t for t in (extra_template_ids or []) if t and t not in ids]
+    ids = _whole_packet(setting, extra_template_ids)
     snaps, snap_problems = load_snaps(db, ids)
     snaps = with_sources(setting, signed_snaps(setting, snaps))
     problems = config_problems(db, setting, snaps, snap_problems)
@@ -2111,9 +2110,7 @@ class FormView:
 def form_view(db: Session, setting: Optional[HrPacketSetting], template_ids: Optional[list] = None) -> FormView:
     if setting is None:
         return FormView(None, [])
-    ids = list(setting.doc_template_ids or [])
-    ids += [t for t in (template_ids or []) if t and t not in ids]
-    snaps, _ = load_snaps(db, ids)
+    snaps, _ = load_snaps(db, _whole_packet(setting, template_ids))
     return FormView(setting, snaps)
 
 
@@ -2230,6 +2227,17 @@ def role_doc_applies(r: dict, country: str = "", region: str = "") -> bool:
     rc, rr = str(r.get("country") or "").upper(), str(r.get("region") or "").upper()
     c, g = (country or "").upper(), (region or "").upper()
     return not rc or not c or (rc == c and (not rr or not g or rr == g))
+
+
+def _whole_packet(setting, given: Optional[list]) -> list:
+    """The documents a packet prints for ONE person. A list a caller gives is
+    template_ids_for's - the packet's own documents with the team's and the
+    role's filled in - and it is the whole packet: a document the role
+    REPLACED is not in it and must not come back from the packet's own list
+    (it did until 12/08/2026 - the hire signed the standard NDA and the
+    role's). No list = the packet's own documents."""
+    ids = given if given is not None else (setting.doc_template_ids or [])
+    return list(dict.fromkeys(t for t in ids if t))
 
 
 def with_role_docs(ids: list, role_docs, country: str = "", region: str = "") -> list:
