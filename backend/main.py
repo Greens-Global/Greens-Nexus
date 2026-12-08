@@ -1727,6 +1727,14 @@ def _run_migrations():
             "ALTER TABLE requisitions ADD COLUMN vendor_id VARCHAR DEFAULT ''",
             "ALTER TABLE requisitions ADD COLUMN property_asset_id VARCHAR DEFAULT ''",
             "ALTER TABLE requisitions ADD COLUMN property_name VARCHAR DEFAULT ''",
+            # Desktop agent: sites, idle and unusual-activity stretches (Neil, 12/07/2026).
+            # models.MonitoringPolicy, models.AgentStretch.
+            "ALTER TABLE monitoring_policy ADD COLUMN track_sites INTEGER DEFAULT 1",
+            "ALTER TABLE monitoring_policy ADD COLUMN idle_prompt_min INTEGER DEFAULT 10",
+            "ALTER TABLE monitoring_policy ADD COLUMN idle_alert_min INTEGER DEFAULT 45",
+            "ALTER TABLE monitoring_policy ADD COLUMN unusual_alert_min INTEGER DEFAULT 30",
+            "ALTER TABLE agent_activity ADD COLUMN task_id VARCHAR DEFAULT ''",
+            "ALTER TABLE task_projects ADD COLUMN billed_to VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4165,6 +4173,16 @@ def _run_migrations():
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
         # Marketing location groups (Neil, 12/04/2026): new table.
         "ALTER TABLE marketing_location_groups ENABLE ROW LEVEL SECURITY",
+        # Desktop agent: sites, idle and unusual-activity stretches (Neil,
+        # 12/07/2026). models.MonitoringPolicy, models.AgentStretch (new table).
+        "ALTER TABLE monitoring_policy ADD COLUMN IF NOT EXISTS track_sites INTEGER DEFAULT 1",
+        "ALTER TABLE monitoring_policy ADD COLUMN IF NOT EXISTS idle_prompt_min INTEGER DEFAULT 10",
+        "ALTER TABLE monitoring_policy ADD COLUMN IF NOT EXISTS idle_alert_min INTEGER DEFAULT 45",
+        "ALTER TABLE monitoring_policy ADD COLUMN IF NOT EXISTS unusual_alert_min INTEGER DEFAULT 30",
+        "ALTER TABLE agent_stretches ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE agent_activity ADD COLUMN IF NOT EXISTS task_id VARCHAR DEFAULT ''",
+        "ALTER TABLE task_projects ADD COLUMN IF NOT EXISTS billed_to VARCHAR DEFAULT ''",
+        "ALTER TABLE app_rating_companies ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

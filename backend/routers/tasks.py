@@ -5229,6 +5229,91 @@ def my_running_timer(user: dict = Depends(get_current_user), db: Session = Depen
     return {"entry": time_entry_to_dict(e), "task": task_to_dict(t) if t else None}
 
 
+@router.get("/time/report")
+def time_on_tasks(start: str = "", end: str = "", user: dict = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """Time on Tasks (Neil, 12/07/2026): the timers and typed-in minutes over
+    [start, end] by project, by who the project is billed to, and by person
+    - with each person's clocked minutes and the part of them on no task.
+    You see yourself; a Manager and above sees the people their team scope
+    already shows them on the Time Sheets (timeclock._visible_emails). A
+    project the caller could not open is named "A private project"."""
+    from routers.timeclock import _day_summaries, _visible_emails
+    from datetime import date as _date
+    today = task_automation.business_today()
+    try:
+        d1 = _date.fromisoformat(end[:10]) if end else today
+        d0 = _date.fromisoformat(start[:10]) if start else d1 - timedelta(days=6)
+    except ValueError:
+        raise HTTPException(422, "Dates are YYYY-MM-DD")
+    if d0 > d1 or (d1 - d0).days > 92:
+        raise HTTPException(422, "Pick a range of 93 days or less")
+    me = (user["email"] or "").lower()
+    scope = _visible_emails(db, user) if int(user.get("level") or 0) >= 3 else {me}
+    q = db.query(models.TaskTimeEntry).filter(
+        models.TaskTimeEntry.ended_at != "",
+        models.TaskTimeEntry.started_at >= d0.isoformat(),
+        models.TaskTimeEntry.started_at < (d1 + timedelta(days=1)).isoformat())
+    if scope is not None:
+        q = q.filter(models.TaskTimeEntry.person_email.in_(list(scope)))
+    entries = q.all()
+    tasks = {t.id: t for t in (db.query(models.Task).execution_options(include_deleted=True)
+             .filter(models.Task.id.in_({e.task_id for e in entries})).all() if entries else [])}
+    pids = {(t.project_id or "") for t in tasks.values()}
+    projects = {p.id: p for p in db.query(models.TaskProject).filter(models.TaskProject.id.in_(pids)).all()} if pids else {}
+    names = {(e.work_email or "").lower(): f"{e.first_name or ''} {e.last_name or ''}".strip()
+             for e in db.query(models.NexusEmployee).all() if e.work_email}
+
+    def _may_name(p) -> bool:
+        return (int(user.get("level") or 0) >= 4 or (p.access_level or "org") == "org"
+                or me == (p.owner_email or "").lower() or me in [x.lower() for x in (p.member_emails or [])])
+
+    by_project, by_billed, by_person = {}, {}, {}
+    for e in entries:
+        t = tasks.get(e.task_id)
+        p = projects.get((t.project_id or "") if t else "")
+        pid = p.id if p else ""
+        label = (p.name if _may_name(p) else "A private project") if p else "No project"
+        billed = ((p.billed_to or "") if p and _may_name(p) else "") or "Not billed"
+        mins = int(e.minutes or 0)
+        row = by_project.setdefault(pid, {"projectId": pid, "name": label, "billedTo": billed, "minutes": 0, "billableMinutes": 0})
+        row["minutes"] += mins
+        if e.billable:
+            row["billableMinutes"] += mins
+        by_billed[billed] = by_billed.get(billed, 0) + mins
+        pr = by_person.setdefault(e.person_email, {"email": e.person_email, "name": names.get(e.person_email, e.person_email),
+                                                   "taskMinutes": 0, "clockMinutes": 0})
+        pr["taskMinutes"] += mins
+    # What the clock says for the same people and days, so "on the clock but
+    # on no task" is a figure, not a guess.
+    people = set(by_person) | ({me} if scope is None or me in scope else set())
+    if scope is not None:
+        people |= set(scope)
+    if people:
+        punches = (db.query(models.TimePunch)
+                   .filter(models.TimePunch.employee_email.in_(list(people)), models.TimePunch.voided == 0,
+                           models.TimePunch.local_date >= d0.isoformat(), models.TimePunch.local_date <= d1.isoformat())
+                   .order_by(models.TimePunch.at).all())
+        per = {}
+        for pu in punches:
+            per.setdefault(pu.employee_email, []).append(pu)
+        for em, rows in per.items():
+            worked = sum(int(v.get("workedMin") or 0) for v in _day_summaries(rows).values())
+            if worked <= 0:
+                continue
+            pr = by_person.setdefault(em, {"email": em, "name": names.get(em, em), "taskMinutes": 0, "clockMinutes": 0})
+            pr["clockMinutes"] = worked
+    for pr in by_person.values():
+        pr["noTaskMinutes"] = max(0, pr["clockMinutes"] - pr["taskMinutes"]) if pr["clockMinutes"] else 0
+    return {
+        "start": d0.isoformat(), "end": d1.isoformat(),
+        "totalMinutes": sum(r["minutes"] for r in by_project.values()),
+        "byProject": sorted(by_project.values(), key=lambda r: -r["minutes"]),
+        "byBilledTo": [{"billedTo": k, "minutes": v} for k, v in sorted(by_billed.items(), key=lambda x: -x[1])],
+        "byPerson": sorted(by_person.values(), key=lambda r: (-(r["taskMinutes"] + r["clockMinutes"]), r["name"])),
+    }
+
+
 @router.get("/time/mine")
 def my_time_entries(from_: str = Query("", alias="from"), to: str = "",
                     user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -5331,7 +5416,21 @@ def start_timer(task_id: str, user: dict = Depends(get_current_user), db: Sessio
     db.refresh(e)
     if stopped and stopped["task"]:
         fire_task_event(stopped["task"]["id"], "updated")
-    return {"entry": time_entry_to_dict(e), "task": task_to_dict(t), "stopped": stopped}
+    return {"entry": time_entry_to_dict(e), "task": task_to_dict(t), "stopped": stopped,
+            "clockedIn": _clocked_in(db, me)}
+
+
+def _clocked_in(db: Session, email: str) -> Optional[bool]:
+    """Is the person clocked in? A timer runs on the shift (Neil, 12/07/2026):
+    the screen asks them to clock in when this is False; None = they keep no
+    time clock (time-tracking exempt), so nothing is asked."""
+    try:
+        from routers.timeclock import _punch_state, is_time_tracking_exempt
+        if is_time_tracking_exempt(db, email):
+            return None
+        return bool(_punch_state(db, email)[0])
+    except Exception:   # noqa: BLE001 - a hint, never a reason to fail the start
+        return None
 
 
 @router.patch("/time/{entry_id}")

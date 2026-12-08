@@ -87,8 +87,17 @@ const MON_TOGGLES = [
   ['enabled',      'Monitoring enabled',       'Master switch - turns disclosed monitoring on for everyone clocked in.'],
   ['trackScreens', 'Capture screens',          'Periodic screenshots of the shared work screen while the person is clocked in.'],
   ['trackWindows', 'Track apps and windows',   'Records which app or window is active - titles only, not their contents.'],
+  ['trackSites',   'Track websites',           'The desktop agent notes which website is open in a browser - the site name only, never the page, a search or what is on it.'],
   ['trackInput',   'Track activity level',     'Overall activity level - never keystrokes.'],
   ['randomize',    'Randomize capture timing', 'Jitter each interval by ±25% so the exact capture moment can’t be predicted.'],
+];
+
+// Idle and unusual-activity minutes (Neil, 12/07/2026; backend agent_stretches.py).
+// 0 turns that one off; otherwise 5 to 480. None of them ever changes hours.
+const MON_MINUTES = [
+  ['idlePromptMin',   'Idle prompt',             'The desktop agent shows a quiet "No activity" note after this many idle minutes. 0 = no note.', 10],
+  ['idleAlertMin',    'Idle alert',              'One bell to the manager (if they can see monitoring) once a day\'s idle passes this. Hours never change.', 45],
+  ['unusualAlertMin', 'Unusual activity alert',  'Monitoring Alerts lists input on a machine-regular beat (a mouse jiggler) that lasts this long.', 30],
 ];
 
 // Compact on/off switch matching the inline-style idiom used across the portal.
@@ -530,6 +539,10 @@ export function MonitoringPolicy({ companyId }) {
         track_screens:   !!policy.trackScreens,
         track_windows:   !!policy.trackWindows,
         track_input:     !!policy.trackInput,
+        track_sites:     !!policy.trackSites,
+        idle_prompt_min:   Number(policy.idlePromptMin) || 0,
+        idle_alert_min:    Number(policy.idleAlertMin) || 0,
+        unusual_alert_min: Number(policy.unusualAlertMin) || 0,
       });
       setPolicy(saved);
       setPolicyMsg({ ok: true, text: 'Monitoring policy saved.' });
@@ -542,8 +555,8 @@ export function MonitoringPolicy({ companyId }) {
   return (
     <div>
       <p style={{ margin: '0 0 14px', fontSize: 12, color: 'var(--muted)', lineHeight: 1.55 }}>
-        Sets what Nexus records while this company's people are clocked in. Capture runs in the browser (Chrome screen sharing) -
-        there’s no separate app to install. Employees see this notice and acknowledge it the first time they clock in
+        Sets what Nexus records while this company's people are clocked in, through the desktop agent on company
+        computers or the browser's screen share. Employees see this notice and acknowledge it the first time they clock in
         each day. Changes take effect the next time someone starts a session.
       </p>
       {policy === null ? (
@@ -572,6 +585,19 @@ export function MonitoringPolicy({ companyId }) {
               style={{ width: 88, fontSize: 13, textAlign: 'center', flexShrink: 0 }} />
             <span style={{ fontSize: 12, color: 'var(--muted)', flexShrink: 0 }}>min</span>
           </div>
+          {MON_MINUTES.map(([key, label, help, dflt]) => (
+            <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{label}</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{help}</div>
+              </div>
+              <input className="form-input" type="number" min={0} max={480} aria-label={label}
+                value={policy[key] ?? dflt}
+                onChange={e => setPolicy(p => ({ ...p, [key]: e.target.value }))}
+                style={{ width: 88, fontSize: 13, textAlign: 'center', flexShrink: 0 }} />
+              <span style={{ fontSize: 12, color: 'var(--muted)', flexShrink: 0 }}>min</span>
+            </div>
+          ))}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
           <button className="primary-btn" onClick={savePolicy} disabled={savingPolicy}

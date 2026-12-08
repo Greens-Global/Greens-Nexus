@@ -75,9 +75,12 @@ DATA_CATEGORIES = [
     {"key": "monitoring", "label": "Work monitoring",
      "cpra": "Internet or other electronic network activity information", "sensitive": False,
      "examples": "Only on a company-managed computer running the desktop agent, and only while you are "
-                 "clocked in: periodic screenshots, the active application and window title, and an "
-                 "overall active or idle level (never what you type). A manager may also open a live "
-                 "view of the screen while you are clocked in.",
+                 "clocked in: periodic screenshots, the active application and window title, the name "
+                 "of the website open in a browser (the site only - never the page, a search or what is "
+                 "on it), an overall active or idle level, idle stretches, and a check for input that "
+                 "repeats on a machine-regular beat (never what you type or where the pointer goes). A "
+                 "manager may also open a live view of the screen while you are clocked in. You can see "
+                 "your own activity and screenshots in Workday > My Activity.",
      "purpose": "Verifying worked time and supporting performance review.",
      "retention": "Screenshots and activity records are deleted after {shot_days} days."},
     {"key": "activity", "label": "Sign-in, device and usage records",
@@ -497,8 +500,11 @@ def notice(env=None, viewer: dict | None = None) -> dict:
             "consent in it, and only while you are clocked in; you can withdraw that consent in the app.",
             "Work monitoring: on a company-managed computer running the desktop agent, and only while you "
             "are clocked in, Nexus may take periodic screenshots, record the active application and window "
-            "title, and measure an overall active or idle level. It never records what you type. A "
-            "manager may open a live view of the screen during that time. You are told about this and "
+            "title and the name of the website open in a browser (the site only, never the page or a "
+            "search), measure an overall active or idle level and note idle stretches, and check for "
+            "input that repeats on a machine-regular beat. It never records what you type. Idle time "
+            "never changes your hours. You can see your own activity and screenshots in Workday > My "
+            "Activity. A manager may open a live view of the screen during that time. You are told about this and "
             "asked to accept it at sign-in. Monitoring data is visible to your manager and HR for time "
             "verification, performance and payroll.",
         ]},

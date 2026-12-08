@@ -83,6 +83,42 @@ export default function TimeSheetView({ onOpen }) {
               ))}
             </div>
           ))}
+      <TimeOnTasks from={from} to={to} refresh={runningTimer?.entry?.id} />
     </div>
+  );
+}
+
+// Time on Tasks (Neil, 12/07/2026): the same week by who it is billed to, by
+// project, and by person with their clocked hours beside it - "on the clock,
+// on no task" is a figure. You see yourself; a manager sees the people their
+// Time Sheets already show them (GET /tasks/time/report). Plain rows, no tiles.
+export function TimeOnTasks({ from, to, refresh }) {
+  const [rep, setRep] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.getTimeOnTasks(from, to).then((r) => { if (alive) setRep(r); }).catch(() => { if (alive) setRep(false); });
+    return () => { alive = false; };
+  }, [from, to, refresh]);
+  if (!rep || !((rep.byProject || []).length || (rep.byPerson || []).length)) return null;
+  const row = (key, left, right, sub) => (
+    <div key={key} style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '7px 0', borderTop: `1px solid ${NX.border}`, fontSize: 13 }}>
+      <span style={{ flex: 1, minWidth: 0, color: NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{left}</span>
+      {sub && <span style={{ color: NX.dim, flexShrink: 0 }}>{sub}</span>}
+      <span style={{ fontWeight: 700, color: NX.ink, fontVariantNumeric: 'tabular-nums', minWidth: 64, textAlign: 'right' }}>{right}</span>
+    </div>
+  );
+  const head = (t) => <h3 style={{ margin: '18px 0 4px', fontSize: 15, fontWeight: 700, color: NX.ink }}>{t}</h3>;
+  return (
+    <section style={{ marginTop: 22 }} aria-label="Time on Tasks">
+      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: NX.ink }}>Time on Tasks</h2>
+      <p style={{ margin: '4px 0 0', fontSize: 13, color: NX.dim }}>
+        {fmtMinutes(rep.totalMinutes)} on tasks this week{(rep.byPerson || []).length > 1 ? ` across ${rep.byPerson.length} people` : ''}.
+      </p>
+      {(rep.byBilledTo || []).length > 0 && <>{head('By billed to')}{rep.byBilledTo.map((b) => row(b.billedTo, b.billedTo, fmtMinutes(b.minutes)))}</>}
+      {(rep.byProject || []).length > 0 && <>{head('By project')}{rep.byProject.map((p) => row(p.projectId || p.name, p.name, fmtMinutes(p.minutes),
+        p.billableMinutes ? `${fmtMinutes(p.billableMinutes)} billable` : ''))}</>}
+      {(rep.byPerson || []).length > 0 && <>{head('By person')}{rep.byPerson.map((p) => row(p.email, p.name, fmtMinutes(p.taskMinutes),
+        p.clockMinutes ? `${fmtMinutes(p.clockMinutes)} on the clock, ${fmtMinutes(p.noTaskMinutes)} on no task` : 'no clock time'))}</>}
+    </section>
   );
 }

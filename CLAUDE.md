@@ -1479,6 +1479,21 @@ keep the diff minimal.
   The screen and the email are built by the same `build_report` - never add a
   second calculation path.
 
+- **Desktop agent sites, stretches and Time on Tasks (Neil, 12/07/2026, the
+  Time Doctor gap review, plan https://claude.ai/artifact/29Mux9RpQUq2VsJk9QNJX5).**
+  No browser extension: the agent reads the address bar itself
+  (`desktop-agent/src/siteprobe.ps1` UI Automation, a Mac's own answer) and
+  keeps the HOSTNAME only - `agent_stretches.clean_host` on the server too;
+  policy `track_sites`. `agent_stretches.py` keeps idle / unusual (machine-
+  regular input or pointer-only twitches on one window - rules, no AI) /
+  offline stretches, upserted per agent id, only on a live shift, clipped to
+  the clock-in. NOTHING changes a punch or a Time Sheet: idle rings ONE bell a
+  day to the manager / backup manager only if they may already see monitoring
+  (Employee Tracking grant or Administrator), and flags stand in Monitoring
+  Alerts. Workday > My Activity is the person's own data (`/timeclock/my-activity`,
+  no grant, read-only). Ratings layer per company (`app_rating_companies`).
+  A task timer stops at clock-out; Time on Tasks is `GET /tasks/time/report`
+  (projects' `billed_to`). Work patterns in the Scorecard are `work_patterns.py`.
 - **Shifts (Oct 14-15 2026, PRs #589-#594, plan https://claude.ai/artifact/1cU9Zec3fXwyWUrEEAadbN).**
   ONE expected-start / Late rule: `backend/shift_expect.py` (earliest live
   placement for the day - a weather-cancelled day is none, never the preset;

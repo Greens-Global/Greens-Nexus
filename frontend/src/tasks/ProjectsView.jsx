@@ -26,7 +26,7 @@ import { dialog } from '../ui/dialog';
 const EMPTY_FORM = {
   name: '', description: '', color: NX.blue, icon: '', ownerId: null,
   portfolioId: '', accessLevel: 'restricted', status: 'not_started',
-  startOn: '', dueOn: '', archived: false, customFieldValues: {}, timeTracking: '',
+  startOn: '', dueOn: '', archived: false, customFieldValues: {}, timeTracking: '', billedTo: '',
 };
 
 const VISIBILITY_OPTS = [
@@ -985,6 +985,18 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
           <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>
             Shows the Time and Actual columns, each task's Time Tracking, and Estimated Time when creating a task.
             Off hides them; time already entered on a task still shows on that task.
+          </div>
+        </div>
+
+        {/* Billed To (Neil, 12/07/2026): who this project's time is for - a
+            Greens entity, a property or an outside client. My Tasks > Time
+            totals the week by it. */}
+        <div>
+          <label style={label}>Billed To</label>
+          <input value={form.billedTo || ''} onChange={(e) => set({ billedTo: e.target.value })} maxLength={120}
+            aria-label="Billed To" placeholder="An entity, property or client" style={inputStyle} />
+          <div style={{ fontSize: 12, color: NX.faint, marginTop: 4 }}>
+            Time on this project's tasks is totaled under this name in My Tasks &gt; Time. Leave it blank when nobody is billed.
           </div>
         </div>
 

@@ -31,6 +31,7 @@ import { setPendingOpen } from '../lib/pendingOpen';
 import FormsTile from '../forms/FormsTile';
 import { offlineRead } from '../lib/offline/read';
 import MyWorkTile, { useMyMaintenanceWork } from '../maintenance/MyWorkTile';
+import MyActivityTile from '../components/MyActivity';
 
 // My HR - employee self-service. Shows ONLY the signed-in person's own record:
 // profile (with self-service contact edits), hours graph, equipment, sealed
@@ -523,6 +524,8 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
             <PurchaseRequestTile onOpen={onOpenPurchase || (() => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'myhr', sub: 'purchase' } })))} />
             {/* Fill a Form (Forms & Checklists, Neil 11/02/2026): the forms this person may fill, in the fill sheet. Shows only when there is one. `openForm` is the "form:<id>" / "form:pick" deep link. */}
             <FormsTile autoOpen={openForm} flash={flash} />
+            {/* My Activity (Neil, 12/07/2026): your own monitoring data, read-only. Shows only when the desktop agent has recorded you in the last two weeks. */}
+            <MyActivityTile />
       </div>
       {clockParts ? clockParts.card : clock}
       {/* No checklist steps on Workday (Oct 28 2026): an owner's steps are
