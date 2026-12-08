@@ -1390,7 +1390,8 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
             "exempt": exempt,
             # Exempt people are not captured - force the capture flags off for them
             # so the widget offers no screen-share and clock-in isn't gated on one.
-            **({"trackScreens": False, "trackWindows": False, "trackInput": False} if exempt else {}),
+            **({"trackScreens": False, "trackWindows": False, "trackInput": False,
+                "trackSites": False, "idlePromptMin": 0} if exempt else {}),
             # Daily acknowledge gate removed Jul 24 (see punch endpoint note);
             # field kept False for client compatibility.
             "consentRequired": False,
@@ -1596,6 +1597,17 @@ def punch(body: PunchIn, request: Request,
                             TimeBod.local_date == _shift_day(db, email, row.at, row.tz_offset_min or 0)).first())
         prompt_eod = eod_done is None
         close_track_session(db, email, "clock_out")  # tracking never outlives the shift
+        # A task timer never outlives the shift either (Time on Tasks, Neil,
+        # 12/07/2026): clocking out stops it at the punch, through Tasks' own
+        # stop so the task's hours roll up as usual. Best-effort - a timer
+        # problem never blocks a clock-out.
+        try:
+            from routers.tasks import _running_for, _stop_entry
+            _running = _running_for(db, email.lower())
+            if _running is not None:
+                _stop_entry(db, _running, note="Stopped at clock-out")
+        except Exception as _e:   # noqa: BLE001
+            print(f"[timeclock] timer stop at clock-out skipped: {_e}")
     # Shared-PC binding: claim the device on clock-IN (it now belongs to this
     # employee's session; screenshots + heartbeat attribute to them), and release
     # it on clock-OUT (freed for the next person to clock in on the same machine).
@@ -3770,13 +3782,15 @@ def _clocked_in(db: Session, email: str) -> bool:
 # is a central admin policy (MonitoringPolicy) the agent fetches, not hidden constants.
 
 # Versioned so re-acknowledgment is forced if the wording materially changes.
-_MONITORING_TEXT_VERSION = "2026-07-20"
+_MONITORING_TEXT_VERSION = "2026-12-07"
 _MONITORING_NOTICE = (
     "While you are clocked in on this company device, Nexus records periodic "
-    "screenshots, the title of your active window, and an overall activity level "
-    "(how much you're at the keyboard/mouse - never what you type). Capture runs "
-    "only during your shift and stops the moment you clock out. Clock in to start "
-    "your shift and begin monitoring."
+    "screenshots, the title of your active window, the name of the website open in "
+    "your browser (the site only - never the page or a search), and an overall "
+    "activity level with any idle stretches (how much you're at the keyboard/mouse - "
+    "never what you type). It also checks for input that repeats on a machine-regular "
+    "beat. Idle time never changes your hours. Capture runs only during your shift and stops the moment "
+    "you clock out. Clock in to start your shift and begin monitoring."
 )
 
 
@@ -3827,6 +3841,13 @@ def _policy_dict(p: MonitoringPolicy) -> dict:
         "trackScreens":    bool(p.track_screens),
         "trackWindows":    bool(p.track_windows),
         "trackInput":      bool(p.track_input),
+        # Agent upgrade (Neil, 12/07/2026): sites by hostname, the idle prompt
+        # and the two alert thresholds (agent_stretches.py). None on an old
+        # row reads as the default.
+        "trackSites":      bool(1 if p.track_sites is None else p.track_sites),
+        "idlePromptMin":   int(10 if p.idle_prompt_min is None else p.idle_prompt_min),
+        "idleAlertMin":    int(45 if p.idle_alert_min is None else p.idle_alert_min),
+        "unusualAlertMin": int(30 if p.unusual_alert_min is None else p.unusual_alert_min),
     }
 
 
@@ -4011,6 +4032,10 @@ class MonitoringPolicyIn(BaseModel):
     track_screens:    Optional[bool] = None
     track_windows:    Optional[bool] = None
     track_input:      Optional[bool] = None
+    track_sites:       Optional[bool] = None
+    idle_prompt_min:   Optional[int]  = None
+    idle_alert_min:    Optional[int]  = None
+    unusual_alert_min: Optional[int]  = None
 
 
 def _require_company_tracking_scope(user: dict, company_id: str, db: Session):
@@ -4056,6 +4081,12 @@ def set_company_monitoring_policy(company_id: str, body: MonitoringPolicyIn,
     if body.track_screens    is not None: p.track_screens = int(body.track_screens)
     if body.track_windows    is not None: p.track_windows = int(body.track_windows)
     if body.track_input      is not None: p.track_input = int(body.track_input)
+    if body.track_sites      is not None: p.track_sites = int(body.track_sites)
+    # 0 turns the prompt / an alert off; otherwise 5 minutes to 8 hours.
+    for _f in ("idle_prompt_min", "idle_alert_min", "unusual_alert_min"):
+        _v = getattr(body, _f)
+        if _v is not None:
+            setattr(p, _f, 0 if int(_v) <= 0 else max(5, min(480, int(_v))))
     p.updated_by, p.updated_at = user["email"], _now_iso()
     db.commit()
     return _policy_dict(p)
@@ -4063,6 +4094,28 @@ def set_company_monitoring_policy(company_id: str, body: MonitoringPolicyIn,
 
 @router.get("/monitoring/alerts")
 def monitoring_alerts(user: dict = Depends(require_tracking_read), db: Session = Depends(get_db)):
+    """The quiet-agent alerts below, plus `flags` (Neil, 12/07/2026,
+    agent_stretches.flags): a day's idle past the company's alert minutes and
+    unusual-activity stretches - for a person to look at, never a change to
+    hours. Same team scope as the alerts."""
+    import agent_stretches
+    out = _quiet_agent_alerts(user, db)
+    visible = _visible_emails(db, user)
+    pol_cache, ex_cache = {}, {}
+
+    def _ex(em):
+        if em not in ex_cache:
+            ex_cache[em] = _is_monitoring_exempt(db, em)
+        return ex_cache[em]
+    names = {e.work_email: f"{e.first_name} {e.last_name}".strip()
+             for e in db.query(NexusEmployee).all() if e.work_email}
+    out["flags"] = agent_stretches.flags(
+        db, emails=visible, names=names, exempt=_ex,
+        policy_for=lambda em: _policy_for_email(db, em, pol_cache))
+    return out
+
+
+def _quiet_agent_alerts(user: dict, db: Session) -> dict:
     """Tamper/coverage alerts: employees who are CLOCKED IN while monitoring is on,
     but whose agent has gone quiet - the honest, visible way to catch someone
     killing/uninstalling the agent to dodge capture. Nothing is hidden; the gap is
@@ -5888,17 +5941,54 @@ class ActivitySeg(BaseModel):
     seconds: int = 0
 
 
+class StretchIn(BaseModel):
+    """One idle / unusual / offline stretch the agent is reporting
+    (agent_stretches.py). `id` is the agent's own, stable while it lasts."""
+    id: str = ""
+    kind: str = ""
+    started_at: str = ""
+    ended_at: str = ""
+    closed: Optional[bool] = False
+    detail: Optional[dict] = None
+
+
 class ActivityIn(BaseModel):
     segments: List[ActivitySeg] = []
     active_pct: int = 0
     tz_offset_min: Optional[int] = 0
+    stretches: List[StretchIn] = []
+
+
+def _layered_ratings(db: Session):
+    """(organization ratings, {company id: that company's own ratings}) -
+    a company's own rating wins over the organization's (Neil, 12/07/2026)."""
+    from models import AppRatingCompany
+    base = {r.key: r.rating for r in db.query(AppRating).all()}
+    per = {}
+    for r in db.query(AppRatingCompany).all():
+        per.setdefault(r.company_id or "", {})[r.key] = r.rating
+    return base, per
+
+
+def _rating_of(base: dict, per: dict, company: str, domain: str, app: str) -> str:
+    """The rating for one row: the domain before the app, the person's
+    company before the organization; "" when nobody has rated it."""
+    own = per.get(company or "") or {}
+    for key in ((domain or "").lower(), (app or "").lower()):
+        if key and key in own:
+            return own[key]
+        if key and key in base:
+            return base[key]
+    return ""
 
 
 @router.post("/agent/activity")
 def agent_activity(body: ActivityIn, dev: AgentDevice = Depends(get_agent_device),
                    db: Session = Depends(get_db)):
-    """App / website usage samples (seconds per foreground app + active domain),
-    tagged with the admin productivity rating. Kept only during a live shift."""
+    """App / website usage samples (seconds per foreground app + the browser's
+    HOSTNAME), tagged with the productivity rating, plus the agent's idle /
+    unusual / offline stretches. Kept only during a live shift."""
+    import agent_stretches
     email = _agent_subject(dev)   # bound employee, or the assigned owner if unpaired
     if not email:
         return {"ok": True, "skipped": "no active session on this PC"}
@@ -5907,24 +5997,45 @@ def agent_activity(body: ActivityIn, dev: AgentDevice = Depends(get_agent_device
     clocked, on_break = _punch_state(db, email)
     if not clocked or on_break:
         return {"ok": True, "skipped": "not on a live shift"}
-    pol = _get_policy(db, _company_of(db, email))
-    if not (pol.enabled and pol.track_windows):
-        return {"ok": True, "skipped": "app tracking off"}
-    now = _now_iso()
-    ld = _local_date(now, body.tz_offset_min or 0)
-    pct = max(0, min(100, int(body.active_pct or 0)))
-    ratings = {r.key: r.rating for r in db.query(AppRating).all()}
-    for s in body.segments[:300]:
-        if not s.seconds or s.seconds <= 0:
-            continue
-        dom = (s.domain or "").strip().lower()[:120]
-        appn = (s.app or "Unknown")[:120]
-        cat = ratings.get(dom) or ratings.get(appn.lower()) or ""
-        db.add(AgentActivity(id=str(uuid.uuid4()), employee_email=email, local_date=ld, at=now,
-                             app=appn, title=(s.title or "")[:200], domain=dom, category=cat,
-                             seconds=int(s.seconds), active_pct=pct))
+    company = _company_of(db, email)
+    pol = _get_policy(db, company)
+    if not pol.enabled:
+        return {"ok": True, "skipped": "monitoring off"}
+    tz = body.tz_offset_min or 0
+    written = {"segments": 0, "stretches": 0}
+    # Stretches come from the activity level, so they follow track_input -
+    # with window titles off they still count (Neil, 12/07/2026).
+    if pol.track_input and body.stretches:
+        rows = agent_stretches.upsert(db, device_id=dev.id, email=email, stretches=body.stretches,
+                                      tz_offset_min=tz)
+        written["stretches"] = len(rows)
+        for day in sorted({r.local_date for r in rows if r.kind == "idle"}):
+            agent_stretches.idle_bell(db, email=email, local_date=day,
+                                      alert_min=int(pol.idle_alert_min if pol.idle_alert_min is not None else 45))
+    if pol.track_windows and body.segments:
+        now = _now_iso()
+        ld = _local_date(now, tz)
+        pct = max(0, min(100, int(body.active_pct or 0)))
+        base, per = _layered_ratings(db)
+        sites_on = pol.track_sites is None or bool(pol.track_sites)
+        # The task whose timer is running now (Time on Tasks): what was on
+        # screen while it ran is attributed to it.
+        from models import TaskTimeEntry
+        running = (db.query(TaskTimeEntry.task_id)
+                   .filter(TaskTimeEntry.person_email == email, TaskTimeEntry.ended_at == "").first())
+        task_id = (running[0] if running else "") or ""
+        for s in body.segments[:300]:
+            if not s.seconds or s.seconds <= 0:
+                continue
+            dom = agent_stretches.clean_host(s.domain) if sites_on else ""
+            appn = (s.app or "Unknown")[:120]
+            db.add(AgentActivity(id=str(uuid.uuid4()), employee_email=email, local_date=ld, at=now,
+                                 app=appn, title=(s.title or "")[:200], domain=dom,
+                                 category=_rating_of(base, per, company, dom, appn),
+                                 seconds=int(s.seconds), active_pct=pct, task_id=task_id))
+            written["segments"] += 1
     db.commit()
-    return {"ok": True}
+    return {"ok": True, **written}
 
 
 # ── Live screen view: on-demand WebRTC signaling ─────────────────────────────
@@ -6399,11 +6510,22 @@ def insights(email: str = "", start: str = "", end: str = "", tz: int = 0,
     if start: q = q.filter(AgentActivity.local_date >= start)
     if end:   q = q.filter(AgentActivity.local_date <= end)
     rows = q.all()
-    ratings = {r.key: r.rating for r in db.query(AppRating).all()}
-    # Rate each row LIVE against the current classification (domain wins over app),
-    # so tagging an app/site recolors its history immediately - not frozen at capture.
+    # Rate each row LIVE against the current classification (domain wins over app,
+    # the person's company over the organization - 12/07/2026), so tagging an
+    # app/site recolors its history immediately - not frozen at capture.
+    base, per = _layered_ratings(db)
+    comp = {(e.work_email or "").lower(): (e.company or "")
+            for e in db.query(NexusEmployee.work_email, NexusEmployee.company).all() if e.work_email}
     def _rate(r):
-        return (r.domain and ratings.get(r.domain)) or ratings.get((r.app or "").lower()) or "neutral"
+        return _rating_of(base, per, comp.get(r.employee_email, ""), r.domain, r.app) or "neutral"
+    ratings = base
+    unrated = {}   # key -> [kind, seconds] for apps / sites nobody has rated yet
+    for r in rows:
+        if _rating_of(base, per, comp.get(r.employee_email, ""), r.domain, r.app):
+            continue
+        k, kind = ((r.domain, "domain") if r.domain else ((r.app or "Unknown"), "app"))
+        u = unrated.setdefault(k.lower(), [kind, 0, k])
+        u[1] += r.seconds or 0
     apps, sites = {}, {}
     cats = {"productive": 0, "neutral": 0, "unproductive": 0}
     hourly = [[0, 0] for _ in range(24)]   # [activeSec, totalSec] per LOCAL hour
@@ -6446,13 +6568,32 @@ def insights(email: str = "", start: str = "", end: str = "", tz: int = 0,
         "log": [{"at": r.at, "name": names.get(r.employee_email, r.employee_email), "app": r.app,
                  "title": r.title, "domain": r.domain, "seconds": r.seconds, "activePct": r.active_pct,
                  "category": _rate(r)} for r in sorted(rows, key=lambda r: r.at, reverse=True)[:80]],
+        # Most time first, so the ratings that matter get set first (12/07/2026).
+        "unrated": [{"key": k, "kind": v[0], "label": v[2], "seconds": v[1]}
+                    for k, v in sorted(unrated.items(), key=lambda x: -x[1][1])[:15]],
+        # One person's idle / unusual / offline stretches (agent_stretches.py).
+        "stretches": _person_stretches(db, em, start, end) if em else [],
     }
 
 
+def _person_stretches(db: Session, email: str, start: str, end: str) -> list:
+    import agent_stretches
+    return agent_stretches.for_person(db, email, start, end)
+
+
 @router.get("/ratings")
-def list_ratings(user: dict = Depends(require_tracking_read), db: Session = Depends(get_db)):
-    return [{"key": r.key, "kind": r.kind, "label": r.label or r.key, "rating": r.rating}
-            for r in db.query(AppRating).order_by(AppRating.key).all()]
+def list_ratings(company_id: str = "", user: dict = Depends(require_tracking_read), db: Session = Depends(get_db)):
+    """The organization's ratings; with `company_id`, that company's view -
+    its own ratings marked `own`, the rest inherited (Neil, 12/07/2026)."""
+    from models import AppRatingCompany
+    rows = {r.key: {"key": r.key, "kind": r.kind, "label": r.label or r.key, "rating": r.rating, "own": False}
+            for r in db.query(AppRating).order_by(AppRating.key).all()}
+    if company_id:
+        _require_company_tracking_scope(user, company_id, db)
+        for r in db.query(AppRatingCompany).filter(AppRatingCompany.company_id == company_id).all():
+            rows[r.key] = {"key": r.key, "kind": r.kind, "label": r.label or r.key, "rating": r.rating,
+                           "own": True, "orgRating": (rows.get(r.key) or {}).get("rating", "")}
+    return sorted(rows.values(), key=lambda x: x["key"])
 
 
 class RatingIn(BaseModel):
@@ -6460,6 +6601,7 @@ class RatingIn(BaseModel):
     kind: Optional[str] = "app"
     label: Optional[str] = ""
     rating: str = "neutral"
+    company_id: Optional[str] = ""   # set = that company's own rating; "" = the organization's
 
 
 @router.put("/ratings")
@@ -6467,6 +6609,20 @@ def set_rating(body: RatingIn, user: dict = Depends(require_tracking_read_write)
     key = (body.key or "").strip().lower()
     if not key:
         raise HTTPException(400, "key is required")
+    if body.company_id:
+        from models import AppRatingCompany
+        _require_company_tracking_scope(user, body.company_id, db)
+        rid = f"{body.company_id}:{key}"[:200]
+        own = db.query(AppRatingCompany).filter(AppRatingCompany.id == rid).first()
+        if own is None:
+            own = AppRatingCompany(id=rid, company_id=body.company_id, key=key)
+            db.add(own)
+        own.kind = body.kind if body.kind in ("app", "domain") else "app"
+        own.label = (body.label or key)[:120]
+        own.rating = body.rating if body.rating in ("productive", "neutral", "unproductive") else "neutral"
+        own.updated_by, own.updated_at = user["email"], _now_iso()
+        db.commit()
+        return {"ok": True, "rating": own.rating, "own": True}
     row = db.query(AppRating).filter(AppRating.key == key).first()
     if not row:
         row = AppRating(key=key)
@@ -6478,6 +6634,18 @@ def set_rating(body: RatingIn, user: dict = Depends(require_tracking_read_write)
     row.updated_at = _now_iso()
     db.commit()
     return {"ok": True, "rating": row.rating}
+
+
+@router.delete("/ratings/company/{company_id}/{key}")
+def clear_company_rating(company_id: str, key: str, user: dict = Depends(require_tracking_read_write),
+                         db: Session = Depends(get_db)):
+    """Use the organization's rating again for this company."""
+    from models import AppRatingCompany
+    _require_company_tracking_scope(user, company_id, db)
+    db.query(AppRatingCompany).filter(AppRatingCompany.id == f"{company_id}:{(key or '').strip().lower()}"[:200]) \
+        .delete(synchronize_session=False)
+    db.commit()
+    return {"ok": True}
 
 
 # ── Field-worker location tracking (native app, clocked-in only) ─────────────

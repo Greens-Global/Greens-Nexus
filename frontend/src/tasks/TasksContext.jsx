@@ -57,7 +57,7 @@ const CAMEL_TO_SNAKE = {
   assigneeId: 'assignee_email', assigneeIds: 'assignee_emails',
   followerIds: 'follower_emails', likedByIds: 'liked_by_emails',
   accessLevel: 'access_level', projectId: 'project_id', sectionId: 'section_id',
-  teamId: 'team_id', parentTaskId: 'parent_task_id', subtaskIds: 'subtask_ids', subtaskOrder: 'subtask_order', timeTracking: 'time_tracking',
+  teamId: 'team_id', parentTaskId: 'parent_task_id', subtaskIds: 'subtask_ids', subtaskOrder: 'subtask_order', timeTracking: 'time_tracking', billedTo: 'billed_to',
   blockedByIds: 'blocked_by_ids', blockingIds: 'blocking_ids', dependencyTypes: 'dependency_types',
   customFieldValues: 'custom_field_values', startOn: 'start_on', dueOn: 'due_on',
   estimateHours: 'estimate_hours', actualHours: 'actual_hours', isMilestone: 'is_milestone',
@@ -1099,6 +1099,8 @@ export function TasksProvider({ children }) {
       const r = await api.startTaskTimer(taskId);
       if (r?.stopped?.task) patchLocalTask(r.stopped.task.id, r.stopped.task);
       setRunningTimer(r ? { entry: r.entry, task: r.task } : null);
+      // A timer runs on the shift (Neil, 12/07/2026): clocking out stops it.
+      if (r?.clockedIn === false) offerUndo('Timer started - you are not clocked in. Clock in so this time is on your shift.', null);
       return r;
     },
     stopTimer: async (data = {}) => {

@@ -23,10 +23,12 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
-const { app, powerMonitor, Tray, Menu, nativeImage, shell } = require('electron');
+const { app, powerMonitor, Tray, Menu, nativeImage, shell, screen, Notification } = require('electron');
 const config = require('./config');
 const api = require('./api');
 const activity = require('./activity');
+const stretches = require('./stretches');
+const sites = require('./sites');
 const queue = require('./queue');
 const { startPairServer } = require('./pairserver');
 const { captureAllScreens } = require('./capture');
@@ -113,6 +115,8 @@ const DEFAULT_POLICY = {
   trackScreens: true,
   trackWindows: true,
   trackInput: true,
+  trackSites: true,
+  idlePromptMin: 10,
 };
 let policy = { ...DEFAULT_POLICY };
 
@@ -126,7 +130,10 @@ function applyPolicy(p) {
     trackScreens: p.trackScreens !== false,
     trackWindows: p.trackWindows !== false,
     trackInput: p.trackInput !== false,
+    trackSites: p.trackSites !== false,
+    idlePromptMin: Number.isFinite(Number(p.idlePromptMin)) ? Number(p.idlePromptMin) : DEFAULT_POLICY.idlePromptMin,
   };
+  if (!policy.trackWindows || !policy.trackSites) sites.stop();   // the site probe runs only when wanted
 }
 
 function baseIntervalMs() {
@@ -258,6 +265,7 @@ async function flushQueue() {
 let ticking = false;
 let lastEmail = '';
 let clockedIn = false;   // last-known clock state; gates the live-view pending poll
+let shiftLive = false;   // clocked in, not on break, policy on - the stretches watch only then
 
 async function tick() {
   if (ticking) return;
@@ -290,7 +298,11 @@ async function tick() {
       // session and the agent tears it down on its own poll - this is a backstop.
       clockedIn = !!r.clockedIn;
       if (!clockedIn && live.isLive()) live.stopSession('clocked-out');
+      shiftLive = !!r.capture;
+      if (!shiftLive) stretches.reset();
     }
+    // An outage during a shift is an offline stretch, sent once the link is back.
+    stretches.network(Date.now(), !!r, clockedIn);
 
     // Window-activity report (titles when trackWindows; active % when trackInput).
     const act = activity.flush();
@@ -298,7 +310,12 @@ async function tick() {
       const body = { tz_offset_min: new Date().getTimezoneOffset() };
       if (policy.trackWindows) body.segments = act.segments;
       if (policy.trackInput) body.active_pct = act.activePct;
-      api.agentPostActivity(deviceToken, body).catch((e) => log(`activity post failed: ${e.message || e}`));
+      // Idle / unusual / offline stretches ride the same post (stretches.js).
+      const out = policy.trackInput ? stretches.pending(Date.now()) : [];
+      if (out.length) body.stretches = out;
+      api.agentPostActivity(deviceToken, body)
+        .then(() => stretches.sent(out.filter((x) => x.closed).map((x) => x.id)))
+        .catch((e) => log(`activity post failed: ${e.message || e}`));
     }
 
     const canCapture = markCapturing(capture && policy.enabled && policy.trackScreens);
@@ -377,9 +394,30 @@ app.whenReady().then(() => {
     if (!policy.enabled || (!policy.trackWindows && !policy.trackInput)) return;
     const idle = powerMonitor.getSystemIdleTime();
     activity.sample(idle, config.sampleMs / 1000, config.idleActiveSec,
-      { trackWindows: policy.trackWindows }).catch(() => {});
+      { trackWindows: policy.trackWindows, trackSites: policy.trackSites, log }).catch(() => {});
   }, config.sampleMs);
+
+  // Once a second during a live shift: idle and unusual-activity stretches.
+  // Only counts leave the PC - never what was typed or where the pointer went.
+  setInterval(() => {
+    if (!shiftLive || !policy.enabled || !policy.trackInput) return;
+    let cursor = null;
+    try { cursor = screen.getCursorScreenPoint(); } catch { /* headless */ }
+    stretches.tick(Date.now(), powerMonitor.getSystemIdleTime(), cursor, activity.currentWindowKey(), {
+      idleMin: policy.idlePromptMin,
+      activeSec: config.idleActiveSec,
+      onIdleStart: (min) => {
+        if (!(policy.idlePromptMin > 0)) return;               // 0 = no prompt (the stretch is still kept)
+        try {
+          if (Notification.isSupported()) {
+            new Notification({ title: 'Plugin', body: `No activity for ${min} minutes.`, silent: true }).show();
+          }
+        } catch (e) { log(`idle prompt failed: ${e.message || e}`); }
+      },
+    });
+  }, 1000);
 });
 
 // The tray IS the UI; never quit just because no window is open.
 app.on('window-all-closed', (e) => e.preventDefault());
+app.on('will-quit', () => sites.stop());

@@ -664,6 +664,7 @@ export const projectToForm = (p) => ({
   status: p.status || 'not_started', startOn: p.startOn || '', dueOn: p.dueOn || '', archived: !!p.archived,
   customFieldValues: p.customFieldValues || {},
   timeTracking: p.timeTracking || '',
+  billedTo: p.billedTo || '',
   defaultView: p.defaultView || null,
 });
 
