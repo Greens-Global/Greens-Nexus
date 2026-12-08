@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   X, Plus, Trash2, Video, Sparkles, Trophy, Send, FileText,
-  CheckCircle, Play, ClipboardList, RefreshCw, Save, CalendarDays, Clock, AlertTriangle,
+  CheckCircle, Play, ClipboardList, RefreshCw, Save, CalendarDays, Clock, AlertTriangle, MapPin,
 } from 'lucide-react';
 import { api } from '../api';
 import CandidateNotes from './CandidateNotes';
@@ -70,6 +70,13 @@ export function RecordingLine({ iv, onPull, busy, toastErr, compact }) {
     </>
   );
   if (['scheduled', 'live'].includes(iv.status)) {
+    if (iv.mode === 'in_person') {     // 12/08/2026: in person at an address - no Teams call to record
+      return (
+        <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+          <MapPin size={13} style={{ flexShrink: 0, marginTop: 1 }} /><span>In person at {iv.location}</span>
+        </div>
+      );
+    }
     if (!iv.joinUrl) return null;
     const on = iv.autoRecord === 'on';
     return (

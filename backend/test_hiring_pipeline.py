@@ -1118,5 +1118,53 @@ class FinalRoundTests(FollowupBase):
         self.assertEqual(len(self.invites), before)
 
 
+class InterviewWhereTests(PipelineCase):
+    """12/08/2026: a virtual or in-person interview, said in the candidate's
+    invite; and a round booked outside Nexus is only recorded."""
+
+    def test_in_person_sends_the_address_and_no_teams_link(self):
+        cid = self._cand()
+        out = self._schedule(cid, mode="in_person", location="  12 Main St,\n Austin, TX 78701 ")
+        (args, kw), = self.invites
+        self.assertEqual((kw["online"], kw["location"]), (False, "12 Main St, Austin, TX 78701"))
+        self.assertIn("in-person interview at:\n12 Main St, Austin, TX 78701", args[2])
+        self.assertEqual((out["mode"], out["location"]), ("in_person", "12 Main St, Austin, TX 78701"))
+        note = self.db.query(models.HrStageEvent).filter_by(candidate_id=cid).all()[-1].note
+        self.assertIn("in person at 12 Main St", note)
+
+    def test_virtual_says_teams_and_in_person_needs_an_address(self):
+        cid = self._cand()
+        out = self._schedule(cid)
+        (args, kw), = self.invites
+        self.assertTrue(kw["online"])
+        self.assertIn("virtual interview on Microsoft Teams", args[2])
+        self.assertEqual(out["mode"], "virtual")
+        for bad in ({"mode": "in_person", "location": " "}, {"mode": "phone"}):
+            with self.assertRaises(HTTPException) as e:
+                self._schedule(self._cand(), **bad)
+            self.assertEqual(e.exception.status_code, 400)
+
+    def test_already_booked_is_recorded_without_an_invite(self):
+        cid = self._cand()
+        out = self._schedule(cid, send_invite=False)
+        self.assertEqual(self.invites, [])
+        self.assertFalse(out["inviteSent"])
+        self.assertEqual(self._stage(cid).stage, "interview")
+        note = self.db.query(models.HrStageEvent).filter_by(candidate_id=cid).all()[-1].note
+        self.assertIn("booked outside Nexus, no invite sent", note)
+
+    def test_the_company_address_and_its_sites_are_offered(self):
+        self.db.query(models.HrEntity).filter_by(id=ENT).update({"physical_address": "1 Office Way, Austin, TX"})
+        self.db.query(models.HrWorkSite).delete()
+        self.db.query(models.HrCompanyWorkSite).delete()
+        self.db.add(models.HrWorkSite(id="s1", name="North Yard", address="9 Yard Rd, Austin, TX"))
+        self.db.add(models.HrWorkSite(id="s2", name="Not Ours", address="5 Elsewhere"))
+        self.db.add(models.HrCompanyWorkSite(id=f"{ENT}:s1", company_id=ENT, site_id="s1"))
+        self.db.commit()
+        out = hr.hiring_options(company_id=ENT, user=HR_USER, db=self.db)
+        self.assertEqual(out["addresses"], [{"label": "Pipe Co", "address": "1 Office Way, Austin, TX"},
+                                            {"label": "North Yard", "address": "9 Yard Rd, Austin, TX"}])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1075,8 +1075,29 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                        "hasDuties": bool((r.job_description or r.description or "").strip())}
                       for r in roles],
             "departments": depts, "departmentLeads": leads, "sources": list(HIRING_SOURCES),
+            "addresses": _interview_addresses(db, company_id),
             # Interview scoring, the Leaderboard and Final Round show only while AI is on (11/14/2026).
             "aiEnabled": _hiring_ai_on()}
+
+
+def _interview_addresses(db: Session, company_id: str) -> list:
+    """Where an in-person interview can be (12/08/2026: "we should have an
+    option of select address"): the company's own address, then its work
+    sites. HR may still type another."""
+    if not company_id:
+        return []
+    out, seen = [], set()
+    ent = db.query(HrEntity).filter(HrEntity.id == company_id).first()
+    sites = (db.query(HrWorkSite).join(HrCompanyWorkSite, HrCompanyWorkSite.site_id == HrWorkSite.id)
+             .filter(HrCompanyWorkSite.company_id == company_id).order_by(HrWorkSite.name).all())
+    pairs = ([(ent.name, ent.physical_address or ent.registered_address)] if ent else []) \
+        + [(s.name, s.address) for s in sites]
+    for label, addr in pairs:
+        addr = " ".join((addr or "").split())
+        if addr and addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append({"label": label or "", "address": addr})
+    return out
 
 
 def _hiring_ai_on() -> bool:

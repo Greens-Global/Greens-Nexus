@@ -23,6 +23,12 @@ const FL = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'blo
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4 };
 const RESUME_TYPES = '.pdf,.doc,.docx';
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const IV_PLANS = [
+  { id: 'later', label: 'Not Booked Yet', hint: 'Set the date it should happen by - screening is due the business day before.' },
+  { id: 'now', label: 'Schedule It Now', hint: 'Already screened? Book it with the invite in one go - they go straight to Interview.' },
+  { id: 'booked', label: 'Already Scheduled', hint: 'It was booked outside Nexus - record when it is. No invite is sent.' },
+  { id: 'happened', label: 'Already Happened', hint: 'Skip the interview and say how it went.' },
+];
 
 // Five business days out - when an interview usually happens (Oct 14). HR
 // changes it; screening has to be done one business day before it.
@@ -59,8 +65,13 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
   const editing = !!candidate;
   const onlyEmail = editing && emailOnly;
   const { myEmail } = useRole();
-  // Neil: "schedule interview and upload resume should be a part of the initial add candidate"
-  const [scheduleNow, setScheduleNow] = useState(false);
+  // Neil: "schedule interview and upload resume should be a part of the initial add candidate".
+  // 12/08/2026: "what happens if the interview is already scheduled or the
+  // interview has already happened?" - later | now | booked | happened.
+  const [ivPlan, setIvPlan] = useState('later');
+  const scheduleNow = ivPlan === 'now' || ivPlan === 'booked';
+  const [outcome, setOutcome] = useState('');      // happened: offer | decision
+  const [howItWent, setHowItWent] = useState('');
   const [sched, setSched] = useState(() => emptySchedule(myEmail));
   const [tpls, setTpls] = useState([]);
   const [f, setF] = useState(() => initialForm(candidate));
@@ -123,7 +134,8 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
     !editing && !f.last_name.trim() && 'Last name',
     !editing && !email && 'Email',
     !editing && !f.phone.trim() && 'Phone',
-    !editing && !scheduleNow && !f.expected_interview_on && 'Expected interview date',
+    !editing && ivPlan === 'later' && !f.expected_interview_on && 'Expected interview date',
+    !editing && ivPlan === 'happened' && !outcome && 'How the interview went',
     !f.company && 'Hiring company',
     !f.role_id && 'Role applying for',
     isOther && !f.role_title.trim() && 'Role title',
@@ -133,7 +145,7 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
     scheduleNow && !email && 'Email (the interview invite goes there)',
     ...(scheduleNow ? scheduleProblems(sched).map(p => `Interview ${p.toLowerCase()}`) : []),
   ].filter(Boolean);
-  const dirty = JSON.stringify(f) !== start.current || !!resume;
+  const dirty = JSON.stringify(f) !== start.current || !!resume || ivPlan !== 'later';
 
   async function save(allowDuplicate = false) {
     if (problems.length || busy) return;
@@ -180,15 +192,29 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
       }
       if (!editing && scheduleNow) {
         // Scheduling at intake means they were screened on the spot - the
-        // server moves them straight to Interview with the Teams invite.
+        // server moves them straight to Interview, with the invite unless it
+        // was booked already.
+        const booked = ivPlan === 'booked';
         try {
-          const iv = await api.ivSchedule(saved.id, scheduleBody(sched));
-          if (iv.inviteSent) toastOk?.('Interview scheduled - Teams invite sent.');
-          else toastErr(`Interview saved, but the Teams invite did not go out: ${iv.graphError || 'unknown error'}`);
+          const iv = await api.ivSchedule(saved.id, scheduleBody(sched, '', !booked));
+          const invite = sched.mode === 'in_person' ? 'invite with the address' : 'Teams invite';
+          if (booked) toastOk?.('Interview recorded - no invite sent.');
+          else if (iv.inviteSent) toastOk?.(`Interview scheduled - ${invite} sent.`);
+          else toastErr(`Interview saved, but the ${invite} did not go out: ${iv.graphError || 'unknown error'}`);
           saved = { ...saved, stage: 'interview' };
-        } catch (e) { toastErr(`Added, but the interview was not scheduled: ${e?.message || 'schedule it from the candidate'}`); }
+        } catch (e) { toastErr(`Added, but the interview was not ${booked ? 'recorded' : 'scheduled'}: ${e?.message || 'schedule it from the candidate'}`); }
       }
-      onSaved(saved);
+      let next = null;
+      if (!editing && ivPlan === 'happened') {
+        // The interview is behind them: Decision, with how it went on the
+        // timeline; "Make an Offer" then opens the offer straight away.
+        const note = `The interview already happened${howItWent.trim() ? ` - ${howItWent.trim()}` : ''}`;
+        try {
+          saved = { ...saved, ...(await api.updateCandidate(saved.id, { stage: 'decision', skip_interview: true, stage_note: note })) };
+          if (outcome === 'offer') next = { makeOffer: true };
+        } catch (e) { toastErr(`Added, but not moved past the interview: ${e?.message || 'use Skip Interview on the candidate'}`); }
+      }
+      onSaved(saved, next);
       onClose();
     } catch (err) { toastErr(err?.message || 'Could not save the candidate.'); setBusy(false); }
   }
@@ -277,7 +303,7 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
               </div></div>
           )}
           {dateInput('Expected Start', 'expected_start')}
-          {!scheduleNow && (
+          {(editing || ivPlan === 'later') && (
             <div>
               {dateInput(editing ? 'Expected Interview Date' : 'Expected Interview Date *', 'expected_interview_on')}
               <div style={hint}>When the interview should happen - screening is due one business day before it.</div>
@@ -309,14 +335,37 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
           <div style={{ gridColumn: '1 / -1' }}><label style={FL}>Notes</label>
             <textarea className="form-input" rows={2} style={{ width: '100%', resize: 'vertical', fontFamily: 'Inter,sans-serif', fontSize: 13 }} value={f.notes} onChange={e => set('notes', e.target.value)} /></div>
           {!editing && (
-            <div style={{ gridColumn: '1 / -1', border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', background: scheduleNow ? 'var(--mist)' : 'transparent' }}>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
-                <input type="checkbox" checked={scheduleNow} onChange={e => setScheduleNow(e.target.checked)} style={{ accentColor: 'var(--pine)' }} />
-                Schedule The Interview Now
-              </label>
-              <div style={hint}>Already screened? Book the interview with the Teams invite in one go - they go straight to Interview.</div>
+            <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--line)', paddingTop: 14 }}>
+              <label style={FL}>Interview</label>
+              <div role="radiogroup" aria-label="Interview" style={{ display: 'grid', gap: 8 }}>
+                {IV_PLANS.map(p => (
+                  <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+                    <input type="radio" name="iv-plan" checked={ivPlan === p.id} onChange={() => setIvPlan(p.id)} style={{ accentColor: 'var(--pine)', marginTop: 3 }} />
+                    <span><span style={{ fontSize: 13, fontWeight: 600 }}>{p.label}</span>
+                      <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)' }}>{p.hint}</span></span>
+                  </label>
+                ))}
+              </div>
               {scheduleNow && <div style={{ marginTop: 12 }}><SchedulingFields value={sched} onChange={setSched} roleId={f.role_id === OTHER ? '' : f.role_id} tpls={tpls}
-                department={f.department} leads={leadsFor(opts.departmentLeads, f.department)} /></div>}
+                department={f.department} leads={leadsFor(opts.departmentLeads, f.department)} addresses={opts.addresses || []} booked={ivPlan === 'booked'} /></div>}
+              {ivPlan === 'happened' && (
+                <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+                  <div><label style={FL}>Outcome *</label>
+                    <div role="radiogroup" aria-label="Outcome" style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+                      {[['offer', 'Make an Offer'], ['decision', 'Needs the Final Call']].map(([id, label]) => (
+                        <label key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+                          <input type="radio" name="iv-outcome" checked={outcome === id} onChange={() => setOutcome(id)} style={{ accentColor: 'var(--pine)' }} /> {label}
+                        </label>
+                      ))}
+                    </div>
+                    <div style={hint}>{outcome === 'offer' ? 'They are added at Decision and the offer opens next.'
+                      : outcome === 'decision' ? "They are added at Decision - the department head makes the final call." : 'What came of the interview.'}</div>
+                  </div>
+                  <div><label style={FL} htmlFor="cf-how">How It Went</label>
+                    <textarea id="cf-how" className="form-input" rows={2} placeholder="Optional - kept on the candidate's timeline"
+                      style={{ width: '100%', resize: 'vertical', fontFamily: 'Inter,sans-serif', fontSize: 13 }} value={howItWent} onChange={e => setHowItWent(e.target.value)} /></div>
+                </div>
+              )}
             </div>
           )}
           </>)}

@@ -3177,6 +3177,8 @@ class HrInterview(Base):
     recording_path     = Column(String, default="")      # hr-docs object (mp4)
     recording_size     = Column(Integer, default=0)
     transcript_path    = Column(String, default="")      # hr-docs object (vtt) - the transcript as a file
+    mode               = Column(String, default="")      # '' / virtual (Teams) | in_person (12/08/2026)
+    location           = Column(String, default="")      # the address of an in-person interview
 
 
 class HrSelfRequest(Base):

@@ -169,6 +169,7 @@ def _ser_iv(i: HrInterview, cand: HrCandidate = None) -> dict:
             "templateId": i.template_id, "templateName": i.template_name,
             "status": i.status, "at": i.at, "durationMin": i.duration_min,
             "organizerEmail": i.organizer_email or "", "interviewerEmails": i.interviewer_emails or [],
+            "mode": i.mode or "virtual", "location": i.location or "",
             "joinUrl": i.join_url, "hasTranscript": bool(i.transcript),
             "answers": i.answers or [], "totalScore": i.total_score or 0,
             "summary": i.summary or "", "createdAt": i.created_at,
@@ -306,12 +307,14 @@ def delete_template(tid: str, user: dict = Depends(require_hr_write), db: Sessio
 def _graph_create_meeting(organizer: str, subject: str, body_text: str,
                           attendee_email: str, attendee_name: str,
                           start_iso: str, minutes: int, extra_attendees: Optional[list] = None,
-                          time_zone: str = "UTC", recurrence: Optional[dict] = None) -> dict:
+                          time_zone: str = "UTC", recurrence: Optional[dict] = None,
+                          location: str = "", online: bool = True) -> dict:
     """Create a calendar event with a Teams link - Outlook emails the invite to
     the attendee automatically. Returns {eventId, joinUrl} or raises with a
     human explanation. `time_zone` names the clock `start_iso` is on (a
     wall time with no offset); `recurrence` is Graph's patternedRecurrence -
-    a recurring series, as the Performance 1:1s make (Oct 27 2026)."""
+    a recurring series, as the Performance 1:1s make (Oct 27 2026).
+    `online=False` with a `location` is an in-person meeting: no Teams link."""
     token = _graph_token()
     end = (datetime.fromisoformat(start_iso) + timedelta(minutes=minutes)).isoformat()
     r = httpx.post(f"{_GRAPH}/users/{organizer}/events",
@@ -326,8 +329,8 @@ def _graph_create_meeting(organizer: str, subject: str, body_text: str,
                                       "type": "required"}]
                                     + [{"emailAddress": {"address": a["email"], "name": a.get("name") or a["email"]},
                                         "type": "required"} for a in (extra_attendees or [])],
-                       "isOnlineMeeting": True,
-                       "onlineMeetingProvider": "teamsForBusiness",
+                       **({"location": {"displayName": location}} if location else {}),
+                       **({"isOnlineMeeting": True, "onlineMeetingProvider": "teamsForBusiness"} if online else {}),
                    }, timeout=30)
     if r.status_code == 403:
         raise HTTPException(502, "Microsoft Graph denied creating the meeting - grant the app "
@@ -420,6 +423,38 @@ class ScheduleIn(BaseModel):
     subject: Optional[str] = ""
     interviewer_emails: List[str] = []   # who the interview is with - Nexus People; default = the scheduler
     replace_interview_id: str = ""       # reschedule: cancel this scheduled round first
+    # 12/08/2026: "either it be a virtual interview or it is an in-person
+    # interview" - a virtual one gets the Teams link, an in-person one the
+    # address, and the candidate's invite says which.
+    mode: str = "virtual"                # virtual | in_person
+    location: str = ""                   # the address, for in_person
+    # "What happens if the interview is already scheduled" (12/08/2026): the
+    # round is only recorded - nothing is sent, it was booked outside Nexus.
+    send_invite: bool = True
+
+
+MAX_ADDRESS = 300
+
+
+def _when_words(db: Session, at_iso: str, organizer: str) -> str:
+    """'Monday, 12/14/2026 at 10:00 AM PST' on the organizer's clock - the
+    invite itself shows the candidate the time on their own clock."""
+    from zoneinfo import ZoneInfo
+    import item_due
+    t = datetime.fromisoformat(at_iso.replace("Z", "+00:00"))
+    try:
+        t = t.astimezone(ZoneInfo(item_due.zone_for(db, organizer) or "America/Los_Angeles"))
+    except Exception:       # noqa: BLE001 - an unknown zone still says the time, in UTC
+        pass
+    return f"{t:%A, %m/%d/%Y} at {t:%I:%M %p}".replace(" 0", " ") + f" {t.tzname() or 'UTC'}"
+
+
+def _invite_text(first: str, role: str, when: str, mode: str, location: str, with_whom: str) -> str:
+    what = f"Your interview{f' for {role}' if role else ''} is scheduled for {when}."
+    where = (f"It is an in-person interview at:\n{location}\n\nPlease arrive a few minutes early."
+             if mode == "in_person" else
+             "It is a virtual interview on Microsoft Teams - join with the Teams link in this invite.")
+    return f"Hi {first},\n\n{what}\n\n{where}\n\nInterviewing: {with_whom}"
 
 
 def _graph_cancel_meeting(organizer: str, event_id: str) -> str:
@@ -482,6 +517,14 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     at_iso = when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    mode = (body.mode or "virtual").strip()
+    if mode not in ("virtual", "in_person"):
+        raise HTTPException(400, "Pick Virtual or In Person")
+    location = " ".join((body.location or "").split()) if mode == "in_person" else ""
+    if mode == "in_person" and not location:
+        raise HTTPException(400, "Pick the address of the in-person interview")
+    if len(location) > MAX_ADDRESS:
+        raise HTTPException(400, "That address is too long")
 
     me = user["email"].lower()
     who = [e.strip().lower() for e in (body.interviewer_emails or []) if e and e.strip()] or [me]
@@ -512,7 +555,7 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
     iv = HrInterview(id=str(uuid.uuid4()), candidate_id=cid,
                      template_id=tpl.id if tpl else "", template_name=tpl.name if tpl else "",
                      status="scheduled", at=at_iso, duration_min=max(15, min(240, body.duration_min)),
-                     organizer_email=user["email"], interviewer_emails=who,
+                     organizer_email=user["email"], interviewer_emails=who, mode=mode, location=location,
                      # The section's name is copied with each question, so a later
                      # rename or removal never changes an interview already held.
                      answers=[{"qid": q["id"], "q": q["q"], "group": q.get("group") or "competence",
@@ -521,17 +564,19 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
                      created_by=user["email"], created_at=_now(), updated_at=_now())
 
     graph_error = ""
-    try:
-        meeting = _graph_create_meeting(
-            user["email"], subject,
-            f"Hi {cand.first_name},\n\nLooking forward to speaking with you. Join with the Teams "
-            f"link in this invite.\n\nInterviewing: {with_whom}",
-            cand.email, cand_name, at_iso.replace("Z", "+00:00"), iv.duration_min,
-            extra_attendees=[{"email": e, "name": names.get(e, e)} for e in who if e != me])
-        iv.event_id = meeting["eventId"]
-        iv.join_url = meeting["joinUrl"]
-    except HTTPException as e:
-        graph_error = str(e.detail)
+    if body.send_invite:
+        try:
+            meeting = _graph_create_meeting(
+                user["email"], subject,
+                _invite_text(cand.first_name, cand.role_title or "", _when_words(db, at_iso, user["email"]),
+                             mode, location, with_whom),
+                cand.email, cand_name, at_iso.replace("Z", "+00:00"), iv.duration_min,
+                extra_attendees=[{"email": e, "name": names.get(e, e)} for e in who if e != me],
+                location=location, online=mode == "virtual")
+            iv.event_id = meeting["eventId"]
+            iv.join_url = meeting["joinUrl"]
+        except HTTPException as e:
+            graph_error = str(e.detail)
     record_note = ""
     if iv.join_url:
         # Record + transcribe from the first second, so nobody has to press
@@ -544,13 +589,18 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
         _cancel_round(db, replaced, cand, user["email"], "Interview rescheduled")
     cand.interview_at = at_iso
     cand.updated_at = _now()
+    where = f" in person at {location}" if mode == "in_person" else " (virtual)"
+    sent = (" - booked outside Nexus, no invite sent" if not body.send_invite
+            else " - invite sent" if iv.event_id else "")
     _advance_to_interview(db, cand, user["email"],
-                          f"Interview {'rescheduled' if replaced else 'scheduled'} with {with_whom}"
-                          + (" - Teams invite sent" if iv.event_id else "") + record_note, pull_back=True)
+                          f"Interview {'rescheduled' if replaced else 'scheduled'} with {with_whom}{where}"
+                          + sent + record_note, pull_back=True)
+    see = ("see the Teams invite" if mode == "virtual" and body.send_invite
+           else f"in person at {location}" if mode == "in_person" else "booked outside Nexus")
     for e in who:
         if e != me:
             _hr_notify(db, e, f"Interview - {cand_name}",
-                       f"You're interviewing {cand_name} ({cand.role_title or 'candidate'}) - see the Teams invite.",
+                       f"You're interviewing {cand_name} ({cand.role_title or 'candidate'}) - {see}.",
                        ref_id=cand.id, requested_by=user["email"], action=hiring_bell_action(db, e, cand))
     db.add(iv)
     # Neil, Oct 14: when the interview is booked, the screening task's date

@@ -1622,8 +1622,10 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
       )}
 
       {addOpen && <CandidateFormModal onClose={() => setAddOpen(false)} toastOk={toastOk} toastErr={toastErr}
-        onSaved={c => {
+        onSaved={(c, next) => {
           setCandidates(prev => [c, ...prev]);
+          // The interview already happened and went well: straight to the offer (12/08/2026).
+          if (next?.makeOffer) setOfferFor(c);
           toastOk(c.roleCreated
             ? `${candName(c)} added. "${c.roleCreated}" is now a role of the company - add its hiring documents in Settings > Hiring & Onboarding.`
             : `${candName(c)} added to the pipeline.`);
