@@ -86,6 +86,20 @@ describe('CandidateDetailModal', () => {
     ctl.decision = { votes: [], decision: '', deciderName: 'Hedy Lead' };
   });
 
+  // Neil, 12/08/2026: "built properly, but not yet set up" - say why HR has the final call, and where to fix it.
+  it('Decision with no department head: says who decides instead and links to the setting', async () => {
+    ctl.decision = { deciderName: 'Charmi D', decision: '', noHead: true, department: 'Operations', companyId: 'ent-1',
+      votes: [{ email: 'charmi@x.com', name: 'Charmi D', vote: '', note: '', final: true }] };
+    const seen = vi.fn();
+    window.addEventListener('nexus:navigate', seen);
+    render(<CandidateDetailModal {...props} candidate={{ ...base, stage: 'decision' }} />);
+    expect(await screen.findByText(/Operations has no department head, so Charmi D makes the final call/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Set One' }));
+    expect(seen.mock.calls[0][0].detail).toEqual({ view: 'admin-console', sub: 'companies:company-profile@ent-1' });
+    window.removeEventListener('nexus:navigate', seen);
+    ctl.decision = { votes: [], decision: '', deciderName: 'Hedy Lead' };
+  });
+
   it('Offer: the hiring packet is the next step; another interview still possible', async () => {
     render(<CandidateDetailModal {...props} candidate={{ ...base, stage: 'offer' }} />);
     await waitFor(() => expect(screen.getByText('Send Hiring Packet').closest('button')).not.toBeDisabled());

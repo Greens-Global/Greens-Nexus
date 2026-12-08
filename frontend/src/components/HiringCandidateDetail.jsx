@@ -182,6 +182,17 @@ function DecisionPanel({ candidateId, refreshKey, onReload }) {
           ? <><b style={{ color: `hsl(var(--color-${final[1]}))` }}>Final Call: {final[0]}</b><span style={{ color: 'var(--muted)' }}> - {d.decisionByName}, {formatDateTime(d.decisionAt)}</span></>
           : <span style={{ color: 'var(--muted)' }}>Waiting on {d.deciderName || 'the department head'} for the final call.</span>}
       </div>
+      {/* Not set up (Neil, 12/08/2026): say why the final call is not a department head, and where to fix it. */}
+      {d.noHead && !final && d.votes.length > 0 && (
+        <div style={{ marginTop: 6, fontSize: 13, color: 'var(--warn-fg)' }}>
+          {d.department ? `${d.department} has` : 'This role\'s department has'} no department head, so {d.deciderName || 'HR'} makes the final call.{' '}
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', {
+            detail: { view: 'admin-console', sub: d.companyId ? `companies:company-profile@${d.companyId}` : 'companies' } }))}
+            style={{ background: 'none', border: 'none', padding: 0, color: 'var(--pine)', fontWeight: 600, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+            Set One
+          </button>
+        </div>
+      )}
     </div>
   );
 }
