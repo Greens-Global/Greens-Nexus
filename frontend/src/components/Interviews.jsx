@@ -13,6 +13,8 @@ import { Spinner } from './AsyncState';
 import { useRole } from '../contexts/RoleContext';
 import { DateField, TimeField } from '../tasks/components';
 import { useHiringAi } from './hiring/useHiringAi';
+import { SectionsEditor } from './hiring/QuestionSections';
+import { toSections, toQuestions, starterSections, sectionsProblem, groupBySection, BUILT_IN } from './hiring/sectionModel';
 
 // AI-assisted interviews: Teams invite → live questionnaire → transcript
 // auto-fill → calibrated scores → role leaderboard → final-round invite.
@@ -129,12 +131,10 @@ export function EmployeeInterviews({ employeeId, toastErr }) {
 
 // ── Questionnaire templates ───────────────────────────────────────────────────
 // Neil, Oct 14: "we're checking person's character, we're checking their
-// competence ... and availability. Everything else is later." Every question
-// goes under one of the three; the Interview Room shows them grouped so.
-export const GROUPS = [['character', 'Character', 'Who they are - honesty, attitude, how they treat people'],
-  ['competence', 'Competence', 'Can they do the job - skills, experience, judgment'],
-  ['availability', 'Availability', 'Start date, hours, location, notice period']];
-const byGroup = (questions) => Object.fromEntries(GROUPS.map(([g]) => [g, (questions || []).filter(q => (q.group || 'competence') === g).map(q => q.q).join('\n')]));
+// competence ... and availability" - a new questionnaire still starts with
+// those three. Neil, 12/08/2026: as many sections and questions as you want,
+// added and removed one row at a time (hiring/QuestionSections.jsx). The
+// Interview Room shows the questions under their sections.
 
 export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
   // One library every company shares (Neil, 11/02/2026): a Super
@@ -142,7 +142,7 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
   const { isGlobalAdmin } = useRole() || {};
   const locked = !isGlobalAdmin;
   const [tpls, setTpls] = useState(null);
-  const [editing, setEditing] = useState(null);   // {id?, name, text, roleIds, isGeneral}
+  const [editing, setEditing] = useState(null);   // {id?, name, sections, roleIds, isGeneral, touched}
   const [busy, setBusy] = useState(false);
   const [roles, setRoles] = useState([]);
   const loadTpls = () => api.ivTemplates().then(setTpls).catch(() => setTpls([]));
@@ -150,8 +150,8 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
   const roleName = id => { const r = roles.find(x => x.id === id); return r ? r.name + (r.companyName ? ` (${r.companyName})` : '') : 'A removed role'; };
 
   const save = async () => {
-    const questions = GROUPS.flatMap(([g]) => (editing.text[g] || '').split('\n').map(s => s.trim()).filter(Boolean).map(q => ({ q, group: g })));
-    if (!editing.name.trim() || !questions.length) return;
+    const questions = toQuestions(editing.sections);
+    if (!editing.name.trim() || sectionsProblem(editing.sections)) return;
     setBusy(true);
     try {
       const body = { name: editing.name, questions, role_ids: editing.roleIds || [], is_general: !!editing.isGeneral };
@@ -165,7 +165,9 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
     finally { setBusy(false); }
   };
 
-  const dirty = !!(editing && (editing.name.trim() || Object.values(editing.text || {}).some(t => t.trim())));
+  const edit = (patch) => setEditing(ed => ({ ...ed, ...patch, touched: true }));
+  const dirty = !!(editing && editing.touched);
+  const problem = editing ? (!editing.name.trim() ? 'Give the questionnaire a name.' : sectionsProblem(editing.sections)) : '';
   const guard = useUnsavedGuard(dirty, onClose, save);
 
   return (
@@ -175,9 +177,9 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
         {editing ? (
           <div>
             <label style={lbl}>Name</label>
-            <input className="form-input" style={{ width: '100%' }} value={editing.name} onChange={e => setEditing(ed => ({ ...ed, name: e.target.value }))} placeholder='e.g. "Site Manager" or "General"' />
+            <input className="form-input" style={{ width: '100%' }} value={editing.name} onChange={e => edit({ name: e.target.value })} placeholder='e.g. "Site Manager" or "General"' />
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0 2px', fontSize: 13, cursor: 'pointer' }}>
-              <input type="checkbox" checked={!!editing.isGeneral} onChange={e => setEditing(ed => ({ ...ed, isGeneral: e.target.checked }))} style={{ accentColor: 'var(--pine)' }} />
+              <input type="checkbox" checked={!!editing.isGeneral} onChange={e => edit({ isGeneral: e.target.checked })} style={{ accentColor: 'var(--pine)' }} />
               General - used for any role that has no questionnaire of its own
             </label>
             <label style={lbl}>Used For These Roles</label>
@@ -189,25 +191,20 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
                   return (
                     <label key={r.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', fontSize: 13, cursor: 'pointer' }}>
                       <input type="checkbox" checked={on} style={{ accentColor: 'var(--pine)' }}
-                        onChange={e => setEditing(ed => ({ ...ed, roleIds: e.target.checked ? [...(ed.roleIds || []), r.id] : (ed.roleIds || []).filter(x => x !== r.id) }))} />
+                        onChange={e => edit({ roleIds: e.target.checked ? [...(editing.roleIds || []), r.id] : (editing.roleIds || []).filter(x => x !== r.id) })} />
                       <span style={{ flex: 1 }}>{r.name}{r.companyName ? <span style={{ color: 'var(--muted)' }}> - {r.companyName}</span> : null}</span>
                       {other && !on && <span style={{ fontSize: 11, color: 'var(--muted)' }}>now: {other.name}</span>}
                     </label>
                   );
                 })}
             </div>
-            {GROUPS.map(([g, label, help]) => (
-              <div key={g}>
-                <label style={lbl}>{label} - one question per line</label>
-                <div style={{ fontSize: 12, color: 'var(--muted)', margin: '-2px 0 6px' }}>{help}</div>
-                <textarea className="form-input" rows={4} style={{ width: '100%', resize: 'vertical', fontSize: 13, lineHeight: 1.6 }}
-                  value={editing.text[g] || ''} onChange={e => setEditing(ed => ({ ...ed, text: { ...ed.text, [g]: e.target.value } }))}
-                  placeholder={g === 'character' ? 'Tell me about a time you disagreed with your manager.' : g === 'competence' ? 'Walk me through your last role.' : 'When can you start? What hours work for you?'} />
-              </div>
-            ))}
-            <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
+            <label style={lbl}>Sections And Questions</label>
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>Enter adds the next question; pasting several lines adds one question each.</div>
+            <SectionsEditor sections={editing.sections} onChange={sections => edit({ sections })} />
+            <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end', alignItems: 'center' }}>
+              {problem && editing.touched && <span style={{ fontSize: 12, color: 'var(--muted)', marginRight: 'auto' }}>{problem}</span>}
               <button className="secondary-btn" onClick={() => setEditing(null)}>Cancel</button>
-              <button className="primary-btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save Questionnaire'}</button>
+              <button className="primary-btn" onClick={save} disabled={busy || !!problem}>{busy ? 'Saving…' : 'Save Questionnaire'}</button>
             </div>
           </div>
         ) : (
@@ -226,7 +223,7 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
                     </div>
                   </div>
                   {!locked && <button className="secondary-btn" style={{ fontSize: 12, padding: '4px 12px' }}
-                    onClick={() => setEditing({ id: t.id, name: t.name, text: byGroup(t.questions), roleIds: t.roleIds || [], isGeneral: !!t.isGeneral })}>Edit</button>}
+                    onClick={() => setEditing({ id: t.id, name: t.name, sections: toSections(t.questions), roleIds: t.roleIds || [], isGeneral: !!t.isGeneral })}>Edit</button>}
                   {!locked && <button onClick={async () => {
                       if (!await dialog.confirm(`Delete "${t.name}"?`, { title: 'Delete template', confirmText: 'Delete', danger: true })) return;
                       try { await api.ivTemplateDelete(t.id); setTpls(ts => ts.filter(x => x.id !== t.id)); toastOk?.('Template deleted.'); }
@@ -239,7 +236,7 @@ export function QuestionnairesModal({ onClose, toastOk, toastErr }) {
               ? <div style={{ marginTop: 14, fontSize: 12, color: 'var(--muted)' }}>Only a Super Administrator can change this.</div>
               : (
                 <button className="primary-btn" style={{ marginTop: 14, display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}
-                  onClick={() => setEditing({ name: '', text: {}, roleIds: [], isGeneral: false })}>
+                  onClick={() => setEditing({ name: '', sections: starterSections(), roleIds: [], isGeneral: false })}>
                   <Plus size={14} /> New Questionnaire
                 </button>
               )}
@@ -427,14 +424,13 @@ export function InterviewPanel({ candidate: c, onClose, onDecision, toastOk, toa
               </details>
             )}
 
-            {/* The questions, under the three things an interview checks (Neil, Oct 14). */}
-            {sel.answers?.length ? GROUPS.map(([g, label, help]) => {
-              const qs = sel.answers.filter(a => (a.group || 'competence') === g);
-              if (!qs.length) return null;
+            {/* The questions under their questionnaire's sections, in its order (Neil, Oct 14; 12/08/2026). */}
+            {sel.answers?.length ? groupBySection(sel.answers).map(({ id: g, name: label, items: qs }) => {
+              const help = BUILT_IN[g] && BUILT_IN[g][0] === label ? BUILT_IN[g][1] : '';
               return (
                 <div key={g} style={{ marginBottom: 18 }}>
                   <div style={{ fontSize: 14, fontWeight: 800, margin: '6px 0 2px' }}>{label}</div>
-                  <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>{help}</div>
+                  {help && <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>{help}</div>}
                   {qs.map(a => (
                     <div key={a.qid} style={{ marginBottom: 8, border: '1px solid var(--line)', borderRadius: 12, padding: '10px 14px' }}>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
