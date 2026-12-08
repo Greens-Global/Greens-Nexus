@@ -639,7 +639,7 @@ def waiting_on(db: Session, reviewer: str) -> list:
                  .filter(TimesheetReview.status == "with_manager",
                          TimesheetReview.employee_email.in_(sorted(mine))).all() if r.id not in seen]
     rows = [r for r in rows if r.employee_email != me]          # never their own
-    rows = [r for r in rows if not outside_review(db, r.employee_email)]
+    rows = [r for r in rows if not outside_review(db, r.employee_email, end=r.period_end)]
     # ...and never one that can no longer be decided (stale_reason) - the sweep
     # retires it, but the list must not wait for the sweep (Oct 22).
     rows = [r for r in rows if not stale_reason(db, r, launch=False)]
@@ -819,24 +819,43 @@ def queue_row(db: Session, r: TimesheetReview) -> dict:
             "approveDue": _approve_due(db, r.employee_email, r.period_end)}
 
 
-# India is not reviewed in Nexus yet (Charmi, 11/16/2026: "India employees are
+# India was not reviewed in Nexus (Charmi, 11/16/2026: "India employees are
 # still not using this module for billing, so approval should not reflect").
 # Their closed periods sat on every approver's Time Sheets to Review list, the
 # Approvals inbox and the morning briefing as "not submitted". Where a person
 # works is ca_breaks.country_of - their People country, else their company's.
-# Flip REVIEW_INDIA once India pays from Nexus; nothing else changes.
+#
+# India pays from Nexus starting with December 2026 (Neil, 12/08/2026:
+# "December will be the first invoiced month"): an India pay period that ENDS
+# on or after REVIEW_INDIA_FROM is reviewed and signed like anyone's, and its
+# signature drafts the contractor's invoice. A period that ended before it was
+# paid outside Nexus - it never asks an approver, and HR closes it out
+# (close_out_outside_nexus). REVIEW_INDIA = True reviews every India period,
+# whatever its date.
 REVIEW_INDIA = False
+REVIEW_INDIA_FROM = "2026-12-01"
 
 
-def outside_review(db: Session, email: str, emp=None) -> bool:
-    """True for a person whose time sheets are not reviewed in Nexus: they
-    work in India while REVIEW_INDIA is off. Their punches, cards and pay
-    stay exactly as they are - only the approval lists leave them out."""
-    if REVIEW_INDIA:
-        return False
+def in_india(db: Session, email: str, emp=None) -> bool:
+    """Where the person works: their People country, else their company's."""
     import ca_breaks
     em = (email or "").lower()
     return (ca_breaks.country_of(db, em, emp) if emp is not None else ca_breaks.country_of(db, em)) == "IN"
+
+
+def outside_review(db: Session, email: str, emp=None, end: str = "") -> bool:
+    """True when a time sheet is not reviewed in Nexus: the person works in
+    India and the period (`end`, its last day) ended before REVIEW_INDIA_FROM.
+    With no `end` it answers for the person - True only while NO India period
+    is reviewed - so a caller walking a person's periods asks again for each.
+    Their punches, cards and pay stay exactly as they are - only the approval
+    lists leave the period out. The date is read first: a period from
+    REVIEW_INDIA_FROM on costs no country read."""
+    if REVIEW_INDIA:
+        return False
+    if REVIEW_INDIA_FROM and (not end or end >= REVIEW_INDIA_FROM):
+        return False
+    return in_india(db, email, emp)
 
 
 def last_closed_period(db: Session, email: str) -> tuple[str, str, str]:
@@ -912,8 +931,8 @@ def not_reviewed(db: Session, reviewer: str) -> list:
         if outside_review(db, em, emp):
             continue
         for start, end, pay_type in closed_periods(db, em):
-            if end < REVIEW_LAUNCH:
-                break
+            if end < REVIEW_LAUNCH or outside_review(db, em, emp, end):
+                break             # newest first: everything older is outside too
             if (em, start) in reviewed:
                 continue
             if not any(start <= ld <= end for ld in punched[em]):
@@ -1216,20 +1235,42 @@ def _finalize_without_signature(db: Session, email: str, s: str, e: str, pay_typ
 OUTSIDE_NEXUS_BEFORE = "2026-10-04"
 OUTSIDE_NEXUS_REASON = "Processed in SwipeClock before Nexus"
 
+# India (Neil, 12/08/2026): the India team was paid outside Nexus through
+# November 2026 and "December will be the first invoiced month". Their pay
+# periods that ended before REVIEW_INDIA_FROM close out the same way, with the
+# reason below, and from that date on their time sheets are reviewed and
+# signed (outside_review) - one date, so no India period is ever both.
+# Run by closeout_india_periods.py, never on its own.
+INDIA_OUTSIDE_NEXUS_REASON = "Paid outside Nexus"
+
+
+def outside_nexus_before(db: Session, email: str) -> str:
+    """The day a person's pay periods started going through review and
+    signature: one that ENDED before it was paid outside Nexus and may be
+    closed out. 10/04/2026 for everyone; REVIEW_INDIA_FROM for someone who
+    works in India."""
+    if REVIEW_INDIA_FROM > OUTSIDE_NEXUS_BEFORE and not REVIEW_INDIA and in_india(db, email):
+        return REVIEW_INDIA_FROM
+    return OUTSIDE_NEXUS_BEFORE
+
 
 def close_out_outside_nexus(db: Session, email: str, start: str, actor: str,
-                            reason: str = OUTSIDE_NEXUS_REASON) -> TimesheetReview | None:
+                            reason: str = "") -> TimesheetReview | None:
     """HR: close out one person's pay period that was paid outside Nexus.
     None when it is already finalized. Refuses a period ending on or after
-    OUTSIDE_NEXUS_BEFORE, and anyone but HR, in plain words."""
+    the person's outside_nexus_before, and anyone but HR, in plain words.
+    `reason` defaults to the SwipeClock one for a period that ended before
+    OUTSIDE_NEXUS_BEFORE, else to India's."""
     email, actor, reason = (email or "").lower(), (actor or "").lower(), (reason or "").strip()
     if not is_hr(db, actor, email):
         raise HTTPException(403, "Only HR can close out a time sheet without the employee's signature.")
+    s, e, pay_type = period_for(db, email, start)
+    reason = reason or (OUTSIDE_NEXUS_REASON if e < OUTSIDE_NEXUS_BEFORE else INDIA_OUTSIDE_NEXUS_REASON)
     if len(reason) < 5:
         raise HTTPException(422, "Say why it is being closed out.")
-    s, e, pay_type = period_for(db, email, start)
-    if e >= OUTSIDE_NEXUS_BEFORE:
-        raise HTTPException(409, f"Only pay periods that ended before {us_date(OUTSIDE_NEXUS_BEFORE)} were paid outside "
+    cutoff = outside_nexus_before(db, email)
+    if e >= cutoff:
+        raise HTTPException(409, f"Only pay periods that ended before {us_date(cutoff)} were paid outside "
                                  f"Nexus - {us_date(s)} - {us_date(e)} goes through review and signature as usual.")
     if _tc()._finalized_row(db, email, s, e):
         return None
@@ -1244,8 +1285,11 @@ def close_out_outside_nexus(db: Session, email: str, start: str, actor: str,
     # stays on the close-out list for a retry - never finalized with its old
     # notices still asking (a retry skipped it as already finalized). The
     # finalize itself adds no notice the cleanup would catch.
+    # No contractor invoice either (12/08/2026): a period paid outside Nexus
+    # was billed outside Nexus - the finalize drafts nothing and bells nobody.
     import workflows
-    with workflows.quiet():
+    from routers import contractor_invoices
+    with workflows.quiet(), contractor_invoices.no_draft():
         _settle_period_notices(db, email, s, sign_id)
         r = _finalize_without_signature(db, email, s, e, pay_type, actor, reason, notify_manager=False)
         db.flush()

@@ -15,9 +15,21 @@ transaction). unfinalize voids the draft; a sent invoice stays.
 
 The invoice is the contractor's own document: no Greens branding. DejaVu
 Sans (backend/assets) carries the rupee sign the core PDF fonts lack.
+
+The invoice accounts for its amount (Neil, 12/08/2026: "Invoices should
+mention days off and paid leave etc as applicable and make it very clear in
+the accounting of the amount"): every figure is a line - the fee, each
+deduction with the days it is for and the rate, Extra Time, each kind of
+hours, bonuses, an advance repaid - and under the total "Days in <Month>"
+says how the month's working days were spent (worked, paid leave by kind,
+made up from extra hours, off without pay, holidays), each with its dates.
+All of it is frozen in the invoice's snapshot from the finalized card; the
+lines always add up to the amount, or the invoice falls back to one line.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import io
 import json
 import os
@@ -109,6 +121,15 @@ def _period_text(start: str, end: str) -> str:
     return f"{us_date(start)} - {us_date(end)}"
 
 
+def _whole_month(start: str, end: str) -> bool:
+    import calendar
+    try:
+        s, e = date.fromisoformat(start[:10]), date.fromisoformat(end[:10])
+    except ValueError:
+        return False
+    return s.day == 1 and (e.year, e.month) == (s.year, s.month) and e.day == calendar.monthrange(s.year, s.month)[1]
+
+
 def _email_span(start: str, end: str) -> str:
     """What the invoice email says it covers (Pranshu, Oct 23): a whole
     calendar month (a fee contractor) is "for October 2026"; anything else (a
@@ -166,23 +187,43 @@ def _for_final(db: Session, final_id: str) -> Optional[ContractorInvoice]:
             .filter(ContractorInvoice.final_approval_id == final_id, ContractorInvoice.status != "void").first())
 
 
+# A period paid outside Nexus is closed out, not billed (12/08/2026):
+# timesheet_review.close_out_outside_nexus finalizes inside no_draft(), so the
+# finalize drafts no invoice, uses no invoice number and bells nobody.
+_NO_DRAFT: contextvars.ContextVar = contextvars.ContextVar("contractor_invoice_no_draft", default=False)
+
+
+@contextlib.contextmanager
+def no_draft():
+    """No contractor invoice is drafted for a time sheet finalized inside the block."""
+    token = _NO_DRAFT.set(True)
+    try:
+        yield
+    finally:
+        _NO_DRAFT.reset(token)
+
+
 def draft_for(db: Session, email: str, final_row) -> Optional[ContractorInvoice]:
     """Called by timeclock.finalize_timecard (inside its transaction, the
     final row not yet flushed): a DRAFT invoice for a contractor, numbered
-    under the person's row lock; a no-op for everyone else and when the
-    final row already has a live invoice. Bells the company's HR contact
-    (Global Admins when there is none)."""
+    under the person's row lock; a no-op for everyone else, when the final
+    row already has a live invoice, and inside no_draft(). Bells the
+    company's HR contact (Global Admins when there is none)."""
     from routers import timeclock as tc
+    if _NO_DRAFT.get():
+        return None
     email = (email or "").strip().lower()
     emp = _employee(db, email)
     if emp is None or (emp.employment_type or "") != "contractor" or _for_final(db, final_row.id):
         return None
     snap = json.loads(final_row.note or "{}")
     currency = snap.get("currency") or "USD"
+    hourly_card = None
     if snap.get("payType") == "fixed":
         amount, hours, rate = float(snap.get("totalPay") or 0), None, None
     else:
-        totals = tc._compute_timecard(db, email, final_row.period_start, final_row.period_end).get("totals", {})
+        hourly_card = tc._compute_timecard(db, email, final_row.period_start, final_row.period_end)
+        totals = hourly_card.get("totals", {})
         amount = float(totals.get("totalPay") or 0)
         hours, rate = round(int(final_row.worked_min or 0) / 60, 2), float(snap.get("rate") or 0)
     # A salary advance repaid from this period (salary_advance.on_finalize,
@@ -214,8 +255,23 @@ def draft_for(db: Session, email: str, final_row) -> Optional[ContractorInvoice]
     # India Contractor policy (Oct 27 2026): the monthly amount, less the
     # days still unpaid after the month-end reconciliation, plus Extra Time
     # as its own line - from the frozen finalize snapshot only.
+    # Every other invoice is itemized too (12/08/2026): a fixed fee as the
+    # fee, its unpaid days and any weekend work; hours by kind.
+    bonus_sum = sum(b["amount"] for b in snap_out["bonuses"])
     if snap.get("payType") == "fixed" and isinstance(snap.get("indiaPolicy"), dict):
-        snap_out["lines"] = policy_lines(snap, final_row.period_start, inv.description)
+        lines = policy_lines(snap, final_row.period_start, inv.description)
+        days = policy_days(snap, final_row.period_start)
+        if days:
+            snap_out["days"] = days
+    elif snap.get("payType") == "fixed":
+        lines = fee_lines(snap, final_row.period_start, final_row.period_end, inv.description, bonus_sum)
+    else:
+        lines = hours_lines(hourly_card or {}, inv.description)
+    # The lines ARE the amount: services = the total, less its bonuses, before
+    # an advance comes off. Lines that do not add up to it are never printed -
+    # the invoice keeps its one line instead.
+    if lines and abs(sum(float(ln.get("amount") or 0) for ln in lines) - (amount + repaid - bonus_sum)) < 0.005:
+        snap_out["lines"] = lines
     inv.snapshot = snap_out
     db.add(inv)
     _bell(db, emp, ent, inv)
@@ -227,32 +283,239 @@ def _hm(minutes) -> str:
     return f"{m // 60}h {m % 60:02d}m"
 
 
+def _n(halves) -> str:
+    """Half days as days: 3 -> '1.5'."""
+    return f"{int(halves or 0) / 2:g}"
+
+
+def _plural(days: float) -> str:
+    return "" if days <= 1 else "s"
+
+
+def _month(period_start: str) -> str:
+    try:
+        return date.fromisoformat((period_start or "")[:10]).strftime("%B %Y")
+    except ValueError:
+        return period_start
+
+
+def _one_rate(values) -> Optional[float]:
+    """The rate, when every day was at the same one (2 places); else None."""
+    seen = {round(float(v or 0), 2) for v in values}
+    return seen.pop() if len(seen) == 1 and 0 not in seen else None
+
+
+def _day_text(ds: str, halves: int, why: str = "") -> str:
+    """'12/09/2026' for a whole day, '12/17/2026 (half day)' for half of one,
+    with the reason when there is one."""
+    bits = [b for b in ("half day" if int(halves or 0) == 1 else "", why) if b]
+    return us_date(ds) + (f" ({', '.join(bits)})" if bits else "")
+
+
+def _unpaid_reason(d: dict, consts: Optional[dict] = None) -> str:
+    """Why a working day (or half of it) was not paid: the leave it was, or
+    what the hours came to against the policy's own credits (8 h a full day,
+    4 h a half day)."""
+    cls = (d.get("leaveClass") or "").lower()
+    if cls in ("sick", "vacation"):
+        return f"{cls} leave, no paid balance left"
+    if cls:
+        return f"{cls} day"
+    if d.get("timeOff"):
+        return f"{str(d['timeOff']).lower()}, approved time off"
+    if (d.get("dayKind") or d.get("kind")) == "half_holiday":
+        return "the working half of a half-day holiday"
+    if not int(d.get("workedMin") or 0):
+        return "absent"
+    consts = consts or {}
+    from_work = int(d.get("creditHalves") or 0) - int(d.get("leaveHalves") or 0)
+    need = int(consts.get("fullCreditMin") or 480) if from_work >= 1 else int(consts.get("halfCreditMin") or 240)
+    return f"under {need / 60:g} hours worked"
+
+
 def policy_lines(snap: dict, period_start: str, description: str = "") -> list:
     """An India Contractor month as invoice lines (Neil, Oct 27 2026): the
     monthly fee, "Less N unpaid days" (after the reconciliation recovered
     what it could), and Extra Time. Bonuses keep their own lines. The lines
-    add up to the finalized totalPay less its bonuses."""
+    add up to the finalized totalPay less its bonuses. Each deduction names
+    its days and the rate (12/08/2026): `detail` is words, `rate` / `per`
+    the money the PDF prints after them, `note` the rule."""
     ip = snap.get("indiaPolicy") or {}
     rec = ip.get("reconciliation") or {}
-    try:
-        month = date.fromisoformat((period_start or "")[:10]).strftime("%B %Y")
-    except ValueError:
-        month = period_start
+    frozen = ip.get("days") or {}
+    month = _month(period_start)
     base = round(float(ip.get("salaryForPeriod") or 0), 2)
     lines = [{"description": f"Monthly fee for {month}", "detail": (description or "").strip(), "amount": base}]
     deduction = round(float(snap.get("deduction") or 0), 2)
     if deduction:
         days = int(rec.get("unpaidHalves") or 0) / 2
         n = f"{days:g}"
-        lines.append({"description": f"Less {n} unpaid day{'' if days == 1 or days < 1 else 's'}",
-                      "detail": "Scheduled workdays not credited after the month-end reconciliation",
-                      "amount": -deduction})
+        unpaid = [(ds, d) for ds, d in sorted(frozen.items()) if int(d.get("unpaidHalves") or 0)]
+        # Which days and the rate here; why each was off is in "Days in <Month>" (policy_days).
+        line = {"description": f"Less {n} unpaid day{'' if days == 1 or days < 1 else 's'}",
+                "detail": (", ".join(_day_text(ds, d.get("unpaidHalves")) for ds, d in unpaid)
+                           or "Scheduled workdays not credited after the month-end reconciliation"),
+                "amount": -deduction}
+        rate = _one_rate(d.get("dailyRate") for _ds, d in unpaid) if unpaid else None
+        if rate:
+            line.update(rate=rate, per="day")
+        lines.append(line)
     extra = round(float(rec.get("extraTimePay") or 0), 2)
     if extra:
-        lines.append({"description": f"Extra Time: {_hm(rec.get('extraTimeMin'))} approved",
-                      "detail": "At 1.35x the hourly equivalent of the daily rate (daily rate / 9)",
-                      "amount": extra})
+        consts = ip.get("constants") or {}
+        mult = float(consts.get("extraTimeMultiplier") or 1.35)
+        per_day = float(consts.get("hoursPerDay") or 9)
+        claimed = [(ds, d) for ds, d in sorted(frozen.items()) if int(d.get("extraMin") or 0)]
+        line = {"description": f"Extra Time: {_hm(rec.get('extraTimeMin'))} approved",
+                "detail": ", ".join(f"{us_date(ds)} ({_hm(d.get('extraMin'))})" for ds, d in claimed),
+                "note": f"{mult:g}x the hourly equivalent of the daily rate (daily rate / {per_day:g})",
+                "amount": extra}
+        daily = _one_rate(d.get("dailyRate") for _ds, d in claimed) if claimed else None
+        if daily:
+            line.update(rate=round(daily / per_day * mult, 2), per="hour")
+        lines.append(line)
     return lines
+
+
+_LEAVE_WORDS = {"vacation": "Vacation", "sick": "Sick"}
+
+
+def policy_days(snap: dict, period_start: str) -> Optional[dict]:
+    """How an India Contractor month's working days were spent (12/08/2026),
+    from the frozen day-by-day reconciliation only: worked, paid leave by
+    kind, short days made up from extra hours, days off without pay, each
+    with its dates, then the days paid and the company holidays. Counts are
+    in days (halves / 2) and always add up to the working days:
+    worked + paid leave + holiday halves + made up + unpaid + not over yet."""
+    ip = snap.get("indiaPolicy") or {}
+    frozen = ip.get("days") or {}
+    rec = ip.get("reconciliation") or {}
+    if not frozen:
+        return None
+    scheduled = worked = pending = 0
+    leave: dict = {}                      # bucket -> [halves, [day texts]]
+    made_up, unpaid, half_hol, holidays = [0, []], [0, []], [0, []], []
+    for ds, d in sorted(frozen.items()):
+        kind = d.get("dayKind") or d.get("kind")       # the card's day rows say dayKind
+        name = (d.get("holidayName") or "").strip()
+        if kind == "holiday":
+            holidays.append(us_date(ds) + (f" {name}" if name else ""))
+            continue
+        if kind not in ("scheduled", "half_holiday"):
+            continue
+        scheduled += 1
+        if d.get("credit") == "pending":
+            pending += 1
+            continue
+        credit, lv = int(d.get("creditHalves") or 0), int(d.get("leaveHalves") or 0)
+        rc, up = int(d.get("recoveredHalves") or 0), int(d.get("unpaidHalves") or 0)
+        hol = 1 if kind == "half_holiday" and credit else 0      # the holiday's own half
+        if hol:
+            half_hol[0] += 1
+            half_hol[1].append(us_date(ds) + (f" {name}" if name else ""))
+        worked += max(0, credit - lv - hol)
+        if lv:
+            slot = leave.setdefault(d.get("leaveBucket") or "", [0, []])
+            slot[0] += lv
+            slot[1].append(_day_text(ds, lv))
+        if rc:
+            made_up[0] += rc
+            made_up[1].append(_day_text(ds, rc))
+        if up:
+            unpaid[0] += up
+            unpaid[1].append(_day_text(ds, up, _unpaid_reason(d, ip.get("constants"))))
+    if not scheduled:
+        return None                       # a month frozen before the day kinds were kept: no table, never a wrong one
+    rows = [{"label": "Working days in the month", "detail": "", "value": str(scheduled)},
+            {"label": "Days worked", "detail": "", "value": _n(worked)}]
+    for bucket in sorted(leave, key=lambda b: (b not in _LEAVE_WORDS, b)):
+        halves, texts = leave[bucket]
+        rows.append({"label": f"Paid leave - {_LEAVE_WORDS.get(bucket, (bucket or 'Leave').title())}",
+                     "detail": ", ".join(texts), "value": _n(halves)})
+    if not leave:
+        rows.append({"label": "Paid leave", "detail": "", "value": "None"})
+    if half_hol[0]:
+        rows.append({"label": "Half-day holidays", "detail": ", ".join(half_hol[1]), "value": _n(half_hol[0])})
+    if made_up[0]:
+        rows.append({"label": "Made up from extra hours worked", "detail": ", ".join(made_up[1]),
+                     "value": _n(made_up[0])})
+    rows.append({"label": "Days off without pay", "detail": ", ".join(unpaid[1]),
+                 "value": _n(unpaid[0]) if unpaid[0] else "None"})
+    if pending:
+        rows.append({"label": "Days not over when the month was finalized", "detail": "Never deducted",
+                     "value": str(pending)})
+    paid = float(rec.get("paidDays")) if rec.get("paidDays") is not None else scheduled - unpaid[0] / 2
+    rows.append({"label": "Days paid", "detail": "", "value": f"{paid:g} of {scheduled}", "strong": True})
+    if holidays:
+        rows.append({"label": "Company holidays", "detail": ", ".join(holidays) + " - not working days, nothing deducted",
+                     "value": str(len(holidays))})
+    return {"title": f"Days in {_month(period_start)}", "rows": rows}
+
+
+def fee_lines(snap: dict, period_start: str, period_end: str, description: str, bonus_sum: float) -> list:
+    """A fixed fee that is not on the India Contractor policy, as lines
+    (12/08/2026): the fee, "Less N unpaid days" with the card's own reasons,
+    and any weekend work - from the frozen finalize figures. The fee is the
+    total worked back: total - bonuses + deduction - weekend pay."""
+    total = float(snap.get("totalPay") or 0)
+    deduction = round(float(snap.get("deduction") or 0), 2)
+    weekend = round(float(snap.get("weekendBonus") or 0), 2)
+    base = round(total - bonus_sum + deduction - weekend, 2)
+    whole_month = _whole_month(period_start, period_end)
+    lines = [{"description": (f"Monthly fee for {_month(period_start)}" if whole_month
+                              else f"Fee for {_period_text(period_start, period_end)}"),
+              "detail": (description or "").strip(), "amount": base}]
+    if deduction:
+        days = int(snap.get("missedFullDays") or 0) + int(snap.get("missedHalfDays") or 0) / 2
+        why = []
+        for r in snap.get("missedReasons") or []:
+            if isinstance(r, dict):
+                n = int(r.get("full") or 0) + int(r.get("half") or 0) / 2
+                if n:
+                    why.append(f"{r.get('label') or 'Absent'}: {n:g} day{_plural(n)}")
+        lines.append({"description": f"Less {days:g} unpaid day{_plural(days)}", "detail": ", ".join(why),
+                      "amount": -deduction})
+    if weekend:
+        n = int(snap.get("weekendDaysWorked") or 0)
+        lines.append({"description": "Weekend work" + (f": {n} day{_plural(n)}" if n else ""), "detail": "",
+                      "amount": weekend})
+    return lines
+
+
+_HOUR_KINDS = (("regMin", "regPay", "Regular hours"), ("otMin", "otPay", "Overtime"),
+               ("dtMin", "dtPay", "Double time"), ("sickMin", "sickPay", "Paid leave - Sick"),
+               ("vacationMin", "vacationPay", "Paid leave - Vacation"),
+               ("personalMin", "personalPay", "Paid leave - Personal"))
+
+
+def hours_lines(card: dict, description: str = "") -> list:
+    """An hourly period as lines (12/08/2026): each kind of hours the Time
+    Sheet priced - regular, overtime, double time, and paid Sick / Vacation /
+    Personal hours with their days - then anything else the card paid
+    (holiday pay, premiums) as one line. `rate` only where one rate priced
+    the whole line. Adds up to the card's total less its bonuses."""
+    t = card.get("totals") or {}
+    total = round(float(t.get("totalPay") or 0) - float(t.get("bonusPay") or 0), 2)
+    lines, listed = [], 0.0
+    for min_key, pay_key, label in _HOUR_KINDS:
+        minutes, pay = int(t.get(min_key) or 0), round(float(t.get(pay_key) or 0), 2)
+        if not minutes and not pay:
+            continue
+        line = {"description": f"{label}: {_hm(minutes)}", "detail": "", "amount": pay}
+        if min_key == "regMin":
+            line["detail"] = (description or "").strip()
+        elif min_key in ("sickMin", "vacationMin", "personalMin"):
+            line["detail"] = ", ".join(f"{us_date(d['date'])} ({_hm(d.get(min_key))})"
+                                       for d in card.get("days") or [] if int(d.get(min_key) or 0))
+        rate = round(pay * 60 / minutes, 2) if minutes else 0
+        if rate and abs(round(minutes / 60 * rate, 2) - pay) < 0.005:
+            line.update(rate=rate, per="hour")
+        lines.append(line)
+        listed += pay
+    other = round(total - listed, 2)
+    if other > 0:
+        lines.append({"description": "Other pay on the Time Sheet", "detail": "Holiday pay and premiums", "amount": other})
+    return lines if len(lines) > 1 or (lines and lines[0].get("rate")) else []
 
 
 def _bell(db: Session, emp: NexusEmployee, ent: Optional[HrEntity], inv: ContractorInvoice) -> None:
@@ -355,10 +618,13 @@ def _money(amount: float, currency: str, rupee_ok: bool) -> str:
 
 
 def render_pdf(snap: dict) -> bytes:
+    """The invoice as a PDF. Plain type, hairlines and whitespace only (the
+    11/17/2026 look): no boxes, bars or uppercase labels. Money is written
+    here, never in the snapshot - the rupee sign depends on the font."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     from xml.sax.saxutils import escape as esc
 
     reg, bold = _fonts()
@@ -366,87 +632,132 @@ def render_pdf(snap: dict) -> bytes:
     ink, dim, line = colors.HexColor("#1a1a1f"), colors.HexColor("#6b6b75"), colors.HexColor("#c4c7cd")
     S = ParagraphStyle("s", fontName=reg, fontSize=9.5, leading=13, textColor=ink)
     SB = ParagraphStyle("sb", parent=S, fontName=bold)
-    LBL = ParagraphStyle("lbl", parent=S, fontName=bold, fontSize=7.5, leading=10, textColor=dim)
+    LBL = ParagraphStyle("lbl", parent=S, fontName=bold, fontSize=8.5, leading=11, textColor=dim)
+    SUB = ParagraphStyle("sub", parent=S, fontSize=8, leading=11, textColor=dim)
     H1 = ParagraphStyle("h1", parent=S, fontName=bold, fontSize=26, leading=30)
+    H2 = ParagraphStyle("h2", parent=S, fontName=bold, fontSize=11, leading=14)
     R = ParagraphStyle("r", parent=S, alignment=2)
     RB = ParagraphStyle("rb", parent=SB, alignment=2)
-    FOOT = ParagraphStyle("foot", parent=S, fontSize=8, textColor=dim, alignment=1)
     W = letter[0] - 2 * 54 - 12      # the frame keeps 6pt of padding each side
 
-    def block(label: str, rows: list) -> list:
+    def block(label: str, rows: list, lead: bool = True) -> list:
+        """A titled stack of lines; `lead` = the first line is the name, in bold."""
         out = [Paragraph(label, LBL)]
-        for i, r in enumerate(rows):
-            if r:
-                out.append(Paragraph(esc(str(r)), SB if i == 0 else S))
+        for i, r in enumerate(r for r in rows if r):
+            out.append(Paragraph(esc(str(r)), SB if lead and i == 0 else S))
         return out
+
+    def money(amount) -> str:
+        return _money(amount, cur, rupee_ok)
+
+    def signed(amount) -> str:
+        return ("-" if float(amount or 0) < 0 else "") + money(abs(float(amount or 0)))
+
+    def cell(title: str, sub: str = "") -> list:
+        return [Paragraph(esc(title), S)] + ([Paragraph(esc(sub), SUB)] if sub else [])
+
+    def line_sub(ln: dict) -> str:
+        """The small print under a line: its days, the rate, the rule."""
+        sub = (ln.get("detail") or "").strip()
+        if ln.get("rate"):
+            sub = f"{sub} at " if sub else "At "
+            sub += f"{money(ln['rate'])} per {ln.get('per') or 'day'}"
+        if ln.get("note"):
+            sub = f"{sub} - {ln['note']}" if sub else str(ln["note"])
+        return sub
 
     by, to, bank = snap.get("billedBy") or {}, snap.get("billedTo") or {}, snap.get("bank") or {}
     cur = snap.get("currency") or "INR"
-    meta = Table([[Paragraph("INVOICE NUMBER", LBL), Paragraph(esc(str(snap.get("number", ""))), SB)],
-                  [Paragraph("INVOICE DATE", LBL), Paragraph(us_date(snap.get("invoiceDate", "")), S)],
-                  [Paragraph("PERIOD", LBL), Paragraph(esc((snap.get("period") or {}).get("text", "")), S)]],
+    meta = Table([[Paragraph("Invoice Number", LBL), Paragraph(esc(str(snap.get("number", ""))), SB)],
+                  [Paragraph("Invoice Date", LBL), Paragraph(us_date(snap.get("invoiceDate", "")), S)],
+                  [Paragraph("Period", LBL), Paragraph(esc((snap.get("period") or {}).get("text", "")), S)]],
                  colWidths=[90, 130], hAlign="RIGHT")
     meta.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
-    head = Table([[Paragraph("INVOICE", H1), meta]], colWidths=[W - 220, 220])
+    head = Table([[Paragraph("Invoice", H1), meta]], colWidths=[W - 220, 220])
     head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                               ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
 
-    parties = Table([[block("BILLED BY", [by.get("name"), by.get("address"), by.get("phone"), by.get("email"),
-                                           f"PAN: {by['pan']}" if by.get("pan") else "",
-                                           f"GSTIN: {by['gstin']}" if by.get("gstin") else ""]),
-                      block("BILLED TO", [to.get("name"), to.get("address"), to.get("email"), to.get("phone"),
-                                          f"GSTIN: {to['taxId']}" if to.get("taxId") else ""])]],
-                    colWidths=[W / 2, W / 2])
-    parties.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+    # Who bills, who pays, and where to pay - one row, so the amount and how it was worked
+    # out keep the rest of the page (12/08/2026: the bank details stood at the foot before).
+    bank_rows = [f"{k}: {v}" for k, v in (("Name", bank.get("holder")), ("Account", bank.get("number")),
+                                          ("IFSC", bank.get("ifsc")), ("Type", (bank.get("type") or "").title()),
+                                          ("Bank", bank.get("bankName"))) if v]
+    cols = [block("Billed By", [by.get("name"), by.get("address"), by.get("phone"), by.get("email"),
+                                f"PAN: {by['pan']}" if by.get("pan") else "",
+                                f"GSTIN: {by['gstin']}" if by.get("gstin") else ""]),
+            block("Billed To", [to.get("name"), to.get("address"), to.get("email"), to.get("phone"),
+                                f"GSTIN: {to['taxId']}" if to.get("taxId") else ""])]
+    if bank_rows:                          # no account on file = no empty heading
+        cols.append(block("Bank Details", bank_rows, lead=False))
+    parties = Table([cols], colWidths=[W / 2, W / 2] if len(cols) == 2 else [W - 150 - 166, 150, 166])
+    parties.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (0, -1), 0),
+                                 ("LEFTPADDING", (1, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                                  ("LINEABOVE", (0, 0), (-1, 0), 0.8, ink), ("TOPPADDING", (0, 0), (-1, -1), 8)]))
 
-    desc = esc(snap.get("description") or "Services")
-    if snap.get("hours") is not None and snap.get("rate") is not None:
-        desc += (f"<br/><font color='#6b6b75' size='8'>{float(snap['hours']):,.2f} hours x "
-                 f"{esc(_money(snap['rate'], cur, rupee_ok))} per hour</font>")
-    total = _money(snap.get("amount", 0), cur, rupee_ok)
+    total = money(snap.get("amount", 0))
     bonuses = snap.get("bonuses") or []
     deductions = snap.get("deductions") or []      # a salary advance repaid from the period
     services = (float(snap.get("amount") or 0) - sum(float(b.get("amount") or 0) for b in bonuses)
                 + sum(float(x.get("amount") or 0) for x in deductions))
-    lines = [[Paragraph(desc, S), Paragraph(esc(_money(services, cur, rupee_ok)), R)]]
     if snap.get("lines"):
-        # India Contractor policy: the fee, less unpaid days, plus Extra Time (Oct 27 2026).
-        lines = [[Paragraph(esc(ln.get("description") or "")
-                            + (f"<br/><font color='#6b6b75' size='8'>{esc(ln['detail'])}</font>" if ln.get("detail") else ""), S),
-                  Paragraph(esc(("-" if float(ln.get("amount") or 0) < 0 else "")
-                                + _money(abs(float(ln.get("amount") or 0)), cur, rupee_ok)), R)]
+        # Itemized (India Contractor policy, Oct 27 2026; every invoice, 12/08/2026): each
+        # figure with the days it is for and the rate, in the small print under it.
+        lines = [[cell(ln.get("description") or "", line_sub(ln)), Paragraph(esc(signed(ln.get("amount"))), R)]
                  for ln in snap["lines"]]
+    else:
+        sub = ""
+        if snap.get("hours") is not None and snap.get("rate") is not None:
+            sub = f"{float(snap['hours']):,.2f} hours x {money(snap['rate'])} per hour"
+        lines = [[cell(snap.get("description") or "Services", sub), Paragraph(esc(money(services)), R)]]
     lines += [[Paragraph(f"Bonus: {esc(b.get('description') or '')}", S),
-               Paragraph(esc(_money(b.get("amount", 0), cur, rupee_ok)), R)] for b in bonuses]
+               Paragraph(esc(money(b.get("amount", 0))), R)] for b in bonuses]
     lines += [[Paragraph(f"Less: {esc(x.get('description') or '')}", S),
-               Paragraph("-" + esc(_money(x.get("amount", 0), cur, rupee_ok)), R)] for x in deductions]
+               Paragraph("-" + esc(money(x.get("amount", 0))), R)] for x in deductions]
     n = len(lines)
-    items = Table([[Paragraph("DESCRIPTION", LBL), Paragraph("AMOUNT", ParagraphStyle("lr", parent=LBL, alignment=2))],
+    items = Table([[Paragraph("Description", LBL), Paragraph("Amount", ParagraphStyle("lr", parent=LBL, alignment=2))],
                    *lines,
-                   [Paragraph("TOTAL", RB), Paragraph(esc(total), RB)]],
+                   [Paragraph("Total", RB), Paragraph(esc(total), RB)]],
                   colWidths=[W - 140, 140])
     items.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, 0), 0.8, ink), ("LINEBELOW", (0, 1), (-1, n), 0.5, line),
                                ("LINEBELOW", (0, n + 1), (-1, n + 1), 0.8, ink), ("TOPPADDING", (0, 0), (-1, -1), 7),
                                ("BOTTOMPADDING", (0, 0), (-1, -1), 7), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                                ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
 
-    bank_rows = [("Account Name", bank.get("holder")), ("Account Number", bank.get("number")),
-                 ("IFSC", bank.get("ifsc")), ("Account Type", (bank.get("type") or "").title()), ("Bank", bank.get("bankName"))]
-    bank_tbl = Table([[Paragraph(k, LBL), Paragraph(esc(str(v)), S)] for k, v in bank_rows if v],
-                     colWidths=[110, W / 2 - 110], hAlign="LEFT") if any(v for _, v in bank_rows) else Spacer(1, 1)
-    if not isinstance(bank_tbl, Spacer):
-        bank_tbl.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+    # How the month's working days were spent (policy_days) - words and day counts, no money:
+    # what, which days, how many.
+    days = snap.get("days") or {}
+    day_rows = [r for r in days.get("rows") or [] if isinstance(r, dict)]
+    days_tbl = None
+    if day_rows:
+        days_tbl = Table([[Paragraph(esc(r.get("label") or ""), SB if r.get("strong") else S),
+                           Paragraph(esc(r.get("detail") or ""), SUB),
+                           Paragraph(esc(str(r.get("value") or "")), RB if r.get("strong") else R)] for r in day_rows],
+                         colWidths=[178, W - 178 - 64, 64])
+        m = len(day_rows)
+        days_tbl.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, ink), ("LINEBELOW", (0, 0), (-1, m - 1), 0.5, line),
+                                      ("TOPPADDING", (0, 0), (-1, -1), 4.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
+                                      ("TOPPADDING", (1, 0), (1, -1), 6),      # the small print sits on the label's baseline
+                                      ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                      ("RIGHTPADDING", (0, 0), (0, -1), 8), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
 
+    words = esc(snap.get("amountInWords") or amount_in_words(snap.get("amount", 0), cur))
     story = [head, Spacer(1, 18), parties, Spacer(1, 22), items, Spacer(1, 10),
-             Paragraph(f"<b>Amount in Words:</b> {esc(snap.get('amountInWords') or amount_in_words(snap.get('amount', 0), cur))}", S),
-             Spacer(1, 28)]
-    if not isinstance(bank_tbl, Spacer):   # no account on file = no empty heading
-        story += [Paragraph("BANK DETAILS", LBL), Spacer(1, 4), bank_tbl, Spacer(1, 40)]
-    story.append(Paragraph("This is a computer generated invoice and does not require a signature.", FOOT))
+             Paragraph(f'<font name="{bold}">Amount in Words:</font> {words}', S), Spacer(1, 24)]
+    if days_tbl is not None:
+        story.append(KeepTogether([Paragraph(esc(days.get("title") or "Days in the Period"), H2), Spacer(1, 6), days_tbl]))
+
+    def foot(canvas, _doc):
+        """At the foot of every page, so a long month never pushes it onto a page of its own."""
+        canvas.saveState()
+        canvas.setFont(reg, 8)
+        canvas.setFillColor(dim)
+        canvas.drawCentredString(letter[0] / 2, 34, "This is a computer generated invoice and does not require a signature.")
+        canvas.restoreState()
+
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=letter, leftMargin=54, rightMargin=54, topMargin=54, bottomMargin=54,
-                      title=f"Invoice {snap.get('number', '')}", author=by.get("name") or "").build(story)
+                      title=f"Invoice {snap.get('number', '')}", author=by.get("name") or "").build(
+        story, onFirstPage=foot, onLaterPages=foot)
     return buf.getvalue()
 
 
