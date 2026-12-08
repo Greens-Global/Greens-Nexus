@@ -3263,6 +3263,11 @@ tr:hover .ama-edit, .ama-edit:focus-visible { opacity: 1; }
 .req-table.acct-sticky-head:not(.acct-loans) tbody > tr > td { background: var(--bg-card); }
 .req-table.acct-sticky-head:not(.acct-loans) tbody > tr:nth-child(even):not(.acct-section) > td { background: color-mix(in srgb, var(--bg-secondary), var(--text-primary) 5%); }
 .req-table.acct-sticky-head:not(.acct-loans) tbody > tr.acct-section > td { background: var(--bg-secondary); }
+/* Account Reconciliations (Neil, 12/08/2026): a group heading is a plain row -
+   weight and a hairline, no tint, no uppercase - and the account open on the
+   right keeps the brand tint across the whole row. */
+.req-table.acct-recon.acct-sticky-head:not(.acct-loans) tbody > tr.acct-recon-group > td { background: var(--bg-card); padding-top: 14px; padding-bottom: 6px; border-bottom: 1px solid var(--border-color); }
+.req-table.acct-recon.acct-sticky-head:not(.acct-loans) tbody > tr.is-open:not(.acct-section) > td { background: var(--wk-brand-tint, #e8ecfd); }
 @media (hover: hover) {
   .req-table.acct-sticky-head:not(.acct-loans) tbody > tr:not(.acct-section):hover > td:not([colspan]) { background: var(--wk-brand-tint, #e8ecfd); }
 }
