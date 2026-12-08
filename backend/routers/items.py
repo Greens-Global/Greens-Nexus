@@ -688,7 +688,7 @@ def _items_with_activity(db: Session, items, only_ids=None) -> list:
     active_map = {row.item_id: row for row in active_cos}
 
     import item_due
-    zones = item_due.Zones(db)
+    zones = item_due.Zones(db).expect(row.requested_by_email for row in active_cos)
     result = []
     for i in items:
         d = _item_to_dict(i)
@@ -1818,7 +1818,7 @@ def list_checkouts(history_limit: int = _HISTORY_CAP, user: dict = Depends(get_c
             .order_by(ItemCheckout.created_at.desc()).limit(cap).all()) if cap else []
     rows = sorted(live + done, key=lambda c: c.created_at or "", reverse=True)
     import item_due
-    zones = item_due.Zones(db)
+    zones = item_due.Zones(db).expect(c.requested_by_email for c in rows)
     return [_checkout_to_dict(c, zones) for c in rows]
 
 
