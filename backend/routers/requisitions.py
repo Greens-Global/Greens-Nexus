@@ -163,24 +163,31 @@ def list_requisitions(
     _scope = auth.company_scope(user, db)
     if _scope is not None:
         reqs = [r for r in reqs if auth.company_ok(getattr(r, "company_id", ""), _scope)]
-    result = []
+    kept = []
     for r in reqs:
         # For legacy rows (no email), restrict by name match as fallback
         if user["level"] < 3 and not r.employee_email:
             name_part = user["email"].split("@")[0].lower()
             if name_part not in r.employee_name.lower():
                 continue
-        hist = (
-            db.query(models.ApprovalHistory)
-            .filter(models.ApprovalHistory.requisition_id == r.id)
-            .order_by(models.ApprovalHistory.created_at)
-            .all()
-        )
+        kept.append(r)
+    # Every request's history in one read, not one read per request
+    # (12/07/2026: this list loads on every screen, and on production each
+    # statement is a round trip to the database).
+    history: dict = {}
+    ids = [r.id for r in kept]
+    for i in range(0, len(ids), 400):
+        for h in (db.query(models.ApprovalHistory)
+                  .filter(models.ApprovalHistory.requisition_id.in_(ids[i:i + 400]))
+                  .order_by(models.ApprovalHistory.created_at, models.ApprovalHistory.id).all()):
+            history.setdefault(h.requisition_id, []).append(h)
+    result = []
+    for r in kept:
         row = {c.name: getattr(r, c.name) for c in r.__table__.columns}
         row["history"] = [
             {"action": h.action, "by": h.action_by, "role": h.action_role,
              "comment": h.comment or "", "date": h.created_at}
-            for h in hist
+            for h in history.get(r.id, [])
         ]
         result.append(row)
     return result
