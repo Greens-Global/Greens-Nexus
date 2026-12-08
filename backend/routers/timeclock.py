@@ -1277,7 +1277,8 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
                       TimePunch.local_date == local_today, TimePunch.voided == 0).first())
     pol = _get_policy(db, _company_of(db, email))
     _rr = db.query(PayrollRate).filter(PayrollRate.employee_email == email).first()
-    _bod_ex = _is_bod_exempt(db, email)
+    _exempt = exempt_flags(db, email)   # the three exemptions in one pass
+    _bod_ex = _exempt["bod_exempt"]
     # End-of-day message owed before the clock-out: a shift is open and no EOD
     # was posted for its day (Oct 16: every surface gates on this, and POST
     # /punch refuses an "out" without it for non-exempt roles).
@@ -1375,7 +1376,7 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
         # Salaried/exempt people (Charmi, Aug 21): the client hides the punch
         # card and every "hours this week" surface. Set on the person's role in
         # Settings > Access (Visesh, Oct 2).
-        "timeTrackingExempt": is_time_tracking_exempt(db, email),
+        "timeTrackingExempt": _exempt["time_tracking_exempt"],
         # US hourly staff never see the 60-minute break countdown (Neil, Aug 24:
         # the allowance framing was an India assumption and reads as an
         # entitlement that invites overtime). India keeps it: 'none' OT rule OR
@@ -1400,7 +1401,7 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
             # A live desktop agent is covering this PC, so the browser can skip its
             # own screen share (no getDisplayMedia picker) - the agent captures.
             "agentActive": _agent_active_for(db, email),
-        })(_is_monitoring_exempt(db, email)),
+        })(_exempt["monitoring_exempt"]),
     }
 
 
@@ -3882,6 +3883,35 @@ def exempt_via(db: Session, email: str, flag: str) -> str:
 
 def _is_exempt(db: Session, email: str, flag: str) -> bool:
     return own_exempt(db, email, flag) or bool(exempt_via(db, email, flag))
+
+
+EXEMPT_FLAGS = ("monitoring_exempt", "bod_exempt", "time_tracking_exempt")
+
+
+def exempt_flags(db: Session, email: str) -> dict:
+    """All three exemptions for one person, {flag: bool}, in at most three
+    reads - what _is_exempt answers one flag at a time, in up to three reads
+    each (12/07/2026: the clock's status asks for all three every 25 seconds
+    from every open tab). The same rule: the person's own flag, or any role /
+    access group they belong to that carries it."""
+    out = {f: False for f in EXEMPT_FLAGS}
+    em = (email or "").strip().lower()
+    if not em:
+        return out
+    for row in (db.query(*[getattr(NexusEmployee, f) for f in EXEMPT_FLAGS])
+                .filter(func.lower(NexusEmployee.work_email) == em).all()):
+        for f, v in zip(EXEMPT_FLAGS, row):
+            out[f] = out[f] or v == 1
+    if all(out.values()):
+        return out
+    gids = [m.group_id for m in db.query(NexusGroupMember.group_id)
+            .filter(func.lower(NexusGroupMember.email) == em).all()]
+    if gids:
+        for row in (db.query(*[getattr(NexusGroup, f) for f in EXEMPT_FLAGS])
+                    .filter(NexusGroup.id.in_(gids)).all()):
+            for f, v in zip(EXEMPT_FLAGS, row):
+                out[f] = out[f] or v == 1
+    return out
 
 
 def _is_monitoring_exempt(db: Session, email: str) -> bool:
