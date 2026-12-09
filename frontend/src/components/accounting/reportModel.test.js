@@ -752,5 +752,36 @@ describe('the readability pass', () => {
     expect(r.rows.find((x) => x.label === 'Net Income').values).toEqual([400, '', '', '']);
     expect(r.notes.map((n) => reportNote(n).text)).toEqual(['No budget is saved for this entity and period yet (Accounting > Budget).']);
     expect(r.summary.map((f) => f.label)).not.toContain('Net Change');
+    // The comparison's columns are marked, so the screen and the Excel file
+    // draw them empty on every row (the margin row included) - never a dash.
+    expect(r.columns.map((c) => !!c.blank)).toEqual([false, true, true, true]);
+  });
+
+  it('says when a period is not all in yet, a month ahead and a run of months included', () => {
+    const now = new Date(2026, 11, 9);
+    // Part of a month that has not started is still part of a month.
+    expect(periodName('2027-01-01', '2027-01-15', now)).toMatchObject({ label: 'Jan 2027, 15 of 31 Days', part: true });
+    expect(periodName('2027-01-01', '2027-01-31', now)).toMatchObject({ label: 'Jan 2027', part: false });
+    // Several months still running: the dates, marked as not all in.
+    expect(periodName('2026-07-01', '2026-12-31', now)).toMatchObject({ kind: 'range', part: true });
+    expect(compareNames({ from: '2026-07-01', to: '2026-12-31' }, { from: '2026-01-01', to: '2026-06-30' }, 'prior_period', now)[1]).toBe('Jan - Jun 2026, Full Months');
+    // A year to date in its first quarter is the year to date, not the quarter.
+    const feb = new Date(2027, 1, 10);
+    expect(periodName('2027-01-01', '2027-02-10', feb).label).toBe('2027 Year to Date');
+    expect(periodName('2027-01-01', '2027-03-31', feb).label).toBe('Q1 2027 to Date');
+  });
+
+  it('a Trial Balance narrowed to some accounts or by a filter gives the difference without a verdict', () => {
+    expect(trialBalanceSummary(100, 60, { partial: true })[2]).toEqual({ label: 'Difference', value: '40.00' });
+    expect(trialBalanceSummary(100, 100, { partial: true })[2]).toEqual({ label: 'Difference', value: '0.00' });
+    expect(trialBalanceSummary(100, 60)[2].tone).toBe('bad');
+  });
+
+  it('the Balance Sheet does not pin its last line under the Assets rows', async () => {
+    const all = [line('11000', 'Operating Cash', 'asset', '15000', 1500, 0), line('31000', 'Retained Earnings', 'equity', '15000', 0, 500), line('41000', 'Rental Income', 'revenue', '15000', 0, 1000)];
+    const api = fakeApi({ buckets: () => ({ labels: { 15000: 'Greens Escondido' }, rows: all }) });
+    const r = await runReport(api, resolveConfig({ report: 'balance-sheet', cols: 'entity' }, NOW));
+    const last = r.rows.find((x) => x.label === 'Total Liabilities and Equity');
+    expect(last).toMatchObject({ kind: 'grand', noPin: true });
   });
 });

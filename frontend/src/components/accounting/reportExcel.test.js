@@ -91,4 +91,21 @@ describe('statement workbook', () => {
     expect(wb).toContain('name="Income Statement"');
     expect(wb).toContain('fullCalcOnLoad="1"');
   });
+
+  // The readability pass (12/09/2026): Budget vs. Actual with no budget is
+  // blank on screen, so the file must not write a 0 budget and a variance
+  // formula that repeats every actual.
+  it('writes no Budget figure and no variance when there is no budget to compare with', async () => {
+    const none = { ...api, getAccountingReportBudget: async () => ({ available: false }), getAccountingBudget: async () => ({ source: 'none' }) };
+    const r = await runReport(none, resolveConfig({ ...defaultConfig(NOW), report: 'budget', entities: ['15000'] }, NOW));
+    expect(r.columns.map((c) => !!c.blank)).toEqual([false, true, true, true]);
+    const { rows, headerRow } = statementCells({ title: 'Budget vs. Actual', result: r });
+    const body = rows.slice(headerRow).filter((row) => row.length > 2);
+    expect(body.length).toBeGreaterThan(0);
+    body.forEach((row) => {
+      [3, 4, 5].forEach((i) => { expect(row[i]?.f).toBeUndefined(); expect(row[i]?.num).toBeUndefined(); });
+    });
+    // The actuals are still figures.
+    expect(body.some((row) => typeof row[2]?.num === 'number' || row[2]?.f)).toBe(true);
+  });
 });

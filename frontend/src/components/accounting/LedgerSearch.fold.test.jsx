@@ -142,10 +142,16 @@ describe('LedgerSearch: the fold line', () => {
     await screen.findByText('Amazon Marketplace Pay - Mop stainless steel');
     fireEvent.click(within(foldLine()).getByRole('button', { name: 'Show All Columns' }));
     fireEvent.change(screen.getByLabelText('Filter Customer'), { target: { value: 'acme' } });
-    // The filter goes to the server, which makes it a new search: the other
-    // empty columns fold again, and the one being filtered stays in view.
     await waitFor(() => expect(JSON.parse(api.searchAccountingLedger.mock.calls.at(-1)[0].cols || '{}')).toEqual({ customer: 'acme' }), { timeout: 2000 });
-    await waitFor(() => expect(headers()).not.toContain('Item'), { timeout: 2000 });
+    // Show All Columns is for the search, not for one filter: typing under a
+    // heading must not fold the columns just asked for.
+    await new Promise((r) => setTimeout(r, 450));
+    expect(headers()).toContain('Item');
+    expect(headers()).toContain('Employee');
+    expect(foldLine().textContent).toMatch(/^Every column is shown\./);
+    // Folding again leaves the column being filtered in view.
+    fireEvent.click(within(foldLine()).getByRole('button', { name: 'Fold the Empty Ones' }));
+    expect(headers()).not.toContain('Item');
     expect(headers()).toContain('Customer');
     expect(headers()).not.toContain('Employee');
     expect(screen.getByLabelText('Filter Customer').value).toBe('acme');

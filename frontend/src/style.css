@@ -12152,6 +12152,10 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-sticky-head.acct-sticky-head.acct-rpt thead { z-index: 5; }
 .acct-report.acct-rpt tbody tr.acct-section.acct-open td { position: sticky; top: var(--acct-head-h, 62px); z-index: 2; background: linear-gradient(var(--bg-secondary), var(--bg-secondary)), var(--bg-card); box-shadow: 0 1px 0 var(--border-color); }
 .acct-report.acct-rpt tbody tr.acct-section.acct-open td.acct-label { z-index: 3; }
+/* A group heading keeps its own shade while it is open and pinned (General
+   Ledger's Bank / Credit Card groups, a tax form's groups). */
+.acct-report.acct-rpt.acct-gl tbody tr.acct-section.acct-group.acct-open td { background: linear-gradient(color-mix(in srgb, var(--bg-secondary), var(--text-primary) 6%), color-mix(in srgb, var(--bg-secondary), var(--text-primary) 6%)), var(--bg-card); }
+.acct-report.acct-rpt.acct-tax tbody tr.acct-section.acct-group.acct-open td { background: var(--bg-card); }
 .acct-report.acct-rpt tbody tr.acct-pin-bottom td { position: sticky; bottom: 0; z-index: 3; background: linear-gradient(var(--wk-brand-tint, #e8ecfd), var(--wk-brand-tint, #e8ecfd)), var(--bg-card); box-shadow: 0 -1px 0 var(--border-color); }
 .acct-report.acct-rpt tbody tr.acct-pin-bottom td.acct-label { z-index: 4; }
 
@@ -12174,8 +12178,9 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 
 /* 8. Flux Analysis: no wash across a flagged row (with the banding it made
    three row colors); the review state is a plain colored word; Review and
-   Explanation stay at the right edge while the figures scroll under them - on
-   a computer; a phone is too narrow to give two columns away. The Account
+   Explanation stay at the right edge while the figures scroll under them -
+   only while the box is wide enough to show every figure beside them (Review
+   alone on a narrower box, neither on a phone). The Account
    column gives way first: it asks for 220px and takes whatever room the
    figures and the two pinned columns leave, so Variance % is in view without
    a sideways scroll (a long account name ends in "...", its title has it). */
@@ -12185,28 +12190,32 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-review-muted { color: var(--text-muted); }
 .acct-report.acct-flux th.acct-head { width: 100%; }
 .acct-report.acct-flux :is(th.acct-head, td.acct-label) { max-width: 220px; }
-@media (min-width: 901px) {
-  .acct-report.acct-flux :is(th, td):last-child { position: sticky; right: 0; min-width: var(--acct-flux-note-w, 260px) !important; max-width: var(--acct-flux-note-w, 260px) !important; }
-  .acct-report.acct-flux :is(th, td):nth-last-child(2) { position: sticky; right: var(--acct-flux-note-w, 260px); min-width: var(--acct-flux-flag-w, 112px); max-width: var(--acct-flux-flag-w, 112px); box-shadow: -1px 0 0 var(--border-color); }
-  /* Every heading is z-index 3 (.acct-report th), the sticky Account heading 4. */
-  .acct-sticky-head.acct-sticky-head.acct-flux thead :is(th, td):is(:last-child, :nth-last-child(2)) { position: sticky; z-index: 4; }
-  :where(.acct-flux) tbody td:is(:last-child, :nth-last-child(2)) { z-index: 1; background: var(--bg-card); }
-  .acct-report.acct-flux tbody tr:not(.acct-section):not(.acct-subtotal):not(.acct-grand):hover td:is(:last-child, :nth-last-child(2)),
-  .acct-report.acct-flux tbody tr.acct-grand td:is(:last-child, :nth-last-child(2)) { background: linear-gradient(var(--wk-brand-tint, #e8ecfd), var(--wk-brand-tint, #e8ecfd)), var(--bg-card); }
-  .acct-report.acct-flux tbody tr.acct-section.acct-open td:is(:last-child, :nth-last-child(2)) { z-index: 3; }
-  .acct-report.acct-flux tbody tr.acct-pin-bottom td:is(:last-child, :nth-last-child(2)) { z-index: 4; }
-}
+.acct-report.acct-flux :is(th, td):last-child { min-width: var(--acct-flux-note-w, 260px) !important; max-width: var(--acct-flux-note-w, 260px) !important; }
+.acct-report.acct-flux :is(th, td):nth-last-child(2) { min-width: var(--acct-flux-flag-w, 112px); max-width: var(--acct-flux-flag-w, 112px); }
+/* data-flux-pin (ReportsTab measures the box): both | review | none. */
+.acct-report.acct-flux[data-flux-pin="both"] :is(th, td):last-child { position: sticky; right: 0; }
+.acct-report.acct-flux[data-flux-pin="both"] :is(th, td):nth-last-child(2) { position: sticky; right: var(--acct-flux-note-w, 260px); box-shadow: -1px 0 0 var(--border-color); }
+.acct-report.acct-flux[data-flux-pin="review"] :is(th, td):nth-last-child(2) { position: sticky; right: 0; box-shadow: -1px 0 0 var(--border-color), 1px 0 0 var(--border-color); }
+/* Every heading is z-index 3 (.acct-report th), the sticky Account heading 4. */
+.acct-sticky-head.acct-sticky-head.acct-flux[data-flux-pin="both"] thead :is(th, td):is(:last-child, :nth-last-child(2)),
+.acct-sticky-head.acct-sticky-head.acct-flux[data-flux-pin="review"] thead :is(th, td):nth-last-child(2) { position: sticky; z-index: 4; }
+:where(.acct-flux) tbody td:is(:last-child, :nth-last-child(2)) { z-index: 1; background: var(--bg-card); }
+.acct-report.acct-flux tbody tr:not(.acct-section):not(.acct-subtotal):not(.acct-grand):hover td:is(:last-child, :nth-last-child(2)),
+.acct-report.acct-flux tbody tr.acct-grand td:is(:last-child, :nth-last-child(2)) { background: linear-gradient(var(--wk-brand-tint, #e8ecfd), var(--wk-brand-tint, #e8ecfd)), var(--bg-card); }
+.acct-report.acct-flux tbody tr.acct-section.acct-open td:is(:last-child, :nth-last-child(2)) { z-index: 3; }
+.acct-report.acct-flux tbody tr.acct-pin-bottom td:is(:last-child, :nth-last-child(2)) { z-index: 4; }
 
 /* 4 and 10. The ledger lines: when they are still wider than the box the
    amounts ending the row (and the Ask button) stay at the right edge - the
    offsets are set per column in LedgerSearch - and the row follows the
    density setting (the Ask button was 40px tall, so every row was 41px
-   whatever was picked). A touch screen keeps the larger button. */
+   whatever was picked; it is 28 x 24 here). A touch screen keeps the larger
+   button. */
 .acct-sticky-head.acct-sticky-head.acct-ledger thead .acct-pin-right { position: sticky; z-index: 3; }
 .acct-lines.acct-ledger tbody td.acct-pin-right { position: sticky; z-index: 1; }
 .acct-lines.acct-ledger tbody tr.acct-grand td.acct-pin-right { z-index: 2; }
 .acct-lines.acct-ledger .acct-pin-edge { box-shadow: -1px 0 0 var(--border-color); }
 .acct-lines.acct-ledger tbody tr:hover td.acct-pin-right,
 .acct-lines.acct-ledger tbody tr.acct-line-opens.is-open td.acct-pin-right { background: linear-gradient(var(--wk-brand-tint, #e8ecfd), var(--wk-brand-tint, #e8ecfd)), var(--bg-card); }
-@media (hover: hover) { .acct-lines.acct-ledger td .icon-btn { width: 26px; height: 20px; min-width: 0; min-height: 0; } }
+@media (hover: hover) { .acct-lines.acct-ledger td .icon-btn { width: 28px; height: 24px; min-width: 0; min-height: 0; margin: -2px 0; } }
 

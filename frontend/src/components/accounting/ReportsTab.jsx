@@ -605,11 +605,29 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   useLayoutEffect(() => {
     const head = tableEl?.tHead;
     if (!head) return undefined;
-    const set = () => { const h = head.offsetHeight; if (h) tableEl.style.setProperty('--acct-head-h', `${h}px`); };
+    const box = tableEl.closest('[data-testid="report-box"]');
+    const set = () => {
+      const h = head.offsetHeight;
+      if (h) tableEl.style.setProperty('--acct-head-h', `${h}px`);
+      // Flux Analysis pins Review and Explanation at the right edge only while
+      // the figures still show beside them: both when the box holds the
+      // Account column, every figure and the two; Review alone when it holds
+      // all but the Explanation; neither on a box too narrow for that. The
+      // figure columns are as wide as their figures whatever is pinned, so
+      // this never feeds back into itself.
+      const cells = [...(head.rows[0]?.cells || [])];
+      if (box && tableEl.classList.contains('acct-flux') && cells.length > 3) {
+        const figures = cells.slice(1, -2).reduce((sum, c) => sum + c.offsetWidth, 0);
+        const [flag, note] = cells.slice(-2).map((c) => c.offsetWidth);
+        const room = box.clientWidth - FLUX_LABEL_MIN - figures;
+        tableEl.dataset.fluxPin = room >= flag + note ? 'both' : room >= flag ? 'review' : 'none';
+      } else delete tableEl.dataset.fluxPin;
+    };
     set();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(set);
     ro.observe(head);
+    if (box) ro.observe(box);
     return () => ro.disconnect();
   }, [tableEl, headKey]);
   // Oct 2 (Charmi): the "contains" box under every column, on every report,
@@ -787,7 +805,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
           tight the less-used ones move into More in a fixed order instead of
           turning into bare icons - and Export stays at the far right, past
           More and the docked search (Neil, 12/02/2026). */}
-      <ControlBar keepWords style={{ ...card, padding: '8px 10px' }} trailing={showControls ? (
+      <ControlBar keepWords={!isPhone} style={{ ...card, padding: '8px 10px' }} trailing={showControls ? (
           <ExportMenu disabled={searching ? !linesExport : !shown} items={searching ? [
             { key: 'excel', label: 'Excel', hint: 'Every line, columns as on screen, live totals', onPick: () => exportLines('excel'), busy: linesBusy === 'excel' },
             { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportLines('csv'), busy: linesBusy === 'csv' },
@@ -833,8 +851,16 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             (Income Statement by Customer opens By Customer) is not a change
             (UI lesson, 10/27). Columns and Book keep one width whatever is
             picked (10/27 call, item 09). */}
-        <BarMore level={2} active={(showColumns && cols !== openCols ? 1 : 0) + (canPickBook(config) && config.book !== 'accrual' ? 1 : 0)}>
+        {/* The readability pass (Neil, 12/09/2026): the bar keeps every word
+            (ControlBar keepWords), so what gives way on a tight row is a
+            CONTROL, one at a time, least used first - each has its own level:
+            1 Saved Reports / Memorize / Customize / Fill the Screen, 2 the Flux
+            review filters, 3 Accounts, 4 the report's own extra picker, 5
+            Columns, 6 Filters, 7 Book, 8 Entities, 9 Sync, 10 the one account
+            of a bank or card report. Before, three pickers shared a level and
+            left the bar together, with room to spare. */}
         {showColumns && (
+          <BarMore level={5} active={cols !== openCols ? 1 : 0}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
             <span className="acct-bar-label-2">Columns</span>
             <select value={cols} onChange={(e) => { setCollapsed(new Set()); patch({ cols: e.target.value }); }} aria-label="Columns" title={modes.find((m) => m.key === cols)?.label}
@@ -842,26 +868,33 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
               {modes.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
             </select>
           </label>
+          </BarMore>
         )}
 
         {canPickBook(config) && (
+          <BarMore level={7} active={config.book !== 'accrual' ? 1 : 0}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
             <span className="acct-more-only">Book</span>
             <select value={config.book} onChange={(e) => patch({ book: e.target.value })} aria-label="Book" style={{ ...select(config.book !== 'accrual'), ...fitSelect(books.find((b) => b.key === config.book)?.label, { base: widest(books.map((b) => b.label)) }) }}>
               {books.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
             </select>
           </label>
+          </BarMore>
         )}
-        </BarMore>
 
         {/* Entities, Filters, then Accounts last (Charmi, 10/02). On a very
             narrow row (fix 10/24) they are the third to move into More. */}
-        <BarMore level={3} active={(config.entities.length ? 1 : 0) + (canUseDims(config) && countDims(config.dims) ? 1 : 0)}>
+        <BarMore level={8} active={config.entities.length ? 1 : 0}>
         <EntitiesPicker entities={entities} value={config.entities} onChange={(codes) => patch({ entities: codes })} limited={limited} showHistorical={!!prefs.showHistoricalEntities} />
+        </BarMore>
         {canUseDims(config) && (
+          <BarMore level={6} active={countDims(config.dims) ? 1 : 0}>
           <FiltersButton dims={config.dims} onNames={onNames} showHistorical={!!prefs.showHistoricalAccounts} kinds={filterKinds}
             onChange={(dims) => { const mode = columnsForPicks(config, dims); setCollapsed(new Set()); patch({ dims, ...(mode ? { cols: mode } : {}) }); }} />
+          </BarMore>
         )}
+        {(config.report === 'vendor-spend' || (canUseDims(config) && DIM_COL_KINDS[cols]) || TAX_REPORT_KEYS.has(config.report)) && (
+        <BarMore level={4}>
         {/* Item 17 (Charmi, 10/26): pull the report by vendor name - type a name or number, tick several. */}
         {config.report === 'vendor-spend' && (
           <FiltersButton dims={config.dims} onNames={onNames} showHistorical={!!prefs.showHistoricalAccounts} kinds={VENDOR_KINDS} label="Vendors" onChange={(dims) => patch({ dims })} />
@@ -881,6 +914,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
           </button>
         )}
         </BarMore>
+        )}
         {/* Round 3 (UI test 10/24: Flux Analysis two lines at 1366 / 1440):
             the review state and the amount filter move into More with
             Columns and Book. */}
@@ -906,7 +940,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             (item 07); as wide as the account picked, and the last to move
             into More (round 3). */}
         {activity && (
-          <BarMore level={6} active={config.accounts.length ? 1 : 0}>
+          <BarMore level={10} active={config.accounts.length ? 1 : 0}>
           <select value={config.accounts[0] || ''} onChange={(e) => { closeSearch(); patch({ accounts: e.target.value ? [e.target.value] : [] }); }} aria-label={activity.pick}
             title={activityLabel} style={{ ...select(!!config.accounts.length), ...fitSelect(activityLabel, { max: 320, base: `Pick a ${activity.pick}...` }) }}>
             <option value="">{`Pick a ${activity.pick}...`}</option>
@@ -921,7 +955,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
         )}
 
         <div className="acct-bar-end">
-          <BarMore level={4}>
+          <BarMore level={9}>
           <SyncButton busy={searching ? searchBusy && linesSync > 0 : loading && syncLoad} syncedAt={searching ? linesSyncedAt : ts.syncedAt}
             onSync={() => { if (searching) { setLinesSync((n) => n + 1); setLinesSyncedAt(new Date()); } else ts.sync(); }} />
           </BarMore>
@@ -935,7 +969,8 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             showHistoricalAccounts={!!prefs.showHistoricalAccounts} onShowHistoricalAccounts={(v) => setPrefs({ showHistoricalAccounts: v })}
             {...(unpaged ? {} : { pageSize: custom.pageSize, onPageSize: custom.onPageSize })}
             {...(shown?.activeKnown ? { showInactiveAccounts: custom.showInactiveAccounts, onShowInactiveAccounts: custom.onShowInactiveAccounts } : {})}
-            flux={config.report === 'flux' ? { fluxPct: config.fluxPct, fluxAmount: config.fluxAmount } : null} onFlux={(p) => patch(p)}>
+            flux={config.report === 'flux' ? { fluxPct: config.fluxPct, fluxAmount: config.fluxAmount } : null} onFlux={(p) => patch(p)}
+            active={config.report === 'cash-position' && hideZero}>
             {config.report === 'cash-position' && (
               <Toggle checked={hideZero} onChange={(v) => setPrefs({ hideZeroCash: !!v })} label="Hide Accounts at Zero"
                 hint="Accounts with a 0.00 balance fold away. The total and the line above the report still count every account." />
@@ -1138,7 +1173,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
                 {/* The bottom line stays at the foot of the box while the rows scroll (Net Income, a Total). */}
                 {paged.pinned.map((r, i) => (
                   <StatementRow key={`pinned-${r.kind}-${r.label}-${i}`} row={r} columns={shown.columns} open width={widths.width} widthSig={widthSig} onToggle={() => {}} onDrill={drillLatest} note={null}
-                    pin={i === paged.pinned.findIndex((x) => x.kind === 'grand')} />
+                    pin={!r.noPin && i === paged.pinned.findIndex((x) => x.kind === 'grand')} />
                 ))}
               </tbody>
             </table>
@@ -1170,14 +1205,19 @@ function ReportNotes({ notes }) {
   if (!list.length) return null;
   return (
     <div role="note" className="acct-notes">
-      {list.map((n) => (
-        <div key={n.text} className={n.warn ? 'acct-note-line acct-note-warn' : 'acct-note-line'}>
-          {n.warn && <WarnMark />}
-          <span>{n.text}</span>
-          {n.why && <> <button type="button" className="acct-note-why" aria-expanded={open === n.text} onClick={() => setOpen(open === n.text ? '' : n.text)}>{n.whyLabel}</button></>}
-          {n.why && open === n.text && <div className="acct-note-more">{n.why}</div>}
-        </div>
-      ))}
+      {list.map((n, i) => {
+        // Open by what the link says, so a count changing in the line (Flux,
+        // as lines are reviewed) does not close the explanation under it.
+        const id = `${i}:${n.whyLabel}`;
+        return (
+          <div key={id} className={n.warn ? 'acct-note-line acct-note-warn' : 'acct-note-line'}>
+            {n.warn && <WarnMark />}
+            <span>{n.text}</span>
+            {n.why && <> <button type="button" className="acct-note-why" aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}>{n.whyLabel}</button></>}
+            {n.why && open === id && <div className="acct-note-more">{n.why}</div>}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1273,8 +1313,10 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
       );
     }
     if (c.type === 'text') return <td key={c.key} title={v || undefined} style={{ maxWidth: w || (c.key === 'description' ? 460 : 220), overflow: 'hidden', textOverflow: 'ellipsis', color: row.kind === 'line' ? undefined : 'var(--text-secondary)' }}>{v || ''}</td>;
-    if (c.type === 'pct') return <td key={c.key} className="acct-num" style={{ ...numCap, color: tint(values[variance]) }}><Figure text={v || '-'} /></td>;
-    if (row.kind === 'margin') return <td key={c.key} className="acct-num" style={{ ...numCap, ...(c.emphasis ? EMPHASIS : {}), color: tint(v) }}><Figure text={cellText(row, c, v) || '-'} /></td>;
+    if (c.blank) return <td key={c.key} className="acct-num" style={w ? numCap : undefined} />;
+    // A percent that cannot be worked out is the same pale dash as a zero.
+    if (c.type === 'pct') return <td key={c.key} className={v ? 'acct-num' : 'acct-num acct-zero'} style={{ ...numCap, color: v ? tint(values[variance]) : undefined }}><Figure text={v || '-'} /></td>;
+    if (row.kind === 'margin') { const text = cellText(row, c, v); return <td key={c.key} className={text ? 'acct-num' : 'acct-num acct-zero'} style={{ ...numCap, ...(c.emphasis ? EMPHASIS : {}), color: text ? tint(v) : undefined }}><Figure text={text || '-'} /></td>; }
     if (v === '' || v == null) return <td key={c.key} className="acct-num" style={w ? numCap : undefined} />;
     // A zero steps back (12/09/2026): a pale dash with no underline, so the
     // real amounts of a statement with many columns are the ones that show.
@@ -1353,6 +1395,7 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
 const REVIEW_WORD = { Open: 'acct-review-open', Answered: 'acct-review-answered', Reviewed: 'acct-review-muted' };
 const FLUX_NOTE_W = 260;   // the pinned Explanation column, until it is dragged
 const FLUX_FLAG_W = 112;   // the pinned Review column
+const FLUX_LABEL_MIN = 220; // the Account column at its narrowest (style.css .acct-flux)
 const REVIEW_HINT = { Open: 'Over the flux thresholds - needs an explanation', Answered: 'Explained - waiting for the reviewer to mark it Reviewed', Reviewed: 'The variance is explained and a reviewer signed it off' };
 function ReviewCell({ row, value, note }) {
   const busy = note.busy === row.code;

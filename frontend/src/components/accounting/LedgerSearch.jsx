@@ -481,13 +481,18 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
   // until Show All Columns (12/09/2026, foldLineColumns).
   const columns = view.columns;
   const [allColsFor, setAllColsFor] = useState(null);   // the search whose every column is asked for
-  const showAllCols = allColsFor === searchKey;
-  const viewRows = view.rows;
+  // Per search, not per column filter: typing under a heading must not fold
+  // the columns just asked for.
+  const foldKey = useMemo(() => JSON.stringify(Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'cols' && !/_(op|v|v2)$/.test(k)))), [params]);
+  const showAllCols = allColsFor === foldKey;
   const viewState = view.state;
-  const fold = useMemo(() => foldLineColumns(columns, viewRows, {
+  // Only once every line of the search is here: a column empty on one page of
+  // a longer search may hold values on the next, and the grid must not change
+  // shape from page to page.
+  const fold = useMemo(() => foldLineColumns(columns, complete ? base : [], {
     oneAccount: !!account,
     busy: (c) => { const f = typed[c.key]; return (typeof f === 'string' ? !!f.trim() : !!opSet(f)) || !!view.sortOf(c.key) || !!view.filtered(c.key); },
-  }), [columns, viewRows, viewState, typed, account]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [columns, base, viewState, typed, account, complete]); // eslint-disable-line react-hooks/exhaustive-deps
   const foldText = foldLineText(fold);
   const folded = new Set(showAllCols ? [] : [...fold.empty, ...(fold.account ? [fold.account] : [])].map((c) => c.key));
   const drawn = folded.size ? columns.filter((c) => !folded.has(c.key)) : columns;
@@ -495,8 +500,16 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
   const natural = drawn.reduce((s, c) => s + c.width, 0);
   const fillers = drawn.filter((c) => !c.num && !manualWidth(c) && !['date', 'entry', 'journal'].includes(c.key));
   const spare = fillers.length ? Math.max(0, room - natural - ASK_WIDTH - 2) : 0;
-  const colWidth = (c) => c.width + (fillers.includes(c) ? Math.floor(spare / fillers.length) : 0);
-  const tableWidth = natural + Math.floor(spare / Math.max(1, fillers.length)) * fillers.length + ASK_WIDTH;
+  // Too wide for the box: the same text columns give way first, each down to
+  // a floor (its text ends in "..."), before the grid scrolls sideways. A
+  // width the person set is never touched.
+  const floorOf = (c) => (c.key === 'description' ? 200 : 104);
+  const giveOf = (c) => Math.max(0, c.width - floorOf(c));
+  const canGive = fillers.reduce((n, c) => n + giveOf(c), 0);
+  const over = room > 0 && !spare ? Math.max(0, natural + ASK_WIDTH + 2 - room) : 0;
+  const take = Math.min(over, canGive);
+  const colWidth = (c) => (!fillers.includes(c) ? c.width : spare ? c.width + Math.floor(spare / fillers.length) : c.width - Math.ceil((take * giveOf(c)) / (canGive || 1)));
+  const tableWidth = drawn.reduce((n, c) => n + colWidth(c), 0) + ASK_WIDTH;
   // Still wider than the box: the amounts at the end of the row (and the Ask
   // button) stay at the right edge and the rest scrolls under them, so a line
   // is never read without its figures. Only the run of amount columns that
@@ -545,7 +558,7 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
         title: `Ledger Lines - ${heading}`,
         period: periodText.replace(/\//g, '-'),
         subtitle: [entityName, periodText, book === 'all' ? 'All Books' : bookTitle(book), `${kept.length.toLocaleString('en-US')} lines`].filter(Boolean).join(' · '),
-        columns: columns.map((c) => ({ label: c.label, num: !!c.num, width: colWidth(c) })),
+        columns: columns.map((c) => ({ label: c.label, num: !!c.num, width: Math.max(c.width, colWidth(c)) })),
         rows: kept.map((r) => columns.map((c) => (c.num ? (Number(r[c.key]) || 0) : c.text(r)))),
         totals: firstNum >= 0 ? columns.map((c, i) => (c.num ? Math.round(sums[c.key] * 100) / 100 : i === labelAt ? `Totals - ${kept.length.toLocaleString('en-US')} lines` : '')) : null,
         capped: total > EXPORT_CAP,
@@ -667,7 +680,7 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
           {!isPhone && foldText && (
             <div data-testid="ledger-fold-line" className="acct-fold-line">
               {showAllCols ? 'Every column is shown.' : foldText}{' '}
-              <button type="button" className="acct-note-why" onClick={() => setAllColsFor(showAllCols ? null : searchKey)}>{showAllCols ? 'Fold the Empty Ones' : 'Show All Columns'}</button>
+              <button type="button" className="acct-note-why" onClick={() => setAllColsFor(showAllCols ? null : foldKey)}>{showAllCols ? 'Fold the Empty Ones' : 'Show All Columns'}</button>
             </div>
           )}
           {isPhone ? (

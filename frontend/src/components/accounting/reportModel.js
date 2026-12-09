@@ -373,22 +373,27 @@ export function periodName(from, to, now = new Date()) {
   if (sameYear && f.getMonth() === t.getMonth()) {
     const name = `${MONTH_SHORT[f.getMonth()]} ${y}`;
     const all = endOfMonth(y, f.getMonth()).getDate();
-    if (from > today || end.getDate() >= all) return { label: name, kind: 'month', part: false, days };
-    return { label: `${name}, ${end.getDate()} of ${all} Days`, kind: 'month', part: true, days: end.getDate() };
+    // A range that stops inside its month says so, a month still ahead included.
+    const last = from > today ? t.getDate() : end.getDate();
+    if (last >= all) return { label: name, kind: 'month', part: false, days };
+    return { label: `${name}, ${last} of ${all} Days`, kind: 'month', part: true, days: last };
   }
   if (!isMonthEnd(to) && !running) return range;
   const whole = isMonthEnd(to) && (!running || to === today);
   const q = Math.floor(f.getMonth() / 3);
-  if (sameYear && f.getMonth() === q * 3 && Math.floor(t.getMonth() / 3) === q && (running || t.getMonth() === q * 3 + 2)) {
+  // A year to date in its first quarter is still the year to date.
+  const ytd = sameYear && f.getMonth() === 0 && running && to === today;
+  if (!ytd && sameYear && f.getMonth() === q * 3 && Math.floor(t.getMonth() / 3) === q && (running || t.getMonth() === q * 3 + 2)) {
     return whole && t.getMonth() === q * 3 + 2 ? { label: `Q${q + 1} ${y}`, kind: 'quarter', part: false, days } : { label: `Q${q + 1} ${y} to Date`, kind: 'quarter', part: true, days };
   }
   if (sameYear && f.getMonth() === 0 && (running || t.getMonth() === 11)) {
     return whole && t.getMonth() === 11 ? { label: String(y), kind: 'year', part: false, days } : { label: `${y} Year to Date`, kind: 'year', part: true, days };
   }
-  if (!whole) return range;
+  // Several months still running: the dates, marked as not all in yet.
+  if (!whole) return { ...range, part: running };
   return { label: sameYear ? `${MONTH_SHORT[f.getMonth()]} - ${MONTH_SHORT[t.getMonth()]} ${y}` : `${MONTH_SHORT[f.getMonth()]} ${y} - ${MONTH_SHORT[t.getMonth()]} ${t.getFullYear()}`, kind: 'months', part: false, days };
 }
-const FULL_WORD = { month: 'Full Month', quarter: 'Full Quarter', year: 'Full Year' };
+const FULL_WORD = { month: 'Full Month', quarter: 'Full Quarter', year: 'Full Year', months: 'Full Months' };
 /**
  * The two headings of a comparison, [current, other]: each period by its
  * name, and the other side saying what it is beside the current one - the
@@ -948,6 +953,9 @@ function layout(config, read) {
   const columns = cols.map((c) => ({ key: c.key, label: c.label, type: 'amount', drill: c.drill }));
   const [varLabel, pctLabel] = read.varianceLabels || ['$ Variance', '% Variance'];
   if (derived === 'compare') columns.push({ key: 'var', label: varLabel, type: 'variance' }, { key: 'pct', label: pctLabel, type: 'pct' });
+  // Nothing to compare with (no budget for the period): the comparison's
+  // columns are drawn empty on every row - never a dash that reads as zero.
+  if (derived === 'compare' && read.noOther) columns.forEach((c, i) => { if (i > 0) c.blank = true; });
   if (derived === 'total') columns.push({ key: 'total', label: 'Total', type: 'amount', drill: read.totalDrill, emphasis: true });
 
   const wanted = config.accounts?.length ? new Set(config.accounts) : null;
@@ -1012,7 +1020,8 @@ function layout(config, read) {
   if (report === 'balance-sheet' && rows.length) {
     const le = vec((i) => t('liability')[i] + t('equity')[i]);
     const off = vec((i) => t('asset')[i] - le[i]);
-    rows.push({ kind: 'grand', label: 'Total Liabilities and Equity', values: across(le) });
+    // Not pinned to the foot of the box (noPin): beside the Assets rows it would read as their total.
+    rows.push({ kind: 'grand', label: 'Total Liabilities and Equity', noPin: true, values: across(le) });
     // Picking accounts takes lines out of the statement, so it cannot balance; say nothing then.
     if (!wanted && off.some((v) => Math.abs(v) >= 0.01)) rows.push({ kind: 'warn', label: 'Out of balance by', values: across(off) });
     const at = derived === 'total' ? n : 0;
@@ -1060,15 +1069,19 @@ const warnNote = (text) => ({ text, warn: true });
  * list): the report's own Total row, said first. `debit` / `credit` are that
  * row's figures - nothing is worked out twice.
  */
-export function trialBalanceSummary(debit, credit) {
+export function trialBalanceSummary(debit, credit, { partial = false } = {}) {
   const diff = round2((Number(debit) || 0) - (Number(credit) || 0));
   const even = Math.abs(diff) < 0.005;
   return [
     { label: 'Debits', value: money(debit), amount: round2(debit) },
     { label: 'Credits', value: money(credit), amount: round2(credit) },
-    { label: 'Difference', value: even ? '0.00 - In Balance' : money(diff), tone: even ? 'good' : 'bad' },
+    // Some of the accounts, or one department's or vendor's lines, are not a
+    // whole set of books: the difference is a figure, not a verdict.
+    partial ? { label: 'Difference', value: money(diff) } : { label: 'Difference', value: even ? '0.00 - In Balance' : money(diff), tone: even ? 'good' : 'bad' },
   ];
 }
+/** A Trial Balance narrowed to some accounts or by a filter cannot be expected to balance. */
+const partialBooks = (config) => !!(config?.accounts?.length || Object.values(config?.dims || {}).some((v) => (Array.isArray(v) ? v.length : v)));
 /**
  * The line over Cash Position: the total, and how many of the accounts listed
  * hold a balance (on 12/08/2026, 169 of 290 were at zero, some last used in
@@ -1134,7 +1147,7 @@ export async function runReport(api, config, entities = []) {
     const columns = ['Opening', 'Debit', 'Credit', 'Closing'].map((label, i) => ({ key: label.toLowerCase(), label: both && i === 3 ? 'Closing (Accrual)' : label, type: 'amount', drill: i === 0 ? opening : i === 3 ? closing : drillCur }));
     if (both) columns.push({ key: 'cash-closing', label: 'Closing (Cash)', type: 'amount', drill: { ...closing, book: 'cash' } });
     const activeKnown = (a.rows || []).some((r) => 'active' in r);
-    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary: trialBalanceSummary(a.totals.debit, a.totals.credit) };
+    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary: trialBalanceSummary(a.totals.debit, a.totals.credit, { partial: partialBooks(config) }) };
   }
 
   if (config.report === 'general-ledger') return { ...base, ...(await generalLedger(api, config, book, drillCur)) };
@@ -1228,7 +1241,7 @@ async function trialBalanceAsOf(api, config, book, both, drillCur) {
   if (!config.showZero) rows = rows.filter((r) => r.values.some((v) => Math.abs(v) >= 0.005));
   const total = (i) => round2(rows.reduce((s, r) => s + (r.values[i] || 0), 0));
   // Read before the Total row joins the rows, or the summary counts it twice.
-  const summary = trialBalanceSummary(total(0), total(1));
+  const summary = trialBalanceSummary(total(0), total(1), { partial: partialBooks(config) });
   rows.push({ kind: 'grand', label: 'Total', values: columns.map((_c, i) => total(i)) });
   const activeKnown = [...(a.rows || []), ...(cash?.[0]?.rows || [])].some((r) => 'active' in r);
   return { org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary };

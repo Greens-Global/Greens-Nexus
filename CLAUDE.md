@@ -638,7 +638,8 @@ keep the diff minimal.
   line under the title. The toolbar is the shared `ControlBar keepWords` with
   Export `trailing`: a button keeps its word and the least used controls move
   into More. Flux has no wash and no pill: the review state is a colored word
-  and Review / Explanation are pinned right on a computer. The ledger lines
+  and Review / Explanation are pinned right while the box has room for the
+  figures beside them (Review alone when it is tight - measured, `data-flux-pin`). The ledger lines
   fold the columns with nothing in the loaded lines (and Account on one
   account's lines) behind ONE line with Show All Columns
   (`foldLineColumns`; never a column being filtered or sorted, never Date,
