@@ -1,7 +1,7 @@
 // The purchase request form (moved out of the old Purchase view, Neil Oct 22
 // 2026: Purchase Requisition now lives in Workday > Purchase Requests). Workday
 // shows it in the New Purchase Request popup; the logic is unchanged.
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Send, User, Users, Link2 } from 'lucide-react';
 import { useMsal } from '@azure/msal-react';
 import { useRequisitions } from '../contexts/RequisitionContext';
@@ -10,6 +10,7 @@ import { usePeopleDirectory, useItemApprovers } from '../lib/queries';
 import JobTagSelect from './JobTagSelect';
 import VendorPick from './VendorPick';
 import { api } from '../api';
+import LoadingButton from '../ui/LoadingButton';
 
 const ITEMS = ['Laptop','PC','Monitors','Speakers','Headset','Mouse','Keyboard','Battery Backup','Webcam','Safety Vest','Safety Helmet','Hand Tools','Power Tools','Nametag','Uniforms','Keys & Key Sets','Tablet','Phone'];
 const OTHER_ITEM = '__other__';
@@ -76,9 +77,13 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
   const approver      = approvers.find(a => a.email === approverEmail) || null;
   const canSubmit     = resolvedItem && employeeName && reason.trim() && approver && (forSelf || behalfMatch) && !amountBad;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!canSubmit || submitting) return;
+  // Accepted, and the form about to close: nothing is submitted twice meanwhile.
+  const accepted = useRef(false);
+  const submitted = () => { accepted.current = false; onSubmitted?.(); };
+  // True once the backend accepted the request; throws when it did not (the
+  // reason is over the buttons).
+  const send = async () => {
+    if (!canSubmit || submitting || accepted.current) return false;
     // Reference link travels inside the reason so no backend change is needed
     const fullReason = refLink.trim() ? `${reason.trim()}\nReference: ${refLink.trim()}` : reason.trim();
     // Notification is created by the BACKEND (targeted at the picked manager) -
@@ -100,12 +105,19 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
       setItem(''); setCustomItem(''); setQty(1); setDept('Operations'); setReason(''); setRefLink(''); setJobId('');
       setAmount(''); setVendor({ name: '', vendorId: '' }); setPropertyId('');
       setForSelf(true); setBehalfName('');
-      onSubmitted?.();
+      accepted.current = true;
+      return true;
     } catch (err) {
       setSubmitError(err?.message || 'Could not submit the request. Please try again.');
+      throw err;
     } finally {
       setSubmitting(false);
     }
+  };
+  // Enter in a field closes the form at once; the button shows its check first.
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    send().then((ok) => { if (ok) submitted(); }, () => {});
   };
 
   return (
@@ -253,10 +265,9 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
       )}
       <div style={{ display:'flex', gap:10, justifyContent:'flex-end', flexWrap:'wrap' }}>
         {onCancel && <button type="button" className="secondary-btn" onClick={onCancel} disabled={submitting}>Cancel</button>}
-        <button type="submit" className="primary-btn" disabled={!canSubmit || submitting}
-          style={{ display:'inline-flex', alignItems:'center', gap:8, padding:'10px 26px', fontSize:14, opacity: (!canSubmit || submitting) ? 0.5 : 1 }}>
-          <Send size={14} /> {submitting ? 'Submitting…' : 'Submit Request'}
-        </button>
+        <LoadingButton onClick={() => send().then((ok) => (ok ? submitted : false))} disabled={!canSubmit || submitting}
+          icon={<Send size={14} />} busyLabel="Submitting…" doneLabel="Submitted"
+          style={{ padding:'10px 26px', fontSize:14, opacity: (!canSubmit || submitting) ? 0.5 : 1 }}>Submit Request</LoadingButton>
       </div>
     </form>
   );

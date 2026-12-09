@@ -10760,8 +10760,10 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .nx-lbtn[data-back] .is-out { animation-name: nx-lbtn-out-down; }
 .nx-lbtn[data-back][data-from] > .nx-lbtn-face.is-in { animation-name: nx-lbtn-in-down; }
 .nx-lbtn[data-nudge] { animation: nx-lbtn-no 360ms cubic-bezier(.36, .07, .19, .97); }
-/* Working and done read at full strength, whatever the button's own disabled look. */
-.nx-lbtn[data-state="busy"]:disabled, .nx-lbtn[data-state="done"]:disabled { opacity: 1 !important; cursor: default; }
+/* Pressed, working and done read at full strength, whatever the button's own
+   disabled look - the moment before the ring shows included, so a button
+   never dims and comes back. */
+.nx-lbtn[aria-busy="true"]:disabled, .nx-lbtn[data-state="busy"]:disabled, .nx-lbtn[data-state="done"]:disabled { opacity: 1 !important; cursor: default; }
 .nx-lbtn-mark { position: relative; width: 14px; height: 14px; flex: none; }
 .nx-lbtn-mark > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 .nx-lbtn-ring { stroke-width: 2; }

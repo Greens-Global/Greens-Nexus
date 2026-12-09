@@ -706,12 +706,25 @@ keep the diff minimal.
   shows no ring, a ring that shows stays 320 ms, the check holds 1.6 s, and
   `onDone` (the check has been seen, 450 ms) is when a form closes. The
   button never changes width. Drive it with a promise from `onClick`
-  (resolve `false` = nothing happened) or with `busy` / `done`. It is on
-  Settings' Save (`SaveRow`) and New Task (both forms). A new button that
-  saves, creates, sends or submits uses it - never a hand-written
-  `busy ? 'Saving...' : 'Save'`, a second ring-in-a-button or a Lottie
-  file; older buttons move over one module at a time. Not for a row's
-  quiet actions, a switch that saves on change, or Hold to Confirm.
+  (resolve `false` = nothing happened; reject = it failed; resolve a
+  FUNCTION = what to do once the check has been seen, such as closing the
+  form - the button takes no other press until then and runs it at once if
+  the form goes away first) or with `busy` / `done`; a reply box whose
+  parent owns ONE `busy` for several buttons reads them from `usePressed`
+  (the pressed button alone gets the ring, the box emptying is the check).
+  A form that also submits from the keyboard closes at once from the keys
+  and shows the check from the button. It is on Settings' Save (`SaveRow`),
+  New Task (both forms), what is sent to a person - a ticket's Send, Send
+  and Wait, Add Note and Resolve, Send for Approval, Kudos, a feedback
+  ask, a task's Comment and a comment's Reply, Ask My Accountant's Reply,
+  Nexus Sign's Send (one envelope; Send To Many keeps its count), Send
+  Field Ticket - and the requests from Workday: a purchase request, a
+  reimbursement, time off, a daily log, a draw, Report a Problem. A new
+  button that saves, creates, sends or submits uses it - never a
+  hand-written `busy ? 'Saving...' : 'Save'`, a second ring-in-a-button or
+  a Lottie file; older buttons move over one module at a time. Not for a
+  row's quiet actions, an icon-only button, a switch that saves on change,
+  or Hold to Confirm.
 - **Passwords is a Dashboard tab and ONE list (Neil, 11/18/2026, plan
   https://claude.ai/artifact/3vdxK7zcuFPeiKkVvKc1xu; `frontend/src/credvault/`):**
   the module that was Credentials (Credential Vault before 10/28/2026) left
