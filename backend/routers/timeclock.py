@@ -5641,6 +5641,12 @@ class SelfEnrollIn(BaseModel):
     mac: Optional[str] = ""
     platform: Optional[str] = ""
     device_user: Optional[str] = ""
+    # The token already on this PC (install.ps1 reads it, elevated, on a
+    # reinstall). Required to rotate a PC that is paired to a person.
+    current_token: Optional[str] = ""
+
+
+_PAIRED_PC_MSG = "This PC is already paired to a person. Reinstall on that PC, or ask IT to pair it again."
 
 
 @router.post("/agent/self-enroll")
@@ -5649,7 +5655,14 @@ def agent_self_enroll(body: SelfEnrollIn, db: Session = Depends(get_db)):
     by install.ps1 once per PC at install time (no Nexus login on the box). Gated
     only by the shared key - by design, since the target has no user identity;
     identity is bound later at website clock-in. Idempotent per MAC so a reinstall
-    rotates the token onto the existing PC row instead of piling up duplicates."""
+    rotates the token onto the existing PC row instead of piling up duplicates.
+
+    The shared key is in every install one-liner and a MAC is easy to read, so a
+    PC that belongs to a person (an owner, or someone clocked in on it) is only
+    rotated by a reinstall that proves it holds that PC's current token - else
+    anyone could take over a coworker's PC identity. Refused, nothing changes and
+    no row is made; IT re-pairs a wiped PC by revoking (or deleting) its old row
+    in the Monitoring device list, after which the next install enrolls anew."""
     if not _AGENT_ENROLL_KEY:
         raise HTTPException(503, "Self-enrollment is not enabled")
     if not body.enroll_key or not secrets.compare_digest(body.enroll_key.strip(), _AGENT_ENROLL_KEY):
@@ -5662,6 +5675,10 @@ def agent_self_enroll(body: SelfEnrollIn, db: Session = Depends(get_db)):
         dev = (db.query(AgentDevice)
                .filter(AgentDevice.mac == mac, AgentDevice.revoked == 0)
                .order_by(AgentDevice.created_at.desc()).first())
+    if dev and ((dev.employee_email or "").strip() or (dev.active_email or "").strip()):
+        cur = (body.current_token or "").strip()
+        if not cur or not dev.token_hash or not secrets.compare_digest(_hash_token(cur), dev.token_hash):
+            raise HTTPException(403, _PAIRED_PC_MSG)
     if dev:
         dev.token_hash = _hash_token(raw)     # reinstall on a known PC -> rotate token
         dev.device_name = (body.hostname or dev.device_name or "")[:120]

@@ -186,8 +186,20 @@ try {
       $mac = ((Get-CimInstance Win32_NetworkAdapter -Filter 'PhysicalAdapter=1' -ErrorAction SilentlyContinue |
                Where-Object { $_.MACAddress } | Select-Object -First 1).MACAddress)
     } catch { $mac = '' }
+    # A PC already paired to a person is only re-enrolled by proving it holds
+    # that PC's current token, so send whichever install's token is on this PC:
+    # the machine-wide one (service install; readable here because this runs
+    # elevated) or this profile's own (per-user install).
+    $currentToken = ''
+    foreach ($f in @((Join-Path (Join-Path $env:ProgramData $APP) 'device-token.txt'),
+                     (Join-Path (Join-Path $env:APPDATA $APP) 'device-token.txt'))) {
+      try {
+        if (Test-Path $f) { $t = ([string](Get-Content -Path $f -Raw -ErrorAction Stop)).Trim(); if ($t) { $currentToken = $t; break } }
+      } catch { }
+    }
     $payload = @{ enroll_key = $EnrollKey; hostname = $env:COMPUTERNAME; mac = $mac;
-                  platform = 'windows'; device_user = $env:USERNAME } | ConvertTo-Json -Compress
+                  platform = 'windows'; device_user = $env:USERNAME;
+                  current_token = $currentToken } | ConvertTo-Json -Compress
     Info "enrolling this PC with Nexus"
     try {
       $resp = Invoke-RestMethod -Method Post -Uri "$api/timeclock/agent/self-enroll" `
@@ -195,7 +207,10 @@ try {
       Set-Content -Path $tokenFile -Value ([string]$resp.token) -Encoding Ascii -NoNewline
       Info "enrolled (device $($resp.deviceId)); token written to $tokenFile"
     } catch {
-      Info "WARNING: self-enroll failed: $($_.Exception.Message)"
+      $why = $_.Exception.Message
+      try { $d = ($_.ErrorDetails.Message | ConvertFrom-Json).detail; if ($d) { $why = $d } } catch { }
+      # Always shown: a refused enrollment (a PC paired to someone) needs IT.
+      Write-Host "WARNING: this PC could not enroll with Nexus: $why" -ForegroundColor Yellow
       Info "The agent will run but stay unauthenticated until a token lands at $tokenFile"
     }
   } else {
