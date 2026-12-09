@@ -560,7 +560,7 @@ class InPersonTests(OfferCase):
         uploads = []
         with mock.patch.object(svc, "configured", lambda: True), mock.patch.object(svc, "create_folder", lambda p: None), \
                 mock.patch.object(svc, "upload_file", lambda p, b: uploads.append((p, b))), \
-                mock.patch.object(egnyte_wiring, "provision_person_folder", lambda emp, db: "/Shared/Jane"):
+                mock.patch.object(egnyte_wiring, "_list_children", lambda parent: []),                 mock.patch.object(egnyte_wiring, "provision_person_folder", lambda emp, db, **_k: "/Shared/Jane"):
             ok, where = hle.file_one(self.db, ev)
         self.assertTrue(ok, where)
         self.assertTrue(where.endswith("(signed on paper).pdf"), where)

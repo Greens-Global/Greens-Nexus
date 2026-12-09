@@ -1670,7 +1670,10 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
 # day of employment) are printed from the HrEntity and the hire. The same
 # function builds the one-document envelope the person record sends.
 
-FEDERAL_SUBFOLDERS = {"w4": "Tax and Payroll Forms", "direct_deposit": "Tax and Payroll Forms", "i9": "Form I-9"}
+# Two of the person's six subfolders (egnyte_wiring.person_subfolder, 12/09/2026):
+# pay forms with their pay, the I-9 (identity documents) in Internal & Confidential.
+FEDERAL_SUBFOLDERS = {"w4": "Paystubs & Compensation", "direct_deposit": "Paystubs & Compensation",
+                      "i9": "Internal & Confidential"}
 
 
 class FederalFormProblem(ValueError):
@@ -1689,7 +1692,7 @@ def clean_federal_forms(kinds) -> list:
 
 def federal_subfolder(kind: str) -> str:
     """Where the signed form files under the person's Egnyte folder."""
-    return FEDERAL_SUBFOLDERS.get(kind, "Tax and Payroll Forms")
+    return FEDERAL_SUBFOLDERS.get(kind, "Paystubs & Compensation")
 
 
 def federal_applies(country: str, worker_type: str) -> bool:

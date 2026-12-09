@@ -27,6 +27,7 @@ timesheets. Rules this module keeps:
     only, returned to hr_comp holders only, never written to a log line.
 """
 import asyncio
+import contextlib
 import json
 import re
 import uuid
@@ -59,14 +60,17 @@ ACTIVE = ("awaiting_sender", "sent")
 OPEN = ("intake", "review") + ACTIVE
 EVENT_TITLES = {"offer": "Offer Letter", "hire": "Hiring Packet", "promotion": "Promotion Letter",
                 "separation": "Separation Package"}
-DEFAULT_SUBFOLDERS = {"offer": "Hiring Documents", "hire": "Hiring Documents", "promotion": "Promotion Documents",
-                      "separation": "Separation Documents"}
+# Every signed letter and packet goes in the person's Employment Documents -
+# one of the six subfolders (egnyte_wiring.person_subfolder), never a seventh
+# (Pranshu, 12/09/2026).
+DEFAULT_SUBFOLDERS = {"offer": "Employment Documents", "hire": "Employment Documents",
+                      "promotion": "Employment Documents", "separation": "Employment Documents"}
 # Probation letters (Oct 27 2026, hr_probation.py): a confirmation or an
 # extension, the employee its only signer. Not a packet setting - no EVENTS
 # entry - but it rides this engine for the signature, the Documents tab copy
 # and the Egnyte filing.
 EVENT_TITLES["probation"] = "Probation Letter"
-DEFAULT_SUBFOLDERS["probation"] = "Probation Documents"
+DEFAULT_SUBFOLDERS["probation"] = "Employment Documents"
 
 
 def event_title(ev) -> str:
@@ -3416,14 +3420,18 @@ def file_one(db: Session, ev: HrLifeEvent, folder: str = "") -> tuple:
             return False, f"There is no folder {svc.norm(folder)} in Egnyte - check the path, or create it there first."
         folder = found
     else:
+        # A new hire's offer and packet go in a folder that is really theirs
+        # (provision_person_folder's new_hire), and a busy Egnyte is a retry,
+        # never "no folder".
+        new_hire = ev.kind in ("offer", "hire")
         try:
-            folder = egnyte_wiring.provision_person_folder(emp, db)
+            with svc.patient(60) if new_hire else contextlib.nullcontext():
+                folder = egnyte_wiring.provision_person_folder(emp, db, new_hire=new_hire)
         except ValueError as e:
             return False, str(e)
     setting = db.query(HrPacketSetting).filter(HrPacketSetting.id == ev.setting_id).first() if ev.setting_id else None
     sub = _safe_name((setting.egnyte_subfolder if setting else "") or DEFAULT_SUBFOLDERS.get(ev.kind, ""), 60)
-    target = svc.norm(f"{folder}/{sub}")
-    svc.create_folder(target)
+    target = egnyte_wiring.person_subfolder(folder, sub)
     blob = esign._storage_fetch(esign._DOC_BUCKET, paper or req.final_pdf_path)
     if not blob.is_success:
         return False, "Could not read the sealed packet from storage."

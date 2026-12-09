@@ -1490,6 +1490,11 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         attach_interview_files(db, cand)
     except Exception as e:   # noqa: BLE001 - never block the hire
         print(f"[hr] interview files not attached for {emp.id}: {type(e).__name__}: {e}")
+    # Their Egnyte folder - <Company>/Human Resources/<Employees or
+    # Contractors>/<Name> with its six subfolders - once the hire is saved
+    # (Pranshu, 12/09/2026).
+    import egnyte_wiring
+    egnyte_wiring.folder_after_hire(db, emp)
     workflows.emit(db, "employee.hired", subject=emp, actor=actor,
                    extra={"how": "candidate", "candidateId": cand.id})
     # The pipeline sets the stage before coming here; a signed packet leaves it on Offer.
@@ -2045,7 +2050,8 @@ def _storage_not_found(resp) -> bool:
 # the person signs first, HR second on the I-9; link_kind 'federal_form' with
 # link_id "<employee id>:<kind>" is how the signing hooks and the checklist
 # signals know which form it was. The signed PDF files under the person's
-# Egnyte folder: "Tax and Payroll Forms" (W-4, direct deposit) or "Form I-9".
+# Egnyte folder: Paystubs & Compensation (W-4, direct deposit) or Internal &
+# Confidential (I-9) - two of its six subfolders (12/09/2026).
 
 class FederalFormSendIn(BaseModel):
     kind: str
@@ -2147,7 +2153,8 @@ def send_federal_form(eid: str, body: FederalFormSendIn, request: Request,
         import egnyte_wiring
         import services.egnyte as svc
         if svc.configured():
-            folder = f"{egnyte_wiring.provision_person_folder(emp, db)}/{hpd.federal_subfolder(kind)}"
+            folder = egnyte_wiring.person_subfolder(egnyte_wiring.provision_person_folder(emp, db),
+                                                    hpd.federal_subfolder(kind))
     except Exception as e:   # noqa: BLE001 - filing is best effort, sending is not
         print(f"[federal-forms] person folder for {eid} not resolved: {e}")
     title = f"{spec['title']} - {name}"

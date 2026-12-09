@@ -32,6 +32,10 @@ const FRIENDLY = {
     title: "Documents on a person's HR card",
     plain: 'When HR opens someone on the People screen, the Documents section shows this Egnyte folder. It is the whole folder - including Confidential - so only HR ever sees it.',
   },
+  'people.person-subfolders': {
+    title: "The folders inside a new person's folder",
+    plain: "When someone is hired, Nexus makes their folder under their company's Human Resources > Employees (or Contractors) with these folders inside, in this order. A folder already there counts even with a different number, so no twin is made beside it.",
+  },
   'people.my-documents-excluded-subfolder-names': {
     title: 'My Documents (what employees see)',
     plain: 'When someone opens Workday - My Documents, they see their whole person folder - every subfolder - except the ones named here. Add a company\'s name for its Confidential folder here if it files under something different - no developer needed.',

@@ -873,7 +873,7 @@ def _file_to_egnyte(inv_id: str, blob: bytes, name: str) -> None:
             folder = egnyte_wiring.provision_person_folder(emp, db) if emp else ""
             if not folder:
                 return
-            path = f"/{folder.strip('/')}/{name}"
+            path = f"{egnyte_wiring.person_subfolder(folder, 'Paystubs & Compensation')}/{name}"
             svc.upload_file(path, blob)
             inv.egnyte_path = path
             db.commit()
