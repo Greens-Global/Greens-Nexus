@@ -1,25 +1,55 @@
 // Review & Push (Miranda's mockup, artboard 4): the proposed changes - new web
 // and standard rates from the Proposed column, and promotions (Cubby calls them
 // discounts) - approved by an Ops Manager or the Owner, then pushed to Cubby
-// (only with Settings > Global Settings > Operations > Push to Cubby on) or,
+// (only with Settings > Operations > Push to Cubby on, by a Manager and above) or,
 // with the switch off, marked Entered in Cubby after staff typed them there.
 // Guardrails are the server's (routers/ops_cma.py): over 10% or below the
 // market low needs the Owner, .50 endings kept, never twice in 7 days, read
 // back from Cubby, one-click revert, idempotent by request id. Cubby's API has
 // no discount write, so promotions are always entered by hand.
+// Every push is compared and read back (12/09/2026, Neil: "it has to work
+// perfectly 100% of the time"): a change whose rate moved in Cubby since it
+// was approved is Held, one Cubby reads back differently is Cubby Shows
+// Different Rates, and one sent with no answer is Not Confirmed Yet - read
+// with Check Again, never sent twice. A state is plain words in its color on
+// the row's own line, never a pill.
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Check, Eye, Plus, RotateCcw, Send, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Eye, Plus, RefreshCw, RotateCcw, Send, X } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, LoadingState } from '../../components/AsyncState';
 import { Modal, AvatarName, usePeople } from '../../tasks/components';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { dash, exportRows, requestId, signedUsd, usd } from './cmaModel';
 import { dialog } from '../../ui/dialog';
+import HoldButton from '../../ui/HoldButton';
 
 const STATUS = {
-  approved: ['pill-info', 'Approved'], pushed: ['status-approved', 'Pushed to Cubby'], entered: ['status-approved', 'Entered in Cubby'],
-  failed: ['status-rejected', 'Push Failed'], rejected: ['pill-muted', 'Returned'], reverted: ['pill-muted', 'Reverted'],
+  approved: ['muted', 'Approved'], pushed: ['ok', 'Pushed to Cubby'], entered: ['ok', 'Entered in Cubby'],
+  failed: ['bad', 'Push Failed'], held: ['warn', 'Held for Review'], mismatch: ['bad', 'Cubby Shows Different Rates'],
+  unknown: ['warn', 'Not Confirmed Yet'], withdrawn: ['muted', 'Withdrawn'], rejected: ['muted', 'Returned'],
+  reverted: ['muted', 'Reverted'], blocked: ['bad', 'Not Approved'], skipped: ['muted', 'Skipped'],
 };
+const TONE = { ok: 'var(--ok-fg)', warn: 'var(--warn-fg)', bad: 'var(--bad-fg)', muted: 'var(--muted)' };
+// The rate states a person can still act on (routers/ops_cma.py): mark entered or withdraw
+// while it has not reached Cubby; Check Again while it was sent and is not confirmed.
+const SETTLEABLE = ['approved', 'failed', 'held', 'mismatch'];
+const CHECKABLE = ['unknown', 'mismatch'];
+const PUSHABLE = ['approved', 'failed', 'held'];
+
+// One rate's move on its own line: only a rate that changes is sent to Cubby.
+function MoveWords({ now, next }) {
+  if (next === now) return <span style={{ color: 'var(--muted)' }}>No Change - Not Sent</span>;
+  return <span style={{ fontWeight: 600, color: next > now ? 'var(--ok-fg)' : 'var(--warn-fg)' }}>{next > now ? 'Rate Increase' : 'Rate Decrease'}</span>;
+}
+
+function StateWords({ status }) {
+  const [tone, words] = STATUS[status] || ['muted', status];
+  return (
+    <span data-state={status} style={{ fontWeight: 600, color: TONE[tone], display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+      {tone === 'warn' && <AlertTriangle size={12} aria-hidden="true" />}{words}
+    </span>
+  );
+}
 const usDay = (iso) => (iso ? formatDate(iso) : dash);
 
 function PromoModal({ data, onClose, onSaved }) {
@@ -218,15 +248,18 @@ export default function CmaReview({ facility, onSection, onChanged }) {
               {d.name} · {items.length} {items.length === 1 ? 'change' : 'changes'} proposed{proposers.length ? ` by ${proposers.join(', ')}` : ''} · nothing changes in Cubby until approved
             </div>
           </div>
-          {items.length > 0 && <span className="status-badge status-pending">Awaiting Approval</span>}
+          {items.length > 0 && <span style={{ fontWeight: 600, color: 'var(--warn-fg)' }}>Awaiting Approval</span>}
         </div>
-        {!d.pushOn && (
+        {d.pushHere === false && (
+          <p className="cma-note" data-testid="push-not-here">This copy of Nexus does not push to Cubby - push from nexus.greensglobal.com.</p>
+        )}
+        {!d.pushOn && d.pushHere !== false && (
           <p className="cma-note">Push to Cubby is turned off (Settings &gt; Operations), so Nexus only reads from Cubby. Enter the approved changes in Cubby by hand, then mark them entered here.</p>
         )}
         {d.pushOn && d.pushReady && d.mayPush === false && (
           <p className="cma-note">Pushing to Cubby is for Managers and above. Approve the changes and enter them in Cubby by hand, or ask a manager to push them.</p>
         )}
-        {d.pushOn && !d.pushReady && <p className="cma-note" style={{ color: 'var(--warn-fg)' }}>Push to Cubby is on, but this server has no Cubby key with the Manager role yet, so changes can only be marked entered.</p>}
+        {d.pushOn && d.pushHere !== false && !d.pushReady && <p className="cma-note" style={{ color: 'var(--warn-fg)' }}>Push to Cubby is on, but this server has no Cubby key with the Manager role yet, so changes can only be marked entered.</p>}
         <div className="cma-actions">
           {d.canPropose && <button type="button" className="secondary-btn cma-btn" onClick={() => setModal('promo')}><Plus size={14} aria-hidden="true" /> Propose a Promotion</button>}
           <button type="button" className="secondary-btn cma-btn" onClick={() => exportList('csv')} disabled={!items.length}>Export CSV</button>
@@ -259,7 +292,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                         <tr key={x.key}>
                           <td><input type="checkbox" checked={isOn(x)} onChange={() => toggle(x)} aria-label={`Include ${x.promo.name}`} /></td>
                           <td><strong>{(x.promo.unitTypes || []).join(', ')}</strong></td>
-                          <td data-th="Change"><span className="status-badge pill-info">{x.kind === 'promo_end' ? 'End Promotion' : 'Add Promotion'}</span><div className="cma-type-sub">Cubby discount program</div></td>
+                          <td data-th="Change"><span style={{ fontWeight: 600 }}>{x.kind === 'promo_end' ? 'End Promotion' : 'Add Promotion'}</span><div className="cma-type-sub">Cubby discount program</div></td>
                           <td className="num" data-th="Now in Cubby">{x.kind === 'promo_end' ? x.promo.name : dash}</td>
                           <td className="num" data-th="New">{x.kind === 'promo_end' ? 'Ended' : <><strong>{x.promoText}</strong><div className="cma-type-sub">{x.promo.name}</div></>}</td>
                           <td data-th="Why"><div className="cma-why">{x.reason || dash}</div>
@@ -275,7 +308,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                         <tr>
                           <td rowSpan={2}><input type="checkbox" checked={isOn(x)} disabled={blocked} onChange={() => toggle(x)} aria-label={`Include ${x.unitType}`} /></td>
                           <td rowSpan={2}><strong>{x.unitType}</strong><div className="cma-type-sub">{signedUsd(x.revDelta)} / mo on occupied units</div></td>
-                          <td data-th="Change"><span className={`status-badge ${x.newWeb >= x.nowWeb ? 'status-approved' : 'pill-warn'}`}>{x.change}</span><div className="cma-type-sub">Web (sell) rate</div></td>
+                          <td data-th="Change"><MoveWords now={x.nowWeb} next={x.newWeb} /><div className="cma-type-sub">Web (sell) rate</div></td>
                           <td className="num" data-th="Now in Cubby">{usd(x.nowWeb)}</td>
                           <td className="num" data-th="New"><strong>{usd(x.newWeb)}</strong></td>
                           <td data-th="Why"><div className="cma-why">{x.why}</div>{guard}</td>
@@ -283,7 +316,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                           <td data-th="Who It Affects">{x.affects}</td>
                         </tr>
                         <tr>
-                          <td data-th="Change"><span className={`status-badge ${x.newStandard >= x.nowStandard ? 'status-approved' : 'pill-warn'}`}>{x.change}</span><div className="cma-type-sub">Set (standard) rate</div></td>
+                          <td data-th="Change"><MoveWords now={x.nowStandard} next={x.newStandard} /><div className="cma-type-sub">Set (standard) rate</div></td>
                           <td className="num" data-th="Now in Cubby">{usd(x.nowStandard)}</td>
                           <td className="num" data-th="New"><strong>{usd(x.newStandard)}</strong></td>
                           <td data-th="Why"><div className="cma-why">Keep the standard rate in step with the web rate</div></td>
@@ -304,7 +337,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
           {results.length > 0 && (
             <ul className="cma-note" data-testid="apply-results" style={{ paddingLeft: 16 }}>
               {results.map((r) => (
-                <li key={r.key}><strong>{r.unitType || r.promo?.name}</strong>: {(STATUS[r.status] || ['', r.status === 'blocked' ? 'Not Approved' : 'Skipped'])[1]}{r.detail ? ` - ${r.detail}` : ''}</li>
+                <li key={r.key}><strong>{r.unitType || r.promo?.name}</strong>: <StateWords status={r.status} />{r.detail ? ` - ${r.detail}` : ''}</li>
               ))}
             </ul>
           )}
@@ -349,7 +382,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
           </section>
           <section className="cma-panel cma-after">
             <h3 className="cma-h3">After It&apos;s Pushed</h3>
-            <p className="cma-note">Nexus reads the new rates back from Cubby to confirm each change landed, records it in Rate History, and keeps a one-click revert to the previous rate.</p>
+            <p className="cma-note">Just before sending, Nexus reads Cubby again: if a rate changed there since the approval, the change is held for review, never sent over it. Only the rates that change are sent. Nexus then reads them back to confirm each change landed, records it in Rate History, and keeps a one-click revert to the previous rate. A push with no answer from Cubby is never sent twice - Check Again reads Cubby first.</p>
           </section>
           <section className="cma-panel cma-guard">
             <h3 className="cma-h3">Guardrails</h3>
@@ -357,6 +390,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
               <li>Changes over 10% or below the market low need the Owner&apos;s approval</li>
               <li>Rates ending in .50 are kept</li>
               <li>A pricing group can&apos;t change twice in 7 days</li>
+              <li>One open change per pricing group - a queued, held or unconfirmed one is finished or withdrawn first</li>
             </ul>
           </section>
         </div>
@@ -370,24 +404,37 @@ export default function CmaReview({ facility, onSection, onChanged }) {
               <thead><tr><th>Pricing Group</th><th>Change</th><th>Status</th><th>Approved</th><th>Done</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {d.decided.map((c) => {
-                  const [cls, label] = STATUS[c.status] || ['pill-muted', c.status];
+                  const isRate = c.kind === 'rate';
+                  const settleable = isRate ? SETTLEABLE.includes(c.status) : c.status === 'approved';
                   return (
                     <tr key={c.id}>
                       <td><strong>{c.kind === 'rate' ? c.unitType : (c.promo.unitTypes || []).join(', ')}</strong>{c.revertOf ? <div className="cma-type-sub">Revert</div> : null}</td>
                       <td data-th="Change">{c.kind === 'rate'
                         ? <>Web {usd(c.oldWeb)} → {usd(c.newWeb)}<div className="cma-type-sub">Standard {usd(c.oldStandard)} → {usd(c.newStandard)}</div></>
                         : <>{c.kind === 'promo_end' ? 'End ' : ''}{c.promo.name}<div className="cma-type-sub">{c.promoText}</div></>}</td>
-                      <td data-th="Status"><span className={`status-badge ${cls}`}>{label}</span>{c.detail ? <div className="cma-why">{c.detail}</div> : null}</td>
+                      <td data-th="Status"><StateWords status={c.status} />{c.detail ? <div className="cma-why">{c.detail}</div> : null}</td>
                       <td data-th="Approved">{c.approvedBy ? <>{who(c.approvedBy)}<div className="cma-type-sub">{d.roleLabels[c.approverRole] || ''} {formatDateTime(c.approvedAt)}</div></> : dash}{c.note ? <div className="cma-why">{c.note}</div> : null}</td>
                       <td data-th="Done">{c.doneAt ? <>{c.doneBy ? who(c.doneBy) : dash}<div className="cma-type-sub">{formatDateTime(c.doneAt)}</div></> : dash}</td>
                       <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                        {['approved', 'failed'].includes(c.status) && (
+                        {settleable && (
                           <button type="button" className="secondary-btn cma-btn" disabled={!!busy} onClick={() => act(() => api.markOpsCmaEntered(c.id), 'entered')}
                             aria-label={`Mark ${c.unitType || c.promo.name} Entered in Cubby`}><Check size={13} aria-hidden="true" /> Mark Entered</button>
                         )}
-                        {c.kind === 'rate' && ['approved', 'failed'].includes(c.status) && pushReady && (
+                        {isRate && PUSHABLE.includes(c.status) && pushReady && (
                           <button type="button" className="secondary-btn cma-btn" disabled={!!busy} onClick={() => act(() => api.retryOpsCmaChange(c.id), 'retry')} style={{ marginLeft: 6 }}>
-                            <Send size={13} aria-hidden="true" /> {c.status === 'failed' ? 'Retry' : 'Push Now'}</button>
+                            <Send size={13} aria-hidden="true" /> {c.status === 'approved' ? 'Push Now' : 'Push Again'}</button>
+                        )}
+                        {isRate && CHECKABLE.includes(c.status) && d.mayPush && (
+                          <button type="button" className="secondary-btn cma-btn" disabled={!!busy} onClick={() => act(() => api.opsCmaCheck(c.id), 'check')} style={{ marginLeft: 6 }}
+                            aria-label={`Check ${c.unitType} Again in Cubby`}><RefreshCw size={13} aria-hidden="true" /> Check Again</button>
+                        )}
+                        {isRate && SETTLEABLE.includes(c.status) && d.roles.ops_manager && (
+                          <span style={{ marginLeft: 6, display: 'inline-block' }}>
+                            <HoldButton label="Withdraw" doneLabel="Withdrawn" icon={X} size="sm" disabled={!!busy}
+                              ariaLabel={`Withdraw the change to ${c.unitType}`}
+                              fallbackMessage={`Withdraw the approved change to ${c.unitType}? Nothing more goes to Cubby for it.`}
+                              onConfirm={async () => setView(await api.opsCmaWithdraw(c.id))} />
+                          </span>
                         )}
                         {c.kind === 'rate' && ['pushed', 'entered'].includes(c.status) && !c.revertedAt && d.roles.ops_manager && (
                           <button type="button" className="secondary-btn cma-btn" disabled={!!busy} style={{ marginLeft: 6 }}

@@ -11,7 +11,7 @@
 // (backend/ops_revenue.py); saving a batch recomputes it there. Nexus never
 // emails a tenant: staff print the notice letters or use the mail-merge
 // export. Push to Cubby is locked behind the Operations switch (Settings >
-// Global Settings > Operations, OFF by default - Visesh, Oct 21 2026): while it
+// Operations, OFF by default - Visesh, Oct 21 2026): while it
 // is off staff enter each new rent in Cubby by hand and mark the row Entered in
 // Cubby; with it on (and a Manager-role key) a Manager and above pushes a row, or
 // the whole batch in groups of 25 (12/09/2026). Each row then says what Cubby

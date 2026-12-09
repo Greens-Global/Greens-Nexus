@@ -1371,7 +1371,7 @@ export const api = {
   // Rate Management (Oct 20 2026): the CMA table, proposed-rate drafts, Mark Entered in Cubby, rate history. Nexus never writes to Cubby.
   getOpsRates: (facilityId) => req(`/facility-ops/rates?facility_id=${encodeURIComponent(facilityId)}`),
   saveOpsRateDraft: (data) => req("/facility-ops/rates/draft", { method: "PUT", body: JSON.stringify(data) }),
-  // Push to Cubby (Oct 21 2026): only when Settings > Global Settings > Operations > Push to Cubby is on; the server refuses otherwise.
+  // Push to Cubby: Managers and above, production only, with Settings > Operations > Push to Cubby on (Super Administrators flip it); the server refuses otherwise.
   // Rate Management as a CMA (Miranda, Oct 21 2026): comp set, surveys, overrides, import, history, review & push.
   getOpsCmaCompset: (facilityId) => req(`/facility-ops/cma/compset?facility_id=${encodeURIComponent(facilityId)}`),
   addOpsCmaCompetitor: (data) => req("/facility-ops/cma/competitors", { method: "POST", body: JSON.stringify(data) }),
@@ -1389,6 +1389,8 @@ export const api = {
   markOpsCmaEntered: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/entered`, { method: "POST" }),
   retryOpsCmaChange: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/retry`, { method: "POST", timeoutMs: 120_000 }),
   revertOpsCmaChange: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/revert`, { method: "POST", timeoutMs: 120_000 }),
+  opsCmaCheck: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/check`, { method: "POST", timeoutMs: 120_000 }),
+  opsCmaWithdraw: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/withdraw`, { method: "POST" }),
   getOpsSettings: () => req("/facility-ops/settings"),
   saveOpsSettings: (data) => req("/facility-ops/settings", { method: "PUT", body: JSON.stringify(data) }),
   // Cubby tasks <-> Nexus Tasks (Neil, Oct 30 2026): Settings > Operations > Cubby Tasks, and the drawer's From Cubby row.

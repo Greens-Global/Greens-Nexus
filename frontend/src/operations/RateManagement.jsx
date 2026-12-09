@@ -13,7 +13,7 @@
 // pills. The overview data (GET /facility-ops/rates) is loaded once here and
 // shared; the other screens read their own. The math is the server's
 // (backend/ops_cma.py). Push to Cubby only exists behind the Operations switch
-// (Settings > Global Settings > Operations, OFF by default): while it is off
+// (Settings > Operations, OFF by default): while it is off
 // the Review screen ends in Mark Entered in Cubby and the server refuses pushes.
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';

@@ -58,10 +58,15 @@ class SettingsBody(BaseModel):
     cubbyPushOn: bool
 
 
-@router.put("")
-def put_settings(body: SettingsBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def require_save(user: dict = Depends(get_current_user)) -> dict:
+    """The gate as a dependency, so the 403 comes before the body is read."""
     if not _can_save(user):
         raise HTTPException(status_code=403, detail=NOT_ALLOWED)
+    return user
+
+
+@router.put("")
+def put_settings(body: SettingsBody, user: dict = Depends(require_save), db: Session = Depends(get_db)):
     try:
         ops_cubby_push.save(db, body.cubbyPushOn, user)
     except ValueError as e:
