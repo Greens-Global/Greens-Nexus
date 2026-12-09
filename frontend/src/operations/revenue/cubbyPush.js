@@ -33,6 +33,9 @@ export const PUSHABLE = ['pending', 'held', 'failed'];
 // Rows a person may mark Entered in Cubby by hand. Never Not Sure It Landed:
 // press Check Again first (the server answers 409).
 export const ENTERABLE = ['pending', 'held', 'failed', 'mismatch', 'in_file'];
+// Rows Leave Out takes out of an approved or notified batch (Managers and
+// above). An In Import File row is read in Cubby first.
+export const LEAVABLE = ['pending', 'held', 'failed', 'in_file'];
 // While a row is here the batch cannot be canceled: it is in Cubby, on its
 // way there, or in an import file someone may still load.
 export const CANCEL_BLOCKED = ['in_file', 'pushed', 'unknown', 'mismatch', 'confirmed'];

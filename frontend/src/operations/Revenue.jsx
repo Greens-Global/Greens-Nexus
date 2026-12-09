@@ -16,10 +16,10 @@
 // Cubby; with it on (and a Manager-role key) a Manager and above pushes a row, or
 // the whole batch in groups of 25 (12/09/2026). Each row then says what Cubby
 // holds (Confirmed, Held, Not Sure It Landed...), read back by the server. Cubby's
-// "Tenant rates" import file works with the switch off and on any server.
+// "Tenant rates" import file works with the switch off, on the production API only.
 // Street rates for new renters are Market Rates' job, not this tab's.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X, RotateCcw } from 'lucide-react';
+import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X, RotateCcw, MinusCircle } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { Modal } from '../tasks/components';
@@ -32,7 +32,7 @@ import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import { FS } from '../lib/typeScale';
 import ChangeState from './revenue/ChangeState';
-import { CHECKABLE, ENTERABLE, PUSHABLE, batchSentence, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
+import { CHECKABLE, ENTERABLE, LEAVABLE, PUSHABLE, batchSentence, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
 import OpsGrid from './OpsGrid';
 import TenantHistory from './TenantHistory';
 
@@ -418,6 +418,16 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
     if (out?.batch) setB(out.batch);
     onChanged();
   };
+  // Leave Out: a row that will never go to Cubby leaves the batch (Removed),
+  // so the batch can still be Applied. An In Import File row is read in
+  // Cubby first and may come back Confirmed or Doesn't Match instead - the
+  // row says which. A refusal shows under the hold button.
+  const leaveOut = async (c) => {
+    setErr('');
+    const out = await api.opsRevenueLeaveOut(batchId, c.id);
+    if (out?.batch) setB(out.batch);
+    onChanged();
+  };
   const check = (c) => act(c.id, async () => {
     const out = await api.opsRevenueCheck(batchId, c.id);
     return out?.batch || out;
@@ -463,7 +473,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
     setErr(''); setBusy('file');
     try {
       const ids = fileRows.map((c) => c.id);
-      const { blob, filename, inFile, held } = await api.opsRevenueImportFile(batchId, ids);
+      const { blob, filename, inFile, held, keptInFile } = await api.opsRevenueImportFile(batchId, ids);
       download(blob, filename);
       let fresh = null;
       try { fresh = await api.opsRevenueBatch(batchId); setB(fresh); } catch { /* the file is out; the rows refresh on the next open */ }
@@ -472,7 +482,8 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
       const sent = ((fresh || b).changes || []).filter((c) => ids.includes(c.id));
       const n = inFile ?? sent.filter((c) => c.status === 'in_file').length;
       const h = held ?? sent.filter((c) => c.status === 'held').length;
-      setFileNote(`${n} ${n === 1 ? 'tenant' : 'tenants'} in the file${h ? ` - ${h} held (see each row)` : ''}`);
+      const kept = Number(keptInFile) || 0;
+      setFileNote(`${n} ${n === 1 ? 'tenant' : 'tenants'} in the file${kept ? ` - ${kept} already in an earlier file` : ''}${h ? ` - ${h} held (see each row)` : ''}`);
       onChanged();
     } catch (e) {
       setErr(e?.message || "Couldn't build the import file.");
@@ -481,10 +492,11 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
       setBusy('');
     }
   };
+  // Printing stamps lettersPrintedAt on the batch: read it back for the line.
   const letters = () => act('letters', async () => {
     const { blob, filename } = await api.opsRevenueLetters(batchId);
     download(blob, filename);
-    return null;
+    try { return await api.opsRevenueBatch(batchId); } catch { return null; }
   });
   const exportCsv = () => act('export', async () => {
     const x = await api.opsRevenueExport(batchId);
@@ -501,7 +513,8 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   }
   const open = b.status === 'approved' || b.status === 'notified';
   const canPush = open && mayPushHere(b);
-  const mayManage = b.mayPush !== false;   // Managers and above: Check Again and the import file
+  const mayManage = b.mayPush !== false;   // Managers and above: Check Again, Leave Out and the import file
+  const fileHere = mayManage && b.pushHere !== false;   // the server makes the import file on production only
   const pushIds = (b.changes || []).filter((c) => PUSHABLE.includes(c.status) && c.leaseId);
   const noCancel = cancelBlocked(b);
   const leftOut = lettersLeftOut(b);
@@ -534,6 +547,11 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
             <button type="button" className="secondary-btn" disabled={!!busy} onClick={exportCsv} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Download size={14} aria-hidden="true" /> Mail Merge and Checklist</button>
           </div>
         )}
+        {b.status !== 'draft' && b.status !== 'canceled' && b.lettersPrintedAt && (
+          <p style={quiet} data-testid="ecri-letters-printed">
+            Letters printed {formatDate(b.lettersPrintedAt)} - Cubby must use {formatDate(b.effectiveDate)} for these tenants.
+          </p>
+        )}
         {b.status !== 'draft' && b.status !== 'canceled' && leftOut > 0 && (
           <p style={quiet} data-testid="ecri-letters-left-out">
             {leftOut} {leftOut === 1 ? 'tenant' : 'tenants'} left out of the letters - their Cubby change needs a check.
@@ -546,7 +564,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
             : !b.pushOn
               ? " Nexus doesn't change rents in Cubby. Enter each change in Cubby, then mark it entered here. The batch is Applied once every row is marked."
               : b.pushHere === false
-                ? ' Enter each change in Cubby, or use the import file, then mark it entered here.'
+                ? ' Enter each change in Cubby, then mark it entered here.'
                 : !b.pushReady
                   ? ' Push to Cubby is on, but this server has no Cubby key with the Manager role yet, so enter each change in Cubby and mark it entered here.'
                   : ' Push to Cubby is for Managers and above. Enter each change in Cubby, then mark it entered here.')}
@@ -554,7 +572,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
         {open && b.pushOn && b.pushHere === false && (
           <p style={quiet}>This copy of Nexus does not push to Cubby - push from nexus.greensglobal.com.</p>
         )}
-        {open && mayManage && (
+        {open && fileHere && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {canPush && (
@@ -602,6 +620,16 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                       <button type="button" className="secondary-btn" disabled={!!busy}
                         onClick={() => act(c.id, () => api.opsRevenueEntered(batchId, c.id))} aria-label={`Mark ${c.tenant} Entered in Cubby`}
                         style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Check size={13} aria-hidden="true" /> Entered in Cubby</button>
+                    )}
+                    {open && mayManage && LEAVABLE.includes(c.status) && (
+                      <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, whiteSpace: 'normal', marginLeft: 6 }}>
+                        <HoldButton label="Leave Out" doneLabel="Left Out" size="sm" icon={MinusCircle} holdMs={HOLD_RECORD_MS}
+                          ariaLabel={`Leave ${c.tenant} Out`} disabled={!!busy} onConfirm={() => leaveOut(c)}
+                          fallbackMessage={`Leave ${c.tenant} out of this batch? Their rent is not changed in Cubby.`} />
+                        {c.status === 'in_file' && (
+                          <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>Throw away the import file or delete this tenant&apos;s row from it before importing.</span>
+                        )}
+                      </div>
                     )}
                     {open && mayManage && mayMarkNotSent(c, now) && (
                       <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, whiteSpace: 'normal' }}>

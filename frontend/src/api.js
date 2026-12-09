@@ -2934,12 +2934,15 @@ export const api = {
   // Check Again: re-read Cubby for one row without sending anything.
   opsRevenueCheck:      (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/check`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
   // Cubby's "Tenant rates" import file: the xlsx plus the counts in X-Nexus-In-File /
-  // X-Nexus-Held (null when the server did not send or expose them). reqBlob drops
+  // X-Nexus-Held / X-Nexus-Kept-In-File (null when the server did not send or expose them). reqBlob drops
   // the headers, so this one call reads them itself.
   opsRevenueImportFile: (id, changeIds) => _opsRevenueImportFile(id, changeIds),
   // Mark Not Sent: a Not Sure It Landed row, 30+ minutes after it was sent. The server
   // reads Cubby again and only then puts it back to Pending. -> { result, batch }
   opsRevenueNotSent:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/not-sent`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
+  // Leave Out: a Pending / Held / Failed / In Import File row leaves the batch (Removed). An
+  // In Import File row is read in Cubby first and may come back Confirmed or Doesn't Match. -> { result, batch }
+  opsRevenueLeaveOut:   (id, cid, reason = '') => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/leave-out`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}), timeoutMs: 60_000 }),
   // A tenant's rate history, Cubby's notes and the comments log (Oct 28 2026 call, B16).
   opsTenantHistory:     (facilityId, key) => req(`/facility-ops/revenue/tenant-history?${new URLSearchParams({ facility_id: facilityId, key })}`),
   addOpsTenantComment:  (data) => req('/facility-ops/revenue/tenant-comments', { method: 'POST', body: JSON.stringify(data) }),
@@ -3727,7 +3730,7 @@ async function _opsRevenueImportFile(id, changeIds, tokenRefreshed = false) {
   if (ext) { try { filename = decodeURIComponent(ext[1]); } catch { filename = ext[1]; } }
   else if (plain) filename = plain[1];
   const count = (name) => { const v = res.headers.get(name); return v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v); };
-  return { blob: await res.blob(), filename, inFile: count('X-Nexus-In-File'), held: count('X-Nexus-Held') };
+  return { blob: await res.blob(), filename, inFile: count('X-Nexus-In-File'), held: count('X-Nexus-Held'), keptInFile: count('X-Nexus-Kept-In-File') };
 }
 
 function _opsReportQuery({ facilityId = '', facilityIds, start = '', end = '', options } = {}, extra = {}) {
