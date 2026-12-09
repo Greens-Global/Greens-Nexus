@@ -6340,6 +6340,16 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             m365["nexusSessions"] = dropped
         except Exception as e:
             print(f"[hr] Nexus session revoke failed for {row.id}: {e}")
+        # And every token of theirs (12/09/2026): Build Tokens, Nexus MCP
+        # tokens, agent enrollments and Act As sessions they started.
+        try:
+            import leaver_tokens
+            if m365 is None:
+                m365 = {}
+            m365["nexusTokens"] = leaver_tokens.revoke_all(db, row.work_email)
+        except Exception as e:
+            db.rollback()
+            print(f"[hr] Nexus token revoke failed for {row.id}: {e}")
     # Leaving shuts the door at the next request, coming back opens it - not
     # a minute later (auth._external_record keeps its answer for 60 seconds).
     if did_change and row.work_email and "offboarded" in (body.status, prev_status):

@@ -518,6 +518,11 @@ def _resolve_token(authorization: str, db: Session) -> dict:
     if not row or row.revoked_at or not row.expires_at or row.expires_at <= now:
         raise HTTPException(401, "Build Token is invalid, expired or revoked")
     email = (row.email or "").lower()
+    # A Build Token never passes the sign-in gate, so it asks the gate's own
+    # question: someone who left gets nothing (12/09/2026).
+    import leaver_tokens
+    if leaver_tokens.has_left(email):
+        raise HTTPException(403, "This Build Token's owner no longer works here")
     role, level = auth._role_for(email, db)
     user = {"email": email, "role": role, "level": level, "token_label": row.label or "", "token_id": row.id}
     if not _allowed(user, db):

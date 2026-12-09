@@ -106,11 +106,14 @@ def create_view(body: ViewIn, user: dict = Depends(get_current_user), db: Sessio
     scope = body.scope if body.scope in ("personal", "department") else "personal"
     if scope == "department" and user["level"] < 3:
         raise HTTPException(403, "Only managers can publish department views")
+    department = (body.department or _dept_of(user["email"], db)).strip() if scope == "department" else ""
+    if scope == "department" and not _may_publish_to(db, user, department):
+        raise HTTPException(403, "You can publish a view only to your own department or your team's")
     v = models.DashboardView(
         id=str(uuid.uuid4()),
         owner_email="" if scope == "department" else user["email"],
         target=body.target, name=(body.name or "My view")[:80], scope=scope,
-        department=(body.department or _dept_of(user["email"], db)) if scope == "department" else "",
+        department=department,
         layout=body.layout or [], is_default=bool(body.is_default),
         created_by=user["email"], created_at=_now(), updated_at=_now())
     if v.is_default and scope == "personal":
@@ -167,6 +170,21 @@ def delete_view(view_id: str, user: dict = Depends(get_current_user), db: Sessio
     db.delete(v)
     db.commit()
     return {"ok": True}
+
+
+def _may_publish_to(db: Session, user: dict, department: str) -> bool:
+    """A Manager publishes a department view only into a department in their
+    reach (12/09/2026): their own, or one someone in their reporting line
+    works in. An Administrator and above, any department."""
+    if user["level"] >= 4:
+        return True
+    want = (department or "").strip().lower()
+    if not want:
+        return False
+    emails = {user["email"].lower()} | auth.team_emails(db, user["email"])
+    rows = (db.query(models.NexusEmployee.department)
+            .filter(func.lower(models.NexusEmployee.work_email).in_(list(emails))).all())
+    return want in {(d or "").strip().lower() for (d,) in rows}
 
 
 def _guard_write(v: models.DashboardView, user: dict):

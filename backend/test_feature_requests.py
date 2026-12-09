@@ -118,12 +118,17 @@ class ThreadTests(_Case):
         self.assertEqual([c["text"] for c in seen], ["Also <CSV> please", "Planned for next sprint"])
         self.assertEqual(L.my_requests(AMY, self.db)[0]["commentCount"], 2)
 
-    def test_only_the_requester_and_managers_use_the_thread(self):
+    def test_only_the_requester_and_the_desk_use_the_thread(self):
+        """Someone else's request opens by its ticket's read rule (12/09/2026):
+        a Manager off the desk is refused like anyone; an Administrator works
+        every company's desk."""
         card = self._raise()
-        with self.assertRaises(HTTPException) as e:
-            L.request_comments(card["id"], BOB, self.db)
-        self.assertEqual(e.exception.status_code, 403)
-        self.assertEqual(L.request_comments(card["id"], ADMIN, self.db), [])
+        for who in (BOB, ADMIN):
+            with self.assertRaises(HTTPException) as e:
+                L.request_comments(card["id"], who, self.db)
+            self.assertEqual(e.exception.status_code, 403)
+        desk = {"email": ADMIN["email"], "role": "administrator", "level": 4}
+        self.assertEqual(L.request_comments(card["id"], desk, self.db), [])
 
     def test_an_old_request_without_a_ticket_says_so(self):
         self.db.add(models.ChangelogFeedback(id="old", entry_id="", email=AMY["email"], kind="request", note="x"))

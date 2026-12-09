@@ -3596,6 +3596,11 @@ def delete_ticket_component(component_id: str, user: dict = Depends(get_current_
     # agent with a tickets grant. Tickets filed under it keep the name.
     if (user.get("level") or 0) < 3:
         raise HTTPException(403, "Only a manager can delete a component")
+    # Components are shared by every company's desk, so a manager walled to
+    # some companies cannot take one away from the rest (12/09/2026; the
+    # tickets wall - an Administrator works every company's desk).
+    if ticket_roles.company_scope(user, db) is not None:
+        raise HTTPException(403, "Components are shared by every company - an Administrator deletes one")
     c = db.query(models.TaskTicketComponent).filter(models.TaskTicketComponent.id == component_id).first()
     if not c:
         raise HTTPException(404, "Component not found")

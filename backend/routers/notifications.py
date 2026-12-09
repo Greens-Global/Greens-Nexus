@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from typing import Optional, List
 import httpx
 from database import get_db
-from auth import get_current_user, company_of, company_scope
+from auth import get_current_user, company_of, company_scope, person_in_scope
 from models import NexusNotification, NexusRole
 from notice_text import us_copy   # also registers the save-time listener
 
@@ -37,6 +37,39 @@ class NotificationIn(BaseModel):
 
 
 
+_LINK_KEYS = ("url", "href", "path", "link")
+_BAD_PREFIXES = ("javascript:", "data:", "vbscript:", "file:", "//", "\\", "/\\")
+
+
+def _clean_action(action):
+    """A bell's action is an in-app deep link ({view, sub, label, taskId...})
+    - never a way off Nexus (12/09/2026). Any string that names another site
+    or a script is refused, and a url / href / path is a same-origin path, as
+    push._url_for reads it."""
+    if action is None:
+        return None
+    if not isinstance(action, dict):
+        raise HTTPException(400, "A notification's action is an in-app link")
+    if len(json.dumps(action)) > 2000:
+        raise HTTPException(400, "Action too long")
+
+    def walk(v, key=""):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, str(k).lower())
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, key)
+        elif isinstance(v, str):
+            s = "".join(ch for ch in v if ch > " ").lower()
+            if "://" in s or s.startswith(_BAD_PREFIXES):
+                raise HTTPException(400, "A notification links only inside Nexus")
+            if key in _LINK_KEYS and s and not s.startswith("/"):
+                raise HTTPException(400, "A notification links only inside Nexus")
+    walk(action)
+    return action
+
+
 @router.post("")
 def create_notification(n: NotificationIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     # Only supervisors and above can create notifications via the API.
@@ -58,6 +91,13 @@ def create_notification(n: NotificationIn, user: dict = Depends(get_current_user
         raise HTTPException(403, "Manager or above required to raise a priority notice")
     if priority and not (n.recipient or "").strip():
         raise HTTPException(400, "A priority notice goes to a person, never to everyone")
+    # The company wall (12/09/2026): a bell - and the phone push it rings -
+    # goes only to someone inside the sender's companies.
+    recipient = (n.recipient or "").strip().lower()
+    scope = company_scope(user, db)
+    if recipient and scope is not None and not person_in_scope(recipient, scope, db):
+        raise HTTPException(404, "Not found")
+    action = _clean_action(n.action)
     # Server-generate the id and INSERT (never merge/upsert on a client id) - a
     # client-supplied id + merge let a supervisor overwrite any existing
     # notification's contents/recipient. Ignore n.id entirely.
@@ -65,13 +105,14 @@ def create_notification(n: NotificationIn, user: dict = Depends(get_current_user
     row = NexusNotification(
         id           = server_id,
         type         = n.type,
-        recipient    = (n.recipient or "").lower(),
+        recipient    = recipient,
         title        = n.title,
         body         = n.body,
         ref_id       = n.ref_id or "",
         item_name    = n.item_name or "",
-        requested_by = n.requested_by or "",
-        action       = json.dumps(n.action) if n.action else "",
+        # Who sent it is the signed-in caller, never what the body claims.
+        requested_by = user["email"],
+        action       = json.dumps(action) if action else "",
         actioned     = False,
         read_by      = "",
         company      = company_of(user, db),   # company wall: sender's company

@@ -509,13 +509,25 @@ def allocate_asset(req_id: str, body: RequisitionAllocate, user: dict = Depends(
     return req
 
 
+def _may_read(db: Session, user: dict, req) -> bool:
+    """One request, by list_requisitions' rule (12/09/2026): a manager and
+    above inside their company wall; anyone else only a request that is
+    theirs, they filed for someone, or they were picked to fulfill."""
+    import auth
+    if not auth.company_ok(getattr(req, "company_id", "") or "", auth.company_scope(user, db)):
+        return False
+    if user["level"] >= 3:
+        return True
+    me = (user.get("email") or "").lower()
+    return bool(me) and me in {(req.employee_email or "").lower(), (req.submitted_by_email or "").lower(),
+                               (req.allocator_email or "").lower()}
+
+
 @router.patch("/requisitions/{req_id}/initiate-return")
 def initiate_return(req_id: str, body: RequisitionReturn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
-    if not req:
+    if not req or not _may_read(db, user, req):
         raise HTTPException(404, "Requisition not found")
-    if user["level"] < 2 and req.employee_email.lower() != user["email"]:
-        raise HTTPException(403, "You can only return your own allocated items")
     _check_transition(req, "return_initiated")
     if req.asset_id:
         asset = db.query(models.HardwareAsset).filter(models.HardwareAsset.id == req.asset_id).first()
@@ -670,11 +682,7 @@ def create_hardware_asset(data: HardwareAssetCreate, user: dict = Depends(requir
 
 @router.get("/approval-history/{req_id}")
 def get_approval_history(req_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user["level"] < 3:
-        req = db.query(models.Requisition).filter(
-            models.Requisition.id == req_id,
-            models.Requisition.employee_email == user["email"]
-        ).first()
-        if not req:
-            raise HTTPException(403, "Access denied")
+    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
+    if not req or not _may_read(db, user, req):
+        raise HTTPException(403, "Access denied")
     return db.query(models.ApprovalHistory).filter(models.ApprovalHistory.requisition_id == req_id).all()

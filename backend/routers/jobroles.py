@@ -689,6 +689,27 @@ def delete_job_role(jr_id: str, user: dict = Depends(require_administrator), db:
     return {"deleted": jr_id}
 
 
+def _guard_role_grants(db: Session, user: dict, jr: NexusGroup, hr_path: bool) -> None:
+    """A job role carries its Access Group grants, so assigning one hands
+    them over - the same rules as adding someone to a group (groups.py
+    _guard_holds_owner_only / _require_super_for_flagged): a role flagged to
+    see every company, or carrying a Super-only grant (Personal Financial
+    Statements...), is a Super Administrator's to give. A People editor below
+    Administrator (hr_path) gives only grants they hold themselves, at no
+    higher a level - a promotion never opens more than the person moving
+    them could open."""
+    if getattr(jr, "is_global_admin", 0) and int(user.get("level", 0) or 0) < ROLE_LEVEL["owner"]:
+        raise HTTPException(status_code=403, detail="Only a Super Administrator can assign a role that sees every company.")
+    grants = _parse_modules(jr.allowed_modules or "")
+    if auth.owner_only_grants_in(grants) and not auth.is_global_admin(user, db):
+        raise HTTPException(status_code=403, detail="Only a Super Administrator can assign a role with this access.")
+    if hr_path and user["level"] < ROLE_LEVEL["administrator"]:
+        for g in grants:
+            if auth._module_level(user["email"], g["id"], db) < _MODULE_LEVEL_RANK.get(g["level"], 1):
+                raise HTTPException(status_code=403, detail=(
+                    "This role opens access you do not have yourself - an Administrator or a Super Administrator assigns it."))
+
+
 def check_can_assign(db: Session, user: dict, jr: NexusGroup, email: str, hr_path: bool = False) -> str:
     """The checks a role assignment must pass FOR THIS ACTOR (tier ceiling,
     admin protection, company walls). Returns a warning ('' if none). Split
@@ -699,6 +720,11 @@ def check_can_assign(db: Session, user: dict, jr: NexusGroup, email: str, hr_pat
     IT/Global Admin - People editors may move someone between roles up to
     the Manager tier. Administrator/owner tiers stay an admin's decision."""
     tier = _clean_tier(jr.tier or "employee")
+    # Nobody hands themselves a role - it is their access (12/09/2026; a
+    # People editor or an Administrator with no role could self-assign).
+    if (email or "").strip().lower() == (user.get("email") or "").strip().lower():
+        raise HTTPException(status_code=403, detail="Someone else in HR, an Administrator or a Super Administrator changes your own role.")
+    _guard_role_grants(db, user, jr, hr_path)
     # The company wall (Neil, 11/02/2026): a walled caller assigns only to
     # people inside their companies (or with no company), and only their
     # companies' roles or the shared ones - anything else is 404.
