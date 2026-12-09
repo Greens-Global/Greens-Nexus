@@ -18,7 +18,14 @@ export const CHANGE_STATE = {
   entered:   { words: 'Entered in Cubby',    tone: 'ok' },
   failed:    { words: 'Failed',              tone: 'bad' },
   removed:   { words: 'Removed',             tone: 'muted' },
+  // An In Import File row that was left out: Nexus keeps watching the old
+  // file (withdrawnUntil) in case someone imports it anyway.
+  withdrawn: { words: 'Left Out - Watching the File', tone: 'muted' },
 };
+
+// Rows no longer in the batch: never pushed, entered, left out or checked,
+// never counted in its total, never a reason to keep it from Cancel.
+export const OUT_OF_BATCH = ['removed', 'withdrawn'];
 
 export const stateOf = (status) => CHANGE_STATE[status] || { words: status || '-', tone: '' };
 
@@ -34,7 +41,8 @@ export const PUSHABLE = ['pending', 'held', 'failed'];
 // press Check Again first (the server answers 409).
 export const ENTERABLE = ['pending', 'held', 'failed', 'mismatch', 'in_file'];
 // Rows Leave Out takes out of an approved or notified batch (Managers and
-// above). An In Import File row is read in Cubby first.
+// above). An In Import File row always leaves (Left Out - Watching the File):
+// Nexus keeps watching the file it went out in.
 export const LEAVABLE = ['pending', 'held', 'failed', 'in_file'];
 // While a row is here the batch cannot be canceled: it is in Cubby, on its
 // way there, or in an import file someone may still load.
@@ -75,6 +83,7 @@ const SAID = [
   ['unknown', 'not sure'],
   ['mismatch', (n) => (n === 1 ? "doesn't match Cubby" : "don't match Cubby")],
   ['failed', 'failed'],
+  ['withdrawn', 'left out'],
 ];
 
 // The server's `counts` when it sends them, else counted from the rows.
@@ -85,11 +94,12 @@ export function countsOf(batch) {
   return out;
 }
 
-// "140 tenants - 120 confirmed in Cubby - 12 waiting - 5 held - 3 not sure":
+// "140 tenants - 120 confirmed in Cubby - 12 waiting - 5 held - 3 not sure -
+// 2 left out" (a row left out while Nexus watches its file is not one of the 140):
 // only the states that have someone in them.
 export function batchSentence(batch) {
   const counts = countsOf(batch);
-  const live = Object.entries(counts).reduce((n, [k, v]) => (k === 'removed' ? n : n + (Number(v) || 0)), 0);
+  const live = Object.entries(counts).reduce((n, [k, v]) => (OUT_OF_BATCH.includes(k) ? n : n + (Number(v) || 0)), 0);
   const total = batch?.count ?? live;
   const parts = [`${total} ${total === 1 ? 'tenant' : 'tenants'}`];
   SAID.forEach(([key, word]) => {

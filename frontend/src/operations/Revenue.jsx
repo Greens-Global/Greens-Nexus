@@ -32,7 +32,7 @@ import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import { FS } from '../lib/typeScale';
 import ChangeState from './revenue/ChangeState';
-import { CHECKABLE, ENTERABLE, LEAVABLE, PUSHABLE, batchSentence, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
+import { CHECKABLE, ENTERABLE, LEAVABLE, PUSHABLE, batchSentence, stateOf, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
 import OpsGrid from './OpsGrid';
 import TenantHistory from './TenantHistory';
 
@@ -384,6 +384,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const [busy, setBusy] = useState('');
   const [progress, setProgress] = useState('');   // "Pushing 50 of 140…" while the whole batch goes
   const [fileNote, setFileNote] = useState('');   // what the last import file held
+  const [leaveNote, setLeaveNote] = useState('');   // what the last Leave Out came to
   const [pushedAll, setPushedAll] = useState(false);   // the button's check once a run went through
   // The clock Mark Not Sent waits on (30 minutes after a send), read once a minute.
   const [now, setNow] = useState(() => Date.now());
@@ -418,14 +419,22 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
     if (out?.batch) setB(out.batch);
     onChanged();
   };
-  // Leave Out: a row that will never go to Cubby leaves the batch (Removed),
-  // so the batch can still be Applied. An In Import File row is read in
-  // Cubby first and may come back Confirmed or Doesn't Match instead - the
-  // row says which. A refusal shows under the hold button.
+  // Leave Out: a row that will never go to Cubby leaves the batch (Removed;
+  // an In Import File row Left Out - Watching the File), so the batch can
+  // still be Applied. The server's answer says what came of it - an In
+  // Import File row Cubby already shows may come back Confirmed - and the row
+  // redraws from the batch. A refusal shows under the hold button.
   const leaveOut = async (c) => {
-    setErr('');
+    setErr(''); setLeaveNote('');
     const out = await api.opsRevenueLeaveOut(batchId, c.id);
     if (out?.batch) setB(out.batch);
+    const st = out?.result?.status;
+    if (st) {
+      const said = st === 'removed' ? 'left out of this batch'
+        : st === 'withdrawn' ? 'left out - Nexus keeps watching the import file'
+          : stateOf(st).words;
+      setLeaveNote(`${c.tenant}: ${said}${out.result.message ? ` - ${out.result.message}` : ''}`);
+    }
     onChanged();
   };
   const check = (c) => act(c.id, async () => {
@@ -515,6 +524,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const canPush = open && mayPushHere(b);
   const mayManage = b.mayPush !== false;   // Managers and above: Check Again, Leave Out and the import file
   const fileHere = mayManage && b.pushHere !== false;   // the server makes the import file on production only
+  const lettersOut = b.status === 'notified' || !!b.lettersPrintedAt;   // tenants may already hold a letter
   const pushIds = (b.changes || []).filter((c) => PUSHABLE.includes(c.status) && c.leaseId);
   const noCancel = cancelBlocked(b);
   const leftOut = lettersLeftOut(b);
@@ -533,6 +543,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
       </>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {err && <ErrorBanner message={err} />}
+        {leaveNote && <p role="status" data-testid="ecri-leave-note" style={{ margin: 0, fontSize: FS.body }}>{leaveNote}</p>}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
           <Badge map={STATUS} value={b.status} />
           <span>{b.facility}</span>
@@ -549,7 +560,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
         )}
         {b.status !== 'draft' && b.status !== 'canceled' && b.lettersPrintedAt && (
           <p style={quiet} data-testid="ecri-letters-printed">
-            Letters printed {formatDate(b.lettersPrintedAt)} - Cubby must use {formatDate(b.effectiveDate)} for these tenants.
+            Letters printed {formatDate(b.lettersPrintedAt)} - Cubby must use the letters&apos; date for any tenant not yet in Cubby.
           </p>
         )}
         {b.status !== 'draft' && b.status !== 'canceled' && leftOut > 0 && (
@@ -595,7 +606,8 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
             </tr></thead>
             <tbody>
               {b.changes.map((c) => (
-                <tr key={c.id} style={c.status === 'removed' ? { color: 'var(--muted)', textDecoration: 'line-through' } : undefined}>
+                <tr key={c.id} style={c.status === 'removed' ? { color: 'var(--muted)', textDecoration: 'line-through' }
+                  : c.status === 'withdrawn' ? { color: 'var(--muted)' } : undefined}>
                   <td>{onTenant && c.status !== 'removed' ? <TenantName name={c.tenant} onOpen={() => onTenant(historyKey(c), c.tenant)} />
                     : c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.tenant}</a> : c.tenant}</td>
                   <td data-th="Unit">{c.unit} <span style={{ color: 'var(--muted)' }}>{c.unitType}</span></td>
@@ -623,11 +635,16 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                     )}
                     {open && mayManage && LEAVABLE.includes(c.status) && (
                       <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, whiteSpace: 'normal', marginLeft: 6 }}>
-                        <HoldButton label="Leave Out" doneLabel="Left Out" size="sm" icon={MinusCircle} holdMs={HOLD_RECORD_MS}
+                        <HoldButton label="Leave Out" doneLabel="Done" size="sm" icon={MinusCircle} holdMs={HOLD_RECORD_MS}
                           ariaLabel={`Leave ${c.tenant} Out`} disabled={!!busy} onConfirm={() => leaveOut(c)}
-                          fallbackMessage={`Leave ${c.tenant} out of this batch? Their rent is not changed in Cubby.`} />
+                          fallbackMessage={c.status === 'in_file'
+                            ? `Leave ${c.tenant} out of this batch? Nexus keeps watching this tenant for 60 days.`
+                            : `Leave ${c.tenant} out of this batch? Their rent is not changed in Cubby.`} />
                         {c.status === 'in_file' && (
-                          <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>Throw away the import file or delete this tenant&apos;s row from it before importing.</span>
+                          <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>Throw away the import file or delete this tenant&apos;s row from it - Nexus keeps watching this tenant for 60 days.</span>
+                        )}
+                        {lettersOut && (c.status === 'pending' || c.status === 'held') && (
+                          <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>This tenant was sent a letter - tell them the increase is off.</span>
                         )}
                       </div>
                     )}

@@ -22,6 +22,7 @@ export default function ChangeState({ change }) {
         {s.words}
       </div>
       {change.pushDetail && change.status !== 'removed' && <div style={quiet}>{change.pushDetail}</div>}
+      {change.status === 'withdrawn' && change.withdrawnUntil && <div style={quiet}>Watching until {formatDate(change.withdrawnUntil)}</div>}
       {(change.cubbyChangeDate || seenDiffers) && (
         <div style={quiet}>
           {change.cubbyChangeDate && <>Rent changes {formatDate(change.cubbyChangeDate)}{change.cubbyNoticeDate ? ` - notice ${formatDate(change.cubbyNoticeDate)}` : ''}</>}
