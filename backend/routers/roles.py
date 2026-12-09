@@ -96,7 +96,7 @@ def get_my_role(
         return {"email": user["email"], "role": "employee", "is_external": True,
                 "level": 1, "title": _job_title(db, user["email"]),
                 "date_format": _date_format(db, user["email"]),
-                "home_zone": _home_zone(db, user["email"])}
+                "home_zone": _home_zone(db, user["email"]), **_act_as_access(db, user)}
     # hr_scope: the caller's own company-scoped People access (Neil, Aug 25) -
     # a list of HrEntity ids, or null when unrestricted. The frontend hides
     # company-wide actions (M365 sync, Company setup) and shows a scope chip.
@@ -145,7 +145,22 @@ def get_my_role(
             # The same companies with their names, for Settings' company list
             # when People's /hr/entities is not the caller's to read (a
             # manager who may still change their company's shift settings).
-            "manage_company_rows": _manage_company_rows(db, user)}
+            "manage_company_rows": _manage_company_rows(db, user),
+            **_act_as_access(db, user)}
+
+
+def _act_as_access(db: Session, user: dict) -> dict:
+    """Under Act As only (12/09/2026): the grants that count - the target's,
+    capped at the actor's own (auth.grants_of) - as {module: level}, and the
+    modules the target has that the actor cannot open (`actAsWithheld`), which
+    the app shows locked with the reason. Nothing when not acting."""
+    if not user.get("acting_as"):
+        return {}
+    import auth
+    names = {rank: lvl for lvl, rank in auth._MODULE_LEVEL_RANK.items() if lvl in auth.MODULE_LEVELS}
+    grants = auth.grants_of(user, db)
+    return {"actAsGrants": {m: names.get(r, "viewer") for m, r in sorted(grants.items()) if r > 0},
+            "actAsWithheld": auth.act_as_withheld(user, db)}
 
 
 def _home_zone(db: Session, email: str) -> str:

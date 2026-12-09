@@ -29,6 +29,7 @@ import AssistantWidget from "./components/AssistantWidget";
 import { WhatsNewHint } from "./tasks/changelogExtras";   // "New on this screen" (What's New, Oct 16 2026)
 import BuildMode from "./devnotes/BuildMode";   // Build Mode shell (Oct 24 2026) - lazy-loads the module only for people who have it
 import ViewErrorBoundary from "./components/ViewErrorBoundary";
+import ActAsLockedPanel from "./components/ActAsLocked";
 import WidgetBoundary, { NavFallback } from "./components/WidgetBoundary";
 import { Spinner, ViewLoading } from "./components/AsyncState";
 import SettingsSkeleton from "./components/settings/SettingsSkeleton";   // Settings and Tasks draw their own frame while their chunk loads (11/05/2026)
@@ -345,7 +346,7 @@ const LEGAL_VIEWS = new Set(['legal', 'privacy-policy', 'terms-conditions']);
 const OPEN_VIEWS = new Set(['whats-new']);
 
 function ProtectedView({ activeView, activeSub, onSubChange, onNavigate, onBounce = onNavigate }) {
-  const { can, myGrantedModules, isExternal } = useRole();
+  const { can, myGrantedModules, isExternal, actAsWithheld } = useRole();
   const minRole = VIEW_MIN_ROLES[activeView];
 
   // Access granted if: no restriction, OR user's role meets minRole,
@@ -382,6 +383,12 @@ function ProtectedView({ activeView, activeSub, onSubChange, onNavigate, onBounc
   if (!hasAccess && roleLink) {
     return <RoleChangeDeepLinkFallback requestId={roleLink[1]} onDone={() => onNavigate('dashboard')} />;
   }
+
+  // Act As (Neil, 12/09/2026): the person being acted as can open this and the
+  // actor cannot - say exactly that, never a plain "no access".
+  const withheld = !hasAccess && actAsWithheld?.size
+    ? [grantKey, ...(VIEW_ALT_GRANTS[activeView] || [])].find(g => actAsWithheld.has(g)) : null;
+  if (withheld) return <ActAsLockedPanel moduleId={withheld} onNavigate={onNavigate} />;
 
   if (!hasAccess) {
     return (

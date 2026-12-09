@@ -171,6 +171,12 @@ export function RoleProvider({ children }) {
   // home_zone (Neil, 11/13/2026): the zone the person works in, for the
   // Dashboard clock's "home" time when the device is somewhere else.
   const [myHomeZone, setMyHomeZone] = useState('');
+  // Act As never shows more than the actor's own access (Neil, 12/09/2026):
+  // /roles/me sends the grants that count while acting - the target's capped
+  // at the actor's own - and the modules the target has that the actor does
+  // not (actAsWithheld), which the menu shows locked and the screen explains.
+  const [actAsGrants, setActAsGrants] = useState(null);
+  const [actAsWithheldIds, setActAsWithheldIds] = useState([]);
 
   // ── Act As (Jul 2026) ──────────────────────────────────────────────────────
   // { sessionId, targetEmail, targetName, expiresAt } while impersonating, else
@@ -213,6 +219,8 @@ export function RoleProvider({ children }) {
     setMyTitle('');
     setMyHomeZone('');
     setServerLevel(null);
+    setActAsGrants(null);
+    setActAsWithheldIds([]);
     if (!myEmail) {
       // MSAL (and the dev-login bypass) start with an empty accounts[] on the
       // very first render - msal-react only populates it after
@@ -247,6 +255,8 @@ export function RoleProvider({ children }) {
             // shortcut: a format changed on another device shows here from the next render on, not on screens already drawn; this browser remembers it for the next load.
             if (data.date_format) setDateFormat(data.date_format);
             setMyHomeZone(typeof data.home_zone === 'string' ? data.home_zone : '');
+            setActAsGrants(data.actAsGrants && typeof data.actAsGrants === 'object' ? data.actAsGrants : null);
+            setActAsWithheldIds(Array.isArray(data.actAsWithheld) ? data.actAsWithheld : []);
             if (typeof data.time_tracking_exempt === 'boolean') {
               setTimeTrackingExempt(data.time_tracking_exempt);
               rememberTimeExempt(data.email, data.time_tracking_exempt);
@@ -439,6 +449,11 @@ export function RoleProvider({ children }) {
   // visible in the nav; the level additionally decides what they can DO there.
   const myGrantedModules = useMemo(() => {
     const map = new Map();
+    // While acting, the server's capped grants are the answer (Neil, 12/09/2026).
+    if (actingAs && actAsGrants) {
+      Object.entries(actAsGrants).forEach(([id, level]) => map.set(id, grantLevel(level)));
+      return map;
+    }
     groups.forEach(g => {
       if (!g.members?.includes(myEmail)) return;
       (g.allowed_modules || []).forEach(({ id, level: raw }) => {
@@ -449,7 +464,9 @@ export function RoleProvider({ children }) {
       });
     });
     return map;
-  }, [groups, myEmail]);
+  }, [groups, myEmail, actingAs, actAsGrants]);
+  const actAsWithheld = useMemo(
+    () => new Set(actingAs ? actAsWithheldIds : []), [actingAs, actAsWithheldIds]);
 
   // The role key decides the level; the server's number only stands in for a
   // key this build does not know. Exposed on the context (it was computed
@@ -480,7 +497,7 @@ export function RoleProvider({ children }) {
       groups, refreshGroups, createGroup, updateGroup, deleteGroup,
       addGroupMembers, removeGroupMember, assignGroupRole,
       myGrantedModules, canAccessModule,
-      actingAs, startActAs, stopActAs, switchActAs,
+      actingAs, startActAs, stopActAs, switchActAs, actAsWithheld,
       myLevel, myTier, myTitle, myHomeZone,
       hrContactFor,
       isGlobalAdmin, manageCompanies, companyWalled, manageCompanyRows,

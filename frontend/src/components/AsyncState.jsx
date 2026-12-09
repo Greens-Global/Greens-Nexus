@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
+import ActAsLockedPanel, { isActAsRefusal } from './ActAsLocked';
 
 // Shared "couldn't load this" presentation - never surfaces raw exception text
 // (e.g. "Failed to fetch", "API error 500") to end users. The technical reason
@@ -211,6 +212,9 @@ export default function AsyncSection({
   skeleton = <SkeletonBlocks />,
   children,
 }) {
+  // A refusal only because Act As keeps to the actor's own access (12/09/2026)
+  // says so in the Act As panel, never as "couldn't be loaded".
+  if (isActAsRefusal(error)) return <ActAsLockedPanel message={error.detail.message} />;
   if (error) return <ErrorBanner message={errorMessage} onRetry={onRetry} />;
   if (loading) return skeleton;
   if (isEmpty) return emptyContent;

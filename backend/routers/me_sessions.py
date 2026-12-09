@@ -23,7 +23,18 @@ from auth import get_current_user
 from database import get_db
 from models import NexusSignIn, ServerSession
 
-router = APIRouter(prefix="/me", tags=["My Profile"])
+
+
+def _not_acting(user: dict = Depends(get_current_user)) -> None:
+    """Where a person is signed in is their own (12/09/2026): under Act As the
+    identity is the target's, so these routes would list and end the TARGET's
+    sessions for the actor."""
+    if user.get("acting_as"):
+        raise HTTPException(403, "Signed-in devices are not available while acting as someone - "
+                                 "a person's sessions are their own")
+
+
+router = APIRouter(prefix="/me", tags=["My Profile"], dependencies=[Depends(_not_acting)])
 
 
 def _me(user: dict) -> str:
