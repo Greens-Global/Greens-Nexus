@@ -187,7 +187,7 @@ export default function IncomeTab({ deal, model, result, update, replace, canEdi
         <Lines rows={[
           ['Potential Rent, Year 1', money(y1?.gpr)],
           ['Empty Units', money(-(y1?.vacancy || 0))],
-          y1?.ltl ? ['In-Place Rents Below Street', money(-y1.ltl)] : null,
+          y1?.ltl ? ['In-Place Rents Against Street', money(-y1.ltl)] : null,
           y1?.concessions ? ['Concessions', money(-y1.concessions)] : null,
           y1?.badDebt ? ['Bad Debt', money(-y1.badDebt)] : null,
           ['Rent Collected, Year 1', money(y1?.netRent)],

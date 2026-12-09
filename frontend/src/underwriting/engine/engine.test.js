@@ -230,6 +230,9 @@ describe('the engine, by hand', () => {
     expect(first.payoffMonth).toBe(24);
     near(first.paidOff, 505000);
     near(r.months.lev[24], 9000 - 2500 + 900000 - 505000);
+    // The month of the refinance owes the new loan only, never both.
+    near(r.months.debtBal[24], 900000);
+    near(r.months.debtBal[23], 500000);
     near(r.months.debtBal[25], 900000);
     near(r.exit.payoff, 900000);
     expect(runModel(flat({ loans: [{ funding: 'refi', startMonth: 90 }] })).warnings.some((w) => /outside the hold/.test(w.text))).toBe(true);

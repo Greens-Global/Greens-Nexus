@@ -143,7 +143,7 @@ export default function ScenariosTab({ model, scenarios, canEdit, addScenario, s
               <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => run(s.key)}>{canEdit ? 'Make Scenario' : 'Show Me'}</button>
             </div>
           ))}
-          {offered.length < STRATEGIES.length && <div style={{ ...HINT, borderTop: '1px solid var(--line)', paddingTop: 8 }}>More strategies appear once the deal has phases to build and a loan.</div>}
+          {offered.length < STRATEGIES.length && <div style={{ ...HINT, borderTop: '1px solid var(--line)', paddingTop: 8 }}>Phasing strategies appear once there is more than one phase to build; the debt one needs a loan.</div>}
         </div>
       </Section>
     </div>

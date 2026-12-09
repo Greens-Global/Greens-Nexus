@@ -374,6 +374,7 @@ export function runModel(raw, opts = {}) {
             if (o === ln || !o.open || o.closed) continue;
             const due = o.bal * (1 + pc(o.def.prepayPct));
             o.months.payoff[t] += due; o.bal = 0; o.closed = true; o.payoffMonth = t;
+            o.months.bal[t] = 0;   // it may already have written this month's balance
           }
           ln.open = true; ln.firstMonth = t; ln.bal = ln.amount; X.proceeds[t] = ln.amount; X.fee[t] = ln.amount * pc(d.feePct);
         }
@@ -486,7 +487,11 @@ export function runModel(raw, opts = {}) {
   for (let t = 0; t < sB && t <= H; t += 1) if (lev[t] < 0) equityAtStab -= lev[t];
   const stabYear = Math.ceil(stabMonth / 12);
   const dscrYears = holdYears.filter((y) => y.dscr !== null && (!stabilizes || y.y >= Math.min(stabYear, m.general.holdYears)));
-  const peakDebt = Math.max(0, ...firstDebt.map((l) => Math.max(...l.months.bal)));
+  // The most owed at one time, every loan together; and the most owed on the
+  // loans that paid for the deal (a later cash-out refinance is not a cost).
+  const peakDebt = Math.max(0, ...debtBal);
+  let costDebt = 0;
+  for (let t = 0; t <= H; t += 1) costDebt = Math.max(costDebt, firstDebt.reduce((s, l) => s + l.months.bal[t], 0));
   const balAtStab = debtBal[Math.min(H, sA)] || 0;
   const metrics = {
     levered_irr: irrAnnual(lev), unlevered_irr: irrAnnual(unl),
@@ -500,7 +505,7 @@ export function runModel(raw, opts = {}) {
     dscr_stab: dsStab > 0 ? sum(M.noi, sA, sB) / dsStab : null,
     coc_stab: equityAtStab > 0 ? cfStab / equityAtStab : null,
     debt_yield: balAtStab > 0 ? stabilizedNoi / balAtStab : null,
-    ltc: totalCost > 0 ? peakDebt / totalCost : null,
+    ltc: totalCost > 0 ? costDebt / totalCost : null,
     breakeven_occ: potentialStab > 0 ? (opexStab + dsStab) / potentialStab : null,
     equity: contributed, distributed, profit: distributed - contributed,
     stabilized_noi: stabilizedNoi, noi_y1: noiY1, total_cost: totalCost,

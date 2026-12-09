@@ -202,15 +202,20 @@ function build({ model, result }) {
   return blocks;
 }
 
-/** The annual cash flow, cut into tables of at most `per` years so it fits a page. */
-function proforma({ result }, per = 11) {
+/**
+ * The annual cash flow. A hold of ten years is one table (closing, the years,
+ * the buyer's year); a longer one is cut into tables of even width, so the
+ * last table is never a lone column.
+ */
+function proforma({ result }, per = 12) {
   const { cols, rows } = cashFlowRows(result);
+  const size = Math.ceil(cols.length / Math.ceil(cols.length / per));
   const blocks = [];
-  for (let at = 0; at < cols.length; at += per) {
-    const part = cols.slice(at, at + per);
+  for (let at = 0; at < cols.length; at += size) {
+    const part = cols.slice(at, at + size);
     blocks.push({
       type: 'table', head: ['', ...part.map((c) => c.label)], compact: true,
-      rows: rows.map((r) => (r.gap ? { gap: true } : row([r.label, ...r.cells.slice(at, at + per).map((v) => cellText(r.kind, v))], { total: r.total, quiet: r.quiet }))),
+      rows: rows.map((r) => (r.gap ? { gap: true } : row([r.label, ...r.cells.slice(at, at + size).map((v) => cellText(r.kind, v))], { total: r.total, quiet: r.quiet }))),
     });
   }
   return blocks;

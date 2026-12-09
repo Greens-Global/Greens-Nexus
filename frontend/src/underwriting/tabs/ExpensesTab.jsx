@@ -1,11 +1,23 @@
 // Expenses: the operating lines, and the property tax rule - the one line
 // most broker packages get wrong, because the tax follows the price we pay.
+import { useState } from 'react';
 import { EXPENSE_BASES, EXPENSE_CATEGORIES, expenseLine, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Num, Pick, Section, Txt } from '../ui';
 import { HINT, TONE, money, monthWords, pct } from '../lib';
 import LibraryMenu from '../LibraryMenu';
 
 const basisOf = (key) => EXPENSE_BASES.find((b) => b.key === key) || EXPENSE_BASES[0];
+
+/** A line's category and when it starts, in a few words: "Marketing - from month 6". */
+function whenWords(r, phases) {
+  const cat = r.category || 'No Category';
+  const phase = r.phaseId ? phases.find((p) => p.id === r.phaseId) : null;
+  const bits = [cat];
+  if (phase) bits.push(`when ${phase.name} opens`);
+  else if (Number(r.startMonth) > 0) bits.push(`from month ${r.startMonth}`);
+  if (r.belowNoi) bits.push('below NOI');
+  return bits.join(' - ');
+}
 
 export default function ExpensesTab({ deal, model, result, update, replace, canEdit, toastOk }) {
   const T = model.tax;
@@ -16,6 +28,9 @@ export default function ExpensesTab({ deal, model, result, update, replace, canE
   const hasTaxLine = model.expenses.some((e) => e.basis === 'property_tax');
   const rule = stateTax(model.general.state);
   const sf = y1?.availSf || 0;
+  // Which lines show their category and timing boxes.
+  const [open, setOpen] = useState(() => new Set());
+  const toggle = (id) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   // Year 1 by category, the way an operator reads a statement.
   const byCat = new Map();
@@ -28,34 +43,62 @@ export default function ExpensesTab({ deal, model, result, update, replace, canE
   return (
     <div>
       <Section first title="Operating Expenses"
-        hint="Each line is figured the way you choose. A line can wait for a phase to open, and anything marked Below NOI (reserves) comes out after net operating income."
+        hint="Each line is figured the way you choose. Press a line's category to set when it starts; a line can wait for a phase to open, and a reserve comes out below net operating income."
         actions={<LibraryMenu kind="expenses" model={model} dealKind={deal.kind} canEdit={canEdit} onApply={replace} toastOk={toastOk} />}>
-        <EditTable rows={model.expenses} onChange={(rows) => update((m) => { m.expenses = rows; })} minWidth={980}
+        <EditTable rows={model.expenses} onChange={(rows) => update((m) => { m.expenses = rows; })} minWidth={760}
           columns={[
             { key: 'label', label: 'Line', type: 'text', placeholder: 'Insurance' },
-            { key: 'category', label: 'Category', type: 'select', width: 140, options: EXPENSE_CATEGORIES },
-            { key: 'basis', label: 'Figured As', type: 'select', width: 210, options: EXPENSE_BASES },
+            { key: 'basis', label: 'Figured As', type: 'select', width: 180, options: EXPENSE_BASES },
             {
-              key: 'amount', label: 'Amount', type: 'num', width: 112,
+              key: 'amount', label: 'Amount', type: 'num', width: 100,
               kind: (r) => (r.basis === 'formula' || r.basis === 'property_tax' ? 'none' : basisOf(r.basis).unit === '%' ? 'pct' : (r.basis === 'fixed_year' ? 'money' : 'money2')),
               noneText: (r) => (r.basis === 'property_tax' ? 'Rule below' : 'See below'),
             },
-            { key: 'growthPct', label: 'Growth a Year', type: 'pct', width: 108, kind: (r) => (r.basis === 'pct_egi' || r.basis === 'property_tax' ? 'none' : 'pct'), noneText: (r) => (r.basis === 'pct_egi' ? 'With income' : '') },
-            { key: 'startMonth', label: 'Starts Month', type: 'int', width: 96, min: 0, title: '0 = from closing.' },
-            model.phases.length > 0 && { key: 'phaseId', label: 'Begins', type: 'select', width: 180, options: phaseOptions },
-            { key: 'belowNoi', label: 'Below NOI', type: 'check', width: 84 },
-            { key: 'y1', label: 'Year 1', type: 'calc', width: 104, render: (r) => money(y1?.expense?.[r.id] ?? 0), tone: (r) => (result.lineErrors?.[r.id] ? TONE.bad : undefined) },
+            { key: 'growthPct', label: 'Growth a Year', type: 'pct', width: 100, kind: (r) => (r.basis === 'pct_egi' || r.basis === 'property_tax' ? 'none' : 'pct'), noneText: (r) => (r.basis === 'pct_egi' ? 'With income' : '') },
+            {
+              key: 'more', label: 'Category and Timing', type: 'custom', width: 170, align: 'left',
+              render: (r) => (
+                <button type="button" className="uw-link" aria-expanded={open.has(r.id)} onClick={() => toggle(r.id)}
+                  style={{ padding: '6px 6px', textAlign: 'left', color: 'var(--muted)', fontWeight: 500 }}>
+                  {whenWords(r, model.phases)}
+                </button>
+              ),
+            },
+            { key: 'y1', label: 'Year 1', type: 'calc', width: 96, render: (r) => money(y1?.expense?.[r.id] ?? 0), tone: (r) => (result.lineErrors?.[r.id] ? TONE.bad : undefined) },
           ]}
           makeRow={() => expenseLine({ id: uid('e') })} copyRow={(r) => expenseLine({ ...r, id: '' })} addLabel="Add an Expense" empty="No expense lines yet."
-          sub={(r, _i, set) => (r.basis === 'formula' ? (
+          sub={(r, _i, set) => ((r.basis === 'formula' || open.has(r.id)) ? (
             <div>
-              <Txt formula value={r.formula} placeholder="max(2500, egi * 0.05)" ariaLabel={`Formula for ${r.label || 'this line'}`} onChange={(v) => set('formula', v)} />
-              <div style={{ ...HINT, color: result.lineErrors?.[r.id] ? TONE.bad : undefined }}>
-                {result.lineErrors?.[r.id] || 'Dollars for the month. Names you can use are listed on the Logic tab.'}
-              </div>
+              {r.basis === 'formula' && (
+                <div>
+                  <Txt formula value={r.formula} placeholder="max(2500, egi * 0.05)" ariaLabel={`Formula for ${r.label || 'this line'}`} onChange={(v) => set('formula', v)} />
+                  <div style={{ ...HINT, color: result.lineErrors?.[r.id] ? TONE.bad : undefined }}>
+                    {result.lineErrors?.[r.id] || 'Dollars for the month. Names you can use are listed on the Logic tab.'}
+                  </div>
+                </div>
+              )}
+              {open.has(r.id) && (
+                <div className="uw-fields" style={{ marginTop: 6 }}>
+                  <Field label="Category" hint="How the package groups it.">
+                    {(id) => <Pick id={id} field value={r.category} options={EXPENSE_CATEGORIES} disabled={!canEdit} onChange={(v) => set('category', v)} />}
+                  </Field>
+                  <Field label="Starts in Month" hint="0 = from closing.">
+                    {(id) => <Num id={id} kind="int" value={r.startMonth} min={0} disabled={!canEdit} onChange={(v) => set('startMonth', v)} />}
+                  </Field>
+                  {model.phases.length > 0 && (
+                    <Field label="Begins" hint="A line can wait for a phase to open.">
+                      {(id) => <Pick id={id} field value={r.phaseId || ''} options={phaseOptions} disabled={!canEdit} onChange={(v) => set('phaseId', v)} />}
+                    </Field>
+                  )}
+                  <Field label="Where It Comes Out">
+                    {(id) => <Pick id={id} field value={r.belowNoi ? 'below' : 'above'} disabled={!canEdit}
+                      options={[{ key: 'above', label: 'An Operating Expense' }, { key: 'below', label: 'Below NOI (a Reserve)' }]} onChange={(v) => set('belowNoi', v === 'below')} />}
+                  </Field>
+                </div>
+              )}
             </div>
           ) : null)}
-          foot={['Operating Expenses, Year 1', '', '', '', '', '', model.phases.length > 0 ? '' : null, '', money(y1?.opex)].filter((x) => x !== null)} />
+          foot={[{ text: 'Operating Expenses, Year 1', span: 5 }, money(y1?.opex)]} />
         {!hasTaxLine && (
           <div style={{ ...HINT, color: TONE.bad, marginTop: 6 }}>
             No line uses the Property Tax Rule, so the rule below is not charged.{' '}

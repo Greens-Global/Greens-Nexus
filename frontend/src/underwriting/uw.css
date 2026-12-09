@@ -5,7 +5,13 @@
 
 /* The workspace: the model on the left, what it comes to on the right. */
 .uw-work { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; }
-.uw-rail { position: sticky; top: 12px; max-height: calc(100vh - 150px); overflow-y: auto; padding-bottom: 12px; }
+/* .viewport is overflow-y: auto but never scrolls itself (the page does), and
+   body's overflow-x: hidden makes it a non-scrolling scroll container - either
+   stops position: sticky. The same fix as Settings, only while a deal is open. */
+.viewport:has(.uw-work) { overflow: visible; }
+body:has(.uw-work) { overflow-x: clip; }
+.uw-work { --uw-top: calc(var(--nx-announce-h, 0px) + 64px + 16px); }
+.uw-rail { position: sticky; top: var(--uw-top); max-height: calc(100vh - var(--uw-top) - 16px); overflow-y: auto; padding-bottom: 12px; }
 @media (max-width: 1180px) {
   .uw-work { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .uw-rail { position: static; max-height: none; order: -1; border-bottom: 1px solid var(--line); margin-bottom: 8px; }

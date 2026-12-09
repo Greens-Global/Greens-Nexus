@@ -130,7 +130,7 @@ export function PhaseTimeline({ result, model }) {
   return (
     <div style={{ margin: '10px 0 4px' }} role="img" aria-label="Phase timeline">
       <div style={{ position: 'relative', height: 16, marginLeft: 150 }}>
-        {years.map((y) => <span key={y} style={{ position: 'absolute', left: x(y * 12), transform: 'translateX(-50%)', ...HINT, fontSize: FS.meta }}>{y === 0 ? 'Close' : `Yr ${y}`}</span>)}
+        {years.map((y) => <span key={y} style={{ position: 'absolute', left: x(y * 12), transform: y * 12 >= H ? 'translateX(-100%)' : 'translateX(-50%)', whiteSpace: 'nowrap', ...HINT, fontSize: FS.meta }}>{y === 0 ? 'Close' : `Yr ${y}`}</span>)}
       </div>
       {rows.map((p) => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'center', borderTop: '1px solid var(--line)', height: 34 }}>

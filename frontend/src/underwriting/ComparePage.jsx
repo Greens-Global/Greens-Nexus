@@ -85,7 +85,7 @@ export default function ComparePage({ onOpen }) {
                     <button type="button" className="uw-link" style={{ color: 'var(--ink)' }} onClick={() => onOpen(d.id)}>{d.name}</button>
                     <div style={HINT}>{[statusLabel(d.status), [d.city, d.state].filter(Boolean).join(', ')].filter(Boolean).join(' - ')}</div>
                   </td>
-                  <td style={{ color: verdictTone(d.headline?.verdict), textAlign: 'left', whiteSpace: 'normal', minWidth: 150 }}>{verdictWords(d.headline?.verdict, d.headline?.targetPrice)}</td>
+                  <td style={{ color: verdictTone(d.headline?.verdict), textAlign: 'left', whiteSpace: 'nowrap' }}>{verdictWords(d.headline?.verdict, d.headline?.targetPrice)}</td>
                   {COLS.slice(2).map((c) => { const v = c.get(d); return <td key={c.key}>{v === null || v === undefined || Number.isNaN(v) ? '-' : c.show(v)}</td>; })}
                 </tr>
               ))}

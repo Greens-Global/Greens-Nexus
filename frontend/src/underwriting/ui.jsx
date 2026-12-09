@@ -237,7 +237,9 @@ export function EditTable({ columns, rows, onChange, makeRow, copyRow, addLabel 
                 ];
               })}
             </tbody>
-            {foot && <tfoot><tr>{foot.map((f, i) => <td key={i} className={i === 0 ? '' : 'r'}>{f}</td>)}{!disabled && <td />}</tr></tfoot>}
+            {foot && <tfoot><tr>{foot.map((f, i) => (f && typeof f === 'object' && 'span' in f
+              ? <td key={i} colSpan={f.span} className={i === 0 ? '' : 'r'}>{f.text}</td>
+              : <td key={i} className={i === 0 ? '' : 'r'}>{f}</td>))}{!disabled && <td />}</tr></tfoot>}
           </table>
         </div>
       ) : (empty && <div style={{ ...HINT, fontSize: FS.body, padding: '10px 0' }}>{empty}</div>)}

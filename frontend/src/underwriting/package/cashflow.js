@@ -35,7 +35,7 @@ export function cashFlowRows(result) {
   const rows = [
     line('Potential Rent', (y) => y.gpr),
     line('Empty Units and Vacancy', (y) => -y.vacancy, { quiet: true }),
-    any((y) => y.ltl) && line('In-Place Rents Below Street', (y) => -y.ltl, { quiet: true }),
+    any((y) => y.ltl) && line('In-Place Rents Against Street', (y) => -y.ltl, { quiet: true }),
     any((y) => y.concessions) && line('Concessions', (y) => -y.concessions, { quiet: true }),
     any((y) => y.badDebt) && line('Bad Debt', (y) => -y.badDebt, { quiet: true }),
     line('Rent Collected', (y) => y.netRent, { total: true }),
