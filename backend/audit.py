@@ -309,10 +309,9 @@ def _extract_email(request: Request) -> str:
         if sid:
             db = SessionLocal()
             try:
-                row = db.query(models.ServerSession.user_email).filter(
-                    models.ServerSession.id == sid).first()
-                if row and row[0]:
-                    return row[0].lower()
+                row = bff_session.find_session(db, sid)
+                if row and row.user_email:
+                    return row.user_email.lower()
             finally:
                 db.close()
     except Exception:

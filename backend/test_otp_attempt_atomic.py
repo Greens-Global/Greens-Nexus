@@ -32,6 +32,7 @@ from fastapi import BackgroundTasks, HTTPException  # noqa: E402
 
 import database  # noqa: E402
 import graph_mail  # noqa: E402
+import bff_session  # noqa: E402
 import models  # noqa: E402
 import sentdm  # noqa: E402
 import routers.credvault as CV  # noqa: E402
@@ -452,8 +453,8 @@ class VaultWindowSessionTests(_Db):
         super().setUp()
         self.db.query(models.VaultOtpSession).delete()
         self.db.query(models.ServerSession).delete()
-        for sid in ("cookie-a", "cookie-b"):
-            self.db.add(models.ServerSession(id=sid, user_email=STAFF))
+        for sid in ("cookie-a-0123456789abcdef", "cookie-b-0123456789abcdef"):
+            self.db.add(models.ServerSession(id=bff_session.sid_key(sid), user_email=STAFF))
         self.db.commit()
 
     def _as(self, sid="", tok=""):
@@ -474,18 +475,18 @@ class VaultWindowSessionTests(_Db):
             return False
 
     def test_a_code_opens_only_the_session_that_verified_it(self):
-        t = self._as("cookie-a")
+        t = self._as("cookie-a-0123456789abcdef")
         self._open()
         self.assertTrue(self._admitted())
         CV._SESS.reset(t)
-        t = self._as("cookie-b")
+        t = self._as("cookie-b-0123456789abcdef")
         self.assertFalse(self._admitted())          # another (say, stolen) session of the same person
         CV._SESS.reset(t)
 
     def test_a_cookie_that_is_not_theirs_binds_nothing(self):
-        self.db.add(models.ServerSession(id="cookie-other", user_email="someone.else@greensglobal.com"))
+        self.db.add(models.ServerSession(id=bff_session.sid_key("cookie-other-0123456789abcdef"), user_email="someone.else@greensglobal.com"))
         self.db.commit()
-        t = self._as("cookie-other")
+        t = self._as("cookie-other-0123456789abcdef")
         self.assertEqual(CV._otp_session_key(self.db, STAFF), "")
         CV._SESS.reset(t)
 
@@ -494,7 +495,7 @@ class VaultWindowSessionTests(_Db):
         self._open()                                 # the old shape: no session key
         self.assertTrue(self._admitted())            # a caller with no session to bind to: as before
         CV._SESS.reset(t)
-        t = self._as("cookie-a")
+        t = self._as("cookie-a-0123456789abcdef")
         self.assertFalse(self._admitted())           # one more code, nobody locked out
         CV._SESS.reset(t)
 

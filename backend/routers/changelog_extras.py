@@ -12,7 +12,6 @@ signed link whose token is the credential (the shift calendar's pattern,
 routers/shift_ical.py).
 """
 import base64
-import hashlib
 import hmac
 import json
 import secrets
@@ -36,7 +35,7 @@ from routers.task_util import gen_id, now_iso
 
 router = APIRouter(tags=["What's New"])
 
-_SECRET = secret_box.signing_secret("nexus-changelog-feed-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_SIGNER = secret_box.Signer("changelog-feed", "nexus-changelog-feed-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 _CONTEXT = b"changelog-feed:v1:"
 _SIG_LEN = 16
 FEED_ITEMS = 50
@@ -117,15 +116,14 @@ def _unb64(s: str) -> bytes:
 
 def make_token(email: str, salt: str) -> str:
     payload = json.dumps({"e": (email or "").lower(), "s": salt}, separators=(",", ":")).encode()
-    return _b64(payload + hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN])
+    return _b64(payload + _SIGNER.mac(_CONTEXT + payload)[:_SIG_LEN])
 
 
 def parse_token(token: str) -> Optional[dict]:
     try:
         raw = _unb64(token)
         payload, sig = raw[:-_SIG_LEN], raw[-_SIG_LEN:]
-        want = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN]
-        if len(sig) != _SIG_LEN or not hmac.compare_digest(want, sig):
+        if len(sig) != _SIG_LEN or not _SIGNER.verify(_CONTEXT + payload, sig, _SIG_LEN):
             return None
         data = json.loads(payload)
         return {"email": str(data["e"]), "salt": str(data["s"])}

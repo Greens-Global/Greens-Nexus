@@ -12,7 +12,6 @@ prefix the CSRF guard in main.py leaves to the sign-in routes, so the handoff
 POST checks its own CSRF field here; the claim is guarded by its single-use
 code, the verifier and the Origin it was kept for instead.
 """
-import hmac
 from html import escape
 from urllib.parse import quote, urlencode
 
@@ -73,18 +72,27 @@ def _page(status: int, text: str):
     return _html(status, f"<p>{escape(text)}</p>")
 
 
-def _session_csrf(request: Request, db, email: str) -> str:
-    """The CSRF value of the dev-site session that names `email`, or ''."""
+def _session_row(request: Request, db, email: str):
+    """The dev-site session row that names `email`, or None."""
     sid = request.cookies.get(bff.SESSION_COOKIE, "")
     if not sid or not email:
-        return ""
+        return None
     try:
         row = bff.get_session(db, sid)
     except Exception:
-        return ""
+        return None
     if not row or (row.user_email or "").lower() != email.lower():
-        return ""
-    return row.csrf_token or ""
+        return None
+    return row
+
+
+def _session_csrf(request: Request, db, email: str) -> str:
+    """The CSRF value of the dev-site session that names `email`, or ''. The
+    server keeps only its hash (12/09/2026), so the value is the browser's own
+    CSRF cookie, used only when it matches that session."""
+    row = _session_row(request, db, email)
+    presented = request.cookies.get(bff.CSRF_COOKIE, "")
+    return presented if (row is not None and bff.csrf_matches(row, presented)) else ""
 
 
 def _pins_line(pins: list) -> str:
@@ -188,8 +196,8 @@ def preview_handoff_confirm(request: Request, to: str = Form(""), next: str = Fo
         return _page(403, "Your dev site sign-in has ended - open the preview again.")
     db = SessionLocal()
     try:
-        want = _session_csrf(request, db, email)
-        if not want or not csrf or not hmac.compare_digest(csrf.encode(), want.encode()):
+        row = _session_row(request, db, email)
+        if row is None or not csrf or not bff.csrf_matches(row, csrf):
             return _page(403, "This sign-in was not started from the dev site's own page - open the preview again.")
         if not _may_preview(email, db):
             return _page(403, "Previews are for people with Build Mode. Ask IT if you need it.")

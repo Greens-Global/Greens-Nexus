@@ -103,7 +103,7 @@ class _Base(unittest.TestCase):
     def _session(self, email=ME, last_seen=None):
         sid, _csrf = bff.create_passwordless_session(self.db, email)
         if last_seen:
-            row = self.db.query(models.ServerSession).filter_by(id=sid).first()
+            row = self.db.query(models.ServerSession).filter_by(id=bff.sid_key(sid)).first()
             row.last_seen = last_seen
             self.db.commit()
         return sid
@@ -123,7 +123,7 @@ class Record(_Base):
         self.assertEqual(row.user_agent, WINDOWS)
         self.assertTrue(row.device_key)
         # The session row carries the same facts (My Profile > Security reads them).
-        sess = self.db.query(models.ServerSession).filter_by(id=sid).first()
+        sess = self.db.query(models.ServerSession).filter_by(id=bff.sid_key(sid)).first()
         self.assertEqual((sess.ip, sess.user_agent, sess.ua_summary, sess.location),
                          (PUBLIC_IP, WINDOWS, "Windows 10/11 - Chrome", LOCATION))
 
@@ -290,11 +290,11 @@ class SignInDoors(_Base):
         self.assertEqual(r.status_code, 302, r.text)
         sid = r.cookies.get(bff.SESSION_COOKIE)
         self.assertTrue(sid)
-        sess = self.db.query(models.ServerSession).filter_by(id=sid).first()
+        sess = self.db.query(models.ServerSession).filter_by(id=bff.sid_key(sid)).first()
         self.assertEqual((sess.ip, sess.ua_summary, sess.location), (PUBLIC_IP, "Windows 10/11 - Chrome", LOCATION))
         rows = self.db.query(models.NexusSignIn).filter_by(email=ME).all()
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0].session_id, sid)
+        self.assertEqual(rows[0].session_id, bff.sid_key(sid))   # the stored id, never the cookie
         self.assertFalse(rows[0].is_new)
 
     def test_callback_still_signs_in_when_the_watch_breaks(self):
@@ -355,7 +355,7 @@ class MeSessions(_Base):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json(), {"signedOut": 2})
         left = {s.id for s in self.db.query(models.ServerSession).all()}
-        self.assertEqual(left, {here, keep})
+        self.assertEqual(left, {bff.sid_key(here), bff.sid_key(keep)})
 
     def test_sign_out_one(self):
         here = self._session()
@@ -364,8 +364,8 @@ class MeSessions(_Base):
         r = self.client.delete(f"/me/sessions/{h}", cookies={bff.SESSION_COOKIE: here})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["signedOut"], 1)
-        self.assertIsNone(self.db.query(models.ServerSession).filter_by(id=there).first())
-        self.assertIsNotNone(self.db.query(models.ServerSession).filter_by(id=here).first())
+        self.assertIsNone(self.db.query(models.ServerSession).filter_by(id=bff.sid_key(there)).first())
+        self.assertIsNotNone(self.db.query(models.ServerSession).filter_by(id=bff.sid_key(here)).first())
         self.assertEqual(self.client.delete(f"/me/sessions/{h}").status_code, 404)   # gone
 
     def test_another_persons_row_is_404_and_the_sid_itself_is_404(self):
@@ -374,7 +374,7 @@ class MeSessions(_Base):
         r = self.client.delete(f"/me/sessions/{hashlib.sha256(theirs.encode()).hexdigest()}",
                                cookies={bff.SESSION_COOKIE: here})
         self.assertEqual(r.status_code, 404)
-        self.assertIsNotNone(self.db.query(models.ServerSession).filter_by(id=theirs).first())
+        self.assertIsNotNone(self.db.query(models.ServerSession).filter_by(id=bff.sid_key(theirs)).first())
         # The raw sid is not a handle either.
         self.assertEqual(self.client.delete(f"/me/sessions/{here}").status_code, 404)
 
@@ -408,8 +408,8 @@ class Sweep(_Base):
         self.db.commit()
         out = sign_in_watch.sweep(self.db)
         self.assertEqual(out, {"sessions": 1, "signIns": 1})
-        self.assertIsNotNone(self.db.query(models.ServerSession).filter_by(id=live).first())
-        self.assertIsNone(self.db.query(models.ServerSession).filter_by(id=idle).first())
+        self.assertIsNotNone(self.db.query(models.ServerSession).filter_by(id=bff.sid_key(live)).first())
+        self.assertIsNone(self.db.query(models.ServerSession).filter_by(id=bff.sid_key(idle)).first())
         self.assertEqual([r.id for r in self.db.query(models.NexusSignIn).all()], [fresh.id])
 
     def test_sweep_obeys_its_switch_and_is_registered(self):

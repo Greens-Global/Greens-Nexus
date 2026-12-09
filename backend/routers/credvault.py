@@ -33,6 +33,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import graph_mail
+import bff_session
 import models
 from database import get_db
 from auth import (get_current_user, require_module_grant, _module_level, _MODULE_LEVEL_RANK,
@@ -107,9 +108,8 @@ def _otp_session_key(db: Session, email: str) -> str:
     SAME key, so a window opened before this change ('') asks a signed-in
     session for one more code; nobody is locked out."""
     sid, tok = _SESS.get()
-    if sid and (db.query(models.ServerSession.id)
-                .filter(models.ServerSession.id == sid,
-                        func.lower(models.ServerSession.user_email) == (email or "").lower()).first()):
+    row = bff_session.find_session(db, sid) if sid else None   # stored ids are hashed (12/09/2026)
+    if row and (row.user_email or "").lower() == (email or "").lower():
         return hashlib.sha256(f"vault-otp:bff:{sid}".encode()).hexdigest()
     if tok:
         return hashlib.sha256(f"vault-otp:tok:{tok}".encode()).hexdigest()

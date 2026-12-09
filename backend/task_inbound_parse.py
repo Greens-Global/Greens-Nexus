@@ -23,8 +23,6 @@ authenticated in-session, so it is sanitized on the way in, once, at the trust
 boundary. The tag set mirrors RICH_TAGS in tasks/lib.js so nothing survives
 here that the renderer would only strip later.
 """
-import hashlib
-import hmac
 import re
 import uuid
 from html import escape
@@ -37,7 +35,7 @@ import secret_box
 # round-trip an address without any setup - it protects nothing, which is fine
 # because a laptop's backend is not the sync worker and never reads the mailbox.
 # A laptop is the only place it applies (secret_box.signing_secret).
-_SECRET = secret_box.signing_secret("nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_SIGNER = secret_box.Signer("task-reply-address", "nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 
 _HEX32 = re.compile(r"^[0-9a-f]{32}$")
 # The signature is 16 hex digits (64 bits) from 12/2026. Before that it was 8
@@ -51,7 +49,7 @@ _TOKEN = re.compile(r"^([0-9a-f]{32})\.([0-9a-f]{16}|[0-9a-f]{8})$")
 
 
 def _sign(hexid: str) -> str:
-    return hmac.new(_SECRET, hexid.encode(), hashlib.sha256).hexdigest()[:SIG_LEN]
+    return _SIGNER.mac(hexid.encode()).hex()[:SIG_LEN]
 
 
 def reply_mailbox(cfg: dict) -> str:
@@ -107,7 +105,7 @@ def task_id_from_recipients(mailbox: str, addresses) -> str:
         if not m:
             continue
         hexid, sig = m.group(1), m.group(2)
-        if not hmac.compare_digest(sig, _sign(hexid)[:len(sig)]):
+        if not _SIGNER.verify_hex(hexid.encode(), sig, len(sig)):
             continue
         return str(uuid.UUID(hexid))
     return ""

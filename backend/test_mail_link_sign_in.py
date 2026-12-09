@@ -54,7 +54,7 @@ def _legacy_task_token(task_id: str, recipient: str, sent_days_ago: float) -> st
     payload = json.dumps({"t": task_id, "r": recipient,
                           "e": int(time.time() - sent_days_ago * DAY + 30 * DAY)},
                          separators=(",", ":")).encode()
-    sig = hmac.new(tma._SECRET, tma._CONTEXT + payload, hashlib.sha256).digest()[:16]
+    sig = hmac.new(tma._SIGNER._keys[0], tma._CONTEXT + payload, hashlib.sha256).digest()[:16]
     b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")   # noqa: E731
     return f"{b64(payload)}.{b64(sig)}"
 

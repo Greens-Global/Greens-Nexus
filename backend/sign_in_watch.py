@@ -141,6 +141,8 @@ def record(db, *, email: str, session_id: str, ip: str, user_agent: str) -> Nexu
     seen = earlier and (db.query(NexusSignIn.id)
                         .filter(NexusSignIn.email == email, NexusSignIn.device_key == key, NexusSignIn.at >= since)
                         .first() is not None)
+    import bff_session
+    session_id = bff_session.sid_key(session_id) if session_id else ""   # the stored id, never the cookie (12/09/2026)
     row = NexusSignIn(id=f"si_{uuid.uuid4().hex}", email=email, session_id=session_id or "", at=_now_iso(),
                       ip=ip, user_agent=ua, ua_summary=summary, location=location, device_key=key,
                       is_new=bool(earlier and not seen), notified=False)

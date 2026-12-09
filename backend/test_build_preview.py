@@ -74,6 +74,7 @@ def _clean(monkeypatch):
     db.close()
     client.cookies.clear()
     client.cookies.set(bff_session.SESSION_COOKIE, sid)
+    client.cookies.set(bff_session.CSRF_COOKIE, csrf)       # the dev site sets both
     DEV_CSRF["value"] = csrf
     yield
 
@@ -257,7 +258,7 @@ def test_claim_sets_the_preview_session_once():
     assert r.status_code == 200, r.text
     assert bff_session.SESSION_COOKIE in r.cookies and bff_session.CSRF_COOKIE in r.cookies
     db = database.SessionLocal()
-    sess = db.get(models.ServerSession, r.cookies[bff_session.SESSION_COOKIE])
+    sess = db.get(models.ServerSession, bff_session.sid_key(r.cookies[bff_session.SESSION_COOKIE]))
     assert sess is not None and sess.user_email == DEV
     assert db.query(models.ServerSession).count() == 2       # the dev site's own, and the preview's
     db.close()

@@ -1740,6 +1740,10 @@ def _run_migrations():
             "ALTER TABLE hr_interviews ADD COLUMN location VARCHAR DEFAULT ''",
             # Passwords code window bound to the sign-in session (12/09/2026).
             "ALTER TABLE vault_otp_sessions ADD COLUMN session_key VARCHAR DEFAULT ''",
+            # Nexus Sign link tokens looked up by hash, sealed at rest (12/09/2026).
+            # models.HrSignParty.token_hash, models.HrSignRequest.verify_token_hash.
+            "ALTER TABLE hr_sign_parties ADD COLUMN token_hash VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_sign_requests ADD COLUMN verify_token_hash VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4199,6 +4203,10 @@ def _run_migrations():
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
         # Passwords code window bound to the sign-in session (12/09/2026).
         "ALTER TABLE vault_otp_sessions ADD COLUMN IF NOT EXISTS session_key VARCHAR DEFAULT ''",
+        # Nexus Sign link tokens looked up by hash, sealed at rest (12/09/2026).
+        # models.HrSignParty.token_hash, models.HrSignRequest.verify_token_hash.
+        "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS token_hash VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_sign_requests ADD COLUMN IF NOT EXISTS verify_token_hash VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -4746,6 +4754,39 @@ def _tier_seeds():
         except Exception as e:
             db.rollback()
             print(f"[startup] storage academy import skipped: {e}")
+        finally:
+            db.close()
+        db = SessionLocal()
+        try:
+            import pii_backfill   # bank accounts, National IDs, PANs sealed at rest (12/09/2026)
+            res = pii_backfill.apply_once(db)
+            if res is not None:
+                print(f"[startup] people records sealed: {res['sealed']}, not sealed: {res['failed']}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] people record sealing skipped: {e}")
+        finally:
+            db.close()
+        db = SessionLocal()
+        try:
+            import bff_session   # session ids and CSRF secrets kept as hashes (12/09/2026)
+            n = bff_session.migrate_legacy_sessions(db)
+            if n:
+                print(f"[startup] sessions re-keyed to hashed ids: {n}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] session re-key skipped: {e}")
+        finally:
+            db.close()
+        db = SessionLocal()
+        try:
+            import sign_tokens   # Nexus Sign link tokens sealed, found by hash (12/09/2026)
+            res = sign_tokens.backfill(db)
+            if res is not None:
+                print(f"[startup] signing links sealed: {res['sealed']}, not sealed: {res['failed']}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] signing link sealing skipped: {e}")
         finally:
             db.close()
     except Exception as e:
@@ -5883,7 +5924,6 @@ async def _bff_csrf_guard(request, call_next):
     session cookie and are immune to CSRF, so they pass untouched. SameSite=Lax
     already blocks the common vector; this is defense in depth. Runs the DB check
     in a thread so it never blocks the event loop."""
-    import hmac
     import bff_session
     if (bff_session.configured()
             and request.method in ("POST", "PUT", "PATCH", "DELETE")
@@ -5895,12 +5935,10 @@ async def _bff_csrf_guard(request, call_next):
 
             def _ok():
                 from database import SessionLocal
-                from models import ServerSession
                 db = SessionLocal()
                 try:
-                    row = db.query(ServerSession).filter(ServerSession.id == sid).first()
-                    return bool(row and hdr and hmac.compare_digest(
-                        hdr.encode(), (row.csrf_token or "").encode()))
+                    # the stored CSRF secret is a hash (bff_session, 12/09/2026)
+                    return bff_session.csrf_matches(bff_session.find_session(db, sid), hdr)
                 finally:
                     db.close()
 

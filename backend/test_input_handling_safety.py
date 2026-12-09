@@ -75,7 +75,7 @@ class ReplySignatureTests(unittest.TestCase):
     def test_an_older_32_bit_task_address_still_routes(self):
         tid = str(uuid.uuid4())
         hexid = tid.replace("-", "")
-        old = hmac.new(tp._SECRET, hexid.encode(), hashlib.sha256).hexdigest()[:8]
+        old = hmac.new(tp._SIGNER._keys[0], hexid.encode(), hashlib.sha256).hexdigest()[:8]
         self.assertEqual(tp.task_id_from_recipients(MAILBOX, [f"tasks+{hexid}.{old}@greensglobal.com"]), tid)
         wrong = ("0" if old[0] != "0" else "1") + old[1:]
         self.assertEqual(tp.task_id_from_recipients(MAILBOX, [f"tasks+{hexid}.{wrong}@greensglobal.com"]), "")
@@ -88,7 +88,7 @@ class ReplySignatureTests(unittest.TestCase):
         self.assertEqual(len(addr.split("@")[0].split(".")[1]), 16)
         self.assertEqual(kp.ticket_id_from_recipients(SUPPORT, [addr]), tid)
         hexid = tid.replace("-", "")
-        old = hmac.new(kp._SECRET, f"ticket:{hexid}".encode(), hashlib.sha256).hexdigest()[:8]
+        old = hmac.new(kp._SIGNER._keys[0], f"ticket:{hexid}".encode(), hashlib.sha256).hexdigest()[:8]
         self.assertEqual(kp.ticket_id_from_recipients(SUPPORT, [f"support+t{hexid}.{old}@greensglobal.com"]), tid)
         # A task's signature never opens a ticket.
         task_sig = tp._sign(hexid)

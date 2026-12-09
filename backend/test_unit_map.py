@@ -60,8 +60,7 @@ class TokenTests(unittest.TestCase):
     def test_a_link_from_before_expiry_still_opens_until_the_cutoff(self):
         # The shape every link sent before 12/2026 has: no `e`, signed the same way.
         payload = json.dumps({"p": PID, "u": "C214"}, separators=(",", ":")).encode()
-        sig = unit_map.hmac.new(unit_map._SECRET, unit_map._CONTEXT + payload,
-                                unit_map.hashlib.sha256).digest()[:unit_map._SIG_LEN]
+        sig = unit_map._SIGNER.mac(unit_map._CONTEXT + payload)[:unit_map._SIG_LEN]
         old = unit_map._b64(payload + sig)
         self.assertEqual(unit_map.parse_token(old, now=unit_map.LEGACY_UNTIL - 1), {"pid": PID, "unit": "C214"})
         self.assertIsNone(unit_map.parse_token(old, now=unit_map.LEGACY_UNTIL + 1))

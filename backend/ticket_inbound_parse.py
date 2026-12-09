@@ -14,8 +14,6 @@ knowing a ticket id would be enough to address its thread - the sender must
 still be allowed to comment on it, but the address itself should prove the
 mail is a reply to us.
 """
-import hashlib
-import hmac
 import re
 import uuid
 
@@ -26,7 +24,7 @@ from ticket_code import normalize
 # Same secret as the vault and the task reply address (secret_box.py: one
 # secret to manage on Azure). The dev fallback is deterministic and protects
 # nothing - a laptop never reads the mailbox (leader.is_deployed_worker).
-_SECRET = secret_box.signing_secret("nexus-ticket-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_SIGNER = secret_box.Signer("ticket-reply-address", "nexus-ticket-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 
 _HEX32 = re.compile(r"^[0-9a-f]{32}$")
 # 16 hex digits (64 bits) from 12/2026; 8 (32 bits) before. A reply to an
@@ -38,7 +36,7 @@ _TOKEN = re.compile(r"^t([0-9a-f]{32})\.([0-9a-f]{16}|[0-9a-f]{8})$")
 
 
 def _sign(hexid: str) -> str:
-    return hmac.new(_SECRET, f"ticket:{hexid}".encode(), hashlib.sha256).hexdigest()[:SIG_LEN]
+    return _SIGNER.mac(f"ticket:{hexid}".encode()).hex()[:SIG_LEN]
 
 
 def reply_address(mailbox: str, ticket_id: str) -> str:
@@ -59,7 +57,7 @@ def ticket_id_from_recipients(mailbox: str, addresses) -> str:
     so a hand-typed or tampered sub-address resolves to nothing."""
     for sub in mail_inbound.plus_tokens(mailbox, addresses):
         m = _TOKEN.match(sub)
-        if m and hmac.compare_digest(m.group(2), _sign(m.group(1))[:len(m.group(2))]):
+        if m and _SIGNER.verify_hex(f"ticket:{m.group(1)}".encode(), m.group(2), len(m.group(2))):
             return str(uuid.UUID(m.group(1)))
     return ""
 
