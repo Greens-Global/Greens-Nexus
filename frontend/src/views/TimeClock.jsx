@@ -23,6 +23,7 @@ import PunchCostCode from '../construction/PunchCostCode';
 import { replayPendingBods, bodDurable } from '../lib/bodQueue';
 import { formatTime, formatDate, formatDateTime, formatWeekday, formatHHMM, formatMonthDay } from '../lib/datetime';
 import { dialog } from '../ui/dialog';
+import LoadingButton from '../ui/LoadingButton';
 import { getPosition, punchPosition } from '../lib/geoPosition';
 import { askPunchPosition } from '../lib/punchLocation';
 import { MyHROverview } from './MyHR';
@@ -845,18 +846,20 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     });
   }
 
+  // For the Request button (ui/LoadingButton): false = a field is missing,
+  // a throw = it did not send; the toast has said why either way.
   async function submitTimeoff() {
-    if (toBusy) return;
-    if (!toForm.start || !toForm.end) { toast(false, 'Pick the start and end dates.'); return; }
-    if (!toPast && toForm.start < toToday) { toast(false, 'That date has passed. Choose "Request for a Past Date" to ask for it anyway.'); return; }
+    if (toBusy) return false;
+    if (!toForm.start || !toForm.end) { toast(false, 'Pick the start and end dates.'); return false; }
+    if (!toPast && toForm.start < toToday) { toast(false, 'That date has passed. Choose "Request for a Past Date" to ask for it anyway.'); return false; }
     const st = toPartialOk ? toForm.startTime : '';
     const et = toPartialOk ? toForm.endTime : '';
-    if (!toForm.allDay && (!st || !et)) { toast(false, 'Set the start and end times, or switch All day back on.'); return; }
-    if (st && et && et <= st) { toast(false, 'The end time has to be after the start time.'); return; }
+    if (!toForm.allDay && (!st || !et)) { toast(false, 'Set the start and end times, or switch All day back on.'); return false; }
+    if (st && et && et <= st) { toast(false, 'The end time has to be after the start time.'); return false; }
     if (toKind) {
-      if (!toForm.lossDate) { toast(false, 'Add the date of the loss.'); return; }
-      if (toKind === 'bereavement' && !toForm.relationship) { toast(false, 'Pick who died.'); return; }
-      if (toForm.start < toForm.lossDate) { toast(false, 'The leave starts on or after the date of the loss.'); return; }
+      if (!toForm.lossDate) { toast(false, 'Add the date of the loss.'); return false; }
+      if (toKind === 'bereavement' && !toForm.relationship) { toast(false, 'Pick who died.'); return false; }
+      if (toForm.start < toForm.lossDate) { toast(false, 'The leave starts on or after the date of the loss.'); return false; }
     }
     // The Reason picker always says why; the Note under it is optional
     // (Neil, Oct 1 - "optional in terms of logic", but never labeled so).
@@ -870,8 +873,9 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '' });
       api.timeOffMine().then(setTimeoff).catch(() => {});
       reloadLeaveBal();
-    } catch (e) { toast(false, e?.message || 'Could not send the request.'); }
+    } catch (e) { toast(false, e?.message || 'Could not send the request.'); setToBusy(false); throw e; }
     setToBusy(false);
+    return true;
   }
 
   // Asks first, like the punch-request Cancel (11/17/2026): one stray tap on
@@ -1802,10 +1806,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   )}
                 </span>
               )}
-              <button className="primary-btn" onClick={submitTimeoff} disabled={toBusy}
-                style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 120 }}>
-                {toBusy ? <Spinner size={13} /> : <Plus size={13} />} Request
-              </button>
+              <LoadingButton onClick={submitTimeoff} disabled={toBusy} icon={<Plus size={13} />} busyLabel="Sending…" doneLabel="Sent"
+                style={{ fontSize: 13, minWidth: 120 }}>Request</LoadingButton>
             </div>
           </div>
         )}

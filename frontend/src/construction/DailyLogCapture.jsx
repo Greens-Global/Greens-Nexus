@@ -48,6 +48,7 @@ import SyncState from '../components/offline/SyncState';
 import { StatusLabel } from '../components/StatusLabel';
 import { addLogPhoto, loadPrefill, saveLogPatch, submitLog } from './constructionOffline';
 import { formatHoursWords } from '../lib/hoursText';
+import LoadingButton from '../ui/LoadingButton';
 
 const DELAY_CAUSES = [
   ['weather', 'Weather'], ['inspection', 'Inspection'], ['material', 'Material'], ['labor', 'Labor'],
@@ -363,8 +364,9 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
     }
   };
 
+  // For the Submit button: what it gets back runs once its check has been seen.
   const submit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit) return false;
     setSubmitting(true); setError('');
     try {
       // Notes and conditions are saved before submit, because submit freezes the
@@ -372,11 +374,12 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
       await patchLog();
       const out = await submitLog(log, signedName.trim());
       // Saved on this phone: it goes out when there is signal, in order.
-      if (out?.queued) { setQueuedSubmit(out.queued.id); setSubmitting(false); return; }
-      onSubmitted();
+      if (out?.queued) { setQueuedSubmit(out.queued.id); setSubmitting(false); return false; }
+      return () => onSubmitted();
     } catch (e) {
       setSubmitting(false);
       setError(e.message || 'Could not submit the log.');
+      throw e;
     }
   };
 
@@ -685,10 +688,10 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
           )}
           {/* No inline background: .primary-btn already carries var(--pine) and
               dims itself at :disabled. */}
-          <button className="primary-btn" onClick={submit} disabled={!canSubmit}
+          <LoadingButton onClick={submit} disabled={!canSubmit} icon={<Send size={15} />} busyLabel="Submitting…" doneLabel="Submitted"
             title={recording ? STOP_VOICE_FIRST : pending ? 'Wait for uploads to finish' : !signedName.trim() ? 'Type your name to sign' : !canSubmit ? 'Attach something or write a note' : ''}>
-            <Send size={15} />{submitting ? 'Submitting…' : 'Submit'}
-          </button>
+            Submit
+          </LoadingButton>
         </div>
       </div>
     </div>
