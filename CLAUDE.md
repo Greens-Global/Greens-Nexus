@@ -2054,7 +2054,11 @@ keep the diff minimal.
   only when every row is confirmed or entered. Only the rates that change
   are sent. Rate plans (Economy / Premium tiers) stay on hold and feed no
   proposed rate. Never add a push path around `require_push`, never resend
-  an unknown row, never move a write to dev.
+  an unknown row, never move a write to dev. Nothing is pushed under Act
+  As. A street rate change marked "push immediately" whose read of Cubby
+  before sending failed stays Approved, says nothing was sent and waits for
+  a person to press Push Now - the hourly queue never sends it (Neil,
+  12/09/2026: "Keep it that way and make sure it cannot fail").
 - **Knowledge Base filing and links (Neil, 11/02/2026):** a page APPLIES TO
   many departments (`kb_documents.departments`, the original comma column,
   read through `kb_core.departments_of`; default = its collection's
