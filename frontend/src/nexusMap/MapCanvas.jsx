@@ -5,7 +5,7 @@
 // nothing is stored.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { layoutMap, curve, strokeOf } from './layout';
-import { backbone, linesFor, metaLine, recentOf, recentWords } from './model';
+import { backbone, builtOf, builtWords, linesFor, metaLine, recentOf, recentWords } from './model';
 
 const FALLBACK_WIDTH = 960;
 
@@ -59,10 +59,11 @@ export default function MapCanvas({ model, picked, onPick, lens = 'links', days 
     for (const l of lines) { s.add(l.a); s.add(l.b); }
     return s;
   }, [focus, lines]);
+  // Changed Lately counts updates; Being Built counts open pull requests.
   const counts = useMemo(() => {
-    if (lens !== 'changed') return null;
+    if (lens !== 'changed' && lens !== 'building') return null;
     const m = new Map();
-    for (const key of model.nodes.keys()) m.set(key, recentOf(model, key, days, now).length);
+    for (const key of model.nodes.keys()) m.set(key, lens === 'building' ? builtOf(model, key).length : recentOf(model, key, days, now).length);
     return m;
   }, [model, lens, days, now]);
 
@@ -91,14 +92,14 @@ export default function MapCanvas({ model, picked, onPick, lens = 'links', days 
             const n = counts ? counts.get(c.key) || 0 : 0;
             const via = hits ? hits.get(c.key) : undefined;
             const dim = hits ? !hits.has(c.key) : lit ? !lit.has(c.key) : counts ? n === 0 : false;
-            const meta = via ? `Has ${via}` : counts && n ? recentWords(n, days) : metaLine(node);
+            const meta = via ? `Has ${via}` : counts && n ? (lens === 'building' ? builtWords(n) : recentWords(n, days)) : metaLine(node);
             const cls = [
               'nxmap-node', `is-${node.kind}`,
               node.off ? 'is-off' : '',
               dim ? 'is-dim' : '',
               picked === c.key ? 'is-picked' : '',
               lit && lit.has(c.key) && picked !== c.key ? 'is-lit' : '',
-              counts && n ? 'is-changed' : '',
+              counts && n ? (lens === 'building' ? 'is-building' : 'is-changed') : '',
             ].filter(Boolean).join(' ');
             return (
               <button key={c.key} type="button" className={cls} data-node={c.key}

@@ -91,6 +91,8 @@ export const FILE_HOMES = [
 // (the shared Modal in tasks/components.jsx, the date box, the people
 // picker). Without this every module would look tied to Tasks.
 export const SHARED_AT = 4;
+// For a file in a shared folder (GRAB_BAGS) two other modules are enough.
+export const SHARED_BAG_AT = 2;
 
 // Server files the map never counts: tests, seeds, one-off scripts.
 export const SERVER_SKIP = /(^|\/)(test_[^/]*|[^/]*_test|conftest|_testdb|[^/]*_testkit|[^/]*_testpkg|stress_test|dev_seed[^/]*|seed|scripts_local[^/]*|closeout_[^/]*|backfill_[^/]*|migrate_[^/]*|check_[^/]*|kb_ai_eval|email_theme_samples|docx_roundtrip_fixtures)\.py$|(^|\/)(scripts|fixtures|kb_seed|__pycache__|\.venv|venv|tests)\//;
@@ -193,8 +195,8 @@ export const SYSTEMS = [
     about: 'Sends a sign-in or vault code to a phone.',
     clients: [/^backend\/sentdm\.py$/], text: [] },
   { key: 'github', name: 'GitHub', kind: 'talks',
-    about: 'Where Nexus is built. What\'s New is written from the work merged there.',
-    clients: [/^backend\/(changelog_prs|github_notify|build_mode_merge)\.py$/, /^backend\/routers\/github_webhook\.py$/],
+    about: 'Where Nexus is built. What\'s New is written from the work merged there, and the map shows what is open there now.',
+    clients: [/^backend\/(changelog_prs|github_notify|build_mode_merge|nexus_map)\.py$/, /^backend\/routers\/github_webhook\.py$/],
     text: [] },
   { key: 'claude', name: 'Claude (AI)', kind: 'talks', off: true,
     about: 'Off. Nexus spends nothing on AI unless Neil or Visesh turns it on.',

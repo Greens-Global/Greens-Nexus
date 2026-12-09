@@ -17,26 +17,30 @@ import { NAV, isNavItemVisible } from '../components/Sidebar';
 import { orderNav, railSections, KICKERS } from '../components/navOrder';
 import { SITE, placeOf } from '../lib/changelogPlaces';
 import { useRole } from '../contexts/RoleContext';
-import { useNexusMap } from './useNexusMap';
-import { buildModel, find, recentSentence, sizeSentence, stampWords } from './model';
+import { useNexusMap, useMapServer } from './useNexusMap';
+import { buildModel, builtSentence, find, recentSentence, sizeSentence, stampWords } from './model';
 import MapCanvas, { NodeDot } from './MapCanvas';
 import { NodeDetails, Overview } from './MapPanel';
 import './nexusMap.css';
 
 const SPANS = [7, 30, 90];
 const HERE = 'whats-new';
+// The lenses, by the word the address carries (`show=`); Connections carries none.
+const LENSES = { changed: 'changed', building: 'building' };
 
 const seg = (on) => ({
   ...btn('ghost'), minHeight: 32, fontSize: FS.body, fontWeight: on ? 700 : 500,
   color: on ? NX.ink : NX.dim, background: on ? NX.hover : 'transparent',
+  flexShrink: 0, whiteSpace: 'nowrap',
 });
 
 export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, query, flash, isMobile = false }) {
   const { status, map, retry } = useNexusMap();
+  const server = useMapServer();
   const role = useRole();
   const q0 = useMemo(() => query?.read?.() || new URLSearchParams(), [query]);
   const [picked, setPicked] = useState(() => q0.get('at') || null);
-  const [lens, setLens] = useState(() => (q0.get('show') === 'changed' ? 'changed' : 'links'));
+  const [lensAsked, setLens] = useState(() => LENSES[q0.get('show')] || 'links');
   const [days, setDays] = useState(() => (SPANS.includes(Number(q0.get('span'))) ? Number(q0.get('span')) : 30));
   const [text, setText] = useState('');
   const [sheet, setSheet] = useState(null);       // phone: 'details' | 'help'
@@ -47,9 +51,14 @@ export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, 
   useClickOutside(menuRef, () => setMenu(false), menu);
 
   const rail = useMemo(() => railSections(orderNav(NAV), KICKERS), []);
+  const pulls = server.pulls?.list;
   const model = useMemo(() => (map ? buildModel({
-    map, nav: NAV, rail, firstGroup: KICKERS[0], site: SITE, placeOf, entries, whenOf,
-  }) : null), [map, rail, entries, whenOf]);
+    map, nav: NAV, rail, firstGroup: KICKERS[0], site: SITE, placeOf, entries, whenOf, pulls,
+  }) : null), [map, rail, entries, whenOf, pulls]);
+  // Being Built is there only when this server reads GitHub; a link that asks
+  // for it elsewhere shows Connections.
+  const canBuild = !!server.pulls;
+  const lens = lensAsked === 'building' && !canBuild ? 'links' : lensAsked;
   // One "now" for every count on screen, taken when the tab opens.
   const [now] = useState(() => Date.now());
 
@@ -59,7 +68,7 @@ export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, 
     query?.write?.({ at: key || '' });
     if (!key) setSheet((s) => (s === 'details' ? null : s));
   };
-  const showLens = (next) => { setLens(next); query?.write?.({ show: next === 'changed' ? 'changed' : '', span: next === 'changed' ? days : '' }); };
+  const showLens = (next) => { setLens(next); query?.write?.({ show: LENSES[next] || '', span: next === 'changed' ? days : '' }); };
   const showDays = (n) => { setDays(n); query?.write?.({ span: n }); };
 
   // Escape lets go of what is picked (a sheet or a menu takes Escape first).
@@ -121,7 +130,7 @@ export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, 
 
   const details = (head = true) => (
     <NodeDetails model={model} nodeKey={pickedKey} now={now} head={head} onPick={pick} onOpenEntry={onOpenEntry}
-      onSeeAll={onSeeAll} onOpenModule={mayOpen(node) ? openModule : undefined} />
+      onSeeAll={onSeeAll} onOpenModule={mayOpen(node) ? openModule : undefined} detail={server.detail} />
   );
 
   const tools = (
@@ -132,9 +141,12 @@ export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, 
           placeholder="Find a module, page or system"
           style={{ ...inputStyle, paddingLeft: 32, fontSize: isMobile ? 16 /* type-ok: stops iOS zooming the page */ : FS.body }} />
       </label>
-      <div role="group" aria-label="Show" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+      {/* Three views and the menu stay on ONE line on a phone: the views swipe. */}
+      <div role="group" aria-label="Show"
+        style={{ display: 'flex', alignItems: 'center', gap: 2, ...(isMobile ? { flex: '1 1 0', minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' } : null) }}>
         <button type="button" aria-pressed={lens === 'links'} style={seg(lens === 'links')} onClick={() => showLens('links')}>Connections</button>
         <button type="button" aria-pressed={lens === 'changed'} style={seg(lens === 'changed')} onClick={() => showLens('changed')}>Changed Lately</button>
+        {canBuild && <button type="button" aria-pressed={lens === 'building'} style={seg(lens === 'building')} onClick={() => showLens('building')}>Being Built</button>}
       </div>
       {lens === 'changed' && (
         <div role="group" aria-label="How Far Back" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -177,6 +189,9 @@ export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, 
       {lens === 'changed' && !hits && (
         <p style={{ margin: '12px 0 0', fontSize: FS.body, color: NX.dim }}>{recentSentence(model, days, now)}</p>
       )}
+      {lens === 'building' && !hits && (
+        <p style={{ margin: '12px 0 0', fontSize: FS.body, color: NX.dim }}>{builtSentence(model)}</p>
+      )}
       {hits && (
         <p role="status" style={{ margin: '12px 0 0', fontSize: FS.body, color: NX.dim }}>
           {hits.size ? `${hits.size === 1 ? '1 place matches' : `${hits.size} places match`} "${text.trim()}".` : `Nothing on the map matches "${text.trim()}".`}
@@ -216,7 +231,7 @@ export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, 
         {sheet === 'help' && (
           <BottomSheet title="The Map" onClose={() => setSheet(null)}>
             <div style={{ paddingBottom: 24 }}>
-              <Overview model={model} now={now} onOpenEntry={onOpenEntry} />
+              <Overview model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} />
               <p style={{ margin: '22px 0 0', fontSize: FS.body, lineHeight: 1.55, color: NX.dim }}>{sizeSentence(model)} {stampWords(map)}</p>
             </div>
           </BottomSheet>
@@ -242,7 +257,7 @@ export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, 
             </div>
             <div key={pickedKey} style={{ paddingRight: 0 }}>{details(true)}</div>
           </>
-        ) : <Overview model={model} now={now} onOpenEntry={onOpenEntry} />}
+        ) : <Overview model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} />}
       </aside>
     </div>
   );

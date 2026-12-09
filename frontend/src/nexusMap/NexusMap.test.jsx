@@ -16,8 +16,20 @@ vi.mock('../contexts/RoleContext', () => ({
   useRole: () => role,
 }));
 
+// What only the server knows: open pull requests, and Under the Hood for IT.
+let serverPulls;
+let serverDetail;
+vi.mock('../api', () => ({
+  api: {
+    nexusMapPulls: vi.fn(() => (serverPulls ? Promise.resolve(serverPulls) : Promise.reject(new Error('offline')))),
+    nexusMapDetail: vi.fn(() => (serverDetail ? Promise.resolve(serverDetail) : Promise.reject(new Error('forbidden')))),
+  },
+}));
+
 import NexusMap from './NexusMap';
 import { stampWords } from './model';
+import { api } from '../api';
+import { PULLS, DETAIL } from './mapFixture';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REAL = readNexusMap({ repoRoot: resolve(here, '..', '..', '..'), buildId: 'abc1234def5', builtAt: '2026-12-09T18:05:00.000Z', branch: 'dev' });
@@ -44,6 +56,10 @@ beforeEach(() => {
   written = [];
   query = { read: () => new URLSearchParams(), write: (patch) => written.push(patch) };
   globalThis.fetch = vi.fn(() => answer(REAL));
+  serverPulls = null;
+  serverDetail = null;
+  api.nexusMapPulls.mockClear();
+  api.nexusMapDetail.mockClear();
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -232,6 +248,124 @@ describe('when there is no map to draw', () => {
   });
 });
 
+// Neil, 12/09/2026: "Add open pull requests to the map".
+describe('being built', () => {
+  const open = (detail = false) => { serverPulls = { enabled: true, pulls: PULLS, asOf: '2026-12-09T20:00:00Z', detail }; };
+
+  it('is not offered when the server does not read GitHub, and the map is as it was', async () => {
+    serverPulls = { enabled: false, pulls: [] };
+    mount();
+    await screen.findByRole('group', { name: 'Map of Nexus' });
+    await waitFor(() => expect(api.nexusMapPulls).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Being Built' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Being Built Now' })).toBeNull();
+  });
+
+  it('is not offered when the server does not answer, and a link that asks for it shows Connections', async () => {
+    query = { read: () => new URLSearchParams('show=building'), write: (patch) => written.push(patch) };
+    mount();
+    await screen.findByRole('group', { name: 'Map of Nexus' });
+    await waitFor(() => expect(api.nexusMapPulls).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Being Built' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Connections' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('lights the modules with open pull requests and says so in a sentence', async () => {
+    open();
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Being Built' }));
+    expect(written).toContainEqual({ show: 'building', span: '' });
+    expect(screen.getAllByText(/^4 changes are being built right now, most in /).length).toBeGreaterThan(0);
+    expect(node('tickets').className).toContain('is-building');
+    expect(node('tickets').textContent).toContain('2 being built');
+    expect(node('tasks').textContent).toContain('2 being built');
+    expect(node('hr').className).toContain('is-dim');
+    expect(node('hr').className).not.toContain('is-building');
+    // A module this site's map does not have is Across Nexus's.
+    expect(node('nexus').textContent).toContain('2 being built');
+  });
+
+  it('lists them when nothing is picked, each a link to GitHub in a new tab', async () => {
+    open();
+    mount();
+    const overview = await screen.findByRole('complementary', { name: 'How to Read This Map' });
+    await within(overview).findByRole('heading', { name: 'Being Built Now' });
+    const link = within(overview).getByRole('link', { name: /Tickets: a waiting ticket comes back/ });
+    expect(link.getAttribute('href')).toBe('https://github.com/x/y/pull/41');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(link.textContent).toMatch(/#41 - Pranshu Pandey - opened \d{2}\/\d{2}\/\d{4} - Tickets, Tasks, Across Nexus$/);
+    expect(within(overview).getByText(/Being Built shows, in orange/)).toBeTruthy();
+  });
+
+  it('shows a module its own open pull requests', async () => {
+    open();
+    query = { read: () => new URLSearchParams('at=tasks'), write: (patch) => written.push(patch) };
+    mount();
+    const panel = await screen.findByRole('complementary', { name: 'Tasks' });
+    await within(panel).findByRole('heading', { name: 'Being Built Now' });
+    expect(within(panel).getByText('2 pull requests that touch Tasks are open on GitHub.')).toBeTruthy();
+    expect(within(panel).getAllByRole('link').map((a) => a.getAttribute('data-pull'))).toEqual(['41', '42']);
+    expect(within(panel).getByText(/#42 - Sagar Shoundik - opened .* - Draft$/)).toBeTruthy();
+  });
+});
+
+// Neil, 12/09/2026: "Server side detail for IT".
+describe('under the hood', () => {
+  it('is not asked for and not drawn unless the server says this person may see it', async () => {
+    serverPulls = { enabled: true, pulls: [], detail: false };
+    serverDetail = DETAIL;
+    query = { read: () => new URLSearchParams('at=tickets'), write: () => {} };
+    mount();
+    await screen.findByRole('complementary', { name: 'Tickets' });
+    await waitFor(() => expect(api.nexusMapPulls).toHaveBeenCalled());
+    expect(api.nexusMapDetail).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-nxmap-hood]')).toBeNull();
+  });
+
+  it('shows IT a module\'s server files, routes, tables, jobs and why it is tied, folded until asked', async () => {
+    serverPulls = { enabled: false, pulls: [], detail: true };
+    serverDetail = DETAIL;
+    query = { read: () => new URLSearchParams('at=tickets'), write: () => {} };
+    mount();
+    const panel = await screen.findByRole('complementary', { name: 'Tickets' });
+    await within(panel).findByRole('heading', { name: 'Under the Hood' });
+    expect(api.nexusMapDetail).toHaveBeenCalledTimes(1);
+    expect(within(panel).getByText(/^2 server files with 2 routes, 2 tables and 1 job\. Only the IT team sees this\. Read from server build fedcba9 on 12\/09\/2026\.$/)).toBeTruthy();
+    // Folded: no name from the code is on screen until its group is opened.
+    expect(within(panel).queryByText('task_tickets')).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: /^Tables/ }));
+    expect(within(panel).getByText('task_tickets')).toBeTruthy();
+    fireEvent.click(within(panel).getByRole('button', { name: /^Server Files/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /routers\/tickets\.py/ }));
+    expect(within(panel).getByText('/task-tickets/{ticket_id}/seen')).toBeTruthy();
+    expect(within(panel).getByText('ticket_sla.py')).toBeTruthy();
+    fireEvent.click(within(panel).getByRole('button', { name: /^Why It Is Tied/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /^Tasks.*3 examples/ }));
+    expect(within(panel).getByText('Both use task_events')).toBeTruthy();
+  });
+
+  it('shows the files that reach an outside system', async () => {
+    serverPulls = { enabled: false, pulls: [], detail: true };
+    serverDetail = DETAIL;
+    query = { read: () => new URLSearchParams('at=sys:teams'), write: () => {} };
+    mount();
+    const panel = await screen.findByRole('complementary', { name: 'Microsoft Teams' });
+    await within(panel).findByRole('heading', { name: 'Under the Hood' });
+    expect(within(panel).getByText('backend/teams_post.py')).toBeTruthy();
+  });
+
+  it('draws nothing when the server shipped without its copy', async () => {
+    serverPulls = { enabled: false, pulls: [], detail: true };
+    serverDetail = { available: false };
+    query = { read: () => new URLSearchParams('at=tickets'), write: () => {} };
+    mount();
+    await screen.findByRole('complementary', { name: 'Tickets' });
+    await waitFor(() => expect(api.nexusMapDetail).toHaveBeenCalled());
+    expect(document.querySelector('[data-nxmap-hood]')).toBeNull();
+  });
+});
+
 describe('the words under the map', () => {
   it('says where a laptop\'s map and a preview\'s map come from', () => {
     expect(stampWords({ buildId: 'dev' })).toBe('Drawn from the code on this computer. It redraws itself every time Nexus is built.');
@@ -248,7 +382,7 @@ describe('the map carries nothing the 11/17 rule bans', () => {
   const offenders = (re) => sources.filter((f) => re.test(read(f)));
 
   it('finds the files it is meant to read', () => {
-    expect(sources).toEqual(expect.arrayContaining(['NexusMap.jsx', 'MapCanvas.jsx', 'MapPanel.jsx', 'nexusMap.css', 'about.js']));
+    expect(sources).toEqual(expect.arrayContaining(['NexusMap.jsx', 'MapCanvas.jsx', 'MapPanel.jsx', 'UnderTheHood.jsx', 'nexusMap.css', 'about.js']));
   });
   it('has no uppercase eyebrow', () => {
     expect(offenders(/textTransform:\s*['"]uppercase['"]|text-transform:\s*uppercase/)).toEqual([]);

@@ -2,7 +2,8 @@
 // It is a static file of the site, like /version.json, not a server call, so
 // it does not go through api.js. `no-cache` asks the site every time, so the
 // map on screen is this build's and never an older one's.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api';
 
 export const MAP_URL = '/nexus-map.json';
 
@@ -25,4 +26,39 @@ export function useNexusMap() {
   }, [tries]);
   const retry = useCallback(() => { setState({ status: 'loading', map: null }); setTries((n) => n + 1); }, []);
   return { ...state, retry };
+}
+
+const STALE_MS = 2 * 60 * 1000;
+
+// What only the server knows (GET /nexus-map/pulls, /detail): the pull
+// requests open on GitHub right now, and - for IT - Under the Hood. Asked
+// when the tab opens and again when the window comes back after two minutes,
+// so the map follows pull requests as they open, change and merge. Both are
+// extras: a server that does not answer leaves the map exactly as it was.
+export function useMapServer() {
+  const [pulls, setPulls] = useState(null);     // null until the server answers
+  const [detail, setDetail] = useState(null);
+  const askedAt = useRef(0);
+  const askedDetail = useRef(false);
+  useEffect(() => {
+    let live = true;
+    const ask = () => {
+      askedAt.current = Date.now();
+      // From inside a promise: whatever goes wrong here is quiet.
+      Promise.resolve().then(() => api.nexusMapPulls()).then((answer) => {
+        if (!live || !answer) return;
+        setPulls(answer.enabled ? { list: answer.pulls || [], asOf: answer.asOf || '' } : null);
+        if (answer.detail && !askedDetail.current) {
+          askedDetail.current = true;
+          Promise.resolve().then(() => api.nexusMapDetail()).then((d) => { if (live && d && d.modules) setDetail(d); }).catch(() => {});
+        }
+      }).catch(() => {});
+    };
+    ask();
+    const onBack = () => { if (document.visibilityState === 'visible' && Date.now() - askedAt.current > STALE_MS) ask(); };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('focus', onBack);
+    return () => { live = false; document.removeEventListener('visibilitychange', onBack); window.removeEventListener('focus', onBack); };
+  }, []);
+  return { pulls, detail };
 }

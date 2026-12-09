@@ -91,7 +91,8 @@ function pagesOf(navItem, sections) {
 //   site     changelogPlaces SITE
 //   placeOf  changelogPlaces placeOf
 //   entries  published What's New updates; whenOf(entry) -> ms
-export function buildModel({ map, nav = [], rail = [], firstGroup = '', site = [], placeOf, entries = [], whenOf = () => 0 }) {
+//   pulls    the pull requests open on GitHub (GET /nexus-map/pulls), newest first
+export function buildModel({ map, nav = [], rail = [], firstGroup = '', site = [], placeOf, entries = [], whenOf = () => 0, pulls = [] }) {
   const navByView = new Map(nav.filter((n) => !n.divider).map((n) => [n.view, n]));
   const moduleKeys = Object.keys(map.modules).filter((k) => k !== SHELL);
   const onMap = new Set(moduleKeys);
@@ -208,10 +209,29 @@ export function buildModel({ map, nav = [], rail = [], firstGroup = '', site = [
   }
   for (const list of updates.values()) list.sort((x, y) => y.at - x.at);
 
+  // What is being built: each open pull request under every module it touches.
+  // A module this map does not have (a newer server than this site) is the shell's.
+  const building = new Map();
+  const open = [];
+  for (const p of pulls || []) {
+    const keys = Array.isArray(p.modules) ? [...new Set(p.modules.map((m) => (onMap.has(m.key) ? m.key : SHELL)))] : null;
+    const row = {
+      number: p.number, title: p.title || `Pull request ${p.number}`, author: p.author || '', draft: !!p.draft,
+      at: Date.parse(p.openedAt) || 0, base: p.base || '', url: p.url || '',
+      placed: keys !== null,
+      where: (keys || []).map((k) => nodes.get(k)?.label).filter(Boolean),
+    };
+    open.push(row);
+    for (const k of keys || []) {
+      if (!building.has(k)) building.set(k, []);
+      building.get(k).push(row);
+    }
+  }
+
   const pageCount = [...nodes.values()].reduce((n, x) => n + (x.kind === 'module' ? Math.max(1, x.pages.length) : 0), 0);
 
   return {
-    map, nodes, groups, links, neighbors, updates, jobsBy,
+    map, nodes, groups, links, neighbors, updates, jobsBy, building, open,
     foundation: FOUNDATION.map((f) => f.key),
     systems: systems.map((s) => `sys:${s.key}`),
     totals: { ...map.totals, modules: moduleKeys.length, pages: pageCount },
@@ -368,4 +388,76 @@ export function stampWords(map) {
   const when = map.builtAt ? ` on ${formatDate(map.builtAt)} at ${formatTime(map.builtAt)}` : '';
   const branch = map.branch && !['main', 'dev'].includes(map.branch) ? ` This is a preview of ${map.branch}.` : '';
   return `Drawn from build ${id.slice(0, 7)}${when}. It redraws itself with every release.${branch}`;
+}
+
+// ── Being Built: the pull requests open on GitHub ──────────────────────────
+
+export const builtOf = (model, key) => model.building.get(key) || [];
+
+// "2 being built" - the words under a module in Being Built.
+export const builtWords = (n) => (n ? `${Number(n).toLocaleString('en-US')} being built` : '');
+
+// One sentence over the whole map for Being Built.
+export function builtSentence(model) {
+  const total = model.open.length;
+  if (!total) return 'Nothing is being built right now: no pull request is open.';
+  const head = `${plural(total, 'change is', 'changes are')} being built right now`;
+  const rows = [...model.building]
+    .map(([key, list]) => ({ label: model.nodes.get(key)?.label || '', n: list.length }))
+    .filter((r) => r.label)
+    .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  if (!rows.length) return `${head}. This server cannot say yet which modules they touch.`;
+  const names = rows.slice(0, 3).map((r) => r.label);
+  const most = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${head}, most in ${most}. Each is a pull request open on GitHub.`;
+}
+
+// The quiet line under a pull request's title: who, when, and what it is.
+export function pullLine(pull, { where = false } = {}) {
+  const parts = [`#${pull.number}`];
+  if (pull.author) parts.push(pull.author);
+  if (pull.at) parts.push(`opened ${formatDate(pull.at)}`);
+  if (pull.base === 'main') parts.push('a release to production');
+  if (pull.draft) parts.push('Draft');
+  if (where && pull.where.length) parts.push(pull.where.slice(0, 3).join(', '));
+  return parts.join(' - ');
+}
+
+// ── Under the Hood: the server's own copy, for IT ──────────────────────────
+
+// The detail for one node, or null when there is nothing to show.
+export function hoodOf(detail, node) {
+  if (!detail || !node) return null;
+  if (node.kind === 'system') {
+    const files = detail.systems?.[node.key.replace(/^sys:/, '')] || [];
+    return files.length ? { kind: 'system', files } : null;
+  }
+  if (node.kind !== 'module' && node.key !== SHELL) return null;
+  const m = detail.modules?.[node.key];
+  if (!m) return null;
+  const routes = (m.server || []).reduce((n, f) => n + (f.routes?.length || 0), 0);
+  const ties = [];
+  for (const [id, why] of Object.entries(detail.why || {})) {
+    const [a, b] = id.split('|');
+    if (a !== node.key && b !== node.key) continue;
+    const lines = [...(why.screens || []), ...(why.asks || []), ...(why.server || [])];
+    if (why.records?.length) lines.push(`Both use ${why.records.join(', ')}`);
+    if (lines.length) ties.push({ key: a === node.key ? b : a, lines });
+  }
+  return { kind: 'module', ...m, routes, ties };
+}
+
+// "12 server files with 214 routes, 38 tables and 5 jobs."
+export function hoodSentence(hood) {
+  const parts = [`${plural(hood.server.length, 'server file', 'server files')} with ${plural(hood.routes, 'route', 'routes')}`];
+  if (hood.records.length) parts.push(plural(hood.records.length, 'table', 'tables'));
+  if (hood.jobs.length) parts.push(plural(hood.jobs.length, 'job', 'jobs'));
+  return `${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.`;
+}
+
+// "Read from server build 1a2b3c4 on 12/09/2026."
+export function hoodStamp(detail) {
+  const id = String(detail?.buildId || '');
+  if (!id || id === 'dev') return 'Read from the code on this computer.';
+  return `Read from server build ${id.slice(0, 7)}${detail.builtAt ? ` on ${formatDate(detail.builtAt)}` : ''}.`;
 }

@@ -65,3 +65,39 @@ export const ENTRIES = [
   { id: 'e7', title: 'No Date', at: 'hr', releasedAt: '' },
 ];
 export const whenOf = (e) => Date.parse(e.releasedAt) || 0;
+
+// The pull requests open on GitHub, the way GET /nexus-map/pulls answers.
+export const PULLS = [
+  { number: 41, title: 'Tickets: a waiting ticket comes back', author: 'Pranshu Pandey', draft: false, openedAt: ago(1), base: 'dev',
+    url: 'https://github.com/x/y/pull/41', modules: [{ key: 'tickets', files: 9 }, { key: 'tasks', files: 2 }, { key: 'nexus', files: 1 }] },
+  { number: 42, title: 'New Task has one door', author: 'Sagar Shoundik', draft: true, openedAt: ago(3), base: 'dev',
+    url: 'https://github.com/x/y/pull/42', modules: [{ key: 'tasks', files: 4 }] },
+  { number: 43, title: 'Release', author: 'Neil Kadakia', draft: false, openedAt: ago(0), base: 'main',
+    url: 'https://github.com/x/y/pull/43', modules: [{ key: 'tickets', files: 1 }, { key: 'not-on-this-map', files: 5 }] },
+  { number: 44, title: 'Not placed yet', author: '', draft: false, openedAt: '', base: 'dev', url: '', modules: null },
+];
+
+// Under the Hood, the way GET /nexus-map/detail answers (scripts/nexus-map/detail.mjs).
+export const DETAIL = {
+  v: 1, buildId: 'fedcba9876', builtAt: '2026-12-09T18:05:00.000Z',
+  modules: {
+    tickets: {
+      server: [
+        { file: 'routers/tickets.py', lines: 5200, routes: [['GET', '/task-tickets'], ['POST', '/task-tickets/{ticket_id}/seen']] },
+        { file: 'ticket_sla.py', lines: 300, routes: [] },
+      ],
+      records: ['task_ticket_seen', 'task_tickets'],
+      jobs: [{ key: 'ticket_notify', label: 'Ticket Notifications' }],
+      screens: [{ file: 'tickets/TicketDrawer.jsx', lines: 1702 }],
+      folders: ['tickets'],
+      opens: [{ view: 'tickets', file: 'views/Tickets.jsx' }],
+    },
+    nexus: { server: [{ file: 'auth.py', lines: 1100, routes: [] }], records: ['nexus_roles'], jobs: [], screens: [], folders: [], opens: [] },
+  },
+  why: {
+    'tasks|tickets': { screens: ['tickets/TicketDrawer.jsx brings in tasks/components.jsx'], asks: [], server: ['ticket_events.py imports task_events.py'], records: ['task_events'] },
+    'hr|tasks': { screens: [], asks: [], server: ['hr_handover.py imports task_projects.py'], records: [] },
+  },
+  systems: { teams: ['backend/teams_post.py', 'frontend/src/lib/teamsLinks.js'] },
+  homes: {},
+};

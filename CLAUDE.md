@@ -915,9 +915,39 @@ keep the diff minimal.
   outside guest (it names every module). Open <Module> shows only for someone
   the left menu would let in. The 11/17 look: a circle, a name and one quiet
   line; hairlines under headings; a dimmed node is dimmed by COLOR, never
-  opacity (it must still hide the lines behind it). Not built, each Neil's
-  call: open pull requests on the map, server-side detail for IT, a map note
-  on each PR.
+  opacity (it must still hide the lines behind it).
+  Three more, each Neil's call (12/09/2026: "Add open pull requests to the
+  map / Server side detail for IT / And a map note posted on each pull").
+  **Being Built** is a third view beside Connections and Changed Lately: the
+  modules with a pull request open on GitHub, in the live accent (work in
+  progress), each row a link to the pull request. `GET /nexus-map/pulls`
+  (`backend/nexus_map.py`) reads GitHub with the token What's New already
+  uses (`changelog_prs`) - never a second token or setting - one list call
+  every two minutes per worker and a pull request's files once per head
+  commit; no token = `enabled: false` and the view is simply not offered,
+  never an error. For everyone inside the company (titles, author names, the
+  link), never an outside guest, never an email address. **Under the Hood**
+  is the IT team's section on a picked module or outside system: its server
+  files and their routes, tables, jobs, screen folders and the evidence
+  behind each line. It is the reader's PRIVATE output
+  (`scripts/nexus-map/detail.mjs`), written into the server's own package
+  by both API deploy workflows (`backend/nexus_map_detail.json`, gitignored,
+  `continue-on-error` - a reader that throws never fails a deploy) and
+  handed out by `GET /nexus-map/detail` only to an Administrator and above
+  or a Build Mode grant holder (`nexus_map.may_see_detail`). The public file
+  still never carries any of it, and it is never committed. A server shipped
+  without the file shows no section. **The map note** is ONE comment on each
+  pull request into `dev` or `main` (`.github/workflows/nexus-map-note.yml`,
+  `scripts/nexus-map/note.mjs`): the modules the pull request touches and
+  what would change on the map (a module, a connection, an outside system,
+  routes, kinds of records, jobs), rewritten in place on every push and found
+  by its `<!-- nexus-map-note -->` mark. It is a note, never a required
+  check, and its token is given only to the posting step. Which module a
+  FILE belongs to is ONE rule in two languages - `scripts/nexus-map/homes.mjs`
+  `homeOf` and `nexus_map.home_of` - and both run
+  `backend/nexus_map_home_cases.json`: change the rule, add the case, change
+  both. The reader's tables stay in `config.mjs`; the server never keeps a
+  copy of them (it reads the `homes` table out of the detail file).
 
 ## Domain rules
 

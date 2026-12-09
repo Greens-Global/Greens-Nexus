@@ -23,14 +23,18 @@
 // WHAT NEVER LEAVES THIS FILE. /nexus-map.json is part of the website, so
 // anyone can fetch it. It carries module keys, counts, the plain names of
 // outside systems and of the jobs Automations already lists - never a table
-// name, a server address, or a server file name. `debug: true` adds those for
-// a developer's terminal only; the plugin never passes it.
+// name, a server address, or a server file name. `debug: true` adds those:
+// for a developer's terminal, for the note CI writes on a pull request
+// (note.mjs) and for the server's own copy (detail.mjs - Under the Hood, read
+// only by IT, behind sign-in). The plugin never passes it.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
-import { FOLDS, NOT_MODULES, SHELL, GRAB_BAGS, HOME_DIRS, FILE_HOMES, SHARED_AT, SERVER_SKIP, SEGMENT_HOMES, SERVER_FAMILIES, SYSTEMS, JOB_HOMES,
+import { FOLDS, NOT_MODULES, SHELL, GRAB_BAGS, HOME_DIRS, FILE_HOMES, SHARED_AT, SHARED_BAG_AT, SERVER_SKIP, SEGMENT_HOMES, SERVER_FAMILIES, SYSTEMS, JOB_HOMES,
 } from './config.mjs';
 
 export const MAP_VERSION = 1;
+const WHY_KEPT = 5;       // examples of one kind of tie, debug only
+const SCREENS_KEPT = 8;   // a module's largest screen files, debug only
 
 const posix = (p) => p.split(sep).join('/');
 const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
@@ -98,11 +102,12 @@ export function apiSegments(apiText) {
   const start = apiText.indexOf('export const api = {');
   if (start < 0) return out;
   const body = apiText.slice(start);
-  const heads = [...body.matchAll(/^ {2}(\w+)\s*:/gm)];
+  // Calls inside the object ("  name: ...") and the ones added after it ("api.name = ...").
+  const heads = [...body.matchAll(/^(?: {2}(\w+)\s*:|api\.(\w+)\s*=)/gm)];
   for (let i = 0; i < heads.length; i += 1) {
     const chunk = body.slice(heads[i].index, i + 1 < heads.length ? heads[i + 1].index : heads[i].index + 600);
     const url = chunk.match(/req\w*\(\s*[`"']\/([\w-]+)(?:\/([a-z][\w-]*))?/) || chunk.match(/[`"']\/([\w-]+)(?:\/([a-z][\w-]*))?[/`"'?$]/);
-    if (url) out.set(heads[i][1], url[2] ? `${url[1]}/${url[2]}` : url[1]);
+    if (url) out.set(heads[i][1] || heads[i][2], url[2] ? `${url[1]}/${url[2]}` : url[1]);
   }
   return out;
 }
@@ -174,12 +179,13 @@ function readScreens(srcRoot) {
   for (const [d, votes] of dirScore) dirHome.set(d, HOME_DIRS[d] || winner(votes) || SHELL);
 
   const ownerOf = new Map();
+  const pinned = new Set();   // files config.mjs FILE_HOMES names: never re-homed
   const entryOwner = new Map();
   for (const [mod, roots] of entries) for (const f of roots) entryOwner.set(f, mod);
   for (const f of files) {
     const r = rel(f);
     const fixed = FILE_HOMES.find(([re]) => re.test(r));
-    if (fixed) { ownerOf.set(f, fixed[1]); continue; }
+    if (fixed) { ownerOf.set(f, fixed[1]); pinned.add(f); continue; }
     if (entryOwner.has(f)) { ownerOf.set(f, entryOwner.get(f)); continue; }
     const d = topDir(f);
     if (d && !GRAB_BAGS.has(d)) { ownerOf.set(f, dirHome.get(d) || SHELL); continue; }
@@ -196,10 +202,14 @@ function readScreens(srcRoot) {
   const first = new Map(ownerOf);
   for (const f of files) {
     const own = first.get(f);
-    if (own === SHELL || entryOwner.has(f)) continue;
+    if (own === SHELL || entryOwner.has(f) || pinned.has(f)) continue;
     const others = new Set();
     for (const i of importers.get(f) || []) { const o = first.get(i); if (o && o !== own && o !== SHELL) others.add(o); }
-    if (others.size >= SHARED_AT) ownerOf.set(f, SHELL);
+    // In a shared folder (components/, lib/) two other modules are enough:
+    // the file was put there to be shared, and whoever brings it in most
+    // directly is not its owner (WidgetBoundary went to What's New that way).
+    const top = topDir(f);
+    if (others.size >= (!top || GRAB_BAGS.has(top) ? SHARED_BAG_AT : SHARED_AT)) ownerOf.set(f, SHELL);
   }
 
   return { files, tests, text, graph, ownerOf, rel, views, entries, dirHome };
@@ -222,6 +232,7 @@ function readServer(backendRoot) {
 
   const graph = new Map();
   const routes = new Map();      // file -> Map(segment -> count)
+  const routeList = new Map();   // file -> [[METHOD, address]] as the file writes them
   const jobsIn = new Map();      // file -> Set(job key)
   for (const f of files) {
     const t = text.get(f);
@@ -251,15 +262,18 @@ function readServer(backendRoot) {
     if (/^app\s*=\s*FastAPI\(/m.test(t)) prefixes.set('app', '');
     if (prefixes.size) {
       const segs = new Map();
+      const list = [];
       ROUTE_RE.lastIndex = 0;
       let m;
       while ((m = ROUTE_RE.exec(t))) {
         if (!prefixes.has(m[1])) continue;
+        list.push([m[2].toUpperCase(), `${prefixes.get(m[1])}${m[3]}` || '/']);
         const parts = `${prefixes.get(m[1])}${m[3]}`.split('/').filter(Boolean);
         if (!parts.length || parts[0].startsWith('{')) { bump(segs, ''); continue; }
         bump(segs, parts[1] && /^[a-z][\w-]*$/.test(parts[1]) ? `${parts[0]}/${parts[1]}` : parts[0]);
       }
       if (segs.size) routes.set(f, segs);
+      if (list.length) routeList.set(f, list);
     }
     const keys = new Set([...t.matchAll(/job_switch\.off\(\s*["']([\w.-]+)["']/g)].map((m) => m[1]));
     if (keys.size) jobsIn.set(f, keys);
@@ -283,7 +297,7 @@ function readServer(backendRoot) {
   const auto = text.get(byName.get('workflows.automations')) || '';
   for (const m of auto.matchAll(/_job\(\s*["']([\w.-]+)["']\s*,\s*(?:"([^"]+)"|'([^']+)')/g)) jobs.push({ key: m[1], label: m[2] || m[3] });
 
-  return { files, tests, text, graph, routes, jobsIn, tables, jobs, rel, nameOf, byName };
+  return { files, tests, text, graph, routes, routeList, jobsIn, tables, jobs, rel, nameOf, byName };
 }
 
 // ── The map ────────────────────────────────────────────────────────────────
@@ -309,13 +323,20 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
   }
 
   const links = new Map();
-  const tie = (a, b, how, by = 1) => {
+  // `why` is one example of the tie (two file names, an address, a table),
+  // kept only for `debug` and only a few per kind.
+  const whys = new Map();
+  const tie = (a, b, how, by = 1, why = null) => {
     if (!a || !b || a === b || a === SHELL || b === SHELL) return;
     const key = a < b ? `${a}|${b}` : `${b}|${a}`;
     if (!links.has(key)) links.set(key, { screens: 0, asks: 0, server: 0, records: 0 });
     links.get(key)[how] += by;
+    if (!debug || !why) return;
+    if (!whys.has(key)) whys.set(key, { screens: [], asks: [], server: [], records: [] });
+    const kept = whys.get(key)[how];
+    if (kept.length < WHY_KEPT && !kept.includes(why)) kept.push(why);
   };
-  for (const [f, deps] of fe.graph) for (const d of deps) tie(fe.ownerOf.get(f), fe.ownerOf.get(d), 'screens');
+  for (const [f, deps] of fe.graph) for (const d of deps) tie(fe.ownerOf.get(f), fe.ownerOf.get(d), 'screens', 1, `${fe.rel(f)} brings in ${fe.rel(d)}`);
 
   // Which module's screens call each server address.
   const segOf = apiSegments(fe.text.get(join(srcRoot, 'api.js')) || '');
@@ -365,10 +386,13 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
   const segHome = { get: segHomeOf };
   for (const [seg, votes] of calls) {
     const home = segHomeOf(seg);
-    for (const [m, n] of votes) tie(m, home, 'asks', n);
+    for (const [m, n] of votes) tie(m, home, 'asks', n, `${m} screens ask /${seg} in ${n} ${n === 1 ? 'place' : 'places'}`);
   }
 
   const systems = [];
+  const systemFiles = {};
+  const jobKeys = {};
+  let families = {};
   let serverOwner = new Map();
   let recordHome = new Map();
   if (be) {
@@ -410,6 +434,7 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
       const home = famHome.get(family(f));
       if (home) serverOwner.set(f, home);
     }
+    families = { ...Object.fromEntries(famHome), ...SERVER_FAMILIES };
     // Then helpers, a few passes: a file goes to the module whose files import it.
     const importers = new Map();
     for (const [f, deps] of be.graph) for (const d of deps) { if (!importers.has(d)) importers.set(d, new Set()); importers.get(d).add(f); }
@@ -434,7 +459,7 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
       m.lines += lineCount(be.text.get(f));
       for (const n of (be.routes.get(f) || new Map()).values()) m.routes += n;
     }
-    for (const [f, deps] of be.graph) for (const d of deps) tie(serverOwner.get(f), serverOwner.get(d), 'server');
+    for (const [f, deps] of be.graph) for (const d of deps) tie(serverOwner.get(f), serverOwner.get(d), 'server', 1, `${be.rel(f)} imports ${be.rel(d)}`);
 
     // A kind of record belongs to the module that uses it most.
     const uses = new Map();   // class -> Map(module -> times named)
@@ -462,7 +487,7 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
       if (shared.has(t.cls)) {
         const real = new Map([...(uses.get(t.cls) || [])].filter(([k]) => k !== SHELL));
         home = winner(real) || SHELL;
-        for (const [m] of real) tie(m, home, 'records');
+        for (const [m] of real) tie(m, home, 'records', 1, t.table);
       }
       recordHome.set(t.table, home);
       mod(home).records += 1;
@@ -471,7 +496,11 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
     // Jobs that run by themselves, under the module whose file checks the switch.
     const jobHome = new Map();
     for (const [f, keys] of be.jobsIn) for (const k of keys) if (!jobHome.has(k)) jobHome.set(k, serverOwner.get(f));
-    for (const j of be.jobs) mod(JOB_HOMES[j.key] || jobHome.get(j.key) || SHELL).jobs.push(j.label);
+    for (const j of be.jobs) {
+      const home = JOB_HOMES[j.key] || jobHome.get(j.key) || SHELL;
+      mod(home).jobs.push(j.label);
+      (jobKeys[home] = jobKeys[home] || []).push({ key: j.key, label: j.label });
+    }
   }
 
   // Outside systems: where the code reaches them, and for which modules.
@@ -493,6 +522,7 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
       const reaches = !isClient && sys.text.some((re) => re.test(src.text));
       if (!isClient && !reaches) continue;
       found = true;
+      (systemFiles[sys.key] = systemFiles[sys.key] || []).push(src.path);
       bump(used, src.owner);
       if (isClient) for (const o of importersOf(src)) bump(used, o);
     }
@@ -531,6 +561,12 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
     folds: { ...FOLDS },
   };
   if (debug) {
+    const top = new Map();   // module -> its largest screen files
+    for (const f of fe.files) {
+      const o = fe.ownerOf.get(f) || SHELL;
+      if (!top.has(o)) top.set(o, []);
+      top.get(o).push([fe.rel(f), lineCount(fe.text.get(f))]);
+    }
     map.debug = {
       dirHome: Object.fromEntries(fe.dirHome),
       segHome: Object.fromEntries([...calls.keys()].sort().map((k) => [k, segHomeOf(k)])),
@@ -538,6 +574,13 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
       serverOwner: be ? Object.fromEntries(be.files.map((f) => [be.rel(f), serverOwner.get(f)])) : {},
       recordHome: Object.fromEntries(recordHome),
       views: Object.fromEntries([...fe.views].map(([v, f]) => [v, fe.rel(f)])),
+      families,
+      grabBags: [...GRAB_BAGS],
+      serverFiles: be ? Object.fromEntries(be.files.map((f) => [be.rel(f), { lines: lineCount(be.text.get(f)), routes: be.routeList.get(f) || [] }])) : {},
+      screenTop: Object.fromEntries([...top].map(([k, list]) => [k, list.sort((a, b) => b[1] - a[1]).slice(0, SCREENS_KEPT)])),
+      whys: Object.fromEntries(whys),
+      systemFiles,
+      jobKeys,
     };
   }
   return map;

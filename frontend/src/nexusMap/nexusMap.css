@@ -46,6 +46,12 @@
   border-style: solid; border-color: var(--nx-primary); color: var(--wk-brand-ink);
   background: color-mix(in srgb, var(--nx-primary) 13%, var(--nx-surface));
 }
+/* Being Built is the live accent: orange means "in progress, now" and nothing
+   else (DESIGN.md). The ring and the glyph only - never the small words. */
+.nxmap-node.is-building:not(.is-dim) .nxmap-dot {
+  border-style: solid; border-color: var(--wk-live); color: var(--wk-live-ink); background: var(--wk-live-tint);
+}
+.nxmap-node.is-building:not(.is-dim) .nxmap-meta { color: var(--nx-ink); }
 .nxmap-node.is-picked .nxmap-dot {
   border-style: solid; border-width: 2px; border-color: var(--nx-primary); color: var(--wk-brand-ink);
   background: color-mix(in srgb, var(--nx-primary) 13%, var(--nx-surface));
@@ -82,8 +88,14 @@
 .nxmap-row:first-child { border-top: none; }
 .nxmap-row:hover { background: var(--nx-hover); }
 .nxmap-row:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: -2px; }
+a.nxmap-row { text-decoration: none; }
+.nxmap-row[data-stack] { flex-direction: column; align-items: stretch; gap: 2px; }
 .nxmap-row[data-plain] { cursor: default; }
 .nxmap-row[data-plain]:hover { background: transparent; }
+/* Under the Hood: names from the code, small, and free to break anywhere. */
+.nxmap-code { font-size: var(--fs-label); line-height: 1.6; color: var(--nx-ink); overflow-wrap: anywhere; }
+.nxmap-fold > svg { flex-shrink: 0; align-self: center; margin-left: auto; color: var(--nx-faint); transition: transform 160ms ease-out; }
+.nxmap-fold[aria-expanded="true"] > svg { transform: rotate(90deg); }
 
 .nxmap-text-btn {
   display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 4px 0; border: none; background: transparent;
@@ -93,7 +105,7 @@
 .nxmap-text-btn:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: 2px; border-radius: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .nxmap-node, .nxmap-dot, .nxmap-name { transition: none; }
+  .nxmap-node, .nxmap-dot, .nxmap-name, .nxmap-fold > svg { transition: none; }
   .nxmap-node:hover .nxmap-dot { transform: none; }
   .nxmap-line.is-tie, .nxmap-line.is-out { animation: none; }
 }

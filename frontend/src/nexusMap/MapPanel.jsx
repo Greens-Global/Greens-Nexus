@@ -9,10 +9,12 @@ import { FS } from '../lib/typeScale';
 import { formatDate } from '../lib/datetime';
 import { SHELL } from './about';
 import { NodeDot } from './MapCanvas';
-import { behindSentence, latestOf, plural, recentOf, recentSentence, systemsOf, tiesOf } from './model';
+import { behindSentence, builtOf, builtSentence, latestOf, plural, pullLine, recentOf, recentSentence, systemsOf, tiesOf } from './model';
+import UnderTheHood from './UnderTheHood';
 
 const TIES_SHOWN = 6;
 const UPDATES_SHOWN = 5;
+const PULLS_SHOWN = 6;
 
 const para = { margin: '0 0 8px', fontSize: FS.body, lineHeight: 1.55, color: NX.ink };
 const quiet = { fontSize: FS.label, color: NX.dim };
@@ -70,6 +72,40 @@ function ChangedLately({ model, node, now, onOpenEntry, onSeeAll }) {
   );
 }
 
+// Pull requests open on GitHub. Each row opens it there, in a new tab.
+function PullRows({ pulls, where = false }) {
+  return (
+    <div>
+      {pulls.map((p) => (
+        <a key={p.number} className="nxmap-row" data-stack data-pull={p.number} href={p.url || undefined} target="_blank" rel="noopener noreferrer">
+          <span style={{ fontSize: FS.body }}>{p.title}</span>
+          <span style={quiet}>{pullLine(p, { where })}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function BeingBuilt({ model, node }) {
+  const [all, setAll] = useState(false);
+  const pulls = builtOf(model, node.key);
+  if (!pulls.length) return null;
+  const few = pulls.length <= PULLS_SHOWN + 2;
+  return (
+    <Section title="Being Built Now">
+      <p style={{ ...para, color: NX.dim }}>
+        {plural(pulls.length, 'pull request that touches', 'pull requests that touch')} {node.label} {pulls.length === 1 ? 'is' : 'are'} open on GitHub.
+      </p>
+      <PullRows pulls={all || few ? pulls : pulls.slice(0, PULLS_SHOWN)} />
+      {!few && (
+        <button type="button" className="nxmap-text-btn" style={{ marginTop: 6 }} onClick={() => setAll((v) => !v)}>
+          {all ? 'Show Fewer' : `Show All ${pulls.length}`}
+        </button>
+      )}
+    </Section>
+  );
+}
+
 function Head({ node }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
@@ -121,6 +157,7 @@ function ModuleBody({ model, node, now, onPick, onOpenEntry, onSeeAll, onOpenMod
           <div>{systems.map((s) => <NodeRow key={s.key} model={model} nodeKey={s.key} onPick={onPick} />)}</div>
         </Section>
       )}
+      <BeingBuilt model={model} node={node} />
       <ChangedLately model={model} node={node} now={now} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} />
       <Section title="Behind It">
         <p style={{ ...para, color: NX.dim }}>{behindSentence(model, node)}</p>
@@ -169,13 +206,14 @@ function FoundationBody({ model, node, now, onPick, onOpenEntry, onSeeAll }) {
           )}
         </Section>
       ))}
+      {node.key === SHELL && <BeingBuilt model={model} node={node} />}
       {node.key === SHELL && <ChangedLately model={model} node={node} now={now} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} />}
     </>
   );
 }
 
 // One thing on the map, in words.
-export function NodeDetails({ model, nodeKey, now, onPick, onOpenEntry, onSeeAll, onOpenModule, head = true }) {
+export function NodeDetails({ model, nodeKey, now, onPick, onOpenEntry, onSeeAll, onOpenModule, head = true, detail = null }) {
   const node = model.nodes.get(nodeKey);
   if (!node) return null;
   return (
@@ -184,12 +222,14 @@ export function NodeDetails({ model, nodeKey, now, onPick, onOpenEntry, onSeeAll
       {node.kind === 'module' && <ModuleBody model={model} node={node} now={now} onPick={onPick} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} onOpenModule={onOpenModule} />}
       {node.kind === 'system' && <SystemBody model={model} node={node} onPick={onPick} />}
       {node.kind === 'foundation' && <FoundationBody model={model} node={node} now={now} onPick={onPick} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} />}
+      {detail && <UnderTheHood detail={detail} model={model} node={node} />}
     </div>
   );
 }
 
 // Nothing picked: how to read the map, and what changed lately everywhere.
-export function Overview({ model, now, onOpenEntry }) {
+// `building`: the server reads GitHub here, so the map can show open work.
+export function Overview({ model, now, onOpenEntry, building = false }) {
   const latest = latestOf(model, 6);
   return (
     <div data-nxmap-overview>
@@ -197,6 +237,13 @@ export function Overview({ model, now, onOpenEntry }) {
       <p style={para}>Each circle is a module from the left menu, under the same headings. A bigger circle is a bigger module.</p>
       <p style={para}>A line joins two modules that share screens, data or records. Pick a module to see every line it has, the pages in it and what changed in it.</p>
       <p style={para}>Under Every Module is what they all stand on. Outside Systems are the other products Nexus talks to, drawn with a dashed circle.</p>
+      {building && <p style={para}>Being Built shows, in orange, the modules with work open on GitHub right now. It follows each pull request as it opens, changes and merges.</p>}
+      {building && model.open.length > 0 && (
+        <Section title="Being Built Now">
+          <p style={{ ...para, color: NX.dim }}>{builtSentence(model)}</p>
+          <PullRows pulls={model.open.slice(0, PULLS_SHOWN)} where />
+        </Section>
+      )}
       {latest.length > 0 && (
         <Section title="Changed Lately">
           <p style={{ ...para, color: NX.dim }}>{recentSentence(model, 30, now)}</p>

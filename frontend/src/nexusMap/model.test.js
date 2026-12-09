@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { orderNav, railSections, KICKERS } from '../components/navOrder';
 import { SHELL } from './about';
-import { MAP, NAV, SITE, ENTRIES, NOW, placeOf, whenOf } from './mapFixture';
+import { MAP, NAV, SITE, ENTRIES, NOW, PULLS, DETAIL, placeOf, whenOf } from './mapFixture';
 import {
   buildModel, tiesOf, systemsOf, backbone, linesFor, recentOf, recentWords, recentSentence, find, sizeSentence,
   howWords, moduleOfPlace, metaLine, behindSentence, latestOf, weightOf,
+  builtOf, builtWords, builtSentence, pullLine, hoodOf, hoodSentence, hoodStamp,
 } from './model';
 
 // The Nexus Map's model (What's New > Map): the map file, the left menu and
@@ -150,5 +151,70 @@ describe('the words on the map', () => {
     const words = [sizeSentence(model), recentSentence(model, 30, NOW), behindSentence(model, model.nodes.get('hr')),
       ...[...model.nodes.values()].flatMap((n) => [n.label, n.about, metaLine(n)])].join(' ');
     expect(words).not.toMatch(/—/);
+  });
+});
+
+// Being Built (Neil, 12/09/2026: "Add open pull requests to the map").
+describe('what is being built', () => {
+  const base = { map: MAP, nav: NAV, rail, firstGroup: KICKERS[0], site: SITE, placeOf, entries: ENTRIES, whenOf };
+  const built = buildModel({ ...base, pulls: PULLS });
+
+  it('puts each open pull request under every module it touches', () => {
+    expect(builtOf(built, 'tickets').map((p) => p.number)).toEqual([41, 43]);
+    expect(builtOf(built, 'tasks').map((p) => p.number)).toEqual([41, 42]);
+    expect(builtOf(built, 'hr')).toEqual([]);
+    expect(built.open.map((p) => p.number)).toEqual([41, 42, 43, 44]);
+  });
+  it('gives a module this map does not have to Across Nexus, once', () => {
+    expect(builtOf(built, SHELL).map((p) => p.number)).toEqual([41, 43]);
+    expect(built.open.find((p) => p.number === 43).where).toEqual(['Tickets', 'Across Nexus']);
+  });
+  it('lists a pull request the server could not place, under no module', () => {
+    const lost = built.open.find((p) => p.number === 44);
+    expect(lost.placed).toBe(false);
+    expect([...built.building.values()].flat().some((p) => p.number === 44)).toBe(false);
+  });
+  it('says it in words', () => {
+    expect(builtWords(2)).toBe('2 being built');
+    expect(builtWords(0)).toBe('');
+    expect(builtSentence(built)).toBe('4 changes are being built right now, most in Across Nexus, Tasks and Tickets. Each is a pull request open on GitHub.');
+    expect(builtSentence(buildModel({ ...base, pulls: [PULLS[1]] }))).toBe('1 change is being built right now, most in Tasks. Each is a pull request open on GitHub.');
+    expect(builtSentence(buildModel({ ...base, pulls: [PULLS[3]] }))).toBe('1 change is being built right now. This server cannot say yet which modules they touch.');
+    expect(builtSentence(model)).toBe('Nothing is being built right now: no pull request is open.');
+  });
+  it('writes who and when under a title, in US dates', () => {
+    const [a, b, c, d] = built.open;
+    expect(pullLine(a)).toMatch(/^#41 - Pranshu Pandey - opened \d{2}\/\d{2}\/\d{4}$/);
+    expect(pullLine(b)).toMatch(/^#42 - Sagar Shoundik - opened \d{2}\/\d{2}\/\d{4} - Draft$/);
+    expect(pullLine(c)).toMatch(/ - a release to production$/);
+    expect(pullLine(d)).toBe('#44');
+    expect(pullLine(a, { where: true })).toMatch(/ - Tickets, Tasks, Across Nexus$/);
+  });
+  it('is empty with no server answer', () => {
+    expect(model.open).toEqual([]);
+    expect(model.building.size).toBe(0);
+  });
+});
+
+// Under the Hood (Neil, 12/09/2026: "Server side detail for IT").
+describe('under the hood', () => {
+  it('reads a module\'s server files, tables, jobs and why it is tied', () => {
+    const hood = hoodOf(DETAIL, model.nodes.get('tickets'));
+    expect(hood.kind).toBe('module');
+    expect(hood.routes).toBe(2);
+    expect(hoodSentence(hood)).toBe('2 server files with 2 routes, 2 tables and 1 job.');
+    expect(hood.ties).toEqual([{ key: 'tasks', lines: ['tickets/TicketDrawer.jsx brings in tasks/components.jsx', 'ticket_events.py imports task_events.py', 'Both use task_events'] }]);
+  });
+  it('reads the shell and an outside system, and nothing for the other parts', () => {
+    expect(hoodOf(DETAIL, model.nodes.get(SHELL)).records).toEqual(['nexus_roles']);
+    expect(hoodOf(DETAIL, model.nodes.get('sys:teams'))).toEqual({ kind: 'system', files: ['backend/teams_post.py', 'frontend/src/lib/teamsLinks.js'] });
+    expect(hoodOf(DETAIL, model.nodes.get('sys:intacct'))).toBe(null);
+    expect(hoodOf(DETAIL, model.nodes.get('server'))).toBe(null);
+    expect(hoodOf(DETAIL, model.nodes.get('hr'))).toBe(null);     // a module the server's copy does not have
+    expect(hoodOf(null, model.nodes.get('tickets'))).toBe(null);
+  });
+  it('says where it was read from', () => {
+    expect(hoodStamp(DETAIL)).toBe('Read from server build fedcba9 on 12/09/2026.');
+    expect(hoodStamp({ buildId: 'dev' })).toBe('Read from the code on this computer.');
   });
 });
