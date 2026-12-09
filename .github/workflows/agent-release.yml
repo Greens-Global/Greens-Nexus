@@ -24,11 +24,30 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 jobs:
   build-publish:
+    # Publishes to production and every enrolled PC installs it as SYSTEM, so it
+    # runs only from main (a tag cut from main's history counts: the tag must
+    # point at a commit on main, checked below) and through the "production"
+    # GitHub Environment, which holds the prod secrets and its required reviewers.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/agent-v')
     runs-on: windows-latest
+    environment: production
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Release only from main
+        shell: pwsh
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) { throw "agent releases are built only from commits on main ($env:GITHUB_REF is not)" }
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'

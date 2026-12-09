@@ -29,6 +29,9 @@ on:
       - ".github/workflows/archive-assets.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   # Uploads are idempotent (same name = same bytes), but no point racing.
   group: archive-assets-${{ github.ref }}

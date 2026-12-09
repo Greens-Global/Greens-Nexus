@@ -56,6 +56,39 @@ function Compare-Version($a, $b) {
   return 0
 }
 
+# A bundle may only come from Nexus's own Supabase storage, over https, from the
+# agent-dist bucket the release pipeline uploads to (agent-release.yml).
+function Test-BundleUrl($u) {
+  try { $uri = [Uri]$u } catch { return $false }
+  if (-not $uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or $uri.UserInfo) { return $false }
+  if (-not $uri.IsDefaultPort) { return $false }
+  if ($uri.Host -notmatch '^[a-z0-9]{20}\.supabase\.co$') { return $false }
+  return $uri.AbsolutePath.StartsWith('/storage/v1/object/public/agent-dist/') -and $uri.AbsolutePath -notmatch '\.\.'
+}
+
+# How long one update has been held back by the live-session marker. Kept in the
+# registry - HKLM on a service install, which a standard user cannot write - so
+# the clock cannot be reset by whoever plants the marker.
+$DeferKey = if ($Mode -eq 'service') { 'HKLM:\SOFTWARE\Plugin\Updater' } else { 'HKCU:\Software\Plugin\Updater' }
+$MaxDeferMin = 120
+function Get-DeferState {
+  try {
+    $p = Get-ItemProperty -Path $DeferKey -ErrorAction Stop
+    if ($p.DeferTarget -and $p.DeferSinceMs) { return @{ Target = [string]$p.DeferTarget; SinceMs = [long]$p.DeferSinceMs } }
+  } catch { }
+  return $null
+}
+function Set-DeferState($t, $ms) {
+  try {
+    if (-not (Test-Path $DeferKey)) { New-Item -Path $DeferKey -Force | Out-Null }
+    Set-ItemProperty -Path $DeferKey -Name DeferTarget -Value ([string]$t)
+    Set-ItemProperty -Path $DeferKey -Name DeferSinceMs -Value ([string]$ms)
+  } catch { }
+}
+function Clear-DeferState {
+  try { Remove-ItemProperty -Path $DeferKey -Name DeferTarget, DeferSinceMs -ErrorAction SilentlyContinue } catch { }
+}
+
 # Only one updater at a time (the timer could overlap a slow download).
 $mutex = New-Object System.Threading.Mutex($false, 'Global\PluginUpdater')
 if (-not $mutex.WaitOne(0)) { Log 'another updater run is active; skipping'; return }
@@ -88,14 +121,31 @@ try {
   $bundle = ([string]$m.bundleUrl).Trim()
   if (-not $bundle) { Log 'target set but no bundle URL; skipping'; return }
   $sha = ([string]$m.sha256).Trim()
+  # This task runs as SYSTEM on a service install, so what it downloads runs with
+  # full control of the PC. Never install without a hash, and only from our own
+  # storage over https (the API refuses to publish anything else, too).
+  if ($sha -notmatch '^[0-9a-fA-F]{64}$') { Log "manifest sha256 missing or malformed; refusing to install $target"; return }
+  if (-not (Test-BundleUrl $bundle)) { Log "bundle URL is not https on Nexus storage ($bundle); refusing to install $target"; return }
 
   # ── Don't interrupt a live view / remote-control session ────────────────────
+  # The marker sits in a folder every user can write, so it is only a courtesy:
+  # one target is held back for at most $MaxDeferMin minutes in all, then it
+  # installs anyway - a planted marker cannot postpone an update forever.
+  $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $liveNow = $false
   if (Test-Path $LiveMarker) {
     try {
       $stampMs = [long]((Get-Content -Path $LiveMarker -Raw).Trim())
-      $ageSec = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $stampMs) / 1000
-      if ($ageSec -ge 0 -and $ageSec -lt 180) { Log "live session active; deferring update to $target"; return }
+      $ageSec = ($nowMs - $stampMs) / 1000
+      if ($ageSec -ge 0 -and $ageSec -lt 180) { $liveNow = $true }
     } catch { }
+  }
+  if ($liveNow) {
+    $held = Get-DeferState
+    if (-not $held -or $held.Target -ne $target) { Set-DeferState $target $nowMs; $held = @{ Target = $target; SinceMs = $nowMs } }
+    $heldMin = ($nowMs - [long]$held.SinceMs) / 60000
+    if ($heldMin -ge 0 -and $heldMin -lt $MaxDeferMin) { Log "live session active; deferring update to $target"; return }
+    Log ("live session marker has held {0} for {1:N0} min; updating anyway" -f $target, $heldMin)
   }
 
   Log "update available: $installed -> $target; downloading $bundle"
@@ -107,13 +157,14 @@ try {
   $ProgressPreference = 'SilentlyContinue'
   Invoke-WebRequest -UseBasicParsing -Uri $bundle -OutFile $zip
   $ProgressPreference = $old
-  if ($sha) {
-    $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
-    if ($got -ne $sha.ToUpper()) { Log "sha256 mismatch (got $got, want $sha); aborting"; return }
-    Log 'sha256 verified'
-  } else {
-    Log 'no sha256 in manifest; proceeding without integrity check'
-  }
+  # Verify BEFORE anything is extracted or copied.
+  $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
+  if ($got -ne $sha.ToUpper()) { Log "sha256 mismatch (got $got, want $sha); aborting"; return }
+  Log 'sha256 verified'
+  # TODO(code signing): once a Windows code-signing certificate exists, also
+  # require a valid Authenticode signature from it on the extracted Plugin.exe
+  # (Get-AuthenticodeSignature, Status Valid, pinned signer thumbprint) before
+  # the swap. See desktop-agent/README.md "Code signing".
 
   # ── Extract + locate the new agent root ─────────────────────────────────────
   $ex = Join-Path $stage 'x'
@@ -150,6 +201,7 @@ try {
     Start-Process -FilePath (Join-Path $InstallDir $EXE) -ArgumentList @('--background')
     Log 'relaunched updated agent (per-user)'
   }
+  Clear-DeferState
   Log "update to $target complete"
 }
 catch {

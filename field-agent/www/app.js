@@ -85,6 +85,13 @@ async function api(path, method, body) {
 
 // ── screens ──────────────────────────────────────────────────────────────
 async function route() {
+  // A pairing saved before the address check (or edited by hand) that is not a
+  // Nexus https address is forgotten, so the token is never sent there.
+  if (state.apiBase && !nexusApiBase(state.apiBase)) {
+    state.apiBase = ''; state.token = '';
+    try { await savePair('', ''); } catch { /* storage unavailable */ }
+    alert(BAD_API_MSG);
+  }
   if (!state.apiBase || !state.token) { show('enroll', true); show('consent', false); show('main', false); return; }
   let cfg;
   try { cfg = await api('/timeclock/track/config'); }
@@ -223,9 +230,33 @@ async function stopTracking() {
   if (state.watcherId && bg) { try { await bg.removeWatcher({ id: state.watcherId }); } catch { /* gone */ } state.watcherId = null; }
 }
 // ── pairing / QR scan ──────────────────────────────────────────────────────
+// The device token is sent with every request, so the phone only ever talks to
+// a Nexus API over https: the Azure backends themselves, or the Nexus site's
+// own /api proxy. Anything else (a QR from somewhere else, a typo, plain http)
+// is refused before the token leaves the phone.
+const NEXUS_API_HOSTS = {
+  'greens-nexus-api-ejfxdjcbevfxb2ht.westus2-01.azurewebsites.net': '',      // production
+  'greens-nexus-api-dev-a6fad4brawevg8de.westus2-01.azurewebsites.net': '',  // dev
+  'nexus.greensglobal.com': '/api',
+  'dev.nexus.greensglobal.com': '/api',
+};
+function nexusApiBase(raw) {
+  let u;
+  try { u = new URL(String(raw || '').trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || u.search || u.hash) return null;
+  const host = u.hostname.toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(NEXUS_API_HOSTS, host)) return null;
+  const path = u.pathname.replace(/\/+$/, '');
+  if (path !== NEXUS_API_HOSTS[host]) return null;
+  return 'https://' + host + path;
+}
+const BAD_API_MSG = 'That server address is not a Nexus server. Use the QR from HR → Time → Live map → Enrol phone, or the https address it shows.';
+
 async function pairWith(apiBase, token) {
-  state.apiBase = apiBase.trim().replace(/\/$/, '');
-  state.token = token.trim();
+  const base = nexusApiBase(apiBase);
+  if (!base) { alert(BAD_API_MSG); return; }
+  state.apiBase = base;
+  state.token = String(token || '').trim();
   await savePair(state.apiBase, state.token);
   route();
 }
@@ -239,13 +270,15 @@ async function stopScanning() {
 async function onScanned(raw) {
   await stopScanning();
   if (!raw) return;
+  let data;
   try {
-    const data = JSON.parse(raw);
-    if (!data.api || !data.code) throw new Error('missing fields');
-    await pairWith(data.api, data.code);
+    data = JSON.parse(raw);
+    if (!data || !data.api || !data.code) throw new Error('missing fields');
   } catch {
     alert('That isn’t a Nexus pairing QR. Use the one from HR → Time → Live map → Enrol phone.');
+    return;
   }
+  await pairWith(data.api, data.code);   // refuses (with its own message) a non-Nexus address
 }
 
 // Uses startScan() (device camera + the ML Kit model bundled in the APK) — not

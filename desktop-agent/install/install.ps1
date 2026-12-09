@@ -118,7 +118,9 @@ $stage = Join-Path $env:TEMP ("nexus-agent-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $srcRoot = $null
 try {
-  if ($Source -match '^https?://') {
+  if ($Source -match '^http://') {
+    Die "refusing to download the agent over plain http - use the https address"
+  } elseif ($Source -match '^https://') {
     $zip = Join-Path $stage 'agent.zip'
     Step "Downloading the agent (about 110 MB - this can take a minute)..."
     Info "downloading $Source"
@@ -199,6 +201,29 @@ try {
   } else {
     Info "WARNING: no -Token/-EnrollKey given and none on disk. The agent will run"
     Info "but stay unauthenticated until a token lands at $tokenFile"
+  }
+
+  # ── 4a. Lock the machine-wide token (service install) ─────────────────────
+  # ProgramData inherits a Users-readable ACL, so anyone signed in to the PC
+  # could copy the device identity. On a service install only SYSTEM and
+  # Administrators may open it: the service (SYSTEM) reads it and hands it to
+  # the agent it launches (NEXUS_AGENT_TOKEN), and the SYSTEM updater task
+  # reads it directly. Only done when the bundle's service knows how to hand
+  # it over (the TOKEN_HANDOFF marker ships beside it) - an older service would
+  # start the agent unable to read its token. A per-user install keeps its
+  # token in that user's own %APPDATA%, which is already private to them.
+  if ($mode -eq 'service' -and (Test-Path $tokenFile)) {
+    $handoff = Join-Path $installDir 'resources\service\TOKEN_HANDOFF'
+    if (Test-Path $handoff) {
+      # SIDs, not names, so this works on any Windows language:
+      # S-1-5-18 = SYSTEM, S-1-5-32-544 = Administrators.
+      & icacls.exe $tokenFile /setowner '*S-1-5-32-544' | Out-Null
+      & icacls.exe $tokenFile /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' | Out-Null
+      if ($LASTEXITCODE -ne 0) { Die "could not restrict access to the device token at $tokenFile" }
+      Info "device token locked to SYSTEM + Administrators"
+    } else {
+      Info "NOTE: this bundle's service predates the token handoff; token left readable"
+    }
   }
 
   $agentExe = Join-Path $installDir $EXE

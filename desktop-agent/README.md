@@ -187,6 +187,20 @@ cross-border monitoring with HR/legal for staff outside the US.
 
 - **Code signing**: add a Windows cert (`CSC_LINK`/`win.certificateFile`) and an
   Apple Developer ID + notarization, or installs trip SmartScreen / Gatekeeper.
+  TODO (needs the certificate, which does not exist yet - Neil / Visesh):
+  1. Sign `Plugin.exe` and `NexusMonitorService.exe` in `agent-release.yml`
+     (the cert as a secret of the `production` GitHub Environment only).
+  2. In `install/updater.ps1`, after the sha256 check and before the swap,
+     require `Get-AuthenticodeSignature` on the extracted `Plugin.exe` to be
+     `Valid` with the pinned signer thumbprint (the TODO marks the spot), and
+     the same in `install/install.ps1` before copying a downloaded bundle.
+  Until then the updater's protection is the sha256 from the manifest plus the
+  rule that bundles come only over https from Nexus's own storage (agent-dist).
+- **Device token**: on a service install `install.ps1` locks
+  `ProgramData\Plugin\device-token.txt` to SYSTEM + Administrators; the service
+  reads it and starts the agent with `NEXUS_AGENT_TOKEN` (the agent runs as the
+  signed-in user and cannot open the file itself). `service/TOKEN_HANDOFF`
+  ships in the bundle to say the service does this - keep the two together.
 - **Icons**: drop `build/icon.ico` (256×256) and `build/icon.icns`, then
   uncomment the `icon:` lines in `electron-builder.yml`.
 

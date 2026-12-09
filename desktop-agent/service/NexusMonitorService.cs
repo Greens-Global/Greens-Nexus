@@ -157,7 +157,7 @@ namespace GreensNexus
             var exe = AgentExePath();
             if (exe == null) { Log("agent exe not found", EventLogEntryType.Error); return false; }
 
-            IntPtr userToken = IntPtr.Zero, dupToken = IntPtr.Zero, env = IntPtr.Zero;
+            IntPtr userToken = IntPtr.Zero, dupToken = IntPtr.Zero, env = IntPtr.Zero, owned = IntPtr.Zero;
             try
             {
                 if (!WTSQueryUserToken(session, out userToken)) return false;   // no interactive user yet
@@ -168,6 +168,10 @@ namespace GreensNexus
                 { Log("DuplicateTokenEx failed: " + Marshal.GetLastWin32Error(), EventLogEntryType.Warning); return false; }
 
                 CreateEnvironmentBlock(out env, dupToken, false);
+                // The device token file is SYSTEM + Administrators only (install.ps1),
+                // so the agent - running as the signed-in user - cannot open it. This
+                // service reads it and passes it in the agent's environment instead.
+                owned = WithAgentToken(env);
 
                 var si = new STARTUPINFO();
                 si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
@@ -175,7 +179,8 @@ namespace GreensNexus
                 var pi = new PROCESS_INFORMATION();
                 string cmd = "\"" + exe + "\" --service-managed --background";
                 bool ok = CreateProcessAsUser(dupToken, null, cmd, ref sa, ref sa, false,
-                        CREATE_UNICODE_ENVIRONMENT, env, Path.GetDirectoryName(exe), ref si, out pi);
+                        CREATE_UNICODE_ENVIRONMENT, owned != IntPtr.Zero ? owned : env,
+                        Path.GetDirectoryName(exe), ref si, out pi);
                 if (!ok) { Log("CreateProcessAsUser failed: " + Marshal.GetLastWin32Error(), EventLogEntryType.Warning); return false; }
 
                 pid = (int)pi.dwProcessId;
@@ -187,9 +192,50 @@ namespace GreensNexus
             catch (Exception ex) { Log("launch: " + ex.Message, EventLogEntryType.Warning); return false; }
             finally
             {
+                if (owned != IntPtr.Zero) Marshal.FreeHGlobal(owned);
                 if (env != IntPtr.Zero) DestroyEnvironmentBlock(env);
                 if (dupToken != IntPtr.Zero) CloseHandle(dupToken);
                 if (userToken != IntPtr.Zero) CloseHandle(userToken);
+            }
+        }
+
+        // A copy of the user's environment block with NEXUS_AGENT_TOKEN set to the
+        // machine device token, or IntPtr.Zero when there is no token (the agent
+        // then falls back to its own lookup, as before). The caller frees it with
+        // Marshal.FreeHGlobal. The token is never logged.
+        static IntPtr WithAgentToken(IntPtr env)
+        {
+            try
+            {
+                var file = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    SvcName, "device-token.txt");
+                if (!File.Exists(file)) return IntPtr.Zero;
+                var token = File.ReadAllText(file).Trim();
+                if (token.Length == 0) return IntPtr.Zero;
+
+                var vars = new List<string>();
+                if (env != IntPtr.Zero)
+                {
+                    IntPtr p = env;
+                    while (true)
+                    {
+                        string s = Marshal.PtrToStringUni(p);
+                        if (string.IsNullOrEmpty(s)) break;
+                        if (!s.StartsWith("NEXUS_AGENT_TOKEN=", StringComparison.OrdinalIgnoreCase)) vars.Add(s);
+                        p = IntPtr.Add(p, (s.Length + 1) * 2);
+                    }
+                }
+                vars.Add("NEXUS_AGENT_TOKEN=" + token);
+                vars.Sort(StringComparer.OrdinalIgnoreCase);
+                // Each entry ends in a NUL and the block in one more; StringToHGlobalUni
+                // adds the final one.
+                return Marshal.StringToHGlobalUni(string.Join("\0", vars) + "\0");
+            }
+            catch (Exception ex)
+            {
+                Log("token handoff: " + ex.GetType().Name, EventLogEntryType.Warning);
+                return IntPtr.Zero;
             }
         }
 
