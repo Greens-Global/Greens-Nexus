@@ -84,6 +84,11 @@
 /version.json
   Cache-Control: no-store
   Content-Type: application/json
+# The Nexus Map's data (What's New > Map): written by every build, so a browser
+# asks for it again each time and never draws an older build's map.
+/nexus-map.json
+  Cache-Control: no-cache
+  Content-Type: application/json
 /assets-404.html
   Cache-Control: no-cache
 # The service worker (push + the offline app shell, Neil 11/03/2026): every
