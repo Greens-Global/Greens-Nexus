@@ -64,7 +64,8 @@ describe('General Ledger lines follow the filters (item 31)', () => {
     const r = await runReport(api, resolveConfig({ ...defaultConfig(NOW), report: 'general-ledger' }, NOW));
     expect(r.rows.some((x) => x.kind === 'line')).toBe(true);
     expect(r.rows.find((x) => x.code === '20100' && x.failed)).toBeTruthy();
-    expect(r.notes[0]).toMatch(/^Too many lines for one run - pick an entity or a shorter period\./);
+    expect(r.notes[0].warn).toBe(true);
+    expect(r.notes[0].text).toMatch(/^Too many lines for one run - pick an entity or a shorter period\./);
     // Two accounts listed one line each; the third could not be counted.
     expect(r.summary[0].value).toBe('2+');
   });

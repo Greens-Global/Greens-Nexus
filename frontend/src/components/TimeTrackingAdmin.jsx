@@ -692,9 +692,6 @@ export default function TimeTrackingAdmin({ initialSub = 'coverage', module = fa
           {canTrack && <WorkforceViewBar state={views} />}
         </div>
       )}
-      {embedded && canTrack && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}><WorkforceViewBar state={views} /></div>
-      )}
       <style>{`@keyframes nexusDotPulse {
         0% { box-shadow: 0 0 0 0 currentColor; }
         70% { box-shadow: 0 0 0 5px transparent; }
@@ -702,18 +699,23 @@ export default function TimeTrackingAdmin({ initialSub = 'coverage', module = fa
       }
       @keyframes nexusPresPop { from { opacity: 0; transform: translateY(-6px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
 
-      {/* Sub-tabs so the monitoring screen isn't one long scroll. */}
-      <div className="scroll-tabs" style={{ display: 'flex', gap: 4, marginTop: module ? 18 : 0, marginBottom: 16, borderBottom: '1px solid var(--line)' }}>
+      {/* Sub-tabs so the monitoring screen isn't one long scroll. Embedded (Team), the people
+          picker and New View end the same line instead of standing on a row of their own
+          (Neil, 12/09/2026); they drop under the tabs when the window is too narrow for both. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px 16px', flexWrap: 'wrap', marginTop: module ? 18 : 0, marginBottom: 16 }}>
+      <div className="scroll-tabs" style={{ display: 'flex', gap: 4, flex: '1 1 480px', minWidth: 0, borderBottom: '1px solid var(--line)' }}>
         {tabs.map(t => (
           <button key={t.id} onClick={() => { if (t.id === 'screenshots') setShotReq({ email: '', date: '' }); setSub(t.id); onTab?.(t.id); }}
             style={{ padding: '8px 14px', border: 'none', background: 'none', cursor: 'pointer',
               fontFamily: 'Inter, sans-serif', fontSize: 13, fontWeight: sub === t.id ? 700 : 500,
               color: sub === t.id ? 'hsl(var(--color-green))' : 'var(--muted)',
               borderBottom: sub === t.id ? '2px solid hsl(var(--color-green))' : '2px solid transparent',
-              marginBottom: -1 }}>
+              marginBottom: -1, whiteSpace: 'nowrap' }}>
             {t.label}
           </button>
         ))}
+      </div>
+      {embedded && canTrack && <WorkforceViewBar state={views} />}
       </div>
 
       {sub === 'coverage' && allowed('coverage') && <MonitoringAlertsPanel />}

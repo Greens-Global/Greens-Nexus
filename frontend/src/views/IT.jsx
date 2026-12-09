@@ -132,7 +132,26 @@ function NetworkDashboard() {
   return (
     <div>
       <ModuleTabs tabs={[]} active="" onChange={() => {}} />
-      <div className="view-header" style={view === "overview" ? { justifyContent: "flex-end" } : undefined}>
+      {/* The overview has no title, so Refresh stands at the end of the sites
+          line - the hairline over the sites - instead of on a row of its own
+          above it (12/09/2026). A site keeps its own header below. */}
+      {view === "overview" && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
+          {sites.length > 0 && (
+            <span style={{ fontSize: 13, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+              {`${sites.length} ${sites.length === 1 ? "site" : "sites"}${lastUpdated ? ` - updated ${lastUpdated}` : ""}`}
+            </span>
+          )}
+          <div aria-hidden="true" style={{ flex: "1 1 auto", minWidth: 24, borderTop: "1px solid var(--wk-line, var(--border-color))" }} />
+          {!sites.length && lastUpdated && <span style={{ fontSize: 13, color: "var(--text-muted)", whiteSpace: "nowrap" }}>Updated {lastUpdated}</span>}
+          <button className="secondary-btn" style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+            onClick={() => loadOverview()} disabled={loading}>
+            <RefreshCw style={{ width: 14, height: 14, animation: loading ? "spin 1s linear infinite" : "none" }} />
+            {loading ? "Loading..." : "Refresh"}
+          </button>
+        </div>
+      )}
+      {view === "detail" && <div className="view-header">
         {view === "detail" && <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div className="view-title-group">
             <PageTrail title={currentSite?.name} />
@@ -166,7 +185,7 @@ function NetworkDashboard() {
             {loading ? "Loading..." : "Refresh"}
           </button>
         </div>
-      </div>
+      </div>}
 
       {error && (
         <div style={{ background: "hsla(0,80%,50%,0.08)", border: "1px solid hsla(0,80%,50%,0.25)", color: "hsl(var(--color-red))", borderRadius: 8, padding: "12px 16px", marginBottom: 20, fontSize: "0.875rem" }}>

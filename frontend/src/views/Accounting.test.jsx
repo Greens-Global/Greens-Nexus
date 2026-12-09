@@ -29,7 +29,12 @@ vi.mock('../components/accounting/dashboard/DataTab', () => ({ default: () => <d
 
 import Accounting from './Accounting';
 
-const tabNames = () => screen.getAllByRole('button').map((b) => b.textContent.trim()).filter((t) => t && !/Clear search/.test(t));
+// A tab's own name: the lit dropdown also names the page picked (12/09/2026), which is not part of it.
+const tabNames = () => screen.getAllByRole('button').map((b) => {
+  const c = b.cloneNode(true);
+  c.querySelector('.tab-group-current')?.remove();
+  return c.textContent.trim();
+}).filter((t) => t && !/Clear search/.test(t));
 
 beforeEach(() => { vi.clearAllMocks(); });
 
@@ -63,9 +68,9 @@ describe('Accounting view', () => {
     const onSubChange = vi.fn();
     render(<Accounting activeSub={undefined} onSubChange={onSubChange} />);
     expect(await screen.findByText('overview-tab')).toBeTruthy();
-    // The strip is grouped now (Oct 7): the Dashboard group leads, showing
-    // its own name only (Oct 22: the picked page never widens the bar), and
-    // the Reports group is there for everyone.
+    // The strip is grouped now (Oct 7): the Dashboard group leads (since
+    // 12/09/2026 it names the page picked beside its own name), and the
+    // Reports group is there for everyone.
     expect(tabNames()[0]).toBe('Dashboard');
     expect(tabNames()).toContain('Reports');
     await waitFor(() => expect(onSubChange).toHaveBeenCalledWith('overview'));
@@ -123,14 +128,15 @@ describe('Accounting view', () => {
   });
 
   // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): a screen with no
-  // toolbar of its own keeps the search at the right end of the page line,
-  // never on a row by itself above it (that row pushed the line 46px down).
-  it('keeps the ledger search on the page line when the screen has no toolbar', async () => {
+  // toolbar of its own keeps the search out of a row of its own (it sits in the
+  // page's top padding until a screen's first row offers a slot). 12/09/2026:
+  // no page line under the header - the lit tab names the page.
+  it('keeps the ledger search off a row of its own when the screen has no toolbar', async () => {
     apiMock.getMyAccountingAccess.mockResolvedValue({ limited: false });
     const { container } = render(<Accounting activeSub="cash" onSubChange={() => {}} />);
     await screen.findByText('cash-tab');
     expect(screen.getByRole('button', { name: 'Search the Ledger' }).closest('.acct-line-search')).toBeTruthy();
-    expect(container.querySelector('.acct-page-line').textContent).toBe('DashboardCash');
+    expect(container.querySelector('.acct-page-line')).toBeNull();
   });
 
   // Oct 24 (bundle budget): every screen is fetched the first time it is

@@ -120,6 +120,8 @@ describe('the draw sheet', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(api.setDrawStatus).toHaveBeenCalledWith('d2', { action: 'submit' }));
+    // The sheet stays busy until Submit's check has been seen; a press before then does nothing.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Propose From the Books' }).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Propose From the Books' }));
     await waitFor(() => expect(api.proposeDraw).toHaveBeenCalledWith('d2'));
     fireEvent.click(screen.getByRole('button', { name: 'Export as CSV' }));

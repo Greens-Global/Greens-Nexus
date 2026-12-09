@@ -5,7 +5,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 // off, each facility picks a project that saves on change, the last run is
 // summarized, and only people the server says may edit can change anything.
 
-const api = { getCubbyTaskSettings: vi.fn(), saveCubbyTaskSettings: vi.fn(), runCubbyTaskSync: vi.fn() };
+const api = { getCubbyTaskSettings: vi.fn(), saveCubbyTaskSettings: vi.fn(), runCubbyTaskSync: vi.fn(),
+  getPeopleDirectory: vi.fn() };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
 
 const { default: CubbyTasksSettings } = await import('./CubbyTasksSettings');
@@ -22,6 +23,7 @@ const BASE = {
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
+  api.getPeopleDirectory.mockResolvedValue([{ email: 'miranda@x.com', name: 'Miranda Cole', status: 'active' }]);
 });
 
 describe('Cubby Tasks settings', () => {
@@ -97,5 +99,25 @@ describe('Cubby Tasks settings', () => {
     expect(screen.getByRole('combobox', { name: 'Project for 01 - GS Temecula' }).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /Sync Now/ })).toBeNull();
     expect(screen.getByText(/Only a Super Administrator/)).toBeTruthy();
+  });
+
+  it('a facility store manager saves on change, picked from People (Neil, 12/09/2026)', async () => {
+    api.getCubbyTaskSettings.mockResolvedValue(BASE);
+    api.saveCubbyTaskSettings.mockResolvedValue({ ...BASE, managers: { fac_a: 'miranda@x.com' } });
+    const toastOk = vi.fn();
+    render(<CubbyTasksSettings toastOk={toastOk} />);
+    const pick = await screen.findByRole('combobox', { name: 'Store manager for 01 - GS Temecula' });
+    await waitFor(() => expect(pick.querySelector('option[value="miranda@x.com"]')).toBeTruthy());
+    fireEvent.change(pick, { target: { value: 'miranda@x.com' } });
+    await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ managers: { fac_a: 'miranda@x.com' } }));
+    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('01 - GS Temecula store manager is Miranda Cole'));
+  });
+
+  it('says which facilities have tasks waiting for a store manager', async () => {
+    api.getCubbyTaskSettings.mockResolvedValue({ ...BASE, on: true,
+      lastRun: { at: '2026-12-09T10:00:00Z', status: 'ok', noStoreManager: { fac_b: 3 }, toStoreManager: 2, creatorsFixed: 40 } });
+    render(<CubbyTasksSettings />);
+    expect(await screen.findByText(/Waiting, no store manager picked: 02 - GS Valley \(3\)/)).toBeTruthy();
+    expect(screen.getByText(/40 older tasks now name who made them in Cubby/)).toBeTruthy();
   });
 });

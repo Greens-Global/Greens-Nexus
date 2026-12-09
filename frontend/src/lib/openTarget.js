@@ -1,4 +1,5 @@
 import { setPendingOpen } from './pendingOpen';
+import { saveFacility } from '../operations/facilityChoice';
 
 // Who is looking (RoleContext sets it, Act As included - the same `myEmail`
 // every "mine" derivation keys on). Read only to send a link to my OWN
@@ -17,6 +18,8 @@ export function setOpenTargetViewer(email) { viewerEmail = (email || '').trim().
 export function openNotificationTarget(action) {
   if (!action) return;
   const fire = (name, detail) => setTimeout(() => window.dispatchEvent(new CustomEvent(name, { detail })), 0);
+  // An Operations bell may name its facility (12/09/2026): remembered as openFacility does.
+  if (action.facility && action.view === 'operations') saveFacility(action.facility);
   if (action.taskId) { setPendingOpen('task', action.taskId); fire('nexus:open-task', { taskId: action.taskId }); }
   if (action.ticketId) { setPendingOpen('ticket', action.ticketId); fire('nexus:open-ticket', { ticketId: action.ticketId }); }
   // Tickets to Assign (Oct 26 2026): the desk opens on its Unassigned list.

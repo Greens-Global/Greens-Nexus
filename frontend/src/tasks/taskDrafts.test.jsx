@@ -151,7 +151,9 @@ describe('a comment started in the drawer', () => {
     fireEvent.click(post);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Your comment did not post. Can't reach Nexus right now."));
     expect(getDraft(draftKey('t', 'comment')).text).toBe('<p>Half a thought</p>');
-    expect(screen.getByRole('button', { name: 'Comment' })).not.toBeDisabled();
+    // The button keeps its ring at least 320 ms (ui/LoadingButton.jsx) before
+    // its label rolls back, so wait for the label rather than read it at once.
+    expect(await screen.findByRole('button', { name: 'Comment' })).not.toBeDisabled();
   });
 
   it('a comment that did not post says so and comes back into the box (Comments tab)', async () => {

@@ -3073,7 +3073,8 @@ def create_task(body: TaskCreate, background_tasks: BackgroundTasks,
 
 
 def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict, db: Session,
-                 before_commit=None, check_people: bool = False, quiet: bool = False):
+                 before_commit=None, check_people: bool = False, quiet: bool = False,
+                 created_by: str = ""):
     """create_task's body. `before_commit(task)` runs on the new row just
     before the one commit, so a caller's own writes land in the same
     transaction - a ticket's "Create Task from Ticket" links both sides there,
@@ -3088,9 +3089,17 @@ def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict
     `quiet` (a task an automation rule makes during a task import, Oct 22
     2026): nobody is told - no assignment bell, no "created" email, no
     project-follower notice. The import tells people once for the lot
-    (task_automation.run_after_commit)."""
+    (task_automation.run_after_commit).
+
+    `created_by` (a Cubby task, 12/09/2026): who the task names as its
+    creator when that is not the caller - the person who made it in Cubby,
+    or Cubby itself (cubby@nexus). `user` still passes every permission and
+    company-wall check; the creator is who the row, its "created" history
+    line, its first date and its bells say raised it (Neil: "I don't need
+    hundreds of tasks assigned by Rajesh Kadakia to everyone")."""
     now = now_iso()
     tid = body.id or gen_id()
+    creator = (created_by or user["email"]).strip().lower()
     # No explicit access_level -> inherit the project's (so a task in a
     # restricted project doesn't leak org-wide by default); no project either
     # -> falls back to org, same as before.
@@ -3175,10 +3184,14 @@ def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict
         set_task_assignees(t, kept_a)
         t.follower_emails = kept_f
         dropped_people = gone_a + gone_f
-    # Whoever raised the task follows it - see _follow_as_actor.
-    _follow_as_actor(t, user["email"])
+    if created_by:
+        t.created_by = creator
+    # Whoever raised the task follows it - see _follow_as_actor. A system
+    # creator (cubby@nexus) is nobody to follow anything.
+    if not creator.endswith("@nexus"):
+        _follow_as_actor(t, creator)
     # A date set for somebody else is a target they still have to confirm.
-    task_due.init_due(t, user["email"])
+    task_due.init_due(t, creator)
     db.add(t)
     # link into parent
     if t.parent_task_id:
@@ -3186,7 +3199,7 @@ def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict
         if parent:
             parent.subtask_ids = list(parent.subtask_ids or []) + [tid]
             parent.modified_at = now
-    aid = log_activity(db, type="created", actor_email=user["email"], entity_id=tid,
+    aid = log_activity(db, type="created", actor_email=creator, entity_id=tid,
                        entity_code=t.code, entity_title=t.title, detail="created this task")
     t.activity_ids = [aid]
     note_dropped_people(db, t, dropped_people, user["email"])
@@ -3205,7 +3218,7 @@ def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict
     # Everyone assigned gets told, not just the first - the others would
     # otherwise carry work they were never notified about.
     for who in ([] if quiet else task_assignees(t)):
-        if who != user["email"].lower():
+        if who != creator:
             task_notify(db, kind="task_assigned", for_email=who,
                         title="You Were Assigned a Task",
                         body=f"{t.title}", task_id=tid,
@@ -3219,7 +3232,7 @@ def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict
     db.refresh(t)
     fire_task_event(tid, "created")
     if not quiet:
-        background_tasks.add_task(notify_task_event, tid, "created", user["email"])
+        background_tasks.add_task(notify_task_event, tid, "created", creator)
     task_automation.run_after_commit(db, auto, background_tasks.add_task, notify=not quiet)
     _announce_auto_moves(auto_moves, user["email"], background_tasks.add_task)
     out = task_to_dict(t)

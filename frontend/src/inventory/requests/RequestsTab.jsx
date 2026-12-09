@@ -134,7 +134,7 @@ const ReqRow = memo(function ReqRow({ co, item, queue, now, me, isManager, onOpe
   );
 });
 
-export function RequestsTab({ items = [], checkouts = [], isManager, view, onViewChange, onOpenItem, checkoutsLoading, checkoutsError, refreshCheckouts }) {
+export function RequestsTab({ items = [], checkouts = [], isManager, view, onViewChange, onOpenItem, checkoutsLoading, checkoutsError, refreshCheckouts, toolbarEnd = null }) {
   const { assignments, refreshAssignments } = useAssignments();
   const { myEmail, myName } = useItemsIdentity();
   const actions = useCheckoutActions();
@@ -197,6 +197,7 @@ export function RequestsTab({ items = [], checkouts = [], isManager, view, onVie
             <Megaphone size={14} /> Send Reminders
           </button>
         )}
+        {toolbarEnd}
       </div>
 
       {checkoutsError && !checkouts.length ? <ErrorBanner message="Could not load the requests." onRetry={refreshCheckouts} />

@@ -7,7 +7,7 @@ import { SkeletonBlocks } from '../components/AsyncState';
 import ShiftSchedule from '../components/ShiftSchedule';
 import { hasUnsavedWork, askToLeave } from '../lib/dialogGuard';
 import { canOpenWorkforceAnalytics } from '../lib/workforceAccess';
-import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
+import ModuleTabs from '../components/ModuleTabs';
 
 // Team (Neil, Oct 13 2026; was Shifts, Sep 29): everything about the people
 // you work with. Contact (the Contact Directory, moved out of Support) and
@@ -104,20 +104,17 @@ export default function Shifts({ activeSub, onSubChange }) {
   const toastErr = useCallback((msg) => show(msg, 'error'), [show]);
   // Leaving the Schedule with unshared changes asks first (Neil, Oct 28 2026).
   const goTab = (key) => (key !== tab && hasUnsavedWork() ? askToLeave().then((ok) => ok && onSubChange?.(key)) : onSubChange?.(key));
-  // Where the Contact tab's Manage / Export buttons go: the right end of the tab row.
-  const [toolSlot, setToolSlot] = useState(null);
 
   return (
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
       {/* No page title (Neil, 11/06/2026): the bar names the module and lights
           the tab. The tabs ride the module bar (one page header, 11/05/2026); phones
-          keep the in-page strip. Contact's Manage / Export go to the bar's
-          right end. */}
+          keep the in-page strip. Contact's Manage / Export end the directory's own
+          search line (Neil, 12/09/2026). */}
       <ModuleTabs tabs={tabs.map(([key, label, Icon]) => ({ key, label, Icon, badge: key === 'headcount' ? headcount.waiting : 0 }))}
         active={tab} onChange={goTab} />
-      {tab === 'contact' && <ModuleActions><div ref={setToolSlot} /></ModuleActions>}
 
-      {tab === 'contact' ? <Suspense fallback={<SkeletonBlocks count={4} height={96} />}><Directory embedded toolsTarget={toolSlot} /></Suspense>
+      {tab === 'contact' ? <Suspense fallback={<SkeletonBlocks count={4} height={96} />}><Directory embedded /></Suspense>
         : tab === 'shifts' ? <MyShifts part="team" />
         : tab === 'schedule' ? <ShiftSchedule toastOk={toastOk} toastErr={toastErr} focus={focus} />
         : tab === 'role-checklists' ? <Suspense fallback={<SkeletonBlocks count={3} height={56} />}><RoleChecklists toastOk={toastOk} toastErr={toastErr} /></Suspense>

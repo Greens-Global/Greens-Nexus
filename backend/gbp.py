@@ -425,8 +425,10 @@ REVIEW_SORTS = ("newest", "oldest", "highest", "lowest")
 def list_reviews(db: Session, *, replied: str = "", location_id: str = "", search: str = "",
                  limit: int = 200, offset: int = 0, hide: list | None = None, only: list | None = None,
                  sort: str = "newest", rating: int = 0) -> dict:
-    """`rating` 1-5 lists only reviews with that many stars, and the split's
-    counts follow it (12/09/2026); 0 = every rating.
+    """`rating` 1-5 lists only reviews with that many stars; 0 = every
+    rating. The Unreplied / Replied / All counts follow EVERY filter the
+    list does - the stars and the search words (12/09/2026: "1 Star" and
+    "ashley" listed nothing under tabs that said 23 / 14 / 37).
     Newest first unless `sort` says otherwise (REVIEW_SORTS; anything
     else reads as newest). The order is the server's, across every page -
     never a sort of the loaded page alone. replied = "yes" | "no" | "" (all) - the Replied /
@@ -447,8 +449,10 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
     if search:
         like = "%" + search.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         R = models.MarketingReview
-        q = q.filter(func.lower(R.text).like(like, escape="\\") | func.lower(R.reviewer_name).like(like, escape="\\")
-                     | func.lower(R.reply_text).like(like, escape="\\"))
+        words = (func.lower(R.text).like(like, escape="\\") | func.lower(R.reviewer_name).like(like, escape="\\")
+                 | func.lower(R.reply_text).like(like, escape="\\"))
+        q = q.filter(words)
+        base = base.filter(words)
     if replied == "yes":
         q = q.filter(models.MarketingReview.reply_text != "")
     elif replied == "no":

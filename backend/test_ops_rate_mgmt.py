@@ -1,10 +1,10 @@
 """Operations -> Rate Management (ops_rate_mgmt.py, routers/ops_rates.py):
 the CMA rows built on ops_market.compare, proposed-rate drafts, Mark Entered
 in Cubby (HTTP mocked - the real Cubby is never called), who may do what, and
-the log that is our rate history. Push to Cubby is locked behind the Operations
-switch (ops_cubby_push.py, OFF by default - Oct 21 2026): with it off the fake
-fails the test on any Cubby call that is not a read; a test that turns it on
-lets the fake answer change-rates.
+the log that is our rate history. There is no push route on this screen any
+more (12/09/2026 - every rate push goes through Review & Push, test_ops_cma.py);
+the fake fails the test on any Cubby call that is not a read unless a test
+lets it.
 
 Throwaway SQLite. Run alone: python -m pytest test_ops_rate_mgmt.py
 """
@@ -234,15 +234,34 @@ def _switch(db, on=True):
     ops_cubby_push.save(db, on, {"email": "admin@greensglobal.com", "role": "administrator"})
 
 
-def test_the_push_route_refuses_while_the_switch_is_off(db, cubby_api, monkeypatch):
-    monkeypatch.setenv(ops_cubby_push.WRITE_KEY_ENV, "test-key")      # even with a write key
+def test_there_is_no_push_route_here(db, cubby_api, monkeypatch):
+    """12/09/2026: the old POST /facility-ops/rates/push (no read-back, no
+    check that Cubby still held what the person saw) is gone - every rate
+    push goes through Review & Push (routers/ops_cma.py). Not even a
+    Manager with the switch on, a key and production can reach it."""
+    _switch(db)
+    monkeypatch.setenv(ops_cubby_push.WRITE_KEY_ENV, "test-key")
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: True)
+    cubby_api.writes = True
     c = _client(4, "administrator")
     c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
     r = c.post("/facility-ops/rates/push", json={"facility_id": FAC, "unit_types": ["8' x 10'"], "confirm": True})
-    assert r.status_code == 403 and "turned off" in r.json()["detail"] and "Entered in Cubby" in r.json()["detail"]
-    assert cubby_api.changes() == [] and all(_is_read("https://x/v1/" + p) for p, _ in cubby_api.calls)
+    assert r.status_code in (404, 405)
+    assert not any(getattr(rt, "path", "") == "/facility-ops/rates/push" for rt in ops_rates.router.routes)
+    assert cubby_api.changes() == []
     db.expire_all()
     assert db.query(models.OpsRateDraft).count() == 1 and db.query(models.OpsRatePush).count() == 0
+
+
+def test_the_view_still_says_whether_pushing_is_on_and_who_may(db, cubby_api, monkeypatch):
+    v = _client().get(f"/facility-ops/rates?facility_id={FAC}").json()
+    assert (v["pushOn"], v["pushReady"], v["pushHere"], v["canPush"], v["mayPush"]) == (False, False, False, True, True)
+    _switch(db)
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: True)
+    v = _client().get(f"/facility-ops/rates?facility_id={FAC}").json()
+    assert (v["pushOn"], v["pushReady"], v["pushHere"]) == (True, True, True)
+    sup = _client(2, "supervisor").get(f"/facility-ops/rates?facility_id={FAC}").json()
+    assert sup["canPush"] is False and sup["mayPush"] is False
 
 
 def test_the_write_client_refuses_before_any_http_while_off(db, cubby_api, monkeypatch):
@@ -261,51 +280,14 @@ def test_on_without_a_write_key_is_a_clear_503(db, cubby_api, monkeypatch):
     c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
     v = c.get(f"/facility-ops/rates?facility_id={FAC}").json()
     assert v["pushOn"] is True and v["writeConfigured"] is False and v["pushReady"] is False
-    r = c.post("/facility-ops/rates/push", json={"facility_id": FAC, "unit_types": ["8' x 10'"], "confirm": True})
-    assert r.status_code == 503 and ops_cubby_push.WRITE_KEY_ENV in r.json()["detail"]
+    with pytest.raises(Exception) as e:
+        ops_cubby_push.require_push(db, {"email": "m@greensglobal.com", "level": 3})
+    assert e.value.status_code == 403 and e.value.detail == ops_cubby_push.NOT_HERE   # not production
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: True)
+    with pytest.raises(Exception) as e:
+        ops_cubby_push.require_push(db, {"email": "m@greensglobal.com", "level": 3})
+    assert e.value.status_code == 503 and ops_cubby_push.WRITE_KEY_ENV in e.value.detail
     assert cubby_api.changes() == []
-
-
-def test_push_with_the_switch_on_sends_each_group_audits_it_and_clears_the_draft(db, cubby_api, monkeypatch):
-    _switch(db)
-    monkeypatch.setenv(ops_cubby_push.WRITE_KEY_ENV, "test-key")
-    cubby_api.writes = True
-    c = _client()
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "10' x 20'", "proposed": 200})
-    assert c.post("/facility-ops/rates/push", json={"facility_id": FAC, "unit_types": ["8' x 10'"]}).status_code == 422
-    out = c.post("/facility-ops/rates/push", json={"facility_id": FAC, "unit_types": ["8' x 10'", "10' x 20'"], "confirm": True}).json()
-    assert [r["status"] for r in out["results"]] == ["ok", "ok"]
-    assert cubby_api.changes() == [{"pricingGroupId": "pg_810", "standardRate": 12050, "webRate": 11500},
-                                   {"pricingGroupId": "pg_1020", "standardRate": 20500, "webRate": 20000}]
-    db.expire_all()
-    assert db.query(models.OpsRateDraft).count() == 0
-    p = db.query(models.OpsRatePush).filter(models.OpsRatePush.unit_type == "8' x 10'").one()
-    assert (p.old_set_cents, p.old_sell_cents, p.new_set_cents, p.new_sell_cents) == (11900, 11350, 12050, 11500)
-    assert p.status == "ok" and p.pushed_by == "manager@greensglobal.com"
-    assert out["view"]["pushReady"] is True
-
-
-def test_a_refused_row_keeps_its_draft(db, cubby_api, monkeypatch):
-    _switch(db)
-    monkeypatch.setenv(ops_cubby_push.WRITE_KEY_ENV, "test-key")
-    cubby_api.writes, cubby_api.fail = True, {"pg_810"}
-    c = _client()
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "10' x 20'", "proposed": 200})
-    res = {r["unitType"]: r for r in c.post("/facility-ops/rates/push", json={
-        "facility_id": FAC, "unit_types": ["8' x 10'", "10' x 20'"], "confirm": True}).json()["results"]}
-    assert res["8' x 10'"]["status"] == "failed" and "Access Denied" in res["8' x 10'"]["detail"]
-    assert res["10' x 20'"]["status"] == "ok"
-    db.expire_all()
-    assert [d.unit_type for d in db.query(models.OpsRateDraft).all()] == ["8' x 10'"]
-
-
-def test_supervisors_cannot_push_even_with_the_switch_on(db, cubby_api, monkeypatch):
-    _switch(db)
-    monkeypatch.setenv(ops_cubby_push.WRITE_KEY_ENV, "test-key")
-    r = _client(2, "supervisor").post("/facility-ops/rates/push", json={"facility_id": FAC, "unit_types": ["8' x 10'"], "confirm": True})
-    assert r.status_code == 401 and cubby_api.changes() == []
 
 
 def test_no_endpoint_writes_to_cubby_while_off(db, cubby_api):
@@ -315,7 +297,6 @@ def test_no_endpoint_writes_to_cubby_while_off(db, cubby_api):
     c = _client(4, "administrator")
     assert c.get(f"/facility-ops/rates?facility_id={FAC}").status_code == 200
     assert c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115}).status_code == 200
-    assert c.post("/facility-ops/rates/push", json={"facility_id": FAC, "unit_types": ["8' x 10'"], "confirm": True}).status_code == 403
     assert c.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"]}).status_code == 200
     assert c.get(f"/facility-ops/rates/history?facility_id={FAC}&unit_type=8' x 10'").status_code == 200
     assert cubby_api.calls and all(_is_read("https://x/v1/" + path) for path, _ in cubby_api.calls)

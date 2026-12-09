@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-// Settings > Global Settings > Operations > Push to Cubby (Oct 21 2026): the
-// switch reads from the server, starts off, explains both states, and only
-// people the server says may edit can flip it.
+// Settings > Operations > Push to Cubby (Oct 21 2026): the switch reads from
+// the server, starts off, explains both states, and only people the server
+// says may edit (a Super Administrator - Neil, 12/09/2026) can flip it.
 
 const api = { getOpsSettings: vi.fn(), saveOpsSettings: vi.fn() };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
@@ -11,7 +11,7 @@ vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](
 const { default: OpsSettings } = await import('./OpsSettings');
 const { dialog } = await import('../ui/dialog');
 
-const OFF = { cubbyPushOn: false, writeConfigured: false, writeKeyEnv: 'CUBBY_MANAGER_API_KEY', updatedBy: '', updatedAt: '', history: [], canEdit: true };
+const OFF = { cubbyPushOn: false, writeConfigured: false, writeKeyEnv: 'CUBBY_MANAGER_API_KEY', updatedBy: '', updatedAt: '', history: [], canEdit: true, pushHere: true };
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
@@ -47,7 +47,18 @@ describe('Operations settings', () => {
     api.getOpsSettings.mockResolvedValue({ ...OFF, canEdit: false });
     render(<OpsSettings />);
     expect((await screen.findByRole('switch', { name: 'Push to Cubby' })).disabled).toBe(true);
-    expect(screen.getByText(/Only a Super Administrator, an Administrator or someone with Full access to Operations/)).toBeTruthy();
+    expect(screen.getByText('Only a Super Administrator can change this.')).toBeTruthy();
+  });
+
+  it('says a copy that is not production never pushes, and says nothing on production', async () => {
+    api.getOpsSettings.mockResolvedValue({ ...OFF, pushHere: false });
+    const { unmount } = render(<OpsSettings />);
+    expect(await screen.findByText('This copy of Nexus never pushes to Cubby - only production does.')).toBeTruthy();
+    unmount();
+    api.getOpsSettings.mockResolvedValue(OFF);
+    render(<OpsSettings />);
+    await screen.findByRole('switch', { name: 'Push to Cubby' });
+    expect(screen.queryByTestId('ops-settings-not-here')).toBeNull();
   });
 
   it('shows an error with a retry when it cannot load', async () => {
