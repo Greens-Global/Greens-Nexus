@@ -277,42 +277,62 @@ def _send_sms(phone: str, code: str) -> str:
 # ── challenge lifecycle ──────────────────────────────────────────────────────
 
 def request_code(db: Session, req, party, channel: str) -> dict:
-    """Mint and send a code. Raises rather than persisting anything when the
+    """Mint and send a code. Raises rather than keeping anything when the
     send fails - a challenge nobody could receive is a lockout waiting to
-    happen. Returns {channel, masked, expiresIn, devCode?}."""
+    happen. Commits the claimed row before sending (see below). Returns
+    {channel, masked, expiresIn, devCode?}."""
     channel = (channel or "email").strip().lower()
     allowed = {c["channel"]: c for c in channels_for(party)}
     if channel not in allowed:
         raise HTTPException(400, "That verification method isn't available for this signer.")
 
     now = _now()
-    recent = (db.query(HrSignOtpChallenge)
-              .filter(HrSignOtpChallenge.party_id == party.id,
-                      HrSignOtpChallenge.consumed_at == "")
-              .order_by(HrSignOtpChallenge.created_at.desc()).first())
-    if recent:
-        created = _parse(recent.created_at or "")
-        if created and (now - created).total_seconds() < RESEND_COOLDOWN_SEC:
-            wait = int(RESEND_COOLDOWN_SEC - (now - created).total_seconds()) + 1
-            raise HTTPException(429, f"Please wait {wait} seconds before requesting another code.")
-
     cid = str(uuid.uuid4())
     code = _gen_code()
     target = (party.email or "") if channel == "email" else sentdm.normalize_phone(party.phone or "")
+    # The slot is claimed BEFORE the send (12/09/2026): the cooldown used to be
+    # read first and the row added after, so requests sent at once all passed
+    # it and each sent a code. The row goes in (committed), THEN the cooldown
+    # is read with it in; one that loses the race is refused and taken out,
+    # never sent (two at the very same moment can both be refused).
+    db.add(HrSignOtpChallenge(
+        id=cid, request_id=req.id, party_id=party.id, channel=channel, target=target,
+        code_hash=_hash_code(cid, code), attempts=0, consumed_at="",
+        expires_at=_iso(now + timedelta(seconds=CODE_TTL_SEC)), created_at=_iso(now)))
+    db.commit()
+    near = (db.query(HrSignOtpChallenge)
+            .filter(HrSignOtpChallenge.party_id == party.id, HrSignOtpChallenge.id != cid,
+                    HrSignOtpChallenge.consumed_at == "",
+                    HrSignOtpChallenge.created_at > _iso(now - timedelta(seconds=RESEND_COOLDOWN_SEC)))
+            .order_by(HrSignOtpChallenge.created_at.desc()).first())
+    if near:
+        db.query(HrSignOtpChallenge).filter(HrSignOtpChallenge.id == cid).delete(synchronize_session=False)
+        db.commit()
+        created = _parse(near.created_at or "")
+        left = RESEND_COOLDOWN_SEC - max(0.0, (now - created).total_seconds()) if created else RESEND_COOLDOWN_SEC
+        wait = max(1, min(RESEND_COOLDOWN_SEC, int(left) + 1))
+        raise HTTPException(429, f"Please wait {wait} seconds before requesting another code.")
+
     sender_name = (req.created_by or "").split("@")[0].replace(".", " ").title()
-    dev = (_send_email(target, code, req.title or "your document", sender_name)
-           if channel == "email" else _send_sms(target, code))
+    try:
+        dev = (_send_email(target, code, req.title or "your document", sender_name)
+               if channel == "email" else _send_sms(target, code))
+    except Exception:
+        # Nothing kept when the send fails - a challenge nobody could receive is
+        # a lockout waiting to happen (a dead row would also read as verified:
+        # consumed_at set is what authorizes a signature).
+        db.rollback()
+        db.query(HrSignOtpChallenge).filter(HrSignOtpChallenge.id == cid).delete(synchronize_session=False)
+        db.commit()
+        raise
 
     # Any earlier unspent challenge for this party is void the moment a new one
     # is sent - otherwise a signer who requested three codes could sign with
     # whichever one they liked, and "the code we sent" stops being singular.
     (db.query(HrSignOtpChallenge)
-     .filter(HrSignOtpChallenge.party_id == party.id, HrSignOtpChallenge.consumed_at == "")
+     .filter(HrSignOtpChallenge.party_id == party.id, HrSignOtpChallenge.id != cid,
+             HrSignOtpChallenge.consumed_at == "")
      .update({HrSignOtpChallenge.expires_at: _iso(now)}, synchronize_session=False))
-    db.add(HrSignOtpChallenge(
-        id=cid, request_id=req.id, party_id=party.id, channel=channel, target=target,
-        code_hash=_hash_code(cid, code), attempts=0, consumed_at="",
-        expires_at=_iso(now + timedelta(seconds=CODE_TTL_SEC)), created_at=_iso(now)))
     db.flush()   # autoflush=False: verify_code in the same request must see it
     out = {"channel": channel, "masked": allowed[channel]["masked"], "expiresIn": CODE_TTL_SEC}
     if dev:

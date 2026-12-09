@@ -4627,6 +4627,10 @@ class VaultOtpSession(Base):
     channel    = Column(String, default="")
     expires_at = Column(String, default="", index=True)
     created_at = Column(String, default="")
+    # A hash of the sign-in session that verified the code (12/09/2026): the
+    # window opens reveal/share for THAT session only, never every session of
+    # the same person. '' = no session to bind to (credvault._otp_session_key).
+    session_key = Column(String, default="")
 
 
 class VaultPersonalAuth(Base):

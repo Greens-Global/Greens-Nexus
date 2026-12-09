@@ -280,6 +280,44 @@ class SignCodeTests(_Db):
         self.assertNotIn("135791", kw["subject"])
         self.assertIn("135791", kw["html"])
 
+    def _party(self):
+        return SimpleNamespace(id="party-send", email="s@example.com", phone="")
+
+    def _request(self, party):
+        req = SimpleNamespace(id="req-1", created_by="pat.sender@greensglobal.com", title="Offer Letter")
+        return self._with_db(lambda db: sign_otp.request_code(db, req, party, "email"))
+
+    def test_send_burst_sends_one_code(self):
+        party, sent = self._party(), []
+        with mock.patch.object(sign_otp, "_send_email", side_effect=lambda *a: sent.append(a) or ""):
+            _burst(12, lambda i: self._request(party))
+        self.assertLessEqual(len(sent), 1)
+        rows = self.db.query(models.HrSignOtpChallenge).filter(models.HrSignOtpChallenge.party_id == party.id).count()
+        self.assertEqual(rows, len(sent))      # a refused request leaves no row
+
+    def test_failed_send_keeps_nothing(self):
+        party = self._party()
+        with mock.patch.object(sign_otp, "_send_email", side_effect=HTTPException(502, "down")):
+            with self.assertRaises(HTTPException):
+                self._request(party)
+        self.assertEqual(self.db.query(models.HrSignOtpChallenge).count(), 0)
+        with mock.patch.object(sign_otp, "_send_email", return_value=""):
+            self.assertEqual(self._request(party)["channel"], "email")     # and asking again works at once
+
+    def test_right_code_does_not_commit_the_callers_transaction(self):
+        # Sign Once holds its packet row FOR UPDATE across verify_code: the
+        # success path must leave the commit (and the lock) to the route.
+        cid = self._challenge()
+        db = database.SessionLocal()
+        try:
+            with mock.patch.object(db, "commit", wraps=db.commit) as commit:
+                row = sign_otp.verify_code(db, None, self.party, "246810")
+                self.assertEqual(row.id, cid)
+                commit.assert_not_called()
+            db.commit()
+        finally:
+            db.close()
+
 
 # ── PFS file codes (pfs_access) ───────────────────────────────────────────────
 class PfsCodeTests(_Db):
@@ -323,6 +361,28 @@ class PfsCodeTests(_Db):
         with self.assertRaises(HTTPException) as e:
             self._verify("975310")
         self.assertEqual(e.exception.status_code, 429)
+
+    def test_send_burst_sends_one_code(self):
+        sent = []
+        req = _Req({PA.SESSION_HEADER: "tab-x"})
+        with mock.patch.object(PA, "_deliver_code", side_effect=lambda *a: sent.append(a)):
+            _burst(12, lambda i: self._with_db(lambda db: PA.request_code("pfs-1", req, {"email": STAFF}, db)))
+        self.assertLessEqual(len(sent), 1)
+        self.assertEqual(self.db.query(models.PfsAccessChallenge).count(), len(sent))
+
+    def test_hourly_cap_holds_under_burst(self):
+        old = _iso(datetime.now(timezone.utc) - timedelta(minutes=5))
+        for _ in range(PA.MAX_CODES_PER_HOUR - 1):
+            self.db.add(models.PfsAccessChallenge(id=str(uuid.uuid4()), profile_id="pfs-1", email=STAFF, code_hash="x",
+                                                  attempts=0, created_at=old, expires_at=old, consumed_at="",
+                                                  granted_until="", target=STAFF))
+        self.db.commit()
+        sent = []
+        req = _Req({PA.SESSION_HEADER: "tab-x"})
+        with mock.patch.object(PA, "_deliver_code", side_effect=lambda *a: sent.append(a)):
+            _burst(10, lambda i: self._with_db(lambda db: PA.request_code("pfs-1", req, {"email": STAFF}, db)))
+        self.assertLessEqual(len(sent), 1)
+        self.assertLessEqual(self.db.query(models.PfsAccessChallenge).count(), PA.MAX_CODES_PER_HOUR)
 
     def test_right_code_opens_once(self):
         self._challenge()
@@ -384,6 +444,73 @@ class VaultCodeTests(_Db):
                                                     any_recent=True))
         self.assertEqual(e.exception.status_code, 429)
         self.assertEqual(self.db.query(models.VaultOtpChallenge).filter(models.VaultOtpChallenge.email == key).count(), 1)
+
+
+# ── The reveal / share window belongs to one session (credvault) ─────────────
+class VaultWindowSessionTests(_Db):
+    def setUp(self):
+        super().setUp()
+        self.db.query(models.VaultOtpSession).delete()
+        self.db.query(models.ServerSession).delete()
+        for sid in ("cookie-a", "cookie-b"):
+            self.db.add(models.ServerSession(id=sid, user_email=STAFF))
+        self.db.commit()
+
+    def _as(self, sid="", tok=""):
+        return CV._SESS.set((sid, tok))
+
+    def _open(self):
+        self.db.add(models.VaultOtpSession(
+            id=str(uuid.uuid4()), email=STAFF, purpose="reveal_share", channel="email",
+            expires_at=_iso(datetime.now(timezone.utc) + timedelta(minutes=5)), created_at=_iso(),
+            session_key=CV._otp_session_key(self.db, STAFF)))
+        self.db.commit()
+
+    def _admitted(self):
+        try:
+            CV.require_vault_otp({"email": STAFF}, self.db)
+            return True
+        except HTTPException:
+            return False
+
+    def test_a_code_opens_only_the_session_that_verified_it(self):
+        t = self._as("cookie-a")
+        self._open()
+        self.assertTrue(self._admitted())
+        CV._SESS.reset(t)
+        t = self._as("cookie-b")
+        self.assertFalse(self._admitted())          # another (say, stolen) session of the same person
+        CV._SESS.reset(t)
+
+    def test_a_cookie_that_is_not_theirs_binds_nothing(self):
+        self.db.add(models.ServerSession(id="cookie-other", user_email="someone.else@greensglobal.com"))
+        self.db.commit()
+        t = self._as("cookie-other")
+        self.assertEqual(CV._otp_session_key(self.db, STAFF), "")
+        CV._SESS.reset(t)
+
+    def test_a_window_from_before_asks_a_signed_in_session_once(self):
+        t = self._as("")
+        self._open()                                 # the old shape: no session key
+        self.assertTrue(self._admitted())            # a caller with no session to bind to: as before
+        CV._SESS.reset(t)
+        t = self._as("cookie-a")
+        self.assertFalse(self._admitted())           # one more code, nobody locked out
+        CV._SESS.reset(t)
+
+    def test_bearer_binds_to_its_session_claim(self):
+        import jwt
+        one = jwt.encode({"iss": "https://login.example/t", "sid": "s-1"}, "k" * 32, algorithm="HS256")
+        two = jwt.encode({"iss": "https://login.example/t", "sid": "s-2"}, "k" * 32, algorithm="HS256")
+        sid, tok = CV._session_parts(_Req({"authorization": f"Bearer {one}"}))
+        self.assertEqual((sid, tok), ("", "https://login.example/t|s-1"))
+        t = self._as("", tok)
+        self._open()
+        self.assertTrue(self._admitted())
+        CV._SESS.reset(t)
+        t = self._as("", CV._session_parts(_Req({"authorization": f"Bearer {two}"}))[1])
+        self.assertFalse(self._admitted())
+        CV._SESS.reset(t)
 
 
 # ── Personal Vault password (credvault /personal/lock/verify) ─────────────────

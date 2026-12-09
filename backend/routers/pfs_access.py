@@ -387,26 +387,50 @@ def request_code(file_id: str, request: Request, user: dict = Depends(_read), db
     p = _profile(db, file_id)
     email = user["email"].lower()
     now = _now()
-    mine = db.query(models.PfsAccessChallenge).filter(models.PfsAccessChallenge.email == email, models.PfsAccessChallenge.code_hash != "")
-    last = mine.order_by(models.PfsAccessChallenge.created_at.desc()).first()
-    if last and (created := _parse(last.created_at)) and (now - created).total_seconds() < RESEND_COOLDOWN_SEC:
-        wait = int(RESEND_COOLDOWN_SEC - (now - created).total_seconds()) + 1
-        raise HTTPException(status_code=429, detail=f"Please wait {wait} seconds before asking for another code.")
-    if mine.filter(models.PfsAccessChallenge.created_at > _iso(now - timedelta(hours=1))).count() >= MAX_CODES_PER_HOUR:
+    C = models.PfsAccessChallenge
+    mine = db.query(C).filter(C.email == email, C.code_hash != "")
+    if mine.filter(C.created_at > _iso(now - timedelta(hours=1))).count() >= MAX_CODES_PER_HOUR:
         raise HTTPException(status_code=429, detail="Too many codes this hour. Try again later.")
 
     cid = str(uuid.uuid4())
     code = f"{secrets.randbelow(1_000_000):06d}"
-    _deliver_code(email, code, p.name)
-    # A new code voids every unused one for this file: "the code we sent" is one code.
-    (db.query(models.PfsAccessChallenge)
-     .filter(models.PfsAccessChallenge.email == email, models.PfsAccessChallenge.profile_id == file_id,
-             models.PfsAccessChallenge.consumed_at == "")
-     .update({models.PfsAccessChallenge.expires_at: _iso(now)}, synchronize_session=False))
-    db.add(models.PfsAccessChallenge(
+    # The slot is claimed BEFORE the send (12/09/2026): the cooldown and the
+    # hourly cap used to be read first and the row added after, so requests
+    # sent at once all passed and each emailed a code. The row goes in
+    # (committed), THEN both are read with it in; one that loses the race is
+    # refused and taken out, never sent (two at the very same moment can both
+    # be refused).
+    db.add(C(
         id=cid, profile_id=file_id, email=email, session_hash=session_hash(request), code_hash=_hash_code(cid, code),
         attempts=0, created_at=_iso(now), expires_at=_iso(now + timedelta(seconds=CODE_TTL_SEC)), consumed_at="",
         granted_until="", target=email))
+    db.commit()
+    refuse = ""
+    if mine.filter(C.created_at > _iso(now - timedelta(hours=1))).count() > MAX_CODES_PER_HOUR:
+        refuse = "Too many codes this hour. Try again later."
+    else:
+        near = (mine.filter(C.id != cid, C.created_at > _iso(now - timedelta(seconds=RESEND_COOLDOWN_SEC)))
+                .order_by(C.created_at.desc()).first())
+        if near:
+            created = _parse(near.created_at)
+            left = RESEND_COOLDOWN_SEC - max(0.0, (now - created).total_seconds()) if created else RESEND_COOLDOWN_SEC
+            refuse = f"Please wait {max(1, min(RESEND_COOLDOWN_SEC, int(left) + 1))} seconds before asking for another code."
+    if refuse:
+        db.query(C).filter(C.id == cid).delete(synchronize_session=False)
+        db.commit()
+        raise HTTPException(status_code=429, detail=refuse)
+    try:
+        _deliver_code(email, code, p.name)
+    except Exception:
+        # Nothing kept when the mail fails, as before: the person may ask again.
+        db.rollback()
+        db.query(C).filter(C.id == cid).delete(synchronize_session=False)
+        db.commit()
+        raise
+    # A new code voids every unused one for this file: "the code we sent" is one code.
+    (db.query(C)
+     .filter(C.email == email, C.profile_id == file_id, C.id != cid, C.consumed_at == "")
+     .update({C.expires_at: _iso(now)}, synchronize_session=False))
     log(db, file_id, email, "otp_sent", _ip(request), {"to": mask_email(email)})
     db.commit()
     return {"sentTo": mask_email(email), "expiresIn": CODE_TTL_SEC}

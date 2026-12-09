@@ -65,6 +65,64 @@ async def _remember_request(request: Request) -> None:
     if not ip:
         ip = request.client.host if request.client else ""
     _REQ.set((ip or "", (request.headers.get("user-agent") or "")[:200]))
+    _SESS.set(_session_parts(request))
+
+
+# Which sign-in session is calling (12/09/2026): a verified code opens
+# reveal/share for THAT session only (`_otp_session_key`), never for every
+# session of the same person - a stolen one included. Read here without the
+# database (this runs on the event loop); checked against it in the route.
+_SESS: ContextVar = ContextVar("credvault_sess", default=("", ""))
+
+
+def _session_parts(request: Request) -> tuple:
+    """(BFF cookie id, the Bearer token's session claim) - either may be ''."""
+    sid = ""
+    try:
+        import bff_session
+        if bff_session.configured():
+            sid = (request.cookies.get(bff_session.SESSION_COOKIE) or "")[:512]
+    except Exception:   # noqa: BLE001 - no cookie to bind to
+        sid = ""
+    tok = ""
+    bearer = request.headers.get("authorization") or ""
+    if bearer.startswith("Bearer "):
+        try:
+            import jwt as _jwt
+            # The signature was already checked by auth.get_current_user;
+            # only the session claim is read here.
+            c = _jwt.decode(bearer[7:].strip(), options={"verify_signature": False})
+            v = c.get("sid") or c.get("uti") or c.get("jti") or ""
+            tok = f"{c.get('iss', '')}|{v}" if v else ""
+        except Exception:   # noqa: BLE001 - no claim to bind to
+            tok = ""
+    return sid, tok
+
+
+def _otp_session_key(db: Session, email: str) -> str:
+    """A hash of the session a code window belongs to: the BFF cookie when it
+    is a live session of this person (what hosted sites sign in with), else
+    the Bearer token's sid / uti / jti, else '' (no session to bind to - the
+    window then reads as before, by person). A window is honored only for the
+    SAME key, so a window opened before this change ('') asks a signed-in
+    session for one more code; nobody is locked out."""
+    sid, tok = _SESS.get()
+    if sid and (db.query(models.ServerSession.id)
+                .filter(models.ServerSession.id == sid,
+                        func.lower(models.ServerSession.user_email) == (email or "").lower()).first()):
+        return hashlib.sha256(f"vault-otp:bff:{sid}".encode()).hexdigest()
+    if tok:
+        return hashlib.sha256(f"vault-otp:tok:{tok}".encode()).hexdigest()
+    return ""
+
+
+def _otp_window(db: Session, email: str):
+    """The caller's live reveal/share window for THIS session, or None."""
+    return (db.query(models.VaultOtpSession)
+            .filter(models.VaultOtpSession.email == email, models.VaultOtpSession.purpose == "reveal_share",
+                    models.VaultOtpSession.session_key == _otp_session_key(db, email),
+                    models.VaultOtpSession.expires_at > _now())
+            .order_by(models.VaultOtpSession.expires_at.desc()).first())
 
 
 def _not_acting(user: dict = Depends(get_current_user)) -> None:
@@ -539,10 +597,7 @@ def require_vault_otp(user: dict = Depends(get_current_user), db: Session = Depe
     """Dependency: admit the request only if the caller holds an unexpired,
     verified SMS/Email OTP session. Gates company credential reveal/share -
     the CredVault-native replacement for step-up MFA on those actions."""
-    row = (db.query(models.VaultOtpSession)
-           .filter(models.VaultOtpSession.email == user["email"], models.VaultOtpSession.purpose == "reveal_share",
-                   models.VaultOtpSession.expires_at > _now())
-           .order_by(models.VaultOtpSession.expires_at.desc()).first())
+    row = _otp_window(db, user["email"])
     if row:
         return user
     raise HTTPException(status_code=403, detail={
@@ -2077,10 +2132,7 @@ def otp_status(user: dict = Depends(get_current_user), db: Session = Depends(get
     """Is my identity check still good, and until when - the header's
     "Verified until 2:45 PM" chip, so nobody wonders whether the next reveal
     will ask for a code."""
-    row = (db.query(models.VaultOtpSession)
-           .filter(models.VaultOtpSession.email == user["email"], models.VaultOtpSession.purpose == "reveal_share",
-                   models.VaultOtpSession.expires_at > _now())
-           .order_by(models.VaultOtpSession.expires_at.desc()).first())
+    row = _otp_window(db, user["email"])
     return {"verified": bool(row), "until": _ms(row.expires_at) if row else None,
             "windowSec": _otp_ttl(db)}
 
@@ -2098,7 +2150,7 @@ def otp_verify(body: OtpVerifyIn, user: dict = Depends(get_current_user), db: Se
     sess = models.VaultOtpSession(
         id=str(uuid.uuid4()), email=user["email"], purpose=ch.purpose, channel=ch.channel,
         expires_at=(datetime.now(timezone.utc) + timedelta(seconds=ttl)).isoformat(),
-        created_at=_now(),
+        created_at=_now(), session_key=_otp_session_key(db, user["email"]),
     )
     db.add(sess)
     db.commit()
