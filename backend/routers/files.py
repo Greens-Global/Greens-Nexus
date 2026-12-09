@@ -24,6 +24,19 @@ costs 40 storage calls once, not on every render.
 Only the buckets listed in PROTECTED_BUCKETS are served, and only paths under
 them: this is not a general storage proxy. Avatars and logos stay public on
 purpose (they are shown to everyone and embedded in email).
+
+A signed-in person holding a URL is not enough for every bucket (12/09/2026):
+where the owning module's rule is clear, the file opens only for someone that
+rule lets read the record naming it (`_may_open`), else 404 -
+
+  ir-documents            Investor Relations' GP read gate (require_ir_view),
+                          or an investor's own portal documents by the
+                          portal's rule (a deal they are scoped to and in,
+                          a fund-wide document or one addressed to them).
+  task-files/incidents/   a Corrective Action case naming the file (evidence
+                          or the signed copy), by hr_incidents.Reach.
+
+Every other bucket and prefix still opens for any signed-in caller.
 """
 import os
 import threading
@@ -33,8 +46,10 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
 
 from auth import get_current_user
+from database import get_db
 
 router = APIRouter(prefix="/files", tags=["Files"])
 
@@ -127,15 +142,81 @@ def fetchable_url(u: str) -> str:
     return _sign(*parsed)
 
 
+def _naming(db: Session, column, bucket: str, path: str) -> list:
+    """The rows whose `column` holds this object's URL (any host spelling of
+    the canonical public URL; a query string ignored)."""
+    tail = f"/{bucket}/{path}"
+    rows = db.query(column.class_).filter(column.contains(tail, autoescape=True)).limit(200).all()
+    return [r for r in rows
+            if (getattr(r, column.key) or "").split("?", 1)[0].split("#", 1)[0].endswith(tail)]
+
+
+def _ir_may_open(db: Session, user: dict, path: str) -> bool:
+    from routers import investor_relations as ir
+    try:
+        ir.require_ir_view(user=user, db=db)
+        return True                        # GP staff: every IR document, as the IR screens
+    except HTTPException:
+        pass
+    # The investor portal: a document the portal's deal page lists for them.
+    try:
+        ir.require_ir_portal(user=user, db=db)
+    except HTTPException:
+        return False
+    import models
+    docs = _naming(db, models.IrDocument.file_url, "ir-documents", path)
+    if not docs:
+        return False
+    investor = ir._my_investor_record(user, db)
+    if investor is None:
+        return False
+    funds = ir._my_visible_fund_ids(user, db)
+    for d in docs:
+        if funds is not None and d.fund_id not in funds:
+            continue
+        if (d.investor_id or "") not in ("", investor.id):
+            continue
+        if (db.query(models.IrCommitment.id)
+                .filter(models.IrCommitment.investor_id == investor.id,
+                        models.IrCommitment.fund_id == d.fund_id).first()):
+            return True
+    return False
+
+
+def _incident_may_open(db: Session, user: dict, path: str) -> bool:
+    import hr_incidents
+    import models
+    ids = {r.incident_id for r in _naming(db, models.HrIncidentEvidence.file_url, "task-files", path)}
+    ids |= {r.incident_id for r in _naming(db, models.HrCorrectiveNotice.signed_copy_url, "task-files", path)}
+    for iid in ids:
+        inc = db.get(models.HrIncident, iid)
+        if inc is not None and hr_incidents.Reach(db, user, inc).any:
+            return True
+    return False
+
+
+def _may_open(db: Session, user: dict, bucket: str, path: str) -> bool:
+    """The owning module's read rule, where there is a clear one (see the
+    module docstring); True for everything else."""
+    if bucket == "ir-documents":
+        return _ir_may_open(db, user, path)
+    if bucket == "task-files" and path.startswith("incidents/"):
+        return _incident_may_open(db, user, path)
+    return True
+
+
 @router.get("/view")
 def view_file(u: str = Query(..., max_length=1000), download: int = 0,
-              user: dict = Depends(get_current_user)):
+              user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     parsed = parse_public_url(u)
     if not parsed:
         raise HTTPException(400, "Not a Nexus evidence file")
+    bucket, path = parsed
+    # 404, never 403: a file the caller may not open does not admit it exists.
+    if not _may_open(db, user, bucket, path):
+        raise HTTPException(404, "File not found")
     if not _SERVICE_KEY:
         raise HTTPException(503, "File viewing is not configured on this deployment (SUPABASE_SERVICE_KEY)")
-    bucket, path = parsed
     url = _sign(bucket, path)
     if download:
         url += ("&" if "?" in url else "?") + "download"

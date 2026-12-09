@@ -32,7 +32,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form, Header, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional, List
@@ -452,11 +452,13 @@ def _strip_port(addr: str) -> str:
 
 
 def _client_meta(request: Optional[Request]) -> tuple:
-    """(ip, user_agent) - x-forwarded-for first (Azure sits behind a proxy)."""
+    """(ip, user_agent). The address is client_ip's (12/09/2026): the FIRST
+    x-forwarded-for hop is whatever the caller typed, so an audit trail or a
+    certificate built on it recorded an address of the signer's choosing."""
     if request is None:
         return "", ""
-    fwd = request.headers.get("x-forwarded-for", "")
-    ip = _strip_port(fwd.split(",")[0] if fwd else (request.client.host if request.client else ""))
+    import client_ip
+    ip = _strip_port(client_ip.client_ip(request) or "")
     return ip, request.headers.get("user-agent", "")[:300]
 
 
@@ -1553,13 +1555,30 @@ def _note_final_view(db: Session, req: HrSignRequest, actor: str, party_id: str 
          party_id=party_id, ip=ip, user_agent=user_agent)
 
 
-def _clean_attachments(attachments: Optional[list]) -> list:
+_TEMPLATE_FILES = "esign/templates/"
+
+
+def _template_file_ok(path) -> bool:
+    """A template attachment's path: a plain key under esign/templates/,
+    where /templates/attachments puts every upload. Any other key (another
+    envelope's sealed PDF, '..') would be fetched with the service key and
+    sent or shown to whoever asked (12/09/2026)."""
+    import storage_paths
+    return isinstance(path, str) and storage_paths.safe_object_path(path, _TEMPLATE_FILES)
+
+
+def _clean_attachments(attachments: Optional[list], keep: Optional[list] = None) -> list:
     """Template attachments carry field boxes that are frozen verbatim onto
-    envelopes at send - validate them with the same rules as PDF sends."""
+    envelopes at send - validate them with the same rules as PDF sends. A
+    path is one the upload route made, or one this template already holds
+    (`keep`, the saved attachments)."""
+    kept = {a.get("path") for a in (keep or []) if isinstance(a, dict)}
     out = []
     for a in attachments or []:
         if not isinstance(a, dict) or not a.get("path"):
             continue
+        if a.get("path") not in kept and not _template_file_ok(a.get("path")):
+            raise HTTPException(400, "That attachment was not uploaded to Nexus Sign")
         a["fields"] = _clean_fields(a.get("fields") or [], allow_merge=True)
         out.append(_clean_form_kind(a))
     return out
@@ -1629,7 +1648,7 @@ def update_template(tid: str, body: TemplateIn, user: dict = Depends(require_sen
     if body.roles is not None:
         row.roles = body.roles
     if body.attachments is not None:
-        row.attachments = _clean_attachments(body.attachments)
+        row.attachments = _clean_attachments(body.attachments, keep=row.attachments or [])
     if body.egnyte_folder is not None:
         row.egnyte_folder = body.egnyte_folder.strip()
     row.status = body.status or row.status
@@ -1771,7 +1790,9 @@ def upload_template_attachment(file: UploadFile = File(...), user: dict = Depend
 @router.get("/templates/attachment-url")
 def template_attachment_url(path: str, user: dict = Depends(require_sender_read)):
     """Short-lived signed URL to render an attached PDF in the field placer."""
-    if not path.startswith("esign/"):
+    # Only a template's own file (12/09/2026): "esign/" alone also named
+    # every envelope's sealed PDF, and '..' walked out of it.
+    if not _template_file_ok(path):
         raise HTTPException(400, "Invalid attachment path")
     resp = _storage_signed_url(_DOC_BUCKET, path)
     if not resp.is_success:
@@ -2865,7 +2886,15 @@ def _require_manage(db: Session, req: HrSignRequest, user: dict) -> None:
     reminded, held, its signing link copied) only by HR for the review's
     company (performance.hr_for) - never by the employee it is about; the
     managers in the chain may only view it. Every other envelope keeps
-    _require_view."""
+    _require_view.
+
+    A Files (documents) Editor / Full holder admitted without People opens
+    only the envelopes they sent (11/12/2026) - and so changes only those:
+    remind, void, correct a party and copy a signing link answer 404 for
+    anyone else's (12/09/2026), as get_request does."""
+    if (req is not None and _files_only(user, db)
+            and (req.created_by or "").strip().lower() != (user.get("email") or "").strip().lower()):
+        raise HTTPException(404, "Request not found")
     _require_view(db, req, user)
     if req is not None and (getattr(req, "link_kind", "") or "") == "perf_review":
         import models as _m
@@ -2908,8 +2937,8 @@ def correct_party(rid: str, pid: str, body: PartyFix, request: Request,
                                          HrSignParty.request_id == rid).first()
     if not req or not party:
         raise HTTPException(404, "Not found")
+    _require_manage(db, req, user)      # 404 for an envelope not theirs, before anything else
     _require_pay_access(db, req, user)
-    _require_manage(db, req, user)
     _check_expiry(db, req)
     if req.status != "pending":
         raise HTTPException(409, f"Request is {req.status}")
@@ -2951,8 +2980,8 @@ def party_link(rid: str, pid: str, user: dict = Depends(require_sender),
                                          HrSignParty.request_id == rid).first()
     if not req or not party:
         raise HTTPException(404, "Not found")
+    _require_manage(db, req, user)      # 404 for an envelope not theirs, before anything else
     _require_pay_access(db, req, user)
-    _require_manage(db, req, user)
     if party.kind != "external":
         raise HTTPException(400, "Teammates sign inside Nexus - there is no external link")
     if req.status != "pending":
@@ -3942,6 +3971,12 @@ def _check_access_code(db: Session, req: HrSignRequest, party: HrSignParty,
     expected = (party.access_code or "").strip()
     if not expected:
         return True
+    # One try at a time per party (12/09/2026): the count below and the
+    # compare must not run side by side, or a burst of parallel tries all read
+    # "under the limit" before any of them logs its failure. The row lock is
+    # held until this request's transaction ends (the failure path commits
+    # right away); only a party WITH a code gets here.
+    db.query(HrSignParty.id).filter(HrSignParty.id == party.id).with_for_update().first()
     # A NEW code or a rotated token (email change) makes old brute-force attempts
     # moot, so it resets the lockout. A cosmetic fix (name-only) must NOT - it
     # leaves the credential unchanged. correct_party logs 'code_reset' only when
@@ -3962,7 +3997,7 @@ def _check_access_code(db: Session, req: HrSignRequest, party: HrSignParty,
     if hmac.compare_digest(expected.encode(), (code or "").strip().encode()):
         return True
     if (code or "").strip():                   # typed something wrong - audit it
-        party.failed_auth_count = (party.failed_auth_count or 0) + 1
+        party.failed_auth_count = func.coalesce(HrSignParty.failed_auth_count, 0) + 1
         ip, ua = _client_meta(request)
         _log(db, req.id, "code_failed", f"{party.name} entered a wrong access code",
              party_id=party.id, ip=ip, user_agent=ua)
@@ -4243,7 +4278,9 @@ def _apply_upload(db: Session, req: HrSignRequest, party: HrSignParty,
     if sign_otp.verified_challenge(db, party) is None:
         raise HTTPException(403, "Verify the one-time code sent to you before attaching files.")
 
-    blob = upload.file.read()
+    # At most one byte past the cap (12/09/2026): a public route never holds
+    # a file of any size in memory just to say it is too large.
+    blob = upload.file.read(sign_uploads.MAX_BYTES + 1)
     row = sign_uploads.store(db, req, party, field_id, upload.filename or "attachment", blob,
                              lambda path, content, ctype:
                                  _storage_put(_DOC_BUCKET, path, content, ctype).is_success,
@@ -4315,7 +4352,7 @@ def record_in_person(db: Session, req: HrSignRequest, party: HrSignParty, upload
 
 def _record_paper(db: Session, req: HrSignRequest, party: HrSignParty, upload: UploadFile,
                   ip: str, ua: str, *, how: str, check: str) -> dict:
-    blob = upload.file.read()
+    blob = upload.file.read(sign_uploads.MAX_BYTES + 1)   # past the cap = refused by check
     clean, ctype = sign_uploads.check(upload.filename or "signed.pdf", blob)
     path = f"esign/{req.id}/paper/{party.id}-{uuid.uuid4()}-{clean}"
     if not _storage_put(_DOC_BUCKET, path, blob, ctype).is_success:

@@ -1110,8 +1110,11 @@ def upload_request_attachment(file: UploadFile = File(...),
     import re as _re
     safe = _re.sub(r"[^a-zA-Z0-9._-]", "_", file.filename or "document")
     path = f"self-requests/{user['email'].lower()}/{uuid.uuid4()}-{safe}"
-    resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/{_DOC_BUCKET}/{path}",
-                      headers={**_storage_headers(), "Content-Type": file.content_type or "application/octet-stream"},
+    import storage_paths
+    # Stored under the type the BYTES are (a PDF or a photo), never the one
+    # the client named - anything else is a download.
+    resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/{_DOC_BUCKET}/{storage_paths.quoted(path)}",
+                      headers={**_storage_headers(), "Content-Type": storage_paths.sniff_upload_type(data)},
                       content=data, timeout=60)
     if not resp.is_success:
         raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
