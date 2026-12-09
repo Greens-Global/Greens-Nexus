@@ -929,6 +929,65 @@ keep the diff minimal.
   Actions" list. The 11/17 look applies: sentences, not tiles; `.mktg-card`
   is a top hairline, never a box.
 
+- **The Nexus Map (Neil, 12/09/2026, plan
+  https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
+  `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of
+  Nexus that draws itself: every build reads the code (`read.mjs`: the screens
+  `App.jsx` routes to, who imports what, the addresses in `api.js`, the
+  server's routes, tables and Automations jobs - rules, NO AI) and writes
+  `/nexus-map.json` (`plugin.mjs`, in `vite.config.js`), so dev redraws on
+  every merge, production on every release and a pull request's preview shows
+  its own. The screen joins that file with the left menu (`Sidebar` NAV - the
+  map's names and headings are the menu's), What's New's place list
+  (`lib/changelogPlaces.js`) and the updates the page already holds (Changed
+  Lately) - never a second sitemap, never a hand-kept drawing, never a stored
+  coordinate (`layout.js` works every place out from the width). The file is
+  PUBLIC (it ships with the site): module keys, counts, plain names of outside
+  systems and Automations job labels only - never a table name, a server
+  address or a server file name (`reader.test.js` fails one). Kept by hand,
+  and only these: one plain sentence per module (`nexusMap/about.js` - a new
+  left-menu module with none fails the test, so it gets its sentence in the
+  PR that adds it) and the reader's small tables (`config.mjs`: which folder
+  or server file family is whose, which view folds into which module, the
+  outside systems and where the code reaches them, `JOB_HOMES`). A reader that
+  throws never fails a build (the tab says the map is not here). Not for an
+  outside guest (it names every module). Open <Module> shows only for someone
+  the left menu would let in. The 11/17 look: a circle, a name and one quiet
+  line; hairlines under headings; a dimmed node is dimmed by COLOR, never
+  opacity (it must still hide the lines behind it).
+  Three more, each Neil's call (12/09/2026: "Add open pull requests to the
+  map / Server side detail for IT / And a map note posted on each pull").
+  **Being Built** is a third view beside Connections and Changed Lately: the
+  modules with a pull request open on GitHub, in the live accent (work in
+  progress), each row a link to the pull request. `GET /nexus-map/pulls`
+  (`backend/nexus_map.py`) reads GitHub with the token What's New already
+  uses (`changelog_prs`) - never a second token or setting - one list call
+  every two minutes per worker and a pull request's files once per head
+  commit; no token = `enabled: false` and the view is simply not offered,
+  never an error. For everyone inside the company (titles, author names, the
+  link), never an outside guest, never an email address. **Under the Hood**
+  is the IT team's section on a picked module or outside system: its server
+  files and their routes, tables, jobs, screen folders and the evidence
+  behind each line. It is the reader's PRIVATE output
+  (`scripts/nexus-map/detail.mjs`), written into the server's own package
+  by both API deploy workflows (`backend/nexus_map_detail.json`, gitignored,
+  `continue-on-error` - a reader that throws never fails a deploy) and
+  handed out by `GET /nexus-map/detail` only to an Administrator and above
+  or a Build Mode grant holder (`nexus_map.may_see_detail`). The public file
+  still never carries any of it, and it is never committed. A server shipped
+  without the file shows no section. **The map note** is ONE comment on each
+  pull request into `dev` or `main` (`.github/workflows/nexus-map-note.yml`,
+  `scripts/nexus-map/note.mjs`): the modules the pull request touches and
+  what would change on the map (a module, a connection, an outside system,
+  routes, kinds of records, jobs), rewritten in place on every push and found
+  by its `<!-- nexus-map-note -->` mark. It is a note, never a required
+  check, and its token is given only to the posting step. Which module a
+  FILE belongs to is ONE rule in two languages - `scripts/nexus-map/homes.mjs`
+  `homeOf` and `nexus_map.home_of` - and both run
+  `backend/nexus_map_home_cases.json`: change the rule, add the case, change
+  both. The reader's tables stay in `config.mjs`; the server never keeps a
+  copy of them (it reads the `homes` table out of the detail file).
+
 ## Domain rules
 
 - **Transient items** = checkout/return lifecycle (`item_checkouts`):
@@ -2078,7 +2137,11 @@ keep the diff minimal.
   dollars). Who: a Manager and above BY TIER (`ops_cubby_push.may_push`,
   never a grant); below that, Mark Entered in Cubby stays. The Push to
   Cubby switch (default off) is flipped by Super Administrators only, every
-  flip audited. Only the PRODUCTION API writes (`writes_allowed_here`) -
+  flip audited - Administrators do not see it in Settings (Neil, 12/09/2026).
+  Street rates: an Operations Full grant counts as the Owner for a change that
+  needs the Owner, and a queued change whose approver left or fell below
+  Manager bells the Operations Full holders who reach the facility, else the
+  Super Administrators (`_who_can_act`) - both Neil's, 12/09/2026. Only the PRODUCTION API writes (`writes_allowed_here`) -
   dev and a laptop read the same Cubby, so they refuse before any HTTP.
   Every write is checked live first (a lease moved out, a rent that changed
   or a change already scheduled HOLDS the row; a street rate Cubby changed

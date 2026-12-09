@@ -4270,6 +4270,11 @@ api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(
 api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
 api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);
 
+// The Nexus Map (What's New > Map; Neil, 12/09/2026): the pull requests open
+// on GitHub with the modules each touches, and Under the Hood for IT.
+api.nexusMapPulls = () => req('/nexus-map/pulls');
+api.nexusMapDetail = () => req('/nexus-map/detail');
+
 // Underwriting (Neil, 12/08/2026 - backend/routers/underwriting.py): deals,
 // their scenarios and the Library. The engine runs in the browser; a scenario
 // save carries the model, the headline it worked out and the rev it was read

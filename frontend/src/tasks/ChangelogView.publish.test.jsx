@@ -82,7 +82,7 @@ describe("What's New publishing", () => {
     expect(await screen.findByText('People Reached')).toBeTruthy();
     expect(screen.getByText('7')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: "What's New" }));
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Latest', 'Timeline']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Latest', 'Timeline', 'Map']);
   });
 
   it('a published update can be re-published from Manage', async () => {

@@ -6508,6 +6508,9 @@ from routers import hr_handover as hr_handover_router  # noqa: E402 - no new tab
 app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)
 from routers import hr_incidents as hr_incidents_router  # noqa: E402
 app.include_router(hr_incidents_router.router)  # /hr-incidents: Corrective Action - incident reports, HR review, the notice (Neil, 12/07/2026)
+
+from routers import nexus_map as nexus_map_router  # noqa: E402 - no table: GitHub and a file the deploy wrote
+app.include_router(nexus_map_router.router)  # GET /nexus-map/pulls, /detail: open pull requests on the map, Under the Hood for IT (Neil, 12/09/2026)
 from routers import underwriting as underwriting_router  # noqa: E402
 app.include_router(underwriting_router.router)  # /underwriting: deal analysis, phase planning, the Library (Neil, 12/08/2026)
 from routers import underwriting_packages as underwriting_packages_router  # noqa: E402

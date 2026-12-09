@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { nxSrcVitePlugin } from './scripts/nxsrc-plugin.mjs'
 import { stampHtml } from './scripts/stamp-assets.mjs'
 import { offlineManifestPlugin } from './scripts/offline-manifest.mjs'
+import { nexusMapPlugin } from './scripts/nexus-map/plugin.mjs'
 
 // Build Mode (Oct 24 2026). Dev builds stamp every host JSX element that has a
 // handler or an aria / role attribute with data-nx-src="<fileId>:line:col"
@@ -285,6 +286,9 @@ export default defineConfig(({ command }) => ({
     // Full offline for field work (Neil, 11/03/2026): writes the app shell's
     // file list into dist/sw.js (scripts/offline-manifest.mjs, docs/Offline.md).
     offlineManifestPlugin({ buildId: BUILD_ID }),
+    // The Nexus Map (What's New > Map, Neil 12/09/2026): every build reads the
+    // code and writes /nexus-map.json, so each copy of Nexus draws itself.
+    ...(process.env.VITEST ? [] : [nexusMapPlugin({ root: FRONTEND_ROOT, buildId: BUILD_ID, builtAt: BUILD_TIME })]),
   ],
   base: '/',
   // Build Mode's local preview / e2e runs share the main checkout's node_modules
