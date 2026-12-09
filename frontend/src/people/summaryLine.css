@@ -1,6 +1,7 @@
 /* One quiet sentence of counts (people/SummaryLine.jsx, 12/09/2026): words,
    not tiles - the same look as the Passwords sentence (.cv-sum-btn). */
 .nx-sum { font-size: 13px; line-height: 1.6; color: var(--muted); min-width: 0; font-variant-numeric: tabular-nums; }
+.nx-sum-part { white-space: nowrap; }
 .nx-sum-sep { color: var(--wk-faint, var(--muted)); }
 .nx-sum-btn { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-hover); text-underline-offset: 4px; }
 .nx-sum-btn:hover { color: var(--ink); }

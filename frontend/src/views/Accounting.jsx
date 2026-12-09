@@ -508,7 +508,7 @@ export default function Accounting({ activeSub, onSubChange }) {
       ) : limited ? (
         // No dashboard provider for a limited person: it loads the
         // consolidated ledger the moment it mounts.
-        <div style={{ marginTop: 8 }}>
+        <div>
           <Suspense fallback={SCREEN_LOADING}>
             {reportCenter}
             {reportsTab}
@@ -529,7 +529,7 @@ export default function Accounting({ activeSub, onSubChange }) {
           </Suspense>
         </div>
       ) : withDash(
-            <div style={{ marginTop: 8 }} className={DASH_SUBS.includes(sub) ? `acct-dash acct-dash--${dashDensity}` : undefined}>
+            <div className={DASH_SUBS.includes(sub) ? `acct-dash acct-dash--${dashDensity}` : undefined}>
               <Suspense fallback={SCREEN_LOADING}>
                 {sub === 'overview' && <OverviewTab canEdit={canEdit} />}
                 {sub === 'cash' && <CashTab />}

@@ -75,7 +75,7 @@ const REPORTS = [
 // and Download CSV share the row - a select must not take the whole width
 // (.form-input is width: 100%), so each takes its own share and wraps only
 // on a narrow screen.
-const SELECT = { fontSize: 13, padding: '6px 30px 6px 8px', width: 'auto', flex: '0 1 200px', minWidth: 130 };
+const SELECT = { fontSize: 13, padding: '6px 30px 6px 8px', width: 'auto', flex: '0 1 170px', minWidth: 120 };
 
 export default function PeopleReports({ employees, externals, entities }) {
   const [report, setReport] = useState('directory');
@@ -145,7 +145,7 @@ export default function PeopleReports({ employees, externals, entities }) {
 
       {/* Filters (Neil asked for them by name) + the export of exactly what shows. */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-        <div style={{ position: 'relative', flex: '1 1 260px', minWidth: 180, maxWidth: 420 }}>
+        <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 160, maxWidth: 420 }}>
           <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} />
           <input className="form-input" style={{ width: '100%', fontSize: 13, padding: '6px 8px 6px 28px' }}
             value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, email, title, code" aria-label="Search the report" />

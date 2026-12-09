@@ -3651,7 +3651,7 @@ function PeopleStatCards({ employees, externals = [], loading, isMobile, onStatu
   const peopleWords = [`${nActive} active`, nInactive > 0 && `${nInactive} inactive`, ...types.map(t => `${t.n} ${t.label.toLowerCase().replace('-', ' ')}${t.n !== 1 && /contractor|intern/i.test(t.label) ? 's' : ''}`)]
     .filter(Boolean).join(', ');
   const line = (
-    <SummaryLine label="People summary" style={isMobile ? { marginBottom: 12 } : { flex: '1 1 auto', minWidth: 0, order: 0, alignSelf: 'center' }}
+    <SummaryLine label="People summary" style={isMobile ? { marginBottom: 12 } : { flex: '1 1 300px', minWidth: 0, order: 0, alignSelf: 'center' }}
       parts={[
         { key: 'people', onClick: onJumpToDirectory, title: 'See the directory',
           words: <><span className="nx-sum-lead">{loading ? <CountSkeleton width="1.2em" /> : total} {plural(total, 'person', 'people')}</span>{nExternal ? ` +${nExternal} external` : ''}</> },
