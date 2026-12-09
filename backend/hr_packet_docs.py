@@ -739,16 +739,16 @@ def signing_blanks(setting, snap: Snap, merge: dict, *, any_left: bool = False) 
     reserved = _reserved_tokens()
     out = {}
     for t in unresolved(snap, merge):
-        if any_left and left_for_them(t, snap.defs):
-            fd = snap.defs.get(t) or {}
+        fd = snap.defs.get(t) or {}
+        if not (t in reserved or "." in t or is_pay_token(t, snap.defs)):
+            # A field the template itself leaves for signing keeps its own Required
+            # setting, tick or no tick (12/09/2026: the packet now opens with
+            # `any_left` by itself, and an optional answer must stay optional).
+            out[t] = FillBox(t, str(fd.get("label") or t.replace("_", " ").title())[:120],
+                             fd.get("required"), fd.get("sensitive"))
+        elif any_left and left_for_them(t, snap.defs):
             # Sent on purpose for them to fill: required, so it never comes back blank.
             out[t] = FillBox(t, str(fd.get("label") or re.sub(r"[._]", " ", t).title())[:120], True, fd.get("sensitive"))
-            continue
-        if t in reserved or "." in t or is_pay_token(t, snap.defs):
-            continue
-        fd = snap.defs.get(t) or {}
-        out[t] = FillBox(t, str(fd.get("label") or t.replace("_", " ").title())[:120],
-                         fd.get("required"), fd.get("sensitive"))
     return out
 
 
