@@ -608,9 +608,11 @@ SENDING = "Sending to Cubby now. If this stays, press Check Again."
 # wide margin: a claim is only treated as dead (a crashed process) once no
 # live send could still be holding it.
 SEND_WINDOW_S = 600
+UNREAD_WORDS = "Cubby could not be read before sending, so nothing was sent"
+UNSENT_BELL = "ops_cma_unsent"                 # an Immediately change that waits for Push Now
 FACILITY_LOCK = "ops_cma_open_lock:"          # nexus_settings row per facility (`_lock_facility`)
 BELL_TYPE = "ops_cma_push"
-BELL_ACTION = json.dumps({"view": "operations", "sub": "market-review"})
+BELL_SUB = "market-review"                     # Operations > Pricing > Review & Push
 _OPEN_WORDS = {"failed": "its push failed", "held": "it is held for review",
                "mismatch": "Cubby shows different rates", "unknown": "it is waiting to be checked in Cubby"}
 
@@ -907,6 +909,8 @@ def _compare(c: models.OpsCmaChange, g: Optional[dict], prev: str):
             return "pushed", f"Cubby shows the new rates ({_rates(*new)}), confirmed by a later read - nothing sent again"
         return "held", (f"Cubby already shows these rates ({now}), so nothing was sent. If staff typed them in Cubby, "
                         f"mark it Entered in Cubby; otherwise withdraw it.")
+    if (c.promo or {}).get("leaveWebRate"):
+        return _compare_no_web(c, g, prev, now)
     if not _holds(g, *old):
         if prev in SENT_BEFORE:
             return "mismatch", (f"Cubby shows {now} - not the rates sent ({_rates(*new)}) and not the rates before "
@@ -915,12 +919,35 @@ def _compare(c: models.OpsCmaChange, g: Optional[dict], prev: str):
                         f"so nothing was sent - review it again.")
     std, web = _to_send(c, g)
     if std is None and web is None:
-        if (c.promo or {}).get("leaveWebRate") and g.get("webRate") is not None:
-            return "held", (f"Only the web rate would change back, and this group had no web rate before - Nexus "
-                            f"never sets one on it. Clear the web rate in Cubby (now {_usd(g.get('webRate'))}), then "
-                            f"mark it Entered in Cubby.")
         return "held", "Nothing to send: the new rates are the same as the rates in Cubby."
     return "send", (std, web)
+
+
+def _compare_no_web(c: models.OpsCmaChange, g: dict, prev: str, now: str):
+    """`_compare` for a revert of a group that had NO web rate before the
+    change (`leaveWebRate`). Cubby's API cannot remove a web rate and Nexus
+    never sets one on such a group, so only the Set rate is ever sent - and
+    only once the web rate Nexus set is gone (or already equals the rate the
+    revert goes back to). Sending the Set rate alone while Nexus's web rate is
+    still there would leave Cubby at the old Set and the NEW Sell - neither
+    rates - so the revert waits for a person instead."""
+    web_now = g.get("webRate")
+    set_back = g.get("standardRate") == c.new_standard_cents
+    if web_now is not None and web_now != c.new_web_cents:
+        then = ("mark it Entered in Cubby - the Set rate is already back" if set_back
+                else "press Push Again - Nexus will send the Set rate only")
+        if prev in SENT_BEFORE:
+            then = "press Check Again"
+        words = (f"Cubby still has the web rate Nexus set ({_usd(web_now)}). Clear the web rate for {c.unit_type} in "
+                 f"Cubby, then {then}.")
+        return ("mismatch" if prev in SENT_BEFORE else "held"), words
+    if g.get("standardRate") != c.old_standard_cents:
+        if prev in SENT_BEFORE:
+            return "mismatch", (f"Cubby shows {now} - not the rates sent ({_rates(c.new_web_cents, c.new_standard_cents)}). "
+                                f"Check Cubby, then mark it entered or withdraw it.")
+        return "held", (f"Cubby's Set rate changed since this was approved ({now} now, standard "
+                        f"{_usd(c.old_standard_cents)} when approved), so nothing was sent - review it again.")
+    return "send", (c.new_standard_cents, None)
 
 
 def _record(db: Session, c: models.OpsCmaChange, status: str, words: str, email: str,
@@ -949,10 +976,11 @@ def _record(db: Session, c: models.OpsCmaChange, status: str, words: str, email:
            f"{_usd(c.old_standard_cents)} -> {_usd(c.new_standard_cents)} - {what}", email, c.unit_type)
     if status == "pushed":
         _mark_reverted(db, c, email, stamp)
+    _sync_unsent_bells(db, c.facility_id)
 
 
 def _send(db: Session, cid: str, email: str, reads: dict, allowed: tuple, vacant: Optional[int] = None,
-          check_approver: bool = False) -> str:
+          check_approver: bool = False, tried: Optional[dict] = None) -> str:
     """Take one rate change to Cubby safely; returns its status after. Blocking.
 
     1. Lock the row, check its status and CLAIM it (status unknown, SENDING)
@@ -965,7 +993,11 @@ def _send(db: Session, cid: str, email: str, reads: dict, allowed: tuple, vacant
     4. Send ONLY the rates that change.
     5. Read the group again: pushed only when Cubby holds what was sent.
     6. Re-lock and write the result, committed per change.
-    Never raises for a Cubby problem - the change says what happened."""
+    Never raises for a Cubby problem - the change says what happened.
+    `tried` (run_due) is filled in only when THIS call wrote the result:
+    {"done": True, "approverGone": bool} - a change another path settled or
+    claimed meanwhile is left as it is and `tried` stays empty."""
+    tried = tried if tried is not None else {}
     c = _lock(db, cid)
     if c is None or c.kind != "rate" or c.status not in allowed:
         status = c.status if c is not None else ""
@@ -979,11 +1011,12 @@ def _send(db: Session, cid: str, email: str, reads: dict, allowed: tuple, vacant
         db.rollback()
         raise HTTPException(status_code=409, detail="A push for this change is still under way. Check again in a minute.")
     bad = _bad_rates(c.new_web_cents, c.new_standard_cents)
-    why = (_approver_gone(db, c.approved_by) if check_approver else "") or (f"Nothing was sent: {bad[0].lower()}{bad[1:]}"
-                                                                             if bad else "")
+    gone = _approver_gone(db, c.approved_by) if check_approver else ""
+    why = gone or (f"Nothing was sent: {bad[0].lower()}{bad[1:]}" if bad else "")
     if why:
         _record(db, c, "held", why, email)
         db.commit()
+        tried.update(done=True, approverGone=bool(gone))
         return "held"
     fid, gid = c.facility_id, c.pricing_group_id
     stamp = _now()
@@ -996,6 +1029,11 @@ def _send(db: Session, cid: str, email: str, reads: dict, allowed: tuple, vacant
             db.rollback()
             return r.status if r is not None else ""
         r.status, r.cubby_detail, r.done_by, r.done_at = prev, words[:500], prev_by, prev_at
+        if not check_approver and prev == "approved" and r.send_mode == "immediate":
+            # Pressed by hand and not sent (Neil, 12/09/2026: it waits for a
+            # person and "cannot fail"): whoever pressed it gets ONE bell for
+            # the facility, so it is never forgotten.
+            _sync_unsent_bells(db, fid, presser=email)
         db.commit()
         return prev
 
@@ -1003,7 +1041,7 @@ def _send(db: Session, cid: str, email: str, reads: dict, allowed: tuple, vacant
         if prev in SENT_BEFORE:                         # sent before: it may still be in Cubby
             return restore(f"Cubby could not be read ({why}), so nothing was sent again. The earlier push may have "
                            f"landed - press Check Again once Cubby answers.")
-        return restore(f"Cubby could not be read before sending, so nothing was sent ({why})")
+        return restore(f"{UNREAD_WORDS} ({why}). It is still Approved - press Push Now when Cubby answers.")
 
     try:
         if fid not in reads:
@@ -1026,6 +1064,7 @@ def _send(db: Session, cid: str, email: str, reads: dict, allowed: tuple, vacant
     if decision != "send":
         _record(db, c, decision, what, email, after=groups.get(gid) if decision == "pushed" else None)
         db.commit()
+        tried.update(done=True, approverGone=False)
         return decision
     std, web = what
     new_web, new_std = c.new_web_cents, c.new_standard_cents
@@ -1077,6 +1116,7 @@ def _send(db: Session, cid: str, email: str, reads: dict, allowed: tuple, vacant
         return c.status if c is not None else ""
     _record(db, c, status, words, email, after=after, sent=sent, vacant=vacant)
     db.commit()
+    tried.update(done=True, approverGone=False)
     return status
 
 
@@ -1312,6 +1352,7 @@ async def change_entered(cid: str, user: dict = Depends(require_editor), db: Ses
             _mark_reverted(db, c, user["email"], stamp)     # a revert entered by hand reverts its change, as a push does
         _event(db, c.facility_id, "cubby", f"{c.unit_type if c.kind == 'rate' else 'Promotion ' + (c.promo or {}).get('name', '')} "
                f"entered in Cubby by hand", user["email"], c.unit_type if c.kind == "rate" else "")
+        _sync_unsent_bells(db, c.facility_id)
         db.commit()
         return c.facility_id
     fid = await asyncio.to_thread(_run)
@@ -1417,10 +1458,14 @@ async def change_withdraw(cid: str, user: dict = Depends(require_approver), db: 
             c.cubby_detail = "Withdrawn - not to be entered in Cubby"
             _event(db, c.facility_id, "cubby", f"Promotion {(c.promo or {}).get('name', '')} withdrawn after approval",
                    user["email"])
+        _sync_unsent_bells(db, c.facility_id)
         db.commit()
         return c.facility_id
     fid = await asyncio.to_thread(_run)
     return await _after(db, fid, user)
+
+
+REVERT_ACTING_AS = ("Nothing is reverted while you are acting as someone - exit Act As and revert it as yourself.")
 
 
 @router.post("/changes/{cid}/revert")
@@ -1429,7 +1474,11 @@ async def change_revert(cid: str, user: dict = Depends(require_approver), db: Se
     on (and a key) and a Manager and above pressing it: the old rates are
     pushed now like any change (compared, sent, read back); the change reads
     Reverted once Cubby confirms. Otherwise the old rates become a proposed
-    rate in Review & Push, to push or enter in Cubby."""
+    rate in Review & Push, to push or enter in Cubby. Never under Act As,
+    with the switch on or off: the change would read Reverted by someone
+    other than the person who pressed it."""
+    if (user or {}).get("acting_as"):
+        raise HTTPException(status_code=403, detail=REVERT_ACTING_AS)
     status = await asyncio.to_thread(ops_cubby_push.status, db)
 
     def _run():
@@ -1512,7 +1561,12 @@ def run_due(db: Session, today: Optional[date] = None, now: Optional[datetime] =
         return 0
     due = (db.query(models.OpsCmaChange.id, models.OpsCmaChange.facility_id, models.OpsCmaChange.effective_date)
            .filter(models.OpsCmaChange.kind == "rate", models.OpsCmaChange.status == "approved",
-                   models.OpsCmaChange.send_mode == "effective", models.OpsCmaChange.effective_date != "")
+                   models.OpsCmaChange.send_mode == "effective",
+                   # An Immediately change is NEVER sent by the queue (Neil, 12/09/2026): one whose
+                   # send did not go out (Cubby could not be read) waits for a person to press Push
+                   # Now - excluded here by name, not only by the line above.
+                   models.OpsCmaChange.send_mode != "immediate",
+                   models.OpsCmaChange.effective_date != "")
            .order_by(models.OpsCmaChange.effective_date, models.OpsCmaChange.approved_at, models.OpsCmaChange.id)
            .all())
     db.rollback()
@@ -1527,18 +1581,23 @@ def run_due(db: Session, today: Optional[date] = None, now: Optional[datetime] =
             continue
         if not ops_cubby_push.status(db)["pushReady"]:      # switched off mid-run: stop, nothing more goes
             break
+        tried: dict = {}
         try:
-            after = _send(db, cid, "", reads, ("approved",), check_approver=True)
+            after = _send(db, cid, "", reads, ("approved",), check_approver=True, tried=tried)
         except HTTPException:
             continue
         if after != "approved":
             handled += 1
-        if after in _NEEDS_A_LOOK:
+        if tried.get("done") and after in _NEEDS_A_LOOK:     # only what THIS run sent or held
             c = _fresh(db, cid)
             who, unit = ((c.approved_by or "").strip().lower(), c.unit_type) if c is not None else ("", "")
             db.rollback()
-            if who:
-                stuck.setdefault((fid, who), []).append((unit, after))
+            if tried.get("approverGone"):                   # never the approver who can no longer act
+                people, label = _who_can_act(db, fid, who), "Held - Its Approver Can No Longer Push"
+            else:
+                people, label = ([who] if who else []), _NEEDS_A_LOOK[after]
+            for em in people:
+                stuck.setdefault((fid, em), []).append((unit, label))
     for (fid, em), rows in stuck.items():
         try:
             _bell_stuck(db, fid, em, rows)
@@ -1547,6 +1606,96 @@ def run_due(db: Session, today: Optional[date] = None, now: Optional[datetime] =
             db.rollback()
             print(f"[ops-cma] bell for {fid} not written: {type(e).__name__}")
     return handled
+
+
+def _unsent_names(db: Session, fid: str) -> list[str]:
+    """The pricing groups at a facility whose Immediately change was pressed
+    and not sent because Cubby could not be read - still Approved, waiting for
+    Push Now. Never sent by the queue (`run_due`)."""
+    rows = (db.query(models.OpsCmaChange.unit_type)
+            .filter(models.OpsCmaChange.facility_id == fid, models.OpsCmaChange.kind == "rate",
+                    models.OpsCmaChange.status == "approved", models.OpsCmaChange.send_mode == "immediate",
+                    models.OpsCmaChange.cubby_detail.like(UNREAD_WORDS + "%"))
+            .order_by(models.OpsCmaChange.approved_at).all())
+    return list(dict.fromkeys(u for (u,) in rows if u))
+
+
+def _sync_unsent_bells(db: Session, fid: str, presser: str = "") -> None:
+    """Keep the "Not sent to Cubby" bells of a facility in step, in place:
+    every live one is rewritten with the groups still waiting (or closed -
+    actioned - once none are), and `presser` gets one if they have none.
+    Not committed; the caller's change and its bell commit together."""
+    from auth import company_of
+    db.flush()
+    names = _unsent_names(db, fid)
+    live = (db.query(models.NexusNotification)
+            .filter(models.NexusNotification.type == UNSENT_BELL, models.NexusNotification.ref_id == fid,
+                    models.NexusNotification.actioned == False).all())  # noqa: E712
+    if not names:
+        for b in live:
+            b.actioned = True
+        return
+    groups = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    title = "Not Sent to Cubby"
+    body = f"Not sent to Cubby: Cubby could not be read. Press Push Now on {groups} when Cubby answers."
+    for b in live:
+        b.title, b.body, b.read_by = title, body[:2000], ""
+    em = (presser or "").strip().lower()
+    if em and em != "nexus" and not any((b.recipient or "") == em for b in live):
+        fac = db.get(models.CubbyFacility, fid)
+        db.add(models.NexusNotification(
+            id=str(uuid.uuid4()), type=UNSENT_BELL, recipient=em, title=title, body=body[:2000], ref_id=fid,
+            item_name=(fac.name if fac else "") or "", requested_by="", action=_bell_action(fid), actioned=False,
+            read_by="", company=company_of(em, db), created_at=_now(), priority=0))
+
+
+def _bell_action(fid: str) -> str:
+    """The bell opens Review & Push ON its facility: the view and tab, plus
+    the facility the screen should pick (operations/facilityChoice.js
+    openFacility - the one way another module opens Operations on a
+    facility)."""
+    return json.dumps({"view": "operations", "sub": BELL_SUB, "facility": fid})
+
+
+def _still_here(db: Session, em: str) -> bool:
+    """Works here: not every People row Left, and not an outside guest."""
+    from sqlalchemy import func
+    people = db.query(models.NexusEmployee).filter(func.lower(models.NexusEmployee.work_email) == em).all()
+    if people and all((p.status or "") == "offboarded" for p in people):
+        return False
+    return not any((p.identity_type or "internal") in ("guest", "external") for p in people)
+
+
+def _who_can_act(db: Session, fid: str, gone: str) -> list[str]:
+    """Who hears about a queued change held because its approver may no
+    longer push (left, or below Manager): the people the approve route lets
+    approve at this facility as Ops Manager by GRANT - an Operations Access
+    Group grant at Full (`_role_ok`) - who still work here and whose
+    Operations reach (ops_access.reach) includes the facility. (The level-3
+    door is every Manager in the company, so it is not used to pick bell
+    recipients.) Nobody = the Super Administrators. Never the approver."""
+    import ops_access
+    full = auth._MODULE_LEVEL_RANK["full"]
+    gids = []
+    for gid, mods in db.query(models.NexusGroup.id, models.NexusGroup.allowed_modules).all():
+        for part in (mods or "").split(","):
+            mid, _, lvl = part.strip().partition(":")
+            if mid == "operations" and auth._MODULE_LEVEL_RANK.get(lvl, 0) >= full:
+                gids.append(gid)
+                break
+    members = sorted({(e or "").strip().lower() for (e,) in db.query(models.NexusGroupMember.email)
+                      .filter(models.NexusGroupMember.group_id.in_(gids)).all() if (e or "").strip()}) if gids else []
+    roles = {(r.email or "").strip().lower(): r.role for r in db.query(models.NexusRole).all()}
+    out = []
+    for em in members:
+        if em == gone or not _still_here(db, em):
+            continue
+        level = auth._LEVELS.get(roles.get(em) or "employee", 1)
+        if ops_access.sees(ops_access.reach({"email": em, "level": level}, db), fid):
+            out.append(em)
+    if not out:
+        out = sorted(em for em, role in roles.items() if role == "owner" and em != gone and _still_here(db, em))
+    return out
 
 
 _NEEDS_A_LOOK = {"held": "Held for Review", "failed": "Push Failed", "mismatch": "Cubby Shows Different Rates",
@@ -1563,7 +1712,7 @@ def _bell_stuck(db: Session, fid: str, em: str, rows: list) -> None:
     n = len(rows)
     title = f"Rate Change{'s' if n != 1 else ''} at {name} Need{'s' if n == 1 else ''} a Look"
     body = (f"{n} queued rate change{'s' if n != 1 else ''} did not go through cleanly: "
-            + "; ".join(f"{u} - {_NEEDS_A_LOOK[st]}" for u, st in rows[:10]) + (" ..." if n > 10 else "")
+            + "; ".join(f"{u} - {label}" for u, label in rows[:10]) + (" ..." if n > 10 else "")
             + ". Open Operations > Review & Push to see why.")
     live = (db.query(models.NexusNotification)
             .filter(models.NexusNotification.type == BELL_TYPE, models.NexusNotification.ref_id == fid,
@@ -1575,7 +1724,7 @@ def _bell_stuck(db: Session, fid: str, em: str, rows: list) -> None:
         return
     db.add(models.NexusNotification(
         id=str(uuid.uuid4()), type=BELL_TYPE, recipient=em, title=title, body=body[:2000], ref_id=fid,
-        item_name=name, requested_by="", action=BELL_ACTION, actioned=False, read_by="",
+        item_name=name, requested_by="", action=_bell_action(fid), actioned=False, read_by="",
         company=company_of(em, db), created_at=_now(), priority=0))
 
 

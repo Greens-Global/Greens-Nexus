@@ -7,6 +7,7 @@ off the fake fails the test on any Cubby write).
 Throwaway SQLite. Run alone: python -m pytest test_ops_cma.py
 """
 import atexit
+import json
 import os
 import re
 import tempfile
@@ -131,7 +132,8 @@ def db():
     s = database.SessionLocal()
     for m in (models.OpsRateDraft, models.OpsRatePush, models.OpsCompetitorRate, models.OpsCompetitor,
               models.OpsCmaSurvey, models.OpsCmaChange, models.OpsCmaSnapshot, models.OpsCmaEvent,
-              models.NexusRole, models.NexusEmployee, models.CubbyFacility, models.NexusNotification):
+              models.NexusRole, models.NexusEmployee, models.CubbyFacility, models.NexusNotification,
+              models.NexusGroupMember, models.NexusGroup, models.OpsAccessRule):
         s.query(m).delete()
     s.query(models.NexusSetting).filter(models.NexusSetting.key == ops_cubby_push.SETTINGS_KEY).delete()
     s.commit()
@@ -964,26 +966,49 @@ def test_a_revert_over_a_later_cubby_change_is_held(db, pushing):
     assert len(pushing.writes_sent()) == 1 and _decided(rv, res["id"])["status"] == "pushed"
 
 
-def test_a_revert_of_a_group_with_no_web_rate_never_sets_one(db, pushing):
-    """Before the change the group had no web rate (it sold at its standard
-    rate). Cubby's API cannot remove a web rate, so the revert sends only
-    what the group had - the standard rate - and says plainly what is left
-    to do in Cubby."""
+def test_a_revert_of_a_group_with_no_web_rate_waits_until_its_web_rate_is_cleared(db, pushing):
+    """Before the change the group had no web rate (it sold at its Set rate)
+    and the push set one. Cubby's API cannot remove a web rate, and sending
+    the Set rate alone would leave Cubby at the OLD Set and the NEW Sell -
+    neither rates, with customers on the new price. So the revert sends
+    nothing until a person clears the web rate in Cubby, then Push Again
+    sends the Set rate only and reads it back."""
     _mockup_market(db)
     pushing.group()["webRate"] = None                                   # sells at $114.00
     c = _client()
-    _propose(c, 119, proposed_set=125)                                  # the Sell must differ: a web rate is set
+    _propose(c, 119.5, proposed_set=120)                                # Sell $119.50, Set $120.00: web rate set
     res = _apply(c, mode="push").json()["results"][0]
-    assert res["status"] == "pushed" and pushing.writes_sent()[-1]["pricingGroups"][0]["webRate"] == 11900
+    assert res["status"] == "pushed" and (pushing.group()["standardRate"], pushing.group()["webRate"]) == (12000, 11950)
     rv = _post(c, res["id"], "revert").json()
     rev = next(x for x in rv["decided"] if x["revertOf"] == res["id"])
-    assert pushing.writes_sent()[-1] == {"pricingGroups": [{"pricingGroupId": "pg_1232", "standardRate": 11400}]}
-    assert rev["status"] == "mismatch" and "Clear the web rate in Cubby" in rev["detail"]
-    assert _decided(rv, res["id"])["status"] == "pushed"                # not reverted until Cubby shows it
+    assert rev["status"] == "held" and len(pushing.writes_sent()) == 1          # nothing partial went out
+    assert rev["detail"] == ("Cubby still has the web rate Nexus set ($119.50). Clear the web rate for 12' x 32' "
+                             "Parking in Cubby, then press Push Again - Nexus will send the Set rate only.")
+    assert (pushing.group()["standardRate"], pushing.group()["webRate"]) == (12000, 11950)
+    assert _decided(rv, res["id"])["status"] == "pushed"                # not reverted: nothing changed back
+    rv = _post(c, rev["id"], "retry").json()                             # pressed again too soon: still held
+    assert _decided(rv, rev["id"])["status"] == "held" and len(pushing.writes_sent()) == 1
     pushing.group()["webRate"] = None                                   # staff cleared it in Cubby
-    rv = _post(c, rev["id"], "check").json()
-    assert _decided(rv, rev["id"])["status"] == "pushed" and _decided(rv, res["id"])["status"] == "reverted"
+    rv = _post(c, rev["id"], "retry").json()
+    assert pushing.writes_sent()[-1] == {"pricingGroups": [{"pricingGroupId": "pg_1232", "standardRate": 11400}]}
+    x = _decided(rv, rev["id"])
+    assert x["status"] == "pushed" and (x["readbackWeb"], x["readbackStandard"]) == (11400, 11400)
+    assert _decided(rv, res["id"])["status"] == "reverted"
+    assert (pushing.group()["standardRate"], pushing.group()["webRate"]) == (11400, None)
     assert len(pushing.writes_sent()) == 2
+
+
+def test_a_no_web_rate_revert_whose_set_rate_moved_in_cubby_is_held(db, pushing):
+    _mockup_market(db)
+    pushing.group()["webRate"] = None
+    c = _client()
+    _propose(c, 119.5, proposed_set=120)
+    res = _apply(c, mode="push").json()["results"][0]
+    pushing.group()["webRate"], pushing.group()["standardRate"] = None, 12300     # cleared, and the Set moved
+    rv = _post(c, res["id"], "revert").json()
+    rev = next(x for x in rv["decided"] if x["revertOf"] == res["id"])
+    assert rev["status"] == "held" and "Set rate changed since this was approved" in rev["detail"]
+    assert len(pushing.writes_sent()) == 1
 
 
 def test_a_revert_where_only_a_new_web_rate_would_change_back_is_held(db, pushing):
@@ -995,7 +1020,31 @@ def test_a_revert_where_only_a_new_web_rate_would_change_back_is_held(db, pushin
     assert pushing.writes_sent() == [{"pricingGroups": [{"pricingGroupId": "pg_1232", "webRate": 11950}]}]
     rv = _post(c, res["id"], "revert").json()
     rev = next(x for x in rv["decided"] if x["revertOf"] == res["id"])
-    assert rev["status"] == "held" and "had no web rate before" in rev["detail"] and len(pushing.writes_sent()) == 1
+    assert rev["status"] == "held" and len(pushing.writes_sent()) == 1
+    assert "Clear the web rate for 12' x 32' Parking in Cubby, then mark it Entered in Cubby" in rev["detail"]
+    pushing.group()["webRate"] = None                                   # cleared: Cubby is back as it was
+    rv = _post(c, rev["id"], "entered").json()
+    assert _decided(rv, res["id"])["status"] == "reverted" and len(pushing.writes_sent()) == 1
+
+
+def test_revert_is_refused_under_act_as_with_the_switch_on_or_off(db, pushing):
+    _mockup_market(db)
+    c = _client()
+    _propose(c)
+    res = _apply(c, mode="push").json()["results"][0]
+    app = FastAPI()
+    app.include_router(cma_router.router)
+    app.dependency_overrides[get_current_user] = lambda: {"email": "manager@greensglobal.com", "role": "manager",
+                                                          "level": 3, "acting_as": "someone@greensglobal.com"}
+    acting = TestClient(app)
+    for on in (True, False):
+        _switch(db, on)
+        r = acting.post(f"/facility-ops/cma/changes/{res['id']}/revert")
+        assert r.status_code == 403 and "acting as someone" in r.json()["detail"]
+    row = _get(db, res["id"])
+    assert row.status == "pushed" and not row.reverted_at
+    assert db.query(models.OpsCmaChange).count() == 1 and db.query(models.OpsRateDraft).count() == 0
+    assert len(pushing.writes_sent()) == 1
 
 
 def test_apply_and_revert_take_the_facility_lock_before_the_open_change_check(db, pushing, monkeypatch):
@@ -1033,6 +1082,87 @@ def test_an_immediate_change_cubby_could_not_be_read_for_waits_for_a_person(db, 
     assert cma_router.run_due(db, date(2026, 12, 1)) == 0 and pushing.writes_sent() == []
     rv = c.get(f"/facility-ops/cma/review?facility_id={FAC}").json()
     assert _decided(rv, res["id"])["status"] == "approved"
+
+
+def _unsent(db):
+    db.expire_all()
+    return db.query(models.NexusNotification).filter(models.NexusNotification.type == cma_router.UNSENT_BELL).all()
+
+
+def test_an_immediate_change_not_sent_bells_whoever_pressed_it_once_until_it_is_pushed(db, pushing):
+    """Neil, 12/09/2026: Push Now that could not read Cubby waits for a
+    person, and it "cannot fail" - so it is never forgotten: ONE bell for the
+    facility to the person who pressed it, rewritten in place, closed once
+    nothing is waiting; the rows stay on screen as Approved."""
+    _mockup_market(db)
+    db.add(models.CubbyFacility(facility_id=FAC, name="Greens Storage Fairfield", time_zone="America/Los_Angeles", data={}))
+    db.commit()
+    c = _client()
+    _propose(c)
+    _propose(c, 119.5, name="8' x 10'")
+    base = pushing.reads
+    pushing.on_read = lambda f, n: setattr(f, "read_status", 503 if n >= base + 2 else 200)
+    out = _apply(c, mode="push", rates=["12' x 32' Parking", "8' x 10'"]).json()
+    for r in out["results"]:                                            # the answer says it plainly
+        assert r["status"] == "approved"
+        assert r["detail"].startswith("Cubby could not be read before sending, so nothing was sent (")
+        assert r["detail"].endswith("It is still Approved - press Push Now when Cubby answers.")
+    assert pushing.writes_sent() == []
+    bells = _unsent(db)
+    assert len(bells) == 1 and bells[0].recipient == "manager@greensglobal.com" and not bells[0].actioned
+    assert bells[0].body == ("Not sent to Cubby: Cubby could not be read. Press Push Now on 12' x 32' Parking "
+                             "and 8' x 10' when Cubby answers.")
+    assert json.loads(bells[0].action) == {"view": "operations", "sub": "market-review", "facility": FAC}
+    assert {x["unitType"] for x in out["review"]["decided"] if x["status"] == "approved"} == {"12' x 32' Parking", "8' x 10'"}
+    pushing.on_read, pushing.read_status = None, 200
+    first = next(r for r in out["results"] if r["unitType"] == "12' x 32' Parking")
+    _post(c, first["id"], "retry")                                       # Push Now once Cubby answers
+    bells = _unsent(db)
+    assert len(bells) == 1 and bells[0].body == ("Not sent to Cubby: Cubby could not be read. Press Push Now on "
+                                                 "8' x 10' when Cubby answers.") and not bells[0].actioned
+    second = next(r for r in out["results"] if r["unitType"] == "8' x 10'")
+    _post(c, second["id"], "withdraw")
+    assert all(b.actioned for b in _unsent(db)) and len(_unsent(db)) == 1   # nothing waits: the bell closes
+
+
+def test_the_queue_never_sends_an_immediate_change(db, pushing):
+    """Neil, 12/09/2026: an Immediately change that did not go out waits for
+    a person - the hourly queue never sends it, however old its date."""
+    _mockup_market(db)
+    _row(db, send_mode="immediate", effective_date="2026-10-01",
+         cubby_detail=cma_router.UNREAD_WORDS + " (Unavailable). It is still Approved - press Push Now when Cubby answers.")
+    for day in (date(2026, 11, 1), date(2026, 12, 1)):
+        assert cma_router.run_due(db, day) == 0
+    assert pushing.writes_sent() == [] and _get(db, "ch-1").status == "approved"
+
+
+def test_push_now_after_an_unread_cubby_still_compares_first(db, pushing):
+    _mockup_market(db)
+    c = _client()
+    _propose(c)
+    base = pushing.reads
+    pushing.on_read = lambda f, n: setattr(f, "read_status", 503 if n >= base + 2 else 200)
+    res = _apply(c, mode="push").json()["results"][0]
+    pushing.on_read, pushing.read_status = None, 200
+    pushing.group()["webRate"] = 11600                                  # Cubby's rate moved meanwhile
+    rv = _post(c, res["id"], "retry").json()
+    x = _decided(rv, res["id"])
+    assert x["status"] == "held" and "changed since this was approved" in x["detail"] and pushing.writes_sent() == []
+    assert all(b.actioned for b in _unsent(db))                         # no longer waiting for Push Now
+
+
+def test_push_now_by_hand_that_cannot_read_cubby_says_nothing_was_sent(db, pushing):
+    _mockup_market(db)
+    _row(db, send_mode="immediate", effective_date="2026-10-20", approved_by="manager@greensglobal.com")
+    pushing.read_status = 503
+    r = _client(4, "administrator").post("/facility-ops/cma/changes/ch-1/retry")
+    assert r.status_code == 200
+    x = _decided(r.json(), "ch-1")
+    assert x["status"] == "approved" and x["doneAt"] == ""
+    assert x["detail"].startswith("Cubby could not be read before sending, so nothing was sent (")
+    assert "It is still Approved - press Push Now when Cubby answers." in x["detail"]
+    assert pushing.writes_sent() == []
+    assert [b.recipient for b in _unsent(db)] == ["administrator@greensglobal.com"]   # who pressed it
 
 
 def test_every_open_change_stays_on_screen_however_old(db, pushing):
@@ -1111,6 +1241,7 @@ def test_a_queued_run_rings_one_bell_per_facility_for_the_approver(db, pushing):
     assert len(bells) == 1
     b = bells[0]
     assert b.recipient == "manager@greensglobal.com" and b.ref_id == FAC
+    assert json.loads(b.action) == {"view": "operations", "sub": "market-review", "facility": FAC}   # opens ON it
     assert "Greens Storage Fairfield" in b.title and "2 queued rate changes" in b.body
     assert "12' x 32' Parking - Held for Review" in b.body and "8' x 10' - Held for Review" in b.body
     b.read_by = "manager@greensglobal.com"
@@ -1126,6 +1257,73 @@ def test_a_queued_run_rings_one_bell_per_facility_for_the_approver(db, pushing):
     db.commit()
     assert cma_router.run_due(db, date(2026, 11, 1)) == 1               # it went through: no bell
     assert _get(db, "ch-4").status == "pushed" and db.query(models.NexusNotification).count() == 0
+
+
+def _ops_full(db, gid, *emails):
+    """An Access Group granting Operations at Full (the approve route's grant)."""
+    db.add(models.NexusGroup(id=gid, name=gid, allowed_modules="operations:full"))
+    for em in emails:
+        db.add(models.NexusGroupMember(group_id=gid, email=em))
+    db.commit()
+
+
+def _bells(db):
+    db.expire_all()
+    return db.query(models.NexusNotification).filter(models.NexusNotification.type == cma_router.BELL_TYPE).all()
+
+
+def test_a_change_held_because_its_approver_left_bells_who_can_act_not_the_approver(db, pushing):
+    _mockup_market(db)
+    _row(db, "ch-1", approved_by="gone@greensglobal.com")
+    db.add(models.NexusEmployee(id="e-gone", first_name="Gone", work_email="gone@greensglobal.com", status="offboarded"))
+    db.add(models.NexusEmployee(id="e-left", first_name="Left", work_email="left@greensglobal.com", status="offboarded"))
+    _ops_full(db, "ops-leads", "gone@greensglobal.com", "ana@greensglobal.com", "bo@greensglobal.com",
+              "left@greensglobal.com")
+    _ops_full(db, "ops-viewers", "cy@greensglobal.com")
+    db.query(models.NexusGroup).filter(models.NexusGroup.id == "ops-viewers").update({"allowed_modules": "operations:editor"})
+    db.add(models.OpsAccessRule(id="r-bo", subject_type="person", subject_id="bo@greensglobal.com",
+                                facility_ids=["fac_other"], tenant_details=False))   # Bo works another facility
+    _role(db, "sa@greensglobal.com", "owner")
+    db.commit()
+    assert cma_router.run_due(db, date(2026, 11, 1)) == 1
+    assert _get(db, "ch-1").status == "held" and pushing.writes_sent() == []
+    bells = _bells(db)
+    assert [b.recipient for b in bells] == ["ana@greensglobal.com"]                  # never gone@, left@, bo@ or cy@
+    assert "Held - Its Approver Can No Longer Push" in bells[0].body
+
+
+def test_with_no_ops_manager_to_tell_the_super_administrators_hear(db, pushing):
+    _mockup_market(db)
+    _row(db, "ch-1")
+    _role(db, "manager@greensglobal.com", "supervisor")                 # below Manager since approving
+    _role(db, "sa@greensglobal.com", "owner")
+    _role(db, "sb@greensglobal.com", "owner")
+    db.add(models.NexusEmployee(id="e-sb", first_name="Sb", work_email="sb@greensglobal.com", status="offboarded"))
+    db.commit()
+    assert cma_router.run_due(db, date(2026, 11, 1)) == 1
+    assert [b.recipient for b in _bells(db)] == ["sa@greensglobal.com"]
+
+
+def test_a_change_settled_between_the_scan_and_the_send_rings_no_bell(db, pushing, monkeypatch):
+    """The run bells only for what IT sent or held: a change someone else
+    settled after the scan is theirs, not the run's."""
+    _mockup_market(db)
+    _row(db, "ch-1")
+    real, calls = ops_cubby_push.status, {"n": 0}
+
+    def status_then_settle(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:                                             # after the scan, before the send
+            other = database.SessionLocal()
+            other.query(models.OpsCmaChange).filter(models.OpsCmaChange.id == "ch-1").update(
+                {"status": "held", "cubby_detail": "Held by a person", "done_by": "someone@greensglobal.com"})
+            other.commit()
+            other.close()
+        return real(*a, **k)
+    monkeypatch.setattr(ops_cubby_push, "status", status_then_settle)
+    cma_router.run_due(db, date(2026, 11, 1))
+    assert _get(db, "ch-1").cubby_detail == "Held by a person" and pushing.writes_sent() == []
+    assert _bells(db) == []
 
 
 def test_an_approved_promotion_can_be_withdrawn(db, pushing):
