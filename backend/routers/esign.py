@@ -40,6 +40,7 @@ import httpx
 
 import sentdm
 import company_time
+import sign_tokens
 from services.sign_otp import mask_phone
 from database import get_db
 from auth import get_current_user
@@ -3913,7 +3914,7 @@ def _party_by_token(db: Session, token: str, request: Optional[Request] = None) 
     if not token or len(token) < 20:
         _note_token_miss(request)
         raise HTTPException(404, "Not found")
-    party = db.query(HrSignParty).filter(HrSignParty.token == token).first()
+    party = sign_tokens.party_by_token(db, token)   # by its hash (12/09/2026)
     if not party:
         _note_token_miss(request)
         raise HTTPException(404, "Not found")
@@ -4776,7 +4777,7 @@ def public_verify(verify_token: str, request: Request, db: Session = Depends(get
 
     Full detail stays behind require_hr_read (verify_final above) and the
     certificate sealed into the PDF, which only ever reaches actual parties."""
-    req = db.query(HrSignRequest).filter(HrSignRequest.verify_token == verify_token).first()
+    req = sign_tokens.request_by_verify_token(db, verify_token)   # by its hash (12/09/2026)
     if not req or req.status != "completed" or not req.final_pdf_path:
         _note_token_miss(request)   # same guessing throttle as the signing links
         raise HTTPException(404, "Verification record not found")

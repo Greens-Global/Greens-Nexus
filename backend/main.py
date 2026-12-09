@@ -1738,6 +1738,10 @@ def _run_migrations():
             # Virtual or in-person interviews (12/08/2026). models.HrInterview.
             "ALTER TABLE hr_interviews ADD COLUMN mode VARCHAR DEFAULT ''",
             "ALTER TABLE hr_interviews ADD COLUMN location VARCHAR DEFAULT ''",
+            # Nexus Sign link tokens looked up by hash, sealed at rest (12/09/2026).
+            # models.HrSignParty.token_hash, models.HrSignRequest.verify_token_hash.
+            "ALTER TABLE hr_sign_parties ADD COLUMN token_hash VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_sign_requests ADD COLUMN verify_token_hash VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4195,6 +4199,10 @@ def _run_migrations():
         "ALTER TABLE app_rating_companies ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS mode VARCHAR DEFAULT ''",
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
+        # Nexus Sign link tokens looked up by hash, sealed at rest (12/09/2026).
+        # models.HrSignParty.token_hash, models.HrSignRequest.verify_token_hash.
+        "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS token_hash VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_sign_requests ADD COLUMN IF NOT EXISTS verify_token_hash VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -4764,6 +4772,17 @@ def _tier_seeds():
         except Exception as e:
             db.rollback()
             print(f"[startup] session re-key skipped: {e}")
+        finally:
+            db.close()
+        db = SessionLocal()
+        try:
+            import sign_tokens   # Nexus Sign link tokens sealed, found by hash (12/09/2026)
+            res = sign_tokens.backfill(db)
+            if res is not None:
+                print(f"[startup] signing links sealed: {res['sealed']}, not sealed: {res['failed']}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] signing link sealing skipped: {e}")
         finally:
             db.close()
     except Exception as e:

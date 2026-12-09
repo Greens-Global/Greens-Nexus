@@ -2030,7 +2030,7 @@ class HrSignRequest(Base):
     final_sha256     = Column(String, default="")         # tamper-evidence hash of final bytes
     routing          = Column(String, default="sequential")  # sequential (ordered) | parallel (everyone at once)
     egnyte_folder    = Column(String, default="")         # frozen from the template at send; sealed PDF is copied here
-    verify_token     = Column(String, default="")         # public, unauthenticated /verify/{token} credential - set at completion
+    verify_token     = Column(SealedString, default="")   # public, unauthenticated /verify/{token} credential - set at completion; sealed at rest, looked up by verify_token_hash
     excluded_ack_at  = Column(String, default="")         # sender confirmed this is not an ESIGN 7003 / Civ. Code 1633.3 excluded record
     excluded_ack_by  = Column(String, default="")         # who confirmed it
     certificate_html = Column(Text, default="")           # the certificate of record - deterministic, regenerable from the snapshot
@@ -2049,6 +2049,9 @@ class HrSignRequest(Base):
     # Where the sealed copy landed in Egnyte ('' = not filed). Set by the
     # automatic push at completion and by the sender's File In Egnyte (Oct 31 2026).
     egnyte_filed_path = Column(String, default="")
+    # sha256 of verify_token - the lookup key (12/09/2026, sign_tokens.py);
+    # kept in step by the listeners at the end of this file.
+    verify_token_hash = Column(String, default="", index=True)
 
 
 class HrSignParty(Base):
@@ -2061,7 +2064,7 @@ class HrSignParty(Base):
     kind                 = Column(String, default="internal") # internal|external
     ordinal              = Column(Integer, default=1)         # signing order (matches request.current_order)
     status               = Column(String, default="waiting")  # waiting|notified|viewed|signed|approved|acknowledged|declined
-    token                = Column(String, default="", index=True)  # secrets.token_urlsafe(32) - the public-link credential
+    token                = Column(SealedString, default="", index=True)  # secrets.token_urlsafe(32) - the public-link credential; sealed at rest, looked up by token_hash
     token_expires_at     = Column(String, default="")
     signature_kind       = Column(String, default="")         # drawn|typed
     signature_data       = Column(String, default="")         # PNG data-URL (drawn) or the typed name
@@ -2083,7 +2086,7 @@ class HrSignParty(Base):
     # signed, because scrolling past is not the same as being shown.
     pages_viewed         = Column(Integer, default=0)
     pages_total          = Column(Integer, default=0)
-    access_code          = Column(String, default="")         # optional code an external signer must enter to open the link
+    access_code          = Column(SealedString, default="")   # optional code an external signer must enter to open the link; sealed at rest
     # Text the access code to `phone` when this party is invited (Sagar, Sep 21).
     # Stored rather than decided at send: a sequential signer is invited days
     # later, and the code has to travel with THEIR link, not everyone else's.
@@ -2113,6 +2116,9 @@ class HrSignParty(Base):
     # number is whatever the sender actually has for them, and guessing one
     # would send a signing credential to a stranger. Empty = email OTP only.
     phone                = Column(String, default="")
+    # sha256 of token - the lookup key (12/09/2026, sign_tokens.py); kept in
+    # step by the listeners at the end of this file.
+    token_hash           = Column(String, default="", index=True)
 
 
 class HrSignEvent(Base):
@@ -11228,3 +11234,29 @@ class AppRatingCompany(Base):
     rating     = Column(String, default="neutral")        # productive | neutral | unproductive
     updated_by = Column(String, default="")
     updated_at = Column(String, default="")
+
+
+# Nexus Sign link tokens are sealed at rest and looked up by their sha256
+# (12/09/2026, sign_tokens.py): every insert and update keeps the hash in step
+# with the token, whichever path set it.
+def _sign_token_hashes(mapper, connection, target):   # noqa: ARG001 - SQLAlchemy listener signature
+    import sealed_types
+    from sqlalchemy.orm.attributes import flag_modified
+    if isinstance(target, HrSignParty):
+        names, hash_name = ("token", "access_code"), "token_hash"
+    else:
+        names, hash_name = ("verify_token",), "verify_token_hash"
+    tok = getattr(target, names[0])
+    if not sealed_types.is_sealed(tok):   # a value that did not open keeps the hash it had
+        new_hash = sealed_types.token_hash(tok or "")
+        if getattr(target, hash_name) != new_hash:
+            # a row from before 12/09/2026 (no hash): its plain values are written sealed now
+            for n in names:
+                if getattr(target, n):
+                    flag_modified(target, n)
+            setattr(target, hash_name, new_hash)
+
+
+for _cls in (HrSignParty, HrSignRequest):
+    _sa_event.listen(_cls, "before_insert", _sign_token_hashes)
+    _sa_event.listen(_cls, "before_update", _sign_token_hashes)
