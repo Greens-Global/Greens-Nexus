@@ -3504,9 +3504,16 @@ def run_filing(db: Session, ev: HrLifeEvent) -> None:
         ev.filing_error = msg[:500]
         if ev.filing_attempts >= len(FILING_BACKOFF_MIN):
             ev.filing_status, ev.filing_next_at = "failed", ""
-            _notify(db, ev.created_by, f"Not Filed in Egnyte - {ev.subject_name}",
-                    f"The signed {EVENT_TITLES.get(ev.kind, 'packet').lower()} is safe in Nexus, "
-                    f"but it could not be filed in Egnyte: {msg} Fix it, then use Retry on the person.", ev)
+            # Whoever sent it, and HR (Pranshu, 12/09/2026: HR files it by hand).
+            import hr_probation
+            from routers.hr import _hr_notify
+            emp = db.query(NexusEmployee).filter(NexusEmployee.id == ev.employee_id).first() if ev.employee_id else None
+            for to in sorted({(ev.created_by or "").strip().lower(), *(hr_probation.hr_recipients(db, emp) if emp else [])} - {""}):
+                _hr_notify(db, to, f"Not Filed in Egnyte - {ev.subject_name}",
+                           f"The signed {EVENT_TITLES.get(ev.kind, 'packet').lower()} is safe in Nexus, but it "
+                           f"could not be filed in Egnyte: {msg} Fix it and use Retry Filing, or File Manually, "
+                           f"on their Documents tab.", ref_id=ev.id, requested_by="nexus-sign",
+                           action=_documents_action(emp))
         else:
             wait = FILING_BACKOFF_MIN[ev.filing_attempts - 1]
             ev.filing_status = "pending"

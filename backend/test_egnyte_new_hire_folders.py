@@ -325,9 +325,8 @@ class OtherFilerTests(FolderCase):
         self.assertEqual(self.eg.kids(self.me), SIX)
 
 
-class JourneyTests(FolderCase):
-    """Offer -> signed -> hired -> the folder -> the signed offer and the
-    hiring packet filed in it, through the real routes."""
+class JourneyCase(FolderCase):
+    """The fixture's company with its Human Resources folders in Egnyte."""
 
     def setUp(self):
         super().setUp()
@@ -362,6 +361,15 @@ class JourneyTests(FolderCase):
         db.close()
         return out
 
+    def no_company_folder(self):
+        self.eg.folders = {"/"}
+        self.eg.add(f"{ENT}/Someone Else/Human Resources/Employees")
+
+
+class JourneyTests(JourneyCase):
+    """Offer -> signed -> hired -> the folder -> the signed offer and the
+    hiring packet filed in it, through the real routes."""
+
     def test_hired_by_signing_the_offer_gets_the_folder_and_both_signatures_land_in_it(self):
         offer = self._offer().json()
         self._send_and_sign(offer["id"])
@@ -393,7 +401,7 @@ class JourneyTests(FolderCase):
         self.assertEqual(self.eg.kids(f"{ENT}/Greens Test India, LLC/Human Resources/Employees"), [])
 
     def test_filing_alone_makes_the_folder_when_the_hire_could_not(self):
-        with mock.patch.object(ew, "folder_after_hire", lambda db, emp: None):
+        with mock.patch.object(ew, "folder_after_hire", lambda db, emp, **_k: None):
             offer = self._offer().json()
             self._send_and_sign(offer["id"])
         self.assertNotIn(svc.norm(self.me), self.eg.folders)
@@ -418,6 +426,87 @@ class JourneyTests(FolderCase):
         self.assertEqual(self.db.query(models.HrCandidate).filter_by(id="cand-1").one().stage, "hired")
         self.assertEqual(asked, [])
         self.assertNotIn(svc.norm(self.me), self.eg.folders)
+
+
+class HrToldTests(JourneyCase):
+    """Pranshu, 12/09/2026: "if it fails, there should be a notification to HR
+    that the filing has failed for that employee and they need to file the
+    documents manually"."""
+
+    def _hire_by_hand(self):
+        self.db.query(models.HrCandidate).filter_by(id="cand-1").update({"stage": "offer"})
+        self.db.commit()
+        r = self.client.patch("/hr/candidates/cand-1", json={"stage": "hired", "stage_note": "Signed in person"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.db.expire_all()
+        return self.db.query(models.HrCandidate).filter_by(id="cand-1").one().employee_id
+
+    def _bells(self, title, wait=10.0):
+        for _ in range(int(wait / 0.1)):
+            db = database.SessionLocal()
+            rows = [(n.recipient, n.body, n.action) for n in db.query(models.NexusNotification).all()
+                    if n.title.startswith(title)]
+            db.close()
+            if rows:
+                return rows
+            time.sleep(0.1)
+        return []
+
+    def test_hr_is_told_at_once_when_there_is_nowhere_to_make_it(self):
+        self.no_company_folder()
+        before = set(self.eg.folders)
+        eid = self._hire_by_hand()
+        (to, body, action), = self._bells("Egnyte Folder Not Made - Jen Doe")
+        self.assertEqual(to, HR)                      # the company's HR contact
+        self.assertIn("create the company's folder", body)
+        self.assertIn("file their hiring documents there by hand", body)
+        self.assertIn(f"hr-documents-{eid}", action)  # opens their Documents tab
+        self.assertEqual(self.eg.folders, before)     # nothing made anywhere
+
+    def test_a_busy_egnyte_is_tried_again_then_hr_is_told(self):
+        tries = []
+
+        def busy(path="", token=None, count=None, **_k):
+            tries.append(path)
+            raise svc.EgnyteError("busy", status=429)
+        with mock.patch.object(ew, "NEW_HIRE_RETRY_SEC", (0.05, 0.05, 0.05)),                 mock.patch.object(svc, "list_folder", busy):
+            self._hire_by_hand()
+            rows = self._bells("Egnyte Folder Not Made - Jen Doe")
+        self.assertEqual([r[0] for r in rows], [HR])
+        self.assertIn("Egnyte did not answer", rows[0][1])
+        self.assertGreaterEqual(len(tries), 4)        # the first try and three more
+
+    def test_busy_once_then_made_tells_nobody(self):
+        state = {"n": 0}
+        real = self.eg.list_folder
+
+        def once(path="", token=None, count=None, **k):
+            state["n"] += 1
+            if state["n"] == 1:
+                raise svc.EgnyteError("busy", status=429)
+            return real(path, token, count, **k)
+        with mock.patch.object(ew, "NEW_HIRE_RETRY_SEC", (0.05, 0.05, 0.05)),                 mock.patch.object(svc, "list_folder", once):
+            self._hire_by_hand()
+            self._wait_for_six(self.me)
+        self.assertEqual(self._bells("Egnyte Folder Not Made", wait=0.5), [])
+
+    def test_a_signed_offer_leaves_it_to_filing_which_tells_hr(self):
+        self.no_company_folder()                      # neither the hire nor filing can make it
+        offer = self._offer().json()
+        self._send_and_sign(offer["id"])
+        self.assertEqual(self._bells("Egnyte Folder Not Made", wait=1.0), [])   # no second bell for one problem
+        db = database.SessionLocal()
+        db.query(models.HrLifeEvent).filter_by(id=offer["id"]).update(
+            {"filing_attempts": len(hle.FILING_BACKOFF_MIN) - 1})
+        db.commit()
+        db.close()
+        status, _path, err = self._file(offer["id"])
+        self.assertEqual(status, "failed")
+        self.assertIn("create the company's folder", err)
+        rows = self._bells("Not Filed in Egnyte - Jen Doe")
+        self.assertIn(HR, [r[0] for r in rows])
+        self.assertTrue(all("File Manually" in r[1] for r in rows))
+        self.assertTrue(all("hr-documents-" in r[2] for r in rows))
 
 
 if __name__ == "__main__":

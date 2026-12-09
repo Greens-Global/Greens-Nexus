@@ -887,33 +887,80 @@ def provision_person_folder(emp, db, subfolders: bool = False, new_hire: bool = 
     return folder
 
 
-def provision_new_hire(emp_id: str) -> str:
-    """Make a new hire's folder (a thread's whole body - never raises, writes
-    nothing to the database). '' when Egnyte is off or it could not be made;
-    the filing of their signed offer makes it then, with its retries."""
+NEW_HIRE_RETRY_SEC = (60, 300, 900)      # a busy Egnyte is tried again; then HR is told
+
+
+def _try_new_hire_folder(emp_id: str) -> tuple:
+    """One try: (folder, '') made, ('', why) not, ('', '') nothing to do.
+    `why` ends in "!" when trying again cannot help (nowhere to make it)."""
     from models import NexusEmployee
     from services import egnyte as svc
     if not svc.configured():
-        return ""
+        return "", ""
     db = SessionLocal()
     try:
         emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
         if emp is None:
-            return ""
+            return "", ""
         with svc.patient(60):
             folder = provision_person_folder(emp, db, new_hire=True)
         if emp.work_email:
             import egnyte_docs_cache
             egnyte_docs_cache.forget(emp.work_email.lower())
-        return folder
-    except Exception as e:   # noqa: BLE001 - a thread has nobody to raise to
+        return folder, ""
+    except ValueError as e:
+        return "", f"{e}!"
+    except Exception as e:   # noqa: BLE001 - Egnyte busy or down: tried again
         print(f"[egnyte] no folder made for new hire {emp_id}: {type(e).__name__}: {e}")
-        return ""
+        return "", "Egnyte did not answer after several tries."
     finally:
         db.close()
 
 
-def folder_after_hire(db, emp) -> None:
+def _tell_hr_no_folder(emp_id: str, why: str) -> None:
+    """HR hears that the new hire has no folder and files their documents by
+    hand (Pranshu, 12/09/2026) - the company's HR contact, else the Super
+    Administrators; the bell opens the person's Documents tab."""
+    from models import NexusEmployee
+    db = SessionLocal()
+    try:
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
+        if emp is None:
+            return
+        import hr_life_events
+        import hr_probation
+        from routers.hr import _hr_notify
+        name = person_label(emp) or "The new hire"
+        for to in hr_probation.hr_recipients(db, emp):
+            _hr_notify(db, to, f"Egnyte Folder Not Made - {name}",
+                       f"Nexus could not make {name}'s Egnyte folder: {why.rstrip('!')} Make it on their Documents "
+                       "tab (Create Folder, or Choose Existing Folder) and file their hiring documents there by hand.",
+                       ref_id=emp.id, requested_by="nexus", action=hr_life_events._documents_action(emp))
+        db.commit()
+    except Exception as e:   # noqa: BLE001 - a thread has nobody to raise to
+        print(f"[egnyte] HR not told about {emp_id}'s folder: {type(e).__name__}: {e}")
+    finally:
+        db.close()
+
+
+def provision_new_hire(emp_id: str, tell_hr: bool = False) -> str:
+    """Make a new hire's folder - a thread's whole body, never raises. Egnyte
+    trouble is tried again after NEW_HIRE_RETRY_SEC; when it still cannot be
+    made (or nowhere is there to make it), `tell_hr` bells HR. A hire by hand
+    asks for that: a signed offer's filing makes the folder later and tells
+    HR itself (hr_life_events.run_filing)."""
+    why = ""
+    for wait in (0, *NEW_HIRE_RETRY_SEC):
+        time.sleep(wait)
+        folder, why = _try_new_hire_folder(emp_id)
+        if folder or not why or why.endswith("!"):
+            break
+    if why and tell_hr:
+        _tell_hr_no_folder(emp_id, why)
+    return "" if why else folder
+
+
+def folder_after_hire(db, emp, tell_hr: bool = False) -> None:
     """Once the hire is saved, make their Egnyte folder from a thread
     (Pranshu, 12/09/2026). Nothing when Egnyte is not connected."""
     from services import egnyte as svc
@@ -927,7 +974,7 @@ def folder_after_hire(db, emp) -> None:
     after_saved.run_when_saved(
         db, lambda s: s.query(NexusEmployee.id).filter(NexusEmployee.id == eid,
                                                        NexusEmployee.status == "onboarding").first() is not None,
-        lambda: provision_new_hire(eid), tries=300, label="new hire's Egnyte folder")
+        lambda: provision_new_hire(eid, tell_hr=tell_hr), tries=300, label="new hire's Egnyte folder")
 
 
 def now_iso() -> str:

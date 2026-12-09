@@ -1492,9 +1492,10 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         print(f"[hr] interview files not attached for {emp.id}: {type(e).__name__}: {e}")
     # Their Egnyte folder - <Company>/Human Resources/<Employees or
     # Contractors>/<Name> with its six subfolders - once the hire is saved
-    # (Pranshu, 12/09/2026).
+    # (Pranshu, 12/09/2026). A hire by hand has no signed offer to file, so
+    # when the folder cannot be made HR is told here.
     import egnyte_wiring
-    egnyte_wiring.folder_after_hire(db, emp)
+    egnyte_wiring.folder_after_hire(db, emp, tell_hr=details is None)
     workflows.emit(db, "employee.hired", subject=emp, actor=actor,
                    extra={"how": "candidate", "candidateId": cand.id})
     # The pipeline sets the stage before coming here; a signed packet leaves it on Offer.
