@@ -219,6 +219,43 @@ describe('the package', () => {
     const wb2 = XLSX.read(await packageXlsx({ deal: DEAL, scenario: SCENARIO, model: plain, result: analyze(plain) }), { type: 'array' });
     expect(wb2.SheetNames).not.toContain('Build');
   });
+
+  it('comparable sales ride the Market section and a Sales sheet, and only when the study has some', async () => {
+    const sales = [
+      { id: 'x1', name: 'Cedar Point Storage', place: 'Sparks, NV', soldOn: '2025-03-14', price: 7600000, nrsf: 20000, capRatePct: 6.6, source: 'Broker' },
+      { id: 'x2', name: 'Harbor Mini', place: 'Reno, NV', soldOn: '2026-06-01', price: 4000000, nrsf: 10000 },
+    ];
+    const withSales = analyze(model, { market: { sales }, today: '2026-12-09' });
+    const p = buildPackage({ deal: DEAL, scenario: SCENARIO, model, result: withSales, extras: null, today: '2026-12-09T12:00:00Z' });
+    const market = p.sections.find((s) => s.key === 'market');
+    const at = market.blocks.findIndex((b) => b.type === 'h' && b.text === 'Comparable Sales');
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(market.blocks[at + 1].type).toBe('p');
+    expect(market.blocks[at + 1].text).toMatch(/^Two sales since 03\/2025 average \$390 a sq ft/);
+    const table = market.blocks[at + 2];
+    expect(table.head).toEqual(['Property', 'Place', 'Sold', 'Price', 'Sq Ft', '$ / Sq Ft', 'Cap Rate']);
+    expect(table.rows[0].cells.slice(0, 3)).toEqual(['Harbor Mini', 'Reno, NV', '06/01/2026']);       // newest first
+    expect(table.rows.map((r) => r.cells[0])).toEqual(['Harbor Mini', 'Cedar Point Storage', 'Average', 'Ours']);
+    expect(market.blocks[at + 3]).toMatchObject({ type: 'chart', spec: { kind: 'hbars' } });
+    // The figure in the table is the engine's, and the summary's read carries the sentence once.
+    expect(table.rows[3].cells[5]).toBe(`$${withSales.metrics.price_per_sf.toFixed(2)}`);
+    expect(JSON.stringify(p.sections.find((s) => s.key === 'summary')).match(/comparable sales? on file/g)).toHaveLength(1);
+    const text = JSON.stringify(p);
+    expect(text).not.toMatch(/—/);
+    expect(text).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
+    expect((await PDFDocument.load(await packagePdf(p))).getPageCount()).toBeGreaterThan(3);
+    const wb = XLSX.read(await packageXlsx({ deal: DEAL, scenario: SCENARIO, model, result: withSales }), { type: 'array' });
+    expect(wb.SheetNames).toContain('Sales');
+    const sheet = XLSX.utils.sheet_to_json(wb.Sheets.Sales, { header: 1 });
+    expect(sheet[1].slice(0, 2)).toEqual(['Harbor Mini', 'Reno, NV']);
+    expect(sheet[1][3]).toBe('06/01/2026');
+    expect(sheet[2][7]).toBe(380);
+    // No sales: the package and the workbook are as they were.
+    expect(pkg.sections.map((s) => s.key)).not.toContain('market');
+    expect(JSON.stringify(pkg)).not.toMatch(/Comparable Sales/);
+    const plain = XLSX.read(await packageXlsx({ deal: DEAL, scenario: SCENARIO, model, result }), { type: 'array' });
+    expect(plain.SheetNames).not.toContain('Sales');
+  }, 20000);
 });
 
 describe('the package says what was received', () => {

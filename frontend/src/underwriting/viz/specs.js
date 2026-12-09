@@ -372,6 +372,41 @@ export function supplySpec(mkt) {
   };
 }
 
+/** The most sales one picture ranks; with more on file, the newest are the ones drawn. */
+export const SALES_DRAWN = 12;
+
+/**
+ * What each comparable sale went for a sq ft, highest first from one baseline, with our own
+ * price a sq ft in its place among them: ours is green, every sale the neutral.
+ */
+export function salesSpec(mkt) {
+  const s = mkt?.sales;
+  const usd = (v) => money(v, { cents: true });
+  const rows = (s?.rows || []).filter((r) => isNum(r.psf) && r.psf > 0).slice(0, SALES_DRAWN).map((r) => ({
+    label: r.name || 'Unnamed Sale', value: r.psf, text: usd(r.psf), color: 's0',
+    tip: [
+      ['Price', money(r.price)], ['Rentable Sq Ft', count(r.nrsf)], ['A Sq Ft', usd(r.psf)],
+      r.soldOn && ['Sold', day(r.soldOn)], r.capRatePct > 0 && ['Cap Rate', `${Number(r.capRatePct.toFixed(2))}%`],
+    ].filter(Boolean),
+  }));
+  if (!rows.length) return null;
+  const ours = isNum(s.ours) && s.ours > 0;
+  if (ours) {
+    rows.push({
+      label: 'Our Price', value: s.ours, text: usd(s.ours), color: 's1',
+      tip: [['A Sq Ft', usd(s.ours)], isNum(s.priceGap) && ['Against Their Average', `${s.priceGap >= 0 ? '+' : ''}${(s.priceGap * 100).toFixed(1)}%`]].filter(Boolean),
+    });
+  }
+  if (rows.length < 2) return null;       // one bar ranks nothing: the table already says it
+  rows.sort((a, b) => b.value - a.value);
+  return {
+    kind: 'hbars', title: 'Price a sq ft: the comparable sales and ours', valueLabel: 'A Sq Ft', color: 's0',
+    alt: rows.map((r) => `${r.label} ${r.text}`).join('; '),
+    legend: ours ? [{ label: 'Comparable Sales', color: 's0' }, { label: 'Ours', color: 's1' }] : null,
+    rows,
+  };
+}
+
 /** One size's competitor average on each survey day, with our rate today as the line to clear. */
 export function rateHistorySpec(rows, ours, label) {
   if (!rows || rows.length < 2) return null;

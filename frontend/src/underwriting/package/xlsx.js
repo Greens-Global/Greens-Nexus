@@ -1,8 +1,8 @@
 // The deal as an Excel workbook: the summary, the cash flow by year and by
-// month, the unit mix, expenses, the build, debt, assumptions, the market and
-// what was received. Figures are values (the model lives in Nexus), written
-// as numbers so they can be added up, charted and pulled into a lender's or
-// partner's own sheet.
+// month, the unit mix, expenses, the build, debt, assumptions, the market, the
+// comparable sales and what was received. Figures are values (the model lives
+// in Nexus), written as numbers so they can be added up, charted and pulled
+// into a lender's or partner's own sheet.
 import { BUDGET_CATEGORIES, EXPENSE_BASES, INCOME_BASES, LOAN_FUNDINGS, componentType, statusLabel } from '../engine/defaults';
 import { day, monthWords, verdictWords } from '../lib';
 import { cashFlowRows } from './cashflow';
@@ -171,6 +171,20 @@ export async function packageXlsx({ deal, scenario, model, result, received = nu
           : [[...base, '', '', '', s.occupancyPct ?? '', s.promo]];
       })),
     ], [30, 14, 14, 22, 10, 14, 12, 30]);
+  }
+
+  // The comparable sales, one row a sale, with what each comes to a sq ft and a unit.
+  const sold = mk?.sales;
+  if (sold) {
+    add('Sales', [
+      ['Property', 'Place', 'Miles', 'Sold On', 'Price', 'Sq Ft', 'Units', 'Price a Sq Ft', 'Price a Unit', 'Cap Rate, %', 'Occupied, %', 'Year Built', 'Buyer', 'Seller', 'Source', 'Notes'],
+      ...sold.rows.map((r) => [r.name, r.place, r.miles ?? '', r.soldOn ? day(r.soldOn) : '', n(r.price), r.nrsf ?? '', r.units ?? '', n(r.psf, MONEY2), n(r.perUnit),
+        r.capRatePct ?? '', r.occupancyPct ?? '', r.yearBuilt || '', r.buyer, r.seller, r.source, r.notes]),
+      [],
+      ['Average Price a Sq Ft', n(sold.psf.avg, MONEY2)], ['Lowest', n(sold.psf.low, MONEY2)], ['Highest', n(sold.psf.high, MONEY2)],
+      ['Our Price a Sq Ft', n(sold.ours, MONEY2)], ['Ours vs. the Average', n(sold.priceGap, PCT)],
+      ['Average Cap Rate, %', sold.cap.avg === null ? '' : Number(sold.cap.avg.toFixed(2))], ['Sales With a Cap Rate', sold.cap.n], ['Our Exit Cap Rate, %', sold.ourCap ?? ''],
+    ], [30, 26, 8, 12, 14, 10, 8, 14, 14, 12, 12, 10, 20, 20, 22, 40]);
   }
 
   // What was received: the packages, the seller's lines as printed and every kept figure with its

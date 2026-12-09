@@ -150,6 +150,11 @@ export const METRICS = [
   { key: 'sf_per_person', label: 'Storage Sq Ft per Person', fmt: 'num', better: 'low', market: true },
   { key: 'comp_occ', label: 'Competitor Occupancy', fmt: 'pct', better: 'high', market: true },
   { key: 'new_supply', label: 'New Supply Coming', fmt: 'pct', better: 'low', market: true },
+  // From the study's comparable sales. The first is a ratio like Our Rents vs. Competitors (0.06 = 6% above their
+  // average a sq ft). The second is context, not a score: a higher cap rate on the sales means they sold cheaper,
+  // which leaves our exit cap rate more room - so higher reads as the better side.
+  { key: 'price_vs_comps', label: 'Our Price vs. Comparable Sales', fmt: 'pct', better: 'low', market: true },
+  { key: 'comp_cap', label: 'Comparable Sales Cap Rate', fmt: 'pct', better: 'high', market: true },
 ];
 export const metricDef = (key) => METRICS.find((m) => m.key === key);
 

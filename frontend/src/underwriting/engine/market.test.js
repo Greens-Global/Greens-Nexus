@@ -1,16 +1,17 @@
 // The market study (engine/market.js): the figures it comes to, how
 // competitors are brought in without doubling up, how it reaches the rules
-// and the read, and that a deal with no study is exactly as it was.
+// and the read, that a deal with no study is exactly as it was, and the
+// comparable sales that hold our price and exit cap rate against the market's.
 import { describe, it, expect } from 'vitest';
 import { analyze, sensitivityGrid, tornado } from './analyze';
 import { runModel } from './run';
 import { buildStarter } from './starters';
 import { normalizeModel } from './defaults';
 import {
-  applyMarketRates, applyOffering, emptyMarket, fromOperations, fromPastedText, hasMarket, latestRate, linesFromUnitMix, marketFigures,
-  mergeCompetitors, normalizeMarket, rateHistory, toCompSet,
+  MAX_SALES, NO_MARKET_METRICS, applyMarketRates, applyOffering, emptyMarket, fromOperations, fromPastedText, hasMarket, latestRate, linesFromUnitMix, marketFigures,
+  mergeCompetitors, normalizeMarket, ourPricePerSf, rateHistory, sale, toCompSet,
 } from './market';
-import { dealRead, marketRead, readText } from '../read';
+import { dealRead, marketRead, readText, salesRead } from '../read';
 import { buildPackage } from '../package/build';
 import { packagePdf } from '../package/pdf';
 import { packageXlsx } from '../package/xlsx';
@@ -305,4 +306,252 @@ describe('the read, the package and an offering memorandum', () => {
     expect(out.checklist[out.checklist.length - 1].text).toBe('From the offering memorandum: Two acres of expansion land.');
     expect(Number.isFinite(analyze(out).metrics.total_cost)).toBe(true);
   });
+});
+
+// ── Comparable sales ───────────────────────────────────────────────────────
+// Ours is $8,400,000 over 20,000 sq ft = $420 a sq ft. Two of the three sales give a price a
+// sq ft ($380 and $400, so $390 on average) and a cap rate (6.6% and 6.2%, so 6.4%).
+const SALES = [
+  { id: 'x1', name: 'Cedar Point Storage', place: 'Sparks, NV', miles: 4.2, soldOn: '2025-03-14', price: 7600000, nrsf: 20000, units: 160, capRatePct: 6.6, occupancyPct: 91, yearBuilt: 2004, buyer: 'Granite Fund', seller: 'A Family Trust', source: 'Broker', notes: 'Sold with two acres.' },
+  { id: 'x2', name: 'Harbor Mini', place: 'Reno, NV', soldOn: '2026-06-01', price: 4000000, nrsf: 10000, capRatePct: 6.2, source: 'County Record' },
+  { id: 'x3', name: 'Depot Lockers', soldOn: '2026-01-10', price: 3000000 },
+];
+const withSales = (over = {}) => normalizeMarket({ ...study(), sales: SALES, ...over });
+/** The model above, selling at a 5.5% cap. */
+const model55 = () => { const m = model(); m.exit.capRatePct = 5.5; return m; };
+
+describe('comparable sales', () => {
+  it('keeps a sale bounded: a blank is not known, a number is never below zero, and no more than the study holds', () => {
+    const s = sale({ name: '  Cedar Point Storage ', place: 'x'.repeat(400), miles: '', soldOn: '03/14/2025', price: '7600000', nrsf: -5, units: 'many', capRatePct: 140, occupancyPct: 91, yearBuilt: '2004', buyer: 7, notes: 'n'.repeat(5000) });
+    // The front is trimmed and the length held; the end is left, so a space can be typed between two words.
+    expect(s).toMatchObject({ name: 'Cedar Point Storage ', miles: null, soldOn: '', price: 7600000, nrsf: null, units: null, capRatePct: null, occupancyPct: 91, yearBuilt: 2004, buyer: '', seller: '', source: '' });
+    expect(s.id).toMatch(/^mx/);
+    expect(s.place).toHaveLength(160);
+    expect(s.notes).toHaveLength(1000);
+    expect(sale({ soldOn: '2025-03-14T08:00:00Z', price: Infinity }).soldOn).toBe('2025-03-14');
+    expect(sale({ price: Infinity }).price).toBeNull();
+    const many = normalizeMarket({ sales: Array.from({ length: MAX_SALES + 15 }, (_, i) => ({ name: `Sale ${i}` })) });
+    expect(many.sales).toHaveLength(MAX_SALES);
+    expect(normalizeMarket({ sales: 'nope' }).sales).toEqual([]);
+    // A study saved before there were sales reads as one with none, and with the flag at its default.
+    const old = normalizeMarket({ v: 1, area: { population: 100 }, lines: [], competitors: [] });
+    expect(old.sales).toEqual([]);
+    expect(old.area.priceOverCompsPct).toBe(10);
+    expect(normalizeMarket({ area: { priceOverCompsPct: 4 } }).area.priceOverCompsPct).toBe(4);
+    // Normalizing twice changes nothing: ids are kept.
+    const kept = withSales();
+    expect(normalizeMarket(kept)).toEqual(kept);
+  });
+
+  it('works out each sale a sq ft and a unit, the average, low and high, and the cap rate of the sales that give one', () => {
+    const f = marketFigures(withSales(), model55(), { today: TODAY });
+    const s = f.sales;
+    expect(s.count).toBe(3);
+    expect(s.rows.map((r) => r.id)).toEqual(['x2', 'x3', 'x1']);          // newest first
+    expect(s.rows.find((r) => r.id === 'x1')).toMatchObject({ psf: 380, perUnit: 47500 });
+    expect(s.rows.find((r) => r.id === 'x2')).toMatchObject({ psf: 400, perUnit: null });
+    expect(s.rows.find((r) => r.id === 'x3')).toMatchObject({ psf: null, perUnit: null });   // no size on file: no price a sq ft, and none made up
+    expect(s.psf).toEqual({ avg: 390, low: 380, high: 400, n: 2 });
+    expect(s.cap.n).toBe(2);
+    expect(s.cap.avg).toBeCloseTo(6.4, 9);
+    expect(s).toMatchObject({ newest: '2026-06-01', oldest: '2025-03-14', ageMonths: 6, ours: 420, ourCap: 5.5 });
+    expect(s.priceGap).toBeCloseTo(420 / 390 - 1, 9);
+    expect(s.capGap).toBeCloseTo(5.5 - 6.4, 9);
+    // What a rule reads: ratios, like every other percent on the rail.
+    expect(f.metrics.price_vs_comps).toBeCloseTo(420 / 390 - 1, 9);
+    expect(f.metrics.comp_cap).toBeCloseTo(0.064, 9);
+  });
+
+  it('our price a sq ft is the engine\'s own Price per Sq Ft, by one rule', () => {
+    for (const key of ['storage_acquisition', 'storage_expansion', 'blank']) {
+      const m = buildStarter(key, { price: 5400000 });
+      const r = analyze(m, { market: withSales(), today: TODAY });
+      expect(r.metrics.price_per_sf).toBe(ourPricePerSf(r.model));
+      expect(r.market.sales.ours).toBe(r.metrics.price_per_sf > 0 ? r.metrics.price_per_sf : null);
+    }
+    // Nothing built yet: the price over what is planned. Nothing at all: no figure.
+    const m = model(); m.components[0].units.forEach((u) => { u.phaseId = 'p1'; });
+    expect(ourPricePerSf(m)).toBe(420);
+    expect(ourPricePerSf({ purchase: { price: 5 }, components: [] })).toBeNull();
+    expect(ourPricePerSf(null)).toBeNull();
+  });
+
+  it('no sales is no figure: the study, the rules and a formula all say so', () => {
+    const f = marketFigures(study(), model55(), { today: TODAY });
+    expect(f.sales).toBeNull();
+    expect(f.metrics.price_vs_comps).toBeNull();
+    expect(f.metrics.comp_cap).toBeNull();
+    expect(NO_MARKET_METRICS).toMatchObject({ price_vs_comps: null, comp_cap: null });
+    expect(analyze(model55()).metrics).toMatchObject({ price_vs_comps: null, comp_cap: null });
+    expect(f.warnings.some((w) => /comparable/.test(w.text))).toBe(false);
+    // Sales with no price and size between them: counted, and still no figure.
+    const bare = marketFigures(withSales({ sales: [{ name: 'Depot Lockers', soldOn: '2026-01-10' }] }), model55(), { today: TODAY });
+    expect(bare.sales).toMatchObject({ count: 1, priceGap: null, capGap: null });
+    expect(bare.sales.psf).toEqual({ avg: null, low: null, high: null, n: 0 });
+    expect(bare.metrics).toMatchObject({ price_vs_comps: null, comp_cap: null });
+    // A model with no price has nothing of ours to set beside them.
+    const free = model55(); free.purchase.price = 0;
+    expect(marketFigures(withSales(), free, { today: TODAY }).sales).toMatchObject({ ours: null, priceGap: null });
+    // Sales alone are a study.
+    expect(hasMarket(normalizeMarket({ sales: SALES }))).toBe(true);
+    expect(marketFigures({ sales: SALES }, model55(), { today: TODAY }).sales.psf.avg).toBe(390);
+  });
+
+  it('flags a price above the sales by more than the study allows', () => {
+    const words = (mk, m = model55(), today = TODAY) => marketFigures(mk, m, { today }).warnings.map((w) => w.text).join(' | ');
+    expect(words(withSales())).not.toMatch(/a sq ft/);                    // 7.7% above, under the 10% set
+    const tight = withSales(); tight.area.priceOverCompsPct = 5;
+    expect(words(tight)).toMatch(/The price here is \$420 a sq ft, 8% above the \$390 the comparable sales average\./);
+    const dear = model55(); dear.purchase.price = 9000000;                // $450 a sq ft, 15% above
+    expect(words(withSales(), dear)).toMatch(/The price here is \$450 a sq ft, 15% above the \$390/);
+    const cheap = model55(); cheap.purchase.price = 7000000;
+    expect(words(tight, cheap)).not.toMatch(/The price here/);
+  });
+
+  it('flags an exit cap rate more than half a point under the sales\' average', () => {
+    const words = (m) => marketFigures(withSales(), m, { today: TODAY }).warnings.map((w) => w.text);
+    expect(words(model55())).toContain('We sell at a 5.5% cap; the comparable sales average 6.4%.');
+    const near = model(); near.exit.capRatePct = 6;                       // 0.4 under: inside the half point
+    expect(words(near).some((t) => /We sell at/.test(t))).toBe(false);
+    const over = model(); over.exit.capRatePct = 7;
+    expect(words(over).some((t) => /We sell at/.test(t))).toBe(false);
+    // One sale with a cap rate is said as one sale, not an average.
+    const one = marketFigures(withSales({ sales: [SALES[0]] }), model55(), { today: TODAY }).warnings.map((w) => w.text);
+    expect(one).toContain('We sell at a 5.5% cap; the one comparable sale with a cap rate sold at 6.6%.');
+  });
+
+  it('flags sales gone old: the newest more than 18 months back', () => {
+    const at = (today) => marketFigures(withSales(), model(), { today });
+    const old = (today) => at(today).warnings.map((w) => w.text).filter((t) => /newest comparable sale/.test(t));
+    expect(old(TODAY)).toEqual([]);
+    expect(old('2027-12-01')).toEqual([]);                                 // 18 months to the day
+    expect(old('2027-12-02')).toEqual(['The newest comparable sale is 18 months old.']);
+    expect(old('2028-03-15')).toEqual(['The newest comparable sale is 21 months old.']);
+    expect(at('2028-03-15').sales.ageMonths).toBe(21);
+    expect(at('2028-03-15').warnings.every((w) => w.where === 'market')).toBe(true);
+    // A sale with no day on file is never called old.
+    expect(marketFigures(withSales({ sales: [{ name: 'Depot Lockers', price: 1 }] }), model(), { today: '2030-01-01' }).warnings.some((w) => /newest comparable/.test(w.text))).toBe(false);
+  });
+
+  it('moves no dollar, and a rule, a formula and the tables can read both figures', () => {
+    const m = model55();
+    const opts = { market: withSales(), today: TODAY };
+    const plain = analyze(m);
+    for (const key of ['levered_irr', 'noi_y1', 'total_cost', 'equity', 'profit', 'price_per_sf']) expect(analyze(m, opts).metrics[key]).toBe(plain.metrics[key]);
+    // A price 5% over the sales at most: it misses at $420, and a lower price is what fixes it.
+    m.criteria = [{ id: 'r1', metric: 'price_vs_comps', op: '<=', value: 5, must: true }, { id: 'r2', metric: 'comp_cap', op: '>=', value: 6, must: false }];
+    const none = analyze(m).verdict.checks;
+    expect(none[0]).toMatchObject({ value: null, pass: false, label: 'Our Price vs. Comparable Sales' });
+    expect(none[1]).toMatchObject({ value: null, pass: false, label: 'Comparable Sales Cap Rate' });
+    const v = analyze(m, opts).verdict;
+    expect(v.checks[0].value).toBeCloseTo((420 / 390 - 1) * 100, 6);
+    expect(v.checks[0].pass).toBe(false);
+    expect(v.checks[1].value).toBeCloseTo(6.4, 6);
+    expect(v.checks[1].pass).toBe(true);
+    expect(v.verdict).toBe('lower');
+    expect(v.targetPrice).toBeGreaterThan(8180000);                       // $409.50 a sq ft is 5% over $390
+    expect(v.targetPrice).toBeLessThanOrEqual(8190000);
+    // A formula reads them as ratios; with no study they read as zero.
+    m.metrics = [{ id: 'x1', label: 'Sales Cap Over Our Exit', fmt: 'pct', formula: 'comp_cap - exit_cap' }];
+    expect(runModel(normalizeModel(m), opts).custom[0].value).toBeCloseTo(0.064 - 0.055, 9);
+    expect(runModel(normalizeModel(m)).custom[0].value).toBeCloseTo(-0.055, 9);
+    // In a table our price against the sales moves with the Purchase Price and with nothing else.
+    const g = sensitivityGrid(m, { x: { key: 'price' }, y: { key: 'exit_cap' }, metric: 'price_vs_comps' }, opts);
+    const cell = (step) => g.rows[g.ys.indexOf(0)][g.xs.indexOf(step)];
+    expect(cell(0)).toBeCloseTo((420 / 390 - 1) * 100, 6);
+    expect(cell(-10)).toBeCloseTo((420 * 0.9 / 390 - 1) * 100, 6);
+    for (const row of g.rows) expect(row[g.xs.indexOf(5)]).toBeCloseTo(cell(5), 9);
+  });
+
+  it('a saved competitor set and a bring-in leave the sales where they are', () => {
+    const mk = withSales();
+    expect(toCompSet(mk)).not.toHaveProperty('sales');
+    expect(JSON.stringify(toCompSet(mk))).not.toMatch(/Cedar Point/);
+    const merged = mergeCompetitors(mk, [{ name: 'Canyon Storage', surveys: [] }]).market;
+    expect(merged.sales).toEqual(mk.sales);
+  });
+
+  it('says the sales in one sentence, and the deal\'s own read carries one', () => {
+    const m = model55();
+    const result = analyze(m, { market: withSales(), today: TODAY });
+    const DEAL = { id: 'd1', name: 'Maple Street Storage', kind: 'acquisition', status: 'screening', city: 'Reno', state: 'NV', rev: 1 };
+    expect(salesRead(result.market)).toHaveLength(1);
+    expect(readText(salesRead(result.market))).toBe('Three sales since 03/2025 average $390 a sq ft and a 6.4% cap rate on the two that give one; our price is $420 a sq ft, 8% over.');
+    expect(readText(salesRead(result.market, { brief: true }))).toBe('Against the three comparable sales on file, the price here is 8% over their average of $390 a sq ft, and they sold at a 6.4% cap rate on average against our 5.5% exit.');
+    expect(readText(dealRead({ deal: DEAL, model: m, result }))).toMatch(/Against the three comparable sales on file, the price here is 8% over/);
+    // The study's own read at the top of the tab is left as it was: the section says the sales.
+    expect(readText(marketRead(result.market))).not.toMatch(/sale/);
+    // One sale, a price under theirs, and sales with nothing to work out yet.
+    const one = analyze({ ...m, purchase: { ...m.purchase, price: 7000000 } }, { market: withSales({ sales: [SALES[0]] }), today: TODAY }).market;
+    expect(readText(salesRead(one))).toBe('One sale from 03/2025 sold at $380 a sq ft and a 6.6% cap rate; our price is $350 a sq ft, 8% under.');
+    expect(readText(salesRead(one, { brief: true }))).toBe('Against the one comparable sale on file, the price here is 8% under its $380 a sq ft, and it sold at a 6.6% cap rate against our 5.5% exit.');
+    const bare = analyze(m, { market: withSales({ sales: [{ name: 'A' }, { name: 'B' }] }), today: TODAY }).market;
+    expect(readText(salesRead(bare))).toBe('Two sales are on file, with no price and size yet to work out a price a sq ft.');
+    expect(salesRead(bare, { brief: true })).toEqual([]);
+    // No sales, no sentence - on the tab, in the package and in the deal's read.
+    const noSales = analyze(m, { market: study(), today: TODAY });
+    expect(salesRead(noSales.market)).toEqual([]);
+    expect(salesRead(null)).toEqual([]);
+    expect(readText(dealRead({ deal: DEAL, model: m, result: noSales }))).not.toMatch(/comparable/);
+    for (const text of [readText(salesRead(result.market)), readText(salesRead(result.market, { brief: true })), result.warnings.map((w) => w.text).join(' ')]) expect(text).not.toMatch(/—|\b20\d\d-\d\d-\d\d\b/);
+  });
+
+  it('the package carries Comparable Sales in the Market section, and only when there are sales', () => {
+    const m = model55();
+    const DEAL = { id: 'd1', name: 'Maple Street Storage', kind: 'acquisition', status: 'screening', city: 'Reno', state: 'NV', rev: 1 };
+    const scenario = { id: 's1', name: 'Base Case' };
+    const pack = (market) => buildPackage({ deal: DEAL, scenario, model: m, result: analyze(m, { market, today: TODAY }), extras: { grid: null, tornado: null } });
+    const blocks = pack(withSales()).sections.find((s) => s.key === 'market').blocks;
+    const at = blocks.findIndex((b) => b.type === 'h' && b.text === 'Comparable Sales');
+    expect(at).toBeGreaterThan(0);
+    const [sentence, table, chart] = blocks.slice(at + 1, at + 4);
+    expect(sentence).toEqual({ type: 'p', text: 'Three sales since 03/2025 average $390 a sq ft and a 6.4% cap rate on the two that give one; our price is $420 a sq ft, 8% over.' });
+    expect(table.head).toEqual(['Property', 'Place', 'Sold', 'Price', 'Sq Ft', '$ / Sq Ft', 'Cap Rate']);
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['Harbor Mini', 'Reno, NV', '06/01/2026', '$4,000,000', '10,000', '$400.00', '6.20%'],
+      ['Depot Lockers', '-', '01/10/2026', '$3,000,000', '-', '-', '-'],
+      ['Cedar Point Storage', 'Sparks, NV', '03/14/2025', '$7,600,000', '20,000', '$380.00', '6.60%'],
+      ['Average', '', '', '', '', '$390.00', '6.40%'],
+      ['Ours', '', '', '$8,400,000', '', '$420.00', '5.50% exit'],
+    ]);
+    expect(table.rows[3].total).toBe(true);
+    expect(table.rows[4].quiet).toBe(true);
+    expect(table.note).toBe('2 of the 3 sales give a cap rate. Sources: County Record, Broker.');
+    expect(chart.type).toBe('chart');
+    expect(chart.spec.rows.map((r) => r.label)).toEqual(['Our Price', 'Harbor Mini', 'Cedar Point Storage']);
+    expect(JSON.stringify(blocks)).not.toMatch(/—|\b20\d\d-\d\d-\d\d\b/);
+    // A study with competitors and no sales says nothing about sales.
+    expect(pack(study()).sections.find((s) => s.key === 'market').blocks.some((b) => b.text === 'Comparable Sales')).toBe(false);
+    // Sales alone are enough for the section.
+    const only = pack(normalizeMarket({ sales: SALES })).sections.find((s) => s.key === 'market');
+    const heads = only.blocks.filter((b) => b.type === 'h').map((b) => b.text);
+    expect(heads).toContain('Comparable Sales');
+    expect(heads).not.toContain('Competitors');
+    expect(heads).not.toContain('Rates Against the Market');
+  });
+
+  it('the PDF takes the sales, and the workbook gains a Sales sheet in US dates only when there are sales', async () => {
+    const m = model55();
+    const DEAL = { id: 'd1', name: 'Maple Street Storage', kind: 'acquisition', status: 'screening', city: 'Reno', state: 'NV', rev: 1 };
+    const scenario = { id: 's1', name: 'Base Case' };
+    const result = analyze(m, { market: withSales(), today: TODAY });
+    const bytes = await packagePdf(buildPackage({ deal: DEAL, scenario, model: m, result, extras: { grid: null, tornado: null } }));
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(3);
+    const wb = XLSX.read(await packageXlsx({ deal: DEAL, scenario, model: m, result }), { type: 'array' });
+    expect(wb.SheetNames).toContain('Sales');
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets.Sales, { header: 1 });
+    expect(rows[0].slice(0, 9)).toEqual(['Property', 'Place', 'Miles', 'Sold On', 'Price', 'Sq Ft', 'Units', 'Price a Sq Ft', 'Price a Unit']);
+    expect(rows[3].slice(0, 12)).toEqual(['Cedar Point Storage', 'Sparks, NV', 4.2, '03/14/2025', 7600000, 20000, 160, 380, 47500, 6.6, 91, 2004]);
+    expect(rows.find((r) => r[0] === 'Average Price a Sq Ft')[1]).toBe(390);
+    expect(rows.find((r) => r[0] === 'Our Price a Sq Ft')[1]).toBe(420);
+    expect(rows.find((r) => r[0] === 'Average Cap Rate, %')[1]).toBe(6.4);
+    expect(rows.flat().some((c) => /^20\d\d-\d\d-\d\d/.test(String(c)))).toBe(false);
+    const none = XLSX.read(await packageXlsx({ deal: DEAL, scenario, model: m, result: analyze(m, { market: study(), today: TODAY }) }), { type: 'array' });
+    expect(none.SheetNames).toContain('Market');
+    expect(none.SheetNames).not.toContain('Sales');
+    // Sales with no competitors: a Sales sheet, and no empty Market sheet beside it.
+    const only = XLSX.read(await packageXlsx({ deal: DEAL, scenario, model: m, result: analyze(m, { market: normalizeMarket({ sales: SALES }), today: TODAY }) }), { type: 'array' });
+    expect(only.SheetNames).toContain('Sales');
+    expect(only.SheetNames).not.toContain('Market');
+  }, 20000);
 });

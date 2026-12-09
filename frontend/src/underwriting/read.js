@@ -95,6 +95,9 @@ export function dealRead({ deal, model, result }) {
   // The market, in one sentence, when a study is on file.
   const mk = marketRead(result.market, { brief: true });
   if (mk.length) out.push(mk[0]);
+  // And what comparable properties sold for, in one more.
+  const sold = salesRead(result.market, { brief: true });
+  if (sold.length) out.push(sold[0]);
   return out;
 }
 
@@ -140,6 +143,48 @@ export function marketRead(f, { brief = false } = {}) {
   }
   if (f.newest) out.push([`The newest survey is from ${day(f.newest)}${f.age > f.market.area.staleDays ? `, ${count(f.age)} days ago` : ''}.`]);
   return out;
+}
+
+const overUnder = (gap, one) => (Math.abs(gap) < 0.005 ? `level with ${one ? 'it' : 'them'}` : `${pct(Math.abs(gap), 0)} ${gap > 0 ? 'over' : 'under'}`);
+const capWords = (v) => `${Number(v.toFixed(2))}%`;
+const monthYear = (iso) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+/**
+ * The study's comparable sales in ONE sentence (`marketFigures().sales`): how many, since when,
+ * what they average a sq ft and at what cap rate, and our price beside them. `brief` is the
+ * sentence the deal's own read carries, where nothing around it says these are sales.
+ */
+export function salesRead(f, { brief = false } = {}) {
+  const s = f?.sales;
+  if (!s) return [];
+  const n = s.count; const one = n === 1;
+  const psf = s.psf.avg !== null ? `${money(s.psf.avg)} a sq ft` : '';
+  const cap = s.cap.avg !== null ? capWords(s.cap.avg) : '';
+  const atCap = cap ? `sold at ${an(cap)} ${cap} cap rate${s.cap.n === 1 ? '' : ' on average'}` : '';
+  if (brief) {
+    if (!psf && !cap) return [];
+    const them = `the ${howMany(n).toLowerCase()} comparable ${one ? 'sale' : 'sales'} on file`;
+    const out = s.priceGap !== null
+      ? [`Against ${them}, the price here is `, b(overUnder(s.priceGap, one)), Math.abs(s.priceGap) < 0.005 ? ` at ${psf}` : ` ${one ? 'its' : 'their average of'} ${psf}`]
+      : [`T${them.slice(1)} ${psf ? `${one ? 'sold at' : 'average'} ${psf}` : atCap}`];
+    if (cap && psf) out.push(`, and ${one ? 'it' : 'they'} ${atCap}`);
+    if (cap && s.ourCap !== null) out.push(` against our ${capWords(s.ourCap)} exit`);
+    out.push('.');
+    return [out];
+  }
+  const out = [b(`${howMany(n)} ${one ? 'sale' : 'sales'}`)];
+  if (s.oldest) out.push(` ${one ? 'from' : 'since'} ${monthYear(s.oldest)}`);
+  if (!psf && !cap) out.push(` ${one ? 'is' : 'are'} on file, with no price and size yet to work out a price a sq ft`);
+  else {
+    out.push(one ? ' sold at ' : ' average ');
+    if (psf) out.push(b(psf));
+    if (psf && cap) out.push(' and ');
+    if (cap) out.push(`${an(cap)} `, b(`${cap} cap rate`));
+    if (cap && !one && s.cap.n < n) out.push(` on the ${howMany(s.cap.n).toLowerCase()} that ${s.cap.n === 1 ? 'gives' : 'give'} one`);
+  }
+  if (s.priceGap !== null) out.push('; our price is ', b(`${money(s.ours)} a sq ft`), ', ', b(overUnder(s.priceGap, one)));
+  out.push('.');
+  return [out];
 }
 
 export const readText = (sentences) => sentences.map((s) => s.map((p) => (typeof p === 'string' ? p : p.b)).join('')).join(' ');

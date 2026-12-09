@@ -18,7 +18,7 @@
 // server or a model. Index 0 of every monthly array is the day of closing.
 import { compile } from './expr.js';
 import { normalizeModel, METRICS } from './defaults.js';
-import { marketFigures, NO_MARKET_METRICS } from './market.js';
+import { marketFigures, NO_MARKET_METRICS, ourPricePerSf } from './market.js';
 import { pmt, irrAnnual, npv, monthlyOf, curveAt, spreadWeights, maxLoanForDscr, sum } from './finance.js';
 import { runWaterfall } from './waterfall.js';
 
@@ -71,6 +71,7 @@ export function runModel(raw, opts = {}) {
     hold_years: m.general.holdYears, exit_cap: pc(m.exit.capRatePct),
     rent_vs_market: mktMetrics.rent_vs_market ?? 0, sf_per_person: mktMetrics.sf_per_person ?? 0, comp_occ: mktMetrics.comp_occ ?? 0,
     new_supply: mktMetrics.new_supply ?? 0, comp_count: mktMetrics.comp_count ?? 0,
+    price_vs_comps: mktMetrics.price_vs_comps ?? 0, comp_cap: mktMetrics.comp_cap ?? 0,
   };
   const varErrors = {};
   for (const v of m.variables) {
@@ -518,7 +519,7 @@ export function runModel(raw, opts = {}) {
     breakeven_occ: potentialStab > 0 ? (opexStab + dsStab) / potentialStab : null,
     equity: contributed, distributed, profit: distributed - contributed,
     stabilized_noi: stabilizedNoi, noi_y1: noiY1, total_cost: totalCost,
-    price_per_sf: existingSf > 0 ? P.price / existingSf : (plannedSf > 0 ? P.price / plannedSf : null),
+    price_per_sf: ourPricePerSf(m),       // one rule, shared with the comparable sales (market.js)
     price_per_unit: existingUnits > 0 ? P.price / existingUnits : null,
     cost_per_sf: plannedSf > 0 ? totalCost / plannedSf : null,
     lp_irr: wf.lpIrr, lp_multiple: wf.lpMultiple, gp_irr: wf.gpIrr, gp_multiple: wf.gpMultiple, promote: wf.promote,
@@ -528,7 +529,7 @@ export function runModel(raw, opts = {}) {
     exit_value: exitValue, debt: peakDebt, nrsf: plannedSf, units: plannedUnits, price: P.price,
     expense_ratio: years[0]?.egi > 0 ? years[0].opex / years[0].egi : null,
     rent_vs_market: mktMetrics.rent_vs_market, sf_per_person: mktMetrics.sf_per_person, comp_occ: mktMetrics.comp_occ,
-    new_supply: mktMetrics.new_supply,
+    new_supply: mktMetrics.new_supply, price_vs_comps: mktMetrics.price_vs_comps, comp_cap: mktMetrics.comp_cap,
   };
   if (mkt) for (const w of mkt.warnings) warn(w.text, w.where);
 

@@ -8,6 +8,10 @@
 // the sizes the study tracks. Rows are only ever added to, so the newest
 // survey is "the market" and the ones before it are how it moved.
 //
+// SALES are the other half: recent sales of comparable properties, each with
+// what it sold for and how big it is. They hold our price and our exit cap
+// rate against what buyers have actually paid nearby.
+//
 // Everything here is plain arithmetic over what a person recorded - no AI,
 // no outside data. `marketFigures` is what the Market tab, the rail, the
 // rules and the package all read; never work a market figure out anywhere else.
@@ -23,8 +27,13 @@ export const COMP_STATUSES = [
 ];
 export const compStatus = (key) => COMP_STATUSES.find((s) => s.key === key) || COMP_STATUSES[0];
 export const SURVEY_SOURCES = ['Website', 'Phone Call', 'Visit', 'Broker', 'Rate Service', 'Operations', 'Pasted Text', 'Other'];
+/** The most comparable sales a study keeps. */
+export const MAX_SALES = 60;
 
 const str = (v, d = '') => (typeof v === 'string' ? v : d);
+// A typed line, bounded. Only the front is trimmed: the study is put through here on every
+// keystroke, and trimming the end would take the space between two words as it is typed.
+const typed = (v, max) => str(v).trimStart().slice(0, max);
 const arr = (v) => (Array.isArray(v) ? v : []);
 /** A number or null - a blank box is "not known", never zero. */
 const nn = (v, { min = -Infinity, max = Infinity } = {}) => {
@@ -38,6 +47,13 @@ export const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
+/** Whole months from one day to a later one: 03/15 to 09/14 is five, to 09/15 is six. */
+const monthsBetween = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)) - (b.slice(8, 10) < a.slice(8, 10) ? 1 : 0);
+/** The same day of the month `n` months on, as a day to compare with (02-31 sorts after every day of February). */
+const monthsAfter = (iso, n) => {
+  const m = Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1 + n;
+  return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}-${iso.slice(8, 10)}`;
+};
 
 /** "10 x 10 Drive-Up" and "10x10 drive up" are the same size. */
 export const normLabel = (label) => str(label).toLowerCase().replace(/×/g, 'x').replace(/[^a-z0-9]/g, '');
@@ -65,6 +81,17 @@ export function competitor(c = {}) {
     surveys: arr(c.surveys).map(survey).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),   // newest first
   };
 }
+/** One comparable sale. A blank box is "not known"; only the name and what it sold for are ever needed. */
+export function sale(s = {}) {
+  const year = nn(s.yearBuilt, { min: 0, max: 9999 });       // typed a digit at a time, so "2" and "20" must stand on the way to 2004
+  return {
+    id: str(s.id) || uid('mx'), name: typed(s.name, 120), place: typed(s.place, 160), miles: nn(s.miles, { min: 0 }),
+    soldOn: isoDay(s.soldOn), price: nn(s.price, { min: 0 }), nrsf: nn(s.nrsf, { min: 0 }), units: nn(s.units, { min: 0 }),
+    capRatePct: nn(s.capRatePct, { min: 0, max: 100 }), occupancyPct: nn(s.occupancyPct, { min: 0, max: 100 }),
+    yearBuilt: year === null ? null : Math.round(year),
+    buyer: typed(s.buyer, 80), seller: typed(s.seller, 80), source: typed(s.source, 120), notes: typed(s.notes, 1000),
+  };
+}
 export function normalizeMarket(raw = {}) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const a = r.area && typeof r.area === 'object' ? r.area : {};
@@ -75,15 +102,16 @@ export function normalizeMarket(raw = {}) {
       medianIncome: nn(a.medianIncome, { min: 0 }), growthPct: nn(a.growthPct), source: str(a.source),
       // What the study flags. Ours to tune, like the rules a deal is judged by.
       fullSfPerPerson: nn(a.fullSfPerPerson, { min: 0 }) ?? 9, rentGapWarnPct: nn(a.rentGapWarnPct, { min: 0 }) ?? 10,
-      staleDays: nn(a.staleDays, { min: 1 }) ?? 90,
+      staleDays: nn(a.staleDays, { min: 1 }) ?? 90, priceOverCompsPct: nn(a.priceOverCompsPct, { min: 0 }) ?? 10,
     },
     lines: arr(r.lines).map(rateLine),
     competitors: arr(r.competitors).map(competitor),
+    sales: arr(r.sales).slice(0, MAX_SALES).map(sale),
     notes: str(r.notes),
   };
 }
 export const emptyMarket = () => normalizeMarket({});
-export const hasMarket = (mk) => !!mk && (mk.competitors.length > 0 || mk.area.population !== null || mk.lines.length > 0);
+export const hasMarket = (mk) => !!mk && (mk.competitors.length > 0 || mk.area.population !== null || mk.lines.length > 0 || mk.sales?.length > 0);
 
 // ── Our side: the unit types of the model ──────────────────────────────────
 
@@ -95,6 +123,19 @@ export function ourUnits(model) {
     for (const u of arr(c.units)) out.push({ ...u, componentId: c.id, componentName: c.name });
   }
   return out;
+}
+/**
+ * What we pay a sq ft: the price over what is there today, or over what is planned when nothing
+ * is there yet. The ONE rule - the engine's Price per Sq Ft (run.js `price_per_sf`) is this.
+ */
+export function ourPricePerSf(model) {
+  let planned = 0; let existing = 0;
+  for (const c of arr(model?.components)) {
+    for (const u of arr(c.units)) { planned += u.count * u.sf; if (!u.phaseId) existing += u.count * u.sf; }
+    for (const l of arr(c.leases)) { planned += l.sf; if (!l.phaseId) existing += l.sf; }
+  }
+  const price = model?.purchase?.price || 0;
+  return existing > 0 ? price / existing : (planned > 0 ? price / planned : null);
 }
 /** The unit types a tracked size is compared with: the one it is tied to, else the ones named like it. */
 export function matchUnits(line, units) {
@@ -132,6 +173,52 @@ export function latestRate(c, lineId) {
 }
 const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
 
+/** How far our exit cap rate may sit under the comparable sales' average, in points, before it is flagged. */
+export const CAP_UNDER_COMPS_PTS = 0.5;
+/** A newest comparable sale older than this many months is flagged. */
+export const SALES_STALE_MONTHS = 18;
+
+/**
+ * What the comparable sales come to, or null when there are none.
+ *   rows[]     every sale, newest first, with its price a sq ft and a unit worked out
+ *   psf        the average, lowest and highest price a sq ft, and how many sales give one
+ *   cap        the average cap rate as typed (6.1), of the sales that carry one, and how many do
+ *   ours       our price a sq ft; priceGap = ours against the average (0.06 = 6% above)
+ *   ourCap     our exit cap rate as typed; capGap = ours minus the average, in points
+ * An average is each sale counted once, as a broker's comp table reads - never one large sale outweighing three.
+ */
+function salesFigures(mk, model, today) {
+  if (!mk.sales.length) return null;
+  const rows = mk.sales.map((s) => ({
+    ...s, name: s.name.trim(), place: s.place.trim(),
+    psf: s.price > 0 && s.nrsf > 0 ? s.price / s.nrsf : null,
+    perUnit: s.price > 0 && s.units > 0 ? s.price / s.units : null,
+  })).sort((a, b) => (a.soldOn < b.soldOn ? 1 : a.soldOn > b.soldOn ? -1 : 0));
+  const psfs = rows.map((r) => r.psf).filter((v) => v !== null);
+  const caps = rows.map((r) => r.capRatePct).filter((v) => v > 0);
+  const dates = rows.map((r) => r.soldOn).filter(Boolean);       // newest first, like the rows
+  const newest = dates[0] || ''; const oldest = dates[dates.length - 1] || '';
+  const avg = mean(psfs); const capAvg = mean(caps);
+  const ours = ourPricePerSf(model);
+  const ourCap = Number(model?.exit?.capRatePct);
+  const priceGap = ours > 0 && avg > 0 ? ours / avg - 1 : null;
+  const capGap = ourCap > 0 && capAvg !== null ? ourCap - capAvg : null;
+  return {
+    count: rows.length, rows,
+    psf: { avg, low: psfs.length ? Math.min(...psfs) : null, high: psfs.length ? Math.max(...psfs) : null, n: psfs.length },
+    cap: { avg: capAvg, n: caps.length },
+    newest, oldest, ageMonths: newest ? Math.max(0, monthsBetween(newest, today)) : null,
+    ours: ours > 0 ? ours : null, priceGap,
+    ourCap: ourCap > 0 ? ourCap : null, capGap,
+    // What is flagged, decided once: the warnings and the screen's red both read these.
+    flags: {
+      priceOver: priceGap !== null && priceGap * 100 > mk.area.priceOverCompsPct,
+      capUnder: capGap !== null && capGap < -CAP_UNDER_COMPS_PTS - 1e-9,       // 5.9 less 6.4 is not quite -0.5 in a computer
+      stale: !!newest && monthsAfter(newest, SALES_STALE_MONTHS) < today,
+    },
+  };
+}
+
 /**
  * Everything the study comes to, or null when there is no study.
  *   lines[]      per tracked size: ours, the competitors' average, low, high, how many, the gap, the move
@@ -139,12 +226,13 @@ const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : nu
  *   supply       sq ft open, coming, ours, and sq ft a person now and with all of it
  *   occ          the competitors' average occupancy (a ratio)
  *   newest       the newest survey's day, and how old it is
+ *   sales        what the comparable sales come to (salesFigures above), or null with none on file
  *   warnings[]   { text, where: 'market' }
  *   metrics      what a rule or a formula can read (null = no figure)
  */
 export function marketFigures(raw, model, { today = todayIso() } = {}) {
   if (!raw || typeof raw !== 'object') return null;
-  const mk = raw.v === MARKET_VERSION && Array.isArray(raw.competitors) && raw.area ? raw : normalizeMarket(raw);
+  const mk = raw.v === MARKET_VERSION && Array.isArray(raw.competitors) && Array.isArray(raw.sales) && raw.area ? raw : normalizeMarket(raw);
   if (!hasMarket(mk)) return null;
   const open = mk.competitors.filter((c) => c.status === 'open');
   const coming = mk.competitors.filter((c) => c.status === 'construction' || c.status === 'planned');
@@ -213,17 +301,34 @@ export function marketFigures(raw, model, { today = todayIso() } = {}) {
     warn('None of the sizes surveyed is matched to a unit type on Income, so our rates are not compared with the market.');
   }
 
+  const sales = salesFigures(mk, model, today);
+  if (sales) {
+    const usd = (v) => `$${Math.round(v).toLocaleString('en-US')}`;
+    const cap = (v) => `${Number(v.toFixed(2))}%`;
+    if (sales.flags.priceOver) {
+      warn(`The price here is ${usd(sales.ours)} a sq ft, ${pctWords(sales.priceGap)} above the ${usd(sales.psf.avg)} ${sales.psf.n === 1 ? 'the one comparable sale went for' : 'the comparable sales average'}.`);
+    }
+    if (sales.flags.capUnder) {
+      warn(`We sell at ${/^(8|11(?!\d)|18(?!\d))/.test(cap(sales.ourCap)) ? 'an' : 'a'} ${cap(sales.ourCap)} cap; ${sales.cap.n === 1 ? 'the one comparable sale with a cap rate sold at' : 'the comparable sales average'} ${cap(sales.cap.avg)}.`);
+    }
+    if (sales.flags.stale) {
+      warn(`The newest comparable sale is ${sales.ageMonths} months old.`);
+    }
+  }
+
   return {
-    market: mk, open, coming, lines, rentGap, supply, occ, newest, age, warnings,
+    market: mk, open, coming, lines, rentGap, supply, occ, newest, age, sales, warnings,
     metrics: {
       rent_vs_market: rentGap, sf_per_person: supply.perPersonAll ?? supply.perPersonNow, comp_occ: occ,
       new_supply: supply.added, comp_count: open.length,
+      // Ratios, like the rest: 0.06 = our price a sq ft 6% above the sales' average; 0.061 = a 6.1% cap.
+      price_vs_comps: sales ? sales.priceGap : null, comp_cap: sales && sales.cap.avg !== null ? sales.cap.avg / 100 : null,
     },
   };
 }
 
 /** What a rule or a formula reads when there is no study: no figure. */
-export const NO_MARKET_METRICS = { rent_vs_market: null, sf_per_person: null, comp_occ: null, new_supply: null, comp_count: null };
+export const NO_MARKET_METRICS = { rent_vs_market: null, sf_per_person: null, comp_occ: null, new_supply: null, comp_count: null, price_vs_comps: null, comp_cap: null };
 
 /**
  * Set our street rates from the competitors' average, `adjustPct` above or

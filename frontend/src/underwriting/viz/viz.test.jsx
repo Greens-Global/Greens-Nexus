@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { analyze, tornado } from '../engine/analyze';
+import { marketFigures } from '../engine/market';
 import { STARTERS, buildStarter } from '../engine/starters';
 import { buildPackage } from '../package/build';
 import { packagePdf } from '../package/pdf';
@@ -109,6 +110,59 @@ describe('what the specs say', () => {
     const h = S.rateHistorySpec([{ date: '2026-09-01', avg: 100, low: 90, high: 110, n: 2 }, { date: '2026-12-01', avg: 104, low: 95, high: 112, n: 2 }], 105, '10x10');
     expect(h.xs).toEqual([0, 1]);
     expect(h.ticks[0].label).toBe('09/01/2026');
+  });
+
+  it('the comparable sales are ranked a sq ft, ours the one green bar among them', () => {
+    const sales = [
+      { id: 'a', name: 'Cedar Point Storage', soldOn: '2025-03-14', price: 7600000, nrsf: 20000, capRatePct: 6.6 },
+      { id: 'b', name: 'Harbor Mini', soldOn: '2026-06-01', price: 4000000, nrsf: 10000 },
+      { id: 'c', name: '', soldOn: '2026-02-01', price: 900000, nrsf: 9000 },
+      { id: 'd', name: 'No Size on File', soldOn: '2026-01-10', price: 3000000 },
+    ];
+    const mkt = marketFigures({ sales }, model, { today: '2026-12-09' });
+    const spec = S.salesSpec(mkt);
+    expect(spec.kind).toBe('hbars');
+    // Every bar is the study's own figure: nothing is worked out in the picture.
+    const ours = spec.rows.find((r) => r.label === 'Our Price');
+    expect(ours.value).toBe(mkt.sales.ours);
+    expect(ours.value).toBe(result.metrics.price_per_sf);
+    for (const r of mkt.sales.rows.filter((x) => x.psf)) expect(spec.rows.some((b) => b.value === r.psf)).toBe(true);
+    expect(spec.rows).toHaveLength(4);                                     // three sales with a size, and ours
+    expect(spec.rows.map((r) => r.label)).toContain('Unnamed Sale');
+    expect(spec.rows.map((r) => r.label)).not.toContain('No Size on File');
+    expect(spec.rows.map((r) => r.value)).toEqual(spec.rows.map((r) => r.value).slice().sort((a, b) => b - a));
+    expect(spec.rows.filter((r) => r.color === 's1').map((r) => r.label)).toEqual(['Our Price']);
+    expect(spec.rows.filter((r) => r.label !== 'Our Price').every((r) => r.color === 's0')).toBe(true);
+    expect(spec.legend).toEqual([{ label: 'Comparable Sales', color: 's0' }, { label: 'Ours', color: 's1' }]);
+    expect(spec.title && spec.alt).toBeTruthy();
+    expect(spec.alt).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
+    expect(JSON.stringify(spec.rows.map((r) => r.tip))).toContain('03/14/2025');
+    for (const width of [320, 560, 900]) {
+      const list = layoutChart(spec, width);
+      expect(list.height).toBeGreaterThan(20);
+      const bars = of(list, 'rect').filter((it) => it.h === 14);           // the legend's two swatches are smaller
+      expect(bars.length).toBe(4);
+      expect(bars.filter((it) => it.fill === 's1').length).toBe(1);
+      expect(of(list, 'rect').length).toBe(6);
+      for (const it of list.items) for (const v of Object.values(it)) if (typeof v === 'number') expect(Number.isFinite(v), `sales at ${width}`).toBe(true);
+    }
+    // Only the newest are drawn, so a long list stays a picture.
+    const many = marketFigures({ sales: Array.from({ length: 30 }, (_, i) => ({ name: `Sale ${i}`, soldOn: `2026-01-${String(i + 1).padStart(2, '0')}`, price: 1000000 + i * 1000, nrsf: 10000 })) }, model, { today: '2026-12-09' });
+    const drawn = S.salesSpec(many).rows.filter((r) => r.label !== 'Our Price');
+    expect(drawn).toHaveLength(S.SALES_DRAWN);
+    expect(drawn.map((r) => r.label)).toContain('Sale 29');
+    expect(drawn.map((r) => r.label)).not.toContain('Sale 0');
+    // No price of ours: the sales alone, all neutral, and no legend to explain one color.
+    const bare = buildStarter('blank');
+    const alone = S.salesSpec(marketFigures({ sales }, bare, { today: '2026-12-09' }));
+    expect(alone.rows.every((r) => r.color === 's0')).toBe(true);
+    expect(alone.legend).toBeNull();
+    // Nothing to rank is nothing drawn.
+    expect(S.salesSpec(null)).toBeNull();
+    expect(S.salesSpec(result.market)).toBeNull();
+    expect(S.salesSpec(marketFigures({ sales: [] }, model, { today: '2026-12-09' }))).toBeNull();
+    expect(S.salesSpec(marketFigures({ sales: [sales[3]] }, model, { today: '2026-12-09' }))).toBeNull();
+    expect(S.salesSpec(marketFigures({ sales: [sales[0]] }, bare, { today: '2026-12-09' }))).toBeNull();
   });
 
   it('one figure across scenarios or deals: one bar each, and a loss keeps its words with no bar', () => {

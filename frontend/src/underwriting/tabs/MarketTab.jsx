@@ -1,6 +1,6 @@
 // Market: who this property rents against, what they charge and how that has
-// moved, what is being built nearby, and how much storage the area already
-// has a person. The study belongs to the deal (every scenario reads the same
+// moved, what is being built nearby, how much storage the area already has a
+// person, and what comparable properties sold for. The study belongs to the deal (every scenario reads the same
 // one) and saves by itself. Figures come from engine/market.js alone.
 import { useEffect, useMemo, useState } from 'react';
 import { BookmarkPlus, Building2, ClipboardPaste, Download, Library, Plus } from 'lucide-react';
@@ -10,16 +10,16 @@ import { LoadingState } from '../../components/AsyncState';
 import { dialog } from '../../ui/dialog';
 import { FS } from '../../lib/typeScale';
 import {
-  COMP_STATUSES, SURVEY_SOURCES, applyMarketRates, compStatus, competitor, describeCompSet, fromOperations, fromPastedText, hasMarket,
-  latestRate, linesFromUnitMix, marketFigures, mergeCompetitors, ourUnits, rateHistory, rateLine, survey, toCompSet, todayIso,
+  COMP_STATUSES, MAX_SALES, SURVEY_SOURCES, applyMarketRates, compStatus, competitor, describeCompSet, fromOperations, fromPastedText, hasMarket,
+  latestRate, linesFromUnitMix, marketFigures, mergeCompetitors, ourUnits, rateHistory, rateLine, sale, survey, toCompSet, todayIso,
 } from '../engine/market';
 import { DataTable, EditTable, Field, Fields, Lines, MenuButton, Notes, Num, Pick, Section, Txt } from '../ui';
 import { Figure, RateHistoryChart } from '../charts';
-import { ratesSpec, supplySpec } from '../viz/specs';
+import { SALES_DRAWN, ratesSpec, salesSpec, supplySpec } from '../viz/specs';
 import { SaveSheet } from '../LibraryMenu';
 import { AiOff } from '../ai';
-import { marketRead } from '../read';
-import { BODY, ERR, H3, HINT, TONE, count, day, money, pct, plural, problemOf } from '../lib';
+import { marketRead, salesRead } from '../read';
+import { BODY, ERR, H3, HINT, TONE, count, day, money, pct, plural, problemOf, pts } from '../lib';
 
 const gapWords = (gap) => (gap === null ? '-' : Math.abs(gap) < 0.005 ? 'Level' : `${pct(Math.abs(gap), 0)} ${gap > 0 ? 'above' : 'below'}`);
 const moveWords = (v) => (v === null ? '-' : Math.abs(v) < 0.0005 ? 'No change' : `${v > 0 ? '+' : '-'}${pct(Math.abs(v), 1)}`);
@@ -230,6 +230,98 @@ function PasteSheet({ onMerge, onClose }) {
   );
 }
 
+// ── Comparable sales ───────────────────────────────────────────────────────
+
+/** What a sale's second line holds, in a few words - the way in to it. */
+const saleMore = (r) => [r.miles !== null ? `${count(r.miles, 1)} mi` : '', r.units ? plural(r.units, 'unit') : '', r.yearBuilt ? `built ${r.yearBuilt}` : '',
+  r.occupancyPct !== null ? `${count(r.occupancyPct)}% occupied` : '', r.buyer.trim() ? `to ${r.buyer.trim()}` : '', !r.buyer.trim() && r.seller.trim() ? `from ${r.seller.trim()}` : '',
+  r.notes.trim() ? 'notes' : ''].filter(Boolean).slice(0, 3).join(', ');
+
+/**
+ * Recent sales of comparable properties: one sentence, the sales a row each, and what each went
+ * for a sq ft beside our own price. The figures are `marketFigures().sales`; the sentence is read.js's.
+ */
+function ComparableSales({ market, figs, canEdit, updateMarket, onTab }) {
+  const [open, setOpen] = useState('');
+  const s = figs?.sales || null;
+  const byId = useMemo(() => new Map((s?.rows || []).map((r) => [r.id, r])), [s]);
+  const spec = useMemo(() => salesSpec(figs), [figs]);
+  const read = salesRead(figs);
+  const today = todayIso();
+  const over = !!s?.flags.priceOver;
+  const thin = !!s?.flags.capUnder;
+  const usd = (v) => (v > 0 ? money(v, { cents: true }) : '-');
+  // The study is not on the Undo trail, so a sale taken off by mistake comes back from here.
+  const setRows = (rows) => {
+    const gone = market.sales.filter((x) => !rows.some((r) => r.id === x.id));
+    const at = gone.length === 1 ? market.sales.indexOf(gone[0]) : -1;
+    updateMarket((m) => { m.sales = rows; });
+    if (at >= 0) dialog.undo(`${gone[0].name.trim() || 'The sale'} removed`, () => updateMarket((m) => { if (!m.sales.some((x) => x.id === gone[0].id)) m.sales.splice(Math.min(at, m.sales.length), 0, gone[0]); }));
+  };
+  return (
+    <Section title="Comparable Sales" hint="Recent sales of properties like this one, from a broker, a county record or a data service. They hold our price and our exit cap rate against what buyers have paid nearby.">
+      <div data-testid="uw-sales">
+        {read.length > 0 && (
+          <p data-testid="uw-sales-read" style={{ ...BODY, maxWidth: 760, margin: '10px 0 6px' }}>
+            {read[0].map((part, j) => (typeof part === 'string' ? part : <b key={j}>{part.b}</b>))}
+          </p>
+        )}
+        <EditTable rows={market.sales} disabled={!canEdit} onChange={setRows}
+          columns={[
+            { key: 'name', label: 'Property', type: 'text', placeholder: 'Cedar Point Storage' },
+            { key: 'place', label: 'Place', type: 'text', width: 160, placeholder: 'Address or city' },
+            { key: 'soldOn', label: 'Sold', type: 'custom', width: 128, align: 'left', render: (r, _i, set, off) => <DateField value={r.soldOn} disabled={off} max={today} onChange={(v) => set('soldOn', v || '')} /> },
+            { key: 'price', label: 'Price', type: 'money', width: 112, allowNull: true, min: 0 },
+            { key: 'nrsf', label: 'Sq Ft', type: 'int', width: 88, allowNull: true, min: 0 },
+            { key: 'psf', label: '$ / Sq Ft', type: 'calc', width: 84, render: (r) => usd(byId.get(r.id)?.psf) },
+            { key: 'capRatePct', label: 'Cap Rate', type: 'pct', width: 84, allowNull: true, min: 0, max: 100 },
+            { key: 'source', label: 'Source', type: 'text', width: 144, placeholder: 'Broker, county record' },
+            {
+              key: 'more', label: 'More About It', type: 'custom', width: 164, align: 'left',
+              render: (r) => (
+                <button type="button" className="uw-link" aria-expanded={open === r.id} onClick={() => setOpen((id) => (id === r.id ? '' : r.id))}
+                  style={{ padding: '6px 6px', textAlign: 'left', color: 'var(--muted)', fontWeight: 500 }}>
+                  {saleMore(r) || (canEdit ? 'Miles, units, buyer' : 'Nothing more')}
+                </button>
+              ),
+            },
+          ]}
+          sub={(r, _i, set) => (open === r.id ? (
+            <div className="uw-fields" style={{ marginTop: 6 }}>
+              <Field label="Miles Away">{(id) => <Num id={id} kind="num" allowNull value={r.miles} disabled={!canEdit} min={0} onChange={(v) => set('miles', v)} />}</Field>
+              <Field label="Units" hint={byId.get(r.id)?.perUnit ? `${money(byId.get(r.id).perUnit)} a unit.` : undefined}>{(id) => <Num id={id} kind="int" allowNull value={r.units} disabled={!canEdit} min={0} onChange={(v) => set('units', v)} />}</Field>
+              <Field label="Occupied When Sold">{(id) => <Num id={id} kind="pct" allowNull value={r.occupancyPct} disabled={!canEdit} min={0} max={100} onChange={(v) => set('occupancyPct', v)} />}</Field>
+              <Field label="Year Built">{(id) => <input id={id} className="form-input" inputMode="numeric" value={r.yearBuilt ?? ''} disabled={!canEdit} onChange={(e) => set('yearBuilt', e.target.value.replace(/\D/g, '').slice(0, 4))} />}</Field>
+              <Field label="Buyer">{(id) => <input id={id} className="form-input" value={r.buyer} disabled={!canEdit} onChange={(e) => set('buyer', e.target.value)} />}</Field>
+              <Field label="Seller">{(id) => <input id={id} className="form-input" value={r.seller} disabled={!canEdit} onChange={(e) => set('seller', e.target.value)} />}</Field>
+              <Field label="Notes" span={2}>{(id) => <input id={id} className="form-input" value={r.notes} disabled={!canEdit} onChange={(e) => set('notes', e.target.value)} placeholder="Condition, what was included, why it sold" />}</Field>
+            </div>
+          ) : null)}
+          makeRow={market.sales.length < MAX_SALES ? () => sale({}) : null} addLabel="Add a Sale"
+          empty="No comparable sales on file yet. Add the recent sales nearby and Nexus works out what each went for a sq ft and sets our price beside them." />
+        {market.sales.length >= MAX_SALES && <div style={HINT}>A study keeps {MAX_SALES} sales. Remove one to add another.</div>}
+        {s && s.psf.n > 0 && (
+          <Lines style={{ marginTop: 10, maxWidth: 560 }} rows={[
+            ['Average Price a Sq Ft', `${usd(s.psf.avg)}${s.psf.n < s.count ? ` - ${s.psf.n} of ${plural(s.count, 'sale')}` : ''}`],
+            s.psf.n > 1 && ['Low to High', `${usd(s.psf.low)} - ${usd(s.psf.high)}`],
+            s.ours !== null && ['Our Price a Sq Ft', `${usd(s.ours)}${s.priceGap !== null ? ` - ${Math.abs(s.priceGap) < 0.005 ? 'level with' : gapWords(s.priceGap).toLowerCase()} their average` : ''}`, over ? TONE.bad : null],
+            s.cap.avg !== null && ['Average Cap Rate', `${pts(s.cap.avg, 2)}${s.cap.n < s.count ? ` - ${s.cap.n} of ${plural(s.count, 'sale')}` : ''}`],
+            s.cap.avg !== null && s.ourCap !== null && ['Our Exit Cap Rate', pts(s.ourCap, 2), thin ? TONE.bad : null],
+          ]} />
+        )}
+        {s && s.ours === null && s.psf.n > 0 && (
+          <div style={HINT}>
+            Add the purchase price and the unit mix to see our price a sq ft beside these.{' '}
+            {onTab && <button type="button" className="uw-link" style={{ fontSize: FS.label }} onClick={() => onTab('income')}>Open Income</button>}
+          </div>
+        )}
+        <Figure spec={spec} maxWidth={860} style={{ margin: '18px 0 14px' }}
+          note={`Each bar is what a sale went for over its rentable sq ft. Ours is our price over the sq ft we are buying.${s && s.psf.n > SALES_DRAWN ? ` The ${SALES_DRAWN} newest sales are drawn.` : ''}`} />
+      </div>
+    </Section>
+  );
+}
+
 // ── The tab ────────────────────────────────────────────────────────────────
 
 // The tab takes the whole width for the competitor table; forms and notes keep a reading width.
@@ -257,6 +349,7 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
   const current = market.competitors.find((c) => c.id === openId);
 
   const add = () => { const c = competitor({ name: '' }); updateMarket((m) => { m.competitors.push(c); }); setOpenId(c.id); };
+  const addSale = () => updateMarket((m) => { m.sales.push(sale({})); });
   const remove = (c) => {
     updateMarket((m) => { m.competitors = m.competitors.filter((x) => x.id !== c.id); });
     dialog.undo(`${c.name || 'The competitor'} removed`, () => updateMarket((m) => { if (!m.competitors.some((x) => x.id === c.id)) m.competitors.push(c); }));
@@ -286,15 +379,16 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
     ]} />
   );
 
-  if (!hasMarket(market) || (!market.competitors.length && !market.lines.length)) {
+  if (!hasMarket(market) || (!market.competitors.length && !market.lines.length && !market.sales.length)) {
     return (
       <div data-testid="uw-market">
         <p className="uw-read">
-          No market study yet. Add the competitors this property rents against and what they charge, and Nexus compares it with the rates on Income, keeps how it moves from survey to survey, and counts how much storage the area already has a person.
+          No market study yet. Add the competitors this property rents against and what they charge, and Nexus compares it with the rates on Income, keeps how it moves from survey to survey, and counts how much storage the area already has a person. Recent sales of comparable properties go here too, to hold our price and exit cap rate against.
         </p>
         {canEdit && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16, alignItems: 'center' }}>
             <button type="button" className="primary-btn" onClick={() => { if (units.length) trackOurs(); add(); }}><Plus size={15} aria-hidden="true" />Add a Competitor</button>
+            <button type="button" className="secondary-btn" onClick={addSale}><Plus size={15} aria-hidden="true" />Add a Sale</button>
             {bringIn}
           </div>
         )}
@@ -413,6 +507,8 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
         {s && s.perPersonNow === null && <div style={HINT}>Add the population below to see the storage the area has a person.</div>}
       </Section>
 
+      <ComparableSales market={market} figs={figs} canEdit={canEdit} updateMarket={updateMarket} onTab={onTab} />
+
       <Section title="The Trade Area" hint="Who lives around it. From a demographics report or the census - Nexus does not look these up.">
         <div style={READING}>
         <Fields>
@@ -428,9 +524,10 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
           <Field label="The Area Reads as Full At" hint="Sq ft of storage a person, counting what is coming.">{(id) => <Num id={id} kind="num" value={area.fullSfPerPerson} disabled={!canEdit} min={0} onChange={setArea('fullSfPerPerson')} />}</Field>
           <Field label="Our Rates Above the Market By" hint="More than this is flagged.">{(id) => <Num id={id} kind="pct" value={area.rentGapWarnPct} disabled={!canEdit} min={0} onChange={setArea('rentGapWarnPct')} />}</Field>
           <Field label="A Survey Is Old After" hint="Days since the newest one.">{(id) => <Num id={id} kind="int" value={area.staleDays} disabled={!canEdit} min={1} onChange={(v) => setArea('staleDays')(Math.max(1, Math.round(v) || 1))} />}</Field>
+          <Field label="Our Price Above the Comparable Sales By" hint="A sq ft, against their average. More than this is flagged.">{(id) => <Num id={id} kind="pct" value={area.priceOverCompsPct} disabled={!canEdit} min={0} onChange={setArea('priceOverCompsPct')} />}</Field>
         </Fields>
         <div style={HINT}>
-          A rule can read the study too: Our Rents vs. Competitors, Storage Sq Ft per Person, Competitor Occupancy and New Supply Coming are on Logic with the other figures.{' '}
+          A rule can read the study too: Our Rents vs. Competitors, Storage Sq Ft per Person, Competitor Occupancy, New Supply Coming, Our Price vs. Comparable Sales and Comparable Sales Cap Rate are on Logic with the other figures.{' '}
           {onTab && <button type="button" className="uw-link" style={{ fontSize: FS.label }} onClick={() => onTab('logic')}>Open Logic</button>}
         </div>
         </div>

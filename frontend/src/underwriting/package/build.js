@@ -17,12 +17,12 @@ import {
 import { driverDef, sensitivityGrid, tornado } from '../engine/analyze';
 import { VERDICTS, count, day, fmtBy, money, monthWords, mult, pct, pts, verdictWords } from '../lib';
 import { cashFlowRows, cellText } from './cashflow';
-import { dealRead, marketRead, readText } from '../read';
+import { dealRead, marketRead, readText, salesRead } from '../read';
 import { compStatus, latestRate } from '../engine/market';
 import { receivedView } from './received';
 import {
   budgetSpec, capitalStackSpec, cashSpec, coverageSpec, equityFlowSpec, expensesSpec, fundingSpec, occupancySpec, phasesSpec,
-  profitBridgeSpec, ratesSpec, rentBridgeSpec, supplySpec, tornadoSpec, unitMixSpec, usesSpec,
+  SALES_DRAWN, profitBridgeSpec, ratesSpec, rentBridgeSpec, salesSpec, supplySpec, tornadoSpec, unitMixSpec, usesSpec,
 } from '../viz/specs';
 
 const row = (cells, o = {}) => ({ cells, total: !!o.total, quiet: !!o.quiet });
@@ -141,10 +141,10 @@ function property({ deal, model, result }) {
   return blocks;
 }
 
-/** The market study: the read, each competitor's newest rates, ours against theirs, and the supply. */
+/** The market study: the read, each competitor's newest rates, ours against theirs, the supply and the comparable sales. */
 function market({ result }) {
   const f = result.market;
-  if (!f || (!f.market.competitors.length && f.market.area.population === null)) return [];
+  if (!f || (!f.market.competitors.length && f.market.area.population === null && !f.sales)) return [];
   const a = f.market.area; const s = f.supply;
   const blocks = [];
   const read = readText(marketRead(f));
@@ -201,6 +201,24 @@ function market({ result }) {
   ].filter(Boolean);
   blocks.push(...chart(supplySpec(f), ''));
   if (lines.length) { blocks.push({ type: 'h', text: 'The Trade Area' }); blocks.push({ type: 'lines', rows: lines }); }
+  const sold = f.sales;
+  if (sold) {
+    const cap = (v) => (v > 0 ? pts(v, 2) : '-');
+    const usd = (v) => (v > 0 ? money(v, { cents: true }) : '-');
+    blocks.push({ type: 'h', text: 'Comparable Sales' });
+    blocks.push({ type: 'p', text: readText(salesRead(f)) });
+    blocks.push({
+      type: 'table', head: ['Property', 'Place', 'Sold', 'Price', 'Sq Ft', '$ / Sq Ft', 'Cap Rate'], align: ['left', 'left', 'right', 'right', 'right', 'right', 'right'],
+      rows: [
+        ...sold.rows.map((r) => row([r.name || '-', r.place || '-', r.soldOn ? day(r.soldOn) : '-', r.price > 0 ? money(r.price) : '-', r.nrsf > 0 ? count(r.nrsf) : '-', usd(r.psf), cap(r.capRatePct)])),
+        sold.count > 1 && (sold.psf.avg !== null || sold.cap.avg !== null) ? row(['Average', '', '', '', '', usd(sold.psf.avg), cap(sold.cap.avg)], { total: true }) : null,
+        sold.ours !== null ? row(['Ours', '', '', money(result.metrics.price), '', usd(sold.ours), sold.ourCap !== null ? `${cap(sold.ourCap)} exit` : '-'], { quiet: true }) : null,
+      ].filter(Boolean),
+      note: [sold.cap.n > 0 && sold.cap.n < sold.count ? `${sold.cap.n} of the ${sold.count} sales ${sold.cap.n === 1 ? 'gives' : 'give'} a cap rate.` : '',
+        sold.rows.some((r) => r.source) ? `Sources: ${[...new Set(sold.rows.map((r) => r.source.trim()).filter(Boolean))].join(', ')}.` : ''].filter(Boolean).join(' '),
+    });
+    blocks.push(...chart(salesSpec(f), '', `Each bar is what a sale went for over its rentable sq ft. Ours is our price over the sq ft we are buying.${sold.psf.n > SALES_DRAWN ? ` The ${SALES_DRAWN} newest sales are drawn.` : ''}`));
+  }
   if (f.market.notes.trim()) blocks.push({ type: 'p', text: f.market.notes.trim() });
   return blocks;
 }
