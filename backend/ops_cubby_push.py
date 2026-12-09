@@ -8,9 +8,8 @@ one of them is behind ONE server-side setting:
 
   NexusSetting `ops_cubby_push` = {"on": bool}     default OFF
 
-  Settings > Global Settings > Operations > Push to Cubby. Administrators
-  (level 4+) or an Operations grant at Full flip it (routers/ops_settings.py,
-  the same gate Equipment Reminders uses for saving); every flip is an
+  Settings > Operations > Push to Cubby. Only Super Administrators (level 5)
+  flip it (Neil, 12/09/2026; routers/ops_settings.py); every flip is an
   AuditLog row (action "ops_cubby_push_switched", who / when / from -> to).
 
 OFF (the default): Nexus only reads from Cubby; staff enter changes in Cubby by
@@ -73,8 +72,8 @@ AUDIT_ACTION = "ops_cubby_push_switched"
 DEFAULTS = {"on": False}
 
 PUSH_OFF = ("Pushing to Cubby is turned off. Nexus only reads from Cubby: enter the change in Cubby by hand, "
-            "then mark it Entered in Cubby here. An administrator can turn pushing on under Settings > "
-            "Global Settings > Operations.")
+            "then mark it Entered in Cubby here. A Super Administrator can turn pushing on under Settings > "
+            "Operations.")
 WRITE_MISSING = (f"Pushing to Cubby is turned on, but this server has no Cubby key "
                  f"({WRITE_KEY_ENV} or CUBBY_API_KEY). An administrator needs to add it; until then, enter the "
                  f"change in Cubby and mark it Entered in Cubby here.")
