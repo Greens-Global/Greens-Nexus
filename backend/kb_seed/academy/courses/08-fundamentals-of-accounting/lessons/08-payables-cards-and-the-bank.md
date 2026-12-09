@@ -30,7 +30,7 @@ Every payable is **coded**: the account (repairs and maintenance, say) and the I
 
 ## Company Cards: Your Duties
 
-Greens uses **Ramp** cards for purchases that do not go through payables: supplies, small parts, travel, software. A card charge is the same expense it would be on an invoice; only the timing and the paperwork change. In Nexus the card lines appear under Accounting > Reports > Ledger & Banking > Credit Card Activity.
+Greens' **company cards** (Ramp cards, for example) are for purchases that do not go through payables: supplies, small parts, travel, software. A card charge is the same expense it would be on an invoice; only the timing and the paperwork change. In Nexus the card lines appear under Accounting > Reports > Ledger & Banking > Credit Card Activity.
 
 Whoever holds a card owes four things on every charge:
 
@@ -39,7 +39,7 @@ Whoever holds a card owes four things on every charge:
 - **The right coding**, to the account and to the entity that used it. A Murrieta purchase coded to Fairfield puts the cost on the wrong site.
 - **On time.** A charge with no receipt or coding sits in a holding account until someone explains it, and holds up the close.
 
-The limits, categories and deadlines on your card are set in Ramp and by your Accounting team. A card is never how a vendor is paid for work on the property; that goes through payables and the three-way match.
+The limits, categories and deadlines on your card are set by your Accounting team in the card's own system. A card is not how a vendor is paid for work on the property: that goes through payables and the three-way match, unless Accounting tells you otherwise.
 
 ## Cash Controls
 

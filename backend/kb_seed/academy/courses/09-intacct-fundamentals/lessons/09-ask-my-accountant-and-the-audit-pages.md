@@ -38,7 +38,7 @@ Follow it on AMA. The status filter is **Open**, **Answered**, **Resolved** or *
 
 On AMA each line shows its **Other Side**: every account on the other side of the entry, the bank or card the money came from or went to. Type what you know in the line's **Notes**; it saves when you click away and the bookkeeper sees it.
 
-**Pick GL** names the account the line should move to, then **Send To Bookkeeper**. Only a bookkeeper reviews it: they change it, **Send Back** with a note, or **Preview Change**, which reads the original entry and shows exactly what changes. **Approve & Push To Intacct** then edits that entry in Intacct and reads it back to confirm. **Push Reclasses** does a few lines at once, never more than the limit set for the server. Every push is logged, before and after.
+**Pick GL** names the account the line should move to (the same dialog can also correct the line's memo), then **Send To Bookkeeper**. Only a bookkeeper reviews it: they change it, **Send Back** with a note, or **Preview Change**, which reads the original entry and shows exactly what changes. **Approve & Push To Intacct** then edits that entry in Intacct and reads it back to confirm. **Push Reclasses** does a few lines at once, never more than the limit set for the server. Every push is logged, before and after.
 
 This is the one place Nexus changes Intacct, and only the bookkeeper can do it. Anyone may ask; the accounting team decides.
 
@@ -54,7 +54,7 @@ This is segregation of duties made readable. A month that is mostly system entri
 
 ## Payroll
 
-**Compensation** (hours and gross wages per employee from Time Clock) and **Payroll Summary** (built from the payroll imported into the payroll journal) open only at the Accounting grant's **Full** level, and Compensation asks you to confirm it is you. Managers see hours elsewhere in Nexus, never pay here.
+**Compensation** (what each employee cost, from the ledger lines that carry the employee: wages, benefits, employer taxes; hours from Time Clock; and the pay rate and pay history from People) and **Payroll Summary** (built from the payroll imported into the payroll journal) open only at the Accounting grant's **Full** level or for an Administrator, and Compensation asks you to confirm it is you. Whoever opens them sees pay; nobody below that level sees either page, whatever their role. Managers see their people's hours elsewhere in Nexus.
 
 ## At Greens
 
@@ -71,4 +71,4 @@ Back to the $412 bill. The manager asks: "This is Temecula's meter; please move 
 - AMA holds suspense lines and every question asked on a line: Open, Answered, Resolved.
 - A reclass is Pick GL, Send To Bookkeeper, Preview Change, Approve & Push To Intacct; only the bookkeeper pushes.
 - Manual Journal Entries shows every hand-keyed or hand-changed entry and who did it.
-- Payroll reports open only at Full level; managers never see pay there.
+- Payroll reports open only at the Full level (or for an Administrator), after an identity check for Compensation.

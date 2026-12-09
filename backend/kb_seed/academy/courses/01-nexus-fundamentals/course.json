@@ -1,11 +1,11 @@
 {
   "slug": "nexus-fundamentals",
   "title": "Nexus Fundamentals",
-  "description": "Every Greens employee takes it, whatever team you are on: find your way around Nexus and set it up on your phone, punch in and sign your Time Sheet if you are hourly, request time off and HR help, report problems with tickets and forms, and take the training assigned to your role.",
+  "description": "Every Greens employee takes it, whatever team you are on and wherever you work: find your way around Nexus and set it up on your phone, punch in and send and sign your Time Sheet if you track your time, request time off and HR help, report problems with tickets and forms, and take the training assigned to your role.",
   "overview": [
-    "Find your way around Nexus and set it up on your phone",
-    "If you are hourly: punch in, take breaks, punch out and fix a missed punch",
-    "If you are hourly: read and sign your Time Sheet",
+    "Find your way around Nexus, see what is yours to do in My Work and set Nexus up on your phone",
+    "If you track your time: punch in, take breaks, punch out and fix a missed punch",
+    "If you keep a Time Sheet: read it, send it to your manager and sign it",
     "Confirm your schedule and request time off",
     "Use Ask HR, Reimbursements and Purchase Requests",
     "Get help with tickets, Report a Problem and forms",
@@ -238,7 +238,7 @@
         },
         {
           "type": "single",
-          "q": "Your vacation day on 12/04/2026 was approved. On 12/05 your Time Sheet shows nothing for 12/04. What do you do?",
+          "q": "You are hourly. Your vacation day on 12/04/2026 was approved. On 12/05 your Time Sheet shows nothing for 12/04. What do you do?",
           "options": [
             "Ask HR to punch the hours in for you",
             "Punch in and out now for eight hours",
@@ -456,17 +456,17 @@
       },
       {
         "type": "single",
-        "q": "Push to This Device is on, but a company-wide broadcast never reaches your phone. Why?",
+        "q": "Push to This Device is on and Nexus is closed. Your manager shares next week's schedule. What happens on your phone?",
         "options": [
-          "Your phone is too old for push",
-          "Push is off for your site",
-          "You need to reinstall Nexus",
-          "Broadcasts never push"
+          "Nothing until you open Nexus",
+          "A phone notification, the same notice as your bell",
+          "A text message from your manager",
+          "Only an email, never a notification"
         ],
         "answer": [
-          3
+          1
         ],
-        "explanation": "Push carries the notices in your own bell. Company-wide broadcasts never push, so nothing is wrong with your setup.",
+        "explanation": "Push sends the notices in your own bell to your phone as notifications, even with Nexus closed. It never sends anything that is not in your bell.",
         "lesson": "03-nexus-on-your-phone.md"
       },
       {
@@ -484,7 +484,7 @@
       },
       {
         "type": "single",
-        "q": "Your Dashboard shows Signatures Needed: 1. What is waiting?",
+        "q": "Home shows To Sign 1 beside your Open Tasks. What is waiting?",
         "options": [
           "A shift for you to confirm this week",
           "A document for you to sign",
@@ -494,22 +494,22 @@
         "answer": [
           1
         ],
-        "explanation": "Signatures Needed counts documents waiting for your signature, such as an HR form or a Time Sheet. Click the tile to open it.",
+        "explanation": "To Sign counts documents waiting for your signature, such as an HR form or a Time Sheet. Click it to open them.",
         "lesson": "04-your-dashboard-and-the-bell.md"
       },
       {
         "type": "single",
-        "q": "A coworker read about the new holiday schedule in an announcement; you never saw it. Why might that be?",
+        "q": "A bell says Announcement: New Holiday Schedule, and the post asks everyone to confirm they read it. You have not added the Announcements widget. Where do you acknowledge it?",
         "options": [
-          "Your bell is set to Mark All Read",
-          "Announcements post only on Teams",
-          "You never added the Announcements widget",
-          "Announcements reach only managers"
+          "Reply to the bell notice",
+          "Dashboard, Approvals, under Yours To Do",
+          "Ask HR, Question for HR",
+          "Nowhere until you add the widget"
         ],
         "answer": [
-          2
+          1
         ],
-        "explanation": "Announcements reach your Dashboard only through the Announcements widget, which is not on Home by default. Add it with Customize, Add Widget.",
+        "explanation": "A post that asks to be acknowledged waits in Approvals, under Yours To Do, until you read it and click Acknowledge. The Announcements widget shows posts on your Dashboard too, but you do not need it to acknowledge one.",
         "lesson": "04-your-dashboard-and-the-bell.md"
       },
       {
@@ -562,7 +562,7 @@
         "q": "HR sends your hiring packet forms. Where do they wait for your signature?",
         "options": [
           "Your Notes tab",
-          "The Approvals tab, under Team Approvals",
+          "The Links tab on the Dashboard",
           "Documents to Sign, on Workday",
           "The Time Sheet tab, under Sign & Submit"
         ],
@@ -675,17 +675,17 @@
       },
       {
         "type": "single",
-        "q": "Who signs your Time Sheet?",
+        "q": "The pay period ended yesterday. A Submit Your Time Sheet reminder is in your bell, and your Time Sheet has no Missing cells. What do you do?",
         "options": [
-          "Your manager only",
-          "HR, then you",
-          "Only you",
-          "You and your manager"
+          "Nothing; your manager finds it at review",
+          "Sign it in Nexus Sign right away",
+          "Check every day, then click Send to Manager",
+          "Ask HR to submit it for you"
         ],
         "answer": [
           2
         ],
-        "explanation": "Only the employee signs. The manager approves and never signs, and nobody can sign for you.",
+        "explanation": "When the period ends you check your hours and click Send to Manager. You sign only after your manager approves it, and only you sign it.",
         "lesson": "08-your-time-sheet.md"
       },
       {
@@ -1042,18 +1042,18 @@
       },
       {
         "type": "single",
-        "q": "It is your first week. Which of these is on the first-week list?",
+        "q": "You want one list of everything that is yours to do: your tasks and tickets, documents to sign and courses assigned to you. What do you add to your Dashboard?",
         "options": [
-          "Build your own Dashboard view",
-          "Turn on Dark Mode",
-          "Set your Navigation Motion",
-          "Add the Announcements widget"
+          "The My Work widget",
+          "The Announcements widget",
+          "A Favorites link",
+          "A new board in Notes"
         ],
         "answer": [
-          3
+          0
         ],
-        "explanation": "Announcements reach the Dashboard only through their widget, so add it on day one. The others are optional preferences.",
-        "lesson": "14-on-one-page.md"
+        "explanation": "My Work is the one list of what is yours to do, overdue first. Add it with Customize, Edit Layout, Add Widget. Announcements shows company posts, not your own work.",
+        "lesson": "04-your-dashboard-and-the-bell.md"
       },
       {
         "type": "single",

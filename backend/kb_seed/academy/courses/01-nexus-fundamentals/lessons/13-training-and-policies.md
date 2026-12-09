@@ -32,7 +32,7 @@ A course opens on its home page: what you will learn, the lessons, the checkpoin
 
 **Checkpoints** ask a few questions about what you just read. Click **Check My Answers**. A checkpoint is practice and never uses a quiz try; it tells you what is worth rereading.
 
-**The Final Quiz** card states its rules, for example "20 of 48 questions · 80% to pass · 3 tries." The questions are drawn at random from a bank, so yours differ from a coworker's and from your own last try. Click **Start the Quiz**, answer every question (Submit waits until all are answered) and click **Submit Answers**.
+**The Final Quiz** card states its rules, for example "20 questions drawn from 50 · 80% to pass · 3 tries." The questions are drawn at random from a bank, so yours differ from a coworker's and from your own last try. Click **Start the Quiz**, answer every question (Submit waits until all are answered) and click **Submit Answers**.
 
 | Result | What happens |
 |---|---|
@@ -55,7 +55,7 @@ Some Library pages are policies you must read and sign. Open one from **Needs yo
 
 ## What Is Assigned to You
 
-**Training** holds the courses assigned to your role: some for everyone at Greens, like this one, and some for your job and department. Every course issues a certificate when you pass it, and a passed quiz is never taken again. You can reread any lesson whenever you want a refresher.
+**Training** holds the courses assigned to your role: some for everyone at Greens, like this one, and some for your job and department. Every course issues a certificate when you pass it, and a passed quiz is never taken again. You can reread any lesson whenever you want a refresher, and the **Refresher** on My Learning asks up to three short questions a day from courses you passed. It is never scored; it just keeps what you learned fresh.
 
 ## At Greens
 

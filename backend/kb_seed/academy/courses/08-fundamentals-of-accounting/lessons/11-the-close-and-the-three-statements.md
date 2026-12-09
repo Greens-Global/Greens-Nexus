@@ -75,7 +75,7 @@ Net income flows into retained earnings on the balance sheet. The change in cash
 | **Economic occupancy** | Earned rent divided by gross potential rent | Potential actually earned after vacancy, discounts and concessions |
 | **Delinquency rate** | Past-due balances divided by rent billed | How well the site collects |
 
-A site with $80,000 of revenue and $36,000 of operating expenses has NOI of $44,000, an NOI margin of 55% and an expense ratio of 45%.
+A site with $80,000 of revenue and $36,000 of operating expenses has NOI of $44,000, an NOI margin of 55% and an expense ratio of 45%. Some operators work economic occupancy from rent collected rather than earned, so it also counts unpaid rent (Self-Storage Fundamentals counts it that way); say which one you mean when you quote it.
 
 ## At Greens
 

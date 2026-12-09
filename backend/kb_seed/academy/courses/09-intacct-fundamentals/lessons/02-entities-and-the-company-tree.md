@@ -1,6 +1,6 @@
 ---
 title: Entities and the Company Tree
-summary: What an Intacct entity is, the kinds Greens keeps in one ledger, how a child code works, when a report is one entity, several or the whole company, and the Entities page.
+summary: What an Intacct entity is, the kinds Greens keeps in one ledger, how a child code works, when a report is one entity, several or the whole company, and the Entities tab.
 teaches: Accounting
 ---
 
@@ -23,7 +23,7 @@ In Intacct an **entity** is a set of books inside the one ledger. Each has its o
     { "label": "Family and personal", "note": "read by few", "x": 9, "y": 2, "w": 4, "h": 1 },
     { "label": "Sub-entities", "note": "a child code under its parent", "x": 5, "y": 3, "w": 4, "h": 1 }
   ],
-  "caption": "The shape only. The real list is Records > Entities."
+  "caption": "The shape only. The real list, and its structure chart, is the Entities tab."
 }
 ```
 
@@ -38,7 +38,7 @@ Because all of these share one ledger, entity access (see the lesson One Ledger,
 
 ## Codes and Child Codes
 
-Every entity has a **code**. A **sub-entity** carries its parent's code with a suffix: if a property is `15001`, a part of it kept on its own books is `15001-1`. Run a report for the parent and its children come along; limit a person to the parent and they read the children too. A line coded `15001-1` belongs to that part of the property, not to another site.
+Every entity has a **code**. A **sub-entity** carries its parent's code with a suffix. Escondido is a real example: Greens Escondido, LLC. is `15000`, its operating books are `15001`, and the property at 25260 N. Centre City Parkway is `15001-1`. Run a report for the parent and its children come along; limit a person to the parent and they read the children too. A line coded `15001-1` belongs to that part of the property, not to another site.
 
 A **Project-Job** code is something else: it is a Construction job's tag on a line (see the lesson Dimensions: Reading One Account Many Ways), not an entity.
 
@@ -54,13 +54,15 @@ Every report is read for one entity, a list of entities, or everything the perso
 
 A person limited to some entities is offered only those in the picker.
 
-## The Entities Page
+## The Entities Tab
 
-**Records > Entities** lists every entity you may read, with its code and its parent. It is a reference, not an editor: entities are made in Intacct by the accounting team. Use it to learn the codes you meet on ledger lines and in the filters. Your manager has the list of which properties have sub-entities until Accounting publishes it.
+**Accounting > Entities** lists every legal entity you may read: its code, legal name, type, when it was formed, who owns it, its deal in Investor Relations where you may see one, and its live cash, liabilities and book equity. **Show Locations** folds each entity's sub-entities (its child codes) under it, and **Structure** draws the same entities as one legal structure chart. A row opens the entity: its legal record, its books, its owners and what it owns, each posted figure clicking through to its lines.
+
+The legal record and the owners are Nexus's own record beside the ledger, kept by those with the right access. The entity itself, its code and its books are made in Intacct by the accounting team; nothing on this tab creates one. Use it to learn the codes you meet on ledger lines and in the filters.
 
 ## At Greens
 
-Back to Temecula. The manager opens Records > Entities: the suffixed code is the covered rows, kept as a sub-entity so their income and their canopy costs can be read on their own. Run for the parent, both sets of lines appear; filtered to the child, only the covered rows. Nothing is doubled.
+Back to Temecula. The site's books belong to Greens Rainbow, LLC. (`64000`), and its operating entity is `64001`. The manager opens the Entities tab with Show Locations on: under `64001` sit `64001-1` (47275 Rainbow Canyon Road) and `64001-2` (47385 Rainbow Canyon Road), each parcel kept on its own books so its income and costs can be read on their own. Run for `64001` and every child's lines appear; filtered to one child, only that parcel's. Nothing is doubled, and nobody else's income is on his site.
 
 ## Common Mistakes
 
@@ -74,4 +76,4 @@ Back to Temecula. The manager opens Records > Entities: the suffixed code is the
 - An entity is a set of books in the one ledger; each property is an entity.
 - A sub-entity carries its parent's code with a suffix, and a parent brings its children.
 - The entity picker decides one, several or all; a limited person sees only their list.
-- Records > Entities is the reference for codes; it edits nothing.
+- The Entities tab is the reference for codes and the legal structure; entities themselves are made in Intacct.

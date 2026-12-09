@@ -6,7 +6,7 @@ teaches: Accounting
 
 ## $185 That Does Not Agree
 
-The Fairfield bank account says one thing and the books say $185 more. Nobody stole anything: a tenant's card payment that Cubby recorded as paid was returned by the bank a week later. The monthly reconciliation is what found it, and now the desk has a call to make.
+The Fairfield bank account says one thing and the books another. Once the timing items are counted, the books still say $185 more. Nobody stole anything: a tenant's card payment that Cubby recorded as paid was returned by the bank a week later. The monthly reconciliation is what found it, and now the desk has a call to make.
 
 ## What a Reconciliation Is
 
@@ -52,7 +52,7 @@ The reconciliation is the control that catches a duplicated deposit, a missing o
 
 ## Where You See It in Nexus
 
-The reconciling itself is Accounting's work, done against Intacct. Nexus shows where it stands. On Accounting > Dashboard > Close, the **Account Reconciliations** card lists every bank, credit card, loan, credit line and brokerage account with its status, and the **Month-End Close** card shows the close checklist. Clicking an account opens its Bank Activity or Credit Card Activity report: every transaction in the period with a running balance. The screens are walked through in Intacct Fundamentals at Greens.
+The reconciling itself is Accounting's work, done against Intacct. Nexus shows where it stands. On Accounting > Dashboard > Close, the **Account Reconciliations** card lists every bank, credit card, loan, credit line and brokerage account with its status, and the **Month-End Close** card shows the close checklist. Clicking an account opens its Bank Activity or Credit Card Activity report: every transaction in the period with a running balance. The Dashboard shows the whole company, so it opens only for people who read every entity; a manager limited to one property asks Accounting where a reconciliation stands, or reads the account's Bank Activity under Reports > Ledger & Banking. The screens are walked through in Intacct Fundamentals at Greens.
 
 The site's part is small but real: deposits intact, a returned payment worked the day you hear of it, and a same-day answer when Accounting asks what a deposit or a charge was.
 

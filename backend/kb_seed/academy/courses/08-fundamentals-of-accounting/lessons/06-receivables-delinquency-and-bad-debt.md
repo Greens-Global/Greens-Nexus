@@ -16,12 +16,12 @@ When the 1st bills every tenant, each unpaid charge is a **receivable**: money t
 
 An **aging report** sorts every unpaid balance by how long it has been unpaid. In Nexus it is **Aged Receivables** under Operations > Reports, read from Cubby for one facility or all of them:
 
-| Column | Where the tenant usually is |
+| Column (the oldest unpaid charge) | Where the tenant usually is on Greens' ladder |
 |---|---|
-| **0-30 Days** | The normal lag after the 1st, and the first late fee |
-| **31-60 Days** | Calls, the gate code changed, the overlock |
-| **61-90 Days** | Lien notices under way |
-| **91-120 Days** | Near or at the sale |
+| **0-30 Days** | The normal lag after the 1st; then the late fee and gate code change (11th), the preliminary lien notice (15th), the overlock (20th) |
+| **31-60 Days** | The final collection call (30th) and the lien notice (35th) |
+| **61-90 Days** | Vehicle lien filing, the sale ad (62nd) and the sale steps |
+| **91-120 Days** | Past the usual sale; ask what the file is waiting on |
 | **120+ Days** | Should be rare; ask why it is still here |
 
 The columns follow the delinquency process taught in Self-Storage Fundamentals (the Greens Delinquency Timeline page has Greens' own days). Accounting reads the same process as money: how much sits in each column, and how much of it will ever be collected. The further right a balance sits, the less of it arrives.
@@ -36,6 +36,19 @@ Accrual books record rent as earned on the 1st, paid or not. Some of it will nev
 | Allowance for Doubtful Accounts | | the estimate |
 
 The allowance is a **contra asset**: it sits against receivables, so the balance sheet shows what the company really expects to collect. Receivables of $90,000 with a $9,000 allowance is a net $81,000.
+
+A worked month, with made-up rates (Greens' own are Accounting's):
+
+| Column | Owed | Share not expected | Allowance |
+|---|---|---|---|
+| 0-30 Days | $50,000 | 2% | $1,000 |
+| 31-60 Days | $12,000 | 10% | $1,200 |
+| 61-90 Days | $6,000 | 30% | $1,800 |
+| 91-120 Days | $3,000 | 50% | $1,500 |
+| 120+ Days | $2,000 | 80% | $1,600 |
+| **Total** | **$73,000** | | **$7,100** |
+
+The balance sheet shows $73,000 less $7,100, a net $65,900. If the allowance already stood at $6,500, this month's bad debt expense is only the $600 needed to bring it to $7,100. Older balances cost far more, which is why a stalled lien file shows up as bad debt.
 
 ## Write-Off and the Lien Sale
 

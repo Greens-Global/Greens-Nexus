@@ -39,7 +39,7 @@ One visit can be both. A roofer who replaces a whole roof section and clears the
 
 Each month: debit Depreciation Expense, credit **Accumulated Depreciation**. Accumulated depreciation is a contra asset that sits against cost, so the balance sheet shows **net book value** (cost less depreciation so far). A ten-year-old operator that cost $3,800 has a net book value near zero, one more reason its replacement is a planned capital case, not a surprise.
 
-Land never depreciates; it does not wear out. Tax depreciation follows its own rules, so the books and the tax return differ; Accounting keeps both.
+Land never depreciates; it does not wear out. Tax depreciation follows its own rules, so the books and the tax return differ; Accounting keeps both. On the federal return, for example, a commercial building is generally depreciated over 39 years and land improvements such as paving and fencing over 15 years, and some assets can be written off faster; which rules apply in a given year is your Accounting team's and Greens' tax advisers' call.
 
 ## From Project to Register
 

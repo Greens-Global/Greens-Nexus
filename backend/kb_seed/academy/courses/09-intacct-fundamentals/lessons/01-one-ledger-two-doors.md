@@ -53,16 +53,19 @@ A manager limited to one entity reads that entity's statements and nothing else;
 
 ## Finding Your Way
 
-Open **Accounting** from the left menu. The header carries five menus:
+Open **Accounting** from the left menu. The header carries seven places, six of them menus:
 
-| Menu | What is under it |
+| In the header | What is under it |
 |---|---|
 | **Dashboard** | Overview, Cash, Performance, Close |
-| **Reports** | All Reports, Report Builder, Packages, Financial Statements, Ledger & Banking, Budget vs. Actual, Review, Payroll, Tax |
-| **Trackers** | Monthly Recurring Income, Monthly Recurring Expenses, Management Fees, Ask My Accountant, Budgets |
+| **Entities** | Every legal entity: its legal record, owners, structure chart and live books (no menu; it opens the list) |
+| **Reports** | Report Center, Report Builder, Packages, Financial Statements, Ledger & Banking, Budget vs. Actual, Review, Payroll, Tax |
+| **Trackers** | Monthly Recurring Income, Monthly Recurring Expenses, Management Fees, Recurring Overview, Ask My Accountant, Budgets |
 | **Financing** | Loans, Intercompany, Investments |
-| **Records** | Vendors, Customers, General Ledger Accounts, Entities, Journals |
-| **Tools** | Data, Access, Allocations, Import Hub |
+| **Records** | Vendors, Customers, General Ledger Accounts, Journals |
+| **Tools** | Reference Data, Access, Allocations, Import Hub |
+
+A menu shows only what you may open: a Viewer does not see Reference Data, Intercompany or Investments; Access and the Payroll reports need the Full level (or an Administrator); and a person limited to some entities sees only the pages that work one entity at a time.
 
 The search box at the top right of every tab finds any posted line by vendor, customer, invoice, amount or memo.
 

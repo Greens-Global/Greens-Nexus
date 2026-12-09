@@ -47,7 +47,7 @@ The Fundamentals of Accounting course explains why accrual tells the truth about
 
 ## The Book Picker
 
-Every report has a **Book** picker: **Accrual** (the default), **Cash**, **Accrual and Cash** (two columns side by side, two reads of the same ledger), and any user-defined book the ledger has. A memorized report keeps the book it was saved with.
+Every financial report has a **Book** picker: **Accrual** (the default), **Cash**, any user-defined book the ledger has, and on the Income Statement, Balance Sheet and Trial Balance **Accrual and Cash** (two columns side by side, two reads of the same ledger). A memorized report keeps the book it was saved with.
 
 > [!TIP]
 > When someone says "but the bank went down this month," read the Income Statement on Accrual and Cash. The accrual column is what was earned and spent; the cash column is what moved. The gap is usually receivables, bills not yet paid, or a capital purchase.
@@ -66,4 +66,4 @@ The two October reports: one was read on Accrual, the other on Cash. Rent for Oc
 
 - Journals are the doors: payables, receivables, payroll, general, user defined, statistical. Records > Journals lists them.
 - Statistical journals count; they never add into money.
-- Books are timing rules: Accrual (the default), Cash, Accrual and Cash side by side, and user-defined books.
+- Books are timing rules: Accrual (the default), Cash and user-defined books; the Income Statement, Balance Sheet and Trial Balance can show Accrual and Cash side by side.

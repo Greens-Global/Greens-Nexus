@@ -9,7 +9,7 @@ Priya works on a construction crew and is rarely near a desk. She wants a schedu
 
 Whether you sit at a desk all day or never do, your phone is with you. With Nexus on it:
 
-- You **punch in and out** where you are working, with a precise location, if you are hourly.
+- You **punch in and out** where you are working, with a precise location, if you track your time.
 - You **take photos** for a ticket, a form, a receipt or an equipment return straight from the camera.
 - You **fill a form with no signal**, and it sends itself later.
 - With push on, your bell notices arrive **as phone notifications**, even when Nexus is closed.
@@ -33,7 +33,7 @@ Installing puts a Nexus icon on your home screen that opens full screen, like an
 {"kind": "screen", "title": "Profile, Phone Notifications", "device": "phone", "module": "Profile", "sub": "Dashboard", "parts": [{"kind": "card", "title": "Phone Notifications", "rows": [{"label": "Install Nexus", "value": "Installed", "tone": "ok", "n": 1}, {"label": "Push to This Device", "value": "On", "tone": "ok", "n": 2}]}], "callouts": [{"n": 1, "text": "Android: a button. iPhone: Safari, Share, Add to Home Screen."}, {"n": 2, "text": "If it will not turn on, the line under it says why."}]}
 ```
 
-Push sends the same notices as your bell to your phone. It never sends anything that is not in your bell, and company-wide broadcasts do not push.
+Push sends the notices in your own bell to your phone, as phone notifications. It never sends anything that is not in your bell.
 
 1. Open Nexus from the home screen icon.
 2. Go to **Profile**, **Phone Notifications**, and turn on **Push to This Device**.
@@ -58,7 +58,7 @@ Everything in this course works on a phone too. A few things sit in different pl
 |---|---|
 | Left menu on the side | A menu button opens it as a drawer |
 | Search bar in the header | A search button opens a search sheet |
-| Clock at the foot of the menu | A small clock pill on the screen |
+| Clock at the foot of the menu | Clock at the top of the menu, and a small timer on screen while you are on the clock |
 | Popups slide in from the right | Popups rise from the bottom, full screen |
 | Paste a screenshot with Ctrl+V | Take a photo with the camera |
 
@@ -66,7 +66,8 @@ Everything in this course works on a phone too. A few things sit in different pl
 
 Under **Profile**, **Appearance** changes only what you see:
 
-- **Dark Mode**: dark backgrounds on this device.
+- **Dark Mode**: dark backgrounds across Nexus. It follows your account to every device you sign in on.
+- **Theme**: the accent colors of your workspace.
 - **Navigation Motion**: how the left menu moves. Pick Off if motion bothers you.
 - **Sidebar**: on a computer, **Collapse Automatically** or **Keep Open**.
 

@@ -54,7 +54,7 @@ For an assigned item, you get a bell: click **Accept**, then **It's With Me**, o
 
 ## Notes
 
-Open **Dashboard**, then **Notes**: your own working notes, such as calls to return or a handoff to a coworker. The tabs are **All**, **Pinned**, **Today** (a daily scratchpad), **Shared** and **Trash**. **New Note** under the bolt in the header opens a Quick Note from any screen (Ctrl+Alt+N on a computer).
+Open **Dashboard**, then **Notes**: your own working notes, such as calls to return or a handoff to a coworker. The tabs are **All**, **Pinned**, **Today** (a daily scratchpad), **Shared**, **Boards** (whiteboards) and **Trash**; **+ New** starts a note or a board. **New Note** under the bolt in the header opens a Quick Note from any screen (Ctrl+Alt+N on a computer, Ctrl+Cmd+N on a Mac).
 
 Notes save as you type. **Pin** keeps one at the top, **Share** gives a coworker access to one note, and you can record voice notes or dictate. A note is **private** to you and the people you share it with, not even your manager can open it, and typing someone's name in a note notifies nobody.
 

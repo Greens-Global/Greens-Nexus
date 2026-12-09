@@ -12,15 +12,15 @@ Open **Reports**. Each group opens to the side:
 
 | Group | What is in it |
 |---|---|
-| **All Reports, Report Builder, Packages** | At the top: every report in one list, your own reports, report packages |
-| **Financial Statements** | Balance Sheet, Trial Balance, the Income Statement views, Statement of Cash Flows, Cash Position |
+| **Report Center, Report Builder, Packages** | At the top: every report in one list, your own reports, report packages |
+| **Financial Statements** | Income Statement and its views, Balance Sheet, Trial Balance, Statement of Cash Flows, Cash Position |
 | **Ledger & Banking** | General Ledger, Spend by Vendor, Bank Activity, Credit Card Activity, Manual Journal Entries |
 | **Budget vs. Actual** | Year to Date, Month to Date |
 | **Review** | Flux Analysis, Profitability |
 | **Payroll** | Compensation, Payroll Summary |
-| **Tax** | Schedule C (Draft) |
+| **Tax** | Draft tax forms read from the ledger (Schedule C, Schedule E, Forms 1040, 1065 and 1120, CA Form 568), for the accounting team and Greens' tax advisers |
 
-The working tools sit in their own **Trackers** menu: Monthly Recurring Income, Monthly Recurring Expenses, Management Fees, Ask My Accountant and Budgets.
+The working tools sit in their own **Trackers** menu: Monthly Recurring Income, Monthly Recurring Expenses, Management Fees, Recurring Overview, Ask My Accountant and Budgets.
 
 The **Income Statement** opens as T12 (the last 12 full months), YTD vs. Prior Year, This Month vs. Last Month, or by Customer, Job or Department. Above every statement sits the same row: the period, the entities, Columns, the Book and Filters.
 
@@ -33,7 +33,7 @@ The **Income Statement** opens as T12 (the last 12 full months), YTD vs. Prior Y
   "device": "computer",
   "module": "Accounting",
   "sub": "Income Statement",
-  "tabs": ["Dashboard", "Reports", "Financing", "Records", "Tools"],
+  "tabs": ["Dashboard", "Entities", "Reports", "Trackers", "Financing", "Records", "Tools"],
   "tab": "Reports",
   "actions": ["Filters", "Memorize", "Export"],
   "parts": [
@@ -41,10 +41,10 @@ The **Income Statement** opens as T12 (the last 12 full months), YTD vs. Prior Y
       ["Rental Income", "$168,400", "$165,100"], ["Repairs", "$21,120", "$9,860"], ["Utilities", "$6,310", "$6,020"]], "n": 1 },
     { "kind": "table", "title": "Repairs, Oct", "columns": ["Date", "Entry", "Doc No", "Vendor", "Description", "Debit", "Balance"], "rows": [
       ["10/05/2026", "APJ-3112", "4830", "Ridgeline Gate", "Gate operator", "$640.00", "$640.00"],
-      ["10/19/2026", "APJ-3157", "R-221", "Summit Roofing", "Roof patch", "$11,900.00", "$12,540.00"]], "n": 2 },
+      ["10/19/2026", "APJ-3157", "R-221", "Summit Roofing", "Roof leak repairs", "$20,480.00", "$21,120.00"]], "n": 2 },
     { "kind": "sheet", "title": "10/19/2026 · APJ", "text": "Both sides of the entry", "items": [
-      { "label": "Repairs, Roofing", "note": "Debit $11,900.00 · Temecula · Summit Roofing", "n": 3 },
-      { "label": "Accounts Payable", "note": "Credit $11,900.00" }], "buttons": ["Open Full", { "label": "Ask", "n": 4 }] }
+      { "label": "Repairs, Roofing", "note": "Debit $20,480.00 · Temecula · Summit Roofing", "n": 3 },
+      { "label": "Accounts Payable", "note": "Credit $20,480.00" }], "buttons": ["Open Full", { "label": "Ask", "n": 4 }] }
   ],
   "callouts": [
     { "n": 1, "text": "Click a posted figure." },
@@ -65,7 +65,7 @@ Only a figure that is worked out rather than posted (a variance, a percent, a bu
 
 ## Keeping a View: Memorize
 
-Set a statement the way you want it and click **Memorize**. A memorized view with a named period ("Last Month", "Year to Date") moves with the calendar, so next month it is right without touching it. **Export** sends a report to Excel, CSV, PDF, email or Files.
+Set a statement the way you want it and click **Memorize**. A memorized view with a named period ("Last Month", "Year to Date") moves with the calendar, so next month it is right without touching it. **Export** sends a report to Excel, CSV, PDF, email or Files, or shares a memorized copy with a teammate.
 
 ## Report Builder
 
@@ -77,7 +77,7 @@ A lender wants the same statements for a property every quarter. A **Package** i
 
 ## At Greens
 
-Back to $21,120. You click it: two lines, a $640 gate service and an $11,900 roof patch. The roof line's entry shows ticket R-221 in the memo. It was a real repair, budgeted as capital next year. You add a note for the variance review instead of a week of email.
+Back to $21,120. You click it: two lines, a $640 gate service and $20,480 of roof leak repairs, which add up to the figure. The roof line's entry shows ticket R-221 in the memo. It was a real repair after a storm, and the roof is already in next year's capital plan. You add a note for the variance review instead of a week of email.
 
 ## Common Mistakes
 
@@ -87,6 +87,6 @@ Back to $21,120. You click it: two lines, a $640 gate service and an $11,900 roo
 
 ## Key Points
 
-- Reports: All Reports, Report Builder and Packages at the top, then Financial Statements, Ledger & Banking, Budget vs. Actual, Review, Payroll and Tax. The working tools are under Trackers.
+- Reports: Report Center, Report Builder and Packages at the top, then Financial Statements, Ledger & Banking, Budget vs. Actual, Review, Payroll and Tax. The working tools are under Trackers.
 - A posted figure opens its General Ledger lines; a line opens its entry; Open Full widens it; the question mark asks.
 - Memorize keeps a view; Report Builder builds one; Packages build a lender's PDF.

@@ -73,17 +73,17 @@
         },
         {
           "type": "single",
-          "q": "A new tenant hands over a $100 security deposit with the first month's rent. What is the $100 to the company?",
+          "q": "An older Fairfield lease carries a $100 security deposit the tenant paid when they moved in. What is that $100 to the company today?",
           "options": [
-            "Revenue for the move-in month",
+            "Revenue from the move-in month",
             "A liability, owed back",
             "An asset the tenant owns",
-            "A reduction of first month's rent"
+            "A reduction of this month's rent"
           ],
           "answer": [
             1
           ],
-          "explanation": "A security deposit is held and owed back when the tenant leaves, so it is a liability. Calling it revenue is the common mistake.",
+          "explanation": "A security deposit is held and owed back when the tenant leaves, so it is a liability for as long as it is held. Calling it revenue is the common mistake. Greens takes none on new move-ins.",
           "lesson": "02-the-accounting-equation-and-the-accounts.md"
         },
         {
@@ -662,17 +662,32 @@
       },
       {
         "type": "single",
-        "q": "Bad debt expense rose this quarter. Who sets it, in practice?",
+        "q": "Bad debt expense rose this quarter. What usually drives it, in practice?",
         "options": [
-          "Accounting's estimate",
-          "The site's habits",
+          "Accounting choosing a bigger estimate",
+          "The site's collection habits, through the aging",
           "The outside auditor",
           "Cubby's billing settings"
         ],
         "answer": [
           1
         ],
-        "explanation": "Accounting estimates the allowance from the aging, but the aging is set by the site's collection habits.",
+        "explanation": "Accounting books the allowance, but it is estimated from the aging, and the aging is set by how the site collects: autopay, calls and the delinquency steps on time.",
+        "lesson": "06-receivables-delinquency-and-bad-debt.md"
+      },
+      {
+        "type": "single",
+        "q": "The aging says the allowance should be $7,100 at month end. It already stands at $6,500. What bad debt expense is recorded this month?",
+        "options": [
+          "$600",
+          "$7,100",
+          "$6,500",
+          "$13,600"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The allowance is brought to the balance the aging calls for: $7,100 less the $6,500 already there is $600 of bad debt expense.",
         "lesson": "06-receivables-delinquency-and-bad-debt.md"
       },
       {
@@ -906,8 +921,8 @@
         "options": [
           "$30,155",
           "$30,645",
-          "$30,365",
-          "$30,190 (fee only)"
+          "$30,365, the fee only",
+          "$30,190, the returned payment only"
         ],
         "answer": [
           0
@@ -917,17 +932,17 @@
       },
       {
         "type": "single",
-        "q": "Where in Nexus does a manager see which bank and card accounts have been reconciled?",
+        "q": "Where in Nexus does someone who reads every entity see which bank and card accounts have been reconciled?",
         "options": [
           "Account Reconciliations, on Close",
           "Aged Receivables",
-          "Records > Entities",
+          "The Entities tab",
           "The Budget page"
         ],
         "answer": [
           0
         ],
-        "explanation": "Accounting > Dashboard > Close carries the Account Reconciliations card, with each account's status.",
+        "explanation": "Accounting > Dashboard > Close carries the Account Reconciliations card, with each account's status. The Dashboard shows the whole company, so it opens only for people who read every entity.",
         "lesson": "10-bank-reconciliation.md"
       },
       {

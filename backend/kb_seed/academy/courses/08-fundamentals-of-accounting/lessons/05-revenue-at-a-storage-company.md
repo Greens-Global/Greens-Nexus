@@ -13,9 +13,9 @@ Valley Center is full, yet its rental income dipped this month. The manager clic
 |---|---|---|
 | **Rental income** | Monthly rent on units, vehicle spaces, mailboxes | Over the month of storage, whatever day it was paid |
 | **Protection plan** | What tenants pay for Greens' own protection plan | Over the month it covers |
-| **Administrative fee** | The one-time move-in fee | On the day of move-in |
+| **Administration fee** | The one-time move-in fee | On the day of move-in |
 | **Late fees** | Charged when rent is past due | The day the fee posts |
-| **Other fees** | Lock cutting, returned payment and similar | The day the service happens |
+| **Other fees** | Lien notice fees, lock removal and inventory, and similar | The day the fee posts or the service happens |
 | **Merchandise** | Locks, boxes, tape sold at the counter | The day of sale, with the cost of the goods matched against it |
 
 What each fee is and what to tell a tenant is in Self-Storage Fundamentals (the Greens Fees and Charges page). This lesson is what the books do with them.
@@ -45,9 +45,9 @@ A **concession** (a free month, half off the first month, a waived admin fee) re
 
 ## Protection Plans and Insurance
 
-Greens' **protection plan** is the company's own program: the tenant pays monthly and the company makes a limited promise about their goods. The payment is Greens' revenue, earned over the month; claims paid are Greens' expense.
+Greens' **protection plan** is the company's own program, not insurance (the Greens Tenant Protection page explains why): the tenant pays monthly and the plan makes a limited promise about their goods. What tenants pay is generally Greens' revenue, earned over the month it covers; what the plan costs Greens (its provider's charges, claims) is expense. The accounts it uses are your Accounting team's.
 
-**Tenant insurance** from a third-party insurer is the insurer's revenue. If it is collected with the rent and passed on, it is a liability until remitted, never revenue.
+**Tenant insurance** from a third-party insurer is the insurer's revenue. A Greens tenant on their own policy shows proof of it and pays their insurer directly, so it never touches Greens' books. Where insurance is collected with the rent and passed on, it is a liability until remitted, never revenue.
 
 ## Lien Sale Proceeds Are Not Revenue
 

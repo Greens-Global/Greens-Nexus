@@ -1,6 +1,6 @@
 ---
 title: "Workday: Your Home Base"
-summary: Find your way around Workday, the page for your own time and HR record - the Time Clock, the action row, Documents to Sign, your profile card, My Schedule and My Documents.
+summary: Find your way around Workday, the page for your own time and HR record - Documents to Sign, the action row, the Time Clock, your profile card, My Schedule and My Documents.
 ---
 
 Keisha is on day two in the accounting office. Two hiring forms are waiting for her signature, her emergency contact is blank, and her last name is misspelled on her record. All three are fixed from one page: Workday.
@@ -21,14 +21,12 @@ If your job is salaried and exempt from time tracking, Workday shows no Time Clo
 ## The Overview, Top to Bottom
 
 ```figure
-{"kind": "screen", "title": "The Workday Overview", "device": "computer", "module": "Workday", "tabs": ["Overview", "Time Sheet", "Time Off", "Performance"], "tab": "Overview", "parts": [{"kind": "card", "title": "Documents to Sign", "rows": [{"label": "Handbook Acknowledgment", "value": "Review & Sign", "n": 1}]}, {"kind": "clock", "state": "in", "value": "3h 12m", "label": "Punched in at 8:02 AM", "tabs": ["Today", "This Week", "Pay Period"], "tab": "Today", "buttons": ["Start Break", {"label": "Punch Out", "primary": true}], "n": 2}, {"kind": "tiles", "items": [{"label": "Ask HR", "value": "›"}, {"label": "Reimbursements", "value": "›"}, {"label": "Purchase Request", "value": "›"}], "n": 3}, {"kind": "card", "title": "Contact & Emergency", "rows": [{"label": "Phone", "value": "(951) 555-0142"}, {"label": "Emergency", "value": "Add one"}], "buttons": ["Edit"], "n": 4}], "callouts": [{"n": 1, "text": "HR documents wait at the top."}, {"n": 2, "text": "The Time Clock and your hours."}, {"n": 3, "text": "The action row: each opens a panel."}, {"n": 4, "text": "Yours to keep current."}]}
+{"kind": "screen", "title": "The Workday Overview", "device": "computer", "module": "Workday", "tabs": ["Overview", "Time Sheet", "Time Off", "Performance"], "tab": "Overview", "parts": [{"kind": "card", "title": "Documents to Sign", "rows": [{"label": "Handbook Acknowledgment", "value": "Review & Sign", "n": 1}]}, {"kind": "tiles", "items": [{"label": "Ask HR", "value": "›"}, {"label": "Reimbursements", "value": "›"}, {"label": "Purchase Request", "value": "›"}], "n": 2}, {"kind": "clock", "state": "in", "value": "3h 12m", "label": "Punched in at 8:02 AM", "tabs": ["Today", "This Week", "Pay Period"], "tab": "Today", "buttons": ["Start Break", {"label": "Punch Out", "primary": true}], "n": 3}, {"kind": "card", "title": "Contact & Emergency", "rows": [{"label": "Phone", "value": "(951) 555-0142"}, {"label": "Emergency", "value": "Add one"}], "buttons": ["Edit"], "n": 4}], "callouts": [{"n": 1, "text": "HR documents wait at the top."}, {"n": 2, "text": "The action row: each opens a panel."}, {"n": 3, "text": "The Time Clock and your hours."}, {"n": 4, "text": "Yours to keep current."}]}
 ```
 
-**Documents to Sign** sits at the very top whenever a Nexus Sign document waits for you: an offer letter, hiring packet forms, a policy acknowledgment, an HR letter. Click **Review & Sign**, read it and sign it there. In every HR document **you sign first**; the company never signs before you. Time Sheets are the exception: you sign those on the Time Sheet tab.
+**Documents to Sign** sits at the very top whenever a Nexus Sign document waits for you: an offer letter, hiring packet forms, a policy acknowledgment. Click **Review & Sign**, read it and sign it there. When a document needs both your signature and the company's, **you sign first**; the company never signs before you. Your Time Sheet is not signed here: you sign it on the Time Sheet tab.
 
-**The Time Clock** comes next if you are hourly, with only the buttons that make sense right now and your hours with a **Today / This Week / Pay Period** switch. Punching In, Breaks and Punching Out covers it.
-
-**The action row** under the clock opens the Workday panels:
+**The action row** comes next and opens the Workday panels:
 
 | Row | What it opens |
 |---|---|
@@ -39,6 +37,10 @@ If your job is salaried and exempt from time tracking, Workday shows no Time Clo
 | **Fill a Form** | Only when there is a form you may fill. |
 
 These panels slide in from the right. A click outside does not close them; it nudges the panel and lights up its close button, so a half-written request is never lost. Close with **Close**, **Cancel** or Escape. Ask HR, Reimbursements and Purchases covers all three.
+
+**The Time Clock** sits under the action row if you track your time, with only the buttons that make sense right now and your hours with a **Today / This Week / Pay Period** switch. Punching In, Breaks and Punching Out covers it.
+
+**Time Off** shows the vacation and sick time you have left, once HR has set up balances for your company.
 
 **Your profile card** shows who you report to, your start date and **Contact & Emergency**.
 
@@ -78,7 +80,7 @@ Keisha clicks **Review & Sign** on both hiring forms; the signed copies appear i
 ## Key Points
 
 - Workday is only yours: **Overview**, **Time Sheet**, **Time Off**, **Performance**.
-- **Documents to Sign** waits at the top of Overview. You always sign first.
-- The action row opens Ask HR, Reimbursements and Purchase Request as panels.
+- **Documents to Sign** waits at the top of Overview. When the company signs too, you sign first.
+- The action row, above the Time Clock, opens Ask HR, Reimbursements and Purchase Request as panels.
 - You edit Contact & Emergency yourself; name, job, department and bank go through Ask HR.
 - **My Documents** holds your signed copies and paystubs.

@@ -23,7 +23,7 @@ Keep this page open the next time a number on a report surprises you. Each line 
 | A line you know was posted is missing | Sync, then ask Accounting |
 | Why two reports disagree | The Book picker and the entity picker on each |
 | A vendor's insurance and papers | Records > Vendors > the vendor > Compliance |
-| Whether a recurring bill came in | MRE: Paid, Short, Over, Missed, Upcoming |
+| Whether a recurring bill came in | MRE: Paid, Covered, Short, Over, Missed, Upcoming; Exceptions for the months that are off |
 | A tenant's balance | Cubby, or Operations > Reports > Aged Receivables |
 | Which deposit holds which card payments | Operations > Reports > Merchant Services Disbursements |
 | Whether a bank account is reconciled | Dashboard > Close > Account Reconciliations |

@@ -205,9 +205,11 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Fix My Punch Out**: The button on a Missing shift that opens a punch fix request.
 - **Form**: A field form (inspection, incident report, checklist) filled from Fill a Form.
 - **Grant**: A module opened to a person at a level, given through an Access Group.
+- **Green bolt (Quick Actions)**: The header button that starts things from any screen: New Task, New Ticket, New Note, New Board, then Request and Send.
 - **Help Center**: Where anyone raises and follows tickets.
 - **Keep this confidential**: The Ask HR option that limits a request to HR.
 - **Module**: One area of Nexus in the left menu, such as Workday or Tickets.
+- **My Work**: The Dashboard's one list of everything that is yours to do: tasks, tickets, Time Sheets to submit, courses and policies.
 - **Nexus**: Greens' company portal for time, pay records, HR requests, tickets, forms and training.
 - **Note**: A private page, shared only with the people you choose; never a report.
 - **Out of Location / Location Off**: Words on a punch made away from the site or with location off; recorded, never blocked.
@@ -250,6 +252,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Deductible**: The part of a claim the policyholder pays.
 - **Deficiency**: An item an inspection found wrong; a ticket with its deadline.
 - **Emergency maintenance**: Work needed now because the site cannot operate or damage is spreading; skips quotes, never the record.
+- **Endorsement**: The page of a policy that adds Greens as additional insured; ask for it with the certificate.
 - **Entity**: How Intacct separates each property's books; a property's costs are read by its entity.
 - **Expiring Soon, Expired, No Insurance On File**: The one state of a vendor's papers on its Compliance tab; Expired does no work on site.
 - **Fall protection**: The harness and anchor anyone on a roof or in a lift must use.
@@ -268,6 +271,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Loss control survey**: The insurer's inspection of the property, with recommendations and deadlines.
 - **Maintenance record**: What was done to the property, when and by whom, written when the ticket closes.
 - **Mechanics lien**: An unpaid contractor's or supplier's claim against the property itself.
+- **Needs Action / Add to Maintenance Record**: Where a resolved ticket that is not preventive waits until someone writes it into the property's maintenance record.
 - **Needs Attention**: The card on a property's Overview listing overdue preventive tickets and records coming due.
 - **On-call**: Work at a vendor's rate on file, as needed.
 - **Operating expense (opex)**: Money that keeps today's property running; the site manager's budget.
@@ -291,6 +295,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Scorecard**: Response, quality, price and papers, scored from the tickets twice a year.
 - **Service contract**: A fixed price for scheduled visits and a defined emergency response.
 - **Service life**: How long a system lasts with its maintenance kept.
+- **Statutory waiver (California)**: The lien waiver forms California law sets word for word: conditional or unconditional, progress or final.
 - **Swale, catch basin, culvert**: A drainage ditch, a drain inlet, a pipe under an aisle.
 - **Three-way match**: Paying an invoice only when what was ordered, what was received and what was billed agree.
 - **Trade**: A licensed line of work such as electrical, plumbing, roofing, gate or door.
@@ -370,7 +375,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 ## Intacct
 
 - **Account Reconciliations**: The Close page card listing every bank, card, mortgage, credit line and brokerage account with its status.
-- **Aged Receivables**: The Cubby report of every lease that owes money, in 30, 60, 90 and 120-day buckets.
+- **Aged Receivables**: The report of every lease that owes money, in five columns: 0-30, 31-60, 61-90, 91-120 and 120+ Days.
 - **Allocations**: The monthly payroll allocation by hours at each site, exported as an Intacct file.
 - **AMA (Ask My Accountant)**: The suspense account and the page where questions on ledger lines are asked and answered.
 - **Awaiting Intacct**: An approved change not yet keyed into Intacct.
@@ -391,7 +396,8 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Manual Journal Entries**: Every entry a person keyed or changed in Intacct, and who.
 - **Memorize**: Keeps a report view; a named period moves with the calendar.
 - **Merchant Services Disbursements**: The Operations report that lists each payout batch and the payments in it.
-- **MRE**: Monthly Recurring Expenses: a vendor paid on a schedule, each month Paid, Short, Over, Missed or Upcoming.
+- **MRE**: Monthly Recurring Expenses: a vendor paid on a schedule, each month Paid, Short, Over, Missed, Upcoming or Covered (a quarterly or yearly payment covering its whole period).
+- **MRE Exceptions**: The months that are off, sorted by what to do: Fix The Line, Needs A Look, Waiting On The Books; a month is To Review or Reviewed.
 - **MRI**: Monthly Recurring Income: leases, interest and loan payments expected, beside what posted.
 - **Nexus Accounting**: The Nexus module that reads a copy of the Intacct ledger and never posts to it.
 - **Open Full**: Spreads a side panel, such as a journal entry, over the whole screen.
@@ -405,7 +411,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Spend by Vendor**: The report that groups spending by vendor.
 - **Statistical journal**: Quantities such as hours or units, never added into a money total.
 - **Stress Test / Loan Planning**: What a higher rate does to a loan; a calculator and planned loans.
-- **Sub-entity (child code)**: Part of an entity kept on its own books under the parent's code with a suffix, such as 15001-1; read with its parent.
+- **Sub-entity (child code)**: Part of an entity kept on its own books under the parent's code with a suffix (Escondido's property at 25260 N. Centre City Parkway is 15001-1 under 15001, for example); read with its parent.
 - **Sync**: The button on a report that reads its table again from the ledger.
 - **User-defined book**: Accrual plus that book's own journals, kept for one purpose.
 
@@ -414,12 +420,16 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Acknowledge**: A required "I have read it" on an announcement; the poster sees who has not.
 - **Announcement**: The company's word to staff, with an audience, a notify mode and optional Acknowledge.
 - **Approvals**: The Dashboard tab that gathers every decision waiting on you, counted in one place so the badge and the list agree.
+- **Approve by**: The day and time a Time Sheet should be approved (by default 2 days after the period ends, at 5:00 PM); a reminder, never a block.
+- **Approved, not signed yet**: A Time Sheet the manager approved that waits for the employee's signature before it is final.
 - **Audit log**: The record of sensitive changes, with a name and a time.
 - **Board**: A drawing inside Notes; Mark Up attaches a marked-up photo back to its ticket.
+- **Comes Back (follow-up day)**: The day a waiting ticket returns as Your Move, with one bell to its assignee.
 - **Company wall**: Each company's people, departments, approvers and settings kept to itself once the walls are on; an Administrator is then walled too.
 - **Compliance (Manage)**: Your team's training status; act on Overdue and Locked.
 - **Confidential HR ticket**: An Ask HR ticket, visible only to HR's audience, never to the requester's manager.
 - **Confirm / Nudge**: A person's "I have seen it" on a shared schedule; the manager nudges those who have not.
+- **Corrective Action**: HR > Incidents: the manager writes the incident and issues the notice; HR gets a copy, and a few cases go to HR first.
 - **Delegate My Approvals**: Handing your approvals to a colleague for the days of your approved time off; set at the bottom of Workday > Time Off.
 - **Early punch**: A clock-in well before the shift; recorded, never blocked, one grouped bell.
 - **Escalation**: A course still not done after its due date, raised to the manager once and then weekly.
@@ -431,7 +441,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Message on Teams / Call on Teams**: The two buttons beside every person; Nexus has no chat of its own.
 - **Missed-break report / premium pay**: A California-rule hourly person's report instead of signing; the pay the manager adds for a missed required break.
 - **My Team (Performance)**: Workday > Performance > My Team, a manager's view of their people's numbers, goals, reviews and 1:1s.
-- **Needs Attention / Data Gaps**: The Asset Management Overview cards for what is due or warning, and what the record is missing.
+- **Needs Attention / Key Details**: On Asset Management's Overview, the dated records due within 90 days or overdue; on a property, the key details the record is still missing.
 - **Needs Reply**: The requester spoke last, or nobody has replied, across the whole ticket desk; decided by the server.
 - **Next Clock**: The one deadline wording on a ticket row (first reply, update or resolution due), red only when overdue.
 - **No-Show bell**: One bell per team and day for people not clocked in after the alert window; resolves as they arrive.
@@ -450,7 +460,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Review All Clean / Approve Reviewed**: Review the unflagged Time Sheets and approve only the ones you ticked.
 - **Save & Share**: Publishing the week; each person is belled and asked to Confirm.
 - **Scope (Settings)**: Every setting belongs to the organization, one company, or is a default a company may override.
-- **Shift Planner**: The Team tab where managers build and share the week (Fill Automatically, Copy Week, Save & Share).
+- **Shift Planner**: The Team tab where managers, and schedulers given the Shift Planner grant for their teams, build and share the week (Fill Automatically, Copy Week, Save & Share).
 - **Shift rules**: Rest, days in a row, daily and weekly overtime, week caps; they warn and never block; sharing past one asks for a reason only managers see.
 - **Shift type**: A shift's hours, unpaid break and grace minutes.
 - **Sign Off a Person**: Recording an in-person completion for work you saw.
@@ -459,4 +469,6 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Time Sheets to Review**: The list in People > Time of Time Sheets waiting on your review after the period ends.
 - **Unlock**: Another quiz round for a locked person, by their manager, the course owner or the Knowledge Base manager.
 - **Waiting for Vendor**: A ticket status that carries the vendor's name and promised date.
+- **What They Hold**: One list, on a person's Job tab, of everything Nexus has handed them: reports, open work, training, equipment and access groups.
 - **Workforce Scorecard**: Weekly punched hours against expected hours, under Team > Workforce Analytics, by grant.
+- **Your Move, In Progress, Waiting**: Whose move a live ticket is: the desk owes an answer, someone is on it, or it waits on the requester, a vendor or an approval.

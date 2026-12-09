@@ -44,18 +44,20 @@ Open **Workday**, then **Time Off**. Pick the **Reason** (Personal, Sick, Vacati
 
 Past dates are grayed out. Sick yesterday and could not ask in time? Click **Request for a Past Date**.
 
-Your requests are under **My Requests**: Pending, Approved, Rejected or Canceled. You get a bell when your manager decides. If your company requires HR's second approval, an approved request reads **Awaiting HR Approval** until HR decides. You can cancel a pending or approved request. The tab also shows **My Paid Time Off** (your balances, where set up) and the **Team Leave Calendar**.
+California employees also see **Bereavement** and **Reproductive Loss**. They are always confidential. A request the law protects is **Acknowledged** rather than approved, and no manager can decline it; only HR can decline one, always with a note. If the form says only those two can be requested here, your company has turned off self-service requests: ask your manager to add other time off for you.
+
+Your requests are under **My Requests**: Pending, Approved, Rejected or Canceled. You get a bell when your manager decides. If your company requires HR's second approval, an approved request reads **Awaiting HR Approval** until HR decides. You can cancel a pending or approved request. The tab also shows **Time Off** (the vacation and sick time you have left, where HR has set up balances) and the **Team Leave Calendar**.
 
 ## Time Off and Your Pay
 
-Two rules surprise new hourly team members:
+Two rules surprise new team members:
 
-1. **Approved time off is not added to your Time Sheet.** Add it yourself: **Add** on the day, Type **Sick** or **Vacation** (Your Time Sheet).
+1. **Approved time off is not added to your Time Sheet.** Add it yourself: **Add** on the day, Type **Sick** or **Vacation** (Your Time Sheet). Contractors in India on the India Contractor Policy are the one exception: their approved Vacation or Sick time is paid with nothing to add.
 2. **Company holidays are unpaid for hourly staff.** The office is closed and there is no pay; hours you do work on a holiday are paid as usual. Salaried staff follow a separate rule.
 
 ## At Greens
 
-Jordan clicks **Confirm** on the new week. For the dentist he picks **Medical Appointment**, sets 11/20/2026, turns **All day** off, sets 1:00 PM to 3:00 PM and clicks **Request**. It comes back Approved. After the appointment he adds the two hours on his Time Sheet so they are paid. A coworker asks to swap Saturday, but there is no Request button under his shifts, so he asks his manager.
+Jordan clicks **Confirm** on the new week. For the dentist he picks **Medical Appointment**, sets 11/20/2026, turns **All day** off, sets 1:00 PM to 3:00 PM and clicks **Request**. It comes back Approved. After the appointment he adds the two hours on his Time Sheet as **Sick**, so they are paid from his sick time. A coworker asks to swap Saturday, but there is no Request button under his shifts, so he asks his manager.
 
 ## Common Mistakes
 

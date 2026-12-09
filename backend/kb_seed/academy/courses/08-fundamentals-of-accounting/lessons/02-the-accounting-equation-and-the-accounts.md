@@ -5,7 +5,7 @@ summary: Assets, liabilities and equity, the equation that always balances, the 
 
 ## Three Payments, Three Homes
 
-On 11/28 a new assistant manager at Escondido takes December's rent from a tenant, a $100 security deposit on a new unit, and buys $40 of printer paper on the office card. Cash moved three times. Each one lands in a different kind of account, and by the end of this lesson you can say which.
+On 11/28 a new assistant manager at Escondido takes December's rent from a tenant, collects the $25.00 Administration Fee at a move-in, and buys $40 of printer paper on the office card. Cash moved three times. Each one lands in a different kind of account, and by the end of this lesson you can say which.
 
 ## The Equation
 
@@ -42,7 +42,7 @@ On top of the account, Intacct tags every line with **dimensions**: which entity
 | The word | Could be | Kind of account |
 |---|---|---|
 | **Deposit** | Cash taken to the bank | An increase in the cash asset |
-| | A security deposit a tenant paid | A **liability**: the company owes it back |
+| | A security deposit a tenant paid (Greens takes none on new move-ins; some older Fairfield leases carry one) | A **liability**: the company owes it back |
 | | A deposit the company paid a vendor | An **asset** (a prepaid) until the work is done |
 | **Rent** | Rent earned this month | **Revenue** |
 | | Rent a tenant paid for next month | A **liability** (prepaid rent) until next month |
@@ -53,11 +53,11 @@ When you are not sure, ask: does the company own it or owe it (balance sheet), o
 
 ## At Greens
 
-Back to Escondido. The December rent is prepaid rent, a liability, until 12/01. The $100 is a deposit held, a liability, until the tenant moves out. The paper is an office supplies expense. Cash went up by the first two and down by the third, and the equation still balances.
+Back to Escondido. The December rent is prepaid rent, a liability, until 12/01. The Administration Fee is revenue, earned at the move-in. The paper is an office supplies expense. Cash went up by the first two and down by the third, and the equation still balances: a liability up, equity up through revenue, equity down through expense.
 
 ## Common Mistakes
 
-- **Calling every payment revenue.** Rent paid ahead and deposits are liabilities.
+- **Calling every payment revenue.** Rent paid ahead and deposits held are liabilities.
 - **Reading an account by its name alone.** Read its number and its kind.
 - **Treating a big purchase as an expense.** A gate operator is an asset; see Fixed Assets and Depreciation.
 

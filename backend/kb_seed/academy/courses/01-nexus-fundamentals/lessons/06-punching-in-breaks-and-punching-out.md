@@ -1,14 +1,14 @@
 ---
 title: Punching In, Breaks and Punching Out
-summary: If you are hourly, use the Time Clock every shift - the buttons, the start, break and end of day messages, location at the punch, early clock-in, breaks, a forgotten punch out, a punch with no signal, and the meal and rest break statement.
+summary: If you track your time, use the Time Clock every shift - the buttons, the start, break and end of day messages, location at the punch, early clock-in, breaks, a forgotten punch out, a punch with no signal, and the meal and rest break statement.
 teaches: Time Clock
 ---
 
-Sam is hourly on a construction crew. He reaches the job at 7:45 AM; his shift starts at 8:00 AM. At 4:45 PM he will punch out from the back of the site with no signal. Salaried with no Time Clock? Skim this lesson.
+Sam is hourly on a construction crew. He reaches the job at 7:45 AM; his shift starts at 8:00 AM. At 4:45 PM he will punch out from the back of the site with no signal. Salaried and exempt from time tracking, with no Time Clock? Skim this lesson.
 
 ## The Buttons
 
-The Time Clock sits at the top of the **Workday** Overview, at the foot of the left menu on a computer, and in a small pill on a phone. It only shows the buttons that make sense right now:
+The Time Clock sits on the **Workday** Overview, under the action row, at the foot of the left menu on a computer, and at the top of the menu on a phone. It only shows the buttons that make sense right now:
 
 | You are | You see | What it does |
 |---|---|---|
@@ -34,7 +34,7 @@ Some roles skip the boxes entirely.
 
 ## Location at the Punch
 
-Nexus checks where you are **at the moment of the punch only**. It never tracks you between punches, and a punch never waits for your location or is blocked by it. Your Time Sheet shows the site name for a punch made at one of your company's locations, or **Out of Location**, **Approx. Location** (common on a computer), **Location Off** or **No Location**.
+Nexus checks where you are **at the moment of each punch**, and a punch never waits for your location or is blocked by it. A company can also turn on a location trail while you are clocked in; it pauses on a break and never records anything off the clock. Ask your manager whether yours uses it. Your Time Sheet shows the site name for a punch made at one of your company's locations, or **Out of Location**, **Approx. Location** (common on a computer), **Location Off** or **No Location**.
 
 If you clock in with location off, a red **Needs Attention** bar offers **Turn On** (adds your location to that clock-in) and **Skip** (keeps it as Location Off and lets your manager know).
 
@@ -81,7 +81,7 @@ Sam taps **Not Yet** at 7:45 AM and punches in at 8:00 AM with "Framing on the n
 
 ## Key Points
 
-- If you are hourly, punch every shift yourself; only the valid buttons show.
-- Location is checked only at the punch and never blocks it.
+- If you track your time, punch every shift yourself; only the valid buttons show.
+- Location is checked at each punch and never blocks it; nothing is recorded off the clock.
 - **Not Yet** unless your manager asked you to start early.
 - **Fix My Punch Out** fixes a forgotten punch out. A punch saved on the phone sends itself at the time you pressed.

@@ -70,7 +70,7 @@
     },
     {
      "type": "single",
-     "q": "You are limited to Temecula, entity 15001. Can you read lines coded 15001-1?",
+     "q": "You are limited to your property's entity, 15001 in this example. Can you read lines coded 15001-1?",
      "options": [
       "Yes, a parent brings its children",
       "No, only the exact code",
@@ -357,7 +357,7 @@
     "q": "A new manager should read only Murrieta's books. Where is that set?",
     "options": [
      "Accounting > Tools > Access",
-     "Records > Entities in Nexus",
+     "The Entities tab in Accounting",
      "The entity picker on each report",
      "Her profile's Appearance settings"
     ],
@@ -384,7 +384,7 @@
    },
    {
     "type": "single",
-    "q": "A line on Temecula's report carries code 15001-1, and the property is 15001. What is it?",
+    "q": "A line on your property's report carries code 15001-1, and your property is 15001. What is it?",
     "options": [
      "Another company's line",
      "Part of the same property",
@@ -429,7 +429,7 @@
     "type": "single",
     "q": "A property wants its covered rows kept on their own books as a sub-entity. How does that happen?",
     "options": [
-     "Add a row on Records > Entities",
+     "Add a row on the Entities tab",
      "Accounting sets it up in Intacct",
      "Type the new code on the next ticket",
      "Create it from the entity picker"
@@ -437,7 +437,7 @@
     "answer": [
      1
     ],
-    "explanation": "Entities are made in Intacct by the accounting team. Records > Entities in Nexus is a reference list; it edits nothing.",
+    "explanation": "Entities are made in Intacct by the accounting team. The Entities tab shows them with their legal record and live books; nothing on it creates an entity in the ledger.",
     "lesson": "02-entities-and-the-company-tree.md"
    },
    {
@@ -834,7 +834,7 @@
     "answer": [
      0
     ],
-    "explanation": "Tenant balances live in Cubby; Aged Receivables splits them into 30, 60, 90 and 120-day buckets. Most tenants are not Intacct customers.",
+    "explanation": "Tenant balances live in Cubby; Aged Receivables splits them into 0-30, 31-60, 61-90, 91-120 and 120+ Days. Most tenants are not Intacct customers.",
     "lesson": "07-how-cubby-money-reaches-the-books.md"
    },
    {
@@ -877,7 +877,7 @@
     "answer": [
      0
     ],
-    "explanation": "Missed means nothing posted when something should have. Call the vendor before it becomes a service gap or a surprise bill.",
+    "explanation": "Missed means nothing posted when something should have, and no other payment covered it. Call the vendor before it becomes a service gap or a surprise bill.",
     "lesson": "08-the-recurring-picture-mri-mre-loans-and-fees.md"
    },
    {
@@ -1023,7 +1023,7 @@
     "answer": [
      0
     ],
-    "explanation": "Compensation and Payroll Summary open only at the Full level, and Compensation asks you to confirm it is you. Managers never see pay there.",
+    "explanation": "Compensation and Payroll Summary open only at the Full level (or for an Administrator), and Compensation asks you to confirm it is you. Below that level nobody sees pay there, whatever their role.",
     "lesson": "09-ask-my-accountant-and-the-audit-pages.md"
    },
    {

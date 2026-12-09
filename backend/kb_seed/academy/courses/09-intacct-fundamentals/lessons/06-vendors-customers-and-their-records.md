@@ -1,6 +1,6 @@
 ---
 title: Vendors, Customers and Their Records
-summary: The Records menu - vendors and customers as Intacct holds them, the four tabs of a vendor record, how a change to a record is requested and approved and waits as Approved - Awaiting Intacct, why a commercial lease tenant is an Intacct customer, and the chart of accounts and journals pages.
+summary: The Records menu - vendors and customers as Intacct holds them, the five tabs of a vendor record, how a change to a record is requested and approved and waits as Approved - Awaiting Intacct, why a commercial lease tenant is an Intacct customer, and the chart of accounts and journals pages.
 teaches: Accounting
 ---
 
@@ -8,7 +8,7 @@ A gate vendor calls Temecula: they moved, and their checks are going to the old 
 
 ## Vendors
 
-**Accounting > Records > Vendors** lists every vendor in the ledger, number first. Click a row and the record opens beside the list with four tabs:
+**Accounting > Records > Vendors** lists every vendor in the ledger, number first. Click a row and the record opens beside the list with five tabs:
 
 | Tab | What it holds |
 |---|---|
@@ -16,6 +16,7 @@ A gate vendor calls Temecula: they moved, and their checks are going to the old 
 | **Ledger Lines** | Every line posted to this vendor across the entities you may read; each opens its entry |
 | **Change History** | Every change requested in Nexus, who decided it and when |
 | **Compliance** | The insurance certificate, workers comp and license expiry dates and the W-9, with one state word: Papers Current, Expiring Soon, Expired or No Insurance On File |
+| **Work** | The vendor's tickets, Construction jobs and properties, each listed only where its own module lets you see it |
 
 Inactive vendors are hidden until **Customize > Show Inactive**.
 
@@ -65,7 +66,7 @@ Back to the moved vendor. The manager's edit reads Pending Approval; that aftern
 
 ## Key Points
 
-- A vendor record: Details, Ledger Lines, Change History, Compliance.
+- A vendor record: Details, Ledger Lines, Change History, Compliance, Work.
 - An edit is a request: Pending Approval, then Approved - Awaiting Intacct, then In Intacct.
 - A new vendor is set up in Intacct by Accounting, papers first.
 - Most tenants live in Cubby; a commercial lease tenant is an Intacct customer.

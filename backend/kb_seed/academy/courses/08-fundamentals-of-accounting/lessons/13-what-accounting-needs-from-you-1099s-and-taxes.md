@@ -15,7 +15,7 @@ Taxes are filed by Accounting and Greens' tax advisers, not by managers. But the
 
 Every year Greens reports to the IRS what it paid many vendors for services, on **Form 1099**, using each vendor's taxpayer identification number (TIN). Accounting cannot file without the TIN, and chasing a vendor for it in January, months after the work, rarely works.
 
-So the rule is simple: **no first payment without a W-9.** A W-9 is the vendor's own signed form giving their legal name, tax classification and TIN.
+Which vendors and how much trigger a 1099 is Accounting's to judge: the dollar threshold for services rose for payments made from 2026 on, and some vendors, such as many corporations, are usually exempt. But Accounting needs the TIN to decide, so the rule is simple: **no first payment without a W-9.** A W-9 is the vendor's own signed form giving their legal name, tax classification and TIN.
 
 - Ask for the W-9 when you first bring a vendor in, before any work is billed.
 - A new vendor is set up in Intacct by your Accounting team, so send them the vendor's papers first. A change to a vendor already on file is requested in Nexus under Accounting > Records > Vendors; it shows **Pending Approval**, then **Approved - Awaiting Intacct** until Accounting keys it in. The vendor's papers, the W-9 among them, are tracked on its **Compliance** tab.

@@ -37,7 +37,7 @@ Your requests and HR's answers are under **My Requests**. A red dot on Ask HR me
 ## Reimbursements
 
 ```figure
-{"kind": "screen", "title": "Reimbursements, Your Claims", "device": "computer", "module": "Workday", "tabs": ["Overview", "Time Sheet", "Time Off", "Performance"], "tab": "Overview", "parts": [{"kind": "sheet", "title": "Reimbursements", "items": [{"label": "Poster board · $38.40", "note": "Supplies · 11/07/2026", "badge": "Waiting for Approval"}, {"label": "Lunch, training day · $18.40", "note": "Meals", "badge": "Waiting for Receipt", "n": 1}, {"label": "Printer toner · $89.99", "note": "Supplies", "badge": "Paid", "tone": "ok"}, {"label": "Mileage, bank run · $12.60", "note": "Travel", "badge": "Sent Back", "tone": "warn", "n": 2}], "buttons": [{"label": "New", "primary": true}]}], "callouts": [{"n": 1, "text": "Approved; HR needs the receipt."}, {"n": 2, "text": "Read What to fix, then Fix and Resubmit."}]}
+{"kind": "screen", "title": "Reimbursements, Your Claims", "device": "computer", "module": "Workday", "tabs": ["Overview", "Time Sheet", "Time Off", "Performance"], "tab": "Overview", "parts": [{"kind": "sheet", "title": "Reimbursements", "items": [{"label": "Poster board · $38.40", "note": "Supplies · 11/07/2026 · Waiting for Approval"}, {"label": "Lunch, training day · $18.40", "note": "Meals · Waiting for Receipt", "n": 1}, {"label": "Printer toner · $89.99", "note": "Supplies · Paid"}, {"label": "Mileage, bank run · $12.60", "note": "Travel · Sent Back", "n": 2}], "buttons": [{"label": "New", "primary": true}]}], "callouts": [{"n": 1, "text": "Approved; HR needs the receipt."}, {"n": 2, "text": "Read What to fix, then Fix and Resubmit."}]}
 ```
 
 When you pay for something on the company's behalf, file it the same day while you have the receipt.
@@ -55,7 +55,7 @@ No receipt yet? Send it anyway and use **Add Receipt** later; HR will not pay it
 A purchase request asks the company to buy something it does not have yet: a label printer, a safety harness, a second monitor. Check Item Management first; if the company already owns it, borrow it.
 
 1. Click **Purchase Request**, then **New**. The **New Purchase Request** form opens.
-2. Fill in **Who Is This Request For?**, **What Do You Need?**, **Quantity**, **Department**, **Reason / Justification** (enough for the approver to say yes), **Who Should Approve This?** and, if you have one, a **Reference Link** to a product page or quote.
+2. Fill in **Who Is This Request For?**, **What Do You Need?**, **Quantity**, **Department**, **Reason / Justification** (enough for the approver to say yes), **Who Should Approve This?** and, if you have them, the **Expected Cost**, the **Vendor** and a **Reference Link** to a product page or quote.
 3. Click **Submit Request**.
 
 It moves through **Pending Approval**, **Approved**, **Ordered** and **Fulfilled**, or **Rejected** with the reason. History on the request lists every step.

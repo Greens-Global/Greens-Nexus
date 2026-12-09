@@ -34,12 +34,22 @@ A tenant who leaves a lease is **ended**, never overwritten, so the history stan
 **MRE** is the expense side: one vendor, one entity, paid on a schedule (a gate service contract, pest control, software). Each month is marked against what was expected:
 
 - **Paid**: the amount arrived, within the line's Variance %.
-- **Covered**: nothing (or too little) posted that month, and a payment in another month settled it. A bill paid a month late reads Covered, not Missed.
+- **Covered**: a payment in another month settled it. A quarterly or yearly bill covers every month of its period from the month it posts (the line says "Covered May 2026 to Apr 2027"), and on a monthly line a catch-up payment covers the month it made up.
 - **Short** or **Over**: something posted, but less or more than expected.
 - **Missed**: nothing posted when something should have.
 - **Upcoming**: not due yet.
 
 Missed usually means a contract lapsed or a vendor stopped billing. Over usually means a price moved. Both are a manager's question before they are a budget surprise. Loan payments do not belong in MRE; they are Loans.
+
+Every month opens: its ledger lines when something posted, and a **month note** either way (what happened, a reason, who reviewed it, and a task if one was made through New Task). **Exceptions** lists the months that are off, sorted by what to do, by rules:
+
+| Group | What it means |
+|---|---|
+| **Fix The Line** | The line's own amount or variance is out of date; a change is suggested with its effect, and nothing changes until someone presses its button |
+| **Needs A Look** | A month to explain: add a note, Create Task, or Mark Reviewed |
+| **Waiting On The Books** | The month just ended reads Missed, but the books may not be in yet; it waits until the 15th |
+
+A month is **To Review** or **Reviewed**, nothing else, and a reviewed month comes back by itself if its ledger figure changes.
 
 ## Loans
 
@@ -74,6 +84,6 @@ Back to Fairfield's pest control. The manager calls the vendor: their billing co
 ## Key Points
 
 - MRI and MRE keep the expected beside the actual read from the ledger.
-- MRE marks each month Paid, Short, Over, Missed or Upcoming.
+- MRE marks each month Paid, Covered, Short, Over, Missed or Upcoming; Exceptions sorts the months that are off into Fix The Line, Needs A Look and Waiting On The Books.
 - Loans read payments from the ledger; Stress Test and Loan Planning work from the terms.
 - A management fee is what the operating company charges a property for running it.

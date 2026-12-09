@@ -8,7 +8,7 @@ A Fairfield manager reconciles her week: Cubby says $18,240 in card payments cam
 
 ## The Path of a Payment
 
-A tenant pays rent in **Cubby**, at the counter, online or by autopay. Cubby is where the tenant's ledger lives: charges, payments, waivers, the balance. Intacct never sees a single tenant. What reaches the company's books is money arriving at the bank.
+A tenant pays rent in **Cubby**, at the counter, online or by autopay. Cubby is where the tenant's ledger lives: charges, payments, waivers, the balance. Intacct never sees a single storage tenant. What reaches the company's books is money arriving at the bank.
 
 ```figure
 {
@@ -34,7 +34,7 @@ Open **Operations > Reports**. Pick the facility and the period.
 | **Merchant Services Disbursements** | Card and ACH payouts to the bank by batch, with the payments in each batch |
 | **Receipts Summary** | Money received in the period by payment method, with failed and refunded payments counted |
 | **Payment Detail** | Every payment: tenant, units, method, status, amount |
-| **Aged Receivables** | Every lease that owes money, its balance split into 30, 60, 90 and 120-day buckets |
+| **Aged Receivables** | Every lease that owes money, its balance split into 0-30, 31-60, 61-90, 91-120 and 120+ Days |
 | **General Ledger (Cash)** and **General Ledger (Accrual)** | Cubby's own journal, line by line, cash or accrual |
 
 **Merchant Services Disbursements** is the one that ties Cubby to the bank: each batch's total is the deposit you see on the bank line, and opening the batch lists the payments inside it. A failed or refunded payment shows on Receipts Summary, which is why the bank can be lower than the day's takings.

@@ -21,6 +21,8 @@ A simple ledger would need a repairs account for every site to read repairs by s
 | **Item** | A product or service line, where used | Merchandise, fee types |
 | **Journal** | Which journal the entry came through | Payables only, payroll only, hand-keyed only |
 
+Strictly, the journal is a field of the entry itself rather than a dimension, but every report filters by it the same way, so it is listed here.
+
 ## Why the Site's Coding Matters
 
 The bookkeeper codes from what the site sent. What is on the ticket and the invoice becomes the tags:
@@ -50,8 +52,8 @@ Some reports are a dimension already laid out for you:
   "title": "Spend by Vendor, One Property",
   "device": "computer",
   "module": "Accounting",
-  "sub": "Financial",
-  "tabs": ["Dashboard", "Reports", "Financing", "Records", "Tools"],
+  "sub": "Ledger & Banking",
+  "tabs": ["Dashboard", "Entities", "Reports", "Trackers", "Financing", "Records", "Tools"],
   "tab": "Reports",
   "actions": ["Entity: Temecula", "This Year", "Filters"],
   "parts": [

@@ -24,7 +24,7 @@ The hardest question in accounting is not what happened but **when it counts**. 
 }
 ```
 
-Nexus Accounting reports carry a **Book** menu (Accrual or Cash; the Trial Balance can show both side by side), because the cash view answers the third question, where the cash went. But when someone asks how Temecula did in October, the answer is the accrual income statement.
+Nexus Accounting reports carry a **Book** menu (Accrual or Cash; the Income Statement, Balance Sheet and Trial Balance can show both side by side), because the cash view answers the third question, where the cash went. But when someone asks how Temecula did in October, the answer is the accrual income statement.
 
 ## Matching
 
@@ -66,7 +66,7 @@ When a month surprises you, ask whether it is **timing** (a bill in the wrong mo
 
 ## At Greens
 
-Back at Murrieta, the manager clicks the utilities figure: two bills, October's that arrived late and November's. Timing, not a leak. He says so in his variance note. Repairs are up too: three invoices for three different systems. That one is real, and it goes in the budget case.
+Back at Murrieta, the manager clicks the utilities figure: two bills, October's, which arrived too late to be accrued in October, and November's. Timing, not a leak: October read low by the same amount. He says so in his variance note. Repairs are up too: three invoices for three different systems. That one is real, and it goes in the budget case.
 
 ## Common Mistakes
 

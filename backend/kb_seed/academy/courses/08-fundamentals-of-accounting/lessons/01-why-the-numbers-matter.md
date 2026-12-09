@@ -45,7 +45,7 @@ In Nexus Accounting every amount on every report opens the ledger lines that mak
   "kind": "screen",
   "device": "computer",
   "module": "Accounting",
-  "tabs": ["Dashboard", "Reports", "Financing", "Records", "Tools"],
+  "tabs": ["Dashboard", "Entities", "Reports", "Trackers", "Financing", "Records", "Tools"],
   "tab": "Reports",
   "parts": [
     { "kind": "table", "title": "Income Statement", "columns": ["Account", "Oct", "Nov"], "rows": [

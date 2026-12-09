@@ -50,7 +50,7 @@ A budget is worked out, not posted, so the budget figures do not drill down; the
 
 | Page | What it does |
 |---|---|
-| **Data** | Reference figures the ledger does not carry (Editors and up) |
+| **Reference Data** | Reference figures the ledger does not carry (Editors and up) |
 | **Access** | Which entities each person reads (Full level) |
 | **Allocations** | The monthly payroll allocation: wages split across entities by hours worked at each site; a kept run downloads as an Intacct CSV or Excel file |
 | **Import Hub** | Builds import files: Bank Statement to Intacct, Payroll Hours to QuickBooks, QuickBooks Payroll to Intacct |

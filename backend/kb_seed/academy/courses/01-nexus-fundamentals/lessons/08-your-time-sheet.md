@@ -1,6 +1,6 @@
 ---
 title: Your Time Sheet
-summary: Read your Time Sheet, ask for a missing punch or a break fix with a reason, follow your requests, and sign your Time Sheet in Nexus Sign once your manager approves it.
+summary: Read your Time Sheet, ask for a missing punch or a break fix with a reason, send it to your manager when the period ends, and sign it in Nexus Sign once your manager approves it.
 teaches: Time Sheet
 ---
 
@@ -8,7 +8,7 @@ Tuesday morning in the accounting office, Ana, who is hourly, opens her Time She
 
 ## Why It Matters
 
-If you are hourly, your Time Sheet is the record your pay is built from, and your signature says its hours are right. Check it at least once a week, not just on signing day.
+If you keep a Time Sheet (hourly staff do, and so do many salaried staff and contractors), it is the record your pay is built from, and your signature says its hours are right. Check it at least once a week, not just on signing day.
 
 ## Reading It
 
@@ -41,13 +41,13 @@ Every request this period is listed under **Change Requests This Period** with i
 ## Approval and Signing
 
 ```figure
-{"kind": "steps", "title": "From the End of the Pay Period to Payroll", "items": [{"label": "The period ends", "note": "nothing to submit"}, {"label": "Your manager reviews", "note": "Review & Approve, or Send Back with a note"}, {"label": "You are told", "note": "a bell, an email, often the yellow bar"}, {"label": "You sign", "note": "Sign & Submit, in Nexus Sign"}, {"label": "The period is final", "note": "the signed copy files to My Documents"}]}
+{"kind": "steps", "title": "From the End of the Pay Period to Payroll", "items": [{"label": "You send it", "note": "check it, fix what is Missing, Send to Manager"}, {"label": "Your manager reviews", "note": "Review & Approve, or Send Back with a note"}, {"label": "You are told", "note": "a bell, an email, often the yellow bar"}, {"label": "You sign", "note": "Sign & Submit, in Nexus Sign"}, {"label": "The period is final", "note": "the signed copy files to My Documents"}]}
 ```
 
-1. **The period ends.** You do not submit anything.
-2. **Your manager reviews** and clicks **Review & Approve**, or **Send Back** with a note. If it comes back, fix what the note says, usually with a change request.
+1. **The period ends, and you send it.** On its last day and the day after, a **Submit Your Time Sheet** reminder reaches your bell. Check every day, fix anything **Missing** (Send to Manager waits until you do), add a note if your manager should know something, and click **Send to Manager**. Your manager can review it even if you have not sent it, but do not wait for that.
+2. **Your manager reviews** and clicks **Review & Approve**, or **Send Back** with a note. If it comes back, fix what the note says, usually with a change request, and click **Resubmit**.
 3. **You get a bell and an email**, often a yellow bar too.
-4. **You sign.** At the top of the Time Sheet tab, **Time Sheet Review & Signature** lists any period waiting on you. Check the hours, click **Sign & Submit** and sign in Nexus Sign.
+4. **You sign.** At the top of the Time Sheet tab, **Time Sheet Review & Signature** lists any period waiting on you. Check the hours, click **Sign & Submit** and sign in Nexus Sign. Until you do, a **Sign Your Time Sheet** bell comes each day, and Nexus asks right after you punch in (**Sign Now** or **Later**); the punch itself is never held up.
 5. **Your signature finalizes the period** for payroll, and the signed copy lands in **My Documents**.
 
 **Only you sign your Time Sheet.** Your manager approves it and never signs it.
@@ -61,20 +61,24 @@ Every request this period is listed under **Change Requests This Period** with i
 
 An approved time off request does **not** put hours on your Time Sheet. To be paid for approved sick or vacation time, click **Add** on the day, pick **Sick** or **Vacation**, set the hours and send it.
 
+> [!NOTE]
+> Contractors in India on the India Contractor Policy are the exception: an approved Vacation or Sick request is paid leave with no punch, so there is nothing to add. Their Time Sheet runs by the calendar month and, from December 2026, is sent, approved and signed the same way.
+
 ## At Greens
 
-Ana clicks **Missing**, enters 6:20 PM, writes "Stayed to finish the month-end report, left 6:20 PM" and clicks **Send Request**. Her manager approves it that afternoon. At the end of the period she checks every day before signing, spots that Friday's break shows 30 minutes too long, and declines with "Friday break ended at 12:30 PM, not 1:00 PM." Her manager fixes it and approves again, and she clicks **Sign & Submit**.
+Ana clicks **Missing**, enters 6:20 PM, writes "Stayed to finish the month-end report, left 6:20 PM" and clicks **Send Request**. Her manager approves it that afternoon. When the period ends she checks every day and clicks **Send to Manager**. Once it is approved she checks it again before signing, spots that Friday's break shows 30 minutes too long, and declines with "Friday break ended at 12:30 PM, not 1:00 PM." Her manager fixes it and approves again, and she clicks **Sign & Submit**.
 
 ## Common Mistakes
 
 - **Punching again to fix a missing punch.** Ask for the change.
 - **A reason with no detail.** Give the real times and what happened.
 - **Expecting approved time off to appear.** Add it as Sick or Vacation.
+- **Waiting for your manager to find your Time Sheet.** Send it when the period ends.
 
 ## Key Points
 
 - Your Time Sheet is your pay record, in hours and minutes.
 - Fix a problem by asking: **Missing**, **Add Clock-Out**, **Fix Break** or **Add**, always with a reason. It shows **Not Yet Approved** until decided.
-- Your manager clicks **Review & Approve**; then only you sign, with **Sign & Submit**.
+- When the period ends, click **Send to Manager**. Your manager clicks **Review & Approve**; then only you sign, with **Sign & Submit**.
 - After approval, ask for a punch fix or decline in Nexus Sign with a reason.
 - Add approved time off yourself as Sick or Vacation.

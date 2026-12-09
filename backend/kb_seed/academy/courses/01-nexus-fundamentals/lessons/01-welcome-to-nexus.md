@@ -7,7 +7,7 @@ Your first week in the accounting office. A coworker says, "Check the Tickets ta
 
 ## What Nexus Is
 
-Nexus is the Greens company portal: the one place for your own work life, whatever team you are on. If you are hourly, it holds your time clock and your Time Sheet. For everyone, it holds your schedule and time off, your HR requests, the equipment assigned to you, the tickets you raise when something breaks, the forms your team uses, and this training. It works the same in an office, on a construction job or at a site.
+Nexus is the Greens company portal: the one place for your own work life, whatever team you are on and whether you work in California, another state or India. If you track your time, it holds your time clock and your Time Sheet. For everyone, it holds your schedule and time off, your HR requests, the equipment assigned to you, the tickets you raise when something breaks, the forms your team uses, and this training. It works the same in an office, on a construction job or at a site.
 
 Nexus does three things an email thread and a text message cannot:
 
@@ -24,14 +24,14 @@ Every person in Nexus has a tier. It sets what you can approve and how far your 
 | 1 | Employee | Your own work: punches, Time Sheet, requests, tickets, training. |
 | 2 | Supervisor | Your own work, plus some team screens a grant opens. |
 | 3 | Manager | Approves for their team and builds its schedule. |
-| 4 | Administrator | Runs one company inside Nexus. |
+| 4 | Administrator | Runs Nexus itself: settings, access and records across teams. |
 | 5 | Super Administrator | Everything, across every company. |
 
 Most people at Greens are Employees. That says nothing about how important your job is. It means Nexus shows you your own work and keeps other people's private information out of your way.
 
 ## Grants: Why Menus Differ
 
-On top of your tier, your job role and any Access Groups you belong to open extra modules. Each one is a **grant**. The desk side of Tickets, where teams work the tickets they receive, is a grant. Tasks is a grant. Accounting is a grant. So two Employees in the same office can have different menus.
+On top of your tier, your job role and any Access Groups you belong to open extra modules. Each one is a **grant**. The desk side of Tickets, where teams work the tickets they receive, is a grant. Tasks is a grant. Accounting is a grant. **Passwords**, the Dashboard tab where a team keeps its shared logins, is a grant too. So two Employees in the same office can have different menus.
 
 > [!TIP]
 > A module a coworker talks about and you cannot see is a grant you do not have. If you need it for your job, ask your manager or raise a ticket asking for access.
@@ -39,7 +39,7 @@ On top of your tier, your job role and any Access Groups you belong to open extr
 Some modules are open to everyone:
 
 - **Dashboard**: your home page.
-- **Workday**: your clock (if you are hourly), Time Sheet, time off, schedule and HR requests.
+- **Workday**: your clock and Time Sheet (if you track your time), time off, schedule and HR requests.
 - **Team**: your group's shifts and the Directory.
 - **Item Management**: borrow equipment and see what is assigned to you.
 - **Help Center**: raise tickets and reach Knowledge Base & Training.
@@ -59,7 +59,7 @@ Wherever Nexus shows a person, it shows their **job title** under the name, such
 
 From your first week, Nexus expects a few habits. Each has its own lesson in this course:
 
-- If you are hourly, punch in and out yourself, every shift (Punching In, Breaks and Punching Out), and check your Time Sheet weekly and sign it when it is approved (Your Time Sheet).
+- If you use the Time Clock, punch in and out yourself, every shift (Punching In, Breaks and Punching Out), check your Time Sheet weekly, send it to your manager when the period ends and sign it when it is approved (Your Time Sheet).
 - Confirm your schedule when a new one is shared, and ask for time off in Nexus (Schedules and Time Off).
 - Ask for things in Nexus, not by text (Ask HR, Reimbursements and Purchases).
 - Report problems with a ticket, with photos (Getting Help: Tickets and Forms).
