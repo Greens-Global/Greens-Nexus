@@ -1060,13 +1060,25 @@ carry that address, so the author opens the fix from any computer or phone.
   style: the preview keeps a random verifier in its tab and goes to
   `dev.nexus.greensglobal.com/api/auth/preview-handoff?to=&next=&challenge=`;
   the dev site (signing in first when needed) checks the Build Mode grant and
-  that `to` is one of our preview addresses, keeps a single-use 60-second code
+  that `to` is a preview Nexus RECORDED on a live pin (PR open, its hosted
+  `preview.url`; `build_preview.recorded_pins`) - not just any address under
+  our suffix, since every pushed branch gets one. The GET hands out nothing:
+  it ASKS (12/09/2026, security review, Neil approved the click) - "Sign In
+  to This Preview?", the preview address, its pin / PR / branch, who will be
+  signed in, Sign In to Preview and Cancel (no-store, no Referer, never
+  framed). Only the button's POST, carrying the dev session's CSRF value in a
+  hidden field (`/auth/` is outside the CSRF guard, so the route checks it
+  itself), keeps a single-use 60-second code
   (`external_login_codes`, purpose `preview`, hashed with the challenge,
   `channel` = the preview origin) and returns to `<preview><next>#nx_preview=<code>`
   - in the fragment, so no server log sees it. The preview POSTs the code and
-  verifier to its own `/api/auth/preview-claim`; the grant is checked again,
-  the code is spent, and an ordinary session cookie is set on the preview's
-  address. The session has no Microsoft tokens behind it (a preview cannot
+  verifier to its own `/api/auth/preview-claim`; the request's Origin must BE
+  the code's preview (no Origin = refused), the preview must still be on a
+  live pin, the grant is checked again, the code is spent, and an ordinary
+  session cookie is set on the preview's address. A branch alias
+  (`<branch>.greens-nexus-dev.pages.dev`) signs in only if that is the address
+  recorded on the pin - aliases are not derived from branch names (two
+  branches can share one). The session has no Microsoft tokens behind it (a preview cannot
   post to Teams as you) and is otherwise the person's dev session. Both
   routes are in `SENSITIVE_PREFIXES` and audited (`build_preview_handoff`,
   `build_preview_sign_in`).

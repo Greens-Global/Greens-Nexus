@@ -1,7 +1,9 @@
 """Hosted Build Mode previews (build_preview.py, routers/build_preview_auth.py):
-which addresses count as our previews, the dev-site handoff, and the claim
-that turns a single-use code plus its verifier into the preview's session.
-Own throwaway SQLite, no network.
+which addresses count as our previews, the dev-site handoff (a question
+first - the GET never hands out a code; only the confirmation's POST with the
+session's CSRF value does, and only for a preview recorded on a live pin), and
+the claim that turns a single-use code plus its verifier into the preview's
+session, from the preview's own Origin only. Own throwaway SQLite, no network.
 
 Run on its own: python -m pytest test_build_preview.py
 """
@@ -59,20 +61,47 @@ def _clean(monkeypatch):
     monkeypatch.delenv("NEXUS_PREVIEW_HOST_SUFFIX", raising=False)
     SESSION["email"] = DEV
     db = database.SessionLocal()
-    for m in (models.ExternalLoginCode, models.ServerSession, models.AuditLog):
+    for m in (models.ExternalLoginCode, models.ServerSession, models.AuditLog, models.DevNote):
         db.query(m).delete()
     db.commit()
+    # The pin that recorded PREVIEW (a live PR), and DEV's dev-site session.
+    db.add(models.DevNote(id="pin-1", number=12, status="pr_open", pr_number=345, branch="claude/fix-header",
+                          comment="The header <b>overlaps</b> the tabs", created_by=DEV,
+                          preview={"url": PREVIEW + "/tasks/home", "hosted": True, "prNumber": 345,
+                                   "branch": "claude/fix-header"}))
+    db.commit()
+    sid, csrf = bff_session.create_passwordless_session(db, DEV)
     db.close()
+    client.cookies.clear()
+    client.cookies.set(bff_session.SESSION_COOKIE, sid)
+    DEV_CSRF["value"] = csrf
     yield
 
 
 VERIFIER = "v" * 43
 CHALLENGE = BP.challenge_of(VERIFIER)
+DEV_CSRF = {"value": ""}
 
 
-def _handoff(to=PREVIEW, nxt="/tasks/home", challenge=CHALLENGE):
+def _ask(to=PREVIEW, nxt="/tasks/home", challenge=CHALLENGE):
+    """The GET: the confirmation page (or a refusal / the sign-in redirect)."""
     return client.get("/auth/preview-handoff", params={"to": to, "next": nxt, "challenge": challenge},
                       follow_redirects=False)
+
+
+def _handoff(to=PREVIEW, nxt="/tasks/home", challenge=CHALLENGE, csrf=None):
+    """The confirmation's Sign In to Preview button."""
+    form = {"to": to, "next": nxt, "challenge": challenge}
+    form["csrf"] = DEV_CSRF["value"] if csrf is None else csrf
+    return client.post("/auth/preview-handoff", data=form, follow_redirects=False)
+
+
+def _codes():
+    db = database.SessionLocal()
+    try:
+        return db.query(models.ExternalLoginCode).count()
+    finally:
+        db.close()
 
 
 def _code_from(resp):
@@ -122,9 +151,56 @@ def test_pin_links_and_next_paths():
 
 
 # ── the handoff on the dev site ──────────────────────────────────────────────
+def test_a_link_only_asks_and_hands_out_no_code():
+    r = _ask()
+    assert r.status_code == 200, r.text
+    page = r.text
+    assert "Sign In to This Preview?" in page and "Sign In to Preview" in page and "Cancel" in page
+    assert PREVIEW in page and "Pin #12" in page and "PR #345" in page and "claude/fix-header" in page
+    assert DEV in page
+    assert "<b>overlaps</b>" not in page and "&lt;b&gt;overlaps&lt;/b&gt;" in page   # escaped
+    assert f"name='csrf' value='{DEV_CSRF['value']}'" in page
+    assert "#nx_preview" not in page and "location" not in r.headers
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert _codes() == 0
+
+
+def test_the_page_escapes_what_it_echoes():
+    r = _ask(nxt="/tasks/home?q='><script>alert(1)</script>")
+    assert r.status_code == 200
+    assert "<script>" not in r.text
+
+
+def test_handoff_post_needs_the_sessions_csrf_value():
+    for bad in ("", "nope", DEV_CSRF["value"] + "x"):
+        r = _handoff(csrf=bad)
+        assert r.status_code == 403, bad
+        assert "location" not in r.headers
+    client.cookies.clear()                                   # no dev-site session at all
+    assert _handoff().status_code == 403
+    assert _codes() == 0
+
+
+def test_handoff_post_refuses_a_preview_no_pin_recorded():
+    other = "https://attacker-branch.greens-nexus-dev.pages.dev"
+    assert _ask(to=other).status_code == 400
+    assert _handoff(to=other).status_code == 400
+    db = database.SessionLocal()
+    pin = db.query(models.DevNote).one()
+    pin.status = "fixed"                                     # merged: its preview no longer counts
+    db.commit()
+    db.close()
+    assert _ask().status_code == 400
+    assert _handoff().status_code == 400
+    assert _codes() == 0
+
+
 def test_handoff_hands_a_code_in_the_fragment():
     r = _handoff()
-    assert r.status_code == 302, r.text
+    assert r.status_code == 303, r.text
     code = _code_from(r)
     assert len(code) >= 40
     assert r.headers["referrer-policy"] == "no-referrer"
@@ -137,7 +213,7 @@ def test_handoff_hands_a_code_in_the_fragment():
 
 def test_handoff_signs_in_to_the_dev_site_first():
     SESSION["email"] = ""
-    r = _handoff()
+    r = _ask()
     assert r.status_code == 302
     loc = urlparse(r.headers["location"])
     assert (loc.scheme, loc.netloc, loc.path) == ("https", "dev.nexus.greensglobal.com", "/api/auth/login")
@@ -147,10 +223,12 @@ def test_handoff_signs_in_to_the_dev_site_first():
 
 
 def test_handoff_refuses_what_is_not_ours():
-    assert _handoff(to="https://evil.example").status_code == 400
-    assert _handoff(challenge="short").status_code == 400
+    for call in (_ask, _handoff):
+        assert call(to="https://evil.example").status_code == 400
+        assert call(challenge="short").status_code == 400
     SESSION["email"] = OTHER
-    assert _handoff().status_code == 403                    # no Build Mode
+    assert _ask().status_code == 403                        # no Build Mode
+    assert _handoff().status_code == 403
     db = database.SessionLocal()
     assert db.query(models.ExternalLoginCode).count() == 0
     db.close()
@@ -158,6 +236,7 @@ def test_handoff_refuses_what_is_not_ours():
 
 def test_handoff_off_on_production(monkeypatch):
     monkeypatch.setenv("NEXUS_APP_URL", "https://nexus.greensglobal.com")
+    assert _ask().status_code == 404
     assert _handoff().status_code == 404
 
 
@@ -178,8 +257,9 @@ def test_claim_sets_the_preview_session_once():
     assert r.status_code == 200, r.text
     assert bff_session.SESSION_COOKIE in r.cookies and bff_session.CSRF_COOKIE in r.cookies
     db = database.SessionLocal()
-    sess = db.query(models.ServerSession).one()
-    assert sess.user_email == DEV and sess.id == r.cookies[bff_session.SESSION_COOKIE]
+    sess = db.get(models.ServerSession, r.cookies[bff_session.SESSION_COOKIE])
+    assert sess is not None and sess.user_email == DEV
+    assert db.query(models.ServerSession).count() == 2       # the dev site's own, and the preview's
     db.close()
     assert _claim(code).status_code == 401                  # single use
 
@@ -188,9 +268,17 @@ def test_claim_needs_the_verifier():
     code = _code_from(_handoff())
     assert _claim(code, verifier="w" * 43).status_code == 401
     db = database.SessionLocal()
-    assert db.query(models.ServerSession).count() == 0
+    assert db.query(models.ServerSession).count() == 1       # the dev site's own only
     db.close()
     assert _claim(code).status_code == 200                  # the code alone was never enough
+
+
+def test_claim_needs_the_previews_own_origin():
+    code = _code_from(_handoff())
+    assert _claim(code, origin="").status_code == 401        # no Origin: refused, code kept
+    assert _claim(code, origin="https://dev.nexus.greensglobal.com").status_code == 401
+    code = _code_from(_handoff())
+    assert _claim(code).status_code == 200
 
 
 def test_claim_refuses_another_preview_and_late_codes():
