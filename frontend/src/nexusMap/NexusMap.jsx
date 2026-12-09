@@ -1,0 +1,249 @@
+// What's New > Map (Neil, 12/09/2026, plan
+// https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3): a picture of this copy
+// of Nexus that draws itself. The build reads the code and writes
+// /nexus-map.json (scripts/nexus-map); this screen joins it with the left
+// menu, What's New's place list and the updates the page already holds.
+// No AI, nothing stored, nothing kept by hand except one sentence per module
+// (about.js). The 11/17 look: sentences, hairlines, no boxes.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, MoreHorizontal, Download, Link2, X } from 'lucide-react';
+import { NX, FONT, btn, input as inputStyle } from '../tasks/theme';
+import { useClickOutside } from '../tasks/components';
+import { BottomSheet } from '../tasks/MobileTaskBar';
+import { FS } from '../lib/typeScale';
+import { formatDate } from '../lib/datetime';
+import { LoadingState } from '../components/AsyncState';
+import { NAV, isNavItemVisible } from '../components/Sidebar';
+import { orderNav, railSections, KICKERS } from '../components/navOrder';
+import { SITE, placeOf } from '../lib/changelogPlaces';
+import { useRole } from '../contexts/RoleContext';
+import { useNexusMap } from './useNexusMap';
+import { buildModel, find, recentSentence, sizeSentence, stampWords } from './model';
+import MapCanvas, { NodeDot } from './MapCanvas';
+import { NodeDetails, Overview } from './MapPanel';
+import './nexusMap.css';
+
+const SPANS = [7, 30, 90];
+const HERE = 'whats-new';
+
+const seg = (on) => ({
+  ...btn('ghost'), minHeight: 32, fontSize: FS.body, fontWeight: on ? 700 : 500,
+  color: on ? NX.ink : NX.dim, background: on ? NX.hover : 'transparent',
+});
+
+export default function NexusMap({ entries = [], whenOf, onOpenEntry, onSeeAll, query, flash, isMobile = false }) {
+  const { status, map, retry } = useNexusMap();
+  const role = useRole();
+  const q0 = useMemo(() => query?.read?.() || new URLSearchParams(), [query]);
+  const [picked, setPicked] = useState(() => q0.get('at') || null);
+  const [lens, setLens] = useState(() => (q0.get('show') === 'changed' ? 'changed' : 'links'));
+  const [days, setDays] = useState(() => (SPANS.includes(Number(q0.get('span'))) ? Number(q0.get('span')) : 30));
+  const [text, setText] = useState('');
+  const [sheet, setSheet] = useState(null);       // phone: 'details' | 'help'
+  const [menu, setMenu] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const menuRef = useRef(null);
+  const pictureRef = useRef(null);
+  useClickOutside(menuRef, () => setMenu(false), menu);
+
+  const rail = useMemo(() => railSections(orderNav(NAV), KICKERS), []);
+  const model = useMemo(() => (map ? buildModel({
+    map, nav: NAV, rail, firstGroup: KICKERS[0], site: SITE, placeOf, entries, whenOf,
+  }) : null), [map, rail, entries, whenOf]);
+  // One "now" for every count on screen, taken when the tab opens.
+  const [now] = useState(() => Date.now());
+
+  const pickedKey = model && picked && model.nodes.has(picked) ? picked : null;
+  const pick = (key) => {
+    setPicked(key);
+    query?.write?.({ at: key || '' });
+    if (!key) setSheet((s) => (s === 'details' ? null : s));
+  };
+  const showLens = (next) => { setLens(next); query?.write?.({ show: next === 'changed' ? 'changed' : '', span: next === 'changed' ? days : '' }); };
+  const showDays = (n) => { setDays(n); query?.write?.({ span: n }); };
+
+  // Escape lets go of what is picked (a sheet or a menu takes Escape first).
+  useEffect(() => {
+    if (!pickedKey || sheet || menu) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { setPicked(null); query?.write?.({ at: '' }); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [pickedKey, sheet, menu, query]);
+
+  if (status === 'loading') return <LoadingState label="Loading the map" minHeight={320} />;
+  if (status !== 'ready' || !model) {
+    return (
+      <div data-nxmap-missing style={{ padding: isMobile ? '18px 14px' : '24px 24px', maxWidth: 560, fontFamily: FONT }}>
+        <p style={{ margin: '0 0 6px', fontSize: FS.title, fontWeight: 700, color: NX.ink }}>The Map Is Not Here Yet</p>
+        <p style={{ margin: '0 0 14px', fontSize: FS.body, lineHeight: 1.55, color: NX.dim }}>
+          The map is drawn each time Nexus is built, and this copy has none to show. It comes back by itself with the next release.
+        </p>
+        <button type="button" style={btn('outline')} onClick={retry}>Try Again</button>
+      </div>
+    );
+  }
+
+  const hits = text.trim() ? find(model, text) : null;
+  const node = pickedKey ? model.nodes.get(pickedKey) : null;
+  const mayOpen = (n) => n?.kind === 'module' && n.key !== HERE && !!n.navItem && isNavItemVisible(n.navItem, {
+    isExternal: role.isExternal, can: role.can, myGrantedModules: role.myGrantedModules, qaEnabled: false,
+  });
+  const openModule = (n) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: n.key } }));
+
+  const copyLink = async () => {
+    setMenu(false);
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      flash?.('Link copied.');
+    } catch { flash?.('Could not copy the link.', true); }
+  };
+  const downloadPicture = async () => {
+    if (drawing || !pictureRef.current) return;
+    setDrawing(true);
+    try {
+      const { domToPng } = await import('modern-screenshot');
+      const paper = getComputedStyle(document.documentElement).getPropertyValue('--nx-canvas').trim() || '#ffffff';
+      const url = await domToPng(pictureRef.current, {
+        scale: 2, backgroundColor: paper,
+        filter: (el) => !(el instanceof Element && el.hasAttribute('data-nxmap-tools')),
+      });
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Nexus Map ${formatDate(now).replaceAll('/', '-')}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      flash?.('Picture saved.');
+    } catch { flash?.('Could not draw the picture.', true); }
+    setDrawing(false);
+    setMenu(false);
+  };
+
+  const details = (head = true) => (
+    <NodeDetails model={model} nodeKey={pickedKey} now={now} head={head} onPick={pick} onOpenEntry={onOpenEntry}
+      onSeeAll={onSeeAll} onOpenModule={mayOpen(node) ? openModule : undefined} />
+  );
+
+  const tools = (
+    <div data-nxmap-tools style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: isMobile ? '8px 0 0' : '16px 0 0' }}>
+      <label style={{ position: 'relative', flex: isMobile ? '1 1 100%' : '1 1 180px', maxWidth: isMobile ? undefined : 280, minWidth: 0 }}>
+        <Search size={15} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: NX.faint, pointerEvents: 'none' }} />
+        <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find on the Map"
+          placeholder="Find a module, page or system"
+          style={{ ...inputStyle, paddingLeft: 32, fontSize: isMobile ? 16 /* type-ok: stops iOS zooming the page */ : FS.body }} />
+      </label>
+      <div role="group" aria-label="Show" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <button type="button" aria-pressed={lens === 'links'} style={seg(lens === 'links')} onClick={() => showLens('links')}>Connections</button>
+        <button type="button" aria-pressed={lens === 'changed'} style={seg(lens === 'changed')} onClick={() => showLens('changed')}>Changed Lately</button>
+      </div>
+      {lens === 'changed' && (
+        <div role="group" aria-label="How Far Back" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          {SPANS.map((n) => (
+            <button key={n} type="button" aria-pressed={days === n} style={seg(days === n)} onClick={() => showDays(n)}>{n} Days</button>
+          ))}
+        </div>
+      )}
+      <div ref={menuRef} style={{ position: 'relative', marginLeft: 'auto' }}>
+        <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={menu} title="More"
+          style={{ ...btn('ghost'), width: 36, height: 32, padding: 0, justifyContent: 'center' }} onClick={() => setMenu((v) => !v)}>
+          <MoreHorizontal size={18} aria-hidden="true" />
+        </button>
+        {menu && (
+          <div role="menu" style={{
+            position: 'absolute', right: 0, top: 36, zIndex: 5, minWidth: 220, padding: 4, borderRadius: 10,
+            background: NX.surface, border: `1px solid ${NX.border}`, boxShadow: '0 10px 30px rgba(0,0,0,0.14)',
+          }}>
+            <button type="button" role="menuitem" disabled={drawing} onClick={downloadPicture}
+              style={{ ...btn('ghost'), width: '100%', color: NX.ink, fontWeight: 500, minHeight: 36 }}>
+              <Download size={15} aria-hidden="true" />{drawing ? 'Drawing the Picture…' : 'Download as a Picture'}
+            </button>
+            <button type="button" role="menuitem" onClick={copyLink}
+              style={{ ...btn('ghost'), width: '100%', color: NX.ink, fontWeight: 500, minHeight: 36 }}>
+              <Link2 size={15} aria-hidden="true" />Copy Link
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const picture = (
+    <div ref={pictureRef} style={{ padding: isMobile ? '14px 12px 28px' : '20px 24px 44px' }}>
+      <p data-nxmap-size style={{ margin: 0, maxWidth: 780, fontSize: FS.read, lineHeight: 1.55, color: NX.ink }}>{sizeSentence(model, { short: isMobile })}</p>
+      {isMobile
+        ? <button type="button" data-nxmap-tools className="nxmap-text-btn" style={{ marginTop: 2 }} onClick={() => setSheet('help')}>How to Read This Map</button>
+        : <p style={{ margin: '6px 0 0', fontSize: FS.label, color: NX.dim }}>{stampWords(map)}</p>}
+      {tools}
+      {lens === 'changed' && !hits && (
+        <p style={{ margin: '12px 0 0', fontSize: FS.body, color: NX.dim }}>{recentSentence(model, days, now)}</p>
+      )}
+      {hits && (
+        <p role="status" style={{ margin: '12px 0 0', fontSize: FS.body, color: NX.dim }}>
+          {hits.size ? `${hits.size === 1 ? '1 place matches' : `${hits.size} places match`} "${text.trim()}".` : `Nothing on the map matches "${text.trim()}".`}
+        </p>
+      )}
+      <div style={{ marginTop: 18 }}>
+        <MapCanvas model={model} picked={pickedKey} onPick={pick} lens={lens} days={days} hits={hits} now={now} />
+      </div>
+    </div>
+  );
+
+  if (isMobile) {
+    return (
+      <div data-nxmap style={{ fontFamily: FONT, color: NX.ink }}>
+        {picture}
+        {node && !sheet && (
+          <div data-nxmap-strip style={{
+            position: 'sticky', bottom: 0, zIndex: 3, display: 'flex', alignItems: 'center', gap: 10,
+            padding: '10px 12px', background: NX.surface, borderTop: `1px solid ${NX.border}`,
+          }}>
+            <NodeDot node={node} r={16} style={{ position: 'static', flexShrink: 0, borderStyle: node.kind === 'system' ? 'dashed' : 'solid' }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: FS.body, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.label}</div>
+              <div style={{ fontSize: FS.label, color: NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.about}</div>
+            </div>
+            <button type="button" style={{ ...btn('primary'), minHeight: 40, flexShrink: 0 }} onClick={() => setSheet('details')}>Details</button>
+            <button type="button" aria-label="Clear" style={{ ...btn('ghost'), width: 40, height: 40, padding: 0, justifyContent: 'center', flexShrink: 0 }} onClick={() => pick(null)}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {sheet === 'details' && node && (
+          <BottomSheet title={node.label} onClose={() => setSheet(null)}>
+            <div style={{ paddingBottom: 24 }}>{details(false)}</div>
+          </BottomSheet>
+        )}
+        {sheet === 'help' && (
+          <BottomSheet title="The Map" onClose={() => setSheet(null)}>
+            <div style={{ paddingBottom: 24 }}>
+              <Overview model={model} now={now} onOpenEntry={onOpenEntry} />
+              <p style={{ margin: '22px 0 0', fontSize: FS.body, lineHeight: 1.55, color: NX.dim }}>{sizeSentence(model)} {stampWords(map)}</p>
+            </div>
+          </BottomSheet>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div data-nxmap style={{ display: 'flex', height: '100%', minHeight: 0, fontFamily: FONT, color: NX.ink }}>
+      <div className="nx-scroll" style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>{picture}</div>
+      <aside aria-label={node ? node.label : 'How to Read This Map'} style={{
+        width: 372, flexShrink: 0, overflow: 'auto', boxSizing: 'border-box', padding: '20px 20px 44px',
+        background: NX.surface, borderLeft: `1px solid ${NX.border}`,
+      }} className="nx-scroll">
+        {node ? (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', height: 0 }}>
+              <button type="button" aria-label="Close" title="Close" onClick={() => pick(null)}
+                style={{ ...btn('ghost'), width: 32, height: 32, padding: 0, justifyContent: 'center', marginTop: -4, marginRight: -6 }}>
+                <X size={17} aria-hidden="true" />
+              </button>
+            </div>
+            <div key={pickedKey} style={{ paddingRight: 0 }}>{details(true)}</div>
+          </>
+        ) : <Overview model={model} now={now} onOpenEntry={onOpenEntry} />}
+      </aside>
+    </div>
+  );
+}

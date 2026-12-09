@@ -890,6 +890,35 @@ keep the diff minimal.
   Actions" list. The 11/17 look applies: sentences, not tiles; `.mktg-card`
   is a top hairline, never a box.
 
+- **The Nexus Map (Neil, 12/09/2026, plan
+  https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
+  `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of
+  Nexus that draws itself: every build reads the code (`read.mjs`: the screens
+  `App.jsx` routes to, who imports what, the addresses in `api.js`, the
+  server's routes, tables and Automations jobs - rules, NO AI) and writes
+  `/nexus-map.json` (`plugin.mjs`, in `vite.config.js`), so dev redraws on
+  every merge, production on every release and a pull request's preview shows
+  its own. The screen joins that file with the left menu (`Sidebar` NAV - the
+  map's names and headings are the menu's), What's New's place list
+  (`lib/changelogPlaces.js`) and the updates the page already holds (Changed
+  Lately) - never a second sitemap, never a hand-kept drawing, never a stored
+  coordinate (`layout.js` works every place out from the width). The file is
+  PUBLIC (it ships with the site): module keys, counts, plain names of outside
+  systems and Automations job labels only - never a table name, a server
+  address or a server file name (`reader.test.js` fails one). Kept by hand,
+  and only these: one plain sentence per module (`nexusMap/about.js` - a new
+  left-menu module with none fails the test, so it gets its sentence in the
+  PR that adds it) and the reader's small tables (`config.mjs`: which folder
+  or server file family is whose, which view folds into which module, the
+  outside systems and where the code reaches them, `JOB_HOMES`). A reader that
+  throws never fails a build (the tab says the map is not here). Not for an
+  outside guest (it names every module). Open <Module> shows only for someone
+  the left menu would let in. The 11/17 look: a circle, a name and one quiet
+  line; hairlines under headings; a dimmed node is dimmed by COLOR, never
+  opacity (it must still hide the lines behind it). Not built, each Neil's
+  call: open pull requests on the map, server-side detail for IT, a map note
+  on each PR.
+
 ## Domain rules
 
 - **Transient items** = checkout/return lifecycle (`item_checkouts`):

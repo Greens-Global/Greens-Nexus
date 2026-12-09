@@ -1,0 +1,371 @@
+// The Nexus Map's model (What's New > Map, Neil 12/09/2026): the map file
+// (/nexus-map.json, read from the code at build), the left menu and What's
+// New's own updates, joined into the nodes and links the screen draws.
+//
+// Pure functions, no React: the drawing, the panel and the tests read the
+// same answers. Nothing here is stored - a node's place is worked out by
+// layout.js every time, and "changed lately" is read from the updates the
+// page already holds, through the ONE place list (lib/changelogPlaces.js).
+import { formatDate, formatTime } from '../lib/datetime';
+import { ABOUT, EXTRA_MODULES, PLACE_HOMES, FOUNDATION, RUNS_ON, SHELL, EVERYWHERE_AT, SYSTEM_ICONS, SYSTEM_ICON } from './about';
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+// How strong a tie is: sharing screens says more than one request for data.
+export const weightOf = (l) => l.screens * 3 + l.asks + l.server * 2 + l.records;
+
+export const plural = (n, one, many) => `${Number(n).toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+// How two modules are tied, in words: what they share MOST. A kind of tie
+// that is under a quarter of the whole is left out, so the line says
+// "Shares screens" or "Shares data and records" instead of the same three
+// words on every row.
+export function howWords(link) {
+  const parts = [
+    { word: 'screens', w: link.screens * 3 },
+    { word: 'data', w: link.asks },
+    { word: 'records', w: link.server * 2 + link.records },
+  ].filter((p) => p.w > 0);
+  if (!parts.length) return '';
+  const total = parts.reduce((n, p) => n + p.w, 0);
+  const top = Math.max(...parts.map((p) => p.w));
+  const kept = parts.filter((p) => p.w === top || p.w >= total / 4).map((p) => p.word);
+  if (kept.length === 1) return `Shares ${kept[0]}`;
+  return `Shares ${kept.slice(0, -1).join(', ')} and ${kept[kept.length - 1]}`;
+}
+
+// The left menu's groups, in its order, with only the modules on the map.
+// `rail` is Sidebar's railSections(orderNav(NAV), KICKERS): items with
+// dividers that carry the group's name.
+export function menuGroups(rail, firstLabel, has) {
+  const groups = [];
+  let current = { label: firstLabel, items: [] };
+  for (const item of rail) {
+    if (item.divider) {
+      if (current.items.length) groups.push(current);
+      current = { label: item.kicker || '', items: [] };
+    } else if (has(item.view)) current.items.push(item);
+  }
+  if (current.items.length) groups.push(current);
+  // Two groups with one name (a divider with no label of its own) are one.
+  const merged = [];
+  for (const g of groups) {
+    const prior = merged.find((m) => m.label === g.label);
+    if (prior) prior.items.push(...g.items); else merged.push(g);
+  }
+  return merged;
+}
+
+// Which module on the map a What's New place belongs to.
+export function moduleOfPlace(map, sectionKey) {
+  if (!sectionKey) return SHELL;
+  if (map.modules[sectionKey]) return sectionKey;
+  const folded = map.folds?.[sectionKey] || PLACE_HOMES[sectionKey];
+  if (folded && (map.modules[folded] || folded === SHELL)) return folded;
+  return SHELL;
+}
+
+// A module's pages: the left menu's tabs first, then What's New's place list.
+function pagesOf(navItem, sections) {
+  const out = [];
+  const seen = new Set();
+  const add = (label) => {
+    const k = String(label || '').trim().toLowerCase();
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    out.push(String(label).trim());
+  };
+  for (const s of navItem?.sub || []) add(s.label);
+  for (const sec of sections) {
+    if (sec.asPage) add(sec.label);
+    for (const p of sec.pages || []) add(p.label);
+  }
+  return out;
+}
+
+// Build everything the screen needs.
+//   map      the map file
+//   nav      Sidebar NAV (every item, dividers included)
+//   rail     railSections(orderNav(NAV...), KICKERS)
+//   firstGroup  KICKERS[0]
+//   site     changelogPlaces SITE
+//   placeOf  changelogPlaces placeOf
+//   entries  published What's New updates; whenOf(entry) -> ms
+export function buildModel({ map, nav = [], rail = [], firstGroup = '', site = [], placeOf, entries = [], whenOf = () => 0 }) {
+  const navByView = new Map(nav.filter((n) => !n.divider).map((n) => [n.view, n]));
+  const moduleKeys = Object.keys(map.modules).filter((k) => k !== SHELL);
+  const onMap = new Set(moduleKeys);
+
+  // Places that fold into each module, for its pages.
+  const sectionsOf = new Map();
+  for (const sec of site) {
+    if (sec.key === SHELL) continue;
+    const home = moduleOfPlace(map, sec.key);
+    if (home === SHELL) continue;
+    if (!sectionsOf.has(home)) sectionsOf.set(home, []);
+    sectionsOf.get(home).push({ ...sec, asPage: sec.key !== home });
+  }
+
+  // What's New's places that belong to each node - the Timeline's own filter
+  // keys, so "See All in the Timeline" lands on exactly these updates.
+  const placesOf = new Map();
+  for (const sec of site) {
+    const home = moduleOfPlace(map, sec.key);
+    if (!placesOf.has(home)) placesOf.set(home, []);
+    placesOf.get(home).push(sec.key);
+  }
+
+  const nodes = new Map();
+  for (const key of moduleKeys) {
+    const item = navByView.get(key);
+    const extra = EXTRA_MODULES[key];
+    const m = map.modules[key];
+    const pages = pagesOf(item, sectionsOf.get(key) || []);
+    // Folded-in menu items (Passwords, Workforce Analytics) are pages too.
+    for (const [from, to] of Object.entries(map.folds || {})) {
+      const folded = to === key ? navByView.get(from) : null;
+      if (folded && !pages.some((p) => p.toLowerCase() === String(folded.label).toLowerCase())) pages.push(folded.label);
+    }
+    nodes.set(key, {
+      key, kind: 'module',
+      label: item?.label || extra?.label || key,
+      icon: item?.icon || extra?.icon || null,
+      svgPath: item?.svgPath || '',
+      navItem: item || null,
+      about: ABOUT[key] || '',
+      pages, places: placesOf.get(key) || [],
+      files: m.files, lines: m.lines, routes: m.routes, records: m.records, jobs: m.jobs || [],
+    });
+  }
+
+  const groups = menuGroups(rail, firstGroup, (view) => onMap.has(view)).map((g) => ({ label: g.label, keys: g.items.map((i) => i.view) }));
+  const placed = new Set(groups.flatMap((g) => g.keys));
+  for (const key of moduleKeys) {
+    if (placed.has(key)) continue;
+    const want = EXTRA_MODULES[key]?.group || groups[groups.length - 1]?.label || 'Modules';
+    let g = groups.find((x) => x.label === want);
+    if (!g) { g = { label: want, keys: [] }; groups.push(g); }
+    g.keys.push(key);
+  }
+
+  const systemByKey = new Map((map.systems || []).map((s) => [s.key, s]));
+  const shell = map.modules[SHELL] || { files: 0, lines: 0, routes: 0, records: 0, jobs: [] };
+  for (const f of FOUNDATION) {
+    const runs = systemByKey.get(RUNS_ON[f.key]);
+    nodes.set(f.key, {
+      key: f.key, kind: 'foundation', label: f.label, icon: f.icon, about: f.about,
+      count: f.count ? map.totals?.[f.count] || 0 : 0, unit: f.unit || null,
+      runsOn: runs ? { name: runs.name, about: runs.about } : null,
+      files: f.key === SHELL ? shell.files : 0, lines: f.key === SHELL ? shell.lines : 0,
+      pages: [], jobs: [], places: f.key === SHELL ? placesOf.get(SHELL) || [] : [],
+    });
+  }
+  // Every job, under the module that runs it, for the "Runs by Itself" panel.
+  const jobsBy = [];
+  for (const key of [...moduleKeys, SHELL]) {
+    const jobs = map.modules[key]?.jobs || [];
+    if (jobs.length) jobsBy.push({ key, label: nodes.get(key)?.label || 'Across Nexus', jobs });
+  }
+
+  const systems = (map.systems || []).filter((s) => s.kind === 'talks');
+  for (const s of systems) {
+    const used = (s.used || []).filter((k) => onMap.has(k));
+    nodes.set(`sys:${s.key}`, {
+      key: `sys:${s.key}`, kind: 'system', label: s.name, about: s.about, icon: SYSTEM_ICONS[s.key] || SYSTEM_ICON,
+      used, off: !!s.off, everywhere: used.length >= EVERYWHERE_AT, pages: [], jobs: [], places: [],
+    });
+  }
+
+  // Ties: module to module (weighted), module to outside system.
+  const links = [];
+  for (const l of map.links || []) {
+    if (!onMap.has(l.a) || !onMap.has(l.b)) continue;
+    links.push({ a: l.a, b: l.b, w: weightOf(l), how: howWords(l), kind: 'module' });
+  }
+  for (const s of systems) {
+    const node = nodes.get(`sys:${s.key}`);
+    if (node.everywhere) continue;   // a line to every module says nothing
+    for (const k of node.used) links.push({ a: k, b: node.key, w: 6, how: '', kind: 'system' });
+  }
+  const neighbors = new Map();
+  for (const l of links) {
+    for (const [from, to] of [[l.a, l.b], [l.b, l.a]]) {
+      if (!neighbors.has(from)) neighbors.set(from, []);
+      neighbors.get(from).push({ key: to, w: l.w, how: l.how, kind: l.kind });
+    }
+  }
+  for (const list of neighbors.values()) list.sort((x, y) => y.w - x.w || x.key.localeCompare(y.key));
+
+  // What changed, from the updates the page already has.
+  const updates = new Map();
+  for (const e of entries) {
+    const at = whenOf(e);
+    if (!at) continue;
+    const place = placeOf ? placeOf(e) : null;
+    const key = moduleOfPlace(map, place?.sectionKey);
+    if (!updates.has(key)) updates.set(key, []);
+    updates.get(key).push({ id: e.id, title: e.title || 'Update', at, page: place?.pageLabel || '' });
+  }
+  for (const list of updates.values()) list.sort((x, y) => y.at - x.at);
+
+  const pageCount = [...nodes.values()].reduce((n, x) => n + (x.kind === 'module' ? Math.max(1, x.pages.length) : 0), 0);
+
+  return {
+    map, nodes, groups, links, neighbors, updates, jobsBy,
+    foundation: FOUNDATION.map((f) => f.key),
+    systems: systems.map((s) => `sys:${s.key}`),
+    totals: { ...map.totals, modules: moduleKeys.length, pages: pageCount },
+  };
+}
+
+// A module's strongest ties, strongest first. Ties to modules weaker than a
+// tenth of its strongest are noise (one shared helper) and are left out.
+export function tiesOf(model, key, limit = 0) {
+  const all = model.neighbors.get(key) || [];
+  const mods = all.filter((n) => n.kind === 'module');
+  const floor = mods.length ? Math.max(4, mods[0].w / 10) : 0;
+  const kept = mods.filter((n) => n.w >= floor);
+  return limit ? kept.slice(0, limit) : kept;
+}
+
+export function systemsOf(model, key) {
+  const node = model.nodes.get(key);
+  if (!node || node.kind !== 'module') return [];
+  return model.systems.map((k) => model.nodes.get(k)).filter((s) => s.used.includes(key));
+}
+
+// The backbone drawn when nothing is picked: each module's one strongest tie.
+export function backbone(model) {
+  const seen = new Set();
+  const out = [];
+  for (const g of model.groups) {
+    for (const key of g.keys) {
+      const top = tiesOf(model, key, 1)[0];
+      if (!top) continue;
+      const id = key < top.key ? `${key}|${top.key}` : `${top.key}|${key}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ a: key, b: top.key, w: top.w, kind: 'module' });
+    }
+  }
+  return out;
+}
+
+// The lines for a picked node: its kept ties, and its outside systems.
+export function linesFor(model, key) {
+  const node = model.nodes.get(key);
+  if (!node) return [];
+  if (node.kind === 'module') {
+    return [
+      ...tiesOf(model, key).map((n) => ({ a: key, b: n.key, w: n.w, kind: 'module' })),
+      ...systemsOf(model, key).filter((s) => !s.everywhere).map((s) => ({ a: key, b: s.key, w: 6, kind: 'system' })),
+    ];
+  }
+  if (node.kind === 'system') return node.everywhere ? [] : node.used.map((k) => ({ a: k, b: key, w: 6, kind: 'system' }));
+  return [];
+}
+
+// Updates in the last `days` days (0 = all), newest first.
+export function recentOf(model, key, days, now = Date.now()) {
+  const list = model.updates.get(key) || [];
+  if (!days) return list;
+  const since = now - days * DAY_MS;
+  return list.filter((u) => u.at >= since);
+}
+
+// "4 updates this week" - the words under a module in Changed Lately.
+export function recentWords(n, days) {
+  if (!n) return '';
+  const span = days === 7 ? 'this week' : days === 30 ? 'in 30 days' : days === 90 ? 'in 90 days' : '';
+  return `${plural(n, 'update', 'updates')}${span ? ` ${span}` : ''}`;
+}
+
+// One sentence over the whole map for Changed Lately.
+export function recentSentence(model, days, now = Date.now()) {
+  const rows = [...model.nodes.values()]
+    .filter((n) => n.kind === 'module' || n.key === SHELL)
+    .map((n) => ({ label: n.label, n: recentOf(model, n.key, days, now).length }))
+    .filter((r) => r.n > 0)
+    .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  const total = rows.reduce((s, r) => s + r.n, 0);
+  const span = `the last ${days} days`;
+  if (!total) return `Nothing was published in ${span}.`;
+  const names = rows.slice(0, 3).map((r) => r.label);
+  const most = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${plural(total, 'update', 'updates')} in ${span}, most in ${most}.`;
+}
+
+// Find: every word typed must be in a node's name, sentence, pages or jobs.
+// Returns Map(key -> the page or job that matched, '' when the name did).
+export function find(model, text) {
+  const words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = new Map();
+  if (!words.length) return hits;
+  for (const node of model.nodes.values()) {
+    const name = `${node.label} ${node.navItem?.aka || ''}`.toLowerCase();
+    const extras = [...(node.pages || []), ...(node.jobs || [])];
+    // A shared part's sentence explains a word ("show this ticket"); it is not what the part is about.
+    const about = node.kind === 'foundation' ? '' : node.about || '';
+    const all = `${name} ${about} ${extras.join(' ')}`.toLowerCase();
+    if (!words.every((w) => all.includes(w))) continue;
+    const inName = words.every((w) => name.includes(w));
+    const via = inName ? '' : extras.find((x) => words.some((w) => x.toLowerCase().includes(w))) || '';
+    hits.set(node.key, via);
+  }
+  return hits;
+}
+
+// The sentence on top: how big Nexus is, in words.
+export function sizeSentence(model, { short = false } = {}) {
+  const t = model.totals;
+  const lines = Math.round((t.lines || 0) / 1000) * 1000;
+  // A phone gets the short one; the whole sentence is in How to Read This Map.
+  if (short) return `Nexus is ${plural(t.modules, 'module', 'modules')} and ${plural(t.pages, 'page', 'pages')}, about ${lines.toLocaleString('en-US')} lines of code.`;
+  const parts = [`Nexus is ${plural(t.modules, 'module', 'modules')} and ${plural(t.pages, 'page', 'pages')}`];
+  if (model.map.server) {
+    parts.push(`on one server with ${plural(t.routes, 'route', 'routes')} that keeps ${plural(t.records, 'kind of record', 'kinds of records')}, runs ${plural(t.jobs, 'job', 'jobs')} by itself and talks to ${plural(t.systems, 'outside system', 'outside systems')}`);
+  }
+  return `${parts.join(', ')}. That is about ${lines.toLocaleString('en-US')} lines of code, checked by ${plural(t.tests, 'test file', 'test files')}.`;
+}
+
+// The quiet line under a node's name on the map.
+export function metaLine(node) {
+  if (node.kind === 'module') return node.pages.length > 1 ? plural(node.pages.length, 'page', 'pages') : '';
+  if (node.kind === 'system') {
+    if (node.off) return 'Off';
+    if (node.everywhere) return 'Used across Nexus';
+    return node.used.length ? plural(node.used.length, 'module', 'modules') : '';
+  }
+  if (node.unit && node.count) return plural(node.count, node.unit[0], node.unit[1]);
+  return '';
+}
+
+// What a module is made of, in a sentence a person can read.
+export function behindSentence(model, node) {
+  const total = model.map.totals?.lines || 0;
+  const lines = Math.max(100, Math.round((node.lines || 0) / 100) * 100);
+  const share = total ? Math.round((node.lines / total) * 100) : 0;
+  const size = `${node.label} is ${plural(node.files, 'file', 'files')} and about ${lines.toLocaleString('en-US')} lines of code${share >= 1 ? `, ${share}% of Nexus` : ''}.`;
+  if (node.kind !== 'module') return size;
+  const parts = [];
+  if (node.routes) parts.push(`asks the server through ${plural(node.routes, 'route', 'routes')}`);
+  if (node.records) parts.push(`keeps ${plural(node.records, 'kind of record', 'kinds of records')}`);
+  if (!parts.length) return size;
+  return `${size} It ${parts.join(' and ')}.`;
+}
+
+// The newest updates over the whole map, for the panel when nothing is picked.
+export function latestOf(model, limit = 6) {
+  const all = [];
+  for (const [key, list] of model.updates) for (const u of list) all.push({ ...u, key, where: model.nodes.get(key)?.label || '' });
+  return all.sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+// "Drawn from build 1a2b3c4 on 12/09/2026 at 1:55 PM." - where this map came from.
+export function stampWords(map) {
+  const id = String(map?.buildId || '');
+  if (!id || id === 'dev') return 'Drawn from the code on this computer. It redraws itself every time Nexus is built.';
+  const when = map.builtAt ? ` on ${formatDate(map.builtAt)} at ${formatTime(map.builtAt)}` : '';
+  const branch = map.branch && !['main', 'dev'].includes(map.branch) ? ` This is a preview of ${map.branch}.` : '';
+  return `Drawn from build ${id.slice(0, 7)}${when}. It redraws itself with every release.${branch}`;
+}

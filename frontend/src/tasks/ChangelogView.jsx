@@ -17,7 +17,7 @@
 //
 // The backend stores each entry as a free-form `payload` dict (task_changelog_entries),
 // so every field below lives inside that payload; the server owns only id/createdAt/updatedAt.
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useDialogFocus } from '../lib/useDialogFocus';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import {
@@ -26,7 +26,7 @@ import {
   Link2, Maximize2, Minimize2, Pencil, Send, Bug, Flame, ShieldAlert, TrendingUp,
   Wrench, ArrowUpCircle, Upload, Eye, GitPullRequest, Trash2, AlertTriangle,
   RefreshCw, MessageSquare, Pin, Copy, Lightbulb, Server,
-  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing,
+  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -53,6 +53,11 @@ import KnownIssuesBanner from '../support/KnownIssues';
 import PageTrail, { useTrailCrumbs } from '../components/PageTrail';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
+import WidgetBoundary from '../components/WidgetBoundary';
+
+// The Map (Neil, 12/09/2026) is its own lazy chunk: nobody pays for it until
+// they open the tab.
+const NexusMap = lazy(() => import('../nexusMap/NexusMap'));
 
 // ── Change-type / environment / status metadata (ported from changelogMeta.ts) ──
 const CHANGE_TYPE_META = {
@@ -169,7 +174,15 @@ const TABS = [
   // title (Pranshu, Oct 16 2026).
   { key: 'whats-new', label: 'Latest', icon: Sparkles },
   { key: 'timeline', label: 'Timeline', icon: Clock },
+  // A picture of this copy of Nexus, drawn from its own code at build (Neil,
+  // 12/09/2026, nexusMap/). Not for an outside guest: it names every module.
+  { key: 'map', label: 'Map', icon: Waypoints, inside: true },
 ];
+const TAB_KEYS = new Set(TABS.map((t) => t.key));
+// The Map's own address keys, dropped when another tab is opened.
+const MAP_QUERY = { at: '', show: '', span: '' };
+const MAP_LINKS = { read: readQuery, write: writeQuery };
+const whenReleased = (entry) => instant(releasedKey(entry));
 
 // What's New is a normal Nexus view (Neil, Oct 12 2026): the sidebar and
 // header stay, and you navigate away like from any module. It used to cover
@@ -181,7 +194,7 @@ const TABS = [
 // filter change or comment keystroke would then read as unsaved work.
 export default function Changelog({ activeSub = null, onSubChange } = {}) {
   const role = useRole();
-  const { myEmail, can } = role;
+  const { myEmail, can, isExternal } = role;
   // Reading is everyone's; adding, editing, reviewing and commenting follow
   // the server's grant (lib/whatsNewAccess.js), so nobody is offered a
   // control that would only answer 403.
@@ -193,8 +206,10 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   const isAdmin = canEdit && !!can?.('manager');
 
   const [entries, setEntries] = useState([]);
-  const [tab, setTabState] = useState(() => (readQuery().get('tab') === 'timeline' ? 'timeline' : 'whats-new'));
-  const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'timeline' ? 'timeline' : '' }); };
+  const tabs = useMemo(() => TABS.filter((t) => !t.inside || !isExternal), [isExternal]);
+  const [tabState, setTabState] = useState(() => { const t = readQuery().get('tab'); return TAB_KEYS.has(t) ? t : 'whats-new'; });
+  const tab = tabs.some((t) => t.key === tabState) ? tabState : 'whats-new';
+  const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'whats-new' ? '' : t, ...(t === 'map' ? null : MAP_QUERY) }); };
   // This reader: since when updates are new to them, and what they follow.
   const [me, setMe] = useState({ sinceAt: '', subscription: { modules: [], categories: [], digest: false } });
   useEffect(() => { api.getTaskChangelogMe?.()?.then?.((r) => r && setMe(r))?.catch?.(() => {}); }, []);
@@ -208,6 +223,9 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   useEffect(() => { if (activeSub) setOpenId(activeSub); }, [activeSub]);
   const openEntry = (id) => { setOpenId(id); writeQuery({ entry: id }); };
   const closeEntry = () => { setOpenId(null); writeQuery({ entry: '' }); if (activeSub) onSubChange?.(null); };
+  // The Map's "See All in the Timeline": the Timeline reads its filter from
+  // the address when it opens, so the places go there first.
+  const seeAllInTimeline = (places) => { writeQuery({ module: (places || []).join(',') }); setTab('timeline'); };
   // Manage is a button, not a tab (Pranshu, Oct 16 2026): it swaps the page
   // body for the admin screen; the page trail's WHAT'S NEW returns to the tabs.
   const [managing, setManaging] = useState(false);
@@ -412,7 +430,7 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
         // every update a row further down the screen.
         <div style={{ display: 'flex', alignItems: 'center', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
         <div className="scroll-tabs" role="tablist" style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 0 : 2, overflowX: 'auto', whiteSpace: 'nowrap', flex: 1, minWidth: 0, padding: isMobile ? '0 4px' : '0 16px' }}>
-          {TABS.map((t) => {
+          {tabs.map((t) => {
             const active = tab === t.key;
             const Icon = t.icon;
             return (
@@ -457,6 +475,14 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
           )}
           {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
           {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
+          {!managing && tab === 'map' && (
+            <WidgetBoundary name="nexus-map" resetKey={tab} fallback={<ErrorBanner message="The map could not be drawn." onRetry={() => window.location.reload()} />}>
+              <Suspense fallback={<LoadingState label="Loading the map" minHeight={320} />}>
+                <NexusMap entries={published} whenOf={whenReleased} onOpenEntry={openEntry} onSeeAll={seeAllInTimeline}
+                  query={MAP_LINKS} flash={flash} isMobile={isMobile} />
+              </Suspense>
+            </WidgetBoundary>
+          )}
           {managing && (
             <ManageTab entries={sorted} nameOf={nameOf} myEmail={myEmail} onSetStatus={setStatus} onEdit={setEditing} flash={flash}
               onGenerate={handleGenerate} onPublish={publishEntry} onPublishAll={publishAll} onBulk={bulk}

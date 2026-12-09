@@ -1,0 +1,99 @@
+/* The Nexus Map (What's New > Map, Neil 12/09/2026). The 11/17 look: no card
+   around a node, no pill, no colored bar - a circle, a name and one quiet
+   line; hairlines under the group names; transform and opacity only. */
+
+.nxmap-canvas { position: relative; }
+.nxmap-lines { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+
+.nxmap-title {
+  position: absolute; display: flex; align-items: flex-end; box-sizing: border-box;
+  padding-bottom: 7px; border-bottom: 1px solid var(--nx-border);
+  font-size: var(--fs-label); font-weight: 600; color: var(--nx-dim); white-space: nowrap;
+}
+
+.nxmap-node {
+  position: absolute; box-sizing: border-box; margin: 0; padding: 0 2px 0 56px;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  border: none; border-radius: 10px; background: transparent; color: var(--nx-ink);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 120ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+.nxmap-node:hover { background: var(--nx-hover); }
+.nxmap-node:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: -2px; }
+/* Dimmed by color, never by opacity: a faded node must still hide the lines
+   that run behind its circle and its name. */
+.nxmap-node.is-dim .nxmap-name { color: color-mix(in srgb, var(--nx-ink) 34%, var(--nx-canvas)); }
+.nxmap-node.is-dim .nxmap-meta { color: color-mix(in srgb, var(--nx-dim) 42%, var(--nx-canvas)); }
+.nxmap-node.is-dim .nxmap-dot {
+  color: color-mix(in srgb, var(--nx-dim) 38%, var(--nx-surface));
+  border-color: color-mix(in srgb, var(--nx-border2) 55%, var(--nx-canvas));
+  background: color-mix(in srgb, var(--nx-surface) 60%, var(--nx-canvas));
+}
+.nxmap-node.is-dim:hover .nxmap-name, .nxmap-node.is-dim:focus-visible .nxmap-name { color: var(--nx-ink); }
+
+.nxmap-dot {
+  position: absolute; box-sizing: border-box; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--nx-surface); border: 1.5px solid var(--nx-border2); color: var(--nx-dim);
+  transition: border-color 160ms ease-out, background-color 160ms ease-out, color 160ms ease-out, transform 160ms ease-out;
+}
+.nxmap-node.is-system .nxmap-dot { border-style: dashed; }
+.nxmap-node.is-off .nxmap-dot { color: var(--nx-faint); }
+.nxmap-node:hover .nxmap-dot { transform: scale(1.06); }
+.nxmap-node.is-lit .nxmap-dot { border-color: var(--nx-primary); color: var(--wk-brand-ink); }
+.nxmap-node.is-changed:not(.is-dim) .nxmap-dot {
+  border-style: solid; border-color: var(--nx-primary); color: var(--wk-brand-ink);
+  background: color-mix(in srgb, var(--nx-primary) 13%, var(--nx-surface));
+}
+.nxmap-node.is-picked .nxmap-dot {
+  border-style: solid; border-width: 2px; border-color: var(--nx-primary); color: var(--wk-brand-ink);
+  background: color-mix(in srgb, var(--nx-primary) 13%, var(--nx-surface));
+}
+
+/* A name stands on the paper, so a line that runs behind it never strikes it
+   through (the lines are drawn under the nodes). */
+.nxmap-name {
+  max-width: calc(100% + 4px); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-body); font-weight: 600; line-height: 1.25; transition: color 160ms ease-out;
+  background: var(--nx-canvas); padding: 1px 4px 0; margin-left: -4px; border-radius: 4px;
+}
+.nxmap-meta {
+  max-width: calc(100% + 4px); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-meta); line-height: 1.3; color: var(--nx-dim);
+  background: var(--nx-canvas); padding: 1px 4px 1px; margin-left: -4px; border-radius: 4px;
+}
+.nxmap-node:hover .nxmap-name, .nxmap-node:hover .nxmap-meta { background: transparent; }
+.nxmap-node.is-changed:not(.is-dim) .nxmap-meta, .nxmap-meta.is-hit { color: var(--wk-brand-ink); }
+
+.nxmap-line { fill: none; stroke-linecap: round; }
+.nxmap-line.is-rest { stroke: var(--nx-dim); opacity: 0.22; }
+.nxmap-line.is-tie { stroke: var(--nx-primary); opacity: 0.8; stroke-dasharray: 1; stroke-dashoffset: 0; animation: nxmap-draw 320ms ease-out both; }
+.nxmap-line.is-out { stroke: var(--nx-dim); opacity: 0.7; stroke-dasharray: 3 4; animation: nxmap-fade 240ms ease-out both; }
+
+@keyframes nxmap-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes nxmap-fade { from { opacity: 0; } to { opacity: 0.7; } }
+
+.nxmap-row {
+  display: flex; align-items: baseline; gap: 10px; width: 100%; box-sizing: border-box;
+  padding: 9px 2px; margin: 0; border: none; border-top: 1px solid var(--nx-border);
+  background: transparent; color: var(--nx-ink); font: inherit; text-align: left; cursor: pointer;
+}
+.nxmap-row:first-child { border-top: none; }
+.nxmap-row:hover { background: var(--nx-hover); }
+.nxmap-row:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: -2px; }
+.nxmap-row[data-plain] { cursor: default; }
+.nxmap-row[data-plain]:hover { background: transparent; }
+
+.nxmap-text-btn {
+  display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 4px 0; border: none; background: transparent;
+  color: var(--wk-brand-ink); font: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer;
+}
+.nxmap-text-btn:hover { text-decoration: underline; }
+.nxmap-text-btn:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: 2px; border-radius: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nxmap-node, .nxmap-dot, .nxmap-name { transition: none; }
+  .nxmap-node:hover .nxmap-dot { transform: none; }
+  .nxmap-line.is-tie, .nxmap-line.is-out { animation: none; }
+}
