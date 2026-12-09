@@ -619,12 +619,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           decided yet (Sep 29) - shown on Payroll only, but kept mounted so
           the tab badge stays current from any tab. */}
       <div style={view === 'payroll' ? undefined : { display: 'none' }}>
-        <div className="tob-head" style={{ marginBottom: 14 }}>
-            <h2>Payroll</h2>
-            <p>{reviewCount > 0
-              ? `${reviewCount} time sheet${reviewCount === 1 ? ' is' : 's are'} waiting on you.`
-              : 'Time sheets, pay periods and the payroll export.'}</p>
-        </div>
+        {/* No "Payroll" title or line under it: the tab already says it and
+            its badge carries the count (12/09/2026) - the period line leads. */}
         <TimesheetsToReview toastOk={toastOk} toastErr={toastErr} onCount={(n) => setReviewCount(n || 0)}
           onOpen={(r) => openTimecard(r.employeeEmail, r.periodStart, r.payType)} />
 

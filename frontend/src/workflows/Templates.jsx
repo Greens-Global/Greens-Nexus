@@ -154,7 +154,7 @@ export default function Templates({ go }) {
         </div>
       ) : groups.map((g) => (
         <section key={g.key} aria-label={g.label}>
-          <h2 style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--muted)' }}>{g.label}</h2>
+          <h2 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>{g.label}</h2>
           <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
             {g.rows.map((t) => (
               <TemplateCard key={t.key} t={t} sentence={describeTrigger(t.definition?.trigger, catalog)} onUse={setUsing} />

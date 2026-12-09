@@ -532,6 +532,15 @@ keep the diff minimal.
   on focus (`--hdr-search-w`). The Back line may widen the name column up
   to 220px (Neil, 11/12/2026: short names like Team cropped it), never
   more; a longer place ends in "...".
+- **One line under the tabs (Neil, 12/09/2026, plan
+  https://claude.ai/artifact/4edoMmqgS61F1VnfVrjcA5):** a module's buttons
+  never stand on a row by themselves. They end the page's first line - the
+  filters, the search, the sentence - either by putting that whole line in
+  `<ModuleActions>` (`marketing/shared/FilterRow.jsx` is the pattern: one
+  flex child, `order: 0`, filters left and buttons right) or by drawing the
+  buttons at the end of the line the page already has. A page never repeats
+  its module or tab name as a title, and counts are one sentence, never tiles.
+  Phones keep their own layout.
 - **"+ New" is the one create button (Neil, 11/13/2026: "let's stick with
   that instead of + Create ... consistent across Nexus"):** a module's main
   create button says "+ New" - never "+ Create", "Add <Thing>" or "New
@@ -998,7 +1007,8 @@ keep the diff minimal.
   whichever was on screen); the toolbar is search and Filters on the left,
   then View (List / Board, the side pane, Group By, columns), ... (saved
   views, Export) and Create on the right - no List / Board / Reports
-  switch. On Reports only Filters and Create stand. Phones unchanged. The
+  switch. On Reports Filters, the range (This Week ... Custom), Export CSV
+  and Create stand on that one line (12/09/2026). Phones unchanged. The
   server's `needsReply` flag on every `GET /task-tickets` row (`_needs_reply`
   in routers/tickets.py) decides Needs Reply; the client copy in queues.js
   is only a fallback for a row that arrived without the flag and must stay
@@ -2411,9 +2421,11 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   Maintenance, Dates, Activity (`lib/navigation.js` `PORTFOLIO_TABS`). Fleet
   and Development hide when empty, Maintenance until `useTabSignals` says the
   person may see it; a plain number after Maintenance / Dates (ModuleTabs'
-  opt-in `count`), never a pill. Every tab's first row is "+ New" (Property /
-  Vehicle / Heavy Equipment / Import) and "..." (Trash, Import, Export as CSV);
-  only Properties puts its view's name on the left. An open asset's Back line
+  opt-in `count`), never a pill. Every tab's first row ENDS in "+ New" (Property /
+  Vehicle / Heavy Equipment / Import) and "..." (Trash, Import, Export as CSV),
+  on the same line as the tab's own first line (Mine / Everyone, the tab's
+  sentence) - never a row of their own (Neil, 12/09/2026); only Properties
+  puts its view's name on the left. An open asset's Back line
   names where it came from (`useTrailCrumbs`), never a bare arrow; its tabs
   are Overview, Maintenance, Records (a dropdown of the collections with rows
   plus "Add ..." for the empty ones), Timeline (only with rows), Activity;

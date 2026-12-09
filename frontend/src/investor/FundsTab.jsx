@@ -239,11 +239,10 @@ export default function FundsTab() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
-        <div>
-          <h3 style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--ink)', margin: 0 }}>Deals</h3>
-          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '3px 0 0' }}>Every deal - raise progress, terms, and lifecycle status</p>
-        </div>
+      {/* No title: the header's lit tab names the page (12/09/2026). The line
+          says what the page holds, quietly, on the same row as its buttons. */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+        <p style={{ flex: '1 1 260px', minWidth: 0, fontSize: 13, color: 'var(--muted)', margin: 0 }}>Every deal - raise progress, terms, and lifecycle status</p>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="secondary-btn" onClick={() => setImporting(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Download size={14} /> Import From Intacct

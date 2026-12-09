@@ -215,10 +215,19 @@ describe('Item Management smoke - managers', () => {
     expect(btn.getAttribute('style') || '').not.toContain('orange');
   });
 
-  it('Inventory has four tiles and its three views', async () => {
+  it('Inventory says its four numbers in one sentence and has its three views', async () => {
     renderAt('manage');
-    await screen.findByText('Available to Borrow');
-    expect([...document.querySelectorAll('.it-kpi-label')].map(k => k.textContent)).toEqual(['Available to Borrow', 'In Use', 'Overdue', 'Total Value']);
+    // No tiles (Neil, 12/09/2026, the 11/17 rule): one quiet line, each count a phrase that narrows the table.
+    await screen.findByRole('button', { name: /available to borrow/ });
+    expect(document.querySelector('.it-kpis')).toBeNull();
+    const line = document.querySelector('.it-kpi-line');
+    expect(line.textContent).toMatch(/^\d+ available to borrow - \d+ in use - \d+ overdue - \$[\d,.]+ across \d+ items?$/);
+    const inUse = screen.getByRole('button', { name: /in use/ });
+    expect(inUse.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(inUse);
+    expect(inUse.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(inUse);
+    expect(inUse.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getAllByRole('tab').map(t => t.textContent.trim())).toEqual(expect.arrayContaining(['Table', 'Who Has What', 'Activity']));
     // "+ New" (Neil, 11/13/2026): Item and Import From a CSV are its menu.
     expect(screen.queryByRole('button', { name: /Add Item/ })).toBeNull();
@@ -285,7 +294,7 @@ describe('Item Management smoke - QR tags and item links (Items phase 4)', () =>
   it('items admins: Print Tags (n) on the Inventory selection', async () => {
     role.manager = true;
     renderAt('inventory');
-    await screen.findByText('Available to Borrow');
+    await screen.findByRole('button', { name: /available to borrow/ });
     const boxes = await waitFor(() => {
       const b = [...document.querySelectorAll('.it-page input[type="checkbox"]')];
       expect(b.length).toBeGreaterThan(2);

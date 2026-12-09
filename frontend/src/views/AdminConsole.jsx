@@ -863,7 +863,8 @@ function ScopeChip({ scope, company, override }) {
 // subject header already names it); `flush` lets a panel built of rows
 // (SettingsUI) run edge to edge; `highlight` marks the group a link pointed
 // at (sub '<subject>:<group>'). The title takes focus on a jump.
-function Group({ id, title, sub, scope, company, override, bare = false, flush = false, highlight = false, marks = null, footer = null, children }) {
+const SR_ONLY = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
+function Group({ id, title, sub, scope, company, override, bare = false, untitled = false, flush = false, highlight = false, marks = null, footer = null, children }) {
   const ref = useRef(null);
   // A link to a group lands on it - and stays on it while the panels above
   // finish loading and push it down (they are lazy), until the person
@@ -902,7 +903,10 @@ function Group({ id, title, sub, scope, company, override, bare = false, flush =
       {!bare && (
         <div className="nx-set-group-head">
           <div className="nx-set-group-head-text">
-            <h4 tabIndex={-1}><Marked text={title} words={marks} /></h4>
+            {/* `untitled`: the subject's first group shares the subject's name
+                (Companies under Companies) - the subject heading already says
+                it, so the title is for screen readers and a jump's focus only. */}
+            <h4 tabIndex={-1} style={untitled ? SR_ONLY : undefined}><Marked text={title} words={marks} /></h4>
             {sub && <p>{sub}</p>}
           </div>
           <ScopeChip scope={scope} company={company} override={override} />
@@ -2114,6 +2118,11 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
     : (activeSubject ? [{ s: activeSubject, items: groupsFor(activeSubject) }] : []);
   // A subject's lone group renders bare: the subject header already names it.
   const bareId = !matches && sections[0]?.items.length === 1 ? sections[0].items[0].id : '';
+  // A subject's first group named like the subject (Companies under
+  // Companies) keeps its line and scope but not a second title (Neil, 12/09/2026).
+  const firstGroup = !matches ? sections[0]?.items[0] : null;
+  const untitledId = firstGroup && firstGroup.id !== bareId
+    && String(firstGroup.title || '').trim().toLowerCase() === String(sections[0].s?.label || '').trim().toLowerCase() ? firstGroup.id : '';
   // Groups stay mounted while the filter hides them (Oct 2026: a search used
   // to unmount the subject's groups and their drafts with them): the subject
   // on screen keeps every group in the tree, and so does any group with
@@ -2138,7 +2147,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
   }
   function renderGroupBody(g) {
     const id = g.id;
-    const chrome = { bare: id === bareId, highlight: id === group, company: companyName, flush: !!g.flush, marks: matches ? searchWords(needle) : null };
+    const chrome = { bare: id === bareId, untitled: id === untitledId, highlight: id === group, company: companyName, flush: !!g.flush, marks: matches ? searchWords(needle) : null };
     const key = `${id}-${company}`;
     const pickFor = (cid) => nav({ subject: g.subject, group: id, company: cid });
     // A per-company setting at "Every company": the companies and where each stands.
