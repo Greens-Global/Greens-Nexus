@@ -428,7 +428,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     favorite: favorites.has(selected.id), onToggleFavorite: () => toggleFavorite(selected.id),
     revealed: revealed?.id === selected.id ? revealed : null,
     onReveal: () => gated(() => reveal(selected), selected.homeDept), onHide: () => setRevealed(null), onCopiedSecret: () => copiedSecret(selected), onClip: clip,
-    onCopyPassword: () => copyPassword(selected), onCopyCode: () => copyCode(selected),
+    onCopyPassword: () => copyPassword(selected), onCopyCode: () => copyCode(selected), onOpenSite: () => openSite(selected),
     onEdit: () => setForm({ cred: selected }), onTrash: () => trash(selected), onRestore: () => restore(selected), onPurge: () => purge(selected),
     onShare: () => setShareFor(selected), onRequest: () => setRequestFor(selected), onChanged: () => refresh().catch(() => {}),
     onClose: closeDetail,

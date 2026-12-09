@@ -376,14 +376,18 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
               "adding a password is not clear"): what it is, the username and
               password, where it signs in, whose it is. Everything else has a
               sensible start and waits under More Options. */}
+          <div className="cv-form-grid">
           <Field label="Name" required error={shown.name}><input value={form.name} onChange={(e) => set("name", e.target.value)} className={`cv-ipt${shown.name ? " cv-ipt-error" : ""}`} aria-invalid={shown.name ? true : undefined} placeholder="e.g. Stripe Dashboard" autoFocus /></Field>
           <Field label="Username"><input value={form.username} onChange={(e) => set("username", e.target.value)} className="cv-ipt" placeholder="account@…" autoComplete="off" /></Field>
+          </div>
           <PasswordField value={form.secret} onChange={(v) => set("secret", v)} required={!editing} error={shown.secret}
             label={editing ? "New Password" : "Password"} placeholder={editing ? "Unchanged if left blank" : "Enter or generate a password"} />
           {editing && form.secret && <p className="cv-hint">Saving a new password counts as a rotation. The current one is kept as the previous password until the next rotation.</p>}
           <Field label="Link" error={shown.url}><input value={form.url} onChange={(e) => set("url", e.target.value)} className={`cv-ipt${shown.url ? " cv-ipt-error" : ""}`} aria-invalid={shown.url ? true : undefined} placeholder="https://…" /></Field>
+          <div className="cv-form-grid">
           <ScopePicker show="scope" value={form.audiences} onChange={setAudiences} cos={cos} onCos={(next) => { setCos(next); if (!sitesFor(sites, next).some((x) => x.id === form.siteId)) set("siteId", ""); }}
             homeCo={homeCo} errors={shown} optsState={optsState} />
+          </div>
           <button type="button" className="cv-more-opts" aria-expanded={more} onClick={() => setMore((v) => !v)} data-more-options="">
             {more ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />} More Options
             {!more && <span className="cv-more-sum">{typeLabel(form.type)} - {form.tier} - rotates every {form.rotationMax} days - {form.owner && form.owner !== myEmail ? `${nameOf(form.owner)} owns it` : "you own it"}</span>}

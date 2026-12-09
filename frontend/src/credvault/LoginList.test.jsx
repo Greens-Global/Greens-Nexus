@@ -48,9 +48,15 @@ describe('LoginList', () => {
     expect(cell('c1', 'owner').className).toContain('cv-wide');                  // a narrow row does not repeat the owner...
     expect(cell('c4', 'owner').className).not.toContain('cv-wide');              // ...except where you have to ask them
     expect(cell('c4', 'owner').textContent).toBe('owned by o@x.com');
-    expect(cell('c4', 'state').textContent).toBe('Critical - Request Access');
+    // the tier stands after the name (12/09/2026), so the Status cell is the state alone
+    expect(document.querySelector('[data-login="c4"] .cv-l-tier').textContent).toBe('Critical');
+    expect(cell('c4', 'state').textContent).toBe('Request Access');
     // a narrow row reads as one line: a separator only between facts that are there
-    expect(document.querySelector('[data-login="c4"] .cv-l-cells').textContent).toBe('Accounting - owned by o@x.com - Critical - Request Access');
+    expect(document.querySelector('[data-login="c4"] .cv-l-cells').textContent).toBe('Accounting - owned by o@x.com - Request Access');
+    // nothing wrong with a login: the register says when it next rotates, and a narrow row leaves that out
+    render(<LoginList {...p} rows={[row({ id: 'c9', name: 'Calm', owner: 'o@x.com', rotatedDays: 10, rotationMax: 90 })]} />);
+    expect(cell('c9', 'state').textContent).toBe('rotates in 80 days');
+    expect(cell('c9', 'state').className).toContain('cv-wide');
     const head = within(document.querySelector('[data-head]'));
     expect(head.getAllByRole('button').map((b) => b.textContent)).toEqual(['Login', 'Department', 'Owner', 'Status']);
     fireEvent.click(head.getByRole('button', { name: 'Owner' }));

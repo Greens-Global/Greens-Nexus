@@ -37,23 +37,10 @@
 // file lays the list out.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User, Lock, Pencil, Plus } from "lucide-react";
-import { ACCESS_LABEL, FACET_LABEL, flagWords, healthFlags, listLogins, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
-import { Monogram } from "./vaultCards";
-import { logoSources } from "../components/LinkIcon";
+import { ACCESS_LABEL, FACET_LABEL, flagWords, healthFlags, listLogins, rotationDaysLeft, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
+import { Initials, SiteIcon } from "./vaultCards";
 
-/** The site's own icon when the row has a link, else the department monogram.
- *  The logo comes the way every Links tile gets it (LinkIcon.logoSources):
- *  our own cached copy first, then the outside resolvers - never every
- *  browser straight to icon.horse, which rate-limits an office's one address
- *  (Aug 31). */
-export function SiteIcon({ cred, depts, size = 28 }) {
-  const host = siteOf(cred.url);
-  const sources = useMemo(() => (host ? logoSources(`https://${host}`, Math.max(size * 3, 96)) : []), [host, size]);
-  const [attempt, setAttempt] = useState(0);
-  const src = sources[attempt];
-  if (!src) return <Monogram name={cred.name} dept={cred.dept} depts={depts} size={size} />;
-  return <img key={src} className="cv-site-icon" style={{ width: size, height: size }} src={src} alt="" onError={() => setAttempt((n) => n + 1)} loading="lazy" />;
-}
+export { SiteIcon };
 
 function RowActions({ cred, done, onCopyUser, onCopyPassword, onOpenSite, onCopyCode }) {
   const hasUser = cred.username && cred.username !== "-";
@@ -99,7 +86,6 @@ function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false
   const owner = cred.owner ? nameOf(cred.owner) : "";
   const mine = !!myEmail && (cred.owner || "").toLowerCase() === myEmail.toLowerCase();
   const state = [];
-  if (cred.tier && cred.tier !== "Standard") state.push({ key: "t", text: cred.tier, hint: cred.tier === "Critical" ? "Critical: only named people open it" : "High: closely guarded" });
   if (locked) { if (ACCESS_LABEL[cred.access]) state.push({ key: "a", text: ACCESS_LABEL[cred.access] }); }
   else if (cred.deletedAt) state.push({ key: "x", text: "in the trash", tone: "bad" });
   else {
@@ -107,6 +93,9 @@ function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false
     if (cred.access === "person") state.push({ key: "p", text: `shared with you by ${owner}` });
     if (cred.canReveal) healthFlags(cred).slice(0, 2).forEach((f) => state.push({ key: f.key, text: flagWords(f, cred), tone: f.tone, hint: f.hint || f.label }));
   }
+  // Nothing wrong with it: the register's Status column says when it next rotates, quietly (computers only).
+  const left = rotationDaysLeft(cred);
+  const calm = !locked && !cred.deletedAt && cred.canReveal && !state.length && left > 0 ? `rotates in ${left} day${left === 1 ? "" : "s"}` : "";
   const dept = [cred.dept, !locked && cred.siteName].filter(Boolean).join(" - ");
   const cos = companiesOn(cred);
   const cells = [
@@ -115,10 +104,10 @@ function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false
     showCo && { key: "co", narrow: false, title: cos.join(", "), body: cos.length > 1 ? <>{cos[0]} <span className="cv-more-n">+{cos.length - 1}</span></> : cos[0] || "" },
     { key: "dept", narrow: true, title: dept, body: dept },
     // The owner is its own column on a computer; a narrow row names the owner only where you have to ask them.
-    { key: "owner", narrow: locked, title: owner, body: !owner ? "" : locked ? <><span className="cv-narrow">owned by </span>{owner}</> : mine ? "You" : owner },
-    { key: "state", narrow: true, title: state.map((p) => p.text).join(" - "),
+    { key: "owner", narrow: locked, title: owner, body: !owner ? "" : <><Initials name={owner} />{locked && <span className="cv-narrow">owned by </span>}<span className="cv-c-words">{mine && !locked ? "You" : owner}</span></> },
+    { key: "state", narrow: state.length > 0, title: state.map((p) => p.text).join(" - ") || calm,
       body: state.length ? state.map((p, i) => [i > 0 && <span key={`sep${i}`} aria-hidden="true"> - </span>,
-        <span key={p.key} className={p.tone ? `tone-${p.tone}` : undefined} title={p.hint}>{p.text}</span>]) : "" },
+        <span key={p.key} className={p.tone ? `tone-${p.tone}` : undefined} title={p.hint}>{p.text}</span>]) : calm ? <span className="cv-calm">{calm}</span> : "" },
   ].filter(Boolean);
   const firstSaid = cells.find((c) => c.narrow && c.body);
   return (
@@ -132,7 +121,19 @@ function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false
 }
 
 /** The register's heading row (computers only): a name sorts by its column. */
-const COLUMNS = [["name", "Login"], ["", "Username"], ["co", "Company"], ["dept", "Department"], ["owner", "Owner"], ["health", "Status"]];
+const COLUMNS = [["name", "Login"], ["co", "Company"], ["dept", "Department"], ["owner", "Owner"], ["health", "Status"]];
+
+/** The login's name, with its tier after it when it is guarded more closely than most. */
+const TIER_HINT = { Critical: "Critical: only named people open it", High: "High: closely guarded" };
+function Name({ cred, favorite = false }) {
+  return (
+    <span className="cv-l-name">
+      <span>{cred.name}</span>
+      {favorite && <Star size={11} className="cv-prow-star" fill="currentColor" aria-label="Favorite" />}
+      {TIER_HINT[cred.tier] && <span className={`cv-l-tier is-${cred.tier.toLowerCase()}`} title={TIER_HINT[cred.tier]}><ShieldCheck size={12} aria-hidden="true" />{cred.tier}</span>}
+    </span>
+  );
+}
 function Head({ sort, onSort, showCo, check }) {
   return (
     <div className="cv-head" data-head="">
@@ -158,7 +159,7 @@ function Row({ cred, depts, active, favorite, now, nameOf, myEmail, done, onOpen
       <button type="button" className="cv-l-open" onClick={() => onOpen(cred.id)} aria-current={active ? "true" : undefined} aria-label={`${cred.name} details`}>
         <SiteIcon cred={cred} depts={depts} />
         <span className="cv-l-main">
-          <span className="cv-l-name"><span>{cred.name}</span>{favorite && <Star size={11} className="cv-prow-star" fill="currentColor" aria-label="Favorite" />}</span>
+          <Name cred={cred} favorite={favorite} />
           <Cells cred={cred} now={now} nameOf={nameOf} myEmail={myEmail} showCo={showCo} />
         </span>
       </button>
@@ -362,7 +363,7 @@ export default function LoginList({
             <button type="button" className="cv-l-open" onClick={() => onOpen(c.id)} aria-label={`${c.name} details`}>
               <SiteIcon cred={c} depts={depts} />
               <span className="cv-l-main">
-                <span className="cv-l-name"><span>{c.name}</span></span>
+                <Name cred={c} />
                 <Cells cred={c} now={now} nameOf={nameOf} locked showCo={showCo} />
               </span>
             </button>

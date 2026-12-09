@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   X, Copy, Check, Eye, EyeOff, ExternalLink, Pencil, Trash2, RefreshCw, Share2, Star,
-  Clock, UserMinus, Send,
+  Clock, UserMinus, Send, Users,
 } from "lucide-react";
 import { api } from "../api";
 import { useDialogFocus, trapTab } from "../lib/useDialogFocus";
@@ -16,8 +16,8 @@ import { useEscapeLayer } from "../tasks/components";
 import { formatDate, formatDateTime } from "../lib/datetime";
 import { agoLabel, actionTone, Pager, typeLabel } from "./vaultShared";
 import PersonActions from "../components/PersonActions";
-import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, timeLeft } from "./vaultModel";
-import { Monogram } from "./vaultCards";
+import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, siteOf, timeLeft } from "./vaultModel";
+import { Initials, SiteIcon } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
 import { useAutoHide } from "./useAutoHide";
 
@@ -66,7 +66,7 @@ function TotpRow({ credId, first, onCopied, clip }) {
 
 export function CredentialDetail({
   cred, logs, myEmail, nameOf, depts = [], siteName = "", favorite, onToggleFavorite,
-  revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, done = "",
+  revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, onOpenSite, done = "",
   onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged,
 }) {
   const [access, setAccess] = useState(null);
@@ -130,7 +130,7 @@ export function CredentialDetail({
   return (
     <div className="cv-detail">
         <div className="cv-drawer-head">
-          <Monogram name={cred.name} dept={cred.dept} depts={depts} size={44} />
+          <SiteIcon cred={cred} depts={depts} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3>{cred.name}</h3>
             {cred.url && /^https?:\/\//i.test(cred.url) && <a className="cv-link cv-detail-domain" href={cred.url} target="_blank" rel="noopener noreferrer">{cred.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}<ExternalLink size={11} /></a>}
@@ -140,6 +140,10 @@ export function CredentialDetail({
               {flags.map((f) => <span key={f.key} className={`tone-${f.tone}`} title={f.hint || f.label}> - {flagWords(f, cred)}</span>)}
             </p>
             {flags.some((f) => f.key === "breached") && <p className="cv-hint" style={{ marginTop: 6 }} data-breach-why="">{BREACH_HINT}</p>}
+            {/* The one thing most people open a login for: the same Open as its row (copies the password, opens the site). */}
+            {onOpenSite && !inTrash && cred.canReveal && siteOf(cred.url) && (
+              <button type="button" className="cv-btn-dark cv-detail-go" onClick={onOpenSite} title={`Copy the password and open ${siteOf(cred.url)}`}><ExternalLink size={14} /> Open Site</button>
+            )}
           </div>
           {!inTrash && (
             <button type="button" className={`cv-star${favorite ? " is-on" : ""}`} aria-label={favorite ? "Remove from Favorites" : "Add to Favorites"} aria-pressed={favorite} onClick={onToggleFavorite}>
@@ -238,33 +242,33 @@ export function CredentialDetail({
               {cred.canEdit && !inTrash && <button type="button" className="cv-btn" style={{ padding: "3px 9px", fontSize: 12 }} onClick={onShare}><Share2 size={13} /> Share</button>}
             </div>
             <div className="cv-person">
-              <span>{nameOf(cred.owner)} <span className="cv-muted">· Owner</span></span>
+              <span><Initials name={nameOf(cred.owner)} />{nameOf(cred.owner)} <span className="cv-muted">· Owner</span></span>
               <PersonActions email={cred.owner} name={nameOf(cred.owner)} myEmail={myEmail} />
             </div>
             {cred.backupOwner && (
               <div className="cv-person">
-                <span>{nameOf(cred.backupOwner)} <span className="cv-muted">· Backup Owner</span></span>
+                <span><Initials name={nameOf(cred.backupOwner)} />{nameOf(cred.backupOwner)} <span className="cv-muted">· Backup Owner</span></span>
                 <PersonActions email={cred.backupOwner} name={nameOf(cred.backupOwner)} myEmail={myEmail} />
               </div>
             )}
             {access?.heads?.filter((h) => h !== cred.owner && h !== cred.backupOwner).map((h) => (
               <div className="cv-person" key={h}>
-                <span>{nameOf(h)} <span className="cv-muted">· {access?.headRoles?.[h] || "Department Head"}</span></span>
+                <span><Initials name={nameOf(h)} />{nameOf(h)} <span className="cv-muted">· {access?.headRoles?.[h] || "Department Head"}</span></span>
                 <PersonActions email={h} name={nameOf(h)} myEmail={myEmail} />
               </div>
             ))}
             {/* Who may open it (Oct 29 2026): the audience rows, or the old department rule when there are none. */}
             {(cred.audiences || []).filter((a) => cred.tier !== "Critical" || a.kind === "person").map((a) => (
               <div className="cv-person" key={`${a.kind}:${a.value}`}>
-                <span>{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
+                <span>{a.kind === "person" ? <Initials name={nameOf(a.value)} /> : <span className="cv-av" aria-hidden="true"><Users size={12} /></span>}{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
                 {a.kind === "person" && <PersonActions email={a.value} name={nameOf(a.value)} myEmail={myEmail} />}
               </div>
             ))}
-            {!(cred.audiences || []).length && cred.dept && cred.tier !== "Critical" && <div className="cv-person"><span>Everyone in {cred.dept} <span className="cv-muted">· Department</span></span></div>}
+            {!(cred.audiences || []).length && cred.dept && cred.tier !== "Critical" && <div className="cv-person"><span><span className="cv-av" aria-hidden="true"><Users size={12} /></span>Everyone in {cred.dept} <span className="cv-muted">· Department</span></span></div>}
             {cred.tier === "Critical" && <div className="cv-person"><span className="cv-muted">Critical: only the owners, the department head, admins, the people named here and people given timed access can open this.</span></div>}
             {access?.grants?.map((g) => (
               <div className="cv-person" key={g.id}>
-                <span>{g.name} <span className="cv-muted">· <Clock size={11} style={{ verticalAlign: -1 }} /> {timeLeft(g.expiresAt - now)} left</span></span>
+                <span><Initials name={g.name} />{g.name} <span className="cv-muted">· <Clock size={11} style={{ verticalAlign: -1 }} /> {timeLeft(g.expiresAt - now)} left</span></span>
                 <HoldButton size="sm" label="End Access" doneLabel="Ended" icon={UserMinus} ariaLabel={`End access for ${g.name}`}
                   fallbackMessage={`End ${g.name}'s access to ${cred.name} now?`} onConfirm={() => revoke(g)} onDone={() => dropGrant(g)} />
               </div>
