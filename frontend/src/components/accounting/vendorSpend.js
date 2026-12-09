@@ -113,7 +113,10 @@ export function spendLayout(reads, periods, { book = 'accrual', picked = [] } = 
   ];
   return {
     columns, rows, summary, labelHead: 'Vendor / Account', startFolded: true,
-    notes: ['Spend is what posted to cost of sales and expense accounts, by the vendor on each line; lines with no vendor (payroll, journal entries) are under No Vendor. Click a vendor to see its accounts, and any amount for the lines behind it.'],
+    notes: [{
+      text: 'Spend is what posted to cost of sales and expense accounts, by the vendor on each line.',
+      why: 'Lines with no vendor (payroll, journal entries) are under No Vendor. Click a vendor to see its accounts, and any amount for the lines behind it.',
+    }],
   };
 }
 

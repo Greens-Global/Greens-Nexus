@@ -76,7 +76,7 @@ const partyText = (p) => (p.kind === 'employee' ? named(p.name, p.code) : number
 // Every column the grid can show. `filter`: the server can narrow by it.
 // `off`: hidden until the person turns it on.
 export const LINE_COLUMNS = [
-  { key: 'date', label: 'Date', width: 96, filter: true, text: (r) => formatDate(r.entry_date) },
+  { key: 'date', label: 'Date', width: 104, filter: true, text: (r) => formatDate(r.entry_date) },   // 104: a full date and its sort arrow (at 96 it read "11/30/20...")
   { key: 'entry', label: 'Entry', width: 108, filter: true, text: (r) => r.entry_no || '' },
   { key: 'doc', label: 'Doc No', width: 120, filter: true, text: (r) => r.doc || '' },
   { key: 'account', label: 'Account', width: 250, filter: true, text: (r) => `${r.gl_code} ${r.account_name}`.trim() },
@@ -107,6 +107,34 @@ export function withBalance(lines) {
     || String(a.line_id || '').localeCompare(String(b.line_id || ''), undefined, { numeric: true }));
   let run = 0;
   return order.map((l) => { run += (Number(l.debit) || 0) - (Number(l.credit) || 0); return { ...l, balance: Math.round(run * 100) / 100 }; });
+}
+/**
+ * The columns that say nothing about the lines on screen (Neil, 12/09/2026,
+ * the readability pass: a drill-down opened 16 columns, 2,366px wide in a
+ * 1,254px space, with the amounts off screen - five of the columns empty on
+ * every line and one repeating the account just clicked). Returns
+ * { empty: [columns], account: column | null, accountText }:
+ *   empty   - a text column with nothing in any of `rows`
+ *   account - the Account column, when the lines are one account's (the drill
+ *             names it in the heading already)
+ * Date, Entry and the amounts always stay; so does a column the person is
+ * filtering or sorting by (`busy`). Nothing is removed: the fold is only what
+ * is drawn, Show All Columns brings them back, the Columns menu still decides
+ * what the view keeps, and an export carries every column of the view.
+ */
+export function foldLineColumns(columns, rows, { oneAccount = false, busy = () => false } = {}) {
+  if (!rows?.length) return { empty: [], account: null, accountText: '' };
+  const empty = columns.filter((c) => !c.num && !['date', 'entry', 'account'].includes(c.key) && !busy(c) && rows.every((r) => !c.text(r)));
+  const acct = columns.find((c) => c.key === 'account');
+  const same = !!(oneAccount && acct && !busy(acct) && rows.every((r) => r.gl_code === rows[0].gl_code));
+  return { empty, account: same ? acct : null, accountText: same ? acct.text(rows[0]) : '' };
+}
+/** The fold as one sentence: "Folded away: Account (every line is 40106 Propane) and 5 columns with nothing in these lines (Doc No, ...)." */
+export function foldLineText(fold) {
+  const parts = [];
+  if (fold.account) parts.push(`Account (every line is ${fold.accountText})`);
+  if (fold.empty.length) parts.push(`${fold.empty.length} ${fold.empty.length === 1 ? 'column' : 'columns'} with nothing in these lines (${fold.empty.map((c) => c.label).join(', ')})`);
+  return parts.length ? `Folded away: ${parts.join(' and ')}.` : '';
 }
 const MIN_WIDTH = 60;
 // What the standard table view needs to filter and sort a column as a date or
@@ -448,20 +476,62 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
   const shownTotals = { ...lineTotals, balance: balanceOn && linesAll ? Math.round((lineTotals.debit - lineTotals.credit) * 100) / 100 : null };
   const lastPage = complete ? paged.page >= paged.pages : page + 1 >= pages;
 
+  // `columns` is the view's (what an export carries); `drawn` is what the grid
+  // shows of them - the columns that say nothing about these lines fold away
+  // until Show All Columns (12/09/2026, foldLineColumns).
   const columns = view.columns;
+  const [allColsFor, setAllColsFor] = useState(null);   // the search whose every column is asked for
+  // Per search, not per column filter: typing under a heading must not fold
+  // the columns just asked for.
+  const foldKey = useMemo(() => JSON.stringify(Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'cols' && !/_(op|v|v2)$/.test(k)))), [params]);
+  const showAllCols = allColsFor === foldKey;
+  const viewState = view.state;
+  // Only once every line of the search is here: a column empty on one page of
+  // a longer search may hold values on the next, and the grid must not change
+  // shape from page to page.
+  const fold = useMemo(() => foldLineColumns(columns, complete ? base : [], {
+    oneAccount: !!account,
+    busy: (c) => { const f = typed[c.key]; return (typeof f === 'string' ? !!f.trim() : !!opSet(f)) || !!view.sortOf(c.key) || !!view.filtered(c.key); },
+  }), [columns, base, viewState, typed, account, complete]); // eslint-disable-line react-hooks/exhaustive-deps
+  const foldText = foldLineText(fold);
+  const folded = new Set(showAllCols ? [] : [...fold.empty, ...(fold.account ? [fold.account] : [])].map((c) => c.key));
+  const drawn = folded.size ? columns.filter((c) => !folded.has(c.key)) : columns;
   const manualWidth = (c) => !!(view.state.widths[c.key] || layout.widths?.[c.key]);
-  const natural = columns.reduce((s, c) => s + c.width, 0);
-  const fillers = columns.filter((c) => !c.num && !manualWidth(c) && !['date', 'entry', 'journal'].includes(c.key));
+  const natural = drawn.reduce((s, c) => s + c.width, 0);
+  const fillers = drawn.filter((c) => !c.num && !manualWidth(c) && !['date', 'entry', 'journal'].includes(c.key));
   const spare = fillers.length ? Math.max(0, room - natural - ASK_WIDTH - 2) : 0;
-  const colWidth = (c) => c.width + (fillers.includes(c) ? Math.floor(spare / fillers.length) : 0);
-  const tableWidth = natural + Math.floor(spare / Math.max(1, fillers.length)) * fillers.length + ASK_WIDTH;
+  // Too wide for the box: the same text columns give way first, each down to
+  // a floor (its text ends in "..."), before the grid scrolls sideways. A
+  // width the person set is never touched.
+  const floorOf = (c) => (c.key === 'description' ? 200 : 104);
+  const giveOf = (c) => Math.max(0, c.width - floorOf(c));
+  const canGive = fillers.reduce((n, c) => n + giveOf(c), 0);
+  const over = room > 0 && !spare ? Math.max(0, natural + ASK_WIDTH + 2 - room) : 0;
+  const take = Math.min(over, canGive);
+  const colWidth = (c) => (!fillers.includes(c) ? c.width : spare ? c.width + Math.floor(spare / fillers.length) : c.width - Math.ceil((take * giveOf(c)) / (canGive || 1)));
+  const tableWidth = drawn.reduce((n, c) => n + colWidth(c), 0) + ASK_WIDTH;
+  // Still wider than the box: the amounts at the end of the row (and the Ask
+  // button) stay at the right edge and the rest scrolls under them, so a line
+  // is never read without its figures. Only the run of amount columns that
+  // ends the row pins - a person who moved Debit to the front keeps it there.
+  const pinCols = [];
+  for (let i = drawn.length - 1; i >= 0 && drawn[i].num; i -= 1) pinCols.unshift(drawn[i]);
+  const pinWidth = pinCols.reduce((n, c) => n + colWidth(c), ASK_WIDTH);
+  const pinOn = room > 0 && tableWidth > room + 1 && pinCols.length > 0 && pinWidth < room * 0.6;
+  const pinRight = new Map();
+  if (pinOn) { let right = ASK_WIDTH; for (let i = pinCols.length - 1; i >= 0; i -= 1) { pinRight.set(pinCols[i].key, right); right += colWidth(pinCols[i]); } }
+  const pinOf = (c, extra = '') => {
+    if (!pinRight.has(c.key)) return extra ? { className: extra } : null;
+    return { className: `${extra ? `${extra} ` : ''}acct-pin-right${c === pinCols[0] ? ' acct-pin-edge' : ''}`, style: { right: pinRight.get(c.key) } };
+  };
+  const askPin = pinOn ? { className: 'acct-pin-right', style: { right: 0 } } : null;
 
   const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, padding: 10, boxShadow: 'var(--shadow-sm)' };
   const select = { height: 30, padding: '0 8px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 13, fontFamily: 'inherit', background: 'var(--bg-card)', color: 'var(--text-primary)' };
 
   const heading = [term ? `"${term}"` : null, party ? partyText(party) : null, account ? `${account.code} ${account.name || ''}`.trim() : drill && !drill.account && drill.accountName ? `${drill.accountName} - Every Line` : null].filter(Boolean).join(' - ') || 'Ledger Lines';
   const periodText = usePeriod ? `${drill.from ? formatDate(drill.from) : 'Start'} - ${formatDate(drill.to)}` : 'All Dates';
-  const labelAt = columns.findIndex((c) => !c.num);
+  const labelAt = drawn.findIndex((c) => !c.num);
 
   // Oct 2 (Charmi): one Export, the report's own at the top. The lines hand it
   // a builder for the WHOLE result (walked 1,000 at a time, up to EXPORT_CAP),
@@ -488,7 +558,7 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
         title: `Ledger Lines - ${heading}`,
         period: periodText.replace(/\//g, '-'),
         subtitle: [entityName, periodText, book === 'all' ? 'All Books' : bookTitle(book), `${kept.length.toLocaleString('en-US')} lines`].filter(Boolean).join(' · '),
-        columns: columns.map((c) => ({ label: c.label, num: !!c.num, width: colWidth(c) })),
+        columns: columns.map((c) => ({ label: c.label, num: !!c.num, width: Math.max(c.width, colWidth(c)) })),
         rows: kept.map((r) => columns.map((c) => (c.num ? (Number(r[c.key]) || 0) : c.text(r)))),
         totals: firstNum >= 0 ? columns.map((c, i) => (c.num ? Math.round(sums[c.key] * 100) / 100 : i === labelAt ? `Totals - ${kept.length.toLocaleString('en-US')} lines` : '')) : null,
         capped: total > EXPORT_CAP,
@@ -607,6 +677,12 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
             )}
           </div>
 
+          {!isPhone && foldText && (
+            <div data-testid="ledger-fold-line" className="acct-fold-line">
+              {showAllCols ? 'Every column is shown.' : foldText}{' '}
+              <button type="button" className="acct-note-why" onClick={() => setAllColsFor(showAllCols ? null : foldKey)}>{showAllCols ? 'Fold the Empty Ones' : 'Show All Columns'}</button>
+            </div>
+          )}
           {isPhone ? (
             <div className="acct-lines-wrap" style={{ maxHeight: 'none', opacity: loading ? 0.6 : 1 }}>
               {rows.map((r) => <LineCard key={r.line_id} r={r} onOpen={() => openLine(r)} />)}
@@ -617,21 +693,21 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
           // to the window (a tall monitor still shows more), with the headings
           // pinned at its top - the page above them stays put.
           <div className={`acct-lines-wrap${full ? '' : ' acct-scroll-box'}`} ref={setWrap} data-testid="ledger-lines-box" style={{ opacity: loading ? 0.6 : 1, ...fitBox }}>
-            <table className="acct-lines acct-sticky-head" style={{ width: tableWidth, '--acct-row-py': DENSITY_PY[prefs.density] || DENSITY_PY.compact }}>
-              <colgroup>{columns.map((c) => <col key={c.key} style={{ width: colWidth(c) }} />)}<col style={{ width: ASK_WIDTH }} /></colgroup>
+            <table className="acct-lines acct-ledger acct-sticky-head" style={{ width: tableWidth, '--acct-row-py': DENSITY_PY[prefs.density] || DENSITY_PY.compact }}>
+              <colgroup>{drawn.map((c) => <col key={c.key} style={{ width: colWidth(c) }} />)}<col style={{ width: ASK_WIDTH }} /></colgroup>
               <thead>
                 <tr>
-                  {columns.map((c) => <ViewHead key={c.key} view={view} col={c} className={c.num ? 'acct-num' : undefined} />)}
-                  <th scope="col" aria-label="Ask My Accountant" />
+                  {drawn.map((c) => <ViewHead key={c.key} view={view} col={c} {...pinOf(c, c.num ? 'acct-num' : '')} />)}
+                  <th scope="col" aria-label="Ask My Accountant" {...askPin} />
                 </tr>
-                <ColumnFilterRow columns={[...columns, ASK_CELL]} filterColumns={LINE_FILTERS} typed={typed} onChange={setFilter} />
+                <ColumnFilterRow columns={[...drawn, ASK_CELL]} filterColumns={LINE_FILTERS} typed={typed} onChange={setFilter} cellProps={(c) => (c === ASK_CELL ? askPin : pinOf(c))} />
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.line_id} className={r.entry_id ? `acct-line-opens${openEntry?.line === r.line_id ? ' is-open' : ''}` : undefined}
                     onClick={r.entry_id ? (e) => { if (!e.target.closest('button, a, input, select')) openLine(r); } : undefined}
                     title={r.entry_id ? 'Open the transaction behind this line' : undefined}>
-                    {columns.map((c) => {
+                    {drawn.map((c) => {
                       const text = c.text(r);
                       if (c.key === 'entry' && r.entry_id) {
                         return (
@@ -643,23 +719,23 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
                       if (c.key === 'account') {
                         return <td key={c.key} title={text}><span className="acct-code">{r.gl_code}</span>{r.account_name}</td>;
                       }
-                      if (c.key === 'balance') return <td key={c.key} className="acct-num">{r.balance == null ? '' : <Amount value={r.balance} />}</td>;
-                      return <td key={c.key} className={c.num ? 'acct-num' : undefined} title={c.num ? undefined : text}>{c.num ? <Amount value={r[c.key]} zero="blank" /> : text}</td>;
+                      if (c.key === 'balance') return <td key={c.key} {...pinOf(c, 'acct-num')}>{r.balance == null ? '' : <Amount value={r.balance} />}</td>;
+                      return <td key={c.key} {...pinOf(c, c.num ? 'acct-num' : '')} title={c.num ? undefined : text}>{c.num ? <Amount value={r[c.key]} zero="blank" /> : text}</td>;
                     })}
-                    <td style={{ textAlign: 'center', padding: 0 }}><AskButton onClick={() => setAsking(lineFromSearch(r))} /></td>
+                    <td {...askPin} style={{ textAlign: 'center', padding: 0, ...(askPin?.style || {}) }}><AskButton onClick={() => setAsking(lineFromSearch(r))} /></td>
                   </tr>
                 ))}
                 {!rows.length && (
-                  <tr><td colSpan={columns.length + 1} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '22px 10px', whiteSpace: 'normal' }}>
+                  <tr><td colSpan={drawn.length + 1} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '22px 10px', whiteSpace: 'normal' }}>
                     {loaded.length ? 'None of the lines loaded here pass' : 'Nothing in the ledger matches'}{filtering || viewOn ? ' these filters' : ' all of that'}{entities.length ? ' for the entities picked' : ''}. {filtering || viewOn ? 'Clear a filter' : 'Remove a word or a filter'} to widen the search.
                   </td></tr>
                 )}
                 {rows.length > 0 && lastPage && (
                   <tr className="acct-grand">
-                    {columns.map((c, i) => (c.num
-                      ? <td key={c.key} className="acct-num">{shownTotals[c.key] == null ? '' : <Amount value={shownTotals[c.key]} />}</td>
+                    {drawn.map((c, i) => (c.num
+                      ? <td key={c.key} {...pinOf(c, 'acct-num')}>{shownTotals[c.key] == null ? '' : <Amount value={shownTotals[c.key]} />}</td>
                       : <td key={c.key} style={i === labelAt ? { overflow: 'visible' } : undefined}>{i === labelAt ? `Totals - ${shownTotals.lines.toLocaleString('en-US')} lines` : ''}</td>))}
-                    <td />
+                    <td {...askPin} />
                   </tr>
                 )}
               </tbody>
@@ -673,7 +749,7 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
               The line count and totals above are for the whole search{opFilters.length > 0 ? '; the export applies the same filter to every line' : ''}.
             </div>
           )}
-          {balanceOn && !linesAll && !readingAll && columns.some((c) => c.key === 'balance') && (
+          {balanceOn && !linesAll && !readingAll && drawn.some((c) => c.key === 'balance') && (
             <div role="note" style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)' }}>
               The Balance column fills in once every line of this drill-down is read.
             </div>
