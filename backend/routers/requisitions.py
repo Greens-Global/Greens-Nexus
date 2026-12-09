@@ -336,9 +336,7 @@ def waiting_on(db: Session, user: dict) -> list:
 
 @router.patch("/requisitions/{req_id}/approve")
 def approve_requisition(req_id: str, body: RequisitionApprove, user: dict = Depends(require_manager), db: Session = Depends(get_db)):
-    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
-    if not req:
-        raise HTTPException(404, "Requisition not found")
+    req = _walled(db, user, req_id)
     _check_transition(req, "manager_approved")
     req.status = "manager_approved"
     req.manager_name = body.manager_name
@@ -387,9 +385,7 @@ def _require_fulfiller(req, user):
 
 @router.patch("/requisitions/{req_id}/mark-ordered")
 def mark_ordered(req_id: str, body: RequisitionOrder, user: dict = Depends(require_level(2)), db: Session = Depends(get_db)):
-    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
-    if not req:
-        raise HTTPException(404, "Requisition not found")
+    req = _walled(db, user, req_id)
     _check_transition(req, "ordered")
     _require_fulfiller(req, user)
     req.status = "ordered"
@@ -412,9 +408,7 @@ def mark_ordered(req_id: str, body: RequisitionOrder, user: dict = Depends(requi
 
 @router.patch("/requisitions/{req_id}/fulfill")
 def fulfill_requisition(req_id: str, body: RequisitionFulfill, user: dict = Depends(require_level(2)), db: Session = Depends(get_db)):
-    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
-    if not req:
-        raise HTTPException(404, "Requisition not found")
+    req = _walled(db, user, req_id)
     _check_transition(req, "fulfilled")
     _require_fulfiller(req, user)
     req.status = "fulfilled"
@@ -449,9 +443,7 @@ def fulfill_requisition(req_id: str, body: RequisitionFulfill, user: dict = Depe
 
 @router.patch("/requisitions/{req_id}/reject")
 def reject_requisition(req_id: str, body: RequisitionReject, user: dict = Depends(require_manager), db: Session = Depends(get_db)):
-    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
-    if not req:
-        raise HTTPException(404, "Requisition not found")
+    req = _walled(db, user, req_id)
     _check_transition(req, "rejected")
     req.status = "rejected"
     req.manager_name = body.manager_name
@@ -478,10 +470,8 @@ def reject_requisition(req_id: str, body: RequisitionReject, user: dict = Depend
 
 @router.patch("/requisitions/{req_id}/allocate")
 def allocate_asset(req_id: str, body: RequisitionAllocate, user: dict = Depends(require_level(2)), db: Session = Depends(get_db)):
-    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
+    req = _walled(db, user, req_id)
     asset = db.query(models.HardwareAsset).filter(models.HardwareAsset.id == body.asset_id).first()
-    if not req:
-        raise HTTPException(404, "Requisition not found")
     _check_transition(req, "asset_allocated")
     if not asset:
         raise HTTPException(404, "Asset not found")
@@ -506,6 +496,17 @@ def allocate_asset(req_id: str, body: RequisitionAllocate, user: dict = Depends(
     db.add(models.ApprovalHistory(requisition_id=req_id, action="Asset Allocated", action_by=body.supervisor_name, action_role="Supervisor", comment=f"{asset.name} ({body.asset_id})", created_at=_ts()))
     db.commit()
     db.refresh(req)
+    return req
+
+
+def _walled(db: Session, user: dict, req_id: str):
+    """One request by id for a route that acts on it, inside the caller's
+    company wall (12/09/2026) - across it is the same 404 as a missing one.
+    Who may act is still each route's own check."""
+    import auth
+    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
+    if not req or not auth.company_ok(getattr(req, "company_id", "") or "", auth.company_scope(user, db)):
+        raise HTTPException(404, "Requisition not found")
     return req
 
 
@@ -544,9 +545,7 @@ def initiate_return(req_id: str, body: RequisitionReturn, user: dict = Depends(g
 
 @router.patch("/requisitions/{req_id}/confirm-return")
 def confirm_return(req_id: str, body: RequisitionConfirmReturn, user: dict = Depends(require_level(2)), db: Session = Depends(get_db)):
-    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
-    if not req:
-        raise HTTPException(404, "Requisition not found")
+    req = _walled(db, user, req_id)
     # Evidence must come from our own storage (imported here: items.py is heavy
     # and nothing else in this router needs it).
     from routers.items import _validate_photo_url
@@ -574,9 +573,7 @@ def confirm_return(req_id: str, body: RequisitionConfirmReturn, user: dict = Dep
 
 @router.patch("/requisitions/{req_id}/mark-lost")
 def mark_lost(req_id: str, body: RequisitionMarkLost, user: dict = Depends(require_level(2)), db: Session = Depends(get_db)):
-    req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
-    if not req:
-        raise HTTPException(404, "Requisition not found")
+    req = _walled(db, user, req_id)
     _check_transition(req, "asset_lost")
     if req.asset_id:
         asset = db.query(models.HardwareAsset).filter(models.HardwareAsset.id == req.asset_id).first()
@@ -600,6 +597,10 @@ def export_requisitions_excel(user: dict = Depends(require_manager), db: Session
         raise HTTPException(500, "openpyxl not installed - run: pip install openpyxl")
 
     reqs = db.query(models.Requisition).all()
+    import auth
+    _scope = auth.company_scope(user, db)   # the list's company wall
+    if _scope is not None:
+        reqs = [r for r in reqs if auth.company_ok(getattr(r, "company_id", "") or "", _scope)]
     wb = Workbook()
     ws = wb.active
     ws.title = "Requisitions"

@@ -273,6 +273,57 @@ class AuthzGaps(unittest.TestCase):
         finally:
             db.close()
 
+    def test_every_requisition_route_keeps_the_company_wall(self):
+        from routers import requisitions as rq
+        db = database.SessionLocal()
+        try:
+            self._req(db, "rq-dec09-b", BEMP, COB)
+            mgr = _u(MGR, "manager", 3)
+            for route in (rq.approve_requisition, rq.reject_requisition, rq.mark_ordered, rq.fulfill_requisition,
+                          rq.allocate_asset, rq.confirm_return, rq.mark_lost, rq.initiate_return):
+                with self.assertRaises(HTTPException, msg=route.__name__) as ctx:
+                    route("rq-dec09-b", None, mgr, db)
+                self.assertEqual(ctx.exception.status_code, 404, route.__name__)
+            self.assertEqual(rq._walled(db, _u(SUPER, "owner", 5), "rq-dec09-b").id, "rq-dec09-b")
+        finally:
+            db.close()
+
+    def test_offer_role_pick_follows_the_job_role_rules(self):
+        import hr_life_events as hle
+        db = database.SessionLocal()
+        try:
+            for who, role_id in ((_u(HRED, "employee", 1), R_ACCT), (_u(HRED, "employee", 1), R_PFS),
+                                 (_u(ADMIN, "administrator", 4), R_PFS), (_u(ADMIN, "administrator", 4), R_FLAG)):
+                with self.assertRaises(hle.PacketError, msg=f"{who['email']} {role_id}"):
+                    hle.check_role_pick(db, who, role_id)
+            hle.check_role_pick(db, _u(HRED, "employee", 1), R_HR)
+            hle.check_role_pick(db, _u(ADMIN, "administrator", 4), R_ACCT)
+            hle.check_role_pick(db, _u(SUPER, "owner", 5), R_PFS)
+        finally:
+            db.close()
+
+    def test_hired_role_is_rechecked_against_whoever_picked_it(self):
+        db = database.SessionLocal()
+        try:
+            def held(email):
+                return {m.group_id for m in db.query(models.NexusGroupMember)
+                        .filter(models.NexusGroupMember.email == email).all()}
+            ev = lambda by, rid: type("Ev", (), {"created_by": by, "inputs": {"role_id": rid}})()  # noqa: E731
+            for i, (by, rid, applied) in enumerate(((ADMIN, R_PFS, False), (SUPER, R_PFS, True),
+                                                    ("", R_PFS, False), ("", R_FLAG, False),
+                                                    ("", R_ACCT, True), (HRED, R_ACCT, False))):
+                email = f"hire{i}.dec09@greensglobal.com"
+                emp = models.NexusEmployee(id=f"e-hire-{i}", first_name="New", last_name="Hire", work_email=email,
+                                           status="active", deleted_at="", company=COA)
+                db.add(emp)
+                db.flush()
+                hr.adopt_pending_role(db, emp, "someone", ev(by, rid))
+                db.flush()
+                self.assertEqual(rid in held(email), applied, f"{by or 'nobody'} -> {rid}")
+            db.rollback()
+        finally:
+            db.close()
+
     def test_department_view_only_into_a_department_in_reach(self):
         from routers import dashboards as dash
         db = database.SessionLocal()

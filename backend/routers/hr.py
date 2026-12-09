@@ -5550,7 +5550,19 @@ def adopt_pending_role(db: Session, emp: NexusEmployee, by: str, ev=None) -> Non
     role_id = ((ev.inputs or {}).get("role_id") if ev else "") or ""
     jr = db.query(NexusGroup).filter(NexusGroup.id == role_id, NexusGroup.is_job_role == 1).first() if role_id else None
     if jr:
-        from routers.jobroles import apply_job_role
+        # Re-checked against whoever picked it - the offer's sender (12/09/2026).
+        # With no sender on record, a role that sees every company or carries a
+        # Super-only grant is not applied (an administrator assigns it).
+        from fastapi import HTTPException
+        from routers.jobroles import apply_job_role, _guard_role_grants
+        import auth
+        picker = ((ev.created_by if ev else "") or "").strip().lower()
+        role, level = auth._role_for(picker, db) if picker else ("", 0)
+        try:
+            _guard_role_grants(db, {"email": picker, "role": role, "level": level}, jr, hr_path=bool(picker))
+        except HTTPException as e:
+            print(f"[hr] hired role not applied for {emp.id}: {e.detail}")
+            return
         apply_job_role(db, jr, email, by)
 
 
