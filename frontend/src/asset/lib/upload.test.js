@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const state = { client: null, uploads: [] };
 vi.mock('../../lib/supabase', () => ({ get supabase() { return state.client; }, supabaseUrl: 'https://proj.supabase.co' }));
 vi.mock('../../lib/storageView', () => ({ toViewUrl: (u) => 'VIEW:' + u }));
+// Uploads go through a token the API signs for the one path (lib/signedUpload.js).
+vi.mock('../../api', () => ({ api: { storageUploadUrl: async (bucket, path) => ({ bucket, path, token: 'TOK' }) } }));
 vi.mock('./format.js', () => ({
   resizeImageToDataUrl: async () => 'data:image/jpeg;base64,QUJD',
   fileToDataUrl: async () => 'data:application/pdf;base64,QUJD',
@@ -13,7 +15,7 @@ vi.mock('./format.js', () => ({
 
 const fakeClient = () => ({
   storage: { from: (bucket) => ({
-    upload: async (path, file, opts) => { state.uploads.push({ bucket, path, type: file.type, opts }); return { data: { path }, error: null }; },
+    uploadToSignedUrl: async (path, token, file, opts) => { state.uploads.push({ bucket, path, token, type: file.type, opts }); return { data: { path }, error: null }; },
     getPublicUrl: (path) => ({ data: { publicUrl: `https://proj.supabase.co/storage/v1/object/public/${bucket}/${path}` } }),
   }) },
 });

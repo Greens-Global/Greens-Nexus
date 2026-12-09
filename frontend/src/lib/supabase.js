@@ -1,7 +1,8 @@
 // The Supabase client: file storage and Realtime only.
 //
 // Nexus signs in with Microsoft (MSAL) and reads its data through the API, so
-// it uses two parts of Supabase - `supabase.storage` (uploads, public URLs)
+// it uses two parts of Supabase - `supabase.storage` (signed uploads through
+// lib/signedUpload.js, public URLs)
 // and `supabase.channel` / `supabase.removeChannel` (Realtime pings). It used
 // to build them through supabase-js's createClient, which also constructs the
 // Supabase Auth client (GoTrue), the database (PostgREST) and Functions
@@ -62,7 +63,8 @@ export function createNexusSupabase(supabaseUrl, supabaseKey) {
 // Client is null if env vars not set - contexts fall back to polling
 export const supabase = url && key ? createNexusSupabase(url, key) : null;
 
-// For upload paths that need XHR progress events - supabase-js exposes no
-// onUploadProgress, so those talk to the storage REST endpoint directly.
+// For lib/signedUpload.js's XHR path (progress events - supabase-js exposes no
+// onUploadProgress). The anon key writes NOTHING by itself: every upload carries
+// a token the API signed for its one path (docs/Security-Storage-Policies.md).
 export const supabaseUrl = url;
 export const supabaseAnonKey = key;

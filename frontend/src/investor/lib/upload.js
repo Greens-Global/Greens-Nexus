@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase';
+import { uploadSigned } from '../../lib/signedUpload';
 import { toViewUrl } from '../../lib/storageView';
 
 // Single storage bucket for all Investor Relations files (subscription docs,
@@ -28,10 +29,11 @@ export async function uploadToSupabase(file, bucket, path, allowedTypes = DEFAUL
     return { url: '', error: 'File type not allowed - use PDF, Word, Excel, or an image' };
   }
   if (file.size > MAX_BYTES) return { url: '', error: 'File must be under 25 MB' };
-  // cacheControl 1 year: paths are unique and files never change, so browsers
-  // cache them immutably instead of revalidating on every visit.
-  const { data: uploaded, error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type, upsert: false, cacheControl: '31536000' });
-  if (error || !uploaded) return { url: '', error: error?.message || 'Upload failed' };
-  const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(uploaded.path);
-  return { url: toViewUrl(urlData.publicUrl), error: null };
+  // A signed upload (lib/signedUpload.js): cached 1 year, paths are unique.
+  try {
+    const { publicUrl } = await uploadSigned(bucket, path, file);
+    return { url: toViewUrl(publicUrl), error: null };
+  } catch (e) {
+    return { url: '', error: e?.message || 'Upload failed' };
+  }
 }

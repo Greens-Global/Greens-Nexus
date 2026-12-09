@@ -6,12 +6,13 @@
 // Files now go to the PRIVATE `asset-files` bucket (in PROTECTED_BUCKETS on
 // both sides; served through /files/view) and the record keeps the URL - the
 // task-files pattern (tasks/lib.js). Bytes go browser -> Supabase directly,
-// never through the API.
+// never through the API (each with a token the API signs - lib/signedUpload.js).
 //
 // With Supabase unconfigured (a local backend with no storage) the helpers fall
 // back to a data URL so local work keeps going; the server accepts a data URL
 // only when storage is unconfigured there too.
 import { supabase } from '../../lib/supabase';
+import { uploadSigned } from '../../lib/signedUpload';
 import { toViewUrl } from '../../lib/storageView';
 import { resizeImageToDataUrl, fileToDataUrl } from './format.js';
 
@@ -49,9 +50,12 @@ export async function uploadAssetFile(file, { propertyId = '', kind = 'documents
   if (!file || !file.size) return { url: '', error: 'That file is empty.' };
   if (file.size > MAX_BYTES) return { url: '', error: `That file is ${Math.round(file.size / 1024 / 1024)} MB. The limit is 25 MB.` };
   const path = `${kind}/${propertyId || 'unfiled'}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt(file)}`;
-  const { data, error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false, cacheControl: '31536000' });
-  if (error || !data) return { url: '', error: error?.message || 'Upload failed' };
-  return { url: toViewUrl(supabase.storage.from(BUCKET).getPublicUrl(data.path).data.publicUrl), error: null };
+  try {
+    const { publicUrl } = await uploadSigned(BUCKET, path, file);
+    return { url: toViewUrl(publicUrl), error: null };
+  } catch (e) {
+    return { url: '', error: e?.message || 'Upload failed' };
+  }
 }
 
 /** An asset photo: downscaled to a 1600px JPEG, stored, its URL returned. Throws on

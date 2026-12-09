@@ -12,7 +12,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Camera, CheckCircle, XCircle, RotateCcw, User, MapPin, ZoomIn } from 'lucide-react';
 import { api } from '../api';
 import { emailToName } from '../lib/utils';
-import { supabase } from '../lib/supabase';
+import { uploadSigned } from '../lib/signedUpload';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { usePeopleDirectory } from '../lib/queries';
 import { toViewUrl } from '../lib/storageView';
@@ -89,10 +89,8 @@ export function useAssignments() {
 async function uploadPhoto(file, prefix) {
   if (!file) return { url: '', name: '' };
   const path = `item-photos/${prefix}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-  const { data, error } = await supabase.storage.from('item-photos').upload(path, file, { contentType: file.type, upsert: false, cacheControl: '31536000' });
-  if (error || !data) throw new Error(error?.message || 'Photo upload failed');
-  const { data: urlData } = supabase.storage.from('item-photos').getPublicUrl(data.path);
-  return { url: toViewUrl(urlData.publicUrl), name: file.name };
+  const { publicUrl } = await uploadSigned('item-photos', path, file);
+  return { url: toViewUrl(publicUrl), name: file.name };
 }
 
 function PhotoField({ file, setFile, required = true, label = 'Photo' }) {

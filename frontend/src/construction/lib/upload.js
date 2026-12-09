@@ -11,6 +11,7 @@
 // 100 MB clip through FastAPI would hold it in a gunicorn worker's memory for
 // the length of a jobsite LTE upload.
 import { supabase } from '../../lib/supabase';
+import { uploadSigned } from '../../lib/signedUpload';
 import { toViewUrl } from '../../lib/storageView';
 
 export const BUCKET = 'construction-media';
@@ -216,18 +217,18 @@ export async function uploadConstructionMedia(file, { projectId, kind: asKind = 
   const id = (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const path = `construction/${projectId}/${id}.${safeExt(upload)}`;
 
-  const { data, error } = await supabase.storage.from(BUCKET).upload(path, upload, {
-    contentType: upload.type || 'application/octet-stream',
-    upsert: false,
-    cacheControl: '31536000',   // ids are unique, so the object is immutable
-  });
-  if (error || !data) return { payload: null, error: uploadErrorWords(error) };
-
-  const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(data.path);
+  // A token the API signs for this one path (lib/signedUpload.js); ids are
+  // unique, so the object is immutable (cached 1 year, upsert off).
+  let stored;
+  try {
+    stored = await uploadSigned(BUCKET, path, upload, { contentType: upload.type || 'application/octet-stream' });
+  } catch (e) {
+    return { payload: null, error: uploadErrorWords(e) };
+  }
 
   // Viewer URL so the preview shows before the save (the bucket is private);
   // api.js turns it back into the canonical URL on the way to the backend.
-  return { error: null, payload: { ...common, storage_path: data.path, url: toViewUrl(pub.publicUrl) } };
+  return { error: null, payload: { ...common, storage_path: stored.path, url: toViewUrl(stored.publicUrl) } };
 }
 
 /** Any file kind from a clipboard paste - photos, but also a dragged-in clip.
@@ -258,10 +259,10 @@ export async function uploadJobDocument(file, { projectId }) {
   if (!supabase) return { url: '', name: '', error: 'Storage is not connected, so files cannot be attached here.' };
   const id = (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const path = `construction/${projectId}/${id}.${type === 'application/pdf' ? 'pdf' : safeExt(file)}`;
-  const { data, error } = await supabase.storage.from(BUCKET).upload(path, file, {
-    contentType: type, upsert: false, cacheControl: '31536000',
-  });
-  if (error || !data) return { url: '', name: '', error: uploadErrorWords(error) };
-  const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(data.path);
-  return { url: toViewUrl(pub.publicUrl), name: file.name || 'Document', error: null };
+  try {
+    const { publicUrl } = await uploadSigned(BUCKET, path, file, { contentType: type });
+    return { url: toViewUrl(publicUrl), name: file.name || 'Document', error: null };
+  } catch (e) {
+    return { url: '', name: '', error: uploadErrorWords(e) };
+  }
 }

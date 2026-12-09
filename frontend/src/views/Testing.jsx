@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';   // eslint-disable-line
 import { api } from '../api';
 import ModuleTabs from '../components/ModuleTabs';
-import { supabase } from '../lib/supabase';
+import { uploadSigned } from '../lib/signedUpload';
 import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
 import { usePeopleDirectory } from '../lib/queries';
@@ -43,10 +43,8 @@ const inputStyle = { width: '100%', padding: '9px 12px', borderRadius: 9, border
 async function uploadEvidence(file, prefix = 'shot') {
   const safe = (file.name || 'paste.png').replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `${prefix}-${Date.now()}-${safe}`;
-  const { data, error } = await supabase.storage.from('qa-evidence')
-    .upload(path, file, { contentType: file.type || 'image/png', upsert: false, cacheControl: '31536000' });
-  if (error || !data) throw new Error(error?.message || 'Upload failed');
-  return toViewUrl(supabase.storage.from('qa-evidence').getPublicUrl(data.path).data.publicUrl);
+  const { publicUrl } = await uploadSigned('qa-evidence', path, file, { contentType: file.type || 'image/png' });
+  return toViewUrl(publicUrl);
 }
 
 // Plays back a screen recording. MediaRecorder writes live webm with NO duration

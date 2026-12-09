@@ -4212,3 +4212,8 @@ api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURICompon
 // An email's Approve / Reject link, once signed in (12/09/2026, lib/mailLink.js):
 // which Approvals row it names - for the person it was sent to only. Decides nothing.
 api.mailLinkOpen = (token) => req(`/briefing-actions/open?token=${encodeURIComponent(token)}`);
+
+// Signed uploads (security fix, 12/09/2026; routers/storage_uploads.py): a one-time
+// token for ONE file at bucket/path - lib/signedUpload.js is the only caller. The
+// browser never writes to storage with the anon key.
+api.storageUploadUrl = (bucket, path, contentType, size) => req('/storage/upload-url', { method: 'POST', body: JSON.stringify({ bucket, path, contentType, size }) });
