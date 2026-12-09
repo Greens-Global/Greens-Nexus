@@ -2076,7 +2076,11 @@ keep the diff minimal.
   dollars). Who: a Manager and above BY TIER (`ops_cubby_push.may_push`,
   never a grant); below that, Mark Entered in Cubby stays. The Push to
   Cubby switch (default off) is flipped by Super Administrators only, every
-  flip audited. Only the PRODUCTION API writes (`writes_allowed_here`) -
+  flip audited - Administrators do not see it in Settings (Neil, 12/09/2026).
+  Street rates: an Operations Full grant counts as the Owner for a change that
+  needs the Owner, and a queued change whose approver left or fell below
+  Manager bells the Operations Full holders who reach the facility, else the
+  Super Administrators (`_who_can_act`) - both Neil's, 12/09/2026. Only the PRODUCTION API writes (`writes_allowed_here`) -
   dev and a laptop read the same Cubby, so they refuse before any HTTP.
   Every write is checked live first (a lease moved out, a rent that changed
   or a change already scheduled HOLDS the row; a street rate Cubby changed
