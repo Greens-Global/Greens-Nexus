@@ -45,13 +45,15 @@ describe('statement workbook', () => {
     expect(headerRow).toBe(4);
     const text = (row) => (row[0]?.text ?? '');
     const labels = rows.slice(4).map(text);
-    expect(labels).toEqual(['Revenue', '41000', '41100', 'Total Revenue', 'Cost of Sales', '51000', 'Total Cost of Sales', 'Operating Expenses', '61000', 'Total Operating Expenses', 'Gross Profit', 'Operating Income', 'Net Income', 'Net Profit Margin %']);
+    // Statement order (12/09/2026): Gross Profit under Cost of Sales, Operating
+    // Income under Operating Expenses - the workbook follows the screen.
+    expect(labels).toEqual(['Revenue', '41000', '41100', 'Total Revenue', 'Cost of Sales', '51000', 'Total Cost of Sales', 'Gross Profit', 'Operating Expenses', '61000', 'Total Operating Expenses', 'Operating Income', 'Net Income', 'Net Profit Margin %']);
     const at = (label) => rows[labels.indexOf(label) + 4];
     // Column C holds the one figure column (A = code, B = title).
     expect(at('Total Revenue')[2]).toMatchObject({ f: 'SUM(C6:C7)', num: 1050 });
     expect(at('Total Cost of Sales')[2]).toMatchObject({ f: 'SUM(C10:C10)', num: 250 });
     expect(at('Gross Profit')[2]).toMatchObject({ f: 'C8-(C11)', num: 800 });
-    expect(at('Operating Income')[2]).toMatchObject({ f: 'C15-(C14)', num: 500 });
+    expect(at('Operating Income')[2]).toMatchObject({ f: 'C12-(C15)', num: 500 });
     expect(at('Net Income')[2]).toMatchObject({ f: 'C16', num: 500 });
     expect(at('Net Profit Margin %')[2].f).toBe('IF((C8)=0,"",C17/(C8))');
     // Totals stand out; accounts do not.

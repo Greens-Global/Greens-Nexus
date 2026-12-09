@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FolderUp, Funnel, Info, Loader2, Mail, Maximize2, Minimize2, Pencil, RotateCcw, Search, Share2, ChevronDown, ChevronRight, Trash2, X } from 'lucide-react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check, FolderUp, Funnel, Loader2, Mail, Maximize2, Minimize2, Pencil, RotateCcw, Search, Share2, ChevronDown, ChevronRight, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
@@ -17,16 +17,17 @@ import { readRefresh, saveRefresh } from '../../lib/refreshState';
 import { TRIAL_BALANCE_DEFAULT_BOOK } from './assumptions';
 import { useColumnWidths, useCustomizePrefs } from './tableHooks';
 import Amount, { Figure } from './Amount';
+import { WarnMark } from './warnMark';
 import {
   AccountsPicker, BarMore, ClearButton, ColumnResizer, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, FiltersButton, MemorizeButton, OpFilter, Pager, PeriodStepper,
-  SavedReportsMenu, control, ControlBar, SyncButton, fitSelect, widest,
+  SavedReportsMenu, Toggle, control, ControlBar, SyncButton, fitSelect, widest,
 } from './reportControls';
 import { useTableSync } from './tableSync';
 import { Panels, preloadPanels } from './tableView/load';
 import { distinctValues, pickHit } from './tableView/model';
 import {
   EMPTY_DIMS, FLUX_AMOUNT_TARGETS, FLUX_STATUS_FILTERS, NUM_OPS, POPOVER_DIMS, REPORTS, activeColumns, bookOptions, canBothBooks, canPickAccounts, canPickBook, canUseDims, cellText, columnModes, columnsForPicks, csvFileName, csvRows,
-  reportTitle, defaultConfig, downloadBlob, downloadCsv, entityText, filterChips, filterFlux, fluxAmountOn, fluxNoteOf, hideInactive, iso, numberFilterHit, STATEMENT_KEYS, TAX_REPORT_KEYS, periodText, presetLabel, reportDef, reportPages, resolveConfig, runReport, setUserBooks, withFluxNotes,
+  reportTitle, defaultConfig, downloadBlob, downloadCsv, entityText, filterChips, filterFlux, fluxAmountOn, fluxNoteOf, hideInactive, hideZeroCash, iso, numberFilterHit, STATEMENT_KEYS, TAX_REPORT_KEYS, periodText, presetLabel, reportDef, reportNote, reportPages, resolveConfig, runReport, setUserBooks, withFluxNotes,
   viewConfig, periodOf, ACTIVITY_REPORTS, activityConfig, isActivity, needsEntityList, countDims,
 } from './reportModel';
 
@@ -185,6 +186,10 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   // Oct 7 (items 21 / 32 / 34): Rows per Page and Show Inactive Accounts in
   // Customize; every column drags wider or narrower, saved per report.
   const custom = useCustomizePrefs(['pageSize', 'inactiveAccounts']);
+  // The section in hand stays under the column headings while its rows
+  // scroll (12/09/2026); the headings' own height - the names can wrap, and
+  // the filter boxes sit under them - is where it stops.
+  const [tableEl, setTableEl] = useState(null);
   const widths = useColumnWidths(`report:${config.report}`, Number(prefs.accountWidth) ? { __label: Number(prefs.accountWidth) } : {}, { min: 60 });
   const patch = useCallback((p) => setConfig((c) => resolveConfig({ ...c, ...p })), []);
   // The menu picked another statement: show it (a new pick, not an edit).
@@ -579,10 +584,12 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
     onKeep: () => setNoteRemove(null),
   }), [fluxNotes, noteEdit, noteRemove, noteError, noteBusy, canEdit]);
   const showInactive = !!custom.showInactiveAccounts;
+  // Cash Position only (12/09/2026): the accounts at zero fold away when asked - off by default.
+  const hideZero = !!prefs.hideZeroCash;
   const noted = useMemo(() => {
     if (!result || result.config.report !== config.report) return null;
-    return hideInactive(result.flux ? withFluxNotes(result, fluxNotes) : result, showInactive);
-  }, [result, config.report, fluxNotes, showInactive]);
+    return hideZeroCash(hideInactive(result.flux ? withFluxNotes(result, fluxNotes) : result, showInactive), hideZero);
+  }, [result, config.report, fluxNotes, showInactive, hideZero]);
   // The flux lines in the review state picked (Charmi, 10/15); the counts
   // are over every line. What is on screen is what an export takes.
   const shown = useMemo(() => (noted?.flux ? filterFlux(noted, { status: config.fluxStatus, amount: config.fluxFilter }) : noted), [noted, config.fluxStatus, config.fluxFilter]);
@@ -593,6 +600,18 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   }, [noted]);
   // The first column (code and name) and the report's own; each one drags to a width (item 32).
   const headCols = shown ? [{ key: '__label', label: shown.labelHead || shown.glLabel || 'Account', type: 'label' }, ...shown.columns] : [];
+  // The heading block's height: the open section row sticks right under it.
+  const headKey = headCols.map((c) => c.key).join('|');
+  useLayoutEffect(() => {
+    const head = tableEl?.tHead;
+    if (!head) return undefined;
+    const set = () => { const h = head.offsetHeight; if (h) tableEl.style.setProperty('--acct-head-h', `${h}px`); };
+    set();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(set);
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [tableEl, headKey]);
   // Oct 2 (Charmi): the "contains" box under every column, on every report,
   // like the ledger lines grid. Typed text narrows the account and line rows
   // (amounts match with or without commas); a section heading stays while
@@ -763,7 +782,27 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   return (
     <div style={shell}>
       {/* One slim row: every control as a dropdown (the search is in the header, top right). */}
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      {/* One toolbar on every report (Neil, 12/09/2026, the readability pass;
+          step 2 of the 12/06 plan): a control keeps its word - when the row is
+          tight the less-used ones move into More in a fixed order instead of
+          turning into bare icons - and Export stays at the far right, past
+          More and the docked search (Neil, 12/02/2026). */}
+      <ControlBar keepWords style={{ ...card, padding: '8px 10px' }} trailing={showControls ? (
+          <ExportMenu disabled={searching ? !linesExport : !shown} items={searching ? [
+            { key: 'excel', label: 'Excel', hint: 'Every line, columns as on screen, live totals', onPick: () => exportLines('excel'), busy: linesBusy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportLines('csv'), busy: linesBusy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportLines('pdf'), busy: linesBusy === 'pdf' },
+            { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, lines attached', Icon: Mail, onPick: () => setSending('email') },
+            { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
+          ] : [
+            { key: 'excel', label: 'Excel', hint: 'Totals in bold, columns fitted, live formulas', onPick: () => shown && exportExcel(shown), busy: xlsxBusy },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => shown && downloadCsv(csvFileName(shown, entities), csvRows(shown, entities)) },
+            { key: 'pdf', label: 'PDF', hint: 'Laid out like a page of a package', onPick: () => shown && exportPdf(shown), busy: pdfBusy },
+            { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, statement attached', Icon: Mail, onPick: () => setSending('email') },
+            { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
+            { key: 'share', group: 'send', label: 'Share With a Teammate...', hint: 'Memorized for the team, with a bell notice', Icon: Share2, onPick: () => setSending('share') },
+          ]} />
+        ) : null}>
         {(!headerSearch || full) && <div style={{ position: 'relative', flex: isPhone ? '1 1 100%' : '1 1 240px', minWidth: 0, maxWidth: isPhone ? 'none' : 460 }}>
           {waiting
             ? <Loader2 size={14} className="spin" aria-label="Searching" style={{ position: 'absolute', left: 9, top: 8, color: 'var(--wk-brand-ink, #2b45e1)' }} />
@@ -896,23 +935,12 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             showHistoricalAccounts={!!prefs.showHistoricalAccounts} onShowHistoricalAccounts={(v) => setPrefs({ showHistoricalAccounts: v })}
             {...(unpaged ? {} : { pageSize: custom.pageSize, onPageSize: custom.onPageSize })}
             {...(shown?.activeKnown ? { showInactiveAccounts: custom.showInactiveAccounts, onShowInactiveAccounts: custom.onShowInactiveAccounts } : {})}
-            flux={config.report === 'flux' ? { fluxPct: config.fluxPct, fluxAmount: config.fluxAmount } : null} onFlux={(p) => patch(p)} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={searching ? !linesExport : !shown} items={searching ? [
-            { key: 'excel', label: 'Excel', hint: 'Every line, columns as on screen, live totals', onPick: () => exportLines('excel'), busy: linesBusy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportLines('csv'), busy: linesBusy === 'csv' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportLines('pdf'), busy: linesBusy === 'pdf' },
-            { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, lines attached', Icon: Mail, onPick: () => setSending('email') },
-            { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
-          ] : [
-            { key: 'excel', label: 'Excel', hint: 'Totals in bold, columns fitted, live formulas', onPick: () => shown && exportExcel(shown), busy: xlsxBusy },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => shown && downloadCsv(csvFileName(shown, entities), csvRows(shown, entities)) },
-            { key: 'pdf', label: 'PDF', hint: 'Laid out like a page of a package', onPick: () => shown && exportPdf(shown), busy: pdfBusy },
-            { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, statement attached', Icon: Mail, onPick: () => setSending('email') },
-            { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
-            { key: 'share', group: 'send', label: 'Share With a Teammate...', hint: 'Memorized for the team, with a bell notice', Icon: Share2, onPick: () => setSending('share') },
-          ]} />
+            flux={config.report === 'flux' ? { fluxPct: config.fluxPct, fluxAmount: config.fluxAmount } : null} onFlux={(p) => patch(p)}>
+            {config.report === 'cash-position' && (
+              <Toggle checked={hideZero} onChange={(v) => setPrefs({ hideZeroCash: !!v })} label="Hide Accounts at Zero"
+                hint="Accounts with a 0.00 balance fold away. The total and the line above the report still count every account." />
+            )}
+          </CustomizeButton>
           </BarMore>
           <BarMore level={1}>
           <button type="button" onClick={() => setFull((v) => !v)} aria-pressed={full} aria-label={full ? 'Back to window size' : 'Fill the screen'} title={full ? 'Back to window size' : 'Fill the screen'}
@@ -1037,16 +1065,15 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             </div>
           )}
 
-          {/* Notes about what is NOT on screen (a General Ledger over 25 accounts shows balances only) sit above the table, not under the pager. */}
-          {(shown.notes || []).length > 0 && (
-            <div role="note" style={{ display: 'grid', gap: 4, margin: '0 2px 8px', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--warn-bg, #fefce8)', fontSize: 12, color: 'var(--text-primary)' }}>
-              {shown.notes.map((n) => <div key={n} style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}><Info size={13} style={{ flexShrink: 0, marginTop: 1, color: 'var(--warn-fg, #a16207)' }} aria-hidden="true" />{n}</div>)}
-            </div>
-          )}
+          {/* What to know before reading the figures (a General Ledger over 25
+              accounts shows balances only): quiet lines above the table, the
+              explanation behind Why, a real warning in yellow with its icon. */}
+          <ReportNotes notes={shown.notes} />
           <div className={`acct-report-wrap${full ? '' : ' acct-scroll-box'}`} data-testid="report-box" style={{ opacity: loading ? 0.6 : 1, ...(full ? { maxHeight: 'calc(100vh - 190px)' } : {}) }} onCopy={copyRaw}>
             {/* Oct 23 (Viral, item 10): the whole heading block - names and filter
                 boxes - pins to the top of the box (acct-sticky-head, style.css). */}
-            <table className={`acct-report acct-sticky-head${shown.glLabel ? ' acct-gl' : ''}${shown.taxForm ? ' acct-tax' : ''}`} style={{ '--acct-row-py': DENSITIES.find((d) => d.key === density)?.py || '5px' }}>
+            <table ref={setTableEl} className={`acct-report acct-rpt acct-sticky-head${shown.glLabel ? ' acct-gl' : ''}${shown.taxForm ? ' acct-tax' : ''}${shown.flux ? ' acct-flux' : ''}`}
+              style={{ '--acct-row-py': DENSITIES.find((d) => d.key === density)?.py || '5px', ...(shown.flux ? { '--acct-flux-note-w': `${widths.width('note') || FLUX_NOTE_W}px`, '--acct-flux-flag-w': `${widths.width('flag') || FLUX_FLAG_W}px` } : {}) }}>
               <colgroup>
                 {headCols.map((c) => <col key={c.key} style={widths.width(c.key) ? { width: widths.width(c.key), minWidth: widths.width(c.key) } : undefined} />)}
               </colgroup>
@@ -1108,8 +1135,10 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
                     onToggle={() => toggleSection(foldKey)} onDrill={drillLatest} onEntry={(row) => row.entryId && setEntry({ id: row.entryId, no: row.entryNo || row.values?.[0] || '' })}
                     note={shown.flux ? noteProps : null} />;
                 })}
+                {/* The bottom line stays at the foot of the box while the rows scroll (Net Income, a Total). */}
                 {paged.pinned.map((r, i) => (
-                  <StatementRow key={`pinned-${r.kind}-${r.label}-${i}`} row={r} columns={shown.columns} open width={widths.width} widthSig={widthSig} onToggle={() => {}} onDrill={drillLatest} note={null} />
+                  <StatementRow key={`pinned-${r.kind}-${r.label}-${i}`} row={r} columns={shown.columns} open width={widths.width} widthSig={widthSig} onToggle={() => {}} onDrill={drillLatest} note={null}
+                    pin={i === paged.pinned.findIndex((x) => x.kind === 'grand')} />
                 ))}
               </tbody>
             </table>
@@ -1122,9 +1151,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
               <button type="button" onClick={() => { setColFilters({}); setPicks({}); }} style={{ border: 'none', background: 'none', font: 'inherit', fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>Clear Column Filters</button>
             </div>
           )}
-          <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>
-            Generated {formatDate(shown.generatedAt)} from the Nexus Accounting ledger. Click any underlined amount for the lines behind it{shown.glLabel ? ', an entry number for the whole entry' : ''}; click a section to fold it; drag the edge of a column heading to change its width (double-click fits it).
-          </div>
+          <ReportFoot generatedAt={shown.generatedAt} entries={!!shown.glLabel} />
         </div>
       )}
     </div>
@@ -1133,6 +1160,45 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
 
 // Copying cells puts raw numbers on the clipboard: "(3,418.07)" pastes into
 // Excel as -3418.07, a dash as 0 and "1,500.00" as 1500.00, so formulas work.
+// The lines over a report (reportModel.reportNote): a quiet line each, the
+// explanation opened in place from its link ("Why", "How Flags Work"), and a
+// real warning - figures that could not be read, lines not listed - in yellow
+// with its icon. No box, no stack of panels (Neil, 11/17/2026).
+function ReportNotes({ notes }) {
+  const [open, setOpen] = useState('');
+  const list = (notes || []).map(reportNote).filter((n) => n.text);
+  if (!list.length) return null;
+  return (
+    <div role="note" className="acct-notes">
+      {list.map((n) => (
+        <div key={n.text} className={n.warn ? 'acct-note-line acct-note-warn' : 'acct-note-line'}>
+          {n.warn && <WarnMark />}
+          <span>{n.text}</span>
+          {n.why && <> <button type="button" className="acct-note-why" aria-expanded={open === n.text} onClick={() => setOpen(open === n.text ? '' : n.text)}>{n.whyLabel}</button></>}
+          {n.why && open === n.text && <div className="acct-note-more">{n.why}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Under every report: when it was read. How to click, fold and resize is one
+// link away instead of a permanent sentence (12/09/2026).
+function ReportFoot({ generatedAt, entries }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="acct-report-foot">
+      Generated {formatDate(generatedAt)} from the Nexus Accounting ledger.{' '}
+      <button type="button" className="acct-note-why" aria-expanded={open} onClick={() => setOpen((v) => !v)}>How This Table Works</button>
+      {open && (
+        <div className="acct-note-more">
+          Click any underlined amount for the lines behind it{entries ? ', an entry number for the whole entry' : ''}; click a section to fold it; drag the edge of a column heading to change its width (double-click fits it).
+        </div>
+      )}
+    </div>
+  );
+}
+
 function copyRaw(e) {
   const text = String(window.getSelection?.() || '');
   if (!text.trim()) return;
@@ -1173,10 +1239,10 @@ function plainError(text) {
 // comparison on purpose: toggle and entry only call state setters, and drill
 // goes through ReportsTab's always-current wrapper.
 const sameRow = (a, b) => a.row === b.row && a.columns === b.columns && a.open === b.open && a.note === b.note
-  && a.widthSig === b.widthSig && !a.onEntry === !b.onEntry;
+  && a.widthSig === b.widthSig && !a.onEntry === !b.onEntry && !a.pin === !b.pin;
 const StatementRow = memo(StatementRowView, sameRow);
 
-function StatementRowView({ row, columns, open, width = () => undefined, onToggle, onDrill, onEntry = null, note = null }) {
+function StatementRowView({ row, columns, open, width = () => undefined, onToggle, onDrill, onEntry = null, note = null, pin = false }) {
   const Chevron = open ? ChevronDown : ChevronRight;
   const variance = columns.findIndex((c) => c.type === 'variance');
   const labelW = width('__label');
@@ -1197,7 +1263,7 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
       return <ReviewCell key={c.key} row={row} value={v} note={note} />;
     }
     if (c.type === 'text' && c.key === 'flag' && v) {
-      return <td key={c.key}><span className={`acct-chip ${REVIEW_CHIP[v] || 'acct-chip-muted'}`}>{v}</span></td>;
+      return <td key={c.key}><span className={`acct-review ${REVIEW_WORD[v] || 'acct-review-muted'}`}>{v}</span></td>;
     }
     if (c.type === 'text' && c.key === 'entry' && row.kind === 'line' && row.entryId && onEntry && v) {
       return (
@@ -1210,15 +1276,19 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
     if (c.type === 'pct') return <td key={c.key} className="acct-num" style={{ ...numCap, color: tint(values[variance]) }}><Figure text={v || '-'} /></td>;
     if (row.kind === 'margin') return <td key={c.key} className="acct-num" style={{ ...numCap, ...(c.emphasis ? EMPHASIS : {}), color: tint(v) }}><Figure text={cellText(row, c, v) || '-'} /></td>;
     if (v === '' || v == null) return <td key={c.key} className="acct-num" style={w ? numCap : undefined} />;
-    if (c.type === 'variance') return <td key={c.key} className="acct-num" style={{ ...numCap, color: tint(v) }}><Amount value={v} zero="dash" /></td>;
+    // A zero steps back (12/09/2026): a pale dash with no underline, so the
+    // real amounts of a statement with many columns are the ones that show.
+    // It still opens its lines.
+    const zero = typeof v === 'number' && Math.abs(v) < 0.005 && row.kind !== 'line';
+    if (c.type === 'variance') return <td key={c.key} className={zero ? 'acct-num acct-zero' : 'acct-num'} style={{ ...numCap, color: tint(v) }}><Amount value={v} zero="dash" /></td>;
     // A zero is a dash on the statement; a ledger line leaves its empty side blank.
     const figure = <Amount value={v} zero={row.kind === 'line' ? 'blank' : 'dash'} />;
-    const look = row.tone ? { color: v >= 0 ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)' } : c.key === 'other' && columns.length > 2 ? { color: 'var(--text-secondary)' } : row.kind === 'account' && v < 0 && columns.length === 2 && columns[1].type === 'date' ? { color: 'var(--bad-fg, #dc2626)' } : undefined;
+    const look = zero ? undefined : row.tone ? { color: v >= 0 ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)' } : c.key === 'other' && columns.length > 2 ? { color: 'var(--text-secondary)' } : row.kind === 'account' && v < 0 && columns.length === 2 && columns[1].type === 'date' ? { color: 'var(--bad-fg, #dc2626)' } : undefined;
     const style = c.emphasis ? { ...numCap, ...EMPHASIS, ...look } : { ...numCap, ...look };
     const drill = row.drills?.[i] || c.drill;
     const drills = drill && !row.noDrill && DRILL_KINDS.has(row.kind) && (row.kind !== 'section' || !row.values.every((x) => typeof x !== 'number'));
     return (
-      <td key={c.key} className="acct-num" style={style}>
+      <td key={c.key} className={zero ? 'acct-num acct-zero' : 'acct-num'} style={style}>
         {drills
           ? <button type="button" className="acct-drill" title={row.code ? 'See the lines behind this amount' : 'See every line behind this total'} onClick={(e) => { e.stopPropagation(); onDrill(row, { ...c, drill }); }}>{figure}</button>
           : figure}
@@ -1230,7 +1300,7 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
     // A heading folds what is under it; one with nothing under it has no arrow (item 20).
     const folds = row.kind === 'group' || row.count > 0;
     return (
-      <tr className={row.kind === 'group' ? 'acct-section acct-group' : 'acct-section'} onClick={folds ? onToggle : undefined} title={folds ? (open ? 'Click to fold' : 'Click to open') : undefined}>
+      <tr className={`acct-section${row.kind === 'group' ? ' acct-group' : ''}${open && folds ? ' acct-open' : ''}`} onClick={folds ? onToggle : undefined} title={folds ? (open ? 'Click to fold' : 'Click to open') : undefined}>
         <td className="acct-label" style={labelStyle} title={row.label}>
           {folds && (
             <button type="button" className="acct-fold" aria-expanded={open} aria-label={`${open ? 'Fold' : 'Open'} ${row.label}`} onClick={(e) => { e.stopPropagation(); onToggle(); }}>
@@ -1265,7 +1335,7 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
     );
   }
   return (
-    <tr className={row.kind === 'grand' ? 'acct-grand' : row.kind === 'subtotal' || row.kind === 'margin' ? 'acct-subtotal' : undefined} style={row.kind === 'warn' ? { color: 'var(--bad-fg, #dc2626)' } : undefined}>
+    <tr className={row.kind === 'grand' ? `acct-grand${pin ? ' acct-pin-bottom' : ''}` : row.kind === 'subtotal' || row.kind === 'margin' ? 'acct-subtotal' : undefined} style={row.kind === 'warn' ? { color: 'var(--bad-fg, #dc2626)' } : undefined}>
       <td className={`acct-label${row.section && row.kind === 'subtotal' ? ' acct-indent' : ''}`} style={labelStyle}>{row.label}</td>
       {cells}
     </tr>
@@ -1277,7 +1347,12 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
 // the reviewer's turn), Reviewed (signed off - quiet). The check mark marks it
 // Reviewed, the arrow reopens it; only an editor sees them.
 // Oct 22 (Charmi): the signed-off state reads Reviewed, not Closed.
-const REVIEW_CHIP = { Open: 'acct-chip-warn', Answered: 'acct-chip-info', Reviewed: 'acct-chip-muted' };
+// 12/09/2026 (Neil, the readability pass): the state is a plain colored word
+// in the row's own line - no pill, and no wash across the row (three row
+// colors with the banding). Review and Explanation stay at the right edge.
+const REVIEW_WORD = { Open: 'acct-review-open', Answered: 'acct-review-answered', Reviewed: 'acct-review-muted' };
+const FLUX_NOTE_W = 260;   // the pinned Explanation column, until it is dragged
+const FLUX_FLAG_W = 112;   // the pinned Review column
 const REVIEW_HINT = { Open: 'Over the flux thresholds - needs an explanation', Answered: 'Explained - waiting for the reviewer to mark it Reviewed', Reviewed: 'The variance is explained and a reviewer signed it off' };
 function ReviewCell({ row, value, note }) {
   const busy = note.busy === row.code;
@@ -1288,7 +1363,7 @@ function ReviewCell({ row, value, note }) {
   return (
     <td style={{ whiteSpace: 'nowrap' }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-        {value ? <span className={`acct-chip ${REVIEW_CHIP[value] || 'acct-chip-muted'}`} title={`${REVIEW_HINT[value] || ''}${by}`}>{value}</span> : null}
+        {value ? <span className={`acct-review ${REVIEW_WORD[value] || 'acct-review-muted'}`} title={`${REVIEW_HINT[value] || ''}${by}`}>{value}</span> : null}
         {note.canEdit && (closed
           ? <button type="button" style={iconBtn} disabled={busy} onClick={() => note.onReview(row.code, false)} aria-label={`Reopen the review of ${name}`} title="Reopen the review"><RotateCcw size={13} /></button>
           : (value || row.flag) && <button type="button" style={iconBtn} disabled={busy} onClick={() => note.onReview(row.code, true)} aria-label={`Mark ${name} Reviewed`} title="Mark Reviewed - the variance is explained"><Check size={13} /></button>)}

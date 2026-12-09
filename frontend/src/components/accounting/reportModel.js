@@ -340,6 +340,74 @@ export function priorPeriod(from, to) {
   const pt = new Date(f.getTime() - 86_400_000);
   return [iso(new Date(pt.getTime() - (days - 1) * 86_400_000)), iso(pt)];
 }
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/**
+ * A period as a column heading names it (Neil, 12/09/2026, the readability
+ * pass: a comparison column headed "01/01/2025 - 12/08/2025" had to be read
+ * and subtracted to be understood, and This Month vs. Last Month set eight
+ * days of December beside all of November without saying so). Returns
+ * { label, kind, part, days }:
+ *   a whole month            "Nov 2026"                  kind month
+ *   a month still running    "Dec 2026, 8 of 31 Days"    kind month, part
+ *   a whole quarter / year   "Q3 2026" / "2025"          kind quarter / year
+ *   one still running        "Q4 2026 to Date" / "2026 Year to Date"   part
+ *   whole months             "Jan - Jun 2026"            kind months
+ *   anything else            the dates                   kind range
+ * `part` = the period is not all in yet (it runs past today, or stops inside
+ * its month), so a whole period beside it says ", Full Month". Only the
+ * heading is named: every figure and what it drills into are untouched, and
+ * the dates stay in the line under the title.
+ */
+export function periodName(from, to, now = new Date()) {
+  const f = parse(from);
+  const t = parse(to);
+  const today = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+  const days = Math.max(1, Math.round((t - f) / 86_400_000) + 1);
+  const range = { label: `${formatDate(from)} - ${formatDate(to)}`, kind: 'range', part: false, days };
+  if (!isMonthStart(from) || to < from) return range;
+  // What is in so far: through the period's own end, or through today while it runs.
+  const running = to >= today && from <= today;
+  const end = running ? parse(today) : t;
+  const sameYear = f.getFullYear() === t.getFullYear();
+  const y = f.getFullYear();
+  if (sameYear && f.getMonth() === t.getMonth()) {
+    const name = `${MONTH_SHORT[f.getMonth()]} ${y}`;
+    const all = endOfMonth(y, f.getMonth()).getDate();
+    if (from > today || end.getDate() >= all) return { label: name, kind: 'month', part: false, days };
+    return { label: `${name}, ${end.getDate()} of ${all} Days`, kind: 'month', part: true, days: end.getDate() };
+  }
+  if (!isMonthEnd(to) && !running) return range;
+  const whole = isMonthEnd(to) && (!running || to === today);
+  const q = Math.floor(f.getMonth() / 3);
+  if (sameYear && f.getMonth() === q * 3 && Math.floor(t.getMonth() / 3) === q && (running || t.getMonth() === q * 3 + 2)) {
+    return whole && t.getMonth() === q * 3 + 2 ? { label: `Q${q + 1} ${y}`, kind: 'quarter', part: false, days } : { label: `Q${q + 1} ${y} to Date`, kind: 'quarter', part: true, days };
+  }
+  if (sameYear && f.getMonth() === 0 && (running || t.getMonth() === 11)) {
+    return whole && t.getMonth() === 11 ? { label: String(y), kind: 'year', part: false, days } : { label: `${y} Year to Date`, kind: 'year', part: true, days };
+  }
+  if (!whole) return range;
+  return { label: sameYear ? `${MONTH_SHORT[f.getMonth()]} - ${MONTH_SHORT[t.getMonth()]} ${y}` : `${MONTH_SHORT[f.getMonth()]} ${y} - ${MONTH_SHORT[t.getMonth()]} ${t.getFullYear()}`, kind: 'months', part: false, days };
+}
+const FULL_WORD = { month: 'Full Month', quarter: 'Full Quarter', year: 'Full Year' };
+/**
+ * The two headings of a comparison, [current, other]: each period by its
+ * name, and the other side saying what it is beside the current one - the
+ * same days a year back ("2025 Same Days"), a whole period beside one still
+ * running ("Nov 2026, Full Month"), or the run of days before ("Prior 342
+ * Days"). `mode` = prior_year | prior_period.
+ */
+export function compareNames(range, prior, mode, now = new Date()) {
+  const cur = periodName(range.from, range.to, now);
+  const was = periodName(prior.from, prior.to, now);
+  let other = was.label;
+  if (was.kind === 'range') {
+    const sameDays = mode === 'prior_year' && prior.from === yearBack(range.from) && prior.to === yearBack(range.to);
+    if (sameDays && cur.kind === 'year') other = `${prior.from.slice(0, 4)} Same Days`;
+    else if (sameDays && cur.kind === 'quarter') other = `Q${Math.floor(parse(prior.from).getMonth() / 3) + 1} ${prior.from.slice(0, 4)} Same Days`;
+    else if (mode !== 'prior_year') other = `Prior ${was.days.toLocaleString('en-US')} ${was.days === 1 ? 'Day' : 'Days'}`;
+  } else if (cur.part && !was.part && FULL_WORD[was.kind]) other = `${was.label}, ${FULL_WORD[was.kind]}`;
+  return [cur.label, other];
+}
 /** 'YYYY-MM-01' for every month from `from` through `to` - the by-month bucket keys. */
 export function monthKeys(from, to) {
   const out = [];
@@ -705,7 +773,7 @@ async function readBudget(api, config, actualSections = []) {
     }
   } catch { /* no Intacct budget yet: the one saved in Nexus below */ }
   if (!location) {
-    return { label: 'Budget (Nexus)', sections: asSections('pnl', null), note: 'No Intacct budget for this selection yet, and a budget saved in Nexus is kept per entity - pick one entity to compare with it.' };
+    return { label: 'Budget (Nexus)', none: true, sections: asSections('pnl', null), note: 'No Intacct budget for this selection yet, and a budget saved in Nexus is kept per entity - pick one entity to compare with it.' };
   }
   let any = false;
   for (let y = Number(config.from.slice(0, 4)); y <= Number(config.to.slice(0, 4)); y += 1) {
@@ -719,7 +787,7 @@ async function readBudget(api, config, actualSections = []) {
       add(r.section, r.accountNo, r.title, v);
     }));
   }
-  return { label: 'Budget (Nexus)', sections: asSections('pnl', bySection), note: any ? `Budget: saved in Nexus - no Intacct budget yet.${partial}` : 'No budget is saved for this entity and period yet (Accounting > Budget).' };
+  return { label: 'Budget (Nexus)', ...(any ? {} : { none: true }), sections: asSections('pnl', bySection), note: any ? `Budget: saved in Nexus - no Intacct budget yet.${partial}` : 'No budget is saved for this entity and period yet (Accounting > Budget).' };
 }
 
 // ── Reading the ledger ───────────────────────────────────────────────────────
@@ -744,15 +812,16 @@ async function readColumns(api, config, entities = []) {
   if (mode === 'budget' && !isBs) {
     const actual = await one(range, 'Actual', book, 'cur');
     const budget = await readBudget(api, config, actual.sections);
-    return { cols: [actual, { key: 'budget', label: budget.label, drill: null, sections: budget.sections }], derived: 'compare', mode: 'compare', otherLabel: budget.label, budgetNote: budget.note, varianceLabels: ['Variance $', 'Variance %'] };
+    return { cols: [actual, { key: 'budget', label: budget.label, drill: null, sections: budget.sections }], derived: 'compare', mode: 'compare', otherLabel: budget.label, budgetNote: budget.note, varianceLabels: ['Variance $', 'Variance %'], ...(budget.none ? { noOther: true } : {}) };
   }
   if (isCompare(mode)) {
     let prior;
     if (isBs) prior = { asof: mode === 'prior_year' ? yearBack(config.asof) : mode === 'year_end' ? lastYearEnd(config.asof) : priorMonthEnd(config.asof) };
     else if (mode === 'prior_year') prior = { from: yearBack(config.from), to: yearBack(config.to) };
     else { const [from, to] = priorPeriod(config.from, config.to); prior = { from, to }; }
-    const current = isBs ? rangeText(range) : config.preset === 'ytd' ? 'YTD Actual' : rangeText(range);
-    const cols = await Promise.all([one(range, current, book, 'cur'), one(prior, rangeText(prior), book, 'other')]);
+    // A balance sheet's two dates read well as they are; a period is named.
+    const [current, other] = isBs ? [rangeText(range), rangeText(prior)] : compareNames(range, prior, mode);
+    const cols = await Promise.all([one(range, current, book, 'cur'), one(prior, other, book, 'other')]);
     return { cols, derived: 'compare', mode: 'compare', otherLabel: rangeText(prior) };
   }
   if (mode === 'total') {
@@ -839,6 +908,29 @@ async function readColumns(api, config, entities = []) {
 }
 
 // ── Laying the statement out ─────────────────────────────────────────────────
+/**
+ * An income statement's rows with Gross Profit and Operating Income where a
+ * statement has them (Neil, 12/09/2026, the readability pass: both sat at the
+ * foot, two screens under the figures they sum): Gross Profit under the last
+ * line of Revenue and Cost of Sales, Operating Income under the last line of
+ * Operating Expenses. With none of those lines on the page (accounts picked
+ * from Other Income alone) the two lead the statement, still in order.
+ * Neither row carries a `section`, so folding a section never hides one.
+ */
+export function inStatementOrder(rows, gross, operating) {
+  const last = (keys) => rows.reduce((at, r, i) => (keys.includes(r.section) ? i : at), -1);
+  const g = last(['revenue', 'cogs']);
+  const o = last(['revenue', 'cogs', 'expense']);
+  if (o < 0) return [gross, operating, ...rows];
+  const out = [];
+  rows.forEach((r, i) => {
+    out.push(r);
+    if (i === g) out.push(gross);
+    if (i === o) { if (g < 0) out.push(gross); out.push(operating); }
+  });
+  return out;
+}
+
 function layout(config, read) {
   const { report } = config;
   const { cols, derived } = read;
@@ -846,6 +938,9 @@ function layout(config, read) {
   const sum = (list, at) => round2(list.reduce((s, x) => s + (x.values[at] || 0), 0));
   // A row's figures across every column on screen, from its figures in the data columns.
   const across = (v) => {
+    // Nothing to compare with (no budget for this selection): the variance
+    // stays blank - it used to repeat every actual amount, in green.
+    if (derived === 'compare' && read.noOther) return [v[0], '', '', ''];
     if (derived === 'compare') return [v[0], v[1], round2(v[0] - v[1]), pct(v[0], v[1])];
     if (derived === 'total') return [...v, round2(v.reduce((s, x) => s + x, 0))];
     return v;
@@ -858,7 +953,7 @@ function layout(config, read) {
   const wanted = config.accounts?.length ? new Set(config.accounts) : null;
   const pickable = [];
   const totals = {};
-  const rows = [];
+  let rows = [];
   let activeKnown = false;
   SECTIONS[report].forEach(([key, label]) => {
     const byAccount = new Map();
@@ -897,8 +992,7 @@ function layout(config, read) {
     const gross = vec((i) => t('revenue')[i] - t('cogs')[i]);
     const operating = vec((i) => gross[i] - t('expense')[i]);
     const net = vec((i) => operating[i] + t('other_income')[i] - t('other_expense')[i]);
-    rows.push({ kind: 'subtotal', label: 'Gross Profit', values: across(gross) });
-    rows.push({ kind: 'subtotal', label: 'Operating Income', values: across(operating) });
+    rows = inStatementOrder(rows, { kind: 'subtotal', label: 'Gross Profit', values: across(gross) }, { kind: 'subtotal', label: 'Operating Income', values: across(operating) });
     rows.push({ kind: 'grand', label: 'Net Income', tone: true, values: across(net) });
     // The margin is a share, never a sum: each column from its own net and income.
     const marginOf = (nv, iv) => (Math.abs(iv) < 0.005 ? Number.NaN : nv / iv);
@@ -913,7 +1007,7 @@ function layout(config, read) {
       { label: 'Net Income', value: money(across(net)[at]), amount: across(net)[at], tone: across(net)[at] >= 0 ? 'good' : 'bad' },
       { label: 'Net Margin', value: share(marginAcross[at]) || '-', tone: (marginAcross[at] || 0) >= 0 ? 'good' : 'bad' },
     ];
-    if (derived === 'compare') summary.push({ label: 'Net Change', value: [money(net[0] - net[1]), pct(net[0], net[1])].filter(Boolean).join(' · '), tone: net[0] - net[1] >= 0 ? 'good' : 'bad' });
+    if (derived === 'compare' && !read.noOther) summary.push({ label: 'Net Change', value: [money(net[0] - net[1]), pct(net[0], net[1])].filter(Boolean).join(' · '), tone: net[0] - net[1] >= 0 ? 'good' : 'bad' });
   }
   if (report === 'balance-sheet' && rows.length) {
     const le = vec((i) => t('liability')[i] + t('equity')[i]);
@@ -944,6 +1038,65 @@ function layout(config, read) {
  * summary: the figures above the statement. pickable: every account the
  *   statement could show, for the Accounts picker.
  */
+/**
+ * One line over a report (Neil, 12/09/2026, the readability pass: the notes
+ * were a yellow box, sometimes three, pushing the figures down, and most of
+ * the text explained how the report works rather than what is on it today).
+ * A note is a plain string - one quiet line - or
+ *   { text, why?, whyLabel?, warn? }
+ * `why` is the explanation, opened in place from a "Why" link (`whyLabel`
+ * names the link otherwise: "How Flags Work"); `warn` marks a real warning -
+ * figures that could not be read, lines that are not listed, a statement out
+ * of balance - which keeps its yellow and its icon. `reportNote` reads either.
+ */
+export const reportNote = (n) => (n && typeof n === 'object'
+  ? { text: String(n.text || ''), why: String(n.why || ''), whyLabel: n.whyLabel || 'Why', warn: !!n.warn }
+  : { text: String(n || ''), why: '', whyLabel: 'Why', warn: false });
+const warnNote = (text) => ({ text, warn: true });
+
+/**
+ * The line over a Trial Balance (the readability pass: it opened straight
+ * into the accounts, so "are the books in balance" was at the foot of a long
+ * list): the report's own Total row, said first. `debit` / `credit` are that
+ * row's figures - nothing is worked out twice.
+ */
+export function trialBalanceSummary(debit, credit) {
+  const diff = round2((Number(debit) || 0) - (Number(credit) || 0));
+  const even = Math.abs(diff) < 0.005;
+  return [
+    { label: 'Debits', value: money(debit), amount: round2(debit) },
+    { label: 'Credits', value: money(credit), amount: round2(credit) },
+    { label: 'Difference', value: even ? '0.00 - In Balance' : money(diff), tone: even ? 'good' : 'bad' },
+  ];
+}
+/**
+ * The line over Cash Position: the total, and how many of the accounts listed
+ * hold a balance (on 12/08/2026, 169 of 290 were at zero, some last used in
+ * 2019). Counted from the rows; the total is the report's own.
+ */
+export function cashPositionSummary(rows, total) {
+  const accounts = rows.filter((r) => r.kind === 'account');
+  const zero = accounts.filter((r) => Math.abs(Number(r.values[0]) || 0) < 0.005).length;
+  const n = (v) => v.toLocaleString('en-US');
+  return [
+    { label: 'Cash', value: money(total), amount: round2(total), tone: total >= 0 ? 'good' : 'bad' },
+    { label: 'Accounts With a Balance', value: n(accounts.length - zero) },
+    { label: 'At Zero', value: n(zero) },
+  ];
+}
+/**
+ * Cash Position without the accounts at zero (Customize > Hide Accounts at
+ * Zero, off by default). The total and the line over the report still count
+ * every account, and one line says how many are folded away.
+ */
+export function hideZeroCash(result, hide) {
+  if (!hide || result?.config?.report !== 'cash-position') return result;
+  const gone = result.rows.filter((r) => r.kind === 'account' && Math.abs(Number(r.values[0]) || 0) < 0.005).length;
+  if (!gone) return result;
+  const rows = result.rows.filter((r) => r.kind !== 'account' || Math.abs(Number(r.values[0]) || 0) >= 0.005);
+  return { ...result, rows, hiddenZero: gone, notes: [...(result.notes || []), `${gone.toLocaleString('en-US')} ${gone === 1 ? 'account' : 'accounts'} at zero hidden (Customize).`] };
+}
+
 export async function runReport(api, config, entities = []) {
   const def = { ...reportDef(config.report), period: periodOf(config) };
   const both = canBothBooks(config) && config.book === 'both';
@@ -955,7 +1108,7 @@ export async function runReport(api, config, entities = []) {
     const a = await cashPosition(api, config, config.asof, book);
     const rows = (a.accounts || []).map((x) => ({ kind: 'account', code: x.gl_code, title: x.account_name, values: [x.balance, x.last_activity ? formatDate(x.last_activity) : ''] }));
     rows.push({ kind: 'grand', label: `Total Cash as of ${formatDate(config.asof)}`, tone: true, values: [a.total, ''] });
-    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', columns: [{ key: 'balance', label: 'Balance', type: 'amount', drill: drillCur }, { key: 'last', label: 'Last Activity', type: 'date' }], rows, ...(a.note ? { notes: [a.note] } : {}) };
+    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', columns: [{ key: 'balance', label: 'Balance', type: 'amount', drill: drillCur }, { key: 'last', label: 'Last Activity', type: 'date' }], rows, summary: cashPositionSummary(rows, a.total), ...(a.note ? { notes: [a.note] } : {}) };
   }
 
   if (config.report === 'trial-balance' && def.period === 'asof') return { ...base, ...(await trialBalanceAsOf(api, config, book, both, drillCur)) };
@@ -981,7 +1134,7 @@ export async function runReport(api, config, entities = []) {
     const columns = ['Opening', 'Debit', 'Credit', 'Closing'].map((label, i) => ({ key: label.toLowerCase(), label: both && i === 3 ? 'Closing (Accrual)' : label, type: 'amount', drill: i === 0 ? opening : i === 3 ? closing : drillCur }));
     if (both) columns.push({ key: 'cash-closing', label: 'Closing (Cash)', type: 'amount', drill: { ...closing, book: 'cash' } });
     const activeKnown = (a.rows || []).some((r) => 'active' in r);
-    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown };
+    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary: trialBalanceSummary(a.totals.debit, a.totals.credit) };
   }
 
   if (config.report === 'general-ledger') return { ...base, ...(await generalLedger(api, config, book, drillCur)) };
@@ -1076,7 +1229,7 @@ async function trialBalanceAsOf(api, config, book, both, drillCur) {
   const total = (i) => round2(rows.reduce((s, r) => s + (r.values[i] || 0), 0));
   rows.push({ kind: 'grand', label: 'Total', values: columns.map((_c, i) => total(i)) });
   const activeKnown = [...(a.rows || []), ...(cash?.[0]?.rows || [])].some((r) => 'active' in r);
-  return { org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown };
+  return { org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary: trialBalanceSummary(total(0), total(1)) };
 }
 
 // ── The General Ledger ───────────────────────────────────────────────────────
@@ -1294,13 +1447,21 @@ async function generalLedger(api, config, book, drillCur) {
     if (lineCount === 0 && accounts.some((a) => Math.abs(a.debit || 0) >= 0.005 || Math.abs(a.credit || 0) >= 0.005)) lineCount = null;
   }
   const notes = [];
-  if (failed) notes.push(`${TOO_BIG} ${failed} of ${accounts.length} accounts could not list their lines in time; they show their balances only.`);
-  if (!detail && accounts.length) notes.push(`${accounts.length} accounts have activity - the lines are listed for up to ${GL_MAX_ACCOUNTS} accounts at a time. Pick the accounts to open under Accounts.`);
-  if (cut) notes.push(`${cut.toLocaleString('en-US')} more lines were not listed (${GL_MAX_LINES.toLocaleString('en-US')} per account at most). Narrow the period for the whole run.`);
+  if (failed) notes.push(warnNote(`${TOO_BIG} ${failed} of ${accounts.length} accounts could not list their lines in time; they show their balances only.`));
+  if (!detail && accounts.length) {
+    notes.push({
+      text: `${accounts.length.toLocaleString('en-US')} ${accounts.length === 1 ? 'account has' : 'accounts have'} activity. Pick up to ${GL_MAX_ACCOUNTS} under Accounts to list and count their lines.`,
+      why: `The lines are listed for up to ${GL_MAX_ACCOUNTS} accounts at a time, so a busy ledger opens with each account's opening balance, activity and closing balance only. Every figure still opens the lines behind it.`,
+    });
+  }
+  if (cut) notes.push(warnNote(`${cut.toLocaleString('en-US')} more lines were not listed (${GL_MAX_LINES.toLocaleString('en-US')} per account at most). Narrow the period for the whole run.`));
   if (narrowedHere) notes.push(`The lines were narrowed to the filters here, from the first ${GL_MAX_LINES.toLocaleString('en-US')} lines of each account the accounting service sent.`);
   // Oct 2 (Charmi): no Debits / Credits up top (the Total row has them).
-  const counted = lineCount == null ? 'Not counted' : `${lineCount.toLocaleString('en-US')}${countPartial ? '+' : ''}`;
-  if (lineCount == null) notes.push('The accounting service cannot count the lines for these filters yet; pick up to 25 accounts to list and count them.');
+  // Not counted yet: the line says what to do about it ("Lines Not counted"
+  // read as a fault), and the note above already says how when accounts are
+  // waiting to be picked.
+  const counted = lineCount == null ? 'Pick accounts to list their lines' : `${lineCount.toLocaleString('en-US')}${countPartial ? '+' : ''}`;
+  if (lineCount == null && (detail || !accounts.length)) notes.push(`The accounting service cannot count the lines for these filters yet; pick up to ${GL_MAX_ACCOUNTS} accounts to list and count them.`);
   const summary = [{ label: 'Lines', value: counted }];
   return { org: tb.org || '', generatedAt: tb.generated_at || '', mode: 'ledger', columns, rows, summary, pickable, notes, glLabel: 'Account', activeKnown, grouped };
 }
@@ -1488,9 +1649,9 @@ async function accountActivity(api, config, book, drillCur) {
     : [{ label: 'Net of Lines Shown', value: money(net), amount: net }, { label: 'Transactions', value: count }];
   const notes = [];
   if (!list.length) notes.push(`No transactions on this ${spec.noun} in the period${filtered ? ' with these filters' : ''}.`);
-  if (!known && list.length) notes.push(`The opening balance could not be read${tbError ? ` (${tbError})` : ''}, so the running balance is not shown.`);
+  if (!known && list.length) notes.push(warnNote(`The opening balance could not be read${tbError ? ` (${tbError})` : ''}, so the running balance is not shown.`));
   if (filtered && list.length) notes.push('Filters narrow the lines, so the running balance is not shown - it would leave out the lines filtered away. Clear the Filters for it.');
-  if (left > 0) notes.push(`The ${left.toLocaleString('en-US')} oldest lines were not listed (${ACTIVITY_MAX_LINES.toLocaleString('en-US')} at most)${running ? '; the running balance is counted back from the closing balance' : ''}. Narrow the period to list them all.`);
+  if (left > 0) notes.push(warnNote(`The ${left.toLocaleString('en-US')} oldest lines were not listed (${ACTIVITY_MAX_LINES.toLocaleString('en-US')} at most)${running ? '; the running balance is counted back from the closing balance' : ''}. Narrow the period to list them all.`));
   if (narrowedHere) notes.push(`The lines were narrowed to the filters here, from the first ${ACTIVITY_MAX_LINES.toLocaleString('en-US')} lines the accounting service sent.`);
   return { ...meta, rows, notes, summary, glLabel: 'Date', activity: { account, title } };
 }
@@ -1535,16 +1696,17 @@ async function fluxAnalysis(api, config, book) {
   const [a, b] = await Promise.all([fetchStatement(api, { ...config, report: 'pnl' }, range, book), fetchStatement(api, { ...config, report: 'pnl' }, prior, book)]);
   const rangeText = (r) => `${formatDate(r.from)} - ${formatDate(r.to)}`;
   const drillOf = (r) => ({ from: r.from, to: r.to, book });
+  const [curName, priorName] = compareNames(range, prior, activeColumns(config) === 'prior_year' ? 'prior_year' : 'prior_period');
   const columns = [
-    { key: 'cur', label: rangeText(range), type: 'amount', drill: drillOf(range) },
-    { key: 'prior', label: rangeText(prior), type: 'amount', drill: drillOf(prior) },
+    { key: 'cur', label: curName, type: 'amount', drill: drillOf(range) },
+    { key: 'prior', label: priorName, type: 'amount', drill: drillOf(prior) },
     { key: 'var', label: 'Variance $', type: 'variance' }, { key: 'pct', label: 'Variance %', type: 'pct' },
     // Oct 22 (Charmi: "what is Open / Closed for?"): the header explains itself.
     { key: 'flag', label: 'Review', type: 'text', hint: FLUX_REVIEW_HINT }, { key: 'note', label: 'Explanation', type: 'text' },
   ];
   const lines = fluxRows(a.sections, b.sections, config);
   const wanted = config.accounts?.length ? new Set(config.accounts) : null;
-  const rows = [];
+  let rows = [];
   const pickable = [];
   const totals = {};
   const vals = (c, p) => [c, p, round2(c - p), pct(c, p), '', ''];
@@ -1566,8 +1728,7 @@ async function fluxAnalysis(api, config, book) {
   };
   const [c, p] = [at(0), at(1)];
   if (rows.length) {
-    rows.push({ kind: 'subtotal', label: 'Gross Profit', values: vals(c.gross, p.gross) });
-    rows.push({ kind: 'subtotal', label: 'Operating Income', values: vals(c.operating, p.operating) });
+    rows = inStatementOrder(rows, { kind: 'subtotal', label: 'Gross Profit', values: vals(c.gross, p.gross) }, { kind: 'subtotal', label: 'Operating Income', values: vals(c.operating, p.operating) });
     rows.push({ kind: 'grand', label: 'Net Income', tone: true, values: vals(c.net, p.net) });
   }
   const flagged = rows.filter((r) => r.kind === 'account' && r.flag).length;
@@ -1577,8 +1738,23 @@ async function fluxAnalysis(api, config, book) {
     { label: 'Change', value: [money(c.net - p.net), pct(c.net, p.net)].filter(Boolean).join(' · '), tone: c.net - p.net >= 0 ? 'good' : 'bad' },
     { label: 'Review', value: `${flagged.toLocaleString('en-US')} Open` },
   ];
-  const notes = [`A line is flagged when its variance passes both ${config.fluxPct}% and ${money(config.fluxAmount)} (Customize changes the thresholds). A flagged line is Open until its Explanation is written (the pencil edits it, the trash removes it), then Answered; a reviewer marks it Reviewed with the check mark once the variance is explained. Removing an explanation reopens the line unless it was reviewed. Notes are kept for this entity set and period.`];
+  const notes = [fluxRuleNote(config, flagged)];
   return { org: a.org || '', generatedAt: a.generated_at || '', mode: 'compare', otherLabel: rangeText(prior), columns, rows, summary, pickable, notes, flux: { period: `${config.from}_${config.to}` } };
+}
+/**
+ * The one line over Flux Analysis: how many lines are over the thresholds and
+ * still open, with the rule itself behind How Flags Work (it was three lines
+ * above the table every time). `open` = the flagged lines with no explanation
+ * and no sign-off yet.
+ */
+export function fluxRuleNote(config, open) {
+  const limits = `${config.fluxPct}% and ${money(config.fluxAmount)}`;
+  return {
+    flux: true,
+    text: open ? `${open.toLocaleString('en-US')} ${open === 1 ? 'line is' : 'lines are'} over the thresholds (${limits}) and still open.` : `No line over the thresholds (${limits}) is still open.`,
+    whyLabel: 'How Flags Work',
+    why: `A line is flagged when its variance passes both ${limits} (Customize changes the thresholds). A flagged line is Open until its Explanation is written (the pencil edits it, the trash removes it), then Answered; a reviewer marks it Reviewed with the check mark once the variance is explained. Removing an explanation reopens the line unless it was reviewed. Notes are kept for this entity set and period.`,
+  };
 }
 const FLUX_FLAG_AT = 4;    // the Review column's index
 /** The review states of a flux line, in the order they are worked (Charmi,
@@ -1625,7 +1801,9 @@ export function withFluxNotes(result, notes) {
   });
   const n = (x) => x.toLocaleString('en-US');
   const summary = (result.summary || []).map((f) => (f.label === 'Review' ? { ...f, value: `${n(counts.open)} Open · ${n(counts.answered)} Answered · ${n(counts.closed)} Reviewed` } : f));
-  return { ...result, rows, summary, fluxCounts: counts };
+  // The line over the report counts what is still open, with the explanations in.
+  const notesOut = (result.notes || []).map((x) => (x?.flux ? fluxRuleNote(result.config, counts.open) : x));
+  return { ...result, rows, summary, notes: notesOut, fluxCounts: counts };
 }
 /**
  * What the Flux amount filter compares (Charmi, 10/15: "Filter to include
@@ -1795,8 +1973,12 @@ async function cashFlowReport(api, config) {
     { label: 'Financing', value: money(f.financing.total), amount: f.financing.total },
     { label: 'Ending Cash', value: money(f.endCash), amount: f.endCash },
   ];
-  const notes = [`Indirect method. The ending cash ties to Cash Position as of ${formatDate(config.to)}${cashEnd ? '' : ' (Cash Position could not be read - cash is the cash and bank accounts on the balance sheet)'}. Accounts are sorted into operating, investing and financing by type and title (v1).`];
-  if (Math.abs(f.unexplained) >= 0.005) notes.push('Not Explained by the Balance Sheet: cash moved by more (or less) than the balance sheet accounts did - an entity or book difference to look into.');
+  const notes = [{
+    text: `Indirect method. Ending cash ties to Cash Position as of ${formatDate(config.to)}.`,
+    why: 'Net income, plus depreciation and amortization, plus or minus what each balance sheet account moved over the period. Accounts are sorted into operating, investing and financing by type and title (v1).',
+  }];
+  if (!cashEnd) notes.push(warnNote('Cash Position could not be read - cash here is the cash and bank accounts on the balance sheet.'));
+  if (Math.abs(f.unexplained) >= 0.005) notes.push(warnNote('Not Explained by the Balance Sheet: cash moved by more (or less) than the balance sheet accounts did - an entity or book difference to look into.'));
   return { org: pnl?.org || '', generatedAt: pnl?.generated_at || '', mode: 'single', columns, rows, summary, notes, cashFlow: f };
 }
 

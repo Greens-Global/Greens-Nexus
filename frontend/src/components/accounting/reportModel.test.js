@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   MAX_DIM_COLUMNS, activeColumns, balanceAsOf, columnModes, columnsForPicks, csvRows, defaultConfig, fluxRows, isHistorical, presetRange, iso, reportFileName, resolveConfig, runReport, stepAsOf, stepRange, withAdjustments, withFluxNotes,
+  cashPositionSummary, compareNames, hideZeroCash, inStatementOrder, periodName, reportNote, trialBalanceSummary,
 } from './reportModel';
 
 // The logic behind Accounting -> Reports (Neil and Charmi, Sep 25): what a
@@ -447,8 +448,12 @@ describe('general ledger', () => {
     expect(a.searchAccountingLedger.mock.calls[0][0]).toMatchObject({ limit: 1, from: '2026-01-01', to: '2026-09-28' });
     expect(a.searchAccountingLedger.mock.calls[0][0].account).toBeUndefined();
     // Activity on the balances with no line counted is not "0 lines" (item 20).
-    expect(r.summary).toEqual([{ label: 'Lines', value: 'Not counted' }]);
-    expect(r.notes[0]).toMatch(/30 accounts have activity/);
+    // 12/09/2026: the line says what to do, and ONE quiet note says how (the
+    // "cannot count the lines" note no longer stacks under it).
+    expect(r.summary).toEqual([{ label: 'Lines', value: 'Pick accounts to list their lines' }]);
+    expect(r.notes).toHaveLength(1);
+    expect(reportNote(r.notes[0])).toMatchObject({ text: '30 accounts have activity. Pick up to 25 under Accounts to list and count their lines.', warn: false });
+    expect(reportNote(r.notes[0]).why).toMatch(/up to 25 accounts at a time/);
     // Picking accounts opens them.
     const r2 = await runReport(api(), resolveConfig({ ...defaultConfig(NOW), report: 'general-ledger', accounts: ['41101'] }, NOW));
     expect(r2.rows.filter((x) => x.kind === 'section').map((x) => x.label)).toEqual(['41101 Rental Income']);
@@ -594,5 +599,158 @@ describe('flux analysis (R8)', () => {
     expect(csvRows(noted).find((row) => row[1] === '41000').at(-1)).toBe('Two new tenants.');
     const yr = await runReport(fakeApi({ pnl: ({ from }) => answers[from] || stmt([]) }), { ...c, cols: 'prior_year' });
     expect(yr.rows.find((x) => x.code === '41000').values.slice(0, 3)).toEqual([12000, 9000, 3000]);
+  });
+});
+
+// The readability pass (Neil, 12/09/2026: "Build it all"). Nothing here
+// changes a figure: the same rows in the order a statement is read, columns
+// named for what they compare, and one line that says the answer first.
+describe('the readability pass', () => {
+  const DEC8 = new Date(2026, 11, 8);   // 12/08/2026
+  const full = () => ({
+    org: 'Greens Global', generated_at: '2026-12-08',
+    sections: [
+      { key: 'revenue', accounts: [{ account_no: '41000', title: 'Rental Income', amount: 1000 }] },
+      { key: 'cogs', accounts: [{ account_no: '51000', title: 'Cost of Sales', amount: 200 }] },
+      { key: 'expense', accounts: [{ account_no: '61000', title: 'Repairs', amount: 300 }] },
+      { key: 'other_income', accounts: [{ account_no: '81000', title: 'Interest Income', amount: 50 }] },
+      { key: 'other_expense', accounts: [{ account_no: '91000', title: 'Interest Expense', amount: 150 }] },
+    ],
+  });
+  const shape = (rows) => rows.map((r) => r.label || r.code);
+
+  it('puts Gross Profit under Cost of Sales and Operating Income under Operating Expenses, Net Income last', async () => {
+    const r = await runReport(fakeApi({ pnl: full }), resolveConfig(defaultConfig(DEC8), DEC8));
+    expect(shape(r.rows)).toEqual([
+      'Revenue', '41000', 'Cost of Sales', '51000', 'Gross Profit',
+      'Operating Expenses', '61000', 'Operating Income',
+      'Other Income', '81000', 'Other Expenses', '91000', 'Net Income', 'Net Profit Margin %',
+    ]);
+    // The same figures as before the move.
+    const total = (label) => r.rows.find((x) => x.label === label).values[0];
+    expect([total('Gross Profit'), total('Operating Income'), total('Net Income')]).toEqual([800, 500, 400]);
+    // Neither subtotal belongs to a section, so folding one never hides it.
+    expect(r.rows.filter((x) => x.kind === 'subtotal').every((x) => !x.section)).toBe(true);
+  });
+
+  it('keeps the subtotals in order when a section is not on the page', () => {
+    const g = { kind: 'subtotal', label: 'Gross Profit' };
+    const o = { kind: 'subtotal', label: 'Operating Income' };
+    const sec = (section) => [{ kind: 'section', section, label: section }, { kind: 'account', section, code: `${section}-1` }];
+    // No Cost of Sales: Gross Profit follows Revenue.
+    expect(shape(inStatementOrder([...sec('revenue'), ...sec('expense')], g, o))).toEqual(['revenue', 'revenue-1', 'Gross Profit', 'expense', 'expense-1', 'Operating Income']);
+    // No expenses: both follow Cost of Sales, Gross Profit first.
+    expect(shape(inStatementOrder([...sec('revenue'), ...sec('cogs'), ...sec('other_income')], g, o))).toEqual(['revenue', 'revenue-1', 'cogs', 'cogs-1', 'Gross Profit', 'Operating Income', 'other_income', 'other_income-1']);
+    // Expenses alone: both under them.
+    expect(shape(inStatementOrder([...sec('expense'), ...sec('other_expense')], g, o))).toEqual(['expense', 'expense-1', 'Gross Profit', 'Operating Income', 'other_expense', 'other_expense-1']);
+    // Nothing they sum is on the page: they lead, still in order.
+    expect(shape(inStatementOrder(sec('other_income'), g, o))).toEqual(['Gross Profit', 'Operating Income', 'other_income', 'other_income-1']);
+  });
+
+  it('names a period the way a person would say it', () => {
+    const name = (from, to) => periodName(from, to, DEC8).label;
+    expect(name('2026-11-01', '2026-11-30')).toBe('Nov 2026');
+    // This Month runs to the 31st; eight of its days are in. Month to Date says the same.
+    expect(name('2026-12-01', '2026-12-31')).toBe('Dec 2026, 8 of 31 Days');
+    expect(name('2026-12-01', '2026-12-08')).toBe('Dec 2026, 8 of 31 Days');
+    expect(name('2026-11-01', '2026-11-15')).toBe('Nov 2026, 15 of 30 Days');
+    expect(name('2027-01-01', '2027-01-31')).toBe('Jan 2027');
+    expect(name('2026-07-01', '2026-09-30')).toBe('Q3 2026');
+    expect(name('2026-10-01', '2026-12-31')).toBe('Q4 2026 to Date');
+    expect(name('2026-10-01', '2026-12-08')).toBe('Q4 2026 to Date');
+    expect(name('2025-01-01', '2025-12-31')).toBe('2025');
+    expect(name('2026-01-01', '2026-12-08')).toBe('2026 Year to Date');
+    expect(name('2026-01-01', '2026-12-31')).toBe('2026 Year to Date');
+    expect(name('2026-01-01', '2026-06-30')).toBe('Jan - Jun 2026');
+    expect(name('2025-11-01', '2026-01-31')).toBe('Nov 2025 - Jan 2026');
+    // Anything else keeps its dates.
+    expect(name('2026-11-10', '2026-11-20')).toBe('11/10/2026 - 11/20/2026');
+    expect(name('2025-01-01', '2025-12-08')).toBe('01/01/2025 - 12/08/2025');
+    expect(periodName('2026-12-01', '2026-12-31', DEC8)).toMatchObject({ kind: 'month', part: true, days: 8 });
+  });
+
+  it('heads a comparison with what is compared', () => {
+    const names = (range, prior, mode) => compareNames(range, prior, mode, DEC8);
+    // Eight days of December beside all of November now says so.
+    expect(names({ from: '2026-12-01', to: '2026-12-31' }, { from: '2026-11-01', to: '2026-11-30' }, 'prior_period')).toEqual(['Dec 2026, 8 of 31 Days', 'Nov 2026, Full Month']);
+    // Two whole months need no more words.
+    expect(names({ from: '2026-11-01', to: '2026-11-30' }, { from: '2026-10-01', to: '2026-10-31' }, 'prior_period')).toEqual(['Nov 2026', 'Oct 2026']);
+    expect(names({ from: '2026-01-01', to: '2026-12-08' }, { from: '2025-01-01', to: '2025-12-08' }, 'prior_year')).toEqual(['2026 Year to Date', '2025 Same Days']);
+    expect(names({ from: '2026-01-01', to: '2026-12-31' }, { from: '2025-01-01', to: '2025-12-31' }, 'prior_year')).toEqual(['2026 Year to Date', '2025, Full Year']);
+    // Year to Date against the period before is the 342 days before - the heading says that, not a year.
+    expect(names({ from: '2026-01-01', to: '2026-12-08' }, { from: '2025-01-24', to: '2025-12-31' }, 'prior_period')).toEqual(['2026 Year to Date', 'Prior 342 Days']);
+    expect(names({ from: '2026-12-01', to: '2026-12-08' }, { from: '2026-11-23', to: '2026-11-30' }, 'prior_period')).toEqual(['Dec 2026, 8 of 31 Days', 'Prior 8 Days']);
+    expect(names({ from: '2026-12-01', to: '2026-12-08' }, { from: '2025-12-01', to: '2025-12-08' }, 'prior_year')).toEqual(['Dec 2026, 8 of 31 Days', 'Dec 2025, 8 of 31 Days']);
+  });
+
+  it('names the columns of a comparison and keeps its dates in otherLabel and the drill', async () => {
+    // The heading reads the calendar: a range is "to date" only while it runs through today.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    try {
+      const r = await runReport(fakeApi({ pnl: full }), resolveConfig({ ...defaultConfig(NOW), cols: 'prior_year' }, NOW));
+      expect(r.columns.map((c) => c.label)).toEqual(['2026 Year to Date', '2025 Same Days', '$ Variance', '% Variance']);
+      expect(r.otherLabel).toBe('01/01/2025 - 09/28/2025');
+      expect(r.columns[1].drill).toEqual({ from: '2025-01-01', to: '2025-09-28', book: 'accrual' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('says whether the trial balance is in balance, from its own total row', () => {
+    expect(trialBalanceSummary(1500.25, 1500.25).map((f) => [f.label, f.value])).toEqual([['Debits', '1,500.25'], ['Credits', '1,500.25'], ['Difference', '0.00 - In Balance']]);
+    expect(trialBalanceSummary(1500.25, 1500).at(-1)).toMatchObject({ label: 'Difference', value: '0.25', tone: 'bad' });
+  });
+
+  it('opens Cash Position with the total and how many accounts hold a balance, and can fold the ones at zero', async () => {
+    const api = fakeApi();
+    api.getAccountingCashPosition = vi.fn(async () => ({ accounts: [
+      { gl_code: '10100', account_name: 'Operating', balance: 12.5, last_activity: '2026-09-20' },
+      { gl_code: '10200', account_name: 'Old Savings', balance: 0, last_activity: '2019-03-01' },
+      { gl_code: '10300', account_name: 'Reserve', balance: 100, last_activity: '' },
+    ], total: 112.5 }));
+    const r = await runReport(api, resolveConfig({ report: 'cash-position' }, NOW));
+    expect(r.summary.map((f) => [f.label, f.value])).toEqual([['Cash', '112.50'], ['Accounts With a Balance', '2'], ['At Zero', '1']]);
+    expect(cashPositionSummary(r.rows, 112.5)).toEqual(r.summary);
+    // Off by default: every account is listed.
+    expect(hideZeroCash(r, false)).toBe(r);
+    const folded = hideZeroCash(r, true);
+    expect(folded.rows.map((x) => x.code || x.kind)).toEqual(['10100', '10300', 'grand']);
+    // The total and the line above still count every account.
+    expect(folded.rows.at(-1).values[0]).toBe(112.5);
+    expect(folded.summary).toEqual(r.summary);
+    expect(folded.notes.map((n) => reportNote(n).text)).toContain('1 account at zero hidden (Customize).');
+    // Another report is left alone.
+    const pnl = await runReport(fakeApi({ pnl: full }), resolveConfig(defaultConfig(NOW), NOW));
+    expect(hideZeroCash(pnl, true)).toBe(pnl);
+  });
+
+  it('reads a note as a quiet line, a line with a Why, or a warning', () => {
+    expect(reportNote('3 inactive accounts hidden (Customize).')).toEqual({ text: '3 inactive accounts hidden (Customize).', why: '', whyLabel: 'Why', warn: false });
+    expect(reportNote({ text: 'A', why: 'B' })).toEqual({ text: 'A', why: 'B', whyLabel: 'Why', warn: false });
+    expect(reportNote({ text: 'Could not be read', warn: true }).warn).toBe(true);
+  });
+
+  it('says how many flux lines are still open in one line, the rule behind How Flags Work', async () => {
+    const answers = { '2026-09-01': stmt([{ account_no: '41000', title: 'Rent', amount: 12000 }, { account_no: '42000', title: 'Fees', amount: 9000 }]), '2026-08-01': stmt([{ account_no: '41000', title: 'Rent', amount: 10000 }, { account_no: '42000', title: 'Fees', amount: 1000 }]) };
+    const c = resolveConfig({ report: 'flux', preset: 'custom', from: '2026-09-01', to: '2026-09-30', fluxAmount: 1000 }, NOW);
+    const r = await runReport(fakeApi({ pnl: ({ from }) => answers[from] || stmt([]) }), c);
+    expect(r.columns.slice(0, 2).map((x) => x.label)).toEqual(['Sep 2026', 'Aug 2026']);
+    expect(r.notes).toHaveLength(1);
+    expect(reportNote(r.notes[0])).toMatchObject({ text: '2 lines are over the thresholds (10% and 1,000.00) and still open.', whyLabel: 'How Flags Work', warn: false });
+    expect(reportNote(r.notes[0]).why).toMatch(/^A line is flagged when its variance passes both 10% and 1,000\.00/);
+    // An explanation answers one; the line counts what is left.
+    const noted = withFluxNotes(r, { 41000: 'Two new tenants.' });
+    expect(reportNote(noted.notes[0]).text).toBe('1 line is over the thresholds (10% and 1,000.00) and still open.');
+    const done = withFluxNotes(r, { 41000: 'Two new tenants.', 42000: { note: 'One-time fee.', closed: true, closedBy: 'A' } });
+    expect(reportNote(done.notes[0]).text).toBe('No line over the thresholds (10% and 1,000.00) is still open.');
+  });
+
+  it('leaves the variance blank when there is no budget to compare with', async () => {
+    const api = { ...fakeApi({ pnl: full }), getAccountingReportBudget: vi.fn(async () => ({ available: false })), getAccountingBudget: vi.fn(async () => ({ source: 'none' })) };
+    const r = await runReport(api, resolveConfig({ ...defaultConfig(NOW), report: 'budget', entities: ['15000'] }, NOW));
+    const repairs = r.rows.find((x) => x.code === '61000');
+    expect(repairs.values).toEqual([300, '', '', '']);
+    expect(r.rows.find((x) => x.label === 'Net Income').values).toEqual([400, '', '', '']);
+    expect(r.notes.map((n) => reportNote(n).text)).toEqual(['No budget is saved for this entity and period yet (Accounting > Budget).']);
+    expect(r.summary.map((f) => f.label)).not.toContain('Net Change');
   });
 });
