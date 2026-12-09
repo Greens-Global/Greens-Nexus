@@ -147,8 +147,10 @@ function hbars(spec, W) {
   const max = Math.max(...rows.map((r) => r.value), 0) || 1;
   const valueW = Math.max(...rows.map((r) => tw(r.text, BODY, true))) + 12;
   // A name is read before its bar: it gets the room it needs, down to a bar 72 wide.
-  const st = stacked(W); const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
-  const labelW = st ? 0 : Math.min(Math.max(W * 0.5, W - valueW - 72), Math.max(...rows.map((r) => tw(r.label, BODY))) + 16);
+  const nameW = Math.max(...rows.map((r) => tw(r.label, BODY))) + 16; const besideW = Math.max(W * 0.5, W - valueW - 72);
+  // Stacked only where it is needed: a half-width figure on a computer keeps its names beside the bars when they fit.
+  const st = stacked(W) && nameW > besideW; const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
+  const labelW = st ? 0 : Math.min(besideW, nameW);
   const barW = Math.max(30, W - labelW - valueW);
   // Rows of different colors say what the colors are.
   const lg = legend(spec.legend || [], 0, 0, W);
@@ -193,8 +195,9 @@ function bridge(spec, W) {
     if (s.kind === 'total') { spans.push([0, s.value]); run = s.value; } else { spans.push([run, run + s.value]); run += s.value; }
   }
   const lo = Math.min(0, ...spans.flat()); const hi = Math.max(0, ...spans.flat());
-  const st = stacked(W); const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
-  const labelW = st ? 0 : Math.min(W * 0.4, Math.max(...steps.map((s) => tw(s.label, BODY, s.kind === 'total'))) + 16);
+  const nameW = Math.max(...steps.map((s) => tw(s.label, BODY, s.kind === 'total'))) + 16;
+  const st = stacked(W) && nameW > W * 0.4; const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
+  const labelW = st ? 0 : Math.min(W * 0.4, nameW);
   const valueW = Math.max(...steps.map((s) => tw(s.text, BODY, true))) + 12;
   const barW = Math.max(30, W - labelW - valueW);
   const X = (v) => labelW + ((v - lo) / (hi - lo || 1)) * barW;
@@ -453,8 +456,9 @@ function ranges(spec, W) {
 // rows: [{ label, down: { text, note, size } | null, up: {...} | null, tip }] - size is 0..1 of the widest swing.
 function tornado(spec, W) {
   const rows = spec.rows; const items = []; const hits = [];
-  const st = stacked(W); const dy = st ? NAME_LINE : 0;
-  const labelW = st ? 0 : Math.min(W * 0.3, Math.max(...rows.map((r) => tw(r.label, BODY, true))) + 16);
+  const nameW = Math.max(...rows.map((r) => tw(r.label, BODY, true))) + 16;
+  const st = stacked(W) && nameW > W * 0.3; const dy = st ? NAME_LINE : 0;
+  const labelW = st ? 0 : Math.min(W * 0.3, nameW);
   const figW = Math.max(...rows.flatMap((r) => [r.down, r.up]).filter(Boolean).map((e) => Math.max(tw(e.text, BODY, true), tw(e.note || '', META)))) + 12;
   const half = Math.max(30, (W - labelW - figW * 2) / 2);
   const mid = labelW + figW + half; const R = 34 + dy;
