@@ -17,9 +17,11 @@ What is here:
     fixed rows.
   - NO Cubby writes in this module. The rent push (leases/change-rents) is
     ops_cubby_push.py, behind the Operations "Push to Cubby" switch - OFF by
-    default (Visesh, Oct 20-21 2026). While it is off, staff enter each new
-    rent in Cubby by hand from the checklist export and mark the row Entered
-    in Cubby here.
+    default (Visesh, Oct 20-21 2026), Managers and above, production only.
+    While it is off, staff enter each new rent in Cubby by hand from the
+    checklist export, or import the Tenant rates file (tenant_rates_xlsx),
+    and mark the row Entered in Cubby here. What each row's status means and
+    how it is read back from Cubby: ops_revenue_reconcile.py.
   - notice letters (PDF) and a mail-merge export. Nexus never emails a
     tenant (CLAUDE.md); staff print or merge them.
 
@@ -41,9 +43,23 @@ OPEN_BATCH = ("draft", "approved", "notified")
 STATUSES = ("draft", "approved", "notified", "applied", "canceled")
 # What a batch may move to, and from where. Notice comes before Applied: the
 # tenant must have had the letter before the new rent can be live.
-# A change row is in Cubby once it is "entered" (staff typed it there by hand)
-# or "pushed" (sent through the API - only with the Push to Cubby switch on).
-IN_CUBBY = ("entered", "pushed")
+# A change row's statuses (ops_revenue_reconcile.py says what each means):
+CHANGE_STATUSES = ("pending", "held", "pushed", "confirmed", "mismatch", "unknown", "in_file", "entered",
+                   "failed", "removed")
+# What Nexus counts as in Cubby (the last increase, the checklist's "Entered
+# in Cubby"): typed there by hand, read back from Cubby, or sent and not read
+# back yet (never typed again on top of a push).
+IN_CUBBY = ("entered", "confirmed", "pushed")
+# What a batch needs, every row that is not removed, before it is Applied.
+DONE = ("confirmed", "entered")
+# Neil, 12/09/2026: Cubby sends the tenant's notice. Until Cubby confirms it
+# mails the notice for a change scheduled through the API or the import file,
+# Nexus still prints a letter for every row. Once Cubby confirms it, set this
+# True: the letters leave out the rows Cubby holds or was handed (confirmed,
+# in_file, pushed) - one notice, never two - and a push also holds a lease
+# whose Cubby notice date would give less notice than the strategy's days.
+CUBBY_SENDS_NOTICE = False
+CUBBY_NOTICE_ROWS = ("confirmed", "in_file", "pushed")
 NEXT = {
     "approved": ("draft",),
     "notified": ("approved",),
@@ -286,8 +302,10 @@ def preview(s: dict, rows: list[dict], asof: date) -> dict:
 
 MERGE_COLUMNS = ["Facility", "Tenant", "Unit", "Unit Type", "Current Rent", "New Rent", "Increase", "Increase %",
                  "Notice Date", "Effective Date", "Status in Nexus", "Entered in Cubby", "Cubby Link"]
-CHANGE_STATUS = {"pending": "Not Yet in Cubby", "pushed": "In Cubby", "entered": "Entered in Cubby",
-                 "failed": "Not Yet in Cubby", "removed": "Removed"}
+CHANGE_STATUS = {"pending": "Not Yet in Cubby", "held": "Held - Not Sent", "pushed": "Sent to Cubby",
+                 "confirmed": "Confirmed in Cubby", "mismatch": "Does Not Match Cubby",
+                 "unknown": "Not Sure It Landed", "in_file": "In the Import File",
+                 "entered": "Entered in Cubby", "failed": "Cubby Refused", "removed": "Removed"}
 
 
 def merge_rows(batch, changes) -> list[list]:
@@ -307,8 +325,18 @@ def merge_rows(batch, changes) -> list[list]:
     return out
 
 
+def letter_rows(changes, cubby_sends_notice: bool | None = None) -> list:
+    """The rows that get a printed letter: every row not removed - and, once
+    Cubby mails the notice itself (CUBBY_SENDS_NOTICE), not the rows Cubby
+    holds or was handed, so a tenant never gets two notices."""
+    sends = CUBBY_SENDS_NOTICE if cubby_sends_notice is None else cubby_sends_notice
+    skip = ("removed", *CUBBY_NOTICE_ROWS) if sends else ("removed",)
+    return [c for c in changes if c.status not in skip]
+
+
 def letters_pdf(batch, changes, today: date) -> bytes:
-    """One notice letter per tenant, ready to print and mail. No mailing
+    """One notice letter per tenant, ready to print and mail (pass
+    letter_rows). The date is Cubby's when Cubby has scheduled it. No mailing
     address: Nexus does not keep tenant contact details (cubby.py); staff
     address the envelope from Cubby."""
     from reportlab.lib.pagesizes import letter
@@ -363,6 +391,34 @@ def letters_pdf(batch, changes, today: date) -> bytes:
             y -= 0.22 * inch
         pdf.showPage()
     pdf.save()
+    return buf.getvalue()
+
+
+# Cubby's "Tenant rates" import (the sheet Cubby's own export gives back): the
+# names and their order are Cubby's, to the character - the lock and pencil
+# included. Cubby reads the lease id and the edited rate; the import has no
+# date column (Cubby uses the lease's ECRI plan and notice rules), so the
+# sync's read-back (ops_revenue_reconcile) is what confirms the date.
+TENANT_RATES_SHEET = "Tenant rates"
+TENANT_RATES_COLUMNS = ["Tenant name", "Unit", "Lease ID \U0001F512", "Current rate", "\U0001F58A Edit rate"]
+
+
+def tenant_rates_xlsx(changes) -> bytes:
+    """The Tenant rates import file for these change rows: rates in DOLLARS,
+    numbers with two decimals."""
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = TENANT_RATES_SHEET
+    ws.append(TENANT_RATES_COLUMNS)
+    for c in changes:
+        ws.append([c.tenant_name or "", c.unit_name or "", c.lease_id or "",
+                   round(int(c.current_cents or 0) / 100, 2), round(int(c.new_cents or 0) / 100, 2)])
+    for row in ws.iter_rows(min_row=2, min_col=4, max_col=5):
+        for cell in row:
+            cell.number_format = "0.00"
+    buf = io.BytesIO()
+    wb.save(buf)
     return buf.getvalue()
 
 

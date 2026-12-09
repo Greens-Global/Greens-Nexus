@@ -7940,12 +7940,18 @@ class OpsRevenueChange(Base):
     current_cents      = Column(Integer, default=0)
     street_cents       = Column(Integer, default=0)
     new_cents          = Column(Integer, default=0)
-    status             = Column(String, default="pending")    # pending | pushed | entered | failed | removed
+    # pending | held (nothing sent: the live check or the date floor stopped it)
+    # | pushed (sent, read-back not done yet; legacy API rows) | confirmed (Cubby
+    # holds what was sent) | mismatch | unknown (no answer: it may have landed)
+    # | in_file (in a Tenant rates import file) | entered (typed in Cubby by
+    # hand) | failed (Cubby refused) | removed. ops_revenue_reconcile.py.
+    status             = Column(String, default="pending")
     cubby_change_date  = Column(String, default="")           # the dates Cubby scheduled it for
     cubby_notice_date  = Column(String, default="")
     pushed_by          = Column(String, default="")
     pushed_at          = Column(String, default="")
     push_detail        = Column(String, default="")
+    checked_at         = Column(String, default="")           # UTC iso: Nexus last read this change back from Cubby
 
 
 class OpsRevenueAudit(Base):

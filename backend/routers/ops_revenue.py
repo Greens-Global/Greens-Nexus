@@ -5,13 +5,19 @@ Managers and above, or an Operations grant at Full - tighter than the rest of
 Operations (supervisors read the figures; only managers change rents).
 Pushing to Cubby is locked behind the Operations "Push to Cubby" switch
 (ops_cubby_push.py, OFF by default - Visesh, Oct 21 2026). While it is off the
-push route refuses (403) and staff enter each new rent in Cubby by hand, then
-mark the row Entered in Cubby here. With it on, a Manager and above (by tier,
-never a grant - Neil, 12/09/2026) pushes one row, or the whole batch in
-groups (Push the Whole Batch), every row audited.
-Nothing here emails a tenant (CLAUDE.md) and nothing runs on a timer.
+push route refuses (403) and staff enter each new rent in Cubby by hand, or
+import Cubby's Tenant rates file (Import File, Managers and above, any server),
+then mark the row Entered in Cubby here. With it on, a Manager and above (by
+tier, never a grant - Neil, 12/09/2026), on the production API only, pushes one
+row, or the whole batch in groups (Push the Whole Batch), every row audited:
+the lease is read live first, a row that must not go is HELD, and every send
+is read back from Cubby (confirmed / mismatch / unknown -
+ops_revenue_reconcile.py, which the 15-minute sync also runs). Check reads a
+row back without sending. Nothing here emails a tenant (CLAUDE.md), and
+nothing changes a batch's status by itself.
 """
 import asyncio
+import re
 import uuid
 from datetime import date
 from typing import List, Literal, Optional
@@ -25,6 +31,7 @@ import cubby
 import models
 import ops_cubby_push
 import ops_revenue as rev
+import ops_revenue_reconcile as recon
 from auth import get_current_user, require_level_or_module
 from database import get_db
 
@@ -236,11 +243,14 @@ def _audit(db, batch_id, actor, action, change_id="", **detail):
                                   action=action, detail=detail, created_at=rev.now_iso()))
 
 
-def _batch_out(db: Session, b, full: bool = False) -> dict:
+def _batch_out(db: Session, b, full: bool = False, user: dict | None = None) -> dict:
     changes = (db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id)
                .order_by(models.OpsRevenueChange.unit_name).all())
     live = [c for c in changes if c.status != "removed"]
     monthly = sum((c.new_cents or 0) - (c.current_cents or 0) for c in live)
+    counts: dict[str, int] = {}
+    for c in changes:
+        counts[c.status or "pending"] = counts.get(c.status or "pending", 0) + 1
     out = {
         "id": b.id, "facilityId": b.facility_id, "facility": b.facility_name, "strategyName": b.strategy_name,
         "strategy": b.strategy or {}, "scopeType": b.scope_type, "scopeLabel": b.scope_label,
@@ -250,8 +260,12 @@ def _batch_out(db: Session, b, full: bool = False) -> dict:
         "canceledBy": b.canceled_by, "canceledAt": b.canceled_at,
         "count": len(live), "monthlyIncrease": monthly, "annualIncrease": monthly * 12,
         "inCubby": sum(1 for c in live if c.status in rev.IN_CUBBY),
+        "done": sum(1 for c in live if c.status in rev.DONE),
+        "counts": counts,
     }
-    out.update(ops_cubby_push.status(db))   # pushOn / writeConfigured / pushReady (Oct 21 2026)
+    # pushOn / writeConfigured / pushHere / pushReady (Oct 21 2026), and mayPush for the person (12/09/2026)
+    out.update(ops_cubby_push.status(db, user))
+    out["mayPush"] = ops_cubby_push.may_push(user)
     if full:
         out["changes"] = [{
             "id": c.id, "leaseId": c.lease_id, "tenant": c.tenant_name, "unit": c.unit_name, "unitType": c.unit_type,
@@ -259,6 +273,7 @@ def _batch_out(db: Session, b, full: bool = False) -> dict:
             "street": c.street_cents, "newRent": c.new_cents, "increase": (c.new_cents or 0) - (c.current_cents or 0),
             "status": c.status, "cubbyChangeDate": c.cubby_change_date, "cubbyNoticeDate": c.cubby_notice_date,
             "pushedBy": c.pushed_by, "pushedAt": c.pushed_at, "pushDetail": c.push_detail,
+            "checkedAt": c.checked_at or "", "statusLabel": rev.CHANGE_STATUS.get(c.status, c.status),
             "url": cubby._tenant_url(c.customer_id),
         } for c in changes]
         audit = (db.query(models.OpsRevenueAudit).filter(models.OpsRevenueAudit.batch_id == b.id)
@@ -295,29 +310,31 @@ async def create_batch(body: PlanBody, user: dict = Depends(get_current_user), d
                 current_cents=r["rent"], street_cents=r["street"], new_cents=r["newRent"], status="pending"))
         _audit(db, b.id, user["email"], "created", tenants=len(ok), monthlyIncrease=out["totals"]["monthlyIncrease"])
         db.commit()
-        return _batch_out(db, b, full=True)
+        return _batch_out(db, b, full=True, user=user)
     return await asyncio.to_thread(_save)
 
 
 @router.get("/batches")
-def list_batches(facility_id: str = "", db: Session = Depends(get_db)):
+def list_batches(facility_id: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     q = db.query(models.OpsRevenueBatch)
     if facility_id:
         q = q.filter(models.OpsRevenueBatch.facility_id == facility_id)
-    return {"batches": [_batch_out(db, b) for b in q.order_by(models.OpsRevenueBatch.created_at.desc()).limit(200).all()]}
+    return {"batches": [_batch_out(db, b, user=user)
+                        for b in q.order_by(models.OpsRevenueBatch.created_at.desc()).limit(200).all()]}
 
 
 def _get_batch(db: Session, bid: str, lock: bool = False):
     q = db.query(models.OpsRevenueBatch).filter(models.OpsRevenueBatch.id == bid)
-    b = (q.with_for_update() if lock else q).first()
+    # populate_existing on a locked read: see what another request committed.
+    b = (q.with_for_update().populate_existing() if lock else q).first()
     if not b:
         raise HTTPException(status_code=404, detail="Batch not found")
     return b
 
 
 @router.get("/batches/{bid}")
-def get_batch(bid: str, db: Session = Depends(get_db)):
-    return _batch_out(db, _get_batch(db, bid), full=True)
+def get_batch(bid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _batch_out(db, _get_batch(db, bid), full=True, user=user)
 
 
 class StatusBody(BaseModel):
@@ -335,18 +352,20 @@ def set_status(bid: str, body: StatusBody, user: dict = Depends(get_current_user
     if body.status == "approved":
         if not live:
             raise HTTPException(status_code=409, detail="Every tenant was removed from this batch")
-        today = cubby._facility_today({"timeZone": cubby.DEFAULT_TZ})
+        today = recon.facility_today(recon.facility_zone(db, b.facility_id))
         days = int((b.strategy or {}).get("noticeDays") or rev.DEFAULT_NOTICE_DAYS)
         if rev._d(b.effective_date) < rev.earliest_effective(today, days):
             raise HTTPException(status_code=409, detail=(
                 f"The effective date no longer leaves {days} days of notice. Cancel this batch and build a new one "
                 f"with a later date."))
     if body.status == "applied":
-        missing = [c for c in live if c.status not in rev.IN_CUBBY]
+        # Applied only when Cubby holds every row: confirmed from Cubby's own
+        # copy, or typed there by hand (12/09/2026). Nothing sets it by itself.
+        missing = [c for c in live if c.status not in rev.DONE]
         if missing:
             raise HTTPException(status_code=409, detail=(
-                f"{len(missing)} change(s) are not marked Entered in Cubby yet. Enter each one in Cubby, "
-                f"then mark it Entered here."))
+                f"{len(missing)} change(s) are not in Cubby yet: each one must be confirmed from Cubby or marked "
+                f"Entered in Cubby before the batch is Applied."))
     stamp = rev.now_iso()
     b.status = body.status
     setattr(b, f"{body.status}_by", user["email"])
@@ -355,7 +374,7 @@ def set_status(bid: str, body: StatusBody, user: dict = Depends(get_current_user
         b.note = ((b.note or "") + f"\n{body.status.title()}: {body.note.strip()}").strip()
     _audit(db, b.id, user["email"], body.status, note=(body.note or "").strip())
     db.commit()
-    return _batch_out(db, b, full=True)
+    return _batch_out(db, b, full=True, user=user)
 
 
 def _get_change(db: Session, b, cid: str, lock: bool = False):
@@ -380,186 +399,479 @@ def remove_change(bid: str, cid: str, user: dict = Depends(get_current_user), db
     c.status = "removed"
     _audit(db, b.id, user["email"], "removed", change_id=c.id, unit=c.unit_name)
     db.commit()
-    return _batch_out(db, b, full=True)
+    return _batch_out(db, b, full=True, user=user)
 
 
 class PushBody(BaseModel):
-    use_cubby_date: bool = False   # accept Cubby's next possible date when it differs from the batch's
+    # Kept so an older screen's body still validates; ignored (Neil,
+    # 12/09/2026): Cubby's date is used whenever it is not earlier than the
+    # floor, and a row whose date is earlier is HELD - there is no prompt.
+    use_cubby_date: bool = False
 
 
 PUSH_ALL_MAX = 25   # tenants a request; the screen sends a big batch in groups of this size
+NO_LEASE = "Cubby has no lease for this unit, so nothing was sent. Enter the change in Cubby by hand."
+NOT_SENT_YET = "Nothing has been sent to Cubby for this change yet, so there is nothing to check."
+CHECK_FIRST = ("Nexus sent this change to Cubby and has not read it back yet. Press Check first, so it is never "
+               "entered twice.")
 
 
-def _date_message(when: str, b) -> str:
-    return (f"Cubby's next possible rent change date for this lease is {rev.us_date(when)}, not "
-            f"{rev.us_date(b.effective_date)}. Push anyway to use Cubby's date.")
+def _result(c_or_id, status: str, message: str = "") -> dict:
+    """One row's outcome, the shape every push / check answer uses."""
+    if isinstance(c_or_id, str):
+        return {"id": c_or_id, "status": status, "message": message, "cubbyDate": "", "cubbyNoticeDate": ""}
+    c = c_or_id
+    return {"id": c.id, "status": status, "message": message if message else (c.push_detail or ""),
+            "cubbyDate": c.cubby_change_date or "", "cubbyNoticeDate": c.cubby_notice_date or ""}
 
 
-def _push_one(db: Session, b, c, email: str, sched: dict | None, use_cubby_date: bool) -> dict:
-    """Schedule one tenant's new rent in Cubby from Cubby's own schedule for
-    the lease, record it and commit. {"id", "status": "pushed" | "failed" |
-    "date", "detail", ...}. "date" = Cubby's next possible date differs from
-    the batch's and the person has not accepted it: nothing is written.
-    Raises ops_cubby_push.PushOff when the switch went off."""
-    def fail(msg):
-        c.status, c.push_detail = "failed", msg[:500]
-        _audit(db, b.id, email, "push_failed", change_id=c.id, unit=c.unit_name, error=msg[:500])
-        db.commit()
-        return {"id": c.id, "status": "failed", "detail": msg}
-    if not sched or not sched.get("rentChangeDate"):
-        return fail("Cubby did not give a rent change date for this lease")
-    when, notice = sched["rentChangeDate"], sched.get("noticeDate") or ""
-    if when != b.effective_date and not use_cubby_date:
-        return {"id": c.id, "status": "date", "detail": _date_message(when, b), "cubbyDate": when,
-                "cubbyNoticeDate": notice}
-    try:
-        ops_cubby_push.change_rent(db, c.lease_id, c.new_cents, when, notice or rev.notice_date(
-            rev._d(when), int((b.strategy or {}).get("noticeDays") or rev.DEFAULT_NOTICE_DAYS)).isoformat())
-    except cubby.CubbyError as e:
-        return fail(f"Cubby refused the change: {e.message}")
-    c.status, c.push_detail = "pushed", ""
-    c.cubby_change_date, c.cubby_notice_date = when, notice
-    c.pushed_by, c.pushed_at = email, rev.now_iso()
-    _audit(db, b.id, email, "pushed", change_id=c.id, unit=c.unit_name, leaseId=c.lease_id,
-           fromCents=c.current_cents, toCents=c.new_cents, rentChangeDate=when, noticeDate=notice)
-    db.commit()
-    return {"id": c.id, "status": "pushed", "detail": ""}
-
-
-def _pushable(c) -> str:
-    """Why this change cannot be pushed, or "" when it can."""
-    if c.status in rev.IN_CUBBY:
-        return "This change is already in Cubby"
+def _why_not_pushable(c) -> str:
+    """Why this row is not sent (or re-read) by a push, or "" when it is."""
+    if c.status in recon.PUSHABLE or c.status == "unknown":
+        return ""
     if c.status == "removed":
         return "This tenant was removed from the batch"
-    if not c.lease_id:
-        return "Cubby has no lease for this unit. Enter the change in Cubby by hand."
-    return ""
+    if c.status == "entered":
+        return "This change was entered in Cubby by hand"
+    if c.status == "in_file":
+        return "This change is in a Tenant rates import file. Import the file in Cubby, or press Check."
+    if c.status == "confirmed":
+        return "This change is already confirmed in Cubby"
+    if c.status == "pushed":
+        return "This change was already sent to Cubby. Press Check to read it back - it is never sent twice."
+    if c.status == "mismatch":
+        return ("This change was already sent and does not match Cubby. Check it in Cubby, then mark it Entered "
+                "in Cubby - it is never sent twice.")
+    return f"A change that is {c.status} cannot be pushed"
+
+
+def _zone_today(db: Session, b):
+    zone = recon.facility_zone(db, b.facility_id)
+    return zone, recon.facility_today(zone)
+
+
+def _relock(db: Session, bid: str, cid: str, prev_status: str, prev_stamp: str, batch_ok=("approved", "notified")):
+    """(batch, row) re-read under their locks, or (batch, None) when the row
+    changed since it was looked at (another person, the sync) or the batch is
+    no longer open - then nothing may be written for it."""
+    b = _get_batch(db, bid, lock=True)
+    c = (db.query(models.OpsRevenueChange)
+         .filter(models.OpsRevenueChange.id == cid, models.OpsRevenueChange.batch_id == bid)
+         .with_for_update().populate_existing().first())
+    if c is None or (batch_ok and b.status not in batch_ok):
+        return b, None
+    ok = prev_status if isinstance(prev_status, tuple) else (prev_status,)
+    if c.status not in ok or (c.pushed_at or "") != (prev_stamp or ""):
+        return b, None
+    return b, c
+
+
+def _changed_meanwhile(cid: str, b) -> dict:
+    if b.status not in ("approved", "notified"):
+        return _result(cid, "skipped", f"The batch is {b.status.title()} now, so nothing was sent")
+    return _result(cid, "skipped", "Someone changed this row a moment ago, so nothing was sent. Look at it again.")
+
+
+def _hold(db: Session, b, c, email: str, words: str) -> dict:
+    c.status, c.push_detail = "held", words[:500]
+    recon.audit(db, b.id, email, "push_held", change_id=c.id, unit=c.unit_name, reason=words[:500])
+    return _result(c, "held", words)
+
+
+def _reread(db: Session, bid: str, ids: list, live: dict, email: str, action: str) -> dict:
+    """Read rows back from `live` (Cubby's leases, just read): unknown rows
+    reopen, confirm or flag; sent and in-file rows confirm or flag. Each row
+    re-locked and checked unchanged first. {id: result}."""
+    out = {}
+    for cid, prev, stamp in ids:
+        b, c = _relock(db, bid, cid, prev, stamp, batch_ok=None)
+        if c is None:
+            db.commit()
+            out[cid] = _result(cid, "skipped", "Someone changed this row a moment ago. Look at it again.")
+            continue
+        zone, today = _zone_today(db, b)
+        status, words, when, notice = recon.read_back(c, live.get(c.lease_id), recon.row_floor(b, c, today, zone),
+                                                      today, prev)
+        recon.record(c, status, words, when, notice, rev.now_iso())
+        recon.audit(db, b.id, email, action, change_id=c.id, unit=c.unit_name, was=prev, now=status, detail=words)
+        db.commit()
+        out[cid] = _result(c, status, words)
+    return out
+
+
+def _push_rows(db: Session, bid: str, ids: list, email: str) -> list:
+    """The one push: for each row - read Cubby's lease LIVE (one read for the
+    request), hold what must not go, take Cubby's next possible date and its
+    own notice date when they clear the floor, send ONE lease per call, then
+    read every sent lease back (one read) and record confirmed or mismatch.
+    No lock is held across a Cubby call: a row is claimed ("pushed", stamped)
+    under its lock and committed BEFORE its send, so a second request, a
+    crash or the sync can never send it again. A send with no answer is
+    "unknown" - read before anything else, never resent."""
+    b = _get_batch(db, bid, lock=True)
+    if b.status not in ("approved", "notified"):
+        raise HTTPException(status_code=409, detail="Approve the batch before pushing changes to Cubby")
+    facility_id = b.facility_id
+    rows = {c.id: c for c in db.query(models.OpsRevenueChange)
+            .filter(models.OpsRevenueChange.batch_id == bid, models.OpsRevenueChange.id.in_(ids))
+            .with_for_update().populate_existing().all()}
+    results: dict[str, dict] = {}
+    plan = []                                    # (id, status, pushed_at, lease id)
+    for i in ids:
+        c = rows.get(i)
+        why = "This change is not in this batch" if c is None else _why_not_pushable(c)
+        if why:
+            results[i] = _result(i, "skipped", why)
+        elif not c.lease_id:
+            results[i] = _hold(db, b, c, email, NO_LEASE)
+        else:
+            plan.append((c.id, c.status, c.pushed_at or "", c.lease_id))
+    db.commit()                                  # the locks go before Cubby is called
+    if plan:
+        try:
+            live = ops_cubby_push.read_leases(facility_id, [p[3] for p in plan])
+        except cubby.CubbyError as e:
+            raise HTTPException(status_code=424, detail=(
+                f"Cubby did not answer the live check, so nothing was sent: {e.message}")[:500]) from e
+        # Rows that got no answer before: READ, never send.
+        results.update(_reread(db, bid, [(p[0], p[1], p[2]) for p in plan if p[1] == "unknown"], live, email,
+                               "rechecked"))
+        go = []
+        for cid, prev, stamp, lease_id in (p for p in plan if p[1] != "unknown"):
+            b, c = _relock(db, bid, cid, prev, stamp)
+            if c is None:
+                results[cid] = _changed_meanwhile(cid, b)
+            else:
+                why = recon.live_problem(c, live.get(lease_id))
+                if why:
+                    results[cid] = _hold(db, b, c, email, why)
+                else:
+                    go.append((cid, prev, stamp, lease_id))
+            db.commit()
+        _send(db, bid, go, email, results)
+    return [results[i] for i in ids if i in results]
+
+
+def _send(db: Session, bid: str, go: list, email: str, results: dict) -> None:
+    if not go:
+        return
+    try:
+        scheds = ops_cubby_push.rent_change_schedules(db, [p[3] for p in go])
+    except ops_cubby_push.PushOff as e:
+        for p in go:
+            results[p[0]] = _result(p[0], "skipped", f"{e} Nothing was sent.")
+        return
+    except cubby.CubbyError as e:
+        for p in go:
+            results[p[0]] = _result(p[0], "skipped", (
+                f"Cubby did not give a rent change date, so nothing was sent: {e.message}")[:500])
+        return
+    sent = []                                    # (id, claim stamp)
+    stop = ""
+    for cid, prev, stamp, lease_id in go:
+        if stop:
+            results[cid] = _result(cid, "skipped", stop)
+            continue
+        b, c = _relock(db, bid, cid, prev, stamp)
+        if c is None:
+            results[cid] = _changed_meanwhile(cid, b)
+            db.commit()
+            continue
+        zone, today = _zone_today(db, b)
+        days = recon.notice_days(b)
+        floor = recon.floor_for(b, today)
+        sched = scheds.get(lease_id)
+        why = recon.schedule_problem(sched, floor, today, days, rev.CUBBY_SENDS_NOTICE)
+        if why:
+            results[cid] = _hold(db, b, c, email, why)
+            db.commit()
+            continue
+        when = ops_cubby_push.day(sched["rentChangeDate"])
+        notice = ops_cubby_push.day(sched["noticeDate"])
+        before = (c.status, c.push_detail, c.cubby_change_date, c.cubby_notice_date, c.pushed_by, c.pushed_at)
+        claim = rev.now_iso()
+        c.status, c.push_detail = "pushed", "Sent to Cubby; reading it back."
+        c.cubby_change_date, c.cubby_notice_date = when, notice
+        c.pushed_by, c.pushed_at = email, claim
+        recon.audit(db, b.id, email, "pushed", change_id=c.id, unit=c.unit_name, leaseId=c.lease_id,
+                    fromCents=c.current_cents, toCents=c.new_cents, rentChangeDate=when, noticeDate=notice)
+        db.commit()                              # claimed: never sent twice, whatever happens next
+        lease, new_cents = c.lease_id, int(c.new_cents or 0)
+        try:
+            ops_cubby_push.change_rent(db, lease, new_cents, when, notice)
+        except ops_cubby_push.PushOff as e:
+            # Refused before any HTTP (the switch went off): put the row back.
+            b, c = _relock(db, bid, cid, "pushed", claim, batch_ok=None)
+            if c is not None:
+                c.status, c.push_detail, c.cubby_change_date, c.cubby_notice_date, c.pushed_by, c.pushed_at = before
+                recon.audit(db, b.id, email, "push_failed", change_id=c.id, unit=c.unit_name, error=str(e)[:500])
+            db.commit()
+            stop = f"{e} Nothing was sent."
+            results[cid] = _result(cid, "skipped", stop)
+            continue
+        except cubby.CubbyError as e:
+            b, c = _relock(db, bid, cid, "pushed", claim, batch_ok=None)
+            if ops_cubby_push.unknown(e):
+                words = (f"Cubby did not answer ({e.message}). The change may have landed, so it is never sent "
+                         f"again: press Check to read it from Cubby.")[:500]
+                if c is not None:
+                    c.status, c.push_detail = "unknown", words
+                    recon.audit(db, b.id, email, "push_unknown", change_id=c.id, unit=c.unit_name, error=e.message[:500])
+                results[cid] = _result(c if c is not None else cid, "unknown", words)
+            else:
+                words = f"Cubby refused the change: {e.message}"[:500]
+                if c is not None:
+                    c.status, c.push_detail = "failed", words
+                    c.cubby_change_date, c.cubby_notice_date = before[2], before[3]
+                    c.pushed_by, c.pushed_at = before[4], before[5]
+                    recon.audit(db, b.id, email, "push_failed", change_id=c.id, unit=c.unit_name, error=words)
+                results[cid] = _result(c if c is not None else cid, "failed", words)
+            db.commit()
+            continue
+        except Exception as e:  # noqa: BLE001 - anything else after the claim: it may have landed
+            b, c = _relock(db, bid, cid, "pushed", claim, batch_ok=None)
+            words = (f"Nexus lost track of Cubby's answer ({type(e).__name__}). The change may have landed, so it is "
+                     f"never sent again: press Check to read it from Cubby.")
+            if c is not None:
+                c.status, c.push_detail = "unknown", words
+                recon.audit(db, b.id, email, "push_unknown", change_id=c.id, unit=c.unit_name, error=type(e).__name__)
+            db.commit()
+            results[cid] = _result(c if c is not None else cid, "unknown", words)
+            continue
+        sent.append((cid, claim, lease))
+        results[cid] = _result(cid, "pushed", "Sent to Cubby; reading it back.")
+    if not sent:
+        return
+    b = _get_batch(db, bid)
+    try:
+        back = ops_cubby_push.read_leases(b.facility_id, [s[2] for s in sent])
+    except cubby.CubbyError as e:
+        words = (f"Sent to Cubby, but reading it back did not work ({e.message}). Press Check to confirm it - it is "
+                 f"never sent twice.")[:500]
+        for cid, claim, _lease in sent:
+            b, c = _relock(db, bid, cid, "pushed", claim, batch_ok=None)
+            if c is not None:
+                c.push_detail = words
+            db.commit()
+            results[cid] = _result(c if c is not None else cid, "pushed", words)
+        return
+    for cid, claim, _lease in sent:
+        # A Check pressed while the send was on its way may have read it too soon.
+        b, c = _relock(db, bid, cid, ("pushed", "mismatch"), claim, batch_ok=None)
+        if c is None:
+            db.commit()
+            continue                             # changed by someone else meanwhile
+        zone, today = _zone_today(db, b)
+        status, words, when, notice = recon.read_back(c, back.get(c.lease_id), recon.row_floor(b, c, today, zone),
+                                                      today, "pushed")
+        recon.record(c, status, words, when, notice, rev.now_iso())
+        recon.audit(db, b.id, c.pushed_by or "", status, change_id=c.id, unit=c.unit_name, detail=words)
+        db.commit()
+        results[cid] = _result(c, status, words)
 
 
 @router.post("/batches/{bid}/changes/{cid}/push")
-def push_change(bid: str, cid: str, body: PushBody, user: dict = Depends(get_current_user),
+def push_change(bid: str, cid: str, body: PushBody = PushBody(), user: dict = Depends(get_current_user),
                 db: Session = Depends(get_db)):
     """Schedule ONE tenant's new rent in Cubby (leases/change-rents). Managers
-    and above only (ops_cubby_push.may_push); refused (403) while the Push to
-    Cubby switch is off - nothing is sent. Asks Cubby for the lease's next
-    possible change date first and stops when it differs from the batch's
-    effective date, unless the person accepts it. Every attempt is audited."""
+    and above, the Push to Cubby switch on, the production API only - else
+    refused (403/503) with nothing sent. Reads the lease live first and HOLDS
+    it (nothing sent) when it moved out, its rent changed, a change is
+    already scheduled, or Cubby's next possible date is earlier than the
+    floor; otherwise sends Cubby's date and Cubby's own notice date, then
+    reads it back. A row that got no answer before is READ, never resent.
+    200 {"result": {...}, "batch": {...}} - a held, failed, unknown or
+    mismatch row is a 200 with that status."""
     ops_cubby_push.require_push(db, user)
     b = _get_batch(db, bid, lock=True)
     if b.status not in ("approved", "notified"):
         raise HTTPException(status_code=409, detail="Approve the batch before pushing changes to Cubby")
     c = _get_change(db, b, cid, lock=True)
-    why = _pushable(c)
+    why = _why_not_pushable(c)
     if why:
         raise HTTPException(status_code=409, detail=why)
-    try:
-        try:
-            sched = ops_cubby_push.rent_change_schedule(db, c.lease_id)
-        except cubby.CubbyError as e:
-            msg = f"Cubby did not give a rent change date: {e.message}"[:500]
-            c.status, c.push_detail = "failed", msg
-            _audit(db, b.id, user["email"], "push_failed", change_id=c.id, unit=c.unit_name, error=msg)
-            db.commit()
-            raise HTTPException(status_code=424, detail=msg) from e
-        got = _push_one(db, b, c, user["email"], sched, body.use_cubby_date)
-    except ops_cubby_push.PushOff as e:
-        db.rollback()
-        raise HTTPException(status_code=403, detail=str(e)) from e
-    if got["status"] == "date":
-        db.rollback()
-        raise HTTPException(status_code=409, detail={"message": got["detail"], "cubbyDate": got["cubbyDate"],
-                                                     "cubbyNoticeDate": got["cubbyNoticeDate"]})
-    if got["status"] == "failed":
-        raise HTTPException(status_code=424, detail=got["detail"])
-    return _batch_out(db, b, full=True)
+    db.commit()
+    got = _push_rows(db, bid, [cid], user["email"])
+    b = _get_batch(db, bid)
+    return {"result": got[0], "batch": _batch_out(db, b, full=True, user=user)}
 
 
 class PushAllBody(BaseModel):
     change_ids: List[str] = Field(min_length=1, max_length=PUSH_ALL_MAX)
-    use_cubby_date: bool = False
+    use_cubby_date: bool = False   # accepted, ignored (see PushBody)
 
 
 @router.post("/batches/{bid}/push")
 def push_batch(bid: str, body: PushAllBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Push the Whole Batch (Neil, 12/09/2026): schedule up to PUSH_ALL_MAX
-    tenants' new rents in Cubby in one request - the screen sends a bigger
-    batch in groups. Managers and above only, behind the Push to Cubby switch,
-    the same rules as one tenant: ONE read of Cubby's next possible dates for
-    the group, then one change-rents per tenant, each committed and audited by
-    itself, so a refusal stays that tenant's and a lost connection loses
-    nothing already done. A tenant whose Cubby date differs from the batch's
-    comes back as "date" with nothing written, unless use_cubby_date. A row
-    already in Cubby (another person pushed it a moment ago) is skipped -
-    never pushed twice."""
+    """Push the Whole Batch (Neil, 12/09/2026): up to PUSH_ALL_MAX tenants a
+    request - the screen sends a bigger batch in groups. The same rules as
+    one tenant, with ONE live read of the facility's leases, ONE read of
+    Cubby's next possible dates and ONE read-back for the group, and one
+    change-rents call per lease, each row claimed and committed by itself.
+    A row that is not pushable (already sent, entered, removed...) comes back
+    "skipped" with the reason - never sent twice."""
     ops_cubby_push.require_push(db, user)
+    ids = list(dict.fromkeys(body.change_ids))
+    results = _push_rows(db, bid, ids, user["email"])
+    b = _get_batch(db, bid)
+    n: dict[str, int] = {}
+    for r in results:
+        n[r["status"]] = n.get(r["status"], 0) + 1
+    recon.audit(db, b.id, user["email"], "pushed_group", **n)
+    db.commit()
+    print(f"[ops-revenue] push batch {b.id}: " + (", ".join(f"{v} {k}" for k, v in sorted(n.items())) or "nothing"))
+    return {"results": results, "batch": _batch_out(db, b, full=True, user=user)}
+
+
+@router.post("/batches/{bid}/changes/{cid}/check")
+def check_change(bid: str, cid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Read ONE row back from Cubby without sending anything: a sent, unknown,
+    mismatched, in-file or confirmed row is confirmed or flagged; an unknown
+    row Cubby shows nothing for goes back to Pending so it can be pushed
+    again. A read, so it needs a Manager and above and Cubby connected - not
+    the Push to Cubby switch, and it works on any server."""
+    if not ops_cubby_push.may_push(user):
+        raise HTTPException(status_code=403, detail=ops_cubby_push.NOT_MANAGER)
+    if not cubby.configured():
+        raise HTTPException(status_code=503, detail="Cubby is not connected on this server, so Nexus cannot read it.")
+    b = _get_batch(db, bid, lock=True)
+    c = _get_change(db, b, cid, lock=True)
+    if c.status not in recon.CHECKABLE:
+        raise HTTPException(status_code=409, detail=NOT_SENT_YET if c.status in recon.PUSHABLE else
+                            f"A change that is {rev.CHANGE_STATUS.get(c.status, c.status)} has nothing to check")
+    if not c.lease_id:
+        raise HTTPException(status_code=409, detail="Cubby has no lease for this unit to read")
+    snap = (c.id, c.status, c.pushed_at or "")
+    lease_id, facility_id = c.lease_id, b.facility_id
+    db.commit()
+    try:
+        live = ops_cubby_push.read_leases(facility_id, [lease_id])
+    except cubby.CubbyError as e:
+        raise HTTPException(status_code=424, detail=f"Cubby did not answer, so nothing changed: {e.message}"[:500]) from e
+    got = _reread(db, bid, [snap], live, user["email"], "checked")
+    b = _get_batch(db, bid)
+    return {"result": got[cid], "batch": _batch_out(db, b, full=True, user=user)}
+
+
+class ImportFileBody(BaseModel):
+    change_ids: Optional[List[str]] = Field(default=None, max_length=2000)
+
+
+def _slug(name: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    return s or "facility"
+
+
+@router.post("/batches/{bid}/import-file")
+def import_file(bid: str, body: ImportFileBody = ImportFileBody(), user: dict = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    """Cubby's "Tenant rates" import file for this batch's rows waiting for
+    Cubby (Pending, or In the Import File again when downloaded again). Sends
+    NOTHING to Cubby, so it needs a Manager and above but not the Push to
+    Cubby switch, and works on any server. Each lease is read LIVE first:
+    a lease that moved out, whose rent changed or that already has a change
+    scheduled is HELD and left out. Rows in the file become In the Import
+    File. Cubby's import has no date column - Cubby uses the lease's ECRI
+    plan and notice rules - so the 15-minute sync's read-back
+    (ops_revenue_reconcile) is what confirms the date and the amount, and
+    flags a date earlier than the floor (the batch's effective date and the
+    strategy's notice days from the day the file was downloaded)."""
+    if not ops_cubby_push.may_push(user):
+        raise HTTPException(status_code=403, detail=ops_cubby_push.NOT_MANAGER)
+    if not cubby.configured():
+        raise HTTPException(status_code=503, detail=(
+            "Cubby is not connected on this server, so Nexus cannot check each lease before the file is made."))
     email = user["email"]
     b = _get_batch(db, bid, lock=True)
     if b.status not in ("approved", "notified"):
-        raise HTTPException(status_code=409, detail="Approve the batch before pushing changes to Cubby")
-    ids = list(dict.fromkeys(body.change_ids))
-    rows = {c.id: c for c in db.query(models.OpsRevenueChange)
-            .filter(models.OpsRevenueChange.batch_id == b.id, models.OpsRevenueChange.id.in_(ids)).all()}
-    results, todo = [], []
-    for i in ids:
-        c = rows.get(i)
-        why = "This change is not in this batch" if c is None else _pushable(c)
-        if why:
-            results.append({"id": i, "status": "skipped", "detail": why})
+        raise HTTPException(status_code=409, detail="Approve the batch before making the Cubby import file")
+    q = db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == bid,
+                                                 models.OpsRevenueChange.status.in_(("pending", "in_file")))
+    if body.change_ids is not None:
+        q = q.filter(models.OpsRevenueChange.id.in_(list(dict.fromkeys(body.change_ids))))
+    rows = q.order_by(models.OpsRevenueChange.unit_name).with_for_update().populate_existing().all()
+    held = 0
+    plan = []
+    for c in rows:
+        if not c.lease_id:
+            _hold(db, b, c, email, NO_LEASE.replace("so nothing was sent", "so it was left out of the import file"))
+            held += 1
         else:
-            todo.append(c)
-    try:
-        try:
-            scheds = ops_cubby_push.rent_change_schedules(db, [c.lease_id for c in todo]) if todo else {}
-        except cubby.CubbyError as e:
-            msg = f"Cubby did not give a rent change date: {e.message}"[:500]
-            for row in todo:
-                c = _get_change(db, b, row.id, lock=True)
-                why = _pushable(c)
-                if why:
-                    results.append({"id": c.id, "status": "skipped", "detail": why})
-                    continue
-                c.status, c.push_detail = "failed", msg
-                _audit(db, b.id, email, "push_failed", change_id=c.id, unit=c.unit_name, error=msg)
-                results.append({"id": c.id, "status": "failed", "detail": msg})
-            db.commit()
-            todo = []
-        for row in todo:
-            db.refresh(b)
-            if b.status not in ("approved", "notified"):
-                results.append({"id": row.id, "status": "skipped", "detail": f"The batch is {b.status.title()} now"})
-                continue
-            c = _get_change(db, b, row.id, lock=True)   # re-read under its lock: another push may have just done it
-            why = _pushable(c)
-            if why:
-                db.commit()
-                results.append({"id": c.id, "status": "skipped", "detail": why})
-                continue
-            results.append(_push_one(db, b, c, email, scheds.get(c.lease_id), body.use_cubby_date))
-    except ops_cubby_push.PushOff as e:
-        db.rollback()
-        raise HTTPException(status_code=403, detail=str(e)) from e
-    n = {k: sum(1 for r in results if r["status"] == k) for k in ("pushed", "failed", "date", "skipped")}
-    _audit(db, b.id, email, "pushed_group", **n)
+            plan.append((c.id, c.status, c.pushed_at or "", c.lease_id))
+    facility_id = b.facility_id
     db.commit()
-    print(f"[ops-revenue] push batch {b.id}: " + ", ".join(f"{v} {k}" for k, v in n.items()))
-    return {"results": results, "batch": _batch_out(db, b, full=True)}
+    if not plan:
+        raise HTTPException(status_code=409, detail=(
+            "No change in this batch is waiting for Cubby" + (f" ({held} held: see each row)." if held else ".")))
+    try:
+        live = ops_cubby_push.read_leases(facility_id, [p[3] for p in plan])
+    except cubby.CubbyError as e:
+        raise HTTPException(status_code=424, detail=(
+            f"Cubby did not answer the live check, so no file was made: {e.message}")[:500]) from e
+    stamp = rev.now_iso()
+    in_file, other = [], 0
+    for cid, prev, pstamp, lease_id in plan:
+        b, c = _relock(db, bid, cid, prev, pstamp)
+        if c is None:
+            db.commit()
+            continue
+        lease = live.get(lease_id)
+        if prev == "in_file" and lease is not None and (
+                ops_cubby_push.day(lease.get("rentChangeScheduledDate"))
+                or recon._int(lease.get("monthlyRentalAmount")) == int(c.new_cents or 0)):
+            # Cubby already shows something for a row in an earlier file: read it, never file it twice.
+            zone, today = _zone_today(db, b)
+            status, words, when, notice = recon.read_back(c, lease, recon.row_floor(b, c, today, zone), today, prev)
+            recon.record(c, status, words, when, notice, stamp)
+            recon.audit(db, b.id, email, "checked", change_id=c.id, unit=c.unit_name, was=prev, now=status, detail=words)
+            other += 1
+            continue
+        why = recon.live_problem(c, lease)
+        if why:
+            _hold(db, b, c, email, why.replace("so nothing was sent", "so it was left out of the import file")
+                  .replace("Nothing was sent", "It was left out of the import file"))
+            held += 1
+            continue
+        c.status, c.pushed_by, c.pushed_at, c.checked_at = "in_file", email, stamp, stamp
+        c.cubby_change_date, c.cubby_notice_date = "", ""
+        today = _zone_today(db, b)[1]
+        c.push_detail = (f"In the Tenant rates import file made {rev.us_date(today.isoformat())}. Nexus confirms it "
+                         f"once Cubby shows the change.")
+        in_file.append(c)
+    if not in_file:
+        db.commit()
+        raise HTTPException(status_code=409, detail=(
+            f"Nothing went into the file: {held} change(s) held and {other} already showing in Cubby. See each row."))
+    data = rev.tenant_rates_xlsx(in_file)
+    recon.audit(db, b.id, email, "import_file", inFile=len(in_file), held=held, alreadyInCubby=other)
+    db.commit()
+    today = _zone_today(db, b)[1]
+    name = f"tenant-rates-{_slug(cubby._short({'name': b.facility_name}) or b.facility_name)}-{today.strftime('%m-%d-%Y')}.xlsx"
+    return Response(content=data,
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
+                             "X-Nexus-In-File": str(len(in_file)), "X-Nexus-Held": str(held)})
 
 
 @router.post("/batches/{bid}/changes/{cid}/entered")
 def mark_entered(bid: str, cid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Staff entered this change in Cubby by hand (from the checklist) - the
-    way a row reaches Cubby while the Push to Cubby switch is off."""
+    way a row reaches Cubby while the Push to Cubby switch is off, and the
+    way out of a held, refused or mismatched row once it is right in Cubby.
+    Never on a row Nexus sent and has not read back (Check first)."""
     b = _get_batch(db, bid, lock=True)
     if b.status not in ("approved", "notified"):
         raise HTTPException(status_code=409, detail="Approve the batch before entering changes in Cubby")
     c = _get_change(db, b, cid, lock=True)
-    if c.status in (*rev.IN_CUBBY, "removed"):
+    if c.status in ("pushed", "unknown"):
+        raise HTTPException(status_code=409, detail=CHECK_FIRST)
+    if c.status not in recon.ENTERABLE:
         raise HTTPException(status_code=409, detail="This change cannot be marked again")
+    was = c.status
     c.status, c.pushed_by, c.pushed_at = "entered", user["email"], rev.now_iso()
-    _audit(db, b.id, user["email"], "entered", change_id=c.id, unit=c.unit_name, toCents=c.new_cents)
+    recon.audit(db, b.id, user["email"], "entered", change_id=c.id, unit=c.unit_name, toCents=c.new_cents, was=was)
     db.commit()
-    return _batch_out(db, b, full=True)
+    return _batch_out(db, b, full=True, user=user)
 
 
 # ── Notices and the export (staff send them; Nexus never emails a tenant) ────
@@ -583,8 +895,11 @@ def letters(bid: str, user: dict = Depends(get_current_user), db: Session = Depe
         raise HTTPException(status_code=409, detail="Approve the batch before printing notices")
     changes = (db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id)
                .order_by(models.OpsRevenueChange.unit_name).all())
-    pdf = rev.letters_pdf(b, changes, cubby._facility_today({"timeZone": cubby.DEFAULT_TZ}))
-    _audit(db, b.id, user["email"], "letters")
+    rows = rev.letter_rows(changes)
+    if not rows:
+        raise HTTPException(status_code=409, detail="No tenant in this batch needs a letter from Nexus")
+    pdf = rev.letters_pdf(b, rows, recon.facility_today(recon.facility_zone(db, b.facility_id)))
+    _audit(db, b.id, user["email"], "letters", letters=len(rows))
     db.commit()
     name = f"Rent Change Notices - {cubby._short({'name': b.facility_name})} - {rev.us_date(b.effective_date).replace('/', '-')}.pdf"
     return Response(content=pdf, media_type="application/pdf",

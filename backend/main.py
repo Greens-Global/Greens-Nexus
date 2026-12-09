@@ -1738,6 +1738,8 @@ def _run_migrations():
             # Virtual or in-person interviews (12/08/2026). models.HrInterview.
             "ALTER TABLE hr_interviews ADD COLUMN mode VARCHAR DEFAULT ''",
             "ALTER TABLE hr_interviews ADD COLUMN location VARCHAR DEFAULT ''",
+            # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
+            "ALTER TABLE ops_revenue_changes ADD COLUMN checked_at VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4195,6 +4197,8 @@ def _run_migrations():
         "ALTER TABLE app_rating_companies ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS mode VARCHAR DEFAULT ''",
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
+        # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
+        "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS checked_at VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5952,7 +5956,7 @@ app.add_middleware(
     # construction PDFs, timeclock CSV) read a null Content-Disposition and
     # saved as "download.xlsx" / "download" with the server's real filename
     # thrown away.
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "X-Nexus-In-File", "X-Nexus-Held"],
 )
 # Oct 24 (Neil, item 13): a table's own Sync (fresh=1) reads past the accounting cache.
 app.add_middleware(accounting.AccountingFreshReads)
