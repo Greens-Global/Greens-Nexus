@@ -38,8 +38,8 @@ describe('Accounting > AMA from the bell', () => {
   it('draws the AMA tab and opens the question the bell named', async () => {
     setPendingOpen('amaThread', 'T1');
     render(<Harness />);
-    // The page line names the page (picture 1, 11/11/2026); the screen has no heading of its own.
-    expect((await screen.findByRole('navigation', { name: 'This page' })).textContent).toBe('TrackersAsk My Accountant');
+    // The lit tab names the page (12/09/2026); the screen has no heading of its own.
+    expect((await screen.findByRole('button', { name: /^Trackers/ })).textContent).toBe('TrackersAsk My Accountant');
     expect(await screen.findByRole('dialog', { name: 'Ask My Accountant Question' })).toBeTruthy();
     expect(await screen.findByText('Charge Card Transaction')).toBeTruthy();
   });

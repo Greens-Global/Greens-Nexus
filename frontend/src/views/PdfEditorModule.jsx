@@ -24,6 +24,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { FileText } from "lucide-react";
 import { api } from "../api";
 import { Spinner } from "../components/AsyncState";
 import EgnyteBrowser from "../components/EgnyteBrowser";
@@ -290,11 +291,19 @@ export default function PdfEditorModule() {
 
   return (
     <div className={`pdf-editor-module${doc.hasDoc ? ' has-doc' : ''}`}>
-      {/* One quiet line of context - never a title repeating the tab's name
-          (Neil, 12/09/2026: the header says where you are). Hidden once a
-          document is open (full-bleed editing mode). */}
+      {/* Module header - icon chip, title, one line of context - so PDF Tools
+          reads as part of Nexus, not a bare iframe. Hidden once a document is
+          open (full-bleed editing mode). */}
       {!doc.hasDoc && (
-        <p className="pdf-editor-head">Edit, convert and organize PDFs without leaving Nexus.</p>
+        <header className="pdf-editor-head">
+          <span className="pdf-editor-head-icon" aria-hidden="true">
+            <FileText size={18} />
+          </span>
+          <div>
+            <h1>PDF Tools</h1>
+            <p>Edit, convert and organize PDFs without leaving Nexus.</p>
+          </div>
+        </header>
       )}
       {/* Loading cover: hide the iframe until it has fully loaded, so the user
           never sees the editor flash a half-rendered / bfcache state for a

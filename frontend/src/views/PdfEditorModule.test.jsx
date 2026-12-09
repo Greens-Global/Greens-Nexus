@@ -95,10 +95,9 @@ beforeEach(() => {
 afterEach(() => { cleanup(); });
 
 describe('renders', () => {
-  it('shows the landing line (no title repeating the tab), the frame and the loading cover', () => {
+  it('shows the landing header, the frame and the loading cover', () => {
     const { frame } = mount({ ready: false });
-    expect(screen.queryByRole('heading', { name: 'PDF Tools' })).toBeNull();
-    expect(screen.getByText('Edit, convert and organize PDFs without leaving Nexus.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'PDF Tools' })).toBeTruthy();
     expect(frame.getAttribute('src')).toMatch(/^\/pdf-editor-app\/index\.html\?v=/);
     expect(screen.getByText('Loading PDF Tools…')).toBeTruthy();
     fireEvent.load(frame);
@@ -112,7 +111,7 @@ describe('renders', () => {
     const { container, say } = mount();
     openDoc(say);
     expect(container.querySelector('.pdf-editor-module.has-doc')).toBeTruthy();
-    expect(screen.queryByText('Edit, convert and organize PDFs without leaving Nexus.')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'PDF Tools' })).toBeNull();
     cleanup();
     window.removeEventListener('nexus:pdf-doc-state', onDoc);
     expect(seen).toEqual([true, false]);

@@ -5759,15 +5759,40 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
    rather than the header pushing it off the bottom. */
 .pdf-editor-module { display: flex; flex-direction: column; }
 .pdf-editor-head {
-  /* One quiet line, no title and no band (Neil, 12/09/2026): the header
-     already names the place. */
+  display: flex;
+  align-items: center;
+  gap: 11px;
   flex: 0 0 auto;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--wk-line2);
+  background: var(--wk-card);
+}
+.pdf-editor-head h1 {
   margin: 0;
-  padding: 12px 24px 6px;
+  font-family: var(--wk-font);
+  font-size: 16px; /* type-ok: iOS zooms a field under 16px */
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--wk-ink);
+}
+.pdf-editor-head p {
+  margin: 1px 0 0;
   font-family: var(--wk-font);
   font-size: 13px;
   color: var(--wk-dim);
   line-height: 1.4;
+}
+.pdf-editor-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 8px;
+  /* equipment/tools read purple-brand in the icon-chip system (DESIGN.md) */
+  background: var(--wk-brand-tint);
+  color: var(--wk-brand-ink);
 }
 /* On a phone the title card goes (Neil, 11/13/2026: rethink PDF Tools for a
    phone): the bottom tab already says PDF Tools and the start card's "Open a
