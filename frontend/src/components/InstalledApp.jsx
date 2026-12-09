@@ -12,8 +12,11 @@
 //     (lib/appBadge.js; the count is lib/notificationCounts.js, the one rule).
 //   * Share to Nexus - /?share=1 opens the sheet (ShareToNexus.jsx, loaded
 //     only then). A share nobody came back to is removed after a day.
+//   * An email's Approve / Reject link (?mailLink=, lib/mailLink.js) opens
+//     its request in Approvals, after the normal sign-in.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { peekLaunch, takeLaunch } from '../lib/appLaunch';
+import { openMailLink } from '../lib/mailLink';
 import { setAppBadge } from '../lib/appBadge';
 import { useBellLists } from '../lib/notificationCounts';
 import { runQuickAction } from '../lib/quickCreate';
@@ -33,6 +36,9 @@ export default function InstalledApp() {
   // The launch is read for the first paint and taken (once) after it.
   const [sharing, setSharing] = useState(() => !!peekLaunch()?.share);
   useEffect(() => {
+    // An email's Approve / Reject link opens its request in Approvals once
+    // signed in (lib/mailLink.js) - it never decides anything by itself.
+    openMailLink();
     const launch = takeLaunch();
     if (launch?.share) return;
     sweepShare();

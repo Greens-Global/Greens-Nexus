@@ -562,7 +562,7 @@ class ExtendTests(_Case):
         html = mail_actions.action_page(token=tok, do="extend").body.decode()
         self.assertIn("Extend Due Date", html)
         self.assertIn("type='date'", html)
-        self.assertIn("09/20/2026", html)
+        self.assertNotIn("09/20/2026", html)   # no task words without a sign-in (12/09/2026)
         self.assertIn("sent to them to accept", html)
 
 

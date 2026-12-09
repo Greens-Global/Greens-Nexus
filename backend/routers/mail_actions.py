@@ -14,6 +14,16 @@ Two public entry points, neither behind the app's own login:
                             one task to the one person the email went to, and
                             expires. GET never changes anything (link scanners
                             prefetch URLs); only the form's POST acts.
+                            With no sign-in behind it (12/09/2026, Neil: a
+                            decision needs a Microsoft sign-in click) it is
+                            held short: 7 days from the email
+                            (task_mail_actions.verify_link), the recipient's
+                            OWN task only (`_owns` - else the link opens the
+                            task in Nexus, behind the normal sign-in), no
+                            task words on the page (title and comments wait
+                            for the sign-in), and revocable per person
+                            (POST /mail-actions/revoke). Muting stays open:
+                            it is the person's own preference, not the task.
 
 Either way the change goes through routers/tasks.update_task / add_comment as
 that person, so the same permission checks, activity log, notifications and
@@ -25,8 +35,8 @@ import asyncio
 from html import escape
 
 import jwt as pyjwt
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import auth
 import models
@@ -325,58 +335,63 @@ def _page(title: str, inner: str) -> HTMLResponse:
 <div style="padding:22px 24px">{inner}</div></div></div></body></html>""")
 
 
+def _task_url(task_id: str) -> str:
+    return f"{app_url()}/tasks/mine?task={task_id}"
+
+
 def _task_header(t) -> str:
-    return (f"<h2 style='margin:0 0 4px;font-size:18px'>{escape(t.title or 'Task')}</h2>"
-            f"<p style='margin:0 0 16px;font-size:13px;color:#6b7280'>"
-            f"<a href='{escape(app_url())}/tasks/mine?task={escape(t.id)}' style='color:#1f7a40;font-weight:600'>Open in Nexus</a></p>")
+    """The top of every page. A plain link is no sign-in, so the task's own
+    words (title, comments, dates, people) are not on it (12/09/2026) - the
+    way to them is Nexus, behind the normal Microsoft sign-in."""
+    return (f"<p style='margin:0 0 16px;font-size:13px;color:#6b7280'>"
+            f"<a href='{escape(_task_url(t.id))}' style='color:#1f7a40;font-weight:600'>"
+            "Sign In to See This Task</a></p>")
 
 
-_RECENT_COMMENTS = 5
+def _owns(t, email: str) -> bool:
+    """The recipient's OWN task - an assignee or its owner. Only then does a
+    plain link act (comment, complete, status, extend, react); anything else
+    is a change to someone else's work and waits for a sign-in."""
+    from routers.task_util import task_assignees
+    me = (email or "").strip().lower()
+    return bool(me) and (me in task_assignees(t) or me == (t.owner_email or "").strip().lower())
 
 
-def _recent_comments_html(db, t) -> str:
-    """The task's latest comments, newest last, above the Comment / Reply box
-    (Oct 6) - so the person answers the conversation instead of commenting
-    blind. Internal notes stay out, as they do in every email."""
-    rows = (db.query(models.TaskComment)
-            .filter(models.TaskComment.task_id == t.id, models.TaskComment.internal == False)  # noqa: E712
-            .order_by(models.TaskComment.created_at.desc()).limit(_RECENT_COMMENTS).all())
-    if not rows:
-        return ("<p style='margin:0 0 14px;font-size:13px;color:#6b7280'>No comments yet - "
-                "yours will be the first.</p>")
-    from datetime import datetime
-    items = []
-    for c in reversed(rows):
-        try:
-            when = datetime.strptime((c.created_at or "")[:10], "%Y-%m-%d").strftime("%m/%d/%Y")
-        except ValueError:
-            when = ""
-        items.append(
-            "<div style='padding:9px 0;border-top:1px solid #eef0f2'>"
-            f"<div style='font-size:12.5px;color:#6b7280'><b style='color:#111827'>{escape(_name(db, c.author_email or ''))}</b>"
-            f"{' &middot; ' + when if when else ''}</div>"
-            f"<div style='font-size:14px;line-height:1.5;margin-top:2px;white-space:pre-wrap'>"
-            f"{escape(tma._plain(c.body or '', 1000))}</div></div>")
-    return ("<div style='margin:0 0 16px'><div style='font-size:11px;font-weight:700;letter-spacing:.05em;"
-            "text-transform:uppercase;color:#6b7280;margin-bottom:2px'>Recent Comments</div>"
-            + "".join(items) + "</div>")
+_SIGN_IN = ("<p style='margin:0 0 16px;font-size:14px'>This task is not yours, so this link does not act "
+            "on it by itself. Sign in to Nexus to work on it there.</p>")
+
+
+def _link_info(token: str, db) -> dict | None:
+    """The plain link's token, or None when it no longer acts: past its 7 days
+    or revoked by its recipient."""
+    info = tma.verify_link(token)
+    if info and tma.links_revoked(db, info["recipient"], info["issued"]):
+        return None
+    return info
 
 
 _BTN = ("display:inline-block;border:none;border-radius:8px;background:#1f7a40;color:#fff;"
         "font-size:14px;font-weight:700;padding:10px 22px;cursor:pointer")
 
 
+_EXPIRED = "<p>This link has expired. Open the task in Nexus instead.</p>"
+
+
 @router.get("/page", response_class=HTMLResponse)
 def action_page(token: str = "", do: str = "comment"):
-    info = tma.verify_token(token)
-    if not info:
-        return _page("Link Expired", "<p>This link has expired. Open the task in Nexus instead.</p>")
     db = SessionLocal()
     try:
+        info = _link_info(token, db)
+        if not info:
+            return _page("Link Expired", _EXPIRED)
         t = db.query(models.Task).filter(models.Task.id == info["task_id"]).first()
         if not t:
             return _page("Task Not Found", "<p>This task no longer exists.</p>")
         do = do if do in _PAGE_TITLES else "comment"
+        if do != "mute" and not _owns(t, info["recipient"]):
+            # Someone else's task: the link only opens it, in Nexus, where
+            # the normal sign-in decides who is acting.
+            return RedirectResponse(_task_url(t.id), status_code=302)
         if do == "react":
             # One click, not two - each emoji is its own form (a shared outer
             # form can't carry six different `text` values at once) so tapping
@@ -394,11 +409,11 @@ def action_page(token: str = "", do: str = "comment"):
                         f"<div>{btns}</div>")
         field, submit = "", _PAGE_TITLES[do]
         if do in ("comment", "reply"):
-            field = _recent_comments_html(db, t) + ("<textarea name='text' rows='5' required autofocus style='width:100%;box-sizing:border-box;"
+            field = ("<textarea name='text' rows='5' required autofocus style='width:100%;box-sizing:border-box;"
                      "border:1px solid #d1d5db;border-radius:8px;padding:10px;font:inherit;font-size:14px'"
                      f" placeholder='{'Write a reply…' if do == 'reply' else 'Write a comment…'}'></textarea>")
         elif do == "status":
-            opts = "".join(f"<option value='{escape(k)}'{' selected' if k == t.status else ''}>{escape(v)}</option>"
+            opts = "".join(f"<option value='{escape(k)}'>{escape(v)}</option>"
                            for k, v in tma.status_options(db, t.project_id or ""))
             field = ("<select name='text' style='width:100%;border:1px solid #d1d5db;border-radius:8px;"
                      f"padding:9px;font:inherit;font-size:14px'>{opts}</select>")
@@ -416,17 +431,13 @@ def action_page(token: str = "", do: str = "comment"):
                      "<p style='margin:0;font-size:14px'>"
                      + ("This task is complete. Reopen it?" if done else "Mark this task as complete?") + "</p>")
         elif do == "extend":
-            import task_due
             from datetime import date, timedelta
             if _extend_mode(t) == "propose":
-                who = task_due.requester_of(t)
-                how = (f"{escape(_name(db, who)) if who else 'Whoever asked for this task'} set this date and it is "
-                       "not agreed yet, so your new date is sent to them to accept.")
+                how = ("Whoever asked for this task set its date and it is not agreed yet, so your new "
+                       "date is sent to them to accept.")
             else:
                 how = "The new date replaces the current one and is recorded as an extension."
-            field = (f"<p style='margin:0 0 10px;font-size:14px'>Current due date: "
-                     f"<b>{escape(task_due.us_date(t.due_on or '') or 'none')}</b></p>"
-                     f"<label style='display:block;font-size:13px;font-weight:600;margin-bottom:6px' for='nx-due'>New Due Date</label>"
+            field = (f"<label style='display:block;font-size:13px;font-weight:600;margin-bottom:6px' for='nx-due'>New Due Date</label>"
                      f"<input id='nx-due' type='date' name='text' required min='{date.today().isoformat()}' "
                      f"value='{(date.today() + timedelta(days=7)).isoformat()}' style='width:100%;box-sizing:border-box;"
                      "border:1px solid #d1d5db;border-radius:8px;padding:9px;font:inherit;font-size:14px'>"
@@ -447,19 +458,22 @@ async def action_page_submit(request: Request):
 
 
 def _action_page_submit_sync(request: Request, form: dict):
-    info = tma.verify_token(str(form.get("token") or ""))
-    if not info:
-        return _page("Link Expired", "<p>This link has expired. Open the task in Nexus instead.</p>")
     db = SessionLocal()
     bt = BackgroundTasks()
     try:
+        info = _link_info(str(form.get("token") or ""), db)
+        if not info:
+            return _page("Link Expired", _EXPIRED)
         t = db.query(models.Task).filter(models.Task.id == info["task_id"]).first()
         if not t:
             return _page("Task Not Found", "<p>This task no longer exists.</p>")
         header = _task_header(t)
+        action = str(form.get("action") or "")
+        if action != "mute" and not _owns(t, info["recipient"]):
+            return _page("Sign In to Continue", header + _SIGN_IN)
         try:
             user = _user_for(request, info["recipient"], db)
-            outcome = _perform(request, db, user=user, task_id=t.id, action=str(form.get("action") or ""),
+            outcome = _perform(request, db, user=user, task_id=t.id, action=action,
                                text=str(form.get("text") or ""), bt=bt)
         except HTTPException as e:
             return _page("Could Not Save", header + f"<p style='color:#b91c1c'>{escape(str(e.detail))}</p>")
@@ -469,6 +483,29 @@ def _action_page_submit_sync(request: Request, form: dict):
         return resp
     finally:
         db.close()
+
+
+# ── Revoking a person's links ────────────────────────────────────────────────
+
+@router.post("/revoke")
+def revoke_my_links(email: str = "", user: dict = Depends(auth.get_current_user)):
+    """Every plain task-email link already sent to a person stops acting (a
+    lost phone, a mailbox someone else can read). Signed in: the person for
+    themselves, or an Administrator for anyone. Not under Act As - the links
+    are the real person's. The Outlook card is untouched: each of its clicks
+    carries Microsoft's own sign-in."""
+    if user.get("real_email"):
+        raise HTTPException(403, "Revoking email links is not available while acting as someone.")
+    me = (user.get("email") or "").lower()
+    who = (email or me).strip().lower()
+    if who != me and int(user.get("level") or 0) < 4:
+        raise HTTPException(403, "Only an Administrator can revoke someone else's email links.")
+    db = SessionLocal()
+    try:
+        tma.revoke_links(db, who, by=me)
+    finally:
+        db.close()
+    return {"ok": True, "email": who}
 
 
 # Kept for main.py's CSRF exemption list.

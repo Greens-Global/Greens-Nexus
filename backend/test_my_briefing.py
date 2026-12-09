@@ -314,8 +314,9 @@ class RefreshOnOpenTests(_DBCase):
 
 
 class BundledTimeOffPageTests(_DBCase):
-    """One Approve / Reject for an employee's several time-off requests,
-    opening a page that decides the ticked ones together (Neil, Oct 26)."""
+    """One Approve / Reject for an employee's several time-off requests (Neil,
+    Oct 26). Since 12/09/2026 the link decides nothing: it opens them in
+    Approvals behind the sign-in, for the person the email went to only."""
 
     def setUp(self):
         super().setUp()
@@ -336,8 +337,10 @@ class BundledTimeOffPageTests(_DBCase):
             self.db.add(r)
             self.reqs.append(r)
         self.db.commit()
+        import auth
         app = FastAPI()
         app.include_router(briefing_actions.router)
+        app.dependency_overrides[auth.get_current_user] = lambda: {"email": ME, "role": "manager", "level": 3}
         self.client = TestClient(app)
 
     def _token(self, action="approve", ids=None):
@@ -360,70 +363,47 @@ class BundledTimeOffPageTests(_DBCase):
         self.assertEqual([i.split(",") for i in ids if "," in i], [[r.id for r in self.reqs]] * 2)
         self.assertIn("Approve All", html)
 
-    def test_page_lists_every_pending_request_ticked_in_date_order(self):
+    def _open(self, token):
+        r = self.client.get("/briefing-actions/open", params={"token": token})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_the_link_and_an_old_confirm_page_decide_nothing(self):
+        r = self.client.get("/briefing-actions/page", params={"token": self._token("reject")},
+                            follow_redirects=False)
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/dashboard/approvals?mailLink=", r.headers["location"])
+        r = self.client.post("/briefing-actions/page",
+                             data={"token": self._token(), "decision": "approve", "ids": [x.id for x in self.reqs]},
+                             follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertTrue(all(self._status(x.id) == "pending" for x in self.reqs))
+
+    def test_open_names_the_pending_requests_in_date_order(self):
         self.reqs[2].status = "approved"
         self.db.commit()
-        r = self.client.get("/briefing-actions/page", params={"token": self._token("reject")})
-        self.assertEqual(r.status_code, 200)
-        page = r.text
-        self.assertIn("Charmi Desai", page)
-        self.assertEqual(page.count("type='checkbox'"), 2)
-        self.assertLess(page.index("11/02/2026"), page.index("11/09/2026"))
-        # Decided since the email went out: listed with its decision, not pickable.
-        self.assertIn("11/16/2026", page)
-        self.assertIn("Already approved", page)
-        # The button clicked in the email comes first.
-        self.assertLess(page.index("Reject Selected"), page.index("Approve Selected"))
-
-    def test_submit_decides_only_the_ticked_requests(self):
-        a, b, c = self.reqs
-        r = self.client.post("/briefing-actions/page",
-                             data={"token": self._token(), "decision": "approve", "ids": [a.id, c.id]})
-        self.assertEqual(r.status_code, 200)
-        self.assertIn("2 requests approved", r.text)
-        self.assertEqual([self._status(x.id) for x in (a, b, c)], ["approved", "pending", "approved"])
-
-    def test_either_decision_from_one_link_and_foreign_ids_ignored(self):
+        out = self._open(self._token("reject"))
         a, b, _ = self.reqs
-        r = self.client.post("/briefing-actions/page",
-                             data={"token": self._token("approve", [a.id, b.id]), "decision": "reject",
-                                   "ids": [a.id, b.id, self.reqs[2].id]})
-        self.assertIn("2 requests rejected", r.text)
-        self.assertEqual(self._status(self.reqs[2].id), "pending")
+        # 11/02 (b) before 11/09 (a); the decided one is left out.
+        self.assertEqual(out["keys"], [f"time_off:{b.id}", f"time_off_hr:{b.id}",
+                                       f"time_off:{a.id}", f"time_off_hr:{a.id}"])
+        self.assertEqual(out["group"], "timeoff")
+        self.assertEqual(out["decided"], "")
+        self.assertEqual([self._status(x.id) for x in (a, b)], ["pending", "pending"])
 
-    def test_one_already_decided_does_not_stop_the_rest(self):
-        a, b, _ = self.reqs
-        a.status = "rejected"
-        self.db.commit()
-        r = self.client.post("/briefing-actions/page",
-                             data={"token": self._token(), "decision": "approve", "ids": [a.id, b.id]})
-        self.assertIn("1 request approved", r.text)
-        self.assertIn("Already rejected", r.text)
-        self.assertEqual(self._status(b.id), "approved")
-
-    def test_link_to_an_already_decided_request_offers_no_button(self):
+    def test_link_to_an_already_decided_request_says_so(self):
         a = self.reqs[0]
         a.status, a.approver, a.decided_at = "approved", ME, "2026-10-26T14:00:00"
         self.db.commit()
-        r = self.client.get("/briefing-actions/page", params={"token": self._token("reject", [a.id])})
-        self.assertIn("Already approved by Sagar Kumar on 10/26/2026.", r.text)
-        self.assertNotIn("<button", r.text)
-        # Still pending: the usual confirm.
-        r = self.client.get("/briefing-actions/page", params={"token": self._token("reject", [self.reqs[1].id])})
-        self.assertIn("Reject this time off request?", r.text)
+        self.assertEqual(self._open(self._token("reject", [a.id]))["decided"],
+                         "Already approved by Sagar Kumar on 10/26/2026.")
+        self.assertEqual(self._open(self._token("reject", [self.reqs[1].id]))["decided"], "")
 
     def test_bundle_with_everything_decided_says_so(self):
         for x in self.reqs:
             x.status = "rejected"
         self.db.commit()
-        r = self.client.get("/briefing-actions/page", params={"token": self._token()})
-        self.assertIn("All 3 requests have already been decided.", r.text)
-        self.assertNotIn("<button", r.text)
-
-    def test_nothing_ticked_saves_nothing(self):
-        r = self.client.post("/briefing-actions/page", data={"token": self._token(), "decision": "approve"})
-        self.assertIn("Nothing Selected", r.text)
-        self.assertTrue(all(self._status(x.id) == "pending" for x in self.reqs))
+        self.assertEqual(self._open(self._token())["decided"], "All 3 requests have already been decided.")
 
 
 if __name__ == "__main__":

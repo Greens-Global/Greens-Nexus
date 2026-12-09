@@ -195,6 +195,20 @@ describe('focus handoff', () => {
     expect(takeApprovalFocus(() => true)).toBe('');
   });
 
+  it('takes the first of several keys the list holds (an email link, 12/09/2026)', () => {
+    openApproval(['time_off:z', 'time_off_hr:z'], 'timeoff');
+    expect(takeApprovalFocus((k) => k === 'time_off_hr:z')).toBe('time_off_hr:z');
+  });
+
+  it('opens a request asked for after the list has already loaded', async () => {
+    approvalsInbox.mockResolvedValue(inbox([TIME_OFF]));
+    render(<Approvals activeSub="timeoff" />);
+    expect(await screen.findByText('Amy Test')).toBeTruthy();
+    expect(screen.getByText('Pick a request to read it here.')).toBeTruthy();
+    act(() => openApproval(['time_off:t1'], 'timeoff'));
+    expect(await within(screen.getByLabelText('Request details')).findByText('Beach week')).toBeTruthy();
+  });
+
   it('runs Approve And Remove Shifts through the time-off endpoint', async () => {
     timeOffDecide.mockResolvedValue({});
     await runApproval({ kind: 'time_off', id: 't9' }, 'approve_remove', '');
