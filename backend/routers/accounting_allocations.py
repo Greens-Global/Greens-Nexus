@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 
 import intacct_gl
 import models
+import spreadsheet_safe
 from auth import get_current_user, require_module_grant
 from database import get_db
 from routers.accounting import _display_name, require_unlimited
@@ -367,7 +368,7 @@ def export_run_xlsx(run_id: str, user: dict = Depends(get_current_user), _su: di
     ws = wb.active
     ws.title = "Intacct Import"
     for n, r in enumerate(intacct_gl.to_rows(data.get("entries") or [])):
-        ws.append(r if n == 0 else [float(c) if i in (12, 13) and c else c for i, c in enumerate(r)])
+        spreadsheet_safe.append(ws, r if n == 0 else [float(c) if i in (12, 13) and c else c for i, c in enumerate(r)])
     for c in ws[1]:
         c.font = Font(bold=True)
     ws.freeze_panes = "A2"
@@ -377,7 +378,7 @@ def export_run_xlsx(run_id: str, user: dict = Depends(get_current_user), _su: di
         c.font = Font(bold=True)
     for p in data.get("people") or []:
         for s in p.get("sites") or []:
-            ws2.append([p.get("name"), p.get("payType"), p.get("companyName"), p.get("department"), float(p.get("wages") or 0), p.get("currency"),
+            spreadsheet_safe.append(ws2, [p.get("name"), p.get("payType"), p.get("companyName"), p.get("department"), float(p.get("wages") or 0), p.get("currency"),
                         s.get("workSite"), round(float(s.get("workedMin") or 0) / 60, 2), float(s.get("share") or 0), float(s.get("amount") or 0), s.get("entity"), s.get("account")])
     ws2.freeze_panes = "A2"
     buf = io.BytesIO()

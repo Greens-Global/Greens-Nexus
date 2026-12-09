@@ -34,7 +34,7 @@ _SCRIPTISH = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.I | re.S)
 _BR = re.compile(r"<br\s*/?>", re.I)
 _LI_OPEN = re.compile(r"<li[^>]*>", re.I)
 _BLOCK_END = re.compile(r"</(?:p|div|h[1-6]|tr|blockquote|ul|ol)\s*>", re.I)
-_TAG = re.compile(r"<[^>]*>")
+_TAG = re.compile(r"<[^<>]*>")
 
 
 def rich_to_email_html(raw, limit: int = 400) -> Rich:

@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from auth import get_current_user, require_administrator
 import models
+import spreadsheet_safe
 from models import PolicyAcknowledgment
 
 router = APIRouter(prefix="/policy", tags=["policy"],
@@ -405,12 +406,12 @@ def admin_report_csv(status: str = "not_accepted", user: dict = Depends(require_
     if status == "accepted":
         w.writerow(["Name", "Email", "Department", "Company", "Policy Version", "Accepted (UTC)"])
         for p in rep["acceptedPeople"]:
-            w.writerow([p["name"], p["email"], p["department"], p["company"], rep["version"],
-                        _us_datetime_utc(p["acceptedAt"])])
+            w.writerow(spreadsheet_safe.row([p["name"], p["email"], p["department"], p["company"], rep["version"],
+                        _us_datetime_utc(p["acceptedAt"])]))
     else:
         w.writerow(["Name", "Email", "Department", "Company", "Policy Version"])
         for p in rep["pending"]:
-            w.writerow([p["name"], p["email"], p["department"], p["company"], rep["version"]])
+            w.writerow(spreadsheet_safe.row([p["name"], p["email"], p["department"], p["company"], rep["version"]]))
     name = "policy-accepted.csv" if status == "accepted" else "policy-not-accepted.csv"
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})

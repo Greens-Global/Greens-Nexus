@@ -44,6 +44,7 @@ from sqlalchemy import and_, func, not_, or_, select
 from sqlalchemy.orm import Session
 
 import models
+import spreadsheet_safe
 from audit_modules import (DENIED_ACTIONS, HISTORY_TABLES, KINDS, LEGACY_TELEMETRY_ACTIONS,
                            LEGACY_TELEMETRY_PATH_PREFIXES, LOGIN_RESOURCES, MODULE_KEYS, MODULE_LABELS,
                            MODULES, COMMENT_TABLES, field_label, kind_for, link_for, module_for_resource,
@@ -1468,10 +1469,10 @@ def export_csv(params: dict = Depends(_common), max_rows: int = Query(EXPORT_CAP
                 f"{c['label']}: {'(hidden)' if c['kind'] == 'redacted' else _fmt_val(c.get('before'))} -> "
                 f"{'(hidden)' if c['kind'] == 'redacted' else _fmt_val(c.get('after'))}"
                 for c in e.get("preview") or [])
-            w.writerow([d, t, e["moduleLabel"], e["action"].capitalize(), e["title"], e["summary"],
+            w.writerow(spreadsheet_safe.row([d, t, e["moduleLabel"], e["action"].capitalize(), e["title"], e["summary"],
                         (e.get("actor") or {}).get("name", ""), (e.get("actor") or {}).get("email", ""),
                         (e.get("actingAs") or {}).get("email", ""), tgt.get("type", ""),
-                        tgt.get("label", ""), pv, e.get("ip", ""), e["source"], e["id"]])
+                        tgt.get("label", ""), pv, e.get("ip", ""), e["source"], e["id"]]))
             n += 1
         if not nxt or not events:
             break

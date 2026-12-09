@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 import models
+import spreadsheet_safe
 from database import get_db
 from auth import get_current_user, require_manager, require_administrator, require_level
 from notify_company import notification_company
@@ -621,7 +622,7 @@ def export_requisitions_excel(user: dict = Depends(require_manager), db: Session
     }
 
     for row_idx, r in enumerate(reqs, 2):
-        ws.append([
+        spreadsheet_safe.append(ws, [
             r.id, r.employee_name, r.employee_dept, r.manager_name or "",
             r.supervisor_name or "", r.item, r.quantity, r.reason,
             r.created_at[:10] if r.created_at else "",

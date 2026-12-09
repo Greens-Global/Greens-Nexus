@@ -179,7 +179,7 @@ def _plain(html: str, limit: int = 600) -> str:
     not HTML)."""
     import re
     s = re.sub(r"<br\s*/?>|</p>|</li>", "\n", html or "", flags=re.I)
-    s = re.sub(r"<[^>]+>", "", s)
+    s = re.sub(r"<[^<>]+>", "", s)
     import html as _h
     s = _h.unescape(s).strip()
     return (s[:limit] + "…") if len(s) > limit else s

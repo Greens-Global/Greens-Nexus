@@ -842,13 +842,15 @@ def _notify_out_of_fence(db: Session, emp, row, geo: dict) -> None:
     # there shows it against the geofence (Neil, 10/08: "needs to link to her
     # location punch page on Nexus rather than opening Google Maps").
     link = _timecard_url(db, emp.work_email, row.local_date)
-    html = (f"<p>{who} <b>{verb}</b> at <b>{when}</b> outside the geofence.</p>"
-            f"<p>Nearest location: <b>{site}</b> - {_us_distance(dist)} away"
+    from html import escape as _esc   # a name, a site and the phone's coordinates are text, never markup
+    who_h, site_h, lat, lng = _esc(who), _esc(site), _esc(lat), _esc(lng)
+    html = (f"<p>{who_h} <b>{verb}</b> at <b>{when}</b> outside the geofence.</p>"
+            f"<p>Nearest location: <b>{site_h}</b> - {_us_distance(dist)} away"
             f"{' (GPS accuracy ±' + _us_distance(row.accuracy_m) + ')' if row.accuracy_m else ''}.</p>"
             + (f"<p>Location: {lat}, {lng}</p>" if lat and lng else "<p>No coordinates were captured.</p>")
             + f"<p><a href='{link}' style='display:inline-block;padding:9px 16px;background:#166534;color:#fff;"
               f"border-radius:8px;text-decoration:none;font-weight:600'>Review the Punch in Nexus</a></p>"
-            + f"<p style='color:#6b7280;font-size:12px'>Or open Nexus - People - Time - {who}'s time sheet.</p>")
+            + f"<p style='color:#6b7280;font-size:12px'>Or open Nexus - People - Time - {who_h}'s time sheet.</p>")
     subject = f"Out-of-Fence Punch: {who} {verb} at {when}"
     to = [emp.manager_email]
 
@@ -3290,6 +3292,7 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
     """Payroll export file (incl. $ pay columns) - requires a fresh step-up MFA
     (require_stepup). Summary Totals (one row per employee-day) or All Punch
     Details. Exact times, no rounding."""
+    import spreadsheet_safe
     buf = io.StringIO()
     w = csv.writer(buf)
     scope = _visible_emails(db, user)
@@ -3307,11 +3310,14 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
             q = q.filter(TimePunch.local_date <= end)
         names = {r["email"]: r["name"] for r in rows}
         for p in q.order_by(TimePunch.employee_email, TimePunch.at).all():
-            w.writerow([names.get(p.employee_email, p.employee_email), p.employee_email,
+            # Typed text (a note, a site, a name) never runs as a formula in a
+            # spreadsheet; the figures are left as they are (spreadsheet_safe).
+            safe = spreadsheet_safe.cell
+            w.writerow([safe(names.get(p.employee_email, p.employee_email)), safe(p.employee_email),
                         p.local_date, p.kind, p.at, p.original_at or "",
-                        p.geo_status, p.work_site_name or "", p.distance_m or 0,
-                        p.accuracy_m or 0, p.source, p.note or "",
-                        p.adjusted_by or "", "yes" if p.voided else ""])
+                        p.geo_status, safe(p.work_site_name or ""), p.distance_m or 0,
+                        p.accuracy_m or 0, safe(p.source or ""), safe(p.note or ""),
+                        safe(p.adjusted_by or ""), "yes" if p.voided else ""])
     else:
         approved = {a.employee_email for a in db.query(TimeApproval)
                     .filter(TimeApproval.period_start == start, TimeApproval.period_end == end,
@@ -3371,7 +3377,7 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
             for date in sorted(r["days"]):
                 d = r["days"][date]
                 cd = cday.get(date, {})
-                w.writerow([r["name"], r["email"], date,
+                w.writerow([spreadsheet_safe.cell(r["name"]), spreadsheet_safe.cell(r["email"]), date,
                             d["firstIn"][11:16] if d["firstIn"] else "",
                             d["lastOut"][11:16] if d["lastOut"] else "",
                             f"{cd.get('workedMin', d['workedMin']) / 60:.2f}",
@@ -3386,7 +3392,7 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
                                f"{cd.get('callBackMin', 0) / 60:.2f}", f"{cd.get('callBackPay', 0):.2f}"] if prem else [])
                            + _pcols(cd) + _acols(cd, False))
             all_days_ok = bool(r["days"]) and all((r["email"], dt) in day_ok for dt in r["days"])
-            w.writerow([r["name"], r["email"], "TOTAL", "", "",
+            w.writerow([spreadsheet_safe.cell(r["name"]), spreadsheet_safe.cell(r["email"]), "TOTAL", "", "",
                         f"{T['workedMin'] / 60:.2f}", f"{T['regMin'] / 60:.2f}",
                         f"{T['otMin'] / 60:.2f}", f"{T['dtMin'] / 60:.2f}",
                         f"{T.get('sickMin', 0) / 60:.2f}", f"{T.get('vacationMin', 0) / 60:.2f}",

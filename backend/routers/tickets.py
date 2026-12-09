@@ -558,7 +558,7 @@ def _fmt_audit_value(v: Any) -> str:
     return s if len(s) <= 140 else s[:137] + "…"
 
 
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_HTML_TAG_RE = re.compile(r"<[^<>]+>")
 
 
 def _comment_preview(body: str, limit: int = 140) -> str:
@@ -2841,7 +2841,7 @@ def list_ticket_comments(ticket_id: str, user: dict = Depends(get_current_user),
 def _blank_comment(text: str) -> bool:
     """True for a reply with no words in it - the rich editor's empty
     document is `<p></p>`, which is not something to post."""
-    return not re.sub(r"<[^>]*>|&nbsp;|\s", "", text or "")
+    return not re.sub(r"<[^<>]*>|&nbsp;|\s", "", text or "")
 
 
 def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: str,

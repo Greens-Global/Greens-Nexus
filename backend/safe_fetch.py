@@ -111,11 +111,12 @@ def _new_client(timeout: float) -> httpx.Client:
 
 def fetch(url: str, *, headers: dict = None, timeout: float = 10.0,
           max_bytes: int = MAX_IMAGE_BYTES, max_hops: int = MAX_HOPS,
-          only_prefixes: tuple = None) -> Fetched:
+          only_prefixes: tuple = None, truncate: bool = False) -> Fetched:
     """GET `url` under the rules in the module docstring. Returns the final
     response whatever its status (the caller decides what a 404 means); raises
     FetchRefused for a URL / redirect / size it will not take and httpx's own
-    errors for the network."""
+    errors for the network. `truncate` keeps the first `max_bytes` of a longer
+    body instead of refusing it (a page whose <head> is all the caller reads)."""
     deadline = time.monotonic() + timeout * 3
     with _new_client(timeout) as client:
         for _hop in range(max_hops + 1):
@@ -146,12 +147,15 @@ def fetch(url: str, *, headers: dict = None, timeout: float = 10.0,
                     url = urljoin(url, location)   # checked like the first URL, next time round
                     continue
                 declared = resp.headers.get("content-length", "")
-                if declared.isdigit() and int(declared) > max_bytes:
+                if declared.isdigit() and int(declared) > max_bytes and not truncate:
                     raise FetchRefused("response is larger than the cap")
                 body = bytearray()
                 for chunk in resp.iter_bytes():
                     body += chunk
                     if len(body) > max_bytes:
+                        if truncate:
+                            del body[max_bytes:]
+                            break
                         raise FetchRefused("response is larger than the cap")
                     if time.monotonic() > deadline:
                         raise FetchRefused("response took too long")

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from typing import Optional
 import httpx
 import safe_fetch
+import spreadsheet_safe
 from database import get_db
 from auth import get_current_user, require_level_or_module, company_of
 from models import Item, ItemCheckout, ItemCartEntry, ItemAssignment, ItemCustomField, ItemType, NexusRole, NexusNotification, AuditLog, NexusEmployee
@@ -4058,7 +4059,7 @@ def export_report(
         cell.fill = hf
         cell.alignment = Alignment(horizontal="center")
     for row in rows:
-        ws.append(row)
+        spreadsheet_safe.append(ws, row)
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(
             max((len(str(c.value or "")) for c in col), default=0) + 4, 40

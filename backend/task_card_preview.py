@@ -147,7 +147,7 @@ def plain_text(body: str, limit: int = MAX_TEXT) -> str:
             p.close()
             s = "".join(p.parts)
         except Exception:   # malformed markup: drop anything tag-shaped
-            s = unescape(re.sub(r"<[^>]*>", " ", s))
+            s = unescape(re.sub(r"<[^<>]*>", " ", s))
     s = re.sub(r"\s+", " ", s).strip()
     if len(s) <= limit:
         return s

@@ -49,6 +49,23 @@ class TokenTests(unittest.TestCase):
         for junk in ("", "x", "!!!", "a" * 400, unit_map.make_token(PID, "C214")[:-2]):
             self.assertIsNone(unit_map.parse_token(junk))
 
+    def test_a_new_link_ends_after_its_ttl(self):
+        t0 = 1_800_000_000
+        t = unit_map.make_token(PID, "C214", now=t0)
+        day = 86400
+        self.assertEqual(unit_map.parse_token(t, now=t0 + (unit_map.TOKEN_TTL_DAYS - 1) * day),
+                         {"pid": PID, "unit": "C214"})
+        self.assertIsNone(unit_map.parse_token(t, now=t0 + (unit_map.TOKEN_TTL_DAYS + 1) * day))
+
+    def test_a_link_from_before_expiry_still_opens_until_the_cutoff(self):
+        # The shape every link sent before 12/2026 has: no `e`, signed the same way.
+        payload = json.dumps({"p": PID, "u": "C214"}, separators=(",", ":")).encode()
+        sig = unit_map.hmac.new(unit_map._SECRET, unit_map._CONTEXT + payload,
+                                unit_map.hashlib.sha256).digest()[:unit_map._SIG_LEN]
+        old = unit_map._b64(payload + sig)
+        self.assertEqual(unit_map.parse_token(old, now=unit_map.LEGACY_UNTIL - 1), {"pid": PID, "unit": "C214"})
+        self.assertIsNone(unit_map.parse_token(old, now=unit_map.LEGACY_UNTIL + 1))
+
     def test_facility_key_is_per_facility(self):
         k = unit_map.facility_key(PID)
         self.assertTrue(unit_map.check_facility_key(PID, k))

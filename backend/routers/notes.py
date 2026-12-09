@@ -312,7 +312,7 @@ def sanitize_note(body: str) -> str:
 def plain_text(html: str) -> str:
     """The words of a sanitized body, for search and the list preview."""
     s = re.sub(r"<(br|/p|/li|/h[1-4]|/blockquote|/pre|/tr|hr)[^>]*>", "\n", html or "", flags=re.I)
-    s = unescape(re.sub(r"<[^>]+>", "", s))
+    s = unescape(re.sub(r"<[^<>]+>", "", s))
     return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n", s)).strip()
 
 
