@@ -49,9 +49,22 @@ export default {
     // included), and body. redirect:'manual' so the 302 from /auth/callback is
     // handed to the BROWSER (which follows it) instead of the Worker following it
     // - that's what lets the Set-Cookie land on the browser.
+    //
+    // The same header rules as functions/api (12/09/2026): X-Forwarded-For is
+    // REPLACED with the visitor address Cloudflare gave this Worker
+    // (cf-connecting-ip - the browser cannot set it), because the API keys its
+    // rate limits and audit IPs on it (backend/client_ip.py); a browser's own
+    // X-Nexus-Edge is dropped, and the real one is set from the
+    // NEXUS_EDGE_SECRET Worker secret when there is one.
+    const headers = new Headers(request.headers);
+    const visitor = request.headers.get('cf-connecting-ip');
+    if (visitor) headers.set('X-Forwarded-For', visitor);
+    else headers.delete('X-Forwarded-For');
+    headers.delete('X-Nexus-Edge');
+    if (env && env.NEXUS_EDGE_SECRET) headers.set('X-Nexus-Edge', env.NEXUS_EDGE_SECRET);
     const proxied = new Request(target, {
       method: request.method,
-      headers: request.headers,
+      headers,
       body: (request.method === 'GET' || request.method === 'HEAD') ? undefined : request.body,
       redirect: 'manual',
     });

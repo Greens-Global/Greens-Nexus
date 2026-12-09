@@ -5828,7 +5828,10 @@ async def lifespan(app: FastAPI):
             print(f"[shutdown] leader lease release skipped: {e!r}")
 
 
-app = FastAPI(title="Nexus API", lifespan=lifespan)
+# /docs, /redoc and /openapi.json are off on Azure unless NEXUS_API_DOCS=true
+# (12/09/2026, middleware_hardening.api_docs_kwargs).
+import middleware_hardening as _edge  # noqa: E402
+app = FastAPI(title="Nexus API", lifespan=lifespan, **_edge.api_docs_kwargs())
 
 
 # PRE-AUTH external passwordless endpoints (Aug 18): exempt from the CSRF
@@ -5932,14 +5935,8 @@ app.add_middleware(AuthFailureThrottle)
 app.add_middleware(RequestRateLimit)
 # AuditMiddleware must be added before CORSMiddleware so it wraps the full request
 app.add_middleware(AuditMiddleware)
-_CORS_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",   # Knowledge Base standalone dev workspace
-    "http://127.0.0.1:5174",
-    "https://nexus.greensglobal.com",
-    "https://dev.nexus.greensglobal.com",
-]
+# The two sites, plus the local Vite servers OFF Azure only (12/09/2026).
+_CORS_ORIGINS = _edge.cors_origins()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
@@ -5973,8 +5970,13 @@ async def _unhandled_exception_handler(request, exc):
     them, the client sees a real 500, the retry/backoff logic engages, and the
     reconnecting banner tells users the truth."""
     import traceback
-    print(f"[unhandled] {request.method} {request.url.path}: {exc}")
-    traceback.print_exception(exc)
+    # A database error's text carries its bound values: the statement only,
+    # and the frames without the message (12/09/2026).
+    print(f"[unhandled] {request.method} {request.url.path}: {_edge.describe_exception(exc)}")
+    if _edge.is_database_error(exc):
+        traceback.print_tb(exc.__traceback__)
+    else:
+        traceback.print_exception(exc)
     headers = {}
     origin = request.headers.get("origin", "")
     if origin in _CORS_ORIGINS:
@@ -6025,6 +6027,9 @@ def health():
                         "push": _push_health()}}
 
 
+_PROBES = _edge.ProbeCache(ttl=5.0)   # the deep probes' answer, kept 5 s (12/09/2026)
+
+
 @app.get("/health/ready")
 def health_ready():
     """Deep READINESS probe for blue-green (Azure slot warm-up + swap): reports
@@ -6033,14 +6038,21 @@ def health_ready():
     /health (shallow liveness): a DB blip trips readiness -> drain traffic, without
     tripping liveness -> which would needlessly restart the worker. No auth."""
     from fastapi.responses import JSONResponse
+    code, body = _PROBES.get("ready", _health_ready_check)
+    return body if code == 200 else JSONResponse(status_code=code, content=body)
+
+
+def _health_ready_check():
     from sqlalchemy import text
     from database import SessionLocal
     db = SessionLocal()
     try:
         db.execute(text("SELECT 1"))
-        return {"status": "ready"}
+        return 200, {"status": "ready"}
     except Exception as e:  # noqa: BLE001 - readiness must report, not raise
-        return JSONResponse(status_code=503, content={"status": "not_ready", "detail": str(e)[:160]})
+        # The reason goes to the log, never to an anonymous caller (12/09/2026).
+        print(f"[health] not ready: {_edge.describe_exception(e)}")
+        return 503, {"status": "not_ready"}
     finally:
         db.close()
 
@@ -6077,15 +6089,20 @@ def health_leader():
     `leader` is the current lease holder, `is_this_instance_leader` says whether they're
     the same, and `heartbeat_age_seconds` should stay under ~15s on a healthy leader
     (over 45s means the leader went silent and another instance is about to take over)."""
-    import leader as _leader
     from fastapi.responses import JSONResponse
+    code, body = _PROBES.get("leader", _health_leader_check)
+    return body if code == 200 else JSONResponse(status_code=code, content=body)
+
+
+def _health_leader_check():
+    import leader as _leader
     from sqlalchemy import text
     from database import SessionLocal
     this_instance = _leader._INSTANCE
     if _leader._IS_SQLITE:
-        return {"this_instance": this_instance, "leader": this_instance,
-                "is_this_instance_leader": True, "heartbeat_age_seconds": 0,
-                "note": "single-process (SQLite) - always leader, no lease"}
+        return 200, {"this_instance": this_instance, "leader": this_instance,
+                     "is_this_instance_leader": True, "heartbeat_age_seconds": 0,
+                     "note": "single-process (SQLite) - always leader, no lease"}
     db = SessionLocal()
     try:
         row = db.execute(text(
@@ -6094,11 +6111,12 @@ def health_leader():
         )).first()
         holder = row[0] if row else None
         age = int(row[1]) if row and row[1] is not None else None
-        return {"this_instance": this_instance, "leader": holder,
-                "is_this_instance_leader": holder == this_instance,
-                "heartbeat_age_seconds": age}
+        return 200, {"this_instance": this_instance, "leader": holder,
+                     "is_this_instance_leader": holder == this_instance,
+                     "heartbeat_age_seconds": age}
     except Exception as e:  # noqa: BLE001 - readout must report, not raise
-        return JSONResponse(status_code=503, content={"detail": str(e)[:160]})
+        print(f"[health] leader readout failed: {_edge.describe_exception(e)}")
+        return 503, {"detail": "Leader lease unreadable."}
     finally:
         db.close()
 

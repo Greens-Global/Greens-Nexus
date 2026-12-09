@@ -1,3 +1,17 @@
+-- ==========================================================================
+-- !!!  DO NOT RUN THIS FILE  !!!   (archived 12/09/2026, security review)
+-- ==========================================================================
+-- Kept only as a record of how this was first set up. Run as written it
+-- (re)creates policies for the PUBLIC anon key - the key every browser holds -
+-- that the release reviews have since removed or narrowed: anon SELECT on
+-- every notification (`USING (true)`) or on inventory requests, anon read of a
+-- photo bucket that is now PRIVATE, or anon upload into a private bucket.
+-- Evidence buckets are private (CLAUDE.md, "Evidence buckets are PRIVATE"),
+-- and Realtime reaches the app through the backend's own rules. A change to
+-- buckets, policies or the realtime publication today is made by hand on dev
+-- and prod and checked with get_advisors - never by re-running this.
+-- ==========================================================================
+
 -- Run this once in Supabase Dashboard → SQL Editor
 -- Enables Realtime broadcasts on the two tables the frontend subscribes to.
 -- Without this the WAL listener has no publication entry and all users fall
