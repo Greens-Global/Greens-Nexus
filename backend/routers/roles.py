@@ -108,6 +108,12 @@ def get_my_role(
     # widget is placed or offered - rather than after /timeclock/status.
     from routers.timeclock import is_time_tracking_exempt
     scope = hr_scope(user, db)
+    # A backup manager standing in for the manager (auth.stand_in, 12/09/2026)
+    # holds People at that manager's level with no grant of their own - the
+    # screens add it to what the person's Access Groups give.
+    from auth import _MODULE_LEVEL_RANK, stand_in
+    covers = stand_in(user["email"], db)
+    borrowed = next((k for k, v in _MODULE_LEVEL_RANK.items() if v == covers["rank"] and k != "owner"), "") if covers["rank"] else ""
     # level / title (Neil, 11/02/2026): the tier as a number for the marks
     # (TierMark) and the person's job title for the line under their name -
     # the menus show the title, never the tier word.
@@ -115,7 +121,8 @@ def get_my_role(
             "level": ROLE_LEVEL.get(role, 1),
             "title": _job_title(db, user["email"]),
             "hr_scope": sorted(scope) if scope is not None else None,
-            "hr_team": is_team_scope(scope),
+            "hr_team": is_team_scope(scope) or bool(covers["rank"]),
+            "stand_in_grants": {"hr": borrowed} if borrowed else {},
             "time_tracking_exempt": is_time_tracking_exempt(db, user["email"]),
             "date_format": _date_format(db, user["email"]),
             # home_zone (Neil, 11/13/2026: "If we are out of our main time

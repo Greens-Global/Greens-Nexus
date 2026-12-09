@@ -27,7 +27,7 @@ export const MODULE_CAPABILITIES = {
     editor: 'Also add and edit people and HR records, hiring and checklists.',
     full:   'HR for the company - approvals, letters, leave, finalizing Time Sheets, confidential HR tickets and company-wide edits.',
     tiers:  {
-      manager: 'sees only their own team in People, and never pay',
+      manager: 'sees only their own team in People, and never pay. A backup manager with no People access of their own borrows the level of the manager they stand in for, over the people they back up',
       administrator: 'People for their company without a grant',
       super: 'deleting or restoring a person, a candidate, a company or a work site',
     },

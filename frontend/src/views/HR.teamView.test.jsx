@@ -20,7 +20,7 @@ const ACCESS = { email: 'leo@x.com', tier: 'employee', job_role: { name: 'Techni
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   ...(await importOriginal()),
-  useRole: () => ({ hrTeam: true, hrScope: [], can: () => false, canAccessModule: () => true, myEmail: 'val@x.com',
+  useRole: () => ({ hrTeam: true, myLevel: 3, hrScope: [], can: () => false, canAccessModule: () => true, myEmail: 'val@x.com',
     myRole: 'supervisor', myGrantedModules: new Map([['hr', 'editor']]), isExternal: false }),
 }));
 const calls = [];
