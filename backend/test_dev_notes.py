@@ -1402,7 +1402,10 @@ def test_v2_columns_have_migration_lines_in_both_lists():
     # The Ready To Check preview frontend runs on :5174, which every branch's
     # CORS list has carried since 06/18/2026 - so a preview of a branch cut
     # before Build Mode v2 still reaches its own backend. No new origin.
-    assert '"http://localhost:5174"' in text and ':5180' not in text
+    # The list moved to middleware_hardening.cors_origins (12/09/2026 security
+    # review: the localhost origins are dropped on Azure, kept on a laptop).
+    edge = open(os.path.join(os.path.dirname(__file__), "middleware_hardening.py"), encoding="utf-8").read()
+    assert '"http://localhost:5174"' in edge and ':5180' not in edge and ':5180' not in text
 
 
 # ── v2 review fixes ───────────────────────────────────────────────────────────
