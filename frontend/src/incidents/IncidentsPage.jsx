@@ -7,30 +7,26 @@
 // employee's company sees every case there; a manager sees their reporting
 // line's and their own reports; a draft is its writer's alone.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FilePlus, Search } from 'lucide-react';
+import { ChevronRight, FilePlus, Search } from 'lucide-react';
 import { api } from '../api';
 import { ModuleActions } from '../components/ModuleTabs';
 import NewButton from '../components/NewButton';
 import { LoadingState } from '../components/AsyncState';
-import { FS } from '../lib/typeScale';
+import { Avatar } from '../tasks/components';
 import IncidentForm from './IncidentForm';
 import IncidentCase from './IncidentCase';
-import { BODY, ERR, HAIR, HINT, QUEUES, TONE, day, inQueue, summarySentence } from './lib';
+import { ERR, QUEUES, TONE, day, inQueue, summarySentence } from './lib';
 
 function QueueBar({ rows, queue, onPick }) {
   const shown = QUEUES.filter((q) => q.key === 'open' || q.key === 'closed' || rows.some((r) => inQueue(r, q.key)));
   return (
-    <div role="tablist" aria-label="Queues" className="scroll-tabs" style={{ display: 'flex', gap: 18, borderBottom: '1px solid var(--line)', marginBottom: 4 }}>
+    <div role="tablist" aria-label="Queues" className="scroll-tabs nx-inc-queues">
       {shown.map((q) => {
         const n = q.key === 'closed' ? 0 : rows.filter((r) => inQueue(r, q.key)).length;
         const late = q.key === 'followup' || (q.key === 'mine' && rows.some((r) => r.waitsOnMe && r.state.tone === 'late'));
-        const on = queue === q.key;
         return (
-          <button key={q.key} type="button" role="tab" aria-selected={on} onClick={() => onPick(q.key)}
-            style={{ background: 'none', border: 0, padding: '8px 0', cursor: 'pointer', fontSize: FS.body, whiteSpace: 'nowrap',
-              fontWeight: on ? 700 : 500, color: on ? 'var(--ink)' : 'var(--muted)',
-              boxShadow: on ? 'inset 0 -2px 0 var(--wk-brand)' : 'none' }}>
-            {q.label}{n ? <span style={{ marginLeft: 6, color: late && n ? 'hsl(var(--color-red))' : 'inherit', fontWeight: 600 }}>{n}</span> : null}
+          <button key={q.key} type="button" role="tab" aria-selected={queue === q.key} className="nx-inc-queue" onClick={() => onPick(q.key)}>
+            {q.label}{n ? <span className={`nx-inc-queue-n${late ? ' is-late' : ''}`}>{n}</span> : null}
           </button>
         );
       })}
@@ -38,24 +34,27 @@ function QueueBar({ rows, queue, onPick }) {
   );
 }
 
+// One case: who, what happened, where it stands - and, when it is the reader's move, what that move is.
 function Row({ r, onOpen }) {
+  const who = [r.employee.jobTitle, r.employee.site].filter(Boolean).join(' - ');
   return (
-    <button type="button" onClick={() => onOpen(r.id)} data-testid="incident-row"
-      style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) minmax(200px, 1.4fr) minmax(220px, 1.3fr)', gap: 16,
-        width: '100%', textAlign: 'left', background: 'none', border: 0, ...HAIR, padding: '12px 4px', cursor: 'pointer', alignItems: 'baseline' }}
-      className="nx-incident-row">
-      <span style={{ minWidth: 0 }}>
-        <span style={{ ...BODY, fontWeight: 600, display: 'block' }}>{r.employee.name}</span>
-        <span style={{ ...HINT, display: 'block' }}>{[r.employee.jobTitle, r.employee.site].filter(Boolean).join(' - ')}</span>
+    <button type="button" onClick={() => onOpen(r.id)} data-testid="incident-row" className="nx-inc-row">
+      <span className="nx-inc-cell nx-inc-who">
+        <Avatar email={r.employee.email} name={r.employee.name} size={32} card={false} />
+        <span style={{ minWidth: 0 }}>
+          <span className="nx-inc-l1 is-strong">{r.employee.name}</span>
+          {who && <span className="nx-inc-l2">{who}</span>}
+        </span>
       </span>
-      <span style={{ minWidth: 0 }}>
-        <span style={{ ...BODY, display: 'block' }}>{r.itemLabel || 'Not picked yet'}</span>
-        <span style={{ ...HINT, display: 'block' }}>{[day(r.incidentDate), r.caseNo, r.mine ? 'your report' : `by ${r.reportedByName}`].filter(Boolean).join(' - ')}</span>
+      <span className="nx-inc-cell">
+        <span className="nx-inc-l1">{r.itemLabel || 'Not picked yet'}</span>
+        <span className="nx-inc-l2">{[day(r.incidentDate), r.caseNo, r.mine ? 'your report' : `by ${r.reportedByName}`].filter(Boolean).join(' - ')}</span>
       </span>
-      <span style={{ minWidth: 0 }}>
-        <span style={{ ...BODY, fontWeight: 600, color: TONE[r.state.tone], display: 'block' }}>{r.state.text}</span>
-        {r.waitsOnMe && <span style={{ ...HINT, display: 'block' }}>Waiting on you: {r.waitsOnMe.toLowerCase()}</span>}
+      <span className="nx-inc-cell">
+        <span className="nx-inc-l1 is-strong" style={{ color: TONE[r.state.tone] }}>{r.state.text}</span>
+        {r.waitsOnMe && <span className="nx-inc-l2 is-mine">Waiting on you: {r.waitsOnMe.toLowerCase()}</span>}
       </span>
+      <ChevronRight size={16} aria-hidden="true" className="nx-inc-go" />
     </button>
   );
 }
@@ -88,7 +87,7 @@ export default function IncidentsPage({ openId = '', personId = '', onOpened, to
   const personName = person ? rows[0]?.employee?.name : '';
 
   return (
-    <div>
+    <div className="nx-inc">
       <ModuleActions>
         <NewButton testId="incident-new" title="Report an incident"
           items={[{ key: 'incident', label: 'Incident', hint: 'Attendance, conduct or performance', Icon: FilePlus }]}
@@ -97,29 +96,33 @@ export default function IncidentsPage({ openId = '', personId = '', onOpened, to
 
       {err ? <div style={ERR}>{err}</div> : !data ? <LoadingState label="Loading incidents" /> : (
         <>
-          <div style={{ ...BODY, fontSize: FS.read, margin: '4px 0 12px' }}>
-            {mine ? <strong style={{ fontWeight: 600 }}>{mine} waiting on you. </strong> : null}
+          <p className="nx-inc-lead">
+            {mine ? <strong>{mine} waiting on you. </strong> : null}
             {sentence ? `${sentence[0].toUpperCase()}${sentence.slice(1)}.` : rows.length ? 'Nothing is waiting.' : ''}
             {person && (
-              <span style={{ color: 'var(--muted)' }}>
+              <span className="is-quiet">
                 {' '}Showing {personName || 'one person'}.{' '}
                 <button type="button" className="link-btn" style={{ marginTop: 0, color: 'var(--wk-brand-ink)' }} onClick={() => setPerson('')}>Show Everyone</button>
               </span>
             )}
-          </div>
-          <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <div style={{ flex: 1, minWidth: 260 }}><QueueBar rows={rows} queue={active} onPick={setQueue} /></div>
-            <div style={{ position: 'relative', width: 260, marginBottom: 6 }}>
-              <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 10, top: 10, color: 'var(--muted)' }} />
-              <input className="form-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, case or item"
-                aria-label="Search incidents" style={{ paddingLeft: 30 }} />
+          </p>
+          <div className="nx-inc-bar">
+            <QueueBar rows={rows} queue={active} onPick={setQueue} />
+            <div className="nx-inc-search">
+              <Search size={14} aria-hidden="true" />
+              <input className="form-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, case or item" aria-label="Search incidents" />
             </div>
           </div>
           {shown.length ? (
-            <div role="list" aria-label="Incidents">{shown.map((r) => <Row key={r.id} r={r} onOpen={setCaseId} />)}</div>
+            <>
+              <div className="nx-inc-head" aria-hidden="true"><span>Employee</span><span>What Happened</span><span>Where It Stands</span><span /></div>
+              <div role="list" aria-label="Incidents">{shown.map((r) => <Row key={r.id} r={r} onOpen={setCaseId} />)}</div>
+            </>
           ) : (
-            <div style={{ ...HINT, fontSize: FS.body, padding: '28px 4px' }}>
-              {rows.length ? 'Nothing here.' : 'No incidents yet. When something happens at a site, use + New to write it down - HR reviews every report before anything goes to the employee.'}
+            <div className="nx-inc-empty">
+              {q.trim() ? <>Nothing matches &quot;{q.trim()}&quot; here.</>
+                : rows.length ? 'Nothing in this queue.'
+                  : <><strong>No incidents yet</strong>When something happens at a site, use + New to write it down. You issue the notice yourself; a few kinds go to HR first, and the sheet tells you when.</>}
             </div>
           )}
         </>

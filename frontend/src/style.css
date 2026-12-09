@@ -12127,3 +12127,153 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-qs-guide:placeholder-shown:not(:focus) { border-style: dashed; background: transparent; }
 .nx-qs-save-note { margin-right: auto; font-size: 12px; color: var(--muted); }
 @media (max-width: 640px) { .nx-qs-save-note { flex-basis: 100%; } }
+
+/* ── HR > Incidents (12/09/2026 rework, Pranshu: "the UI ... doesn't look nice")
+   The list is a register (who, what, where it stands), a case leads with the
+   person and a stage ladder, and the New Incident sheet has a section bar and
+   marks each problem on its own field. Hairlines and type only (the 11/17
+   rule): no boxes around sections, no pills, no colored bars. ───────────── */
+.nx-inc { max-width: 1280px; }
+.nx-inc-lead { font-size: var(--fs-title); line-height: 1.5; color: var(--ink); margin: 2px 0 14px; }
+.nx-inc-lead strong { font-weight: 700; }
+.nx-inc-lead .is-quiet { color: var(--muted); }
+.nx-inc-bar { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.nx-inc-queues { display: flex; gap: 22px; flex: 1; min-width: 260px; }
+.nx-inc-queue { background: none; border: 0; padding: 9px 0 10px; cursor: pointer; font: inherit; font-size: var(--fs-body);
+  font-weight: 500; color: var(--muted); white-space: nowrap; transition: color .15s; }
+.nx-inc-queue:hover { color: var(--ink); }
+.nx-inc-queue[aria-selected="true"] { color: var(--ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--wk-brand); }
+.nx-inc-queue-n { margin-left: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nx-inc-queue-n.is-late { color: hsl(var(--color-red)); }
+.nx-inc-search { position: relative; width: 264px; margin-bottom: 8px; }
+.nx-inc-search > svg { position: absolute; left: 10px; top: 10px; color: var(--muted); pointer-events: none; }
+.nx-inc-search > input { padding-left: 30px; width: 100%; }
+
+.nx-inc-head, .nx-inc-row { display: grid; grid-template-columns: minmax(220px, 1.1fr) minmax(220px, 1.3fr) minmax(250px, 1.35fr) 18px;
+  column-gap: 28px; align-items: center; }
+.nx-inc-head { padding: 14px 10px 7px; font-size: var(--fs-label); font-weight: 600; color: var(--muted); }
+.nx-inc-row { width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+  padding: 13px 10px; cursor: pointer; font: inherit; color: inherit; transition: background-color .15s; }
+.nx-inc-row:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.nx-inc-row:last-child { border-bottom: 1px solid var(--line); }
+.nx-inc-cell { min-width: 0; display: block; }
+.nx-inc-who { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.nx-inc-l1 { display: block; font-size: var(--fs-body); line-height: 1.4; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-inc-l1.is-strong { font-weight: 600; }
+.nx-inc-l2 { display: block; font-size: var(--fs-label); line-height: 1.45; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-inc-l2.is-mine { color: var(--wk-brand-ink); font-weight: 600; }
+.nx-inc-go { color: var(--muted); opacity: .4; transition: opacity .15s, transform .2s var(--ease-out); }
+.nx-inc-row:hover .nx-inc-go, .nx-inc-row:focus-visible .nx-inc-go { opacity: 1; transform: translateX(3px); }
+.nx-inc-empty { font-size: var(--fs-body); color: var(--muted); line-height: 1.55; padding: 34px 10px; max-width: 62ch; }
+.nx-inc-empty strong { display: block; font-size: var(--fs-title); font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+
+/* A case: the person, what happened, the ladder. */
+.nx-inc-person { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.nx-inc-person-name { font-size: var(--fs-section); font-weight: 700; line-height: 1.25; color: var(--ink); background: none; border: 0;
+  padding: 0; cursor: pointer; font-family: inherit; text-align: left; }
+.nx-inc-person-name:hover { color: var(--wk-brand-ink); }
+/* The phone rule that sets every button in a task sheet to 13px must not shrink the person's name. */
+.nx-tasks button.nx-inc-person-name, .nx-tasks-portal button.nx-inc-person-name { font-size: var(--fs-section) !important; }
+.nx-inc-sub { font-size: var(--fs-label); line-height: 1.5; color: var(--muted); }
+.nx-inc-what { display: flex; gap: 6px 16px; align-items: baseline; flex-wrap: wrap; margin-top: 18px; }
+.nx-inc-what-title { font-size: var(--fs-title); font-weight: 700; color: var(--ink); }
+.nx-inc-what-state { font-size: var(--fs-body); font-weight: 600; }
+
+.nx-inc-ladder { display: flex; gap: 5px; margin: 16px 0 4px; }
+.nx-inc-ladder-seg { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.nx-inc-ladder-seg > i { display: block; height: 5px; border-radius: 3px; background: var(--line); }
+.nx-inc-ladder-seg.is-done > i { background: var(--wk-green); }
+.nx-inc-ladder-seg.is-now > i { background: var(--wk-live); }
+.nx-inc-ladder-seg.is-stop > i { background: hsl(var(--color-red)); }
+.nx-inc-ladder-seg > span { font-size: var(--fs-label); color: var(--muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-inc-ladder-seg.is-done > span { color: var(--ink); }
+.nx-inc-ladder-seg.is-now > span, .nx-inc-ladder-seg.is-stop > span { color: var(--ink); font-weight: 700; }
+
+.nx-inc-sec { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 20px; }
+.nx-inc-sec > h3, .nx-inc-h { font-size: var(--fs-title); font-weight: 700; color: var(--ink); margin: 0 0 10px; scroll-margin-top: 64px; }
+.nx-inc-sec > h3 + .nx-inc-sub { margin: -6px 0 12px; }
+.nx-inc-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px 28px; margin: 0; }
+.nx-inc-facts > div { min-width: 0; }
+.nx-inc-facts dt { font-size: var(--fs-label); color: var(--muted); margin-bottom: 2px; }
+.nx-inc-facts dd { font-size: var(--fs-body); color: var(--ink); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.nx-inc-prose { font-size: var(--fs-body); line-height: 1.6; color: var(--ink); max-width: 78ch; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.nx-inc-prose-label { display: block; font-size: var(--fs-label); color: var(--muted); margin: 14px 0 3px; }
+.nx-inc-list > * { border-top: 1px solid var(--line); padding: 9px 0; }
+.nx-inc-list > *:first-child { border-top: 0; padding-top: 2px; }
+.nx-inc-trail { display: flex; gap: 16px; align-items: baseline; }
+.nx-inc-trail > span:first-child { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink); }
+.nx-inc-trail > time { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nx-inc-checks { columns: 2 300px; column-gap: 32px; }
+.nx-inc-checks > label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; break-inside: avoid; font-size: var(--fs-body);
+  line-height: 1.45; color: var(--ink); cursor: pointer; }
+.nx-inc-checks > label > input { margin-top: 3px; flex-shrink: 0; }
+
+/* The New Incident sheet. */
+.nx-inc-steps { position: sticky; top: -1px; z-index: 3; display: flex; gap: 4px 22px; flex-wrap: wrap; background: var(--nx-surface, var(--card));
+  border-bottom: 1px solid var(--line); margin: 0 0 6px; padding: 10px 0 0; }
+/* The sheet's own padding sits above the bar: cover it, or rows show through while it is stuck. */
+.nx-inc-steps::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 48px; background: inherit; }
+.nx-inc-step { display: inline-flex; align-items: center; gap: 7px; background: none; border: 0; padding: 0 0 10px; cursor: pointer;
+  font: inherit; font-size: var(--fs-body); font-weight: 500; color: var(--muted); white-space: nowrap; }
+.nx-inc-step:hover { color: var(--ink); }
+.nx-inc-step.is-done { color: var(--ink); }
+.nx-inc-step.is-done > svg { color: var(--wk-green); }
+.nx-inc-step.is-bad { color: hsl(var(--color-red)); font-weight: 600; }
+.nx-inc-step-n { font-variant-numeric: tabular-nums; }
+.nx-inc-field { display: block; margin-bottom: 14px; min-width: 0; scroll-margin-top: 72px; }
+.nx-inc-field > .nx-inc-label { display: block; font-size: var(--fs-label); font-weight: 600; color: var(--ink); margin-bottom: 5px; }
+.nx-inc-field .nx-inc-hint { display: block; font-size: var(--fs-label); line-height: 1.45; color: var(--muted); margin-top: 5px; }
+.nx-inc-field .nx-inc-err { display: flex; gap: 6px; align-items: flex-start; font-size: var(--fs-label); line-height: 1.45; font-weight: 600;
+  color: hsl(var(--color-red)); margin-top: 5px; }
+.nx-inc-field .nx-inc-err > svg { flex-shrink: 0; margin-top: 1px; }
+.nx-inc-field.is-bad .form-input, .nx-inc-field.is-bad .form-select { border-color: hsl(var(--color-red)); }
+.nx-inc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); column-gap: 20px; }
+.nx-inc-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.nx-inc-seg > button { background: none; border: 0; padding: 7px 18px; cursor: pointer; font: inherit; font-size: var(--fs-body);
+  font-weight: 500; color: var(--ink); min-width: 62px; transition: background-color .15s; }
+.nx-inc-seg > button + button { border-left: 1px solid var(--line); }
+.nx-inc-seg > button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.nx-inc-seg > button[aria-checked="true"] { background: var(--wk-brand-tint); color: var(--wk-brand-ink); font-weight: 700; }
+.nx-inc-seg > button:disabled { opacity: .55; cursor: default; }
+.nx-inc-field.is-bad .nx-inc-seg { border-color: hsl(var(--color-red)); }
+.nx-inc-levels > label { display: flex; gap: 10px; align-items: baseline; padding: 9px 2px; border-top: 1px solid var(--line);
+  font-size: var(--fs-body); color: var(--ink); cursor: pointer; }
+.nx-inc-levels > label:first-child { border-top: 0; }
+.nx-inc-levels > label > span:first-of-type { flex: 1; min-width: 0; }
+.nx-inc-levels > label.is-on > span:first-of-type { font-weight: 700; }
+.nx-inc-levels .is-note { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
+.nx-inc-levels .is-suggested { font-size: var(--fs-label); font-weight: 600; color: var(--wk-brand-ink); white-space: nowrap; }
+.nx-inc-warn { display: flex; gap: 9px; align-items: flex-start; font-size: var(--fs-body); line-height: 1.5; color: var(--ink); margin: 8px 0; max-width: 82ch; }
+.nx-inc-warn > svg { color: #ca8a04; flex-shrink: 0; margin-top: 2px; }
+.nx-inc-picker { position: relative; }
+.nx-inc-picker-in { position: relative; }
+.nx-inc-picker-in > svg { position: absolute; left: 10px; top: 10px; color: var(--muted); pointer-events: none; }
+.nx-inc-picker-in > input { padding-left: 30px; width: 100%; }
+.nx-inc-picker-pop { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 6; background: var(--card);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px -8px rgba(15, 23, 42, .22), 0 2px 6px rgba(15, 23, 42, .08);
+  max-height: 296px; overflow-y: auto; padding: 4px; }
+.nx-inc-picker-opt { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: none; border: 0;
+  border-radius: 7px; padding: 7px 8px; cursor: pointer; font: inherit; color: inherit; }
+.nx-inc-picker-opt:hover, .nx-inc-picker-opt.is-active { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.nx-inc-picker-note { font-size: var(--fs-label); line-height: 1.45; color: var(--muted); padding: 8px 8px 6px; }
+.nx-inc-picked { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.nx-inc-foot { display: flex; gap: 10px 14px; align-items: center; width: 100%; flex-wrap: wrap; }
+.nx-inc-foot-msg { flex: 1; min-width: 200px; font-size: var(--fs-body); line-height: 1.45; color: hsl(var(--color-red)); font-weight: 600; }
+.nx-inc-foot-msg > button { margin-left: 8px; }
+.nx-inc-count { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .nx-inc-head { display: none; }
+  .nx-inc-row { grid-template-columns: 1fr 18px; row-gap: 8px; }
+  .nx-inc-row > .nx-inc-cell { grid-column: 1; }
+  .nx-inc-row > .nx-inc-go { grid-column: 2; grid-row: 1 / span 3; }
+  .nx-inc-search { width: 100%; }
+  .nx-inc-ladder-seg > span { display: none; }
+  /* One swipeable row on a phone, not stuck: three wrapped rows took a quarter of the screen. */
+  .nx-inc-steps { position: static; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 20px; }
+  .nx-inc-steps::-webkit-scrollbar { display: none; }
+  .nx-inc-steps::before { display: none; }
+  .nx-inc-ladder-seg.is-now > span, .nx-inc-ladder-seg.is-stop > span { display: block; overflow: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-inc-row, .nx-inc-go, .nx-inc-queue, .nx-inc-seg > button { transition: none; }
+}
