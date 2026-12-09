@@ -65,6 +65,64 @@ async def _remember_request(request: Request) -> None:
     if not ip:
         ip = request.client.host if request.client else ""
     _REQ.set((ip or "", (request.headers.get("user-agent") or "")[:200]))
+    _SESS.set(_session_parts(request))
+
+
+# Which sign-in session is calling (12/09/2026): a verified code opens
+# reveal/share for THAT session only (`_otp_session_key`), never for every
+# session of the same person - a stolen one included. Read here without the
+# database (this runs on the event loop); checked against it in the route.
+_SESS: ContextVar = ContextVar("credvault_sess", default=("", ""))
+
+
+def _session_parts(request: Request) -> tuple:
+    """(BFF cookie id, the Bearer token's session claim) - either may be ''."""
+    sid = ""
+    try:
+        import bff_session
+        if bff_session.configured():
+            sid = (request.cookies.get(bff_session.SESSION_COOKIE) or "")[:512]
+    except Exception:   # noqa: BLE001 - no cookie to bind to
+        sid = ""
+    tok = ""
+    bearer = request.headers.get("authorization") or ""
+    if bearer.startswith("Bearer "):
+        try:
+            import jwt as _jwt
+            # The signature was already checked by auth.get_current_user;
+            # only the session claim is read here.
+            c = _jwt.decode(bearer[7:].strip(), options={"verify_signature": False})
+            v = c.get("sid") or c.get("uti") or c.get("jti") or ""
+            tok = f"{c.get('iss', '')}|{v}" if v else ""
+        except Exception:   # noqa: BLE001 - no claim to bind to
+            tok = ""
+    return sid, tok
+
+
+def _otp_session_key(db: Session, email: str) -> str:
+    """A hash of the session a code window belongs to: the BFF cookie when it
+    is a live session of this person (what hosted sites sign in with), else
+    the Bearer token's sid / uti / jti, else '' (no session to bind to - the
+    window then reads as before, by person). A window is honored only for the
+    SAME key, so a window opened before this change ('') asks a signed-in
+    session for one more code; nobody is locked out."""
+    sid, tok = _SESS.get()
+    if sid and (db.query(models.ServerSession.id)
+                .filter(models.ServerSession.id == sid,
+                        func.lower(models.ServerSession.user_email) == (email or "").lower()).first()):
+        return hashlib.sha256(f"vault-otp:bff:{sid}".encode()).hexdigest()
+    if tok:
+        return hashlib.sha256(f"vault-otp:tok:{tok}".encode()).hexdigest()
+    return ""
+
+
+def _otp_window(db: Session, email: str):
+    """The caller's live reveal/share window for THIS session, or None."""
+    return (db.query(models.VaultOtpSession)
+            .filter(models.VaultOtpSession.email == email, models.VaultOtpSession.purpose == "reveal_share",
+                    models.VaultOtpSession.session_key == _otp_session_key(db, email),
+                    models.VaultOtpSession.expires_at > _now())
+            .order_by(models.VaultOtpSession.expires_at.desc()).first())
 
 
 def _not_acting(user: dict = Depends(get_current_user)) -> None:
@@ -337,18 +395,38 @@ def _mask_phone(phone: str) -> str:
     return "•••• " + digits[-4:] if len(digits) >= 4 else "••••"
 
 
-def _hash_password(password: str) -> str:
+# PBKDF2 rounds. The verifier hashes (a browser-derived, full-entropy secret)
+# keep 100,000 and the old "salt$hash" shape. A typed Personal Vault password
+# (a vault not yet encrypted in the browser) is hashed with LEGACY_PW_ITER and
+# stored as "rounds$salt$hash"; an older 100,000 hash is redone on the next
+# right password (12/09/2026).
+_HASH_ITER = 100_000
+LEGACY_PW_ITER = 600_000
+
+
+def _hash_password(password: str, iterations: int = _HASH_ITER) -> str:
     salt = _secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 100_000)
-    return f"{salt}${dk.hex()}"
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), iterations)
+    return f"{salt}${dk.hex()}" if iterations == _HASH_ITER else f"{iterations}${salt}${dk.hex()}"
+
+
+def _hash_rounds(stored: str) -> int:
+    parts = (stored or "").split("$")
+    return int(parts[0]) if len(parts) == 3 and parts[0].isdigit() else _HASH_ITER
 
 
 def _verify_password(password: str, stored: str) -> bool:
+    parts = (stored or "").split("$")
+    if len(parts) == 2:
+        rounds, (salt, hexhash) = _HASH_ITER, parts
+    elif len(parts) == 3 and parts[0].isdigit() and 1 <= int(parts[0]) <= 5_000_000:
+        rounds, salt, hexhash = int(parts[0]), parts[1], parts[2]
+    else:
+        return False
     try:
-        salt, hexhash = (stored or "").split("$", 1)
+        dk = hashlib.pbkdf2_hmac("sha256", (password or "").encode(), bytes.fromhex(salt), rounds)
     except ValueError:
         return False
-    dk = hashlib.pbkdf2_hmac("sha256", (password or "").encode(), bytes.fromhex(salt), 100_000)
     return _secrets.compare_digest(dk.hex(), hexhash)
 
 
@@ -398,7 +476,9 @@ CODES_PER_HOUR = 10      # the outside-share link's cap (vault_share.py), for ev
 
 def _hourly_cap(db: Session, email: str, purpose: str) -> None:
     """At most CODES_PER_HOUR codes a person and purpose (12/01/2026): the
-    30-second cooldown alone let a script send ~120 texts an hour."""
+    30-second cooldown alone let a script send ~120 texts an hour. A quick
+    early refusal only - the cap that holds under a burst is the claim's
+    (`_claim_code`)."""
     hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     n = (db.query(func.count(models.VaultOtpChallenge.id))
          .filter(models.VaultOtpChallenge.email == email, models.VaultOtpChallenge.purpose == purpose,
@@ -407,40 +487,74 @@ def _hourly_cap(db: Session, email: str, purpose: str) -> None:
         raise HTTPException(429, "Too many codes in the last hour - try again later.")
 
 
+def _claim_code(db: Session, *, cid: str, email: str, purpose: str, channel: str, target: str, code: str,
+                any_recent: bool = False, cap_msg: str = "Too many codes in the last hour - try again later.",
+                wait_msg: str = "Please wait {s}s before requesting another code.") -> None:
+    """Claim a code's slot BEFORE it is sent (12/09/2026): the caps used to be
+    counted first and the row added after the send, so a burst all counted
+    the same number and every one of them sent a text or an email. The row
+    goes in (committed) and THEN the caps are read: the row committed k-th
+    sees at least k rows, so no burst passes CODES_PER_HOUR or the cooldown
+    (a request that loses a race is refused too - never more sends). A
+    refused claim is taken out again; a claim whose send then fails is
+    killed (`_kill_claim`) and still counts. `any_recent`: the cooldown reads
+    every row, not only live ones (the outside-share link)."""
+    C = models.VaultOtpChallenge
+    now = datetime.now(timezone.utc)
+    db.add(C(id=cid, email=email, purpose=purpose, channel=channel, target=target,
+             code_hash=_hash_otp_code(cid, code), attempts=0, consumed_at="",
+             expires_at=(now + timedelta(seconds=OTP_CODE_TTL_SEC)).isoformat(), created_at=now.isoformat()))
+    db.commit()
+    mine = db.query(C).filter(C.email == email, C.purpose == purpose)
+    refuse = ""
+    if mine.filter(C.created_at >= (now - timedelta(hours=1)).isoformat()).count() > CODES_PER_HOUR:
+        refuse = cap_msg
+    else:
+        near = mine.filter(C.id != cid, C.created_at >= (now - timedelta(seconds=OTP_RESEND_COOLDOWN_SEC)).isoformat())
+        if not any_recent:
+            near = near.filter(C.consumed_at == "")
+        prev = near.order_by(C.created_at.desc()).first()
+        if prev:
+            left = OTP_RESEND_COOLDOWN_SEC - max(0.0, _seconds_since(prev.created_at))
+            refuse = wait_msg.format(s=max(1, min(OTP_RESEND_COOLDOWN_SEC, int(left))))
+    if refuse:
+        db.query(C).filter(C.id == cid).delete(synchronize_session=False)
+        db.commit()
+        raise HTTPException(429, refuse)
+
+
+def _kill_claim(db: Session, cid: str) -> None:
+    """A claimed code that could not be sent: dead (never verifies), but it
+    stays and counts against flooding. Anything else the request had added is
+    dropped with it."""
+    db.rollback()
+    (db.query(models.VaultOtpChallenge).filter(models.VaultOtpChallenge.id == cid)
+     .update({models.VaultOtpChallenge.consumed_at: _now()}, synchronize_session=False))
+    db.commit()
+
+
 def _create_otp_challenge(db: Session, email: str, purpose: str, channel: str) -> dict:
     """Shared by /otp/request and /personal/lock/forgot. Raises on send failure
-    (nothing is persisted in that case) or if a resend is requested too soon."""
+    (the claimed row is killed, never usable) or if a resend is requested too
+    soon."""
     _hourly_cap(db, email, purpose)
-    recent = (db.query(models.VaultOtpChallenge)
-              .filter(models.VaultOtpChallenge.email == email, models.VaultOtpChallenge.purpose == purpose,
-                      models.VaultOtpChallenge.consumed_at == "")
-              .order_by(models.VaultOtpChallenge.created_at.desc()).first())
-    if recent and _seconds_since(recent.created_at) < OTP_RESEND_COOLDOWN_SEC:
-        wait = int(OTP_RESEND_COOLDOWN_SEC - _seconds_since(recent.created_at))
-        raise HTTPException(429, f"Please wait {max(1, wait)}s before requesting another code.")
-
     code = _gen_otp_code()
     cid = str(uuid.uuid4())
-    phone = ""
     if channel == "sms":
         emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()
         phone = (emp.phone if emp else "").strip()
         if not phone:
             raise HTTPException(400, "No phone number on file for SMS - use Email instead, or ask HR to add one.")
-        dev_code = _send_sms_or_stub(phone, code)
         target, masked = phone, _mask_phone(phone)
     else:
         channel = "email"
-        dev_code = _send_email_otp(email, code)
         target, masked = email, _mask_email(email)
-
-    db.add(models.VaultOtpChallenge(
-        id=cid, email=email, purpose=purpose, channel=channel, target=target,
-        code_hash=_hash_otp_code(cid, code), attempts=0, consumed_at="",
-        expires_at=(datetime.now(timezone.utc) + timedelta(seconds=OTP_CODE_TTL_SEC)).isoformat(),
-        created_at=_now(),
-    ))
-    db.commit()
+    _claim_code(db, cid=cid, email=email, purpose=purpose, channel=channel, target=target, code=code)
+    try:
+        dev_code = _send_sms_or_stub(target, code) if channel == "sms" else _send_email_otp(email, code)
+    except Exception:
+        _kill_claim(db, cid)
+        raise
     resp = {"challengeId": cid, "channel": channel, "target": masked, "expiresInSec": OTP_CODE_TTL_SEC}
     if dev_code:
         resp["devCode"] = dev_code
@@ -483,10 +597,7 @@ def require_vault_otp(user: dict = Depends(get_current_user), db: Session = Depe
     """Dependency: admit the request only if the caller holds an unexpired,
     verified SMS/Email OTP session. Gates company credential reveal/share -
     the CredVault-native replacement for step-up MFA on those actions."""
-    row = (db.query(models.VaultOtpSession)
-           .filter(models.VaultOtpSession.email == user["email"], models.VaultOtpSession.purpose == "reveal_share",
-                   models.VaultOtpSession.expires_at > _now())
-           .order_by(models.VaultOtpSession.expires_at.desc()).first())
+    row = _otp_window(db, user["email"])
     if row:
         return user
     raise HTTPException(status_code=403, detail={
@@ -2021,10 +2132,7 @@ def otp_status(user: dict = Depends(get_current_user), db: Session = Depends(get
     """Is my identity check still good, and until when - the header's
     "Verified until 2:45 PM" chip, so nobody wonders whether the next reveal
     will ask for a code."""
-    row = (db.query(models.VaultOtpSession)
-           .filter(models.VaultOtpSession.email == user["email"], models.VaultOtpSession.purpose == "reveal_share",
-                   models.VaultOtpSession.expires_at > _now())
-           .order_by(models.VaultOtpSession.expires_at.desc()).first())
+    row = _otp_window(db, user["email"])
     return {"verified": bool(row), "until": _ms(row.expires_at) if row else None,
             "windowSec": _otp_ttl(db)}
 
@@ -2042,7 +2150,7 @@ def otp_verify(body: OtpVerifyIn, user: dict = Depends(get_current_user), db: Se
     sess = models.VaultOtpSession(
         id=str(uuid.uuid4()), email=user["email"], purpose=ch.purpose, channel=ch.channel,
         expires_at=(datetime.now(timezone.utc) + timedelta(seconds=ttl)).isoformat(),
-        created_at=_now(),
+        created_at=_now(), session_key=_otp_session_key(db, user["email"]),
     )
     db.add(sess)
     db.commit()
@@ -2069,13 +2177,9 @@ def head_code_request(body: HeadCodeIn, user: dict = Depends(get_current_user), 
         raise HTTPException(400, "Nobody can approve this yet - ask HR to set the department's head under Settings > Companies.")
     purpose = VH.purpose(sc)
     _hourly_cap(db, user["email"], purpose)
-    recent = (db.query(models.VaultOtpChallenge)
-              .filter(models.VaultOtpChallenge.email == user["email"], models.VaultOtpChallenge.purpose == purpose,
-                      models.VaultOtpChallenge.consumed_at == "")
-              .order_by(models.VaultOtpChallenge.created_at.desc()).first())
-    if recent and _seconds_since(recent.created_at) < OTP_RESEND_COOLDOWN_SEC:
-        raise HTTPException(429, f"Please wait {max(1, int(OTP_RESEND_COOLDOWN_SEC - _seconds_since(recent.created_at)))}s before asking again.")
     code, cid = _gen_otp_code(), str(uuid.uuid4())
+    _claim_code(db, cid=cid, email=user["email"], purpose=purpose, channel="head", target=",".join(who), code=code,
+                wait_msg="Please wait {s}s before asking again.")
     import html as _html
     asker = _display_name(user["email"], db)
     what = (body.action or "change a login").strip()[:120]
@@ -2099,16 +2203,14 @@ def head_code_request(body: HeadCodeIn, user: dict = Depends(get_current_user), 
                                        f"<p>It works for {OTP_CODE_TTL_SEC // 60} minutes. If you do not agree, ignore this email.</p>"))
         except graph_mail.GraphMailError as e:
             print(f"[credvault] head code email failed: {e}")
+            _kill_claim(db, cid)
             raise HTTPException(502, "Could not email the code to the department head - try again in a minute.")
     elif _ON_AZURE:
+        _kill_claim(db, cid)
         raise HTTPException(503, "Email isn't configured on this deployment yet, so the head's code cannot be sent.")
     else:
         print(f"[credvault] HEAD CODE STUB (Graph not configured) - code for {user['email']} in {where}: {code}")
         dev_code = code
-    db.add(models.VaultOtpChallenge(
-        id=cid, email=user["email"], purpose=purpose, channel="head", target=",".join(who),
-        code_hash=_hash_otp_code(cid, code), attempts=0, consumed_at="",
-        expires_at=(datetime.now(timezone.utc) + timedelta(seconds=OTP_CODE_TTL_SEC)).isoformat(), created_at=_now()))
     db.commit()
     out = {"challengeId": cid, "sentTo": [_display_name(e, db) for e in who], "fallback": fallback, "expiresInSec": OTP_CODE_TTL_SEC}
     if dev_code:
@@ -2322,15 +2424,57 @@ def personal_lock_setup(body: PersonalVaultIn, user: dict = Depends(get_current_
     return out
 
 
+# Wrong Personal Vault passwords (12/09/2026): UNLOCK_FAIL_MAX in
+# UNLOCK_LOCKOUT_MIN minutes, counted since the last unlock, locks the
+# password check until the oldest of them is that old. Every try is written
+# (committed) as a "Denied" row BEFORE the compare and counted after, so tries
+# sent at once cannot all slip under the limit; a wrong one stays as the audit
+# row, a right one is taken out again.
+UNLOCK_FAIL_MAX = 10
+UNLOCK_LOCKOUT_MIN = 15
+_UNLOCK_TRY = "Personal Vault - Unlock Try"
+_UNLOCK_WRONG = "Personal Vault - Incorrect Password"
+
+
+def _unlock_try(db: Session, user: dict) -> str:
+    """Claims one password try; raises 429 while the account is locked."""
+    L = models.VaultAccessLog
+    email = user["email"]
+    lid = str(uuid.uuid4())
+    db.add(L(id=lid, actor_email=email, actor_name=_display_name(email, db), action="Denied",
+             cred_id="", cred_name=_UNLOCK_TRY, dept=PERSONAL_DEPT, loc=PERSONAL_LOG_MARK,
+             ip=_REQ.get()[0], user_agent=_REQ.get()[1], created_at=_now()))
+    db.commit()
+    since = (datetime.now(timezone.utc) - timedelta(minutes=UNLOCK_LOCKOUT_MIN)).isoformat()
+    last_ok = (db.query(func.max(models.VaultPersonalUnlockSession.created_at))
+               .filter(models.VaultPersonalUnlockSession.email == email).scalar() or "")
+    n = (db.query(func.count(L.id))
+         .filter(L.actor_email == email, L.action == "Denied", L.dept == PERSONAL_DEPT,
+                 L.cred_name.in_((_UNLOCK_TRY, _UNLOCK_WRONG)), L.created_at >= max(since, last_ok)).scalar() or 0)
+    if n > UNLOCK_FAIL_MAX:
+        db.query(L).filter(L.id == lid).delete(synchronize_session=False)
+        db.commit()
+        raise HTTPException(429, f"Too many incorrect passwords - try again in {UNLOCK_LOCKOUT_MIN} minutes.")
+    return lid
+
+
 @router.post("/personal/lock/verify")
 def personal_lock_verify(body: PersonalAuthIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     row = db.get(models.VaultPersonalAuth, user["email"])
     if not row or not row.password_hash:
         raise HTTPException(400, "No Personal Vault password set yet")
     enc = _encrypted(row)
-    if not _verify_password((body.verifier if enc else body.password) or "", row.password_hash):
+    tried = _unlock_try(db, user)
+    sent = (body.verifier if enc else body.password) or ""
+    if not _verify_password(sent, row.password_hash):
+        (db.query(models.VaultAccessLog).filter(models.VaultAccessLog.id == tried)
+         .update({models.VaultAccessLog.cred_name: _UNLOCK_WRONG}, synchronize_session=False))
+        db.commit()
         # 400, never 401: the app reads a 401 as a dead sign-in (11/26/2026).
         raise HTTPException(400, "Incorrect password")
+    db.query(models.VaultAccessLog).filter(models.VaultAccessLog.id == tried).delete(synchronize_session=False)
+    if not enc and _hash_rounds(row.password_hash) < LEGACY_PW_ITER:
+        row.password_hash = _hash_password(sent, LEGACY_PW_ITER)
     out = _unlocked(db, user["email"], row)
     if enc:
         out["pwWrapped"] = row.vault_keys["pwWrapped"]
@@ -2473,7 +2617,7 @@ def personal_lock_reset(body: PersonalResetIn, user: dict = Depends(get_current_
     elif len((body.newPassword or "").strip()) < PERSONAL_MIN_LEN:
         raise HTTPException(400, f"Password must be at least {PERSONAL_MIN_LEN} characters")
     else:
-        cols = {"password_hash": _hash_password(body.newPassword.strip())}
+        cols = {"password_hash": _hash_password(body.newPassword.strip(), LEGACY_PW_ITER)}
     _consume_otp_challenge(db, body.challengeId, user["email"], "personal_reset", body.code)
     if not row:
         row = models.VaultPersonalAuth(email=user["email"])

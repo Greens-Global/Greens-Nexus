@@ -46,10 +46,12 @@ from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import auth
 import cache
+import client_ip
 import graph_mail
 import models
 from auth import require_module_grant
@@ -102,8 +104,9 @@ def session_hash(request: Request) -> str:
 
 
 def _ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else ""))[:60]
+    # The address we can vouch for (client_ip.py) - the first X-Forwarded-For
+    # hop is whatever a caller reaching the origin directly says it is.
+    return (client_ip.client_ip(request) or "")[:60]
 
 
 def log(db: Session, profile_id: str, email: str, action: str, ip: str = "", details: Optional[dict] = None) -> None:
@@ -384,26 +387,50 @@ def request_code(file_id: str, request: Request, user: dict = Depends(_read), db
     p = _profile(db, file_id)
     email = user["email"].lower()
     now = _now()
-    mine = db.query(models.PfsAccessChallenge).filter(models.PfsAccessChallenge.email == email, models.PfsAccessChallenge.code_hash != "")
-    last = mine.order_by(models.PfsAccessChallenge.created_at.desc()).first()
-    if last and (created := _parse(last.created_at)) and (now - created).total_seconds() < RESEND_COOLDOWN_SEC:
-        wait = int(RESEND_COOLDOWN_SEC - (now - created).total_seconds()) + 1
-        raise HTTPException(status_code=429, detail=f"Please wait {wait} seconds before asking for another code.")
-    if mine.filter(models.PfsAccessChallenge.created_at > _iso(now - timedelta(hours=1))).count() >= MAX_CODES_PER_HOUR:
+    C = models.PfsAccessChallenge
+    mine = db.query(C).filter(C.email == email, C.code_hash != "")
+    if mine.filter(C.created_at > _iso(now - timedelta(hours=1))).count() >= MAX_CODES_PER_HOUR:
         raise HTTPException(status_code=429, detail="Too many codes this hour. Try again later.")
 
     cid = str(uuid.uuid4())
     code = f"{secrets.randbelow(1_000_000):06d}"
-    _deliver_code(email, code, p.name)
-    # A new code voids every unused one for this file: "the code we sent" is one code.
-    (db.query(models.PfsAccessChallenge)
-     .filter(models.PfsAccessChallenge.email == email, models.PfsAccessChallenge.profile_id == file_id,
-             models.PfsAccessChallenge.consumed_at == "")
-     .update({models.PfsAccessChallenge.expires_at: _iso(now)}, synchronize_session=False))
-    db.add(models.PfsAccessChallenge(
+    # The slot is claimed BEFORE the send (12/09/2026): the cooldown and the
+    # hourly cap used to be read first and the row added after, so requests
+    # sent at once all passed and each emailed a code. The row goes in
+    # (committed), THEN both are read with it in; one that loses the race is
+    # refused and taken out, never sent (two at the very same moment can both
+    # be refused).
+    db.add(C(
         id=cid, profile_id=file_id, email=email, session_hash=session_hash(request), code_hash=_hash_code(cid, code),
         attempts=0, created_at=_iso(now), expires_at=_iso(now + timedelta(seconds=CODE_TTL_SEC)), consumed_at="",
         granted_until="", target=email))
+    db.commit()
+    refuse = ""
+    if mine.filter(C.created_at > _iso(now - timedelta(hours=1))).count() > MAX_CODES_PER_HOUR:
+        refuse = "Too many codes this hour. Try again later."
+    else:
+        near = (mine.filter(C.id != cid, C.created_at > _iso(now - timedelta(seconds=RESEND_COOLDOWN_SEC)))
+                .order_by(C.created_at.desc()).first())
+        if near:
+            created = _parse(near.created_at)
+            left = RESEND_COOLDOWN_SEC - max(0.0, (now - created).total_seconds()) if created else RESEND_COOLDOWN_SEC
+            refuse = f"Please wait {max(1, min(RESEND_COOLDOWN_SEC, int(left) + 1))} seconds before asking for another code."
+    if refuse:
+        db.query(C).filter(C.id == cid).delete(synchronize_session=False)
+        db.commit()
+        raise HTTPException(status_code=429, detail=refuse)
+    try:
+        _deliver_code(email, code, p.name)
+    except Exception:
+        # Nothing kept when the mail fails, as before: the person may ask again.
+        db.rollback()
+        db.query(C).filter(C.id == cid).delete(synchronize_session=False)
+        db.commit()
+        raise
+    # A new code voids every unused one for this file: "the code we sent" is one code.
+    (db.query(C)
+     .filter(C.email == email, C.profile_id == file_id, C.id != cid, C.consumed_at == "")
+     .update({C.expires_at: _iso(now)}, synchronize_session=False))
     log(db, file_id, email, "otp_sent", _ip(request), {"to": mask_email(email)})
     db.commit()
     return {"sentTo": mask_email(email), "expiresIn": CODE_TTL_SEC}
@@ -434,18 +461,36 @@ def verify(file_id: str, body: VerifyBody, request: Request, background: Backgro
     expires = _parse(row.expires_at)
     if expires is None or now >= expires:
         raise HTTPException(status_code=400, detail="That code has expired. Ask for a new one.")
-    if (row.attempts or 0) >= MAX_ATTEMPTS:
+    # Every try is counted with ONE conditional write BEFORE the compare
+    # (12/09/2026): wrong guesses sent at once used to all read attempts=0 and
+    # all get compared. The write holds the row until this request commits, so
+    # a parallel try waits and then sees the new count.
+    took = (db.query(models.PfsAccessChallenge)
+            .filter(models.PfsAccessChallenge.id == row.id, models.PfsAccessChallenge.consumed_at == "",
+                    models.PfsAccessChallenge.attempts < MAX_ATTEMPTS)
+            .update({models.PfsAccessChallenge.attempts: func.coalesce(models.PfsAccessChallenge.attempts, 0) + 1},
+                    synchronize_session=False))
+    if not took:
+        db.commit()
         raise HTTPException(status_code=429, detail="Too many wrong codes. Ask for a new one.")
     if len(code) != 6 or not secrets.compare_digest(_hash_code(row.id, code), row.code_hash or ""):
-        row.attempts = (row.attempts or 0) + 1
-        log(db, file_id, email, "failed", _ip(request), {"attempt": row.attempts})
+        tries = (db.query(models.PfsAccessChallenge.attempts)
+                 .filter(models.PfsAccessChallenge.id == row.id).scalar() or 0)
+        log(db, file_id, email, "failed", _ip(request), {"attempt": tries})
         db.commit()
-        left = MAX_ATTEMPTS - row.attempts
+        left = MAX_ATTEMPTS - tries
         raise HTTPException(status_code=400 if left > 0 else 429,
                             detail=f"That code is not right. {left} {'try' if left == 1 else 'tries'} left." if left > 0
                             else "Too many wrong codes. Ask for a new one.")
-    row.consumed_at = _iso(now)
-    row.granted_until = _iso(now + timedelta(seconds=UNLOCK_TTL_SEC))
+    # Consumed with a conditional write too: one right code opens the file once.
+    until = _iso(now + timedelta(seconds=UNLOCK_TTL_SEC))
+    if not (db.query(models.PfsAccessChallenge)
+            .filter(models.PfsAccessChallenge.id == row.id, models.PfsAccessChallenge.consumed_at == "")
+            .update({models.PfsAccessChallenge.consumed_at: _iso(now),
+                     models.PfsAccessChallenge.granted_until: until}, synchronize_session=False)):
+        db.commit()
+        raise HTTPException(status_code=400, detail="That code was already used. Ask for a new one.")
+    db.refresh(row)
     log(db, file_id, email, "unlocked", _ip(request), {"until": row.granted_until})
     db.commit()
     background.add_task(notify_borrowers, file_id, email, row.consumed_at)
