@@ -7952,6 +7952,10 @@ class OpsRevenueChange(Base):
     pushed_at          = Column(String, default="")
     push_detail        = Column(String, default="")
     checked_at         = Column(String, default="")           # UTC iso: Nexus last read this change back from Cubby
+    # What Cubby itself shows (12/09/2026): the change date read back from
+    # Cubby's lease. cubby_change_date stays the date Nexus SENT - a read-back
+    # never overwrites it. ops_revenue_reconcile.read_back / record.
+    cubby_seen_date    = Column(String, default="")
 
 
 class OpsRevenueAudit(Base):

@@ -1740,6 +1740,8 @@ def _run_migrations():
             "ALTER TABLE hr_interviews ADD COLUMN location VARCHAR DEFAULT ''",
             # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
             "ALTER TABLE ops_revenue_changes ADD COLUMN checked_at VARCHAR DEFAULT ''",
+            # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
+            "ALTER TABLE ops_revenue_changes ADD COLUMN cubby_seen_date VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4199,6 +4201,8 @@ def _run_migrations():
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
         # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
         "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS checked_at VARCHAR DEFAULT ''",
+        # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
+        "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS cubby_seen_date VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5956,7 +5960,7 @@ app.add_middleware(
     # construction PDFs, timeclock CSV) read a null Content-Disposition and
     # saved as "download.xlsx" / "download" with the server's real filename
     # thrown away.
-    expose_headers=["Content-Disposition", "X-Nexus-In-File", "X-Nexus-Held"],
+    expose_headers=["Content-Disposition", "X-Nexus-In-File", "X-Nexus-Held", "X-Nexus-Kept-In-File", "X-Nexus-Left-Out"],
 )
 # Oct 24 (Neil, item 13): a table's own Sync (fresh=1) reads past the accounting cache.
 app.add_middleware(accounting.AccountingFreshReads)

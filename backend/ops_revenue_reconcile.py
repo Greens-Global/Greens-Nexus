@@ -16,7 +16,11 @@ A change row's status (models.OpsRevenueChange.status):
              an import file, on a date no earlier than the floor).
   mismatch   Cubby holds something else - a person looks. Never sent again.
   unknown    the send got no answer (a timeout, a 5xx): it may have landed.
-             Never sent again; the next push of it, or Check, READS first.
+             Never sent again; the next push of it, Check and the sync only
+             READ it - and it NEVER goes back to pending by itself, even when
+             Cubby shows nothing (Cubby may still be finishing it). Only a
+             person's Not Sent, at least NOT_SENT_WAIT after the send and on
+             a fresh read showing no change and the rent unchanged, reopens it.
   in_file    in a Tenant rates import file a person downloaded; the sync
              confirms it once Cubby shows the change.
   entered    a person typed it in Cubby by hand.
@@ -27,7 +31,19 @@ THE FLOOR: Cubby's date is accepted only when it is never earlier than
 max(the batch's effective date, the facility's today + the strategy's notice
 days). For a row already sent, the date it was sent with is what Cubby must
 hold; for an import-file row, "today" is the facility's day the file was
-downloaded (Cubby cannot schedule from an earlier day).
+downloaded (Cubby cannot schedule from an earlier day). ONCE THE BATCH WAS
+NOTIFIED (status notified, or notified_at set) the letters are out: Cubby's
+date must EQUAL the batch's effective date (`letters_date`), at the push and
+on an import-file row's read-back.
+
+TWO DATES: `cubby_change_date` is the date Nexus SENT (never overwritten by a
+read-back); `cubby_seen_date` is what Cubby itself showed when it was last
+read. A confirmed row is what Cubby holds, so its day is the seen date
+(ops_revenue.change_day).
+
+LOCK ORDER: every path locks a batch first, then its change rows (ordered by
+id) - the push, Check, the import file, Not Sent and the sync alike - so two
+of them never wait on each other in a circle.
 
 Pure where it can be; `reconcile_facility` / `after_sync` touch the database
 and never call Cubby - the sync already has the leases.
@@ -49,7 +65,13 @@ CHECKABLE = ("unknown", "mismatch", "pushed", "in_file", "confirmed")
 RECONCILE = ("pushed", "unknown", "in_file", "confirmed")  # what the sync reads back
 DONE = ("confirmed", "entered")                           # what an Applied batch needs, every row
 ENTERABLE = ("pending", "held", "failed", "mismatch", "in_file")
-SYNC_BATCHES = ("approved", "notified", "applied")
+# A canceled batch too: a row of it can still be in Cubby or in a file
+# (canceled before 12/09/2026, when a cancel did not wait for them).
+SYNC_BATCHES = ("approved", "notified", "applied", "canceled")
+# A confirmed row is read back until its own Cubby date is this far behind.
+CONFIRMED_KEEP_DAYS = 7
+# Not Sent waits this long after the send: Cubby may still be finishing it.
+NOT_SENT_WAIT = timedelta(minutes=30)
 BELL_TYPE = "ops_revenue_mismatch"
 BELL_ACTION = json.dumps({"view": "operations", "sub": "revenue"})
 # The sync's lease rows were read when its run began. A row sent or read back
@@ -115,6 +137,28 @@ def us(d) -> str:
     return rev.us_date(d.isoformat() if isinstance(d, date) else d)
 
 
+def us_time(stamp: str, zone: str | None) -> str:
+    """A UTC iso stamp as MM/DD/YYYY h:mm AM/PM on the facility's clock."""
+    d = _parse(stamp)
+    if d is None:
+        return ""
+    try:
+        d = d.astimezone(ZoneInfo(zone or cubby.DEFAULT_TZ))
+    except Exception:  # noqa: BLE001
+        d = d.astimezone(ZoneInfo(cubby.DEFAULT_TZ))
+    hour = d.hour % 12 or 12
+    return f"{d.month:02d}/{d.day:02d}/{d.year} {hour}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'}"
+
+
+def letters_date(b) -> date | None:
+    """The day the letters already sent name, once the batch was Notified
+    (its status, or a notified_at stamp): Cubby must hold exactly that day.
+    None before then - the floor rule applies."""
+    if (b.status == "notified") or (b.notified_at or ""):
+        return rev._d(b.effective_date)
+    return None
+
+
 def _int(v):
     try:
         return None if v is None or v == "" else int(v)
@@ -124,9 +168,11 @@ def _int(v):
 
 # ── Before sending: the live check ───────────────────────────────────────────
 
-def live_problem(c, lease: dict | None) -> str:
+def live_problem(c, lease: dict | None, today: date | None = None) -> str:
     """Why this row must NOT be sent, from Cubby's lease as it is right now -
-    or "" when it may go. Never stack a second change on one already there."""
+    or "" when it may go. Never stack a second change on one already there.
+    A scheduled date earlier than `today` that already took effect (the rent
+    IS its amount) is Cubby's leftover, not a change (rev.stale_schedule)."""
     if lease is None:
         return "Cubby does not list this lease at this facility now, so nothing was sent."
     out = ops_cubby_push.day(lease.get("moveOutDate"))
@@ -140,7 +186,7 @@ def live_problem(c, lease: dict | None) -> str:
         return (f"Cubby shows the rent is {rev.money(rent)} now, not {rev.money(c.current_cents)} as in this batch, "
                 f"so nothing was sent. Build a new batch for this tenant.")
     sched = ops_cubby_push.day(lease.get("rentChangeScheduledDate"))
-    if sched:
+    if sched and not (today is not None and rev.stale_schedule(lease, today)):
         amt = _int(lease.get("rentChangeNewRentAmount"))
         what = f"{rev.money(amt)} from {us(sched)}" if amt is not None else f"from {us(sched)}"
         return (f"Cubby already has a rent change scheduled for this lease ({what}), so nothing was sent. "
@@ -148,14 +194,21 @@ def live_problem(c, lease: dict | None) -> str:
     return ""
 
 
-def schedule_problem(sched: dict | None, floor: date, today: date, days: int, cubby_sends_notice: bool) -> str:
-    """Why Cubby's next possible date and notice date cannot be used, or ""."""
+def schedule_problem(sched: dict | None, floor: date, today: date, days: int, cubby_sends_notice: bool,
+                     exact: date | None = None) -> str:
+    """Why Cubby's next possible date and notice date cannot be used, or "".
+    `exact` (letters_date): the letters are out, so Cubby's date must be that
+    day - the floor no longer decides."""
     if not sched:
         return "Cubby gave no rent change date for this lease, so nothing was sent."
     when = rev._d(ops_cubby_push.day(sched.get("rentChangeDate")))
     if when is None:
         return "Cubby gave no rent change date for this lease, so nothing was sent."
-    if when < floor:
+    if exact is not None:
+        if when != exact:
+            return (f"Cubby would change the rent on {us(when)}, but the letters already sent say {us(exact)}. "
+                    f"Nothing was sent.")
+    elif when < floor:
         return (f"Cubby's next possible rent change date for this lease is {us(when)}, earlier than {us(floor)}, "
                 f"the first day this batch allows (its effective date and {days} days of notice). Nothing was sent.")
     notice = rev._d(ops_cubby_push.day(sched.get("noticeDate")))
@@ -174,21 +227,29 @@ def schedule_problem(sched: dict | None, floor: date, today: date, days: int, cu
 
 # ── After sending: Cubby's copy against ours ─────────────────────────────────
 
-def read_back(c, lease: dict | None, floor: date, today: date, prev: str | None = None) -> tuple[str, str, str, str]:
-    """(status, words, Cubby's change date, Cubby's notice date) for a row
+def read_back(c, lease: dict | None, floor: date, today: date, prev: str | None = None, *,
+              zone: str | None = None, letters: date | None = None) -> tuple[str, str, str, str]:
+    """(status, words, the date Cubby SHOWS, Cubby's notice date) for a row
     that was sent or put in a file, from Cubby's lease. `prev` is the status
-    the row is read from (default its own)."""
+    the row is read from (default its own). `letters` (letters_date) = the
+    day the letters already sent name: an import-file row Cubby holds for
+    another day is a mismatch. The date Cubby shows goes to cubby_seen_date
+    (record) - never over cubby_change_date, the date Nexus sent. Never
+    returns "pending": an unknown row Cubby shows nothing for stays unknown."""
     prev = prev or c.status
     new = int(c.new_cents or 0)
-    expected = rev._d(c.cubby_change_date) if prev != "in_file" else None
-    sent = (f"Sent {rev.money(new)} for {us(expected)}" if expected
-            else f"The import file asked for {rev.money(new)}" if prev == "in_file"
+    sent_day = rev._d(c.cubby_change_date) if prev != "in_file" else None
+    from_file = prev == "in_file" or (sent_day is None and prev in ("confirmed", "mismatch"))
+    # What Cubby must hold: the date sent, else - a confirmed import-file row - the date it was confirmed for.
+    expected = sent_day or (rev._d(getattr(c, "cubby_seen_date", "")) if prev == "confirmed" else None)
+    sent = (f"Sent {rev.money(new)} for {us(sent_day)}" if sent_day
+            else f"The import file asked for {rev.money(new)}" if from_file
             else f"Sent {rev.money(new)}")
-    keep_date, keep_notice = c.cubby_change_date or "", c.cubby_notice_date or ""
+    keep_notice = c.cubby_notice_date or ""
     if lease is None:
         if prev == "in_file":
-            return "in_file", "Cubby does not list this lease at this facility now. Check the lease in Cubby.", keep_date, keep_notice
-        return "mismatch", f"{sent}; Cubby no longer lists this lease at this facility.", keep_date, keep_notice
+            return "in_file", "Cubby does not list this lease at this facility now. Check the lease in Cubby.", "", keep_notice
+        return "mismatch", f"{sent}; Cubby no longer lists this lease at this facility.", "", keep_notice
     when_s = ops_cubby_push.day(lease.get("rentChangeScheduledDate"))
     when = rev._d(when_s)
     amt = _int(lease.get("rentChangeNewRentAmount"))
@@ -196,42 +257,56 @@ def read_back(c, lease: dict | None, floor: date, today: date, prev: str | None 
     rent = _int(lease.get("monthlyRentalAmount"))
     out = ops_cubby_push.day(lease.get("moveOutDate"))
     if when is None:
+        # Nothing scheduled. On or after the change day that is a change that
+        # took effect - Cubby clears the date and charges the new rent.
         if rent == new and expected is not None and expected <= today:
-            return "confirmed", f"Confirmed in Cubby: the rent is {rev.money(new)} from {us(expected)}.", keep_date, keep_notice
+            return ("confirmed", f"Confirmed in Cubby: the rent is {rev.money(new)} from {us(expected)}.",
+                    expected.isoformat(), keep_notice)
         if rent == new:
             return ("mismatch", f"{sent}; Cubby already charges {rev.money(new)} but shows no rent change scheduled. "
-                    f"Check in Cubby when the new rent started.", keep_date, keep_notice)
+                    f"Check in Cubby when the new rent started.", "", keep_notice)
         if out:
             return ("mismatch", f"{sent}; Cubby shows no rent change and the tenant moving out or moved out "
-                    f"({us(out)}).", keep_date, keep_notice)
+                    f"({us(out)}).", "", keep_notice)
         if prev == "in_file":
             return ("in_file", "Cubby does not show this change yet. It shows once the file is imported in Cubby.",
-                    keep_date, keep_notice)
+                    "", keep_notice)
         if prev == "unknown":
-            return ("pending", "Cubby shows no rent change for this lease, so the push that got no answer did not "
-                    "land. Push it again.", "", "")
-        return "mismatch", f"{sent}; Cubby shows no rent change scheduled.", keep_date, keep_notice
+            if rent is not None and rent != int(c.current_cents or 0):
+                return ("mismatch", f"{sent}; Cubby shows no rent change scheduled and the rent is {rev.money(rent)} "
+                        f"now, not {rev.money(c.current_cents)}.", "", keep_notice)
+            return ("unknown", f"Not in Cubby as of {us_time(rev.now_iso(), zone)} - Cubby may still be finishing it. "
+                    f"Check again later, or mark it Not Sent once it has stayed missing.", "", keep_notice)
+        return "mismatch", f"{sent}; Cubby shows no rent change scheduled.", "", keep_notice
     shows = f"Cubby shows {rev.money(amt)} for {us(when)}" if amt is not None else f"Cubby shows a change for {us(when)} with no amount"
+    seen = when.isoformat()
     if amt != new:
-        return "mismatch", f"{sent}; {shows}.", keep_date, keep_notice
+        return "mismatch", f"{sent}; {shows}.", seen, notice_s
     if expected is not None:
         if when != expected:
-            return "mismatch", f"{sent}; {shows}.", keep_date, keep_notice
-        return "confirmed", f"Confirmed in Cubby: {rev.money(new)} from {us(when)}.", when.isoformat(), notice_s
-    if when < floor:
+            return "mismatch", f"{sent}; {shows}.", seen, notice_s
+        return "confirmed", f"Confirmed in Cubby: {rev.money(new)} from {us(when)}.", seen, notice_s
+    if letters is not None and when != letters:
+        return ("mismatch", f"{sent}; {shows}, but the letters already sent say {us(letters)}.", seen, notice_s)
+    if letters is None and when < floor:
         return ("mismatch", f"{sent}; {shows}, earlier than {us(floor)}, the first day this batch allows "
-                f"(its effective date and its notice days).", keep_date, keep_notice)
-    return "confirmed", f"Confirmed in Cubby: {rev.money(new)} from {us(when)}.", when.isoformat(), notice_s
+                f"(its effective date and its notice days).", seen, notice_s)
+    return "confirmed", f"Confirmed in Cubby: {rev.money(new)} from {us(when)}.", seen, notice_s
 
 
-def record(c, status: str, words: str, change_date: str, notice_date: str, stamp: str) -> bool:
-    """Write a read-back onto the row. True when the status changed."""
+def record(c, status: str, words: str, seen_date: str, notice_date: str, stamp: str) -> bool:
+    """Write a read-back onto the row: the date Cubby shows goes to
+    cubby_seen_date; cubby_change_date (the date Nexus sent) is never
+    touched, except that a row reopened (pending - only Not Sent does that)
+    forgets what was sent. True when the status changed."""
     before = c.status
     c.status, c.push_detail = status, (words or "")[:500]
-    c.cubby_change_date, c.cubby_notice_date = change_date or "", notice_date or ""
+    c.cubby_seen_date = seen_date or ""
+    c.cubby_notice_date = notice_date or ""
     c.checked_at = stamp
     if status == "pending":
         c.pushed_by, c.pushed_at = "", ""
+        c.cubby_change_date, c.cubby_notice_date = "", ""
     return before != status
 
 
@@ -292,47 +367,67 @@ def reconcile_facility(db, facility_id: str, leases: dict[str, dict], today: dat
     leases the sync just stored ({leaseId: lease}). No Cubby call. Commits
     nothing (the caller does). Never changes a batch's status. A row touched
     after `as_of` (sent or read back after the sync read Cubby) waits for the
-    next run. Returns counts."""
+    next run. A confirmed row stops being read once its own Cubby date
+    (seen, else sent) is more than CONFIRMED_KEEP_DAYS behind - whatever the
+    batch's status or effective date. Rows of a canceled batch are read too.
+
+    Locks in the push's order (LOCK ORDER above): each batch first, by id,
+    then its rows, by id - never the join's own order, which could take a
+    row before its batch while a push holds the batch and waits for the row.
+    Returns counts."""
     import models
     C, B = models.OpsRevenueChange, models.OpsRevenueBatch
     counts = {"checked": 0, "confirmed": 0, "mismatch": 0, "pending": 0, "skipped": 0, "readyToApply": 0}
     if not leases:
         return counts             # an empty lease list is not evidence of anything
     zone = zone or facility_zone(db, facility_id)
-    rows = (db.query(C, B).join(B, B.id == C.batch_id)
-            .filter(C.facility_id == facility_id, C.status.in_(RECONCILE), B.status.in_(SYNC_BATCHES))
-            .with_for_update().populate_existing().all())
+    bids = sorted({bid for (bid,) in db.query(C.batch_id).join(B, B.id == C.batch_id)
+                   .filter(C.facility_id == facility_id, C.status.in_(RECONCILE), B.status.in_(SYNC_BATCHES))
+                   .distinct().all()})
+    keep_from = today - timedelta(days=CONFIRMED_KEEP_DAYS)
     stamp = rev.now_iso()
     newly: dict[str, tuple] = {}
-    for c, b in rows:
-        if b.status == "applied" and (b.effective_date or "") < today.isoformat():
+    seen_batches = []
+    for bid in bids:
+        b = db.query(B).filter(B.id == bid).with_for_update().populate_existing().first()
+        if b is None or b.status not in SYNC_BATCHES:
             continue
-        touched = [t for t in (_parse(c.pushed_at), _parse(c.checked_at)) if t is not None]
-        if any(t >= as_of for t in touched):
-            counts["skipped"] += 1
-            continue
-        prev = c.status
-        status, words, when, notice = read_back(c, leases.get(c.lease_id), row_floor(b, c, today, zone), today)
-        if status == "pending":
-            # The sync never reopens a row for sending: the push of an unknown
-            # row reads Cubby live itself first.
-            continue
-        if status == prev and words == (c.push_detail or "") and when == (c.cubby_change_date or ""):
+        seen_batches.append(b)
+        rows = (db.query(C).filter(C.batch_id == bid, C.facility_id == facility_id, C.status.in_(RECONCILE))
+                .order_by(C.id).with_for_update().populate_existing().all())
+        for c in rows:
+            if c.status == "confirmed":
+                day = rev._d(c.cubby_seen_date or c.cubby_change_date or b.effective_date)
+                if day is not None and day < keep_from:
+                    continue
+            touched = [t for t in (_parse(c.pushed_at), _parse(c.checked_at)) if t is not None]
+            if any(t >= as_of for t in touched):
+                counts["skipped"] += 1
+                continue
+            prev = c.status
+            status, words, seen, notice = read_back(c, leases.get(c.lease_id), row_floor(b, c, today, zone), today,
+                                                    zone=zone, letters=letters_date(b))
+            if status == "pending":
+                continue          # never: read_back does not reopen a row, and the sync never would
+            if status == prev and words == (c.push_detail or "") and seen == (c.cubby_seen_date or ""):
+                counts["checked"] += 1
+                continue
+            record(c, status, words, seen, notice, stamp)
             counts["checked"] += 1
-            continue
-        record(c, status, words, when, notice, stamp)
-        counts["checked"] += 1
-        if status != prev:
-            audit(db, b.id, "cubby-sync", status, change_id=c.id, unit=c.unit_name, was=prev, detail=words)
-            if status in counts:
-                counts[status] += 1
-            if status == "mismatch":
-                newly.setdefault(b.id, (b, []))[1].append(c)
+            if status != prev:
+                audit(db, b.id, "cubby-sync", status, change_id=c.id, unit=c.unit_name, was=prev, detail=words)
+                if status in counts:
+                    counts[status] += 1
+                if status == "mismatch":
+                    newly.setdefault(b.id, (b, []))[1].append(c)
     for b, rs in newly.values():
         bell_mismatch(db, b, rs)
     # Report (never act): batches whose every row is now done.
-    for bid in {b.id for _, b in rows if b.status in ("approved", "notified")}:
-        live = [x.status for x in db.query(C).filter(C.batch_id == bid, C.status != "removed").all()]
+    db.flush()
+    for b in seen_batches:
+        if b.status not in ("approved", "notified"):
+            continue
+        live = [x.status for x in db.query(C).filter(C.batch_id == b.id, C.status != "removed").all()]
         if live and all(s in DONE for s in live):
             counts["readyToApply"] += 1
     return counts

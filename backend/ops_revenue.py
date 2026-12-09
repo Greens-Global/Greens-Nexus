@@ -52,6 +52,13 @@ CHANGE_STATUSES = ("pending", "held", "pushed", "confirmed", "mismatch", "unknow
 IN_CUBBY = ("entered", "confirmed", "pushed")
 # What a batch needs, every row that is not removed, before it is Applied.
 DONE = ("confirmed", "entered")
+# Rows that are in Cubby, on their way there, or in a Tenant rates import file
+# someone has: they keep their lease out of any new batch and their batch from
+# being canceled, whatever the batch's own status (12/09/2026).
+IN_CUBBY_OR_FILE = ("in_file", "pushed", "unknown", "mismatch", "confirmed")
+# Rows that get no letter: Cubby holds something other than the change, or
+# nobody knows yet whether it landed - a letter could name the wrong rent or day.
+NO_LETTER = ("mismatch", "unknown")
 # Neil, 12/09/2026: Cubby sends the tenant's notice. Until Cubby confirms it
 # mails the notice for a change scheduled through the API or the import file,
 # Nexus still prints a letter for every row. Once Cubby confirms it, set this
@@ -131,6 +138,22 @@ def _active_lease_by_unit(leases: list[dict], today_s: str) -> dict:
     return out
 
 
+def stale_schedule(lease: dict, today: date) -> bool:
+    """Cubby may keep a rent change's date on the lease after the day has
+    passed (12/09/2026). A scheduled date earlier than the facility's today
+    is NOT a change still to come - but only when the rent already IS that
+    change's amount (it took effect); anything else is still a change."""
+    when = _d(str(lease.get("rentChangeScheduledDate") or "")[:10])
+    if when is None or when >= today:
+        return False
+    try:
+        amt = int(lease.get("rentChangeNewRentAmount"))
+        rent = int(lease.get("monthlyRentalAmount"))
+    except (TypeError, ValueError):
+        return False
+    return amt == rent
+
+
 def tenant_rows(raw: dict, nexus_last: dict | None = None, pending: dict | None = None) -> list[dict]:
     """Every current tenant at one facility, one row per rented unit.
 
@@ -163,6 +186,8 @@ def tenant_rows(raw: dict, nexus_last: dict | None = None, pending: dict | None 
         paid_through = r.get("paidThroughDate") or ""
         sched_date = le.get("rentChangeScheduledDate") or ""
         sched_amt = le.get("rentChangeNewRentAmount")
+        if stale_schedule(le, today):
+            sched_date, sched_amt = "", None
         gap = street - rent
         rows.append({
             "key": lease_id or f"unit:{uid}",
@@ -235,7 +260,8 @@ def propose(s: dict, t: dict, asof: date) -> dict:
     if t.get("scheduled"):
         reasons.append("A rent change is already scheduled in Cubby")
     if t.get("pending"):
-        reasons.append("Already in an open rent change batch")
+        reasons.append("A canceled batch still has a change for this tenant in Cubby or in a Cubby import file"
+                       if (t["pending"] or {}).get("status") == "canceled" else "Already in an open rent change batch")
     cap = _cap(s, street)
     if s["capMode"] != "none" and street <= 0:
         reasons.append("No street rate to cap at")
@@ -318,25 +344,40 @@ def merge_rows(batch, changes) -> list[list]:
             batch.facility_name, c.tenant_name, c.unit_name, c.unit_type,
             f"{(c.current_cents or 0) / 100:.2f}", f"{(c.new_cents or 0) / 100:.2f}", f"{inc / 100:.2f}",
             f"{inc / c.current_cents * 100:.1f}%" if c.current_cents else "",
-            us_date(batch.notice_date), us_date(c.cubby_change_date or batch.effective_date),
+            us_date(batch.notice_date), us_date(change_day(c, batch)),
             CHANGE_STATUS.get(c.status, c.status), "Yes" if c.status in IN_CUBBY else "",
             cubby._tenant_url(c.customer_id),
         ])
     return out
 
 
+def change_day(c, batch) -> str:
+    """The day (YYYY-MM-DD) this change happens in Cubby as far as Nexus
+    knows: what Cubby showed when it was confirmed, else the date Nexus sent,
+    else the batch's effective date. A row that is not in Cubby yet (pending,
+    held, failed, in a file) is the batch's effective date."""
+    if c.status in ("pending", "held", "failed", "in_file"):
+        return batch.effective_date or ""
+    seen = getattr(c, "cubby_seen_date", "") or ""
+    if c.status == "confirmed" and seen:
+        return seen
+    return c.cubby_change_date or batch.effective_date or ""
+
+
 def letter_rows(changes, cubby_sends_notice: bool | None = None) -> list:
-    """The rows that get a printed letter: every row not removed - and, once
-    Cubby mails the notice itself (CUBBY_SENDS_NOTICE), not the rows Cubby
-    holds or was handed, so a tenant never gets two notices."""
+    """The rows that get a printed letter: every row not removed, not
+    mismatched and not unknown (NO_LETTER - the route says how many it left
+    out) - and, once Cubby mails the notice itself (CUBBY_SENDS_NOTICE), not
+    the rows Cubby holds or was handed, so a tenant never gets two notices."""
     sends = CUBBY_SENDS_NOTICE if cubby_sends_notice is None else cubby_sends_notice
-    skip = ("removed", *CUBBY_NOTICE_ROWS) if sends else ("removed",)
+    skip = ("removed", *NO_LETTER, *CUBBY_NOTICE_ROWS) if sends else ("removed", *NO_LETTER)
     return [c for c in changes if c.status not in skip]
 
 
 def letters_pdf(batch, changes, today: date) -> bytes:
     """One notice letter per tenant, ready to print and mail (pass
-    letter_rows). The date is Cubby's when Cubby has scheduled it. No mailing
+    letter_rows). The date is Cubby's when Cubby has scheduled it
+    (change_day); a row not in Cubby yet says the batch's effective date. No mailing
     address: Nexus does not keep tenant contact details (cubby.py); staff
     address the envelope from Cubby."""
     from reportlab.lib.pagesizes import letter
@@ -349,9 +390,9 @@ def letters_pdf(batch, changes, today: date) -> bytes:
     width, height = letter
     left = inch
     for c in changes:
-        if c.status == "removed":
+        if c.status == "removed" or c.status in NO_LETTER:
             continue
-        effective = c.cubby_change_date or batch.effective_date
+        effective = change_day(c, batch)
         y = height - inch
         pdf.setFont("Helvetica-Bold", 14)
         pdf.drawString(left, y, batch.facility_name or "Greens Storage")
