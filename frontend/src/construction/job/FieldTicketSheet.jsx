@@ -19,6 +19,7 @@ import { validate, filesFromPaste } from '../lib/upload';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { sendFieldTicket } from '../constructionOffline';
 import { formatHoursWords } from '../../lib/hoursText';
+import LoadingButton from '../../ui/LoadingButton';
 
 const SignaturePad = lazy(() => import('../../components/ESign').then((m) => ({ default: m.SignaturePad })));
 
@@ -93,8 +94,9 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
   const totalHours = labor.reduce((n, l) => n + (Number(l.hours) || 0), 0);
   const canSend = description.trim() && signature && customer.trim() && !busy;
 
+  // For the Send button: what it gets back runs once its check has been seen.
   const send = async () => {
-    if (!canSend) return;
+    if (!canSend) return false;
     setBusy(true); setError('');
     const body = {
       description: description.trim(), work_date: workDate, labor_from_punches: fromPunches,
@@ -104,9 +106,9 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
     };
     try {
       const out = await sendFieldTicket(project.id, id, body, photos, signature.file);
-      if (out?.queued) { setQueued(out.queued.id); setBusy(false); return; }
-      onSent?.(out?.result);
-    } catch (e) { setError(e.message || 'Could not send the field ticket.'); setBusy(false); }
+      if (out?.queued) { setQueued(out.queued.id); setBusy(false); return false; }
+      return () => onSent?.(out?.result);
+    } catch (e) { setError(e.message || 'Could not send the field ticket.'); setBusy(false); throw e; }
   };
 
   return (
@@ -218,10 +220,10 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
         {!queued && (
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)', paddingTop: 12 }}>
             <button className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
-            <button className="primary-btn" onClick={send} disabled={!canSend}
+            <LoadingButton onClick={send} disabled={!canSend} busyLabel="Sending…" doneLabel="Sent"
               title={!description.trim() ? 'Say what was done' : !signature ? 'The customer signs first' : !customer.trim() ? 'Name the customer' : ''}>
-              {busy ? 'Sending…' : 'Send Field Ticket'}
-            </button>
+              Send Field Ticket
+            </LoadingButton>
           </div>
         )}
         {padOpen && (

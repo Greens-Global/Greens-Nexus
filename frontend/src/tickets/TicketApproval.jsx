@@ -6,6 +6,7 @@ import { api } from '../api';
 import { NX, chip, btn, input as inputStyle } from '../tasks/theme';
 import { PersonSelect, usePeople, AvatarName } from '../tasks/components';
 import { fmtDate, APPROVAL_META } from './ticketMeta';
+import LoadingButton from '../ui/LoadingButton';
 
 // ── Approvals ────────────────────────────────────────────────────────────────
 // A small status chip, shown wherever a ticket is listed.
@@ -47,10 +48,12 @@ function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
   const needsRouting = status === 'pending' && !t.approverId;
 
   const sendForApproval = async () => {
-    if (!approver) { setErr('Choose who should approve this.'); return; }
+    if (!approver) { setErr('Choose who should approve this.'); return false; }
     setErr(''); setBusy('send');
-    try { await api.requestTicketApproval(t.id, approver, note.trim()); await onDecided?.(); }
-    catch (e) { setErr(e.message || String(e)); } finally { setBusy(''); }
+    // The button shows its check first; the ticket is read again (and this
+    // step leaves the screen) once that has been seen.
+    try { await api.requestTicketApproval(t.id, approver, note.trim()); return () => onDecided?.(); }
+    catch (e) { setErr(e.message || String(e)); throw e; } finally { setBusy(''); }
   };
 
   const decide = async (decision) => {
@@ -90,9 +93,8 @@ function ApprovalPanel({ ticket: t, myEmail, nameOf, onDecided }) {
             <input value={note} onChange={(e) => setNote(e.target.value)}
               placeholder="Note for the approver (optional)"
               style={{ ...inputStyle, marginBottom: 8 }} />
-            <button onClick={sendForApproval} disabled={!!busy} style={btn('primary')}>
-              <Send size={14} /> {busy === 'send' ? 'Sending…' : 'Send for Approval'}
-            </button>
+            <LoadingButton className="" style={btn('primary')} icon={<Send size={14} />} onClick={sendForApproval} disabled={!!busy}
+              busyLabel="Sending…" doneLabel="Sent">Send for Approval</LoadingButton>
           </>
         ) : (
           <div style={{ fontSize: 13, color: NX.dim }}>
