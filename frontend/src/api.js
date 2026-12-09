@@ -2937,6 +2937,9 @@ export const api = {
   // X-Nexus-Held (null when the server did not send or expose them). reqBlob drops
   // the headers, so this one call reads them itself.
   opsRevenueImportFile: (id, changeIds) => _opsRevenueImportFile(id, changeIds),
+  // Mark Not Sent: a Not Sure It Landed row, 30+ minutes after it was sent. The server
+  // reads Cubby again and only then puts it back to Pending. -> { result, batch }
+  opsRevenueNotSent:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/not-sent`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
   // A tenant's rate history, Cubby's notes and the comments log (Oct 28 2026 call, B16).
   opsTenantHistory:     (facilityId, key) => req(`/facility-ops/revenue/tenant-history?${new URLSearchParams({ facility_id: facilityId, key })}`),
   addOpsTenantComment:  (data) => req('/facility-ops/revenue/tenant-comments', { method: 'POST', body: JSON.stringify(data) }),

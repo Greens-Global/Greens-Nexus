@@ -1,6 +1,7 @@
 // One rent change's place on its way to Cubby, on the row's own lines: the
 // state in its color (a warning yellow with its icon), the server's reason
-// under it, then the date Cubby holds. Words only - no pill (12/09/2026).
+// under it, then the date sent - and, in red, the date Cubby shows when it is
+// another one. Words only - no pill (12/09/2026).
 import { AlertTriangle } from 'lucide-react';
 import { formatDate } from '../../lib/datetime';
 import { FS } from '../../lib/typeScale';
@@ -11,6 +12,8 @@ const quiet = { fontSize: FS.label, color: 'var(--muted)' };
 
 export default function ChangeState({ change }) {
   const s = stateOf(change.status);
+  // cubbyChangeDate is the date Nexus sent; cubbySeenDate what Cubby shows.
+  const seenDiffers = !!change.cubbySeenDate && change.cubbySeenDate !== change.cubbyChangeDate;
   return (
     <>
       <div data-state={change.status}
@@ -19,9 +22,15 @@ export default function ChangeState({ change }) {
         {s.words}
       </div>
       {change.pushDetail && change.status !== 'removed' && <div style={quiet}>{change.pushDetail}</div>}
-      {change.cubbyChangeDate && (
+      {(change.cubbyChangeDate || seenDiffers) && (
         <div style={quiet}>
-          Rent changes {formatDate(change.cubbyChangeDate)}{change.cubbyNoticeDate ? ` - notice ${formatDate(change.cubbyNoticeDate)}` : ''}
+          {change.cubbyChangeDate && <>Rent changes {formatDate(change.cubbyChangeDate)}{change.cubbyNoticeDate ? ` - notice ${formatDate(change.cubbyNoticeDate)}` : ''}</>}
+          {seenDiffers && change.cubbyChangeDate && ' - '}
+          {seenDiffers && (
+            <span data-testid="cubby-seen" style={{ color: 'var(--bad-fg)', fontWeight: 600 }}>
+              Cubby shows {formatDate(change.cubbySeenDate)}
+            </span>
+          )}
         </div>
       )}
     </>

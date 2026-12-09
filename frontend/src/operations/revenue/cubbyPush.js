@@ -22,11 +22,35 @@ export const CHANGE_STATE = {
 
 export const stateOf = (status) => CHANGE_STATE[status] || { words: status || '-', tone: '' };
 
-// Rows Check Again may re-read in Cubby (nothing is sent).
+// These lists say what the server allows (backend/routers/ops_revenue.py) -
+// change them together with it.
+// Rows Check Again may re-read in Cubby (nothing is sent). The server also
+// takes a Confirmed row; the screen keeps to the ones still in question.
 export const CHECKABLE = ['unknown', 'mismatch', 'pushed', 'in_file'];
-// Rows a person may push one at a time, and mark Entered in Cubby by hand.
-export const PUSHABLE = ['pending', 'failed'];
-export const ENTERABLE = ['pending', 'held', 'failed', 'unknown', 'mismatch', 'in_file'];
+// Rows a person may push, one at a time or in Push the Whole Batch. A Held row
+// is read again in Cubby by the server before anything is sent.
+export const PUSHABLE = ['pending', 'held', 'failed'];
+// Rows a person may mark Entered in Cubby by hand. Never Not Sure It Landed:
+// press Check Again first (the server answers 409).
+export const ENTERABLE = ['pending', 'held', 'failed', 'mismatch', 'in_file'];
+// While a row is here the batch cannot be canceled: it is in Cubby, on its
+// way there, or in an import file someone may still load.
+export const CANCEL_BLOCKED = ['in_file', 'pushed', 'unknown', 'mismatch', 'confirmed'];
+// Rows the notice letters leave out until Cubby's change is checked.
+export const LETTERS_LEFT_OUT = ['mismatch', 'unknown'];
+
+// Mark Not Sent: a Not Sure It Landed row, at least this long after it was
+// sent. The server reads Cubby again before it puts the row back to Pending.
+export const NOT_SENT_AFTER_MS = 30 * 60 * 1000;
+
+export function mayMarkNotSent(change, now = Date.now()) {
+  if (change?.status !== 'unknown') return false;
+  const at = Date.parse(change.pushedAt || '');
+  return Number.isFinite(at) && now - at >= NOT_SENT_AFTER_MS;
+}
+
+export const cancelBlocked = (batch) => (batch?.changes || []).some((c) => CANCEL_BLOCKED.includes(c.status));
+export const lettersLeftOut = (batch) => (batch?.changes || []).filter((c) => LETTERS_LEFT_OUT.includes(c.status)).length;
 
 // The push route takes at most this many change ids a call.
 export const PUSH_GROUP = 25;

@@ -19,7 +19,7 @@
 // "Tenant rates" import file works with the switch off and on any server.
 // Street rates for new renters are Market Rates' job, not this tab's.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X } from 'lucide-react';
+import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X, RotateCcw } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { Modal } from '../tasks/components';
@@ -28,11 +28,11 @@ import { money } from './model';
 import SectionPicker from './SectionPicker';
 import { csvName, downloadCsv } from './csv';
 import { dialog } from '../ui/dialog';
-import { HOLD_MAJOR_MS } from '../ui/HoldButton';
+import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import { FS } from '../lib/typeScale';
 import ChangeState from './revenue/ChangeState';
-import { CHECKABLE, ENTERABLE, PUSHABLE, batchSentence, inGroups, mayPushHere } from './revenue/cubbyPush';
+import { CHECKABLE, ENTERABLE, PUSHABLE, batchSentence, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
 import OpsGrid from './OpsGrid';
 import TenantHistory from './TenantHistory';
 
@@ -385,6 +385,9 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const [progress, setProgress] = useState('');   // "Pushing 50 of 140…" while the whole batch goes
   const [fileNote, setFileNote] = useState('');   // what the last import file held
   const [pushedAll, setPushedAll] = useState(false);   // the button's check once a run went through
+  // The clock Mark Not Sent waits on (30 minutes after a send), read once a minute.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
   const load = useCallback(async () => {
     try { setB(await api.opsRevenueBatch(batchId)); } catch (e) { setErr(e?.message || "Couldn't load the batch."); }
   }, [batchId]);
@@ -401,21 +404,32 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   // A row's outcome (held, failed, doesn't match, not sure) is an answer, not
   // an error: the row says it. Only the gates (403 / 503) throw.
   const push = (c) => act(c.id, async () => {
-    if (!(await dialog.confirm(`Schedule ${c.tenant}'s new rent in Cubby: ${cash(c.rent)} -> ${cash(c.newRent)}?`, { title: 'Push to Cubby', confirmText: 'Schedule' }))) return null;
+    const reread = c.status === 'held' ? ' Nexus reads Cubby again first.' : '';
+    if (!(await dialog.confirm(`Schedule ${c.tenant}'s new rent in Cubby: ${cash(c.rent)} -> ${cash(c.newRent)}?${reread}`, { title: 'Push to Cubby', confirmText: 'Schedule' }))) return null;
     const out = await api.opsRevenuePush(batchId, c.id);
     return out?.batch || out;
   });
+  // Mark Not Sent: the server reads Cubby again and puts the row back to
+  // Pending only when Cubby shows no change; otherwise the row says what it
+  // found. A refusal shows under the hold button.
+  const notSent = async (c) => {
+    setErr('');
+    const out = await api.opsRevenueNotSent(batchId, c.id);
+    if (out?.batch) setB(out.batch);
+    onChanged();
+  };
   const check = (c) => act(c.id, async () => {
     const out = await api.opsRevenueCheck(batchId, c.id);
     return out?.batch || out;
   });
-  // Push the Whole Batch: the pending rows in groups of 25, one group after
-  // another, the rows redrawn after each. A gate refusal stops the run with
+  // Push the Whole Batch: the Pending, Held and Failed rows in groups of 25,
+  // one group after another, the rows redrawn after each (the server reads a
+  // Held row in Cubby again before it sends it). A gate refusal stops the run with
   // the server's words; a row Cubby held or refused does not. The button
   // follows `busy` (not the click's promise) so no ring turns while the
   // hold-to-confirm question is up.
   const pushAll = async () => {
-    const ids = (b.changes || []).filter((c) => c.status === 'pending' && c.leaseId).map((c) => c.id);
+    const ids = pushIds.map((c) => c.id);
     if (!ids.length) return;
     const many = ids.length === 1 ? "1 tenant's rent" : `${ids.length} tenants' rents`;
     const ok = await dialog.confirm(
@@ -488,15 +502,17 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const open = b.status === 'approved' || b.status === 'notified';
   const canPush = open && mayPushHere(b);
   const mayManage = b.mayPush !== false;   // Managers and above: Check Again and the import file
-  const pending = (b.changes || []).filter((c) => c.status === 'pending');
-  const pushIds = pending.filter((c) => c.leaseId);
+  const pushIds = (b.changes || []).filter((c) => PUSHABLE.includes(c.status) && c.leaseId);
+  const noCancel = cancelBlocked(b);
+  const leftOut = lettersLeftOut(b);
   const fileRows = (b.changes || []).filter((c) => c.status === 'pending' || c.status === 'in_file');
   const quiet = { margin: 0, fontSize: FS.body, color: 'var(--muted)' };
   return (
     <Modal title={`${b.scopeLabel} - ${b.strategyName}`} onClose={onClose} minHeight="60vh"
       footer={<>
-        {['draft', 'approved', 'notified'].includes(b.status) && (
-          <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => status('canceled', 'Cancel this batch? Nothing already in Cubby is undone.')}>Cancel Batch</button>
+        {['draft', 'approved', 'notified'].includes(b.status) && (noCancel
+          ? <span style={quiet} data-testid="ecri-no-cancel">Check the rows sent to Cubby or in an import file first.</span>
+          : <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => status('canceled', 'Cancel this batch? Nothing already in Cubby is undone.')}>Cancel Batch</button>
         )}
         {b.status === 'draft' && <button type="button" className="primary-btn" disabled={!!busy} onClick={() => status('approved')}>Approve</button>}
         {b.status === 'approved' && <button type="button" className="primary-btn" disabled={!!busy} onClick={() => status('notified', 'Mark notified? Confirm every tenant was sent their written notice.')}>Mark Notified</button>}
@@ -517,6 +533,11 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
             <button type="button" className="secondary-btn" disabled={!!busy} onClick={letters} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><FileText size={14} aria-hidden="true" /> Print Notices</button>
             <button type="button" className="secondary-btn" disabled={!!busy} onClick={exportCsv} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Download size={14} aria-hidden="true" /> Mail Merge and Checklist</button>
           </div>
+        )}
+        {b.status !== 'draft' && b.status !== 'canceled' && leftOut > 0 && (
+          <p style={quiet} data-testid="ecri-letters-left-out">
+            {leftOut} {leftOut === 1 ? 'tenant' : 'tenants'} left out of the letters - their Cubby change needs a check.
+          </p>
         )}
         <p className="ops-note" style={{ margin: 0 }}>
           Nexus never emails tenants. Print the notices (address them from Cubby) or use the mail-merge file.
@@ -581,6 +602,14 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                       <button type="button" className="secondary-btn" disabled={!!busy}
                         onClick={() => act(c.id, () => api.opsRevenueEntered(batchId, c.id))} aria-label={`Mark ${c.tenant} Entered in Cubby`}
                         style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Check size={13} aria-hidden="true" /> Entered in Cubby</button>
+                    )}
+                    {open && mayManage && mayMarkNotSent(c, now) && (
+                      <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, whiteSpace: 'normal' }}>
+                        <HoldButton label="Mark Not Sent" doneLabel="Checked" size="sm" icon={RotateCcw} holdMs={HOLD_RECORD_MS}
+                          ariaLabel={`Mark ${c.tenant} Not Sent`} disabled={!!busy} onConfirm={() => notSent(c)}
+                          fallbackMessage={`Mark ${c.tenant} not sent? Nexus checks Cubby again first and puts the row back to Pending only if Cubby still shows no change.`} />
+                        <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>Only if Cubby still shows no change - Nexus checks Cubby again first.</span>
+                      </div>
                     )}
                   </td>
                 </tr>
