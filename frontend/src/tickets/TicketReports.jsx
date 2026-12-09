@@ -5,6 +5,7 @@
 // honest-SLA pauses, instead of whatever the list happened to have loaded.
 // Nothing is computed here beyond formatting and sorting.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, ArrowUp, ArrowDown, ArrowUpDown, Mail } from 'lucide-react';
 import { api } from '../api';
 import { dialog as appDialog } from '../ui/dialog';
@@ -268,7 +269,12 @@ const dayOf = (s) => {
 // { priority, type, department, assignee, service_area } ('' = any,
 // 'none' = the field is blank).
 // `filterLabels`: their human labels for the chips.
-export default function TicketReports({ listFilters = {}, filterLabels = [], companies = [] }) {
+// `toolbar`: { start, end } - two places in the desk's toolbar (Tickets'
+// own row, after Filters and before + New). Given both, the range presets
+// stand right after Filters and Export CSV just before + New, on the one
+// toolbar line (Neil, 12/09/2026); without them (a phone, a test) the
+// controls keep their own row at the top of the report.
+export default function TicketReports({ listFilters = {}, filterLabels = [], companies = [], toolbar = null }) {
   // The viewer's zone and today there, from the server: the presets count
   // days the way the server buckets them, not the way this browser does.
   const [meta, setMeta] = useState(null);
@@ -331,40 +337,57 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
   const data = state.data;
   const k = data?.kpis;
   const customBad = preset === 'custom' && (!custom[0] || !custom[1] || custom[1] < custom[0]);
+  const inToolbar = !!(toolbar?.start && toolbar?.end);
+
+  const rangeControls = (
+    <>
+      <div className="scroll-tabs" role="tablist" aria-label="Date range"
+        style={{ display: 'flex', gap: 2, background: NX.border2, borderRadius: 9, padding: 2, maxWidth: '100%' }}>
+        {PRESETS.map(([kk, lab]) => (
+          <button key={kk} type="button" role="tab" aria-selected={preset === kk} onClick={() => setPreset(kk)} style={{
+            ...btn('ghost'), padding: '6px 10px', borderRadius: 7, whiteSpace: 'nowrap', fontSize: 13,
+            background: preset === kk ? NX.surface : 'transparent', color: preset === kk ? NX.ink : NX.dim,
+            boxShadow: preset === kk ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+          }}>{lab}</button>
+        ))}
+      </div>
+      {preset === 'custom' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input type="date" aria-label="Start date" value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
+          <span style={{ color: NX.faint, fontSize: 12 }}>to</span>
+          <input type="date" aria-label="End date" value={custom[1]} onChange={(e) => setCustom([custom[0], e.target.value])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
+        </div>
+      )}
+      {companies.length > 1 && (
+        <select aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} style={{ ...inputStyle, width: 'auto', minWidth: 150, padding: '6px 8px', fontSize: 13 }}>
+          <option value="">All Companies</option>
+          {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      )}
+    </>
+  );
+  const outControls = (
+    <>
+      <WeeklyEmailSwitch pref={meta?.weeklyEmail} onChange={(p) => setMeta((m) => ({ ...m, weeklyEmail: p }))} />
+      <button type="button" onClick={exportCsv} disabled={exporting || customBad} style={{ ...btn('outline'), padding: '7px 11px', fontSize: 13, opacity: exporting ? 0.6 : 1 }}>
+        <Download size={14} /> {exporting ? 'Exporting…' : 'Export CSV'}
+      </button>
+    </>
+  );
 
   return (
     <div className="tk-report" style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: FONT, minWidth: 0, maxWidth: 1160 }} data-testid="ticket-reports">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div className="scroll-tabs" role="tablist" aria-label="Date range"
-          style={{ display: 'flex', gap: 2, background: NX.border2, borderRadius: 9, padding: 2, maxWidth: '100%' }}>
-          {PRESETS.map(([kk, lab]) => (
-            <button key={kk} type="button" role="tab" aria-selected={preset === kk} onClick={() => setPreset(kk)} style={{
-              ...btn('ghost'), padding: '6px 10px', borderRadius: 7, whiteSpace: 'nowrap', fontSize: 13,
-              background: preset === kk ? NX.surface : 'transparent', color: preset === kk ? NX.ink : NX.dim,
-              boxShadow: preset === kk ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-            }}>{lab}</button>
-          ))}
+      {inToolbar ? (
+        <>
+          {createPortal(rangeControls, toolbar.start)}
+          {createPortal(outControls, toolbar.end)}
+        </>
+      ) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {rangeControls}
+          <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>{outControls}</div>
         </div>
-        {preset === 'custom' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input type="date" aria-label="Start date" value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
-            <span style={{ color: NX.faint, fontSize: 12 }}>to</span>
-            <input type="date" aria-label="End date" value={custom[1]} onChange={(e) => setCustom([custom[0], e.target.value])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
-          </div>
-        )}
-        {companies.length > 1 && (
-          <select aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} style={{ ...inputStyle, width: 'auto', minWidth: 150, padding: '6px 8px', fontSize: 13 }}>
-            <option value="">All Companies</option>
-            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        )}
-        <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
-          <WeeklyEmailSwitch pref={meta?.weeklyEmail} onChange={(p) => setMeta((m) => ({ ...m, weeklyEmail: p }))} />
-          <button type="button" onClick={exportCsv} disabled={exporting || customBad} style={{ ...btn('outline'), padding: '7px 11px', fontSize: 13, opacity: exporting ? 0.6 : 1 }}>
-            <Download size={14} /> {exporting ? 'Exporting…' : 'Export CSV'}
-          </button>
-        </div>
-      </div>
+      )}
 
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 12, color: NX.dim }}>
         <span>{data?.range?.label || `${formatDate(start)} - ${formatDate(end)}`}</span>

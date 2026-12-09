@@ -61,7 +61,7 @@ const Tile = memo(function Tile({ item, free, inCart, liveCo, onOpen }) {
   );
 });
 
-export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError, refreshItems, onOpenItem, onReviewCart }) {
+export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError, refreshItems, onOpenItem, onReviewCart, toolbarEnd = null }) {
   const { byName, loaded } = useTypeSettings();
   const { inCart, count } = useItemCart();
   const [q, setQ] = useState('');
@@ -128,6 +128,7 @@ export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError
           </label>
         )}
         <span className="it-toolbar-meta">{freeCount} free now · {list.length} shown</span>
+        {toolbarEnd}
       </div>
       {body}
       <CartBar onReview={onReviewCart} />

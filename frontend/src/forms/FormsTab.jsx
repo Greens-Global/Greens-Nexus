@@ -169,8 +169,10 @@ export default function FormsTab({ toastOk, toastErr, activeSub = '' }) {
     if (next) { next.focus(); if (selectedId) setSelectedId(next.dataset.row); }
   };
 
+  // Templates / Entries stand at the left end of the search line, never on a
+  // row of their own (Neil, 12/09/2026).
   const segments = (
-    <div role="tablist" aria-label="Forms" className="scroll-tabs" style={{ display: 'inline-flex', gap: 2, padding: 3, border: '1px solid var(--line)', borderRadius: 10, background: 'var(--mist)', marginBottom: 14 }}>
+    <div role="tablist" aria-label="Forms" className="scroll-tabs" style={{ display: 'inline-flex', flex: '0 0 auto', gap: 2, padding: 3, border: '1px solid var(--line)', borderRadius: 10, background: 'var(--mist)' }}>
       {SEGMENTS.map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={segment === k} onClick={() => { setSegment(k); setSelectedId(''); }}
           style={{ border: 'none', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 650, cursor: 'pointer', fontFamily: 'inherit',
@@ -184,10 +186,9 @@ export default function FormsTab({ toastOk, toastErr, activeSub = '' }) {
   if (segment === 'entries') {
     return (
       <div>
-        {segments}
         <div className={`nx-dl nx-dl-norail${entry ? ' nx-dl-open' : ''}`}>
           <div className="nx-dl-main">
-            <EntriesList templates={templates || []} onOpen={setEntry} selectedId={entry?.id || ''} refreshKey={entriesKey} />
+            <EntriesList lead={segments} templates={templates || []} onOpen={setEntry} selectedId={entry?.id || ''} refreshKey={entriesKey} />
           </div>
           {entry && (
             <EntryPanel key={entry.id} entry={entry} toastOk={toastOk} toastErr={toastErr}
@@ -200,10 +201,10 @@ export default function FormsTab({ toastOk, toastErr, activeSub = '' }) {
 
   return (
     <div>
-      {segments}
       <div className={`nx-dl nx-dl-norail${selected ? ' nx-dl-open' : ''}`}>
         <div className="nx-dl-main">
           <div className="nx-dl-tools">
+            {segments}
             <div className="nx-dl-search">
               <Search size={14} aria-hidden="true" />
               <input className="form-input" placeholder="Search forms" aria-label="Search forms" value={search} onChange={(e) => setSearch(e.target.value)} />

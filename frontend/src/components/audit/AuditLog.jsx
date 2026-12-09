@@ -435,18 +435,16 @@ export default function AuditLog() {
     <div style={{ fontFamily: 'Inter, sans-serif' }}>
       <style>{CSS}</style>
 
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>Audit Log</h3>
-          <p style={{ margin: '3px 0 0', fontSize: 13, color: 'var(--muted)' }}>
-            Everything done in Nexus - who did it, who they were acting as, and what it was before.
-          </p>
-          <div aria-live="polite" style={{ marginTop: 6, fontSize: 13, color: 'var(--ink)', fontWeight: 600 }}>
-            {loading ? <span style={{ color: 'var(--muted)', fontWeight: 400 }}>Counting...</span>
-              : count !== null ? `${count.toLocaleString('en-US')} event${count === 1 ? '' : 's'} ${legacy ? 'in the log' : rangePhrase(f)}`
-                : `${events.length.toLocaleString('en-US')}${nextCursor ? '+' : ''} event${events.length === 1 ? '' : 's'} ${rangePhrase(f)}`}
-          </div>
+      {/* No title - the header already says Logs (Neil, 12/09/2026). One
+          quiet line says what this is; the count line carries the buttons. */}
+      <p style={{ margin: '0 0 6px', fontSize: 13, color: 'var(--muted)' }}>
+        Everything done in Nexus - who did it, who they were acting as, and what it was before.
+      </p>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <div aria-live="polite" style={{ flex: 1, minWidth: 220, fontSize: 13, color: 'var(--ink)', fontWeight: 600 }}>
+          {loading ? <span style={{ color: 'var(--muted)', fontWeight: 400 }}>Counting...</span>
+            : count !== null ? `${count.toLocaleString('en-US')} event${count === 1 ? '' : 's'} ${legacy ? 'in the log' : rangePhrase(f)}`
+              : `${events.length.toLocaleString('en-US')}${nextCursor ? '+' : ''} event${events.length === 1 ? '' : 's'} ${rangePhrase(f)}`}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {isMobile && (

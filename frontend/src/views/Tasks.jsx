@@ -75,14 +75,16 @@ const FAB_CREATES = {
   teams: 'team',
 };
 const DEFAULT_SUB = 'home';
-// The pages that draw the module's buttons themselves on a computer.
-const PAGE_ACTION_SUBS = ['home', 'projects', 'portfolios', 'teams'];
+// The pages that draw the module's buttons themselves on a computer. My
+// Tasks joined them (Neil, 12/08/2026: "tighten this up where it doesn't take
+// another line") - Manage and + New sit beside its Export and Row Colors.
+const PAGE_ACTION_SUBS = ['home', 'projects', 'portfolios', 'teams', 'mine'];
 const ALL_SUBS = [...TASK_SUBS, 'manage'];
 
 function SubView({ sub, projectId, returnTo, onNavigate, onExitManage, pageActions }) {
   switch (sub) {
     case 'home':       return <HomeView onNavigate={onNavigate} actions={pageActions} />;
-    case 'mine':       return <MyTasksView onOpenTask={(id) => onNavigate('open-task', id)} onNavigate={onNavigate} />;
+    case 'mine':       return <MyTasksView onOpenTask={(id) => onNavigate('open-task', id)} onNavigate={onNavigate} actions={pageActions} />;
     /* Back returns to wherever the drill-in STARTED (Home widgets link into
        projects too) - a hardcoded 'projects' stranded people who came from
        Home with a back button that went somewhere they'd never been. */

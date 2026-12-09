@@ -1,4 +1,5 @@
 import BiInsights from '../dashboard/BiInsights';
+import ModuleTabs from '../components/ModuleTabs';
 
 // BI module (Sep 14, Neil): real per-module management metrics - overdue/
 // upcoming/completed tasks, clocked-in vs not, desktop agents in use, ticket
@@ -8,6 +9,9 @@ import BiInsights from '../dashboard/BiInsights';
 export default function BusinessIntelligence() {
   return (
     <div className="dashboard-view">
+      {/* One page: no tabs, only its name in the top header like every other
+          module (12/09/2026) - so the page draws no title or eyebrow of its own. */}
+      <ModuleTabs tabs={[]} active="" onChange={() => {}} />
       <BiInsights />
     </div>
   );

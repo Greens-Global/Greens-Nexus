@@ -4,9 +4,9 @@
 // boxes. Colors are the theme's accents as soft tints (never a solid chip),
 // and every chart cell filters something when clicked. The rules behind the
 // numbers are homeRules.js.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
-  AlertCircle, ArrowRight, CalendarClock, CalendarDays, CheckCircle2, ChevronsUp, Circle, Loader, Repeat,
+  AlertCircle, ArrowRight, CalendarDays, CheckCircle2, ChevronsUp, Circle, Repeat,
   Sun, Users, Bell,
 } from 'lucide-react';
 import { NX, FONT, btn, card, PRIORITY_META, PRIORITY_ORDER } from './theme';
@@ -61,59 +61,56 @@ export function ViewAll({ label = 'View All', onClick }) {
 
 const empty = (text) => <p style={{ margin: 0, padding: '12px 0 4px', fontSize: 13, color: NX.faint }}>{text}</p>;
 
-// ── The four tiles ──────────────────────────────────────────────────────────
-// Colors say what they mean: late is red, today is amber, the week ahead is
-// blue, work under way is green - as tints, like every status label.
-const TILES = [
-  { key: 'overdue', label: 'Overdue', Icon: AlertCircle, tone: NX.red, title: 'Show overdue tasks' },
-  { key: 'today', label: 'Due Today', Icon: CalendarClock, tone: NX.amber, title: 'Show tasks due today' },
-  { key: 'week', label: 'This Week', Icon: CalendarDays, tone: NX.blue, title: 'Show tasks due in the next 7 days' },
-  { key: 'inProgress', label: 'In Progress', Icon: Loader, tone: NX.green, title: 'Show tasks in progress' },
+// ── The line that says what needs you ──────────────────────────────────────
+// One quiet sentence (12/09/2026, the 11/17 rule - numbers as words, never
+// stat tiles): "4 need you now - 1 overdue - 1 due today - 2 this week - 1 in
+// progress". Each phrase after the first is the button its tile was; the one
+// in force reads in green, an overdue count above zero in red.
+const PHRASES = [
+  { key: 'overdue', label: 'overdue', title: 'Show overdue tasks' },
+  { key: 'today', label: 'due today', title: 'Show tasks due today' },
+  { key: 'week', label: 'this week', title: 'Show tasks due in the next 7 days' },
+  { key: 'inProgress', label: 'in progress', title: 'Show tasks in progress' },
 ];
 
+const sep = <span aria-hidden="true" style={{ color: NX.faint, opacity: 0.7 }}>-</span>;
+
 // `actions` (a computer, Neil 11/10/2026): the module's buttons ride the box's
-// first line, the dashboard's number on its left - the bar above held nothing
-// else, so it cost a row.
+// first line, the sentence on its left - the bar above held nothing else, so
+// it cost a row.
 export function FocusTiles({ counts, focus, onPick, active, actions = null }) {
   const note = myTasksFootnote({ my_open_tasks_undated: focus.undated, my_open_tasks_recurring: focus.recurring });
   // The dashboard's number and its two footnotes - the same rule
   // (homeRules.focusBucket = backend my_work.task_focus_bucket).
   const needLine = (style) => (
-    <div style={{ fontSize: 13, color: NX.faint, ...style }} title={`${MY_TASKS_RULE}, or repeating and due`}>
-      <strong style={{ color: NX.dim, fontWeight: 600 }}>{needsYouNow(focus.focus)}</strong>
-      {note ? ` · ${note}` : ''}
+    <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', fontSize: 14, color: NX.dim, ...style }}>
+      <strong style={{ color: NX.ink, fontWeight: 600 }} title={`${MY_TASKS_RULE}, or repeating and due`}>{needsYouNow(focus.focus)}</strong>
+      {PHRASES.map(({ key, label, title }) => {
+        const on = active === key;
+        const late = key === 'overdue' && counts[key] > 0;
+        const ink = on ? NX.green : late ? NX.redInk : NX.ink;
+        return (
+          <Fragment key={key}>
+            {sep}
+            <button type="button" onClick={() => onPick(key)} title={title} aria-pressed={on} className="nx-home-tile"
+              style={{ display: 'inline-flex', alignItems: 'baseline', gap: 4, padding: '2px 0', border: 'none', background: 'none', cursor: 'pointer', fontFamily: FONT, fontSize: 14, color: on ? NX.green : late ? NX.redInk : NX.dim, fontWeight: on ? 600 : 500 }}>
+              <span style={{ fontWeight: 600, color: ink, fontVariantNumeric: 'tabular-nums' }}>{counts[key]}</span>
+              <span>{label}</span>
+            </button>
+          </Fragment>
+        );
+      })}
+      {note ? <span style={{ fontSize: 13, color: NX.faint }}>· {note}</span> : null}
     </div>
   );
   return (
-    <div style={{ ...card, borderRadius: 16, padding: 16, marginBottom: 16 }}>
-      {actions && (
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-          {needLine({ flex: 1, minWidth: 0, fontSize: 13 })}
+    <div style={{ ...card, borderRadius: 16, padding: actions ? '12px 16px' : 16, marginBottom: 16 }}>
+      {actions ? (
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          {needLine({ flex: 1, minWidth: 0 })}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>{actions}</div>
         </div>
-      )}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-        {TILES.map(({ key, label, Icon, tone, title }) => {
-          const on = active === key;
-          return (
-            <button key={key} type="button" onClick={() => onPick(key)} title={title} aria-pressed={on} className="nx-home-tile"
-              style={{
-                display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, textAlign: 'left', cursor: 'pointer',
-                padding: '12px 14px', borderRadius: 12, fontFamily: FONT,
-                background: tint(tone, '12'), border: `1px solid ${on ? tone : 'transparent'}`,
-              }}>
-              <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: tint(tone, '24'), color: tone }}>
-                <Icon size={18} />
-              </span>
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <span style={{ fontSize: 24, fontWeight: 800, lineHeight: 1, color: counts[key] > 0 && key === 'overdue' ? tone : NX.ink, fontVariantNumeric: 'tabular-nums' }}>{counts[key]}</span>
-                <span style={{ fontSize: 13, color: NX.dim, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {!actions && needLine({ marginTop: 10 })}
+      ) : needLine()}
     </div>
   );
 }

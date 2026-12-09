@@ -479,19 +479,26 @@ export function HeaderOverflowTabs({ entry, onPick, renderTab, ink, compact = fa
   // Plain counts folded into More add up the same way, as a plain number.
   const restCount = rest.reduce((s, t) => s + (Number(t.count) || 0), 0);
   const restRed = rest.some((t) => t.count && t.countTone === 'red');
+  // The tab you are on, when it is folded into More (12/09/2026): More names it
+  // ("More · Filing & Sorting") - a page no longer repeats its tab's name as a
+  // title, so with the tab folded away nothing else on screen would say it.
+  const folded = rest.find((t) => tabIsActive(t, active));
+  const foldedLabel = folded ? (findItem(folded.items, active)?.label || folded.label) : '';
   return (
     <>
       <div ref={measure} className="hdr-tabs hdr-tabs-measure" aria-hidden="true">
         {tabs.map((t) => renderTab(t, true))}
         <button type="button" className="hdr-tab" tabIndex={-1}>
-          <MoreHorizontal size={16} strokeWidth={2} /><span>More</span><ChevronDown size={14} />
+          <MoreHorizontal size={16} strokeWidth={2} /><span>More</span>
+          {foldedLabel && <span className="tab-group-current">{foldedLabel}</span>}
+          <ChevronDown size={14} />
         </button>
       </div>
       <nav className={`hdr-tabs${compact ? ' hdr-tabs--compact' : ''}`} aria-label="Module sections" data-tour="module-tabs">
         {ink}
         {shown.map((t) => renderTab(t, false))}
         {rest.length > 0 && (
-          <TabGroupButton key="__more" className="hdr-tab" compact onSelect={onPick} active={active}
+          <TabGroupButton key="__more" className="hdr-tab" compact={!folded} onSelect={onPick} active={active}
             tab={{ key: '__more', label: 'More', Icon: MoreHorizontal, badge: restBadge, count: restCount, countTone: restRed ? 'red' : undefined,
               items: rest.map(({ key, label, Icon, badge, items, count }) => ({ key, label, Icon, badge, items, ...(count ? { hint: String(count) } : {}) })) }} />
         )}

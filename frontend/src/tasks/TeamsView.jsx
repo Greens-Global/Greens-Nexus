@@ -97,12 +97,10 @@ export default function TeamsView({ onNavigate, actions }) {
     <div style={{ fontFamily: FONT, color: NX.ink, height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, background: NX.canvas }}>
       {/* Toolbar - creating a new team is a Manage-only action (Manage → Teams);
           this page is for browsing/editing existing ones. */}
-      {/* The title block matches Projects and Portfolios (Neil, 11/10/2026). */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: isMobile ? '12px 12px 10px' : '20px 24px 16px', borderBottom: `1px solid ${NX.border}`, flexWrap: 'wrap', background: NX.surface, flexShrink: 0 }}>
-        <div>
-          <div style={{ fontSize: isMobile ? 18 : 24, fontWeight: 800, letterSpacing: '-0.02em' }}>Teams</div>
-          {!isMobile && <div style={{ fontSize: 13, color: NX.dim, marginTop: 4 }}>Teams group members and their work within a project.</div>}
-        </div>
+      {/* One line, like Projects and Portfolios (12/09/2026): the top header
+          already says Teams, so a computer draws no title or sentence here. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: isMobile ? '12px 12px 10px' : '16px 24px', borderBottom: `1px solid ${NX.border}`, flexWrap: 'wrap', background: NX.surface, flexShrink: 0 }}>
+        {isMobile && <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>Teams</div>}
         {/* Right-hand cluster - see ProjectsView for why the group, and not
             ResetColumnsButton, carries the auto margin. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 14, marginLeft: 'auto', flexShrink: 0 }}>
