@@ -36,7 +36,6 @@ import {
   FolderPlus, Check, RefreshCw, SlidersHorizontal, Save,
   MoreHorizontal, Copy, ArrowUp, ArrowDown, Send,
 } from 'lucide-react';
-import { ModuleActions } from '../components/ModuleTabs';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 
@@ -935,10 +934,42 @@ export default function ExternalLinks() {
 
   return (
     <div>
-      {/* No page title (Neil, 11/06/2026): the module bar names the module and
-          the lit Links tab; the view picker, Customize and Manage ride its right end. */}
-      <ModuleActions>
-        <div className="links-dim" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      {banner && (
+        <div style={{
+          marginBottom: 14, padding: '10px 14px', borderRadius: 10, fontSize: 13, fontWeight: 500,
+          background: banner.kind === 'ok' ? 'hsla(var(--color-green),0.12)' : 'hsla(var(--color-red),0.12)',
+          color: banner.kind === 'ok' ? 'hsl(var(--color-green))' : 'hsl(var(--color-red))',
+        }}>
+          {banner.text}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
+        <div className="links-dim" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, borderRadius: 12, border: '1px solid var(--wk-line2)', background: 'var(--mist)', padding: 4 }}>
+          <button onClick={() => setSection('company')} style={{
+            display: 'flex', alignItems: 'center', gap: 6, padding: '7px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600,
+            border: 'none', cursor: 'pointer', fontFamily: 'inherit', transition: 'background .15s, color .15s',
+            background: section === 'company' ? 'var(--card)' : 'transparent',
+            color: section === 'company' ? 'var(--ink)' : 'var(--muted)',
+            boxShadow: section === 'company' ? '0 1px 4px rgba(0,0,0,.12)' : 'none',
+          }}>
+            <Globe size={13} /> Company Links
+          </button>
+          <button onClick={() => setSection('personal')} style={{
+            display: 'flex', alignItems: 'center', gap: 6, padding: '7px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600,
+            border: 'none', cursor: 'pointer', fontFamily: 'inherit', transition: 'background .15s, color .15s',
+            background: section === 'personal' ? PERSONAL_COLOR.fg : 'transparent',
+            color: section === 'personal' ? '#fff' : 'var(--muted)',
+            boxShadow: section === 'personal' ? '0 1px 4px rgba(0,0,0,.12)' : 'none',
+          }}>
+            <Lock size={13} /> Personal Links{personalLinks && personalLinks.length > 0 ? ` (${personalLinks.length})` : ''}
+          </button>
+        </div>
+        {/* No page title (Neil, 11/06/2026): the module bar names the module and
+            the lit Links tab. The view picker, Customize and Manage stand at the
+            right end of the Company / Personal line (12/09/2026: they had a row
+            of their own above it). */}
+        <div className="links-dim" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' }}>
           {/* View select + "..." menu trigger read as ONE joined control
               (Aug 14 - "i don't see the use of 3 dot button separately,
               incorporate them with... view selection") rather than two
@@ -1012,37 +1043,6 @@ export default function ExternalLinks() {
             </button>
           )}
         </div>
-      </ModuleActions>
-
-      {banner && (
-        <div style={{
-          marginBottom: 14, padding: '10px 14px', borderRadius: 10, fontSize: 13, fontWeight: 500,
-          background: banner.kind === 'ok' ? 'hsla(var(--color-green),0.12)' : 'hsla(var(--color-red),0.12)',
-          color: banner.kind === 'ok' ? 'hsl(var(--color-green))' : 'hsl(var(--color-red))',
-        }}>
-          {banner.text}
-        </div>
-      )}
-
-      <div className="links-dim" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, borderRadius: 12, border: '1px solid var(--wk-line2)', background: 'var(--mist)', padding: 4, marginBottom: 20 }}>
-        <button onClick={() => setSection('company')} style={{
-          display: 'flex', alignItems: 'center', gap: 6, padding: '7px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600,
-          border: 'none', cursor: 'pointer', fontFamily: 'inherit', transition: 'background .15s, color .15s',
-          background: section === 'company' ? 'var(--card)' : 'transparent',
-          color: section === 'company' ? 'var(--ink)' : 'var(--muted)',
-          boxShadow: section === 'company' ? '0 1px 4px rgba(0,0,0,.12)' : 'none',
-        }}>
-          <Globe size={13} /> Company Links
-        </button>
-        <button onClick={() => setSection('personal')} style={{
-          display: 'flex', alignItems: 'center', gap: 6, padding: '7px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600,
-          border: 'none', cursor: 'pointer', fontFamily: 'inherit', transition: 'background .15s, color .15s',
-          background: section === 'personal' ? PERSONAL_COLOR.fg : 'transparent',
-          color: section === 'personal' ? '#fff' : 'var(--muted)',
-          boxShadow: section === 'personal' ? '0 1px 4px rgba(0,0,0,.12)' : 'none',
-        }}>
-          <Lock size={13} /> Personal Links{personalLinks && personalLinks.length > 0 ? ` (${personalLinks.length})` : ''}
-        </button>
       </div>
 
       {section === 'personal' && (<>

@@ -13,7 +13,7 @@ import { collectDates, itemsForMode, groupDates, missingByKind, markItems, addDa
 import { formatDate } from '../../lib/format.js';
 import { pushToast } from '../shared/ToastHost.jsx';
 import { DateField } from '../../../tasks/components.jsx';
-import { C, Sentence, Toolbar, SearchBox, Segmented, FilterMenu, Table, GroupRow, LinkButton, Quiet, td, toneColor } from './tabParts.jsx';
+import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, Table, GroupRow, LinkButton, Quiet, td, toneColor } from './tabParts.jsx';
 
 const HEAD = [
   { key: 'what', label: 'What', style: { width: '26%' } },
@@ -35,7 +35,7 @@ function Actions({ item, canEdit, onMark, openAsset }) {
   );
 }
 
-export function DatesTab({ store, assets, openAsset, onPatchAsset, canEdit = false }) {
+export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canEdit = false }) {
   const [mode, setMode] = useState('next90');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({});
@@ -86,7 +86,7 @@ export function DatesTab({ store, assets, openAsset, onPatchAsset, canEdit = fal
 
   return (
     <div data-tab="dates">
-      {nothingAtAll ? <Sentence parts={['No dates are on file yet.']} /> : <Sentence parts={sentence} />}
+      <FirstLine actions={actions}>{nothingAtAll ? <Sentence parts={['No dates are on file yet.']} /> : <Sentence parts={sentence} />}</FirstLine>
       <Toolbar right={null}>
         <SearchBox value={query} onChange={setQuery} placeholder="Search properties and dates" />
         <FilterMenu groups={[{ key: 'kind', title: 'What', options: kindOptions }]} value={filters} onChange={setFilters} />

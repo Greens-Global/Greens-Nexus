@@ -124,7 +124,7 @@ describe('Approvals on a phone', () => {
     expect(within(strip()).queryAllByRole('tab')).toHaveLength(0);
     expect(document.querySelector('.apv-ph-own .apv-ph-sec-h').textContent).toBe('Yours To Do · 1');
     // No desktop leftovers: the rail, the tiles, the tools row and the shortcuts button are gone.
-    expect(document.querySelector('.apv-rail, .apv-tiles, .apv-tools, .apv-row')).toBeNull();
+    expect(document.querySelector('.apv-rail, .apv-sum, .apv-tools, .apv-row')).toBeNull();
     expect(screen.queryByLabelText('Keyboard shortcuts')).toBeNull();
     fireEvent.keyDown(window, { key: '?' });
     expect(screen.queryByText('Keyboard Shortcuts')).toBeNull();

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileSignature, FileText, Paperclip, Plus } from 'lucide-react';
+import { FileSignature, FileText, Paperclip } from 'lucide-react';
 import { api } from '../api';
 import { formatCurrency, formatDate } from './lib/format';
 import { IR_BUCKET, safeFileName, uploadToSupabase } from './lib/upload';
 import { EmptyState, ErrorState, FG, LoadingState, Modal, StatusText, useIrLoad } from './lib/ui';
 import { Spinner } from '../components/AsyncState';
 import HoldButton from '../ui/HoldButton';
+import NewButton from '../components/NewButton';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -116,11 +117,10 @@ export default function CommitmentsTab() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
-        <div>
-          <h3 style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--ink)', margin: 0 }}>Commitments</h3>
-          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '3px 0 0' }}>Signed subscriptions - who committed how much, to which deal</p>
-        </div>
+      {/* No title: the header's lit tab names the page (12/09/2026). The line
+          says what the page holds, quietly, on the same row as its buttons. */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+        <p style={{ flex: '1 1 260px', minWidth: 0, fontSize: 13, color: 'var(--muted)', margin: 0 }}>Signed subscriptions - who committed how much, to which deal</p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <select className="form-select" style={{ width: 200 }} value={fundFilter} onChange={e => setFundFilter(e.target.value)}>
             <option value="">All Deals</option>
@@ -130,9 +130,8 @@ export default function CommitmentsTab() {
             <option value="">All Investors</option>
             {investors.map(i => <option key={i.id} value={i.id}>{i.displayName}</option>)}
           </select>
-          <button className="primary-btn" onClick={openAdd} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Plus size={14} /> Add Commitment
-          </button>
+          {/* "+ New", the one create button across Nexus (Neil, 11/13/2026): read aloud as "New Commitment". */}
+          <NewButton items={[{ key: 'commitment', label: 'Commitment' }]} onPick={openAdd} />
         </div>
       </div>
 

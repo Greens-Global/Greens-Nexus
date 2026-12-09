@@ -7,7 +7,7 @@ import { SkeletonBlocks, ErrorBanner } from '../../../components/AsyncState';
 import { formatDate } from '../../lib/format.js';
 import { useMaintenancePortfolio } from '../../lib/tabSignals.js';
 import { plural } from '../../lib/datesModel.js';
-import { C, Sentence, Toolbar, SearchBox, Segmented, Table, RowButton, LinkButton, Quiet, Faint, td, num } from './tabParts.jsx';
+import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, Table, RowButton, LinkButton, Quiet, Faint, td, num } from './tabParts.jsx';
 
 const HEAD = [
   { key: 'p', label: 'Property' },
@@ -44,7 +44,7 @@ export function maintenanceSentence(totals, onSetUp) {
   return parts;
 }
 
-export function MaintenanceTab({ assets, openAsset }) {
+export function MaintenanceTab({ actions, assets, openAsset }) {
   const { data, status, reload } = useMaintenancePortfolio();
   const [query, setQuery] = useState('');
   const [show, setShow] = useState('all');
@@ -57,13 +57,13 @@ export function MaintenanceTab({ assets, openAsset }) {
   }, [data, query, show]);
 
   if (status === 'loading') {
-    return <div data-tab="maintenance" aria-busy="true"><SkeletonBlocks count={4} height={36} borderRadius={8} /></div>;
+    return <div data-tab="maintenance" aria-busy="true"><FirstLine actions={actions} /><SkeletonBlocks count={4} height={36} borderRadius={8} /></div>;
   }
   if (status === 'denied') {
-    return <Quiet>Maintenance across the portfolio is for the service desk and the Asset Management team. Each property&apos;s own Maintenance tab still shows its tickets.</Quiet>;
+    return <><FirstLine actions={actions} /><Quiet>Maintenance across the portfolio is for the service desk and the Asset Management team. Each property&apos;s own Maintenance tab still shows its tickets.</Quiet></>;
   }
   if (status === 'error') {
-    return <ErrorBanner message="Couldn't load the tickets right now - please try again." onRetry={reload} />;
+    return <><FirstLine actions={actions} /><ErrorBanner message="Couldn't load the tickets right now - please try again." onRetry={reload} /></>;
   }
 
   const totals = (data && data.totals) || {};
@@ -73,9 +73,11 @@ export function MaintenanceTab({ assets, openAsset }) {
 
   return (
     <div data-tab="maintenance">
-      {totals.total || totals.preventiveSchedules
-        ? <Sentence parts={maintenanceSentence(totals, setUp)} />
-        : <Sentence parts={[<span key="n">No tickets have been filed at any property yet</span>, ...maintenanceSentence(totals, setUp).slice(-1)]} />}
+      <FirstLine actions={actions}>
+        {totals.total || totals.preventiveSchedules
+          ? <Sentence parts={maintenanceSentence(totals, setUp)} />
+          : <Sentence parts={[<span key="n">No tickets have been filed at any property yet</span>, ...maintenanceSentence(totals, setUp).slice(-1)]} />}
+      </FirstLine>
       <Toolbar right={<LinkButton onClick={openTickets}>Open These in Tickets</LinkButton>}>
         <SearchBox value={query} onChange={setQuery} placeholder="Search properties" />
         <Segmented label="Show" value={show} onChange={setShow}

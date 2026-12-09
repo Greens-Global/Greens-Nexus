@@ -5,7 +5,7 @@ import Amount, { AmountInput } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
 import { useRole } from '../../contexts/RoleContext';
 import { useNameResolver } from '../../lib/useNameResolver';
-import { control } from './reportControls';
+import { BarSearchSlot, control } from './reportControls';
 import { bookLabel, downloadBlob, entityText, periodText, reportDef, resolveConfig, runReport, withAdjustments } from './reportModel';
 import { isBuilderConfig } from './builderModel';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
@@ -135,10 +135,14 @@ export default function PackagesTab() {
     <AsyncSection loading={packages === null} skeleton={<SkeletonBlocks count={3} />}>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 300px) 1fr', gap: 12, alignItems: 'start' }} className="acct-packages">
         <div style={{ ...card, padding: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
             <strong style={{ fontSize: 14 }}>Packages</strong>
-            {/* The house create button (12/06/2026, One Page Frame): read aloud as "New Package". */}
-            <NewButton items={[{ key: 'package', label: 'Package' }]} onPick={() => { setDraft(blank()); setNote(''); setError(''); }} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />
+            {/* The house create button (12/06/2026, One Page Frame): read aloud as "New Package".
+                The ledger search docks beside it (12/09/2026), not on a row of its own. */}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+              <BarSearchSlot />
+              <NewButton items={[{ key: 'package', label: 'Package' }]} onPick={() => { setDraft(blank()); setNote(''); setError(''); }} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />
+            </span>
           </div>
           {(packages || []).length === 0 && <div style={{ fontSize: 13, color: 'var(--text-secondary)', padding: '6px 2px' }}>No packages yet. A package is a set of memorized reports sent out as one PDF.</div>}
           <div style={{ display: 'grid', gap: 2 }}>
