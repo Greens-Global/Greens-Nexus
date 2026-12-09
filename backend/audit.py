@@ -13,6 +13,7 @@ from database import SessionLocal
 import models
 from act_as import resolve_target as _resolve_act_as_target
 from client_ip import client_ip as _client_ip
+from middleware_hardening import redact_token_path
 import audit_capture
 from audit_modules import is_telemetry, kind_for, module_for_resource, module_for_table
 
@@ -284,6 +285,13 @@ def _describe(method: str, path: str, body_fields: dict = None) -> tuple[str, st
 
 
 def _extract_email(request: Request) -> str:
+    """Who to name when auth.get_current_user never ran for this request (a
+    public link, a cookie session, a 401). Only a VERIFIED identity: the local
+    dev identity, or the person whose BFF session row this cookie opens. A
+    bearer token is NOT decoded here (12/09/2026): its payload is whatever the
+    caller wrote until auth checks the signature, so a forged JWT used to put
+    any name it liked on the audit row. Auth's own answer (ctx.actor) wins
+    before this is asked."""
     # Local dev (NEXUS_SKIP_AUTH) has no bearer token, which left every local
     # audit row as "Not signed in" AND silently disabled the acting-as
     # resolution (it matches on the real actor's email) - so Act As could
@@ -291,50 +299,33 @@ def _extract_email(request: Request) -> str:
     # Never active on Azure: main.py refuses to boot with SKIP_AUTH there.
     if os.getenv("NEXUS_SKIP_AUTH", "").lower() == "true":
         return os.getenv("NEXUS_DEV_EMAIL", "dev@localhost").lower()
-    auth = request.headers.get("authorization", "")
-    if not auth.startswith("Bearer "):
-        # BFF cookie mode has NO Authorization header - resolve the actor directly
-        # from the session row (a lightweight PK lookup, no token refresh) so audit
-        # entries attribute the real user instead of "anonymous" / "Not signed in".
-        try:
-            import bff_session
-            sid = request.cookies.get(bff_session.SESSION_COOKIE, "")
-            if sid:
-                db = SessionLocal()
-                try:
-                    row = db.query(models.ServerSession.user_email).filter(
-                        models.ServerSession.id == sid).first()
-                    if row and row[0]:
-                        return row[0].lower()
-                finally:
-                    db.close()
-        except Exception:
-            pass
-        return "anonymous"
+    # BFF cookie mode has NO Authorization header - resolve the actor directly
+    # from the session row (a lightweight PK lookup, no token refresh) so audit
+    # entries attribute the real user instead of "anonymous" / "Not signed in".
+    # The session id is a server-issued secret, so a row for it IS verified.
     try:
-        import base64
-        token = auth[7:]
-        parts = token.split(".")
-        if len(parts) < 2:
-            return "unknown"
-        padded = parts[1] + "=" * (4 - len(parts[1]) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(padded))
-        return (
-            payload.get("preferred_username")
-            or payload.get("email")
-            or payload.get("upn")
-            or "unknown"
-        ).lower()
+        import bff_session
+        sid = request.cookies.get(bff_session.SESSION_COOKIE, "")
+        if sid:
+            db = SessionLocal()
+            try:
+                row = db.query(models.ServerSession.user_email).filter(
+                    models.ServerSession.id == sid).first()
+                if row and row[0]:
+                    return row[0].lower()
+            finally:
+                db.close()
     except Exception:
-        return "unknown"
+        pass
+    return "anonymous"
 
 
 def _acting_as_target(request: Request, real_email: str, db) -> str:
     """If this request was made during an active Act As session, return who
     was being impersonated - so a mutation shows up as e.g.
     "pranshu@x.com approved requisition REQ-12" with details.acting_as =
-    "jane@x.com", never just silently as jane. real_email always comes from
-    the raw bearer token (see _extract_email), independent of the identity
+    "jane@x.com", never just silently as jane. real_email is the verified
+    real person (auth's answer, else _extract_email), independent of the identity
     get_current_user hands the route - so this is never lost even though the
     overlay changes what the route itself sees."""
     session_id = request.headers.get("x-act-as-session", "")
@@ -511,7 +502,10 @@ def _write_change(request: Request, path: str, method: str, resource: str,
 
 class AuditMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        path     = request.url.path
+        # A link token in the path (an e-sign link, an outside RFI, a shared
+        # login...) never reaches audit_logs or audit_changes: the path is
+        # written with it replaced (12/09/2026, middleware_hardening's list).
+        path     = redact_token_path(request.url.path)
         method   = request.method
         resource = path.split("/")[1] if len(path.split("/")) > 1 else ""
         telemetry = is_telemetry(path)
@@ -521,11 +515,10 @@ class AuditMiddleware(BaseHTTPMiddleware):
         ip = _client_ip(request)
 
         # The change capture's context for this request (audit_capture.py): the
-        # request id that ties audit_changes to this row, the IP, and a cheap
-        # unverified bearer decode as the actor until auth.get_current_user
-        # names the real one. In-memory only - nothing here touches the DB.
-        ctx, ctx_token = audit_capture.begin_request(
-            path, method, ip, audit_capture.decode_bearer_email(request.headers.get("authorization", "")))
+        # request id that ties audit_changes to this row and the IP. The actor
+        # is left for auth.get_current_user to name - never an unverified
+        # bearer decode (a forged token named anyone). In-memory only.
+        ctx, ctx_token = audit_capture.begin_request(path, method, ip)
         try:
             # Body must be read before call_next consumes the stream - Starlette
             # caches it internally so the downstream route still sees it intact.

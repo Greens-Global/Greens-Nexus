@@ -28,6 +28,7 @@ app.add_middleware(request_timing.RequestTiming)
 
 @app.get("/two")
 def two_queries():          # sync: runs in the threadpool, like every Nexus route
+    request_timing.note_signed_in()     # what auth.get_current_user does (via audit_capture)
     with engine.connect() as c:
         c.execute(text("SELECT 1"))
         c.execute(text("SELECT 2"))
@@ -60,6 +61,22 @@ class RequestTimingTests(unittest.TestCase):
         self.assertIn('desc="2 queries"', r.headers["server-timing"])
         self.assertIn("[slow] GET /two ", out.getvalue())
         self.assertNotIn("secret", out.getvalue())
+
+
+@app.get("/anon")
+def anon():
+    with engine.connect() as c:
+        c.execute(text("SELECT 1"))
+    return {"ok": True}
+
+
+class AnonymousCallersGetNoHeader(unittest.TestCase):
+    def test_no_server_timing_without_a_verified_person(self):
+        # The statement count was an account-existence oracle on public routes
+        # (12/09/2026): only a signed-in caller gets the header.
+        r = TestClient(app).get("/anon", headers={"Authorization": "Bearer made.up.token"})
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("server-timing", r.headers)
 
 
 if __name__ == "__main__":

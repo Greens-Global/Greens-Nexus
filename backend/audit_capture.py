@@ -34,7 +34,6 @@ secret in the first place (see _redact_reason).
 """
 from __future__ import annotations
 
-import base64
 import contextvars
 import datetime as _dt
 import decimal
@@ -59,7 +58,7 @@ class AuditContext:
     ip: str = ""
     actor: str = ""         # the real signed-in person (never the Act As target)
     acting_as: str = ""     # the Act As target, '' when not acting
-    actor_hint: str = ""    # cheap bearer decode from the middleware, used when auth never ran
+    actor_hint: str = ""    # a VERIFIED name from the middleware (never an unverified token), used when auth never ran
     job: str = ""           # background job name ('' in a request)
     captured: int = 0       # change rows written for this context
     tables: list = field(default_factory=list)   # [(table, op, record_id, label)] - first few, for titles
@@ -103,6 +102,11 @@ def note_identity(real_email: str, acting_as: str = "") -> None:
         return
     if real_email:
         c.actor = (real_email or "").lower()
+        try:      # Server-Timing goes to signed-in callers only (request_timing.py)
+            import request_timing
+            request_timing.note_signed_in()
+        except Exception:   # noqa: BLE001
+            pass
     if acting_as and acting_as.lower() != c.actor:
         c.acting_as = acting_as.lower()
 
@@ -197,8 +201,14 @@ def skip_table(table: str, system: bool) -> bool:
 # recorded as "changed", never with its value.
 _SECRET_WORDS = {"password", "passwd", "secret", "token", "tokens", "ssn", "tin", "pin", "otp",
                  "cookie", "cookies", "refresh", "hash", "salt", "cvv", "iban", "routing",
-                 "card", "apikey", "credential", "credentials", "enc", "passcode", "mfa"}
+                 "card", "apikey", "credential", "credentials", "enc", "passcode", "mfa", "totp"}
 _SECRET_PHRASES = ("api_key", "private_key", "secret_key", "access_key", "client_key", "signing_key",
+                   # codes that open something (12/09/2026: hr_sign_parties.access_code was
+                   # recorded in the clear). Not "code" alone - task / entity / postal codes
+                   # are what an auditor reads.
+                   "access_code", "gate_code", "verify_code", "verification_code", "otp_code",
+                   "auth_code", "reset_code", "recovery_code", "unlock_code", "head_code", "sms_code",
+                   "one_time_code", "login_code",
                    "account_number", "account_no", "acct_number", "card_number", "bank_account",
                    "tax_id", "taxid", "social_security", "signature_image", "signature_data",
                    "signature_png", "drawn_signature", "sig_image")
@@ -240,10 +250,12 @@ def _words(name: str) -> list[str]:
 
 
 def is_secret_field(name: str) -> bool:
-    n = (name or "").lower()
-    if any(p in n.replace("-", "_") for p in _SECRET_PHRASES):
+    n = (name or "").lower().replace("-", "_")
+    words = _words(name)
+    joined = "_".join(words)            # accessCode -> access_code, a JSON key's camelCase
+    if any(p in n or p in joined for p in _SECRET_PHRASES):
         return True
-    return any(w in _SECRET_WORDS for w in _words(name))
+    return any(w in _SECRET_WORDS for w in words)
 
 
 def _redact_reason(table: str, col: str) -> str:
@@ -642,19 +654,3 @@ def wire(session_factory) -> None:
 
     event.listen(session_factory, "after_bulk_update", _bulk("bulk_update"))
     event.listen(session_factory, "after_bulk_delete", _bulk("bulk_delete"))
-
-
-def decode_bearer_email(auth_header: str) -> str:
-    """Email in an (unverified) bearer token - a hint for who to name when no
-    auth dependency ran. Pure string work, safe on the event loop."""
-    if not (auth_header or "").startswith("Bearer "):
-        return ""
-    try:
-        parts = auth_header[7:].split(".")
-        if len(parts) < 2:
-            return ""
-        padded = parts[1] + "=" * (-len(parts[1]) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(padded))
-        return (payload.get("preferred_username") or payload.get("email") or payload.get("upn") or "").lower()
-    except Exception:   # noqa: BLE001
-        return ""

@@ -69,8 +69,10 @@ def _iso(dt: datetime) -> str:
 
 
 def _client_meta(request: Request) -> tuple[str, str]:
-    ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-          or (request.client.host if request.client else ""))
+    # The trusted hop (client_ip.py), never the first X-Forwarded-For entry,
+    # which the caller writes (12/09/2026).
+    import client_ip
+    ip = client_ip.client_ip(request)
     return ip[:60], (request.headers.get("user-agent", "") or "")[:300]
 
 

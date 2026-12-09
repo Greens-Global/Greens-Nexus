@@ -34,11 +34,21 @@ class ParsePublicUrl(unittest.TestCase):
         self.assertIsNone(files_router.parse_public_url(""))
 
 
+# The credentials the stand-in auth below "verifies" - what
+# auth.get_current_user does in the app (it names the person on the audit
+# context). Any other Authorization value is a made-up one.
+_REAL = {"Bearer abc", "Bearer xyz"}
+
+
 def _limited_app(**caps):
+    import audit_capture
+    from fastapi import Request
     app = FastAPI()
 
     @app.get("/ping")
-    def ping():
+    def ping(request: Request):
+        if request.headers.get("authorization", "") in _REAL:
+            audit_capture.note_identity("person@greensglobal.com")
         return {"ok": True}
 
     @app.get("/health")
@@ -54,6 +64,20 @@ def _limited_app(**caps):
         return {"ok": True}
 
     app.add_middleware(mh.RequestRateLimit)
+
+    class _AuditContext:      # AuditMiddleware's place in main.py: outside the limiter
+        def __init__(self, inner):
+            self.inner = inner
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] != "http":
+                return await self.inner(scope, receive, send)
+            _ctx, token = audit_capture.begin_request(scope["path"], scope["method"])
+            try:
+                await self.inner(scope, receive, send)
+            finally:
+                audit_capture.end_request(token)
+    app.add_middleware(_AuditContext)
     for k, v in caps.items():
         setattr(mh.RequestRateLimit, k, v)
     return TestClient(app)
@@ -80,10 +104,13 @@ class RequestRateLimit(unittest.TestCase):
         self.assertIn("Too many requests", r.json()["detail"])
 
     def test_signed_in_callers_are_budgeted_separately_from_the_ip(self):
-        c = _limited_app(ANON_PER_MIN=1, AUTHED_PER_MIN=5, IP_CEILING=100)
-        self.assertEqual(c.get("/ping").status_code, 200)
+        c = _limited_app(ANON_PER_MIN=2, AUTHED_PER_MIN=5, IP_CEILING=100)
+        # The first request with a credential is on the IP's budget until auth
+        # has verified it once (12/09/2026).
+        self.assertEqual(c.get("/ping", headers={"Authorization": "Bearer abc"}).status_code, 200)
+        self.assertEqual(c.get("/ping", headers={"Authorization": "Bearer xyz"}).status_code, 200)
         self.assertEqual(c.get("/ping").status_code, 429)          # anonymous budget spent
-        for _ in range(5):                                           # a bearer caller still has its own
+        for _ in range(5):                                           # a verified bearer still has its own
             self.assertEqual(c.get("/ping", headers={"Authorization": "Bearer abc"}).status_code, 200)
         self.assertEqual(c.get("/ping", headers={"Authorization": "Bearer abc"}).status_code, 429)
         # a different credential is a different budget...
@@ -118,6 +145,7 @@ class RequestRateLimit(unittest.TestCase):
 
     def test_a_signed_in_caller_elsewhere_keeps_the_signed_in_budget(self):
         c = _limited_app(ANON_PER_MIN=1, AUTHED_PER_MIN=5, SENSITIVE_PER_MIN=1, IP_CEILING=100)
+        self.assertEqual(c.get("/ping", headers={"Authorization": "Bearer abc"}).status_code, 200)   # verified
         self.assertEqual(c.post("/auth/login", headers={"Authorization": "Bearer abc"}).status_code, 200)
         self.assertEqual(c.post("/auth/login", headers={"Authorization": "Bearer abc"}).status_code, 429)
         for _ in range(5):                                           # the sensitive trip cost it nothing here
@@ -176,6 +204,25 @@ class RequestRateLimit(unittest.TestCase):
         for _ in range(5):
             self.assertEqual(c.get("/health").status_code, 200)
         self.assertNotEqual(c.options("/ping").status_code, 429)
+
+    def test_deep_health_probes_are_counted(self):
+        # /health/ready and /health/leader ask the database: a prefix match on
+        # /health used to wave them past even the per-IP ceiling (12/09/2026).
+        c = _limited_app(ANON_PER_MIN=2, IP_CEILING=100)
+        self.assertEqual(c.get("/health/ready").status_code, 404)    # not on this stand-in app, but counted
+        self.assertEqual(c.get("/health/leader").status_code, 404)
+        self.assertEqual(c.get("/health/ready").status_code, 429)
+        self.assertEqual(c.get("/health").status_code, 200)         # the shallow probe stays exempt
+
+    def test_a_made_up_authorization_header_stays_on_the_anonymous_budget(self):
+        c = _limited_app(ANON_PER_MIN=3, AUTHED_PER_MIN=100, IP_CEILING=100)
+        for i in range(3):
+            self.assertEqual(c.get("/ping", headers={"Authorization": f"Bearer forged{i}"}).status_code, 200)
+        # Every new value used to be a fresh 900/min bucket; now they share the IP's.
+        self.assertEqual(c.get("/ping", headers={"Authorization": "Bearer forged-again"}).status_code, 429)
+        self.assertEqual(c.get("/ping").status_code, 429)
+        c.cookies.set("nx_session", "made-up")                       # an unknown session cookie, likewise
+        self.assertEqual(c.get("/ping").status_code, 429)
 
 
 class RolesDirectoryIsCurated(unittest.TestCase):

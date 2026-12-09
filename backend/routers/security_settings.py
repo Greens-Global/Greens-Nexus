@@ -44,8 +44,9 @@ class SecurityIn(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    return (fwd or (request.client.host if request.client else ""))[:60]
+    # The trusted hop (client_ip.py), never the caller-written first entry.
+    import client_ip
+    return client_ip.client_ip(request)[:60]
 
 
 @router.put("")

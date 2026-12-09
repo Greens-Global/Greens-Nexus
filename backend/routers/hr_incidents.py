@@ -36,8 +36,9 @@ def _out(db: Session, user: dict, iid: str) -> dict:
 
 
 def _client(request: Request) -> tuple:
-    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "") or "")
-    return ip.split(",")[0].strip()[:64], (request.headers.get("user-agent") or "")[:300]
+    # The trusted hop (client_ip.py), never the caller-written first entry.
+    import client_ip
+    return client_ip.client_ip(request)[:64], (request.headers.get("user-agent") or "")[:300]
 
 
 # ── Read ───────────────────────────────────────────────────────────────────
