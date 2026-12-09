@@ -9,6 +9,11 @@
 // Settings saves one way (Oct 23 2026): the two switches and each facility's
 // project select save on change, with a toast. No Save row - there is no
 // typed field here.
+//
+// Store managers (Neil, 12/09/2026): a Cubby task with nobody in Nexus to
+// do it - assigned to a group, to nobody, or to staff with no Nexus account -
+// goes to the facility's store manager picked here; with none picked it waits
+// and is counted. Picked from the curated People list only.
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../api';
@@ -22,6 +27,7 @@ const note = { fontSize: 13, color: 'var(--muted)', lineHeight: 1.6 };
 export default function CubbyTasksSettings({ toastOk, toastErr }) {
   const [state, setState] = useState({ status: 'loading', data: null });
   const [busy, setBusy] = useState('');          // 'on' | 'close' | 'sync' | a facility id
+  const [people, setPeople] = useState([]);
   const load = useCallback(async () => {
     try { setState({ status: 'ready', data: await api.getCubbyTaskSettings() }); } catch (err) {
       console.error('Cubby Tasks settings: could not load', err);
@@ -29,6 +35,18 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let alive = true;
+    api.getPeopleDirectory().then((rows) => {
+      if (!alive) return;
+      const list = (Array.isArray(rows) ? rows : [])
+        .filter((p) => p.email && (p.status || 'active') !== 'left')
+        .map((p) => ({ email: (p.email || '').toLowerCase(), name: p.name || p.email }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      setPeople(list);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   if (state.status === 'loading') return <SkeletonBlocks count={3} height={44} borderRadius={10} />;
   if (state.status === 'error') return <ErrorBanner message="Couldn't load the Cubby Tasks settings." onRetry={load} />;
@@ -57,6 +75,13 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
     const proj = s.projectOptions.find((p) => p.id === projectId);
     save(facilityId, { projects }, proj ? `${facName(fac)} tasks go to ${proj.name}` : `${facName(fac)} tasks are skipped`);
   };
+  const pickManager = (facilityId, email) => {
+    const managers = { ...(s.managers || {}) };
+    if (email) managers[facilityId] = email; else delete managers[facilityId];
+    const fac = s.facilities.find((f) => f.id === facilityId);
+    const who = people.find((p) => p.email === email);
+    save(`sm:${facilityId}`, { managers }, who ? `${facName(fac)} store manager is ${who.name}` : `${facName(fac)} has no store manager`);
+  };
   const syncNow = async () => {
     setBusy('sync');
     try {
@@ -72,6 +97,7 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
 
   const run = s.lastRun || {};
   const unmapped = Object.entries(run.unmapped || {});
+  const noManager = Object.entries(run.noStoreManager || {});
   const unmatched = Object.entries(run.unmatchedPeople || {});
   const facById = Object.fromEntries((s.facilities || []).map((f) => [f.id, f]));
 
@@ -80,7 +106,7 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
       <SettingCard>
         <SwitchRow id="cubby-tasks-on" title="Bring Cubby Tasks Into Nexus" checked={!!s.on} onChange={flipOn}
           disabled={!canEdit || busy === 'on'}
-          desc="After each Cubby sync (every 15 minutes), every open Cubby task becomes a task in the facility's project below, linked to Cubby. A task assigned to people in Cubby goes to those people; one assigned to a group, or to nobody, goes to the project for the facility manager. Notes typed on the task in Cubby arrive as comments. Tasks made in Nexus never go to Cubby.">
+          desc="After each Cubby sync (every 15 minutes), every open Cubby task becomes a task in the facility's project below, linked to Cubby. A task assigned to people in Cubby goes to those people; one assigned to a group, to nobody, or to someone with no Nexus account goes to the facility's store manager. Each task names who made it in Cubby, or Cubby itself for a task Cubby raised. Notes typed on the task in Cubby arrive as comments. Tasks made in Nexus never go to Cubby.">
           {s.on && !s.warehouseConfigured && (
             <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
               This server is not connected to Cubby&apos;s reporting warehouse (CUBBY_BQ_CREDENTIALS_JSON), which is where Cubby says
@@ -109,17 +135,28 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
           {(s.facilities || []).map((f) => (
             <SettingRow key={f.id} title={facName(f)} desc={f.internalName && f.internalName !== f.name ? f.name : undefined}
               control={(
-                <select className="form-select" aria-label={`Project for ${facName(f)}`} value={(s.projects || {})[f.id] || ''}
-                  disabled={!canEdit || busy === f.id} onChange={(e) => pickProject(f.id, e.target.value)} style={{ minWidth: 220 }}>
-                  <option value="">Skip this facility</option>
-                  {(s.projectOptions || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <select className="form-select" aria-label={`Project for ${facName(f)}`} value={(s.projects || {})[f.id] || ''}
+                    disabled={!canEdit || busy === f.id} onChange={(e) => pickProject(f.id, e.target.value)} style={{ minWidth: 220 }}>
+                    <option value="">Skip this facility</option>
+                    {(s.projectOptions || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <select className="form-select" aria-label={`Store manager for ${facName(f)}`} value={(s.managers || {})[f.id] || ''}
+                    disabled={!canEdit || busy === `sm:${f.id}`} onChange={(e) => pickManager(f.id, e.target.value)} style={{ minWidth: 200 }}>
+                    <option value="">No store manager</option>
+                    {(s.managers || {})[f.id] && !people.some((p) => p.email === s.managers[f.id]) && (
+                      <option value={s.managers[f.id]}>{s.managers[f.id]}</option>
+                    )}
+                    {people.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}
+                  </select>
+                </div>
               )} />
           ))}
         </SettingCard>
         <p style={{ ...note, margin: '8px 0 0' }}>
-          Tasks are created as the project&apos;s owner (else whoever last saved these settings), so they land on that company&apos;s side.
-          A facility set to Skip is counted in the run below, never guessed.
+          The store manager gets every task with nobody in Nexus to do it; once Cubby assigns someone, they take over.
+          A facility set to Skip, or a task with no store manager to go to, waits and is counted in the run below, never guessed.
+          The project&apos;s owner only decides which company&apos;s side the tasks land on - they are never named as the creator.
         </p>
       </div>
 
@@ -154,6 +191,15 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
                 {run.warehouseGaps && <div>Read without: {run.warehouseGaps}.</div>}
                 {unmapped.length > 0 && (
                   <div>Skipped, no project picked: {unmapped.map(([fid, n]) => `${facName(facById[fid]) || fid} (${n})`).join(', ')}.</div>
+                )}
+                {noManager.length > 0 && (
+                  <div>Waiting, no store manager picked: {noManager.map(([fid, n]) => `${facName(facById[fid]) || fid} (${n})`).join(', ')}.</div>
+                )}
+                {(run.toStoreManager || 0) + (run.creatorsFixed || 0) > 0 && (
+                  <div>
+                    {run.toStoreManager || 0} given to a store manager
+                    {run.creatorsFixed ? ` · ${run.creatorsFixed} older ${run.creatorsFixed === 1 ? 'task' : 'tasks'} now name who made ${run.creatorsFixed === 1 ? 'it' : 'them'} in Cubby` : ''}.
+                  </div>
                 )}
                 {(run.noCreator || []).length > 0 && (
                   <div>No one to create tasks as for: {run.noCreator.map((fid) => facName(facById[fid]) || fid).join(', ')} - give the project an owner who is in the directory.</div>

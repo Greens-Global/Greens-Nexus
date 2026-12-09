@@ -3,6 +3,7 @@ import { Award, KanbanSquare, Megaphone, Star, Lightbulb, Building2, MapPin, Sha
 import { C, FONT } from '../theme'
 import ModuleTabs, { ModuleActions } from '../../components/ModuleTabs'
 import NewButton from '../../components/NewButton'
+import SyncButton from './SyncButton'
 import { useIsMobile } from '../../lib/useIsMobile'
 import { PHONE_QUERY } from '../../lib/keys'
 import { useGbpPermissions } from '../gbp/useGbp'
@@ -46,12 +47,17 @@ export default function MarketingTabBar({ active, onNavigate }) {
   // below is drawn only where the header has no tabs (900px and under).
   const narrow = useIsMobile(PHONE_QUERY)
   const publish = <ModuleTabs tabs={tabs.map(({ key, label, icon }) => ({ key, label, Icon: icon }))} active={active} onChange={onNavigate} mobileInline={false} />
-  const newButton = items.length > 0 && (
+  // The sync icon stands just before "+ New" (Sagar, 12/09/2026) - and alone
+  // when there is nothing to start.
+  const newButton = (
     <ModuleActions>
       {/* order 1: after the page's filter row, which shares this row (FilterRow). */}
-      <span style={{ order: 1, display: 'inline-flex' }}>
-        <NewButton items={items} menuLabel="New in Marketing" testId="marketing-new"
-          onPick={(key) => { const it = items.find((i) => i.key === key); if (it) onNavigate(it.tab, it.key) }} />
+      <span style={{ order: 1, display: 'inline-flex', alignItems: 'stretch', gap: 8 }}>
+        <SyncButton />
+        {items.length > 0 && (
+          <NewButton items={items} menuLabel="New in Marketing" testId="marketing-new"
+            onPick={(key) => { const it = items.find((i) => i.key === key); if (it) onNavigate(it.tab, it.key) }} />
+        )}
       </span>
     </ModuleActions>
   )

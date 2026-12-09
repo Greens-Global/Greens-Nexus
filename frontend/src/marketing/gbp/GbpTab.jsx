@@ -12,6 +12,7 @@ import GoogleReviewsPanel from './GoogleReviewsPanel'
 import GoogleListingsPanel from './GoogleListingsPanel'
 import ReputationOverview from './ReputationOverview'
 import { useGbpStatus, useGbpPermissions, useGbpReviewFeed } from './useGbp'
+import { useOnMarketingRefresh } from '../shared/marketingSync'
 
 const retryBtn = {
   marginLeft: 8, padding: '2px 8px', borderRadius: 6, border: '1px solid ' + C.gray200,
@@ -88,6 +89,8 @@ export default function GbpTab({ tab, tabBarProps, renderSample, action, onClear
   const perms = useGbpPermissions()
   const [reloadKey, setReloadKey] = useState(0)
   const bar = <GbpConnectionBar gbp={gbp} samples={SHOW_SAMPLES} onSynced={() => setReloadKey((k) => k + 1)} />
+  // Auto sync and the header's sync icon (shared/marketingSync.js).
+  useOnMarketingRefresh(() => { setReloadKey((k) => k + 1); gbp.refresh() })
   const scope = useMarketingScope()
   const today = todayISO()
 

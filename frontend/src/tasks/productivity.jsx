@@ -4,7 +4,7 @@
 // TemplatePicker, IntakeFormModal) into one inline-styled component wired to the
 // TasksContext store. The export's store had applyTemplate/submitIntakeForm/
 // saveView helpers; here those are expressed directly via createTask/createSavedView.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SlidersHorizontal, ArrowUpDown, Bookmark, LayoutTemplate, Inbox, Plus, Trash2, X, ListChecks, CalendarRange, LayoutGrid, ChevronRight, Search, Palette, Columns3 } from 'lucide-react';
 import { BottomSheet } from './MobileTaskBar';
 import { useTasks } from './TasksContext';
@@ -98,7 +98,7 @@ function SelectedChips({ items, onRemove }) {
 
 // ── Category bodies - shared by the desktop popovers and the mobile drill-in sheet ──
 function FiltersBody({ filters, setFilters, people, projects, teams = [], lockedProjectId, hideAssignee, statusOrder = STATUS_ORDER, statusMeta = STATUS_META, customFields = [] }) {
-  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (lockedProjectId ? 0 : filters.projectIds.length)
+  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (filters.fromCubby ? 1 : 0) + (lockedProjectId ? 0 : filters.projectIds.length)
     + (filters.teamIds || []).length + (filters.tags || []).length
     + Object.values(filters.customFields || {}).reduce((n, v) => n + (v?.length || 0), 0);
   // Only select fields are filterable - a bounded option list is what makes a
@@ -118,6 +118,8 @@ function FiltersBody({ filters, setFilters, people, projects, teams = [], locked
     if (next.length) all[fid] = next; else delete all[fid];
     setFilters({ ...filters, customFields: all });
   };
+  const { tasks: allTasks = [] } = useTasks() || {};
+  const hasCubby = useMemo(() => allTasks.some((t) => t.cubbyTaskId), [allTasks]);
   const [assigneeQuery, setAssigneeQuery] = useState('');
   const [collabQuery, setCollabQuery] = useState('');
   const [projectQuery, setProjectQuery] = useState('');
@@ -154,6 +156,11 @@ function FiltersBody({ filters, setFilters, people, projects, teams = [], locked
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
           <button onClick={() => setFilters({ ...filters, fromTicket: !filters.fromTicket })} aria-pressed={!!filters.fromTicket}
             style={pill(!!filters.fromTicket, NX.primary, `${NX.primary}1a`)}>From Ticket</button>
+          {/* From Cubby (12/09/2026): offered where Cubby tasks are in view, or while it is on. */}
+          {(hasCubby || filters.fromCubby) && (
+            <button onClick={() => setFilters({ ...filters, fromCubby: !filters.fromCubby })} aria-pressed={!!filters.fromCubby}
+              style={pill(!!filters.fromCubby, NX.primary, `${NX.primary}1a`)}>From Cubby</button>
+          )}
         </div>
       </div>
       {!hideAssignee && (
@@ -265,7 +272,7 @@ function FiltersBody({ filters, setFilters, people, projects, teams = [], locked
       ))}
 
       {activeFilterCount > 0 && (
-        <button onClick={() => setFilters({ ...filters, assigneeIds: [], collaboratorIds: [], statuses: [], priorities: [], projectIds: [], teamIds: [], tags: [], customFields: {}, fromTicket: false })} style={{ ...btn('outline'), justifyContent: 'center' }}>Clear Filters</button>
+        <button onClick={() => setFilters({ ...filters, assigneeIds: [], collaboratorIds: [], statuses: [], priorities: [], projectIds: [], teamIds: [], tags: [], customFields: {}, fromTicket: false, fromCubby: false })} style={{ ...btn('outline'), justifyContent: 'center' }}>Clear Filters</button>
       )}
     </div>
   );
@@ -389,7 +396,7 @@ export function ProductivityBar({ filters, setFilters, sort, setSort, lockedProj
   const people = usePeople();
   const isMobile = useIsMobile();
 
-  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0)
+  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (filters.fromCubby ? 1 : 0)
     + (lockedProjectId ? 0 : filters.projectIds.length) + (filters.teamIds || []).length + (filters.tags || []).length;
   const dateActive = (filters.due && filters.due !== 'any') || filters.dueFrom || filters.dueTo;
 
@@ -456,7 +463,7 @@ export function MobileFilters({ filters, setFilters, sort, setSort, group, setGr
   const people = usePeople();
   const [cat, setCat] = useState(null);
 
-  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (lockedProjectId ? 0 : filters.projectIds.length)
+  const activeFilterCount = (hideAssignee ? 0 : filters.assigneeIds.length) + (filters.collaboratorIds || []).length + filters.statuses.length + filters.priorities.length + (filters.fromTicket ? 1 : 0) + (filters.fromCubby ? 1 : 0) + (lockedProjectId ? 0 : filters.projectIds.length)
     + (filters.teamIds || []).length + (filters.tags || []).length
     + Object.values(filters.customFields || {}).reduce((n, v) => n + (v?.length || 0), 0);
   const dateActive = (filters.due && filters.due !== 'any') || filters.dueFrom || filters.dueTo;

@@ -24,6 +24,7 @@ REAL_TASK_ROWS, REAL_MANAGER_ROWS, REAL_NOTE_ROWS = (cubby_warehouse.task_rows, 
 OWNER = "valinda@greensstorage.com"      # the facility project's owner - tasks are created as them
 AMY = "amy@greensstorage.com"
 SAGAR = "sagar@greensglobal.com"
+SM = "store.manager@greensstorage.com"   # the facility's store manager (Settings)
 ADMIN = {"email": "admin@greensglobal.com", "level": 4, "role": "administrator"}
 OWNER_USER = {"email": OWNER, "level": 3, "role": "manager"}
 FAC = "fac_a"
@@ -128,7 +129,7 @@ def world(monkeypatch):
     try:
         for t in TABLES:
             db.query(t).delete()
-        for who in (OWNER, AMY, SAGAR, ADMIN["email"]):
+        for who in (OWNER, AMY, SAGAR, SM, ADMIN["email"]):
             db.add(models.NexusEmployee(id=gen_id(), work_email=who, first_name=who.split("@")[0], status="active"))
         db.add(models.NexusRole(email=OWNER, role="manager"))
         db.add(models.NexusRole(email=ADMIN["email"], role="administrator"))
@@ -140,7 +141,7 @@ def world(monkeypatch):
                                owner_email=OWNER, member_emails=[], created_at=now_iso(), modified_at=now_iso())
         db.add(p)
         db.commit()
-        cubby_tasks.save(db, {"on": True, "projects": {FAC: p.id}}, ADMIN)
+        cubby_tasks.save(db, {"on": True, "projects": {FAC: p.id}, "managers": {FAC: SM}}, ADMIN)
     finally:
         db.close()
     import auth
@@ -187,8 +188,12 @@ def test_open_cubby_tasks_become_nexus_tasks_in_the_facility_project(world):
     manual, auto = tasks["task_1"], tasks["task_2"]
     assert manual.project_id == "proj_temecula" and task_assignees(manual) == [AMY]
     assert manual.due_on == "2026-11-07" and manual.description == "Check unit A014"
-    assert manual.created_by == OWNER and "Cubby" in manual.tags
-    assert auto.project_id == "proj_temecula" and task_assignees(auto) == []       # the group's: the project's
+    # Never the run-as owner: a creator Nexus does not know is Cubby itself.
+    assert manual.created_by == cubby_tasks.CUBBY_ACTOR and "Cubby" in manual.tags
+    assert OWNER not in (manual.follower_emails or [])
+    # The group's: the facility's store manager (Neil, 12/09/2026).
+    assert auto.project_id == "proj_temecula" and task_assignees(auto) == [SM]
+    assert auto.created_by == cubby_tasks.CUBBY_ACTOR
     assert "Automated" in auto.tags
     link = _link("task_1")
     assert link.nexus_task_id == manual.id and link.unit_name == "A014" and link.assigned_names == ["Amy Bolanos"]
@@ -714,12 +719,14 @@ def test_prod_shaped_warehouse_assigns_the_task_end_to_end(world, monkeypatch):
     Cubby to Sagar Shoundik, came in unassigned. Cubby's BigQuery keeps the
     assignee as manager IDs in `tasks.assignee`; the run must read it, match
     the ID to Sagar's work email and assign him."""
-    # 1. Linked while the warehouse could not be read: nobody assigned.
+    # 1. Linked while the warehouse could not be read: the store manager has
+    #    it, and Cubby is named as its creator (who made it is not known yet).
     world.api_open = {"task_aTest": _api_task("task_aTest", "Assignee Test Task")}
     monkeypatch.setattr(cubby_warehouse, "task_rows",
                         lambda since: (_ for _ in ()).throw(cubby_warehouse.WarehouseError("Unrecognized name: task_title")))
     world.sync()
-    assert task_assignees(_tasks()["task_aTest"]) == []
+    assert task_assignees(_tasks()["task_aTest"]) == [SM]
+    assert _tasks()["task_aTest"].created_by == cubby_tasks.CUBBY_ACTOR
     # 2. The REAL readers against a BigQuery with Cubby's published columns.
     bq = StrictBigQuery({
         "tasks": [{"task_id": "task_aTest", "facility_id": FAC, "status": "OPEN", "title": "Assignee Test Task",
@@ -741,7 +748,9 @@ def test_prod_shaped_warehouse_assigns_the_task_end_to_end(world, monkeypatch):
     assert s["warehouse"] == "ok" and s["errors"] == [], s
     assert s["reassigned"] == 1 and s["unmatchedPeople"] == {}
     t = _tasks()["task_aTest"]
-    assert task_assignees(t) == [SAGAR]
+    assert task_assignees(t) == [SAGAR]                      # Cubby's person takes over from the store manager
+    # Made in Cubby by Sagar (manager_created_by m2): Sagar is its creator now.
+    assert t.created_by == SAGAR and s["creatorsFixed"] == 1
     assert OWNER not in (t.follower_emails or [])          # the project owner is not made a collaborator
     assert s["warehouseGaps"] == ""                          # every column the reader asks for exists
     # Task notes: Cubby's warehouse links notes to tenants only - said plainly.
@@ -767,7 +776,7 @@ def test_an_assignee_with_no_nexus_account_is_named(world, monkeypatch):
     world.api_open = {"task_b": _api_task("task_b", "Lock check")}
     s = world.sync()
     assert s["unmatchedPeople"] == {"Pat Lee": 1}             # by name, not "m7"
-    assert task_assignees(_tasks()["task_b"]) == []
+    assert task_assignees(_tasks()["task_b"]) == [SM]         # nobody in Nexus: the store manager
 
 
 def test_close_in_cubby_works_with_only_the_sync_key(world, monkeypatch):
@@ -796,3 +805,81 @@ def test_close_in_cubby_works_with_only_the_sync_key(world, monkeypatch):
     url, auth_header, body = sent[-1]
     assert url.endswith("/tasks/update") and auth_header == "Bearer sync-key"
     assert body == {"taskId": "task_20", "status": "COMPLETED"} and _link("task_20").status == "COMPLETED"
+
+
+# ── Who made it, and nobody left without a person (Neil, 12/09/2026) ─────────
+
+def _world_with_ids(world, tid, title, assignee_ids=(), created_by_id="", auto=False):
+    world.api_open = {tid: _api_task(tid, title)}
+    row = _wh_task(tid, title, auto=auto)
+    row.update({"assignee_ids": list(assignee_ids), "created_by_id": created_by_id})
+    world.wh = {tid: row}
+
+
+def test_a_task_made_by_a_person_in_cubby_names_them_as_its_creator(world):
+    """"If a task is made from cubby from Miranda to Neil it should say
+    created by Miranda" - never the project owner the module runs as."""
+    _world_with_ids(world, "task_m", "Call tenant back", assignee_ids=["m1"], created_by_id="m2")
+    world.sync()
+    t = _tasks()["task_m"]
+    assert t.created_by == SAGAR and task_assignees(t) == [AMY]
+    assert SAGAR in (t.follower_emails or []) and OWNER not in (t.follower_emails or [])
+    db = SessionLocal()
+    try:
+        made = db.query(models.TaskActivity).filter(models.TaskActivity.entity_id == t.id,
+                                                    models.TaskActivity.type == "created").one()
+        assert made.actor_email == SAGAR
+    finally:
+        db.close()
+
+
+def test_a_system_task_is_cubbys_and_goes_to_the_store_manager(world):
+    """"If a task is made from cubby by the system it should say created by
+    Cubby" - and a task in Nexus always has a person: the store manager."""
+    _world_with_ids(world, "task_s", "30th - Final Collection Call", auto=True)
+    s = world.sync()
+    t = _tasks()["task_s"]
+    assert t.created_by == cubby_tasks.CUBBY_ACTOR and task_assignees(t) == [SM]
+    assert s["toStoreManager"] == 1
+    assert any("given to the facility's store manager" in h for h in _history(t.id))
+
+
+def test_no_store_manager_means_the_task_waits_and_is_counted(world):
+    db = SessionLocal()
+    try:
+        cubby_tasks.save(db, {"managers": {}}, ADMIN)
+    finally:
+        db.close()
+    _world_with_ids(world, "task_n", "Remind Tenant of POI Obligation", auto=True)
+    s = world.sync()
+    assert s["noStoreManager"] == {FAC: 1} and _tasks() == {}
+
+
+def test_tasks_linked_before_are_restamped_from_the_owner(world):
+    """Every Cubby task said "Rajesh Kadakia": the next sync names the real
+    creator on the row and on its "created" line."""
+    _world_with_ids(world, "task_old", "Lock check", assignee_ids=["m1"], created_by_id="m2")
+    world.sync()
+    db = SessionLocal()
+    try:
+        t = db.query(models.Task).filter(models.Task.cubby_task_id == "task_old").one()
+        t.created_by = OWNER                                # as every task was stamped before
+        t.follower_emails = [OWNER]
+        db.query(models.TaskActivity).filter(models.TaskActivity.entity_id == t.id,
+                                             models.TaskActivity.type == "created").update({"actor_email": OWNER})
+        db.commit()
+    finally:
+        db.close()
+    s = world.sync()
+    t = _tasks()["task_old"]
+    assert s["creatorsFixed"] == 1 and t.created_by == SAGAR and OWNER not in (t.follower_emails or [])
+    assert world.sync()["creatorsFixed"] == 0
+
+
+def test_a_store_manager_must_be_a_current_person(world):
+    db = SessionLocal()
+    try:
+        with pytest.raises(ValueError):
+            cubby_tasks.save(db, {"managers": {FAC: "nobody@x.com"}}, ADMIN)
+    finally:
+        db.close()

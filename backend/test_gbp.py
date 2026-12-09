@@ -416,6 +416,19 @@ class ReplyTests(_Case):
         out = gbp.list_reviews(self.db, search="review")
         self.assertEqual((out["total"], out["counts"]["all"]), (3, 3))
 
+    def test_counts_follow_the_search_and_the_stars_together(self):
+        """12/09/2026: "1 Star" and "ashley" listed nothing under tabs that
+        said 23 / 14 / 37 - the counts followed the stars but not the words."""
+        R = models.MarketingReview
+        for n, rating in {1: 5, 2: 1, 3: 5}.items():
+            self.db.query(R).filter(R.external_id.endswith(f"/r{n}")).update({R.rating: rating}, synchronize_session=False)
+        self.db.commit()
+        self.assertEqual(gbp.list_reviews(self.db, search="thanks")["counts"], {"all": 1, "unreplied": 0, "replied": 1})
+        none = gbp.list_reviews(self.db, search="thanks", rating=1)   # the reply is on a 5-star review
+        self.assertEqual((none["total"], none["counts"]), (0, {"all": 0, "unreplied": 0, "replied": 0}))
+        one = gbp.list_reviews(self.db, search="customer", rating=1, replied="yes")
+        self.assertEqual((one["total"], one["counts"]), (0, {"all": 1, "unreplied": 1, "replied": 0}))
+
 
 class ListingTests(_Case):
     def setUp(self):
