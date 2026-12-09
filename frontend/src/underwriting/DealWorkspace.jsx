@@ -119,6 +119,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
   const kind = DEAL_KINDS.find((k) => k.key === deal.kind)?.label || '';
   const where = [deal.city, deal.state].filter(Boolean).join(', ');
   const trashed = !!deal.deletedAt;
+  const stage = DEAL_STATUSES.find((x) => x.key === deal.status)?.label || '';
 
   return (
     <div data-testid="uw-deal">
@@ -144,11 +145,12 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
         <SaveWords save={save} canEdit={canEdit} onRetry={d.flush} onKeepMine={d.keepMine} onTakeTheirs={d.takeTheirs} />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...HINT, fontSize: FS.body, marginBottom: 14 }}>
-        <span>{[kind, where].filter(Boolean).join(' - ')}{kind || where ? ' -' : ''}</span>
+        {(kind || where) && <span>{[kind, where].filter(Boolean).join(' - ')} -</span>}
         {canEdit && !trashed ? (
-          <span style={{ width: 150 }}><Pick value={deal.status} onChange={setStatus} options={DEAL_STATUSES} ariaLabel="Stage" /></span>
-        ) : <span>{DEAL_STATUSES.find((s) => s.key === deal.status)?.label}</span>}
-        {d.scenarios.length > 1 && open && <span>- {open.name}{open.isBase ? ' (base case)' : ''}</span>}
+          <Pick value={deal.status} onChange={setStatus} options={DEAL_STATUSES} ariaLabel="Stage"
+            style={{ width: `calc(${(stage || '').length}ch + 26px)`, fontWeight: 600, padding: '2px 6px', marginLeft: -6 }} />
+        ) : <span>{stage}</span>}
+        {d.scenarios.length > 1 && open && <span>- {open.name}{open.isBase && !/base/i.test(open.name) ? ', the base case' : ''}</span>}
         {trashed && <span style={{ color: TONE.bad }}>- In the Trash</span>}
       </div>
       {!canEdit && <div style={{ ...HINT, marginBottom: 10 }}>You have Viewer access: you can change any number here to see what it does, and nothing you change is saved.</div>}

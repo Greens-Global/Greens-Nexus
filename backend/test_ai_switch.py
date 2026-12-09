@@ -37,12 +37,12 @@ class AiSwitchCase(unittest.TestCase):
         db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
         db.close()
         code = (
-            "import os, main, kb_ai, ticket_ai, construction_ai, construction_report, ai_assistant\n"
+            "import os, main, kb_ai, ticket_ai, construction_ai, construction_report, ai_assistant, underwriting_ai\n"
             "from workflows import describe\n"
             "from routers import items, egnyte, external_links, hr_interviews, task_config\n"
             "assert os.environ['ANTHROPIC_API_KEY'] == '', 'key visible'\n"
             "assert not kb_ai.available()\n"
-            "for m in (ticket_ai, construction_ai, construction_report, ai_assistant, describe):\n"
+            "for m in (ticket_ai, construction_ai, construction_report, ai_assistant, describe, underwriting_ai):\n"
             "    assert not m.configured(), m.__name__\n"
             "for mod, name in ((items, '_ANTHROPIC_API_KEY'), (egnyte, '_ANTHROPIC_API_KEY'), (external_links, '_ANTHROPIC_API_KEY'),\n"
             "                  (hr_interviews, '_ANTHROPIC_KEY'), (task_config, '_ANTHROPIC_API_KEY')):\n"

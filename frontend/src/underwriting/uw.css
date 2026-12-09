@@ -8,14 +8,22 @@
 /* .viewport is overflow-y: auto but never scrolls itself (the page does), and
    body's overflow-x: hidden makes it a non-scrolling scroll container - either
    stops position: sticky. The same fix as Settings, only while a deal is open. */
-.viewport:has(.uw-work) { overflow: visible; }
-body:has(.uw-work) { overflow-x: clip; }
-.uw-work { --uw-top: calc(var(--nx-announce-h, 0px) + 64px + 16px); }
+.viewport:has(.uw-work, .uw-package) { overflow: visible; }
+body:has(.uw-work, .uw-package) { overflow-x: clip; }
+.uw-work, .uw-package { --uw-top: calc(var(--nx-announce-h, 0px) + 64px + 16px); }
+
+/* Two things side by side that fall under one another when there is no room (Scenarios). */
+.uw-split { display: flex; flex-wrap: wrap; gap: 8px 64px; align-items: flex-start; }
+.uw-split > :last-child { flex: 1 1 380px; max-width: 600px; min-width: 0; }
 .uw-rail { position: sticky; top: var(--uw-top); max-height: calc(100vh - var(--uw-top) - 16px); overflow-y: auto; padding-bottom: 12px; }
 @media (max-width: 1180px) {
   .uw-work { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .uw-rail { position: static; max-height: none; order: -1; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 }
+
+/* The read: the deal in a few sentences, the figures carrying the weight. */
+.uw-read { font-size: var(--fs-title); line-height: 1.7; color: var(--ink); max-width: 74ch; margin: 6px 0 0; text-wrap: pretty; }
+.uw-read b { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Fields laid out in a quiet grid. */
 .uw-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 22px; margin: 10px 0 4px; }
@@ -76,7 +84,7 @@ select.uw-text { appearance: none; padding-right: 20px; cursor: pointer; backgro
 .uw-grid td.is-base { font-weight: 700; box-shadow: inset 0 -2px 0 var(--ink); }
 
 /* Deals list rows. */
-.uw-row { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(170px, 1fr) minmax(210px, 1.2fr) minmax(190px, 1.1fr); gap: 18px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 13px 4px; cursor: pointer; align-items: baseline; font: inherit; color: inherit; }
+.uw-row { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(230px, 1.1fr) minmax(230px, 1.1fr) minmax(190px, 1fr); gap: 18px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 13px 4px; cursor: pointer; align-items: baseline; font: inherit; color: inherit; }
 .uw-row:hover, .uw-row:focus-visible { background: var(--wk-hover, var(--mist)); outline: none; }
 @media (max-width: 900px) { .uw-row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 

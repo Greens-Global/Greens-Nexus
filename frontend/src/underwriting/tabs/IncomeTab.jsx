@@ -17,20 +17,20 @@ function UnitMix({ c, set, phaseOptions, hasPhases }) {
   const street = rows.reduce((s, u) => s + u.count * u.streetRate, 0);
   const word = componentType(c.type).unitWord || 'Unit';
   return (
-    <EditTable rows={rows} onChange={(next) => set((x) => { x.units = next; })} minWidth={760}
+    <EditTable rows={rows} onChange={(next) => set((x) => { x.units = next; })}
       columns={[
         { key: 'label', label: `${word} Type`, type: 'text', placeholder: c.type === 'rv_boat' ? '12 x 40 Covered' : '10 x 10 Drive-Up' },
-        { key: 'count', label: `${word}s`, type: 'int', width: 78, min: 0 },
-        { key: 'sf', label: 'Sq Ft Each', type: 'int', width: 92, min: 0 },
-        { key: 'occupied', label: 'Occupied Now', type: 'int', width: 104, allowNull: true, placeholder: 'Auto', disabled: (r) => !!r.phaseId, title: 'Blank uses the occupancy on Summary.' },
-        { key: 'inPlaceRate', label: 'In-Place Rent', type: 'money', kind: 'money2', width: 112, allowNull: true, placeholder: 'Street', disabled: (r) => !!r.phaseId, title: 'What tenants pay today. Blank uses the street rate.' },
-        { key: 'streetRate', label: 'Street Rate', type: 'money', kind: 'money2', width: 104 },
-        { key: 'psf', label: 'A Sq Ft', type: 'calc', width: 76, render: (r) => (r.sf > 0 && r.streetRate > 0 ? money(r.streetRate / r.sf, { cents: true }) : '-') },
-        hasPhases && { key: 'phaseId', label: 'Opens With', type: 'select', width: 150, options: phaseOptions },
+        { key: 'count', label: `${word}s`, type: 'int', width: 64, min: 0 },
+        { key: 'sf', label: 'Sq Ft Each', type: 'int', width: 80, min: 0 },
+        { key: 'occupied', label: 'Occupied', type: 'int', width: 78, allowNull: true, placeholder: 'Auto', disabled: (r) => !!r.phaseId, title: 'Blank uses the occupancy on Summary.' },
+        { key: 'inPlaceRate', label: 'In-Place Rent', type: 'money', kind: 'money2', width: 102, allowNull: true, placeholder: 'Street', disabled: (r) => !!r.phaseId, title: 'What tenants pay today. Blank uses the street rate.' },
+        { key: 'streetRate', label: 'Street Rate', type: 'money', kind: 'money2', width: 96 },
+        { key: 'psf', label: 'A Sq Ft', type: 'calc', width: 66, render: (r) => (r.sf > 0 && r.streetRate > 0 ? money(r.streetRate / r.sf, { cents: true }) : '-') },
+        hasPhases && { key: 'phaseId', label: 'Opens With', type: 'select', width: 132, options: phaseOptions },
       ]}
       makeRow={() => unitRow({})} copyRow={(r) => unitRow({ ...r, id: '' })} addLabel={`Add a ${word} Type`}
       empty={`No ${word.toLowerCase()} types yet.`}
-      foot={[`${count(units)} ${word.toLowerCase()}s - ${count(sf)} sq ft`, '', '', '', '', units ? money(street / units, { cents: true }) : '', sf ? money(street / sf, { cents: true }) : '', hasPhases ? '' : null].filter((x) => x !== null)} />
+      foot={[{ text: `${count(units)} ${word.toLowerCase()}s - ${count(sf)} sq ft`, span: 5 }, units ? money(street / units, { cents: true }) : '', sf ? money(street / sf, { cents: true }) : '', hasPhases ? '' : null].filter((x) => x !== null)} />
   );
 }
 
@@ -51,7 +51,7 @@ function RentRoll({ c, set, phaseOptions, hasPhases }) {
         hasPhases && { key: 'phaseId', label: 'Opens With', type: 'select', width: 150, options: phaseOptions },
       ]}
       makeRow={() => leaseRow({})} copyRow={(r) => leaseRow({ ...r, id: '' })} addLabel="Add a Lease" empty="No leases yet."
-      foot={['A month', '', money(rent), '', '', '', '', '', '', hasPhases ? '' : null].filter((x) => x !== null)} />
+      foot={[{ text: 'Rent a Month', span: 2 }, money(rent), { text: '', span: hasPhases ? 7 : 6 }]} />
   );
 }
 

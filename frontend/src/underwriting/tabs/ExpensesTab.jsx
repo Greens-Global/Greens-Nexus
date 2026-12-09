@@ -45,7 +45,7 @@ export default function ExpensesTab({ deal, model, result, update, replace, canE
       <Section first title="Operating Expenses"
         hint="Each line is figured the way you choose. Press a line's category to set when it starts; a line can wait for a phase to open, and a reserve comes out below net operating income."
         actions={<LibraryMenu kind="expenses" model={model} dealKind={deal.kind} canEdit={canEdit} onApply={replace} toastOk={toastOk} />}>
-        <EditTable rows={model.expenses} onChange={(rows) => update((m) => { m.expenses = rows; })} minWidth={760}
+        <EditTable rows={model.expenses} onChange={(rows) => update((m) => { m.expenses = rows; })} 
           columns={[
             { key: 'label', label: 'Line', type: 'text', placeholder: 'Insurance' },
             { key: 'basis', label: 'Figured As', type: 'select', width: 180, options: EXPENSE_BASES },

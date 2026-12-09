@@ -76,7 +76,7 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 250px', gap: 40, alignItems: 'start' }} className="uw-package">
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 820px) 260px', gap: 64, alignItems: 'start' }} className="uw-package">
       <div className="uw-paper" data-testid="uw-package">
         <div style={{ fontSize: 'var(--fs-figure)', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.15 }}>{pkg.title}</div>
         {pkg.subtitle && <div style={{ ...HINT, fontSize: 'var(--fs-read)', marginTop: 4 }}>{pkg.subtitle}</div>}
@@ -91,7 +91,7 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
         <div style={{ ...HINT, borderTop: '1px solid var(--line)', marginTop: 30, paddingTop: 10 }}>{pkg.disclaimer}</div>
       </div>
 
-      <aside style={{ position: 'sticky', top: 12 }}>
+      <aside style={{ position: 'sticky', top: 'var(--uw-top)' }}>
         <div style={{ display: 'grid', gap: 8 }}>
           <button type="button" className="primary-btn" disabled={!!busy} onClick={() => download('pdf')} data-testid="uw-pdf">
             <FileText size={15} aria-hidden="true" />{busy === 'pdf' ? 'Making the PDF...' : 'Download PDF'}

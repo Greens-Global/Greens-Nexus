@@ -13,7 +13,16 @@ keeps the Library of saved pieces.
 Access is the `underwriting` grant, like Investor Relations: Viewer reads,
 Editor builds and saves, Full also deletes from the Trash and keeps the
 shared Library. An Administrator needs no grant. Never an outside guest.
-Nothing here spends an AI key, calls Intacct or writes to another module.
+Nothing here calls Intacct or writes to another module. The only read from
+another module is the competitor bring-in, which follows Operations' own rule.
+
+The market study (competitors, their rate surveys, new supply, the trade
+area) belongs to the DEAL, not a scenario - the competitors are the same
+whatever strategy is tried - and saves by itself with its own rev.
+
+The AI helpers (underwriting_ai.py) are DORMANT until Nexus AI is on, the one
+switch in ai_switch.py. Off: `/me` says `ai: false` and each route answers
+424. On: each returns a DRAFT for a person to review; nothing is saved here.
 
   GET    /underwriting/me
   GET    /underwriting/deals                    live deals, each with its base scenario's headline
@@ -31,17 +40,24 @@ Nothing here spends an AI key, calls Intacct or writes to another module.
   POST   /underwriting/library
   PUT    /underwriting/library/{id}
   DELETE /underwriting/library/{id}
+  PUT    /underwriting/deals/{id}/market        save the market study (its own rev)
+  GET    /underwriting/ops/facilities           our facilities with competitors on file (Operations' reach)
+  GET    /underwriting/ops/competitors          one facility's competitors and their latest rates
+  POST   /underwriting/ai/memo | /competitors | /offering    drafts; 424 while AI is off
 """
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
+import ops_access
+import underwriting_ai
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, get_current_user
 from database import get_db
 
@@ -50,10 +66,11 @@ router = APIRouter(prefix="/underwriting", tags=["Underwriting"], dependencies=[
 MODULE = "underwriting"
 KINDS = ("acquisition", "development", "expansion", "conversion", "refinance")
 STATUSES = ("screening", "underwriting", "loi", "contract", "closed", "passed")
-LIBRARY_KINDS = ("playbook", "unit_mix", "income", "expenses", "build", "capital", "rules", "logic")
+LIBRARY_KINDS = ("playbook", "unit_mix", "income", "expenses", "build", "capital", "rules", "logic", "comp_set")
 MAX_MODEL_BYTES = 600_000       # a big model is ~60 KB; this is a ceiling, not a target
 MAX_RESULTS_BYTES = 8_000
 MAX_SCENARIOS = 40
+MAX_MARKET_BYTES = 400_000      # 60 competitors with two years of monthly surveys is ~150 KB
 
 
 def _now() -> str:
@@ -158,7 +175,7 @@ def _touch(d: models.UwDeal, user: dict) -> None:
 def me(user: dict = Depends(can_read)):
     rank = user["uw_rank"]
     return {"level": {1: "viewer", 2: "editor", 3: "full"}[rank], "canEdit": rank >= 2, "canFull": rank >= 3,
-            "email": user["email"]}
+            "email": user["email"], "ai": underwriting_ai.configured()}
 
 
 # ── Deals ──────────────────────────────────────────────────────────────────
@@ -240,6 +257,7 @@ def get_deal(deal_id: str, user: dict = Depends(can_read), db: Session = Depends
     return {
         "deal": _deal_out(d, names, (base.results if base else {}) or {}, len(scs)),
         "scenarios": [_scenario_out(s, names) for s in scs],
+        "market": d.market or {}, "marketRev": d.market_rev or 0,
         "activity": [{"id": a.id, "at": a.at, "by": a.by, "byName": _who(names, a.by), "action": a.action,
                       "detail": a.detail} for a in trail],
     }
@@ -537,3 +555,157 @@ def delete_item(item_id: str, user: dict = Depends(can_edit), db: Session = Depe
     db.delete(item)
     db.commit()
     return {"ok": True}
+
+
+# ── The market study ───────────────────────────────────────────────────────
+
+class MarketSave(BaseModel):
+    rev: int
+    market: dict
+
+
+def _market_out(d: models.UwDeal) -> dict:
+    return {"market": d.market or {}, "marketRev": d.market_rev or 0}
+
+
+@router.put("/deals/{deal_id}/market")
+def save_market(deal_id: str, body: MarketSave, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
+    d = _deal_or_404(db, deal_id, lock=True)
+    if body.rev != (d.market_rev or 0):
+        raise HTTPException(409, detail={"message": "The market study was changed somewhere else.",
+                                         "current": _market_out(d)})
+    d.market = _sized(body.market, MAX_MARKET_BYTES, "The market study")
+    d.market_rev = (d.market_rev or 0) + 1
+    _touch(d, user)
+    # The study saves as it is typed: one line on the trail an hour per person, not one a keystroke.
+    last = (db.query(models.UwActivity.at)
+            .filter(models.UwActivity.deal_id == d.id, models.UwActivity.action == "market_updated",
+                    models.UwActivity.by == user["email"])
+            .order_by(models.UwActivity.at.desc()).first())
+    hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")
+    if last is None or (last[0] or "") < hour_ago:
+        comps = body.market.get("competitors")
+        n = len(comps) if isinstance(comps, list) else 0
+        _log(db, d.id, user, "market_updated", f"{n} competitor{'' if n == 1 else 's'} on file")
+    db.commit()
+    return {"marketRev": d.market_rev}
+
+
+# ── Bring competitors in from Operations ───────────────────────────────────
+# Operations > Market Rates already keeps the competitors around OUR
+# facilities. An expansion or a deal next door starts from those instead of
+# retyping them. Read only, a COPY into the deal's study (the deal never
+# changes Operations), and by Operations' own rule: its read gate (a
+# Supervisor and above, or the Operations grant) and `ops_access.reach` for
+# which facilities. Someone outside that gets an empty list, never an error -
+# the Market tab then simply shows no bring-in.
+
+OPS_RATE_DAYS = 400
+
+
+def _ops_reach(user: dict, db: Session) -> Optional[dict]:
+    if user.get("level", 0) < 2 and _module_level(user["email"], "operations", db) < _MODULE_LEVEL_RANK["viewer"]:
+        return None
+    return ops_access.reach(user, db)
+
+
+@router.get("/ops/facilities")
+def ops_facilities(user: dict = Depends(can_read), db: Session = Depends(get_db)):
+    reached = _ops_reach(user, db)
+    if reached is None:
+        return {"facilities": []}
+    counts = dict(db.query(models.OpsCompetitor.facility_id, func.count(models.OpsCompetitor.id))
+                  .filter(models.OpsCompetitor.active.is_(True)).group_by(models.OpsCompetitor.facility_id).all())
+    counts = {f: n for f, n in counts.items() if ops_access.sees(reached, f)}
+    if not counts:
+        return {"facilities": []}
+    rows = (db.query(models.CubbyFacility.facility_id, models.CubbyFacility.name)
+            .filter(models.CubbyFacility.facility_id.in_(sorted(counts))).all())
+    out = [{"id": fid, "name": name or "A facility", "competitors": counts[fid]} for fid, name in rows]
+    return {"facilities": sorted(out, key=lambda r: r["name"].lower())}
+
+
+def _ops_label(r: models.OpsCompetitorRate) -> str:
+    size = f"{r.width:g}x{r.depth:g}"
+    if r.parking:
+        return f"{size} Parking"
+    if r.climate:
+        return f"{size} Climate"
+    if r.drive_up:
+        return f"{size} Drive-Up"
+    return size
+
+
+@router.get("/ops/competitors")
+def ops_competitors(facility_id: str, user: dict = Depends(can_read), db: Session = Depends(get_db)):
+    reached = _ops_reach(user, db)
+    if reached is None or not ops_access.sees(reached, facility_id):
+        raise HTTPException(404, "Facility not found")
+    comps = (db.query(models.OpsCompetitor)
+             .filter(models.OpsCompetitor.facility_id == facility_id, models.OpsCompetitor.active.is_(True))
+             .order_by(models.OpsCompetitor.distance_miles, models.OpsCompetitor.name).all())
+    if not comps:
+        return {"competitors": []}
+    since = (datetime.now(timezone.utc) - timedelta(days=OPS_RATE_DAYS)).strftime("%Y-%m-%d")
+    rates = (db.query(models.OpsCompetitorRate)
+             .filter(models.OpsCompetitorRate.competitor_id.in_([c.id for c in comps]),
+                     models.OpsCompetitorRate.observed_on >= since)
+             .order_by(models.OpsCompetitorRate.observed_on.desc(), models.OpsCompetitorRate.created_at.desc()).all())
+    newest: dict = {}                         # competitor -> {label: row}; rows arrive newest first
+    for r in rates:
+        if (r.rate_cents or 0) <= 0 or not r.width or not r.depth:
+            continue
+        newest.setdefault(r.competitor_id, {}).setdefault(_ops_label(r), r)
+    out = []
+    for c in comps:
+        rows = sorted(newest.get(c.id, {}).items(), key=lambda kv: (kv[1].width * kv[1].depth, kv[0]))
+        out.append({
+            "opsId": c.id, "name": c.name or "", "address": c.address or "",
+            "distanceMiles": round(c.distance_miles, 2) if c.distance_miles else None,
+            "website": c.website or "", "notes": (c.notes or "")[:600],
+            "rates": [{"label": label, "sf": round(r.width * r.depth), "rate": round(r.rate_cents / 100, 2),
+                       "date": r.observed_on or "", "promo": r.promo or ""} for label, r in rows],
+        })
+    return {"competitors": out}
+
+
+# ── AI helpers (dormant) ───────────────────────────────────────────────────
+# Off until Nexus AI is on - see underwriting_ai.py. A helper answers 424
+# ("not connected") while it is off, never a 401 (the app reads a 401 as a
+# dead sign-in). Each returns a draft and saves NOTHING: the screen shows it
+# and a person keeps what they want. The session is handed back before the
+# model is called, so a slow answer never holds a database connection.
+
+class AiMemoIn(BaseModel):
+    facts: str = Field(min_length=40, max_length=underwriting_ai.FACTS_MAX)
+
+
+class AiTextIn(BaseModel):
+    text: str = Field(min_length=40, max_length=underwriting_ai.TEXT_MAX)
+
+
+def _ai(helper: str, user: dict, db: Session, run):
+    if not underwriting_ai.configured():
+        raise HTTPException(424, "AI is not connected")
+    if not underwriting_ai.allow(helper, user["email"]):
+        raise HTTPException(429, "That is a lot of requests in a minute - try again shortly")
+    db.close()
+    try:
+        return run()
+    except underwriting_ai.AiUnavailable:
+        raise HTTPException(424, "AI could not answer just now - nothing was changed. Try again in a minute.")
+
+
+@router.post("/ai/memo")
+def ai_memo(body: AiMemoIn, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
+    return _ai("memo", user, db, lambda: underwriting_ai.memo(body.facts))
+
+
+@router.post("/ai/competitors")
+def ai_competitors(body: AiTextIn, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
+    return _ai("competitors", user, db, lambda: underwriting_ai.competitors(body.text))
+
+
+@router.post("/ai/offering")
+def ai_offering(body: AiTextIn, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
+    return _ai("offering", user, db, lambda: underwriting_ai.offering(body.text))

@@ -1,8 +1,11 @@
-// Summary: what the deal is, what we are paying, when, what the seller says
-// it earns beside what we think it earns, and why we like it.
-import { useState } from 'react';
+// Summary: the read of the deal first - a few plain sentences and the hold
+// year by year - then what we are paying, when, what the seller says it earns
+// beside what we think it earns, and why we like it.
+import { useMemo, useState } from 'react';
 import { DEAL_KINDS, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Notes, Num, Pick, Section } from '../ui';
+import { CashChart, PhaseTimeline } from '../charts';
+import { dealRead } from '../read';
 import { HINT, MONTH_NAMES, TONE, US_STATES, activityWords, money, pct, problemOf, when } from '../lib';
 
 function DealFacts({ deal, canEdit, patchDeal, update, toastOk, toastErr }) {
@@ -32,12 +35,25 @@ function DealFacts({ deal, canEdit, patchDeal, update, toastOk, toastErr }) {
       <Field label="Kind of Deal">{(id) => <Pick id={id} field value={f.kind} disabled={!canEdit} options={DEAL_KINDS} onChange={(v) => { setF((x) => ({ ...x, kind: v })); commit('kind', v); }} />}</Field>
       {text('address', 'Address', 2)}
       {text('city', 'City')}
-      <Field label="State" hint="Changing it resets the property tax starting point.">
+      <Field label="State">
         {(id) => <Pick id={id} field value={f.state || ''} disabled={!canEdit} options={[{ key: '', label: 'Not set' }, ...US_STATES.map((s) => ({ key: s, label: s }))]}
           onChange={(v) => { setF((x) => ({ ...x, state: v })); commit('state', v); }} />}
       </Field>
       {text('source', 'Where It Came From', 2)}
     </Fields>
+  );
+}
+
+/** The deal in a few sentences, the figures in weight. Written by rules from the results on the right. */
+function Read({ deal, model, result }) {
+  const lines = useMemo(() => dealRead({ deal, model, result }), [deal, model, result]);
+  if (!lines.length) return null;
+  return (
+    <p className="uw-read" data-testid="uw-read">
+      {lines.map((s, i) => (
+        <span key={i}>{s.map((part, j) => (typeof part === 'string' ? part : <b key={j}>{part.b}</b>))}{' '}</span>
+      ))}
+    </p>
   );
 }
 
@@ -58,9 +74,13 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
 
   return (
     <div>
-      <Section first title="The Deal">
-        <DealFacts key={`${deal.id}:${deal.rev}`} deal={deal} canEdit={canEdit} patchDeal={patchDeal} update={update} toastOk={toastOk} toastErr={toastErr} />
-      </Section>
+      <Read deal={deal} model={model} result={result} />
+      {result.holdYears?.length > 0 && k.noi_y1 !== 0 && (
+        <div style={{ margin: '18px 0 4px' }}>
+          <CashChart result={result} height={190} />
+          <PhaseTimeline result={result} model={model} />
+        </div>
+      )}
 
       <Section title="Purchase" hint="What it costs to own it on day one. Construction is on Build; the loan is on Capital.">
         <Fields>
@@ -123,6 +143,10 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         <EditTable rows={model.checklist} onChange={(rows) => update((m) => { m.checklist = rows; })}
           columns={[{ key: 'done', label: 'Have It', type: 'check', width: 70 }, { key: 'text', label: 'What We Need', type: 'text' }]}
           makeRow={() => ({ id: uid('q'), text: '', done: false })} addLabel="Add a Question" empty="Nothing open." />
+      </Section>
+
+      <Section title="Deal Details" hint="The name, the place and where it came from. The state sets the property tax starting point.">
+        <DealFacts key={`${deal.id}:${deal.rev}`} deal={deal} canEdit={canEdit} patchDeal={patchDeal} update={update} toastOk={toastOk} toastErr={toastErr} />
       </Section>
 
       {activity?.length > 0 && (

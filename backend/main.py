@@ -1738,6 +1738,9 @@ def _run_migrations():
             # Virtual or in-person interviews (12/08/2026). models.HrInterview.
             "ALTER TABLE hr_interviews ADD COLUMN mode VARCHAR DEFAULT ''",
             "ALTER TABLE hr_interviews ADD COLUMN location VARCHAR DEFAULT ''",
+            # Underwriting's market study (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN market JSON",
+            "ALTER TABLE uw_deals ADD COLUMN market_rev INTEGER DEFAULT 0",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4200,6 +4203,9 @@ def _run_migrations():
         "ALTER TABLE uw_scenarios ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE uw_library ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE uw_activity ENABLE ROW LEVEL SECURITY",
+        # Underwriting's market study (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market JSON",
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market_rev INTEGER DEFAULT 0",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

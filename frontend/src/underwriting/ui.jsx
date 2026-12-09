@@ -186,6 +186,8 @@ function Cell({ col, row, i, set, disabled }) {
   );
 }
 
+const NAME_MIN = 150;
+
 function RowMenu({ i, n, onMove, onCopy, onRemove }) {
   return (
     <MenuButton iconOnly ariaLabel="Row actions" items={[
@@ -206,6 +208,9 @@ function RowMenu({ i, n, onMove, onCopy, onRemove }) {
  */
 export function EditTable({ columns, rows, onChange, makeRow, copyRow, addLabel = 'Add Row', disabled = false, sub, foot, empty, minWidth, extraAdd }) {
   const cols = columns.filter(Boolean);
+  // Every column with no width of its own (the one that names the row) keeps room to be read;
+  // a window too narrow for that scrolls the table sideways instead of cropping the names.
+  const floor = cols.reduce((sum, c) => sum + (c.width || NAME_MIN), 0) + (disabled ? 0 : 34);
   const setAt = (i) => (key, v) => onChange(rows.map((r, j) => (j === i ? { ...r, [key]: v } : r)));
   const patchAt = (i) => (patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const move = (i, d) => { const next = rows.slice(); const [r] = next.splice(i, 1); next.splice(i + d, 0, r); onChange(next); };
@@ -213,7 +218,7 @@ export function EditTable({ columns, rows, onChange, makeRow, copyRow, addLabel 
     <div>
       {rows.length > 0 ? (
         <div className="uw-scroll">
-          <table className="uw-table" style={minWidth ? { minWidth } : undefined}>
+          <table className="uw-table" style={{ minWidth: Math.max(minWidth || 0, floor) }}>
             <thead>
               <tr>
                 {cols.map((c) => <th key={c.key} className={c.type === 'text' || c.type === 'select' || c.align === 'left' ? '' : (c.type === 'check' ? '' : 'r')} style={{ width: c.width, textAlign: c.type === 'check' ? 'center' : undefined }} title={c.title}>{c.label}</th>)}

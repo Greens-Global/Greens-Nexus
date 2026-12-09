@@ -89,19 +89,19 @@ function Phase({ p, i, n, model, result, update, replace, canEdit, dealKind, toa
         <Field label="How the Money Goes Out">{(id) => <Pick id={id} field value={p.curve} options={SPEND_CURVES} onChange={(v) => set((x) => { x.curve = v; })} />}</Field>
       </Fields>
 
-      <EditTable rows={p.budget} onChange={(rows) => set((x) => { x.budget = rows; })} minWidth={820}
+      <EditTable rows={p.budget} onChange={(rows) => set((x) => { x.budget = rows; })}
         columns={[
           { key: 'label', label: 'Budget Line', type: 'text', placeholder: 'Buildings' },
-          { key: 'category', label: 'Category', type: 'select', width: 180, options: BUDGET_CATEGORIES },
-          { key: 'basis', label: 'Figured As', type: 'select', width: 190, options: BUDGET_BASES },
-          { key: 'amount', label: 'Amount', type: 'num', width: 120, kind: (r) => (basisOf(r.basis).unit === '%' ? 'pct' : (r.basis === 'fixed' ? 'money' : 'money2')) },
-          { key: 'timing', label: 'Paid', type: 'select', width: 140, options: BUDGET_TIMINGS },
-          { key: 'total', label: 'Comes To', type: 'calc', width: 120, render: (r) => money(amounts.get(r.id) ?? 0) },
+          { key: 'category', label: 'Category', type: 'select', width: 168, options: BUDGET_CATEGORIES },
+          { key: 'basis', label: 'Figured As', type: 'select', width: 172, options: BUDGET_BASES },
+          { key: 'amount', label: 'Amount', type: 'num', width: 96, kind: (r) => (basisOf(r.basis).unit === '%' ? 'pct' : (r.basis === 'fixed' ? 'money' : 'money2')) },
+          { key: 'timing', label: 'Paid', type: 'select', width: 128, options: BUDGET_TIMINGS },
+          { key: 'total', label: 'Comes To', type: 'calc', width: 104, render: (r) => money(amounts.get(r.id) ?? 0) },
         ]}
         makeRow={() => budgetLine({ id: uid('b') })} copyRow={(r) => budgetLine({ ...r, id: '' })} addLabel="Add a Budget Line"
         empty="No budget yet."
         extraAdd={p.budget.length === 0 ? <button type="button" className="uw-add" onClick={() => set((x) => { x.budget = STARTER_BUDGET(); })}>Start From a Typical Budget</button> : null}
-        foot={['Phase Total', '', '', '', '', money(out?.total ?? 0)]} />
+        foot={[{ text: 'Phase Total', span: 5 }, money(out?.total ?? 0)]} />
       <div style={HINT}>
         Percent lines read the lines above them, so put contingency last. Costs are in today's dollars and grow {model.general.costInflationPct}% a year until the phase starts (set on Summary); land is left alone.
       </div>

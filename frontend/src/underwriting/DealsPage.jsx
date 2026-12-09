@@ -49,13 +49,13 @@ function Row({ d, onOpen }) {
       </span>
       <span style={{ minWidth: 0 }}>
         <span style={{ ...BODY, ...NUMS, display: 'block' }}>{h.price ? money(h.price) : h.totalCost ? money(h.totalCost) : 'No price yet'}</span>
-        <span style={{ ...HINT, display: 'block' }}>{[h.totalCost && h.totalCost !== h.price ? `${money(h.totalCost)} all in` : '', size].filter(Boolean).join(' - ')}</span>
+        <span style={{ ...HINT, display: 'block' }}>{[h.totalCost && h.totalCost !== h.price ? `${money(h.totalCost, { compact: true })} all in` : '', size].filter(Boolean).join(' - ')}</span>
       </span>
       <span style={{ minWidth: 0 }}>
         <span style={{ ...BODY, ...NUMS, display: 'block' }}>
           {h.leveredIrr !== null && h.leveredIrr !== undefined ? `${pct(h.leveredIrr)} IRR - ${mult(h.equityMultiple)} - ${pct(h.yoc)} yield on cost` : 'No returns yet'}
         </span>
-        <span style={{ ...HINT, display: 'block' }}>{[h.capIn ? `${pct(h.capIn)} going-in cap` : '', h.dscrMin ? `${mult(h.dscrMin)} lowest DSCR` : ''].filter(Boolean).join(' - ')}</span>
+        <span style={{ ...HINT, display: 'block' }}>{[h.capIn > 0 ? `${pct(h.capIn)} going-in cap` : '', h.dscrMin ? `${mult(h.dscrMin)} lowest DSCR` : ''].filter(Boolean).join(' - ')}</span>
       </span>
       <span style={{ minWidth: 0 }}>
         <span style={{ ...BODY, fontWeight: 600, display: 'block', color: verdictTone(h.verdict) }}>{verdictWords(h.verdict, h.targetPrice)}</span>

@@ -67,12 +67,12 @@ export function OccupancyChart({ result, model }) {
 }
 
 /** NOI and cash flow after debt, year by year. */
-export function CashChart({ result }) {
+export function CashChart({ result, height }) {
   const data = result.holdYears.map((y) => ({ label: `Year ${y.y}`, noi: y.noi, cf: y.cfOps, ds: y.debtService }));
   return (
     <>
       <Legend items={[['Net Operating Income', SERIES[0]], ['Cash Flow After Debt', SERIES[1]]]} />
-      <Frame>
+      <Frame height={height}>
         <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={12} />

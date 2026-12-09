@@ -16,6 +16,7 @@ import {
 import { driverDef, sensitivityGrid, tornado } from '../engine/analyze';
 import { VERDICTS, count, day, fmtBy, money, monthWords, mult, pct, pts, verdictWords } from '../lib';
 import { cashFlowRows, cellText } from './cashflow';
+import { dealRead, readText } from '../read';
 
 const row = (cells, o = {}) => ({ cells, total: !!o.total, quiet: !!o.quiet });
 const step = (d, s) => (s === 0 ? 'As Is' : `${s > 0 ? '+' : ''}${s}${d.unit === '%' ? '%' : d.unit === 'pts' ? ' pts' : d.unit === 'mo' ? ' mo' : ' yr'}`);
@@ -33,10 +34,12 @@ export function packageExtras(model) {
   return out;
 }
 
-function summary({ model, result }) {
+function summary({ deal, model, result }) {
   const k = result.metrics; const v = result.verdict;
+  const read = readText(dealRead({ deal, model, result }));
   const blocks = [
     { type: 'verdict', text: verdictWords(v.verdict, v.targetPrice), tone: (VERDICTS[v.verdict] || VERDICTS.none).tone, line: v.line },
+    ...(read ? [{ type: 'p', text: read }] : []),
     {
       type: 'lines', rows: [
         ['Purchase Price', money(k.price)],

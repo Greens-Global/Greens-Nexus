@@ -70,7 +70,8 @@ export default function ScenariosTab({ model, scenarios, canEdit, addScenario, s
   const offered = strategiesFor(model);
 
   return (
-    <div>
+    <div className="uw-split">
+      <div style={{ minWidth: 0, maxWidth: '100%' }}>
       <Section first title="Side by Side" hint="Each column is a scenario. The small line under a figure is how far it is from the base case.">
         <div className="uw-scroll">
           <table className="uw-grid" style={{ minWidth: 0 }}>
@@ -131,8 +132,10 @@ export default function ScenariosTab({ model, scenarios, canEdit, addScenario, s
           </div>
         )}
       </Section>
+      </div>
 
-      <Section title="Try a Strategy" hint={canEdit ? 'Each one makes a new scenario from the one on screen and opens it. The one you are on is left as it is.' : 'Each one changes the numbers on your screen only. Nothing is saved.'}>
+      <div>
+      <Section first title="Try a Strategy" hint={canEdit ? 'Each one makes a new scenario from the one on screen and opens it. The one you are on is left as it is.' : 'Each one changes the numbers on your screen only. Nothing is saved.'}>
         <div style={{ marginTop: 6 }}>
           {offered.map((s) => (
             <div key={s.key} style={{ display: 'flex', gap: 16, alignItems: 'center', borderTop: '1px solid var(--line)', padding: '10px 0' }}>
@@ -146,6 +149,7 @@ export default function ScenariosTab({ model, scenarios, canEdit, addScenario, s
           {offered.length < STRATEGIES.length && <div style={{ ...HINT, borderTop: '1px solid var(--line)', paddingTop: 8 }}>Phasing strategies appear once there is more than one phase to build; the debt one needs a loan.</div>}
         </div>
       </Section>
+      </div>
     </div>
   );
 }

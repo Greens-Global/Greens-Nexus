@@ -11256,6 +11256,12 @@ class UwDeal(Base):
     updated_at        = Column(String, default="", index=True)
     deleted_at        = Column(String, default="", index=True)       # '' = live
     deleted_by        = Column(String, default="")
+    # The market study (12/09/2026): the people who live nearby, the competitors
+    # and every rate survey of them, and what is being built. It belongs to the
+    # deal, not to a scenario - a competitor's rate is a fact, not an assumption -
+    # and is saved by itself with its own rev (PUT /underwriting/deals/{id}/market).
+    market            = Column(JSON, default=dict)
+    market_rev        = Column(Integer, default=0)
 
 
 class UwScenario(Base):
