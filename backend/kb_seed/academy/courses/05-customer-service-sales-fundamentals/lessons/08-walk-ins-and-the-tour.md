@@ -51,7 +51,7 @@ Self-Storage Fundamentals, Safety and Emergencies covers working alone.
 
 1. Walk the route they will drive: the gate, the turn, the aisle.
 2. Show the space and tell them its length and the margin you allowed (RV & Boat Storage Fundamentals, Measuring for the Right Fit).
-3. For covered spaces, point to the posted clear height or offer to measure. Never guess a clearance.
+3. For covered spaces, compare the rig's height with the measured clear height, posted at the row or from your manager. Never guess a clearance.
 4. Close at the space: "This one fits with room to spare. Want me to put your name on it?"
 
 ## When They Are Not Ready

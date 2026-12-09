@@ -55,12 +55,12 @@ Look at the ledger after the move-out. The **Move-Outs** page lists completed mo
 | The ledger shows | What happens |
 |---|---|
 | **Zero** | Nothing to do |
-| **A balance owed** | Ask the tenant to pay before they leave. If they cannot, it stays for collections; only your manager writes it off ("Can write off move-out balance") |
+| **A balance owed** | Ask the tenant to pay before they leave. If they cannot, it stays for collections; only the Operations Manager writes it off (Greens Waivers, Credits and Refunds; "Can write off move-out balance") |
 | **Unused prepaid** | Your manager decides the refund under Greens Waivers, Credits and Refunds ("Can refund move-out balance") |
 | **A deposit** (some old-system leases only) | Returned or kept as the agreement and your manager say; Cubby records which |
 
 > [!WARNING]
-> A balance is never "forgiven" by leaving it. It is paid, waived with a reason, refunded or written off by a manager, and each leaves a clear line on the ledger.
+> A balance is never "forgiven" by leaving it. It is paid, waived with a reason, refunded or written off by the Operations Manager, and each leaves a clear line on the ledger.
 
 ## If the Tenant Does Not Show
 

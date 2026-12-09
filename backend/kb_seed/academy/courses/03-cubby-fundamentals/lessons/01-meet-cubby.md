@@ -11,7 +11,7 @@ Cubby is the software Greens runs its storage sites on. Every unit and parking s
 
 Cubby runs in a web browser (app.cubbystorage.com) and in Cubby's phone app. It updates itself, so a button can move or be renamed from one month to the next; this course teaches the ideas first and keeps the clicks on short Cubby How-To pages.
 
-Greens moved to Cubby in 09/2026. Leases brought over from the old system show "imported" or "old system" lines on their ledgers. That is normal.
+Greens moved to Cubby in September 2026. Leases brought over from the old system show "imported" or "old system" lines on their ledgers. That is normal.
 
 ## Getting Help
 

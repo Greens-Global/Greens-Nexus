@@ -63,7 +63,7 @@ Most of these are not sales calls. Run them the way Part 1 describes. Score them
 
 **Temecula.** *Customer:* "Do you have a covered spot for a 34-foot fifth wheel?" You take it out about once a month, mostly in summer.
 
-**Great:** asks overall length, height and use; checks the posted clear height and never guesses; highlights cover from the sun, security and access; explains vehicle tenants carry their own insurance and bring registration and proof; quotes rent and the admin fee from Cubby; reserves.
+**Great:** asks overall length, height and use; compares the height with the covered rows' measured clear height and never guesses; offers open space now and the covered waitlist if no covered space fits; highlights cover from the sun, security and access; explains vehicle tenants carry their own insurance and bring registration and proof; quotes rent and the admin fee from Cubby; reserves.
 
 ## Serving Customers Who Speak Spanish
 

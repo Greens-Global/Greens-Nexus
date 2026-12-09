@@ -45,7 +45,7 @@ California's storage law (Bus. & Prof. Code 21702.5) sends a vehicle or vessel t
 - **A vehicle** goes through the DMV lien sale, **Civil Code 3071**, whatever its value. The DMV's shorter process for vehicles worth $4,000 or less (Civil Code 3072) cannot be used for a storage lien. The facility applies to the DMV (form REG 656); the DMV notifies the registered owner and the legal owner; an owner who opposes stops the sale and the facility must go to court; otherwise a Notice of Pending Lien Sale (REG 280) is sent and published, and the sale is certified on REG 168.
 - **A vessel** goes through **Harbors and Navigation Code 503**. Over $1,500 the DMV must authorize the sale; the owner gets certified-mail notice; the boat is open for inspection before the sale; the owner may redeem it within 10 days after the sale. A boat's trailer may need its own handling: your manager's call.
 - **The lien may not include rent or charges accruing more than 60 days** after it attaches.
-- **The tow option:** instead of a sale, a vehicle, boat or trailer may be towed once rent is 60 days unpaid and the preliminary lien notice was sent, with at least 10 days' notice by first-class mail with a certificate of mailing naming the tow company, its address and phone.
+- **The tow option:** instead of a sale, a vehicle, boat or trailer may be towed once rent is 60 days unpaid and the preliminary lien notice was sent, with at least 10 days' notice by first-class mail with a certificate of mailing naming the tow company, its address and phone, and the street address where the property can be redeemed.
 
 ## Texas, Side by Side
 

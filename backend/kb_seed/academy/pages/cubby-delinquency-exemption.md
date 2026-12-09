@@ -39,7 +39,7 @@ A Fairfield tenant's wife calls: he deployed last month, the card on AutoPay was
 
 ## Steps: Before Any Collection Step
 
-Before a lien call, an overlock or a lien, open the lease and look for an **active exemption**: its reason, what it pauses, its end date. If it covers the step, do not take the step; if Cubby still raised the task, tell your manager.
+Before a collection call, an overlock or a lien, open the lease and look for an **active exemption**: its reason, what it pauses, its end date. If it covers the step, do not take the step; if Cubby still raised the task, tell your manager.
 
 ## Steps: Add an Exemption
 

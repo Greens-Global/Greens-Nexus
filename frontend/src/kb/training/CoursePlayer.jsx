@@ -7,42 +7,75 @@ import { Check, Lock, Award, Download, BookOpen, RotateCcw, AlertTriangle, Chevr
 import { api, saveBlob } from '../../api';
 import AsyncSection from '../../components/AsyncState';
 import Blocks from '../components/Blocks';
-import { Chip, Banner } from '../components/Chips';
+import { Banner } from '../components/Chips';
 import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, fmtDate, plural, minutesText } from '../lib';
 import { OrderAnswer, ShortAnswer, PhotoAnswer, hasAnswer } from './QuestionInputs';
+import { draftFor, saveQuizDraft, clearQuizDraft } from './quizDraft';
+import { SkeletonBlocks } from '../../components/AsyncState';
 import { RateCourse } from './CourseFeedback';
-import { courseTrackState } from './MyTraining';
+import { courseTrackState, continueCourse } from './MyTraining';
 import { LevelChip } from './cards';
 import { shelfOf, isStarted, courseSteps, titleWords } from './catalogModel';
 import ProgressTrack from '../../ui/ProgressTrack';
+import LoadingButton from '../../ui/LoadingButton';
 import { useIsMobile } from '../../lib/useIsMobile';
 
-function Quiz({ course, onDone }) {
+// One question and its answer box, the same in a checkpoint and the quiz.
+// `locked` shows the answer given without letting it change (a graded checkpoint).
+function QuestionField({ q, n, value, onChange, locked = false }) {
+  const pick = (pos) => {
+    if (locked) return;
+    const cur = value || [];
+    onChange(q.type === 'multi' ? (cur.includes(pos) ? cur.filter((x) => x !== pos) : [...cur, pos]) : [pos]);
+  };
+  return (
+    <>
+      <div className="kb-q-text">{n}. {q.q}{q.type === 'multi' && <span className="kb-meta" style={{ fontWeight: 400 }}> (choose all that apply)</span>}</div>
+      {q.type === 'order' ? <OrderAnswer q={q} value={value} onChange={locked ? () => {} : onChange} />
+        : q.type === 'short' ? <ShortAnswer q={q} value={value} onChange={locked ? () => {} : onChange} />
+        : q.type === 'photo' ? <PhotoAnswer q={q} value={value} onChange={locked ? () => {} : onChange} />
+        : q.options.map((o, pos) => {
+          const on = (value || []).includes(pos);
+          return <label key={pos} className={`kb-option${on ? ' on' : ''}${locked ? ' locked' : ''}`}><input type={q.type === 'multi' ? 'checkbox' : 'radio'} name={q._id} checked={on} disabled={locked && !on} onChange={() => pick(pos)} /><span>{o}</span></label>;
+        })}
+    </>
+  );
+}
+
+// Where to reread: the lesson's name as a link that opens it (12/09/2026 -
+// it was a chip that went nowhere).
+function RereadLink({ id, title, onRead }) {
+  if (!title) return null;
+  if (!id || !onRead) return <span className="kb-reread"><BookOpen size={13} />{title}</span>;
+  return <button type="button" className="kb-reread link" onClick={() => onRead(id)}><BookOpen size={13} />Reread {title}<ChevronRight size={13} /></button>;
+}
+
+function Quiz({ course, onDone, onRead }) {
   const toast = useToast();
   const [attempt, setAttempt] = useState(null);
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [nudge, setNudge] = useState('');   // the question a Submit press pointed at
   const start = async () => {
     setBusy(true);
-    try { setAttempt(await api.kbQuizStart(course.id)); setAnswers({}); setResult(null); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+    try { const a = await api.kbQuizStart(course.id); setAttempt(a); setAnswers(draftFor(a)); setResult(null); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
   };
-  const pick = (q, pos) => setAnswers((a) => {
-    const cur = a[q._id] || [];
-    if (q.type === 'multi') return { ...a, [q._id]: cur.includes(pos) ? cur.filter((x) => x !== pos) : [...cur, pos] };
-    return { ...a, [q._id]: [pos] };
-  });
+  const answer = (q, v) => setAnswers((a) => { const next = { ...a, [q._id]: v }; saveQuizDraft(attempt?.attempt_id, next); return next; });
+  // The button carries its own answer (LoadingButton): the result shows once its check has been seen.
   const submit = async () => {
-    setBusy(true);
-    try { const r = await api.kbQuizSubmit(attempt.attempt_id, answers); setResult(r); onDone(); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+    let r;
+    try { r = await api.kbQuizSubmit(attempt.attempt_id, answers); } catch (e) { toast(errText(e), 'err'); throw e; }
+    clearQuizDraft(attempt.attempt_id);
+    return () => { setResult(r); onDone(); };
   };
   const quiz = course.quiz;
   if (result?.pending_review) {
     return (
-      <section className="kb-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center', padding: 28 }}>
-        <div style={{ fontFamily: "'Inter', sans-serif", fontSize: 24, fontWeight: 700 }}>Waiting for Review</div>
+      <section className="kb-quiz-end">
+        <div className="kb-quiz-verdict">Waiting for Review</div>
         <div className="kb-meta">Your photo goes to your manager or the course owner. You get a bell with your result; this does not use a try until it is reviewed.</div>
       </section>
     );
@@ -51,23 +84,23 @@ function Quiz({ course, onDone }) {
     const pct = result.score;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <section className="kb-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
-          <div className="kb-ring" style={{ background: `conic-gradient(${result.passed ? '#1e7b4e' : '#dc2626'} 0 ${pct}%, #e5e7eb ${pct}% 100%)` }}><div><b style={{ fontSize: 32, letterSpacing: '-.02em', lineHeight: 1 }}>{pct}%</b><span className="kb-meta">{result.correct} of {result.total}</span></div></div>
-          <div style={{ fontFamily: "'Inter', sans-serif", fontSize: 24, fontWeight: 700 }}>{result.passed ? 'You passed.' : `Not quite. You need ${result.pass_pct}%.`}</div>
-          <div className="kb-meta">Try {result.tries_used} · {result.locked ? 'no tries left: your manager can unlock another round' : result.passed ? '' : `${result.tries_left} ${result.tries_left === 1 ? 'try' : 'tries'} left`}</div>
+        <section className="kb-quiz-end">
+          <div className="kb-ring" style={{ background: `conic-gradient(${result.passed ? 'var(--kb-green)' : '#dc2626'} 0 ${pct}%, var(--kb-line) ${pct}% 100%)` }}><div><b style={{ fontSize: 32, letterSpacing: '-.02em', lineHeight: 1 }}>{pct}%</b><span className="kb-meta">{result.correct} of {result.total}</span></div></div>
+          <div className="kb-quiz-verdict">{result.passed ? 'You Passed' : 'Not Quite'}</div>
+          <div className="kb-meta">{result.passed ? '' : `You need ${result.pass_pct}% to pass. `}Try {result.tries_used}{result.locked ? ' · no tries left: your manager can unlock another round' : result.passed ? '' : ` · ${result.tries_left} ${result.tries_left === 1 ? 'try' : 'tries'} left`}</div>
         </section>
         {!result.passed && result.missed.length > 0 && (
-          <>
-            <div className="kb-title">Reread these before you try again</div>
+          <section className="kb-qlist">
+            <h2 className="kb-shelf-title">Reread These Before You Try Again</h2>
             {result.missed.map((m) => (
-              <div key={m.id} className="kb-card soft" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <b style={{ fontSize: 15 }}>{m.q}{m.unanswered ? <span className="kb-meta"> (not answered)</span> : ''}</b>
+              <div key={m.id} className="kb-q">
+                <div className="kb-q-text">{m.q}{m.unanswered ? <span className="kb-meta" style={{ fontWeight: 400 }}> (not answered)</span> : ''}</div>
                 {m.explanation && <div className="kb-meta">{m.explanation}</div>}
-                {m.lesson_title && <span className="kb-chip" style={{ '--c': '#2b45e1', alignSelf: 'flex-start' }}><BookOpen size={12} style={{ marginLeft: -2 }} />{m.lesson_title}</span>}
+                <RereadLink id={m.lesson_id} title={m.lesson_title} onRead={onRead} />
               </div>
             ))}
-            <div className="kb-meta">Correct answers are never shown. The next try draws from the same lessons.</div>
-          </>
+            <div className="kb-meta" style={{ paddingTop: 10 }}>The quiz never shows its answers. The next try draws from the same lessons.</div>
+          </section>
         )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {result.passed ? <button type="button" className="kb-btn pri" onClick={onDone}><Award />See Your Certificate</button>
@@ -77,74 +110,107 @@ function Quiz({ course, onDone }) {
     );
   }
   if (!attempt) {
+    const lastMissed = (quiz.last?.missed || []).filter((m, i, a) => m.lesson_title && a.findIndex((x) => x.lesson_title === m.lesson_title) === i);
     return (
-      <section className="kb-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="kb-title" style={{ fontSize: 18 }}>Final Quiz</div>
-        <div className="kb-meta">{quiz.draw ? `${quiz.draw} of ${quiz.question_count} questions` : plural(quiz.question_count, 'question')} · {quiz.pass_pct}% to pass · {quiz.tries_allowed} tries{quiz.tries_used ? ` (${quiz.tries_used} used)` : ''}</div>
+      <section className="kb-quiz-start">
+        <h2 className="kb-quiz-verdict" style={{ margin: 0 }}>Final Quiz</h2>
+        <div className="kb-meta">{quiz.draw ? `${quiz.draw} questions drawn from ${quiz.question_count}` : plural(quiz.question_count, 'question')} · {quiz.pass_pct}% to pass · {quiz.tries_allowed} tries{quiz.tries_used ? ` (${quiz.tries_used} used)` : ''} · your answers are kept on this device until you submit</div>
         {quiz.in_review ? <Banner kind="blue" icon={Lock}>Your answers are waiting for a photo review. You get a bell with the result.</Banner>
           : quiz.locked ? <Banner kind="amber" icon={Lock}>Finish every lesson first. The quiz opens when the last one is marked done.</Banner>
           : quiz.passed ? <Banner kind="green" icon={Check}>You passed with {quiz.score}%.</Banner>
           : quiz.tries_left === 0 ? <Banner kind="red" icon={Lock}>No tries left. Ask your manager to unlock another round; they get a bell from the course report.</Banner>
           : <button type="button" className="kb-btn pri lg" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={start}>{quiz.open_attempt_id ? 'Continue the Quiz' : 'Start the Quiz'}</button>}
-        {quiz.last && !quiz.passed && quiz.last.missed?.length > 0 && <div className="kb-meta">Last try: {quiz.last.score}%. Missed: {quiz.last.missed.map((m) => m.lesson_title).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ') || 'see the lessons'}.</div>}
+        {quiz.last && !quiz.passed && lastMissed.length > 0 && (
+          <div className="kb-quiz-last">
+            <div className="kb-meta">Last try: {quiz.last.score}%. Worth rereading first:</div>
+            {lastMissed.map((m) => <RereadLink key={m.lesson_title} id={m.lesson_id} title={m.lesson_title} onRead={onRead} />)}
+          </div>
+        )}
       </section>
     );
   }
-  const answered = attempt.questions.filter((q) => hasAnswer(answers[q._id])).length;
+  const total = attempt.questions.length;
+  const open = attempt.questions.filter((q) => !hasAnswer(answers[q._id]));
+  const answered = total - open.length;
+  const toFirstOpen = () => {
+    const q = open[0];
+    if (!q) return;
+    setNudge(q._id);
+    document.getElementById(`kb-q-${q._id}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <section className="kb-card kb-quiz-head">
+      <section className="kb-quiz-head">
         <div className="kb-title" style={{ fontSize: 15 }}>Final Quiz</div>
-        <div className="kb-meta">Try {attempt.try_number || (quiz.tries_used + 1)} · {attempt.pass_pct}% to pass · {answered} of {attempt.questions.length} answered</div>
-        <ProgressTrack size="sm" value={attempt.questions.length ? answered / attempt.questions.length : 0} state={answered >= attempt.questions.length ? 'done' : 'live'} label="Questions answered" valueText={`${answered} of ${attempt.questions.length} answered`} style={{ marginTop: 8 }} />
+        <div className="kb-meta">Try {attempt.try_number || (quiz.tries_used + 1)} · {attempt.pass_pct}% to pass · {answered} of {total} answered</div>
+        <ProgressTrack size="sm" value={total ? answered / total : 0} state={answered >= total ? 'done' : 'live'} label="Questions answered" valueText={`${answered} of ${total} answered`} style={{ marginTop: 8 }} />
       </section>
-      {attempt.questions.map((q, i) => (
-        <section key={q._id} className="kb-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontWeight: 600, fontSize: 15 }}>{i + 1}. {q.q}{q.type === 'multi' && <span className="kb-meta" style={{ fontWeight: 400 }}> (choose all that apply)</span>}</div>
-          {q.type === 'order' ? <OrderAnswer q={q} value={answers[q._id]} onChange={(v) => setAnswers((a) => ({ ...a, [q._id]: v }))} />
-            : q.type === 'short' ? <ShortAnswer q={q} value={answers[q._id]} onChange={(v) => setAnswers((a) => ({ ...a, [q._id]: v }))} />
-            : q.type === 'photo' ? <PhotoAnswer q={q} value={answers[q._id]} onChange={(v) => setAnswers((a) => ({ ...a, [q._id]: v }))} />
-            : q.options.map((o, pos) => {
-              const on = (answers[q._id] || []).includes(pos);
-              return <label key={pos} className={`kb-option${on ? ' on' : ''}`}><input type={q.type === 'multi' ? 'checkbox' : 'radio'} name={q._id} checked={on} onChange={() => pick(q, pos)} /><span>{o}</span></label>;
-            })}
-        </section>
-      ))}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <button type="button" className="kb-btn pri lg" disabled={busy || answered < attempt.questions.length} onClick={submit}>Submit Answers</button>
-        {answered < attempt.questions.length && <span className="kb-meta">Answer every question to submit.</span>}
+      <section className="kb-qlist">
+        {attempt.questions.map((q, i) => (
+          <div key={q._id} id={`kb-q-${q._id}`} className={`kb-q${nudge === q._id && !hasAnswer(answers[q._id]) ? ' nudge' : ''}`}>
+            <QuestionField q={q} n={i + 1} value={answers[q._id]} onChange={(v) => answer(q, v)} />
+          </div>
+        ))}
+      </section>
+      <div className="kb-quiz-submit">
+        <LoadingButton className="kb-btn pri lg" onClick={async () => { if (open.length) { toFirstOpen(); return false; } return submit(); }} busyLabel="Submitting…" doneLabel="Submitted">Submit Answers</LoadingButton>
+        {open.length > 0 && <span className="kb-meta">{plural(open.length, 'question')} still to answer. Submit takes you to the first one.</span>}
       </div>
     </div>
   );
 }
 
-function Checkpoint({ course, lesson, onDone }) {
+// Try These Again draws the questions afresh: a new round is a new mount.
+function Checkpoint(props) {
+  const [round, setRound] = useState(0);
+  return <CheckpointRound key={round} {...props} onAgain={() => setRound((n) => n + 1)} />;
+}
+
+function CheckpointRound({ course, lesson, onDone, onAgain }) {
   const toast = useToast();
   const [attempt, setAttempt] = useState(null);
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
-  useEffect(() => { api.kbCheckpointStart(course.id, lesson._id).then(setAttempt).catch((e) => toast(errText(e), 'err')); }, [course.id, lesson._id, toast]);
-  const submit = async () => { try { setResult(await api.kbCheckpointSubmit(attempt.attempt_id, answers)); onDone(); } catch (e) { toast(errText(e), 'err'); } };
-  if (!attempt) return <div className="kb-empty">Loading the checkpoint...</div>;
-  if (result) return (
-    <section className="kb-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div className="kb-title" style={{ fontSize: 18 }}>{result.correct} of {result.total} right</div>
-      <div className="kb-meta">A checkpoint is practice; it does not count as a quiz try. {result.missed.length ? 'Worth rereading:' : 'Well done.'}</div>
-      {result.missed.map((m) => <div key={m.id} className="kb-card soft" style={{ padding: 10 }}><b style={{ fontSize: 14 }}>{m.q}</b>{m.explanation && <div className="kb-meta">{m.explanation}</div>}</div>)}
-    </section>
-  );
+  useEffect(() => {
+    api.kbCheckpointStart(course.id, lesson._id).then(setAttempt).catch((e) => toast(errText(e), 'err'));
+  }, [course.id, lesson._id, toast]);
+  const submit = async () => {
+    let r;
+    try { r = await api.kbCheckpointSubmit(attempt.attempt_id, answers); } catch (e) { toast(errText(e), 'err'); throw e; }
+    return () => { setResult(r); onDone(); };
+  };
+  if (!attempt) return <SkeletonBlocks count={3} height={64} />;
+  const byId = Object.fromEntries((result?.results || []).map((r) => [r.id, r]));
+  const open = attempt.questions.filter((q) => !hasAnswer(answers[q._id])).length;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {attempt.questions.map((q, i) => (
-        <section key={q._id} className="kb-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontWeight: 600 }}>{i + 1}. {q.q}</div>
-          {q.type === 'order' && <OrderAnswer q={q} value={answers[q._id]} onChange={(v) => setAnswers((a) => ({ ...a, [q._id]: v }))} />}
-          {q.type === 'short' && <ShortAnswer q={q} value={answers[q._id]} onChange={(v) => setAnswers((a) => ({ ...a, [q._id]: v }))} />}
-          {q.type === 'photo' && <PhotoAnswer q={q} value={answers[q._id]} onChange={(v) => setAnswers((a) => ({ ...a, [q._id]: v }))} />}
-          {!['order', 'short', 'photo'].includes(q.type) && q.options.map((o, pos) => <label key={pos} className={`kb-option${(answers[q._id] || []).includes(pos) ? ' on' : ''}`}><input type={q.type === 'multi' ? 'checkbox' : 'radio'} name={q._id} checked={(answers[q._id] || []).includes(pos)} onChange={() => setAnswers((a) => ({ ...a, [q._id]: q.type === 'multi' ? ((a[q._id] || []).includes(pos) ? a[q._id].filter((x) => x !== pos) : [...(a[q._id] || []), pos]) : [pos] }))} /><span>{o}</span></label>)}
-        </section>
-      ))}
-      <button type="button" className="kb-btn pri" style={{ alignSelf: 'flex-start' }} onClick={submit}>Check My Answers</button>
+      {!result && <div className="kb-meta">Practice: it never counts as a quiz try, and each answer is explained once you check.</div>}
+      {result && (
+        <div className="kb-cp-score" role="status">
+          <b>{result.correct} of {result.total} right</b>
+          <span className="kb-meta">{result.correct === result.total ? 'Every one. On to the next lesson.' : 'Each miss is explained below, with the answer.'}</span>
+        </div>
+      )}
+      <section className="kb-qlist">
+        {attempt.questions.map((q, i) => {
+          const r = byId[q._id];
+          return (
+            <div key={q._id} className="kb-q">
+              <QuestionField q={q} n={i + 1} value={answers[q._id]} onChange={(v) => setAnswers((a) => ({ ...a, [q._id]: v }))} locked={!!result} />
+              {r && (
+                <div className={`kb-q-feedback ${r.ok ? 'ok' : 'miss'}`}>
+                  <b>{r.ok ? 'Right.' : 'Not quite.'}</b>
+                  {!r.ok && r.answer?.length > 0 && <> {q.type === 'order' ? 'The order: ' : q.type === 'short' ? 'It needs: ' : r.answer.length > 1 ? 'The answers: ' : 'The answer: '}<b>{r.answer.join(q.type === 'order' ? ', then ' : q.type === 'short' ? ', ' : '; ')}</b>.</>}
+                  {r.explanation && <span className="kb-meta" style={{ display: 'block', marginTop: 2 }}>{r.explanation}</span>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+      {!result
+        ? <div className="kb-quiz-submit"><LoadingButton className="kb-btn pri" disabled={open > 0} onClick={submit} busyLabel="Checking…" doneLabel="Checked">Check My Answers</LoadingButton>{open > 0 && <span className="kb-meta">{plural(open, 'question')} still to answer.</span>}</div>
+        : result.correct < result.total && <div><button type="button" className="kb-btn" onClick={onAgain}><RotateCcw />Try These Again</button></div>}
     </div>
   );
 }
@@ -217,6 +283,27 @@ function CourseHome({ course, onGo, onDownload }) {
           {course.tags?.length > 0 && <section><h2 className="kb-shelf-title">Topics</h2><div className="kb-meta">{course.tags.map(titleWords).join(' · ')}</div></section>}
           <section><div className="kb-meta">Lessons are marked complete one at a time, so you can stop and come back on any device.</div></section>
         </aside>
+      </div>
+    </div>
+  );
+}
+
+// After a finished course: the next one on the person's own list (the same
+// pick as My Learning's Continue block, 12/09/2026), else the catalog.
+function UpNext({ courseId }) {
+  const [next, setNext] = useState(undefined);
+  useEffect(() => {
+    let live = true;
+    api.kbTrainingMe().then((d) => { if (live) setNext(continueCourse({ ...d, due: (d?.due || []).filter((c) => c.id !== courseId) }) || null); }).catch(() => { if (live) setNext(null); });
+    return () => { live = false; };
+  }, [courseId]);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+      {next && <div className="kb-meta">Up next: <b>{next.title}</b>{next.due_date ? ` · due ${fmtDate(next.due_date)}` : ''}</div>}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+        {next && <button type="button" className="kb-btn pri" onClick={() => goKb('course', next.id)}>{isStarted(next) ? 'Continue' : 'Start'} {next.title}<ChevronRight /></button>}
+        <button type="button" className="kb-btn" onClick={() => goKb('training')}>Back to My Learning</button>
+        {next === null && <button type="button" className="kb-btn" onClick={() => goKb('catalog')}><Compass />Find the Next Course</button>}
       </div>
     </div>
   );
@@ -342,7 +429,7 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
                       <span>{L.type === 'checkpoint' ? 'Checkpoint' : 'Lesson'} {idx + 1} of {course.lessons.length}</span>
                       {L.type !== 'checkpoint' && <Meta icon={Clock}>{plural(L.reading_minutes, 'minute')}</Meta>}
                       {L.type === 'page' && L.page?.code && course.can_edit ? <span>from {L.page.code} v{L.page.version}</span> : null}
-                      {L.done && <Chip color="#1e7b4e"><Check size={11} style={{ marginLeft: -2 }} />Done</Chip>}
+                      {L.done && <span className="kb-mark done" style={{ marginLeft: 0 }}><Check size={12} />Done</span>}
                     </div>
                     <h1 className="kb-h1 kb-lesson-title">{L.title}</h1>
                     {L.summary && <p className="kb-lesson-sub">{L.summary}</p>}
@@ -365,7 +452,7 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
                 </div>
                 );
               })}
-              {cur === 'quiz' && <Quiz course={course} onDone={load} />}
+              {cur === 'quiz' && <Quiz course={course} onDone={load} onRead={setCur} />}
               {cur === 'inperson' && course.my_status !== 'Completed' && (
                 <section className="kb-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div className="kb-title" style={{ fontSize: 18 }}>Completed In Person</div>
@@ -383,10 +470,7 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
                   <div style={{ fontFamily: "'Inter', sans-serif", fontSize: 24, fontWeight: 700 }}>Course Completed</div>
                   <div className="kb-meta">{fmtDate(course.completed_at)}{course.quiz.score != null && course.quiz.question_count ? ` · ${course.quiz.score}%` : ''}{course.expires ? ` · valid through ${fmtDate(course.expires)}` : ''}</div>
                   {course.certificate && <><div className="kb-meta">Certificate {course.certificate.serial}</div><button type="button" className="kb-btn pri" onClick={download}><Download />Download Certificate</button></>}
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                    <button type="button" className="kb-btn" onClick={() => goKb('training')}>Back to My Learning</button>
-                    <button type="button" className="kb-btn" onClick={() => goKb('catalog')}><Compass />Find the Next Course</button>
-                  </div>
+                  <UpNext courseId={course.id} />
                   <RateCourse course={course} onSaved={load} />
                 </section>
               )}

@@ -59,7 +59,7 @@ A refund sends money back to the card or account it came from; a card refund can
 
 ### Write-Offs and Transfers
 
-A **write-off** clears a balance Greens will not collect, recorded as bad debt. It is a manager decision ("Can write off move-out balance"). A **transfer** line moves a balance between leases, as in a unit transfer ("B011 to F035"), or carries an opening balance from the old system.
+A **write-off** clears a balance Greens will not collect, recorded as bad debt. It is the Operations Manager's decision (Greens Waivers, Credits and Refunds; the Cubby permission is "Can write off move-out balance"). A **transfer** line moves a balance between leases, as in a unit transfer ("B011 to F035"), or carries an opening balance from the old system.
 
 ## Common Mistakes
 

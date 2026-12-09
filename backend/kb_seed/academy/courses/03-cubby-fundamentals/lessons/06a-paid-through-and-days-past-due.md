@@ -27,7 +27,7 @@ The tenant is **late from** the day after the paid-through date.
 
 ## Days Past Due
 
-Cubby counts lateness from the paid-through date, with one day of grace:
+Cubby counts lateness from the **due date**, the day after the paid-through date. On the due date itself the lease is 0 days past due:
 
 **Days past due = today minus the paid-through date, minus 1.**
 
@@ -38,6 +38,8 @@ Cubby counts lateness from the paid-through date, with one day of grace:
 | 10/31 | 11/11 | 10 |
 | 10/31 | 11/15 | 14 |
 | 09/30 | 11/04 | 34 |
+
+The ladder on Greens Delinquency Timeline names its steps by the day of the count, with the due date as day 1. So on the 11th a lease is **10** days past due, and on the 35th, 34.
 
 ## Where the Late Fee Shows Up
 
@@ -73,7 +75,7 @@ A made-up Valley Center lease, rent $129, protection $14:
 
 1. **Saying "you're paid up" after a partial payment.** Check what is still open.
 2. **Telling a prepaid tenant they are behind** because the paid-through date has not moved yet.
-3. **Counting days past due from the 1st without the grace day.**
+3. **Counting from the paid-through date and forgetting the minus 1.** Paid through 10/31, on 11/06 the lease is 5 days past due, not 6.
 4. **Typing a late fee by hand.** Cubby posts it.
 
 ## Key Points

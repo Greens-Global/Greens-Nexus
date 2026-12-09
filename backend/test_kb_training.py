@@ -165,6 +165,32 @@ class KbTrainingCase(unittest.TestCase):
         out = self._pass(cid)
         self.assertTrue(out["passed"])
 
+    def test_a_checkpoint_says_right_or_not_and_names_the_answer_but_never_a_quiz_one(self):
+        # practice gives the answer (12/09/2026); a question also in the quiz bank does not
+        self._as(MGR)
+        cp = {"_id": "c1", "type": "checkpoint", "title": "Check Yourself", "questions": [
+            {"_id": "k1", "type": "single", "q": "Which hand holds the rail?", "options": ["Either", "Neither"], "answer": [0], "explanation": "Any hand."},
+            {"_id": "k2", "type": "tf", "q": "Phones may be used on a lift.", "options": ["True", "False"], "answer": [1]},
+            {"_id": "k3", "type": "order", "q": "Put the climb in order.", "options": ["Look", "Grip", "Climb"], "answer": []}]}
+        r = self.client.post("/kb/courses", json={"title": "Rail Practice", "lessons": [
+            {"_id": "l1", "type": "text", "title": "Rails", "blocks": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Hold the rail."}]}]}}, cp],
+            "quiz": QUIZ})
+        cid = r.json()["course"]["id"]
+        self.client.post(f"/kb/courses/{cid}/publish", json={"change_note": "First"})
+        self._as(LRN)
+        lid = next(L["_id"] for L in self.client.get(f"/kb/courses/{cid}").json()["lessons"] if L["type"] == "checkpoint")
+        start = self.client.post(f"/kb/courses/{cid}/lessons/{lid}/checkpoint/start").json()
+        self.assertNotIn('"answer"', json.dumps(start))
+        out = self.client.post(f"/kb/checkpoint/{start['attempt_id']}/submit", json={"answers": {}}).json()
+        self.assertEqual(out["correct"], 0)
+        by = {x["id"]: x for x in out["results"]}
+        k1 = next(i for i, q in by.items() if "Any hand." == q["explanation"])
+        self.assertEqual(by[k1]["answer"], ["Either"])
+        self.assertFalse(by[k1]["ok"])
+        quiz_twin = [x for x in out["results"] if x["answer"] == [] and not x["ok"]]
+        self.assertEqual(len(quiz_twin), 1)   # the lift question is also in the quiz: no answer shown
+        self.assertIn(["Look", "Grip", "Climb"], [x["answer"] for x in out["results"]])
+
     def test_a_draw_takes_a_subset_and_a_second_try_can_differ(self):
         quiz = dict(QUIZ, drawCount=3)
         cid = self._course(title="Draw", quiz=quiz)

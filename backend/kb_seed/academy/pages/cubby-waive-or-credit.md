@@ -70,7 +70,7 @@ Greens' ledgers show no credits so far; issue one only when your manager asks. O
 
 ## At Greens
 
-**Valley Center.** The caller from the opening: rent $129.00, CA Late Fee $20.00, balance $149.00, first time late. The policy puts a first late fee inside your limit. You waive the $20.00 with the reason "First late payment, card expired, goodwill." The balance drops to $129.00. She gives you a new card; you take the $129.00, set the new card for AutoPay and make sure her gate code works.
+**Valley Center.** The caller from the opening: rent $129.00, CA Late Fee $20.00, balance $149.00, first time late. Your manager has given you a limit that covers a first late fee. You waive the $20.00 with the reason "First late payment, card expired, goodwill." The balance drops to $129.00. She gives you a new card; you take the $129.00, set the new card for AutoPay and make sure her gate code works.
 
 ## Common Mistakes
 

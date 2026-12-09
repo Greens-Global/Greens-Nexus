@@ -90,7 +90,7 @@ Put it in Cubby as a lead or a reservation, close with the property name and tha
 
 ## At Greens
 
-**Escondido.** Daniel gives the 10x10 range, then asks what Karen is storing: a three-bedroom house with a piano, for about six months. "A piano won't fit in a 10x10. I'd put you in a 10x20, and climate control will protect the piano." He quotes everything, offers to reserve it for the 27th, hears "I need to talk to my son," emails the quote, and sets a call for Thursday at 6:00 PM when they are together. On Thursday at 6:00 PM, he calls.
+**Escondido.** Daniel gives the 10x10 range, then asks what Karen is storing: a three-bedroom house with a piano, for about six months. "A three-bedroom house and a piano won't fit in a 10x10. I'd put you in a 10x20, and climate control will protect the piano." He quotes everything and reserves it at no charge for the 27th. She wants her son to see the numbers, so he emails the quote and sets a call for Thursday at 6:00 PM, when they are together. On Thursday at 6:00 PM, he calls.
 
 ## Key Points
 

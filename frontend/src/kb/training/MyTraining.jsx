@@ -14,7 +14,7 @@ import { Award, Download, Search, GraduationCap, PenLine, Compass, ChevronRight,
 import { api, saveBlob } from '../../api';
 import AsyncSection from '../../components/AsyncState';
 import { ModuleActions } from '../../components/ModuleTabs';
-import { Chip, SectionHead } from '../components/Chips';
+import { SectionHead } from '../components/Chips';
 import { useToast, errText } from '../components/Toast';
 import { goKb, fmtDate, plural, minutesText } from '../lib';
 import MyCompliance from './MyCompliance';
@@ -274,7 +274,8 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
                     <div style={{ display: 'flex', gap: 6 }}><input className="kb-input" value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="CERT-2026-00417" onKeyDown={(e) => { if (e.key === 'Enter') check(); }} /><button type="button" className="kb-ibtn" aria-label="Check" onClick={check}><Search /></button></div>
                     {lookup && (
                       <div className="kb-meta" style={{ marginTop: 8 }}>
-                        {!lookup.found ? <Chip color="#dc2626">Not found</Chip> : lookup.revoked ? <Chip color="#dc2626">Revoked</Chip> : lookup.expired ? <Chip color="#b45309">Expired {fmtDate(lookup.expires_at)}</Chip> : <Chip color="#1e7b4e">Valid</Chip>}
+                        {/* a state is words in its own color, never a pill (11/17 look) */}
+                        {!lookup.found ? <b style={{ color: '#dc2626' }}>Not Found</b> : lookup.revoked ? <b style={{ color: '#dc2626' }}>Revoked</b> : lookup.expired ? <b style={{ color: 'var(--dk-amber-ink, #b45309)' }}>Expired {fmtDate(lookup.expires_at)}</b> : <b style={{ color: 'var(--kb-green-ink)' }}>Valid</b>}
                         {lookup.found && <div style={{ marginTop: 6 }}><b>{lookup.user_name}</b> · {lookup.course_title} v{lookup.course_major} · issued {fmtDate(lookup.issued_at)}{lookup.score ? ` · ${lookup.score}%` : ''}</div>}
                       </div>
                     )}
@@ -295,7 +296,7 @@ export default function MyTraining({ me, seg: initialSeg = 'me' }) {
               {(courses || []).map((c) => (
                 <tr key={c.id}>
                   <td><a href="#b" onClick={(e) => { e.preventDefault(); goKb('builder', c.id); }}><b>{c.title}</b></a><div className="kb-meta">{c.code}{c.recert_months ? ` · renews every ${c.recert_months} months` : ''}{c.has_draft && c.status === 'published' ? ' · unpublished edits' : ''}{c.delivery === 'in_person' ? ' · in person' : ''}{c.review_flag?.changes?.length ? <> · <b style={{ color: 'var(--dk-amber-ink, #b45309)' }}>Nexus changed, review</b></> : ''}</div></td>
-                  <td><Chip color={c.status === 'published' ? '#1e7b4e' : '#64748b'}>{c.status === 'published' ? `Published v${c.major}` : 'Draft'}</Chip></td>
+                  <td><span style={{ fontWeight: 600, color: c.status === 'published' ? 'var(--kb-green-ink)' : 'var(--kb-dim)' }}>{c.status === 'published' ? `Published v${c.major}` : 'Draft'}</span></td>
                   <td>{(c.department_list || []).join(', ') || <span className="kb-meta">None</span>}</td>
                   <td><LevelChip level={c.level} /></td>
                   <td>{c.lesson_count}</td><td>{c.question_count}</td><td>{c.learners}</td><td>{c.completions}</td>

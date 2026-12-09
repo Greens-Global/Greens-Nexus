@@ -119,17 +119,17 @@
     },
     {
      "type": "single",
-     "q": "A caller says he found Greens by searching online and will visit Saturday. What do you save before you hang up?",
+     "q": "A walk-in says his neighbor, one of your tenants, sent him. He will come back Saturday to rent. What do you save before he leaves?",
      "options": [
       "A lead with source Other and no follow-up task",
-      "A lead, source Search engine, and a follow-up task",
+      "A lead, source Referral, and a follow-up task",
       "A reservation with a reservation fee",
-      "Nothing until he actually comes in"
+      "Nothing until he actually comes back"
      ],
      "answer": [
       1
      ],
-     "explanation": "Every caller who does not rent today is a lead with the real source, and every promised follow-up is a task. Greens charges no reservation fee.",
+     "explanation": "Every walk-in or caller who does not rent today is a lead with the real source, and every promised follow-up is a task. Greens charges no reservation fee.",
      "lesson": "cubby-reservation"
     },
     {
@@ -328,7 +328,7 @@
       1
      ],
      "explanation": "The rent posts at $160.00 and the discount posts as its own line of $8.00. Net: $152.00.",
-     "lesson": "06-how-a-ledger-works.md"
+     "lesson": "07-ledger-worked-examples.md"
     },
     {
      "type": "single",
@@ -445,22 +445,22 @@
     },
     {
      "type": "single",
-     "q": "You called a tenant for the 6th's past-due task and got voicemail. What do you do with the task?",
+     "q": "On 12/12 a tenant asks why a late fee posted on 12/11. The ledger shows her full payment on 12/10. What do you do?",
      "options": [
-      "Archive it, since nobody answered",
-      "Complete it with a note",
-      "Leave it open for tomorrow's shift",
-      "Delete it and make a new one"
+      "Waive the fee as posted in error, with that reason",
+      "Give her a credit for next month",
+      "Refund her 12/10 payment",
+      "Tell her late fees cannot be removed"
      ],
      "answer": [
-      1
+      0
      ],
-     "explanation": "A call with no answer is a call made. Complete it with a note: no answer, voicemail left, payment link sent. Archived means not done.",
-     "lesson": "cubby-complete-a-task"
+     "explanation": "She paid in full before the 11th, so the fee should not be owed. A waive takes that one charge off now; a credit waits for next month and a refund would reopen her rent.",
+     "lesson": "cubby-waive-or-credit"
     },
     {
      "type": "tf",
-     "q": "It is fine to leave a tenant's new gate code in a voicemail if they asked for a call back.",
+     "q": "A tenant moving to a bigger unit at the same site should be moved out and given a new rental.",
      "options": [
       "True",
       "False"
@@ -468,8 +468,8 @@
      "answer": [
       1
      ],
-     "explanation": "False. Give a code in person or on the phone after confirming who you are speaking with, never in a voicemail or a text.",
-     "lesson": "cubby-gate-code"
+     "explanation": "False. A unit transfer ends the old lease, starts the new one and carries the balance and history across. A move-out and a new rental leaves the balance behind.",
+     "lesson": "cubby-transfer"
     }
    ]
   },
@@ -784,7 +784,7 @@
    },
    {
     "type": "single",
-    "q": "It is the 11th and a tenant still owes part of this month's rent. What does Cubby post overnight?",
+    "q": "It is the evening of the 10th and a tenant still owes part of this month's rent. What does Cubby post at 12:00 AM?",
     "options": [
      "CA Late Fee",
      "CA Lien Notice",
@@ -794,7 +794,7 @@
     "answer": [
      0
     ],
-    "explanation": "CA Late Fee posts by itself on the 11th. CA Preliminary Lien Notice follows on the 15th.",
+    "explanation": "CA Late Fee posts by itself at 12:00 AM on the 11th. CA Preliminary Lien Notice follows on the 15th.",
     "lesson": "06a-paid-through-and-days-past-due.md"
    },
    {
@@ -1073,7 +1073,7 @@
     "answer": [
      1
     ],
-    "explanation": "False. A balance is paid, waived with a reason, refunded or written off by a manager. Each leaves a clear line on the ledger.",
+    "explanation": "False. A balance is paid, waived with a reason, refunded or written off by the Operations Manager. Each leaves a clear line on the ledger.",
     "lesson": "cubby-move-out"
    },
    {
@@ -1198,7 +1198,7 @@
     "type": "single",
     "q": "A tenant's son, not authorized for access, calls asking for the gate code. Where does the answer come from?",
     "options": [
-     "The pinned note on his contact",
+     "The pinned note on the tenant's contact",
      "The Rent roll",
      "The pricing group",
      "The Merchant Services Disbursements report"

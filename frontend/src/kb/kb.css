@@ -395,7 +395,28 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
   .kb .kb-lesson-title { font-size: 24px; }
   .kb .kb-lesson-article .kb-doc { font-size: 18px; }
 }
-.kb .kb-quiz-head { padding: 14px 18px; }
+.kb .kb-quiz-head { padding: 4px 0 0; }
+/* Questions (12/09/2026, the 11/17 look): one list parted by hairlines, never a box around each question. */
+.kb .kb-qlist { display: flex; flex-direction: column; }
+.kb .kb-q { display: flex; flex-direction: column; gap: 8px; padding: 18px 0; border-top: 1px solid var(--kb-line); scroll-margin-top: 96px; }
+.kb .kb-qlist > .kb-shelf-title + .kb-q { margin-top: 8px; }
+.kb .kb-q-text { font-weight: 600; font-size: 15px; line-height: 1.45; }
+.kb .kb-q.nudge .kb-q-text { color: #dc2626; }
+.kb .kb-q.nudge .kb-q-text::after { content: ' - answer this one to submit'; font-weight: 400; font-size: 13px; }
+.kb .kb-option.locked { cursor: default; }
+.kb .kb-option.locked:not(.on) { opacity: .6; }
+.kb .kb-q-feedback { font-size: 14px; line-height: 1.5; }
+.kb .kb-q-feedback.ok > b:first-child { color: var(--kb-green-ink); }
+.kb .kb-q-feedback.miss > b:first-child { color: #dc2626; }
+.kb .kb-cp-score { display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.kb .kb-reread { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 13px; font-weight: 600; color: var(--kb-green-ink); background: none; border: 0; padding: 0; font-family: inherit; }
+.kb .kb-reread.link { cursor: pointer; }
+.kb .kb-reread.link:hover { text-decoration: underline; }
+.kb .kb-quiz-start { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.kb .kb-quiz-last { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.kb .kb-quiz-end { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 12px 0 4px; }
+.kb .kb-quiz-verdict { font-family: 'Inter', sans-serif; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+.kb .kb-quiz-submit { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 4px; }
 .kb .kb-finish { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 36px; }
 /* empty states: a headline and one line, never a box inside a box */
 .kb .kb-empty-state { padding: 28px 20px; text-align: center; color: var(--kb-dim); display: flex; flex-direction: column; align-items: center; gap: 4px; }

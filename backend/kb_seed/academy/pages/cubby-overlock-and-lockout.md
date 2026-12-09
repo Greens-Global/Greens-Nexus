@@ -5,7 +5,7 @@ page_type: how_to
 tags: cubby, cubby-how-to, delinquency, overlock, collections
 ---
 
-It is the 21st at Escondido and Cubby lists four units that need an overlock. One tenant paid at 7:30 this morning, and one has a payment arrangement. Overlock the wrong one and you have locked a paying customer out of her belongings. This page is the check, the lock and the record.
+It is the 21st at Escondido and Cubby lists four units that need an overlock. One tenant paid at 7:30 AM today, and one has a payment arrangement. Overlock the wrong one and you have locked a paying customer out of her belongings. This page is the check, the lock and the record.
 
 ## Before You Start
 

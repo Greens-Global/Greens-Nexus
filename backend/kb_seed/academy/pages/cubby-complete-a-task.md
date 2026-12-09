@@ -5,7 +5,7 @@ page_type: how_to
 tags: cubby, cubby-how-to, tasks
 ---
 
-It is the 6th at Escondido and the Tasks tab shows fourteen "6th - Call Past Due Tenants." One of those tenants paid at 11:00 last night and another is on a payment arrangement. Calling them anyway wastes your morning and annoys two customers; checking the lease first takes ten seconds.
+It is the 6th at Escondido and the Tasks tab shows fourteen "6th - Call Past Due Tenants." One of those tenants paid at 11:00 PM last night and another is on a payment arrangement. Calling them anyway wastes your morning and annoys two customers; checking the lease first takes ten seconds.
 
 ## Before You Start
 
@@ -29,6 +29,8 @@ The number in the title is the day of the delinquency count the step falls on:
 | Enroll Tenant in Protection Plan | Offer the plan to a tenant with no current proof of insurance |
 
 A task's due date can look one day earlier than its title, because Cubby makes it the evening before. Work the "2nd" task on the 2nd.
+
+Titles change when Greens edits a workflow, so read the title rather than looking for an exact one. On 12/01/2026 the failed AutoPay task came out as "Call Failed Autopay Tenants," without the "2nd -." Cubby also raises other numbered steps, such as "15th - Pre-Lien Notice," "20th - Overlock Added," "45th - Prepare Units for Lien," "55th - Publish 1st Lien Sale Ad" and "69th - Post Auction"; do what the title says, and ask your manager about any step you have not been shown.
 
 ## Steps: Work Today's Tasks
 
@@ -75,6 +77,6 @@ A task is a reminder, not the action. A "Move TNT Out" task does not schedule a 
 ## Key Points
 
 - One shared Tasks tab; Open, Completed, Archived. Archived is not done.
-- Workflow tasks name their day: the 2nd, 6th, 30th, 35th, 61st and 62nd.
+- Workflow tasks name their day, such as the 2nd, 6th, 30th, 35th, 61st and 62nd.
 - Check the lease before every collection call.
 - Complete every task with a note; reopen to change one.

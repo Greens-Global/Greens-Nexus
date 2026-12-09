@@ -53,6 +53,7 @@ Only if your manager has said you start liens at your site:
 | Delivering Lien | Notices are being delivered |
 | Needs Advertisement | Notices done; the sale must be advertised |
 | Waiting for Auction | Advertised; waiting for the sale |
+| Settled Sold | The sale happened and the unit sold |
 | Settled Unsold | The sale happened and the unit did not sell |
 | Cancelled (Cubby's spelling) | The lien was stopped, usually because the tenant paid |
 

@@ -894,7 +894,7 @@
       },
       {
         "type": "tf",
-        "q": "A customer replies STOP to a text. You may send one more text to confirm the request.",
+        "q": "A customer replied STOP to a text last week. You may text her today about a new move-in special.",
         "options": [
           "True",
           "False"
@@ -902,7 +902,7 @@
         "answer": [
           1
         ],
-        "explanation": "A customer who replies STOP gets no more texts, right away. Note it in Cubby.",
+        "explanation": "A customer who replies STOP gets no more texts from you, and a special is marketing that needs consent she has withdrawn. Note the STOP in Cubby.",
         "lesson": "10-online-renters-and-digital-leads.md"
       },
       {

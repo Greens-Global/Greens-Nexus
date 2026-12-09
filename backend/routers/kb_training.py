@@ -920,7 +920,11 @@ def checkpoint_submit(aid: str, body: QuizSubmitIn, user: dict = Depends(get_cur
         raise HTTPException(404, "Lesson not found")
     by_id = {q["_id"]: q for q in (L.get("questions") or [])}
     order = _j(a.option_order, {})
-    correct, missed = 0, []
+    # The final quiz never shows an answer; a checkpoint is practice, so each
+    # question says right or not and, when not, what the answer was (12/09/2026) -
+    # unless the same question also sits in the quiz bank.
+    in_quiz = {_words(q.get("q") or "") for q in kb_core.course_settings(c)["questions"]}
+    correct, missed, results = 0, [], []
     for qid in _j(a.question_ids, []):
         q = by_id.get(qid)
         if not q:
@@ -930,6 +934,8 @@ def checkpoint_submit(aid: str, body: QuizSubmitIn, user: dict = Depends(get_cur
             correct += 1
         else:
             missed.append({"id": qid, "q": q["q"], "explanation": q.get("explanation") or ""})
+        results.append({"id": qid, "ok": ok, "explanation": q.get("explanation") or "",
+                        "answer": [] if ok or _words(q.get("q") or "") in in_quiz else _answer_words(q)})
     a.score, a.status, a.graded_at, a.missed = int(round(100 * correct / max(1, len(by_id)))), "graded", kb_core.now(), json.dumps(missed)
     a.passed = not missed
     prog = _touch_progress(db, c, email)
@@ -939,7 +945,21 @@ def checkpoint_submit(aid: str, body: QuizSubmitIn, user: dict = Depends(get_cur
         prog.lessons_done = json.dumps(done)
     _complete_if_done(db, c, prog, email)
     db.commit()
-    return {"score": a.score, "correct": correct, "total": len(by_id), "missed": missed}
+    return {"score": a.score, "correct": correct, "total": len(by_id), "missed": missed, "results": results}
+
+
+def _answer_words(q: dict) -> list[str]:
+    """A practice question's right answer, as words: the right options (in
+    order for an order question), or the key words a short answer needs."""
+    t = q.get("type") or "single"
+    if t == "photo":
+        return []
+    if t == "short":
+        return [kw.split("|")[0] for kw in q.get("keywords") or [] if kw.strip()]
+    opts = q.get("options") or []
+    if t == "order":
+        return list(opts)
+    return [opts[i] for i in q.get("answer") or [] if isinstance(i, int) and 0 <= i < len(opts)]
 
 
 @router.post("/courses/{cid}/unlock")

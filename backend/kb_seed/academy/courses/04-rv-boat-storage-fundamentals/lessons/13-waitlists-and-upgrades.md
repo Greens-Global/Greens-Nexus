@@ -84,7 +84,7 @@ They leave over a rate increase, damage they blame on the site, a neighbor's rig
 
 **Temecula.** The 44 ft fifth wheel needs 47 ft with the margin, longer than Temecula's open spaces. You check Cubby for a 12x48 at Fairfield or a 12x50 at Murrieta, offer what is open, and add her to Temecula's covered waitlist with the length and height.
 
-**Murrieta.** A 27 ft trailer needs 30 ft, and nothing that long is open. You find an 11x35 at Temecula in Cubby and offer it.
+**Murrieta.** A 27 ft trailer needs 30 ft, and nothing that long is open. You find an 11x30 at Temecula in Cubby, the smallest that fits, and offer it.
 
 **Escondido.** A snowbird will take her motorhome to the desert from November to March. You explain the space may not be there in March and note her return date for the waitlist.
 

@@ -40,7 +40,7 @@ If no pricing group has an open unit, choose **View nearby facilities** to see t
 
 ## At Greens
 
-**Temecula.** The caller's trailer is 28 ft hitch to bumper. With a margin he needs at least a 31 ft space, so you filter to covered spaces 35 ft and longer. One covered 12x35 shows available. You check its height against his trailer, quote the rate and offer to reserve it for Saturday.
+**Temecula.** The caller's trailer is 28 ft hitch to bumper. With a 3 ft margin he needs at least a 31 ft space, so you filter to covered spaces at least 31 ft long. The shortest that shows available is a covered 12x35. You check its height against his trailer, quote the rate and offer to reserve it for Saturday.
 
 **Valley Center.** A walk-in wants "something like a one-car garage." You filter to 10x20 storage: No availability. You show her the 10x15 that is open on the sitemap and, for comparison, a 10x20 at Escondido through View nearby facilities.
 

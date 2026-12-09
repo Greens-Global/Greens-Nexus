@@ -66,7 +66,7 @@ Pick the two items you miss most, work only on them for a week, then pick the ne
 
 ## At Greens
 
-**Escondido.** You did everything until the close, then said "Let me know if you have any questions." Items 15 and 16: No. You scored 74%, a pass, but you lost the rental. Next week you practice the assumptive close.
+**Escondido.** You did everything until the close, then said "Let me know if you have any questions." Items 15 and 16 are No, and with no email so is item 17. 19 Yes out of 22 is 86%, a pass, but you lost the rental. Next week you practice the assumptive close.
 
 ## Key Points
 

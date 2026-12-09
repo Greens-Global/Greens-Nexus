@@ -27,7 +27,7 @@ Reading about a sales call does not make you good at one. Saying the words out l
 
 ## Scenario 3: First-Time Renter After a Divorce
 
-**Fairfield, enclosed unit.** *Customer:* overwhelmed, moving out this weekend with half of a two-bedroom apartment, never rented storage, not focused on price.
+**Valley Center.** *Customer:* overwhelmed, moving out this weekend with half of a two-bedroom apartment, never rented storage, not focused on price.
 
 **Great:** acknowledges the stress briefly without prying; explains the gate and locks before being asked; recommends a size after asking what is going; offers carts and supplies; closes on a Saturday move-in time; does not make it about price.
 

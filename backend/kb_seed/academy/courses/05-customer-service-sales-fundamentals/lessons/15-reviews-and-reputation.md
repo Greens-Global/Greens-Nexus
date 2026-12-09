@@ -80,7 +80,7 @@ A review about a break-in, an injury or a police matter is the same: no details 
 
 **Escondido.** A tenant who stored her late mother's furniture posts five stars and names you. Same day: "Thank you, Linda! We're so glad we could help with your mom's things. - Daniel, Greens Storage Escondido."
 
-**Temecula.** A one-star review: "Gate was broken and nobody answered the phone." You reply with Template 2, find the keypad was faulty that weekend, and report it. Your manager gets it fixed. That is the Fix step.
+**Temecula.** A one-star review: "Gate was broken and nobody answered the phone." Your manager replies with Template 2. You find the keypad was faulty that weekend and report it, and your manager gets it fixed. That is the Fix step.
 
 ## Key Points
 
