@@ -40,6 +40,7 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import storage_paths
 import timesheet_review
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, get_current_user, hr_scope, level_for
 from database import get_db
@@ -201,8 +202,9 @@ def upload_receipt(file: UploadFile = File(...), user: dict = Depends(get_curren
         raise HTTPException(400, "File too large (max 15 MB)")
     safe = re.sub(r"[^a-zA-Z0-9._-]", "_", file.filename or "receipt")
     path = f"reimbursements/{_norm(user['email'])}/{uuid.uuid4()}-{safe}"
-    resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/{_DOC_BUCKET}/{path}",
-                      headers={**_storage_headers(), "Content-Type": ctype or "application/octet-stream"},
+    # Stored under the type the BYTES are, never the one the client named.
+    resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/{_DOC_BUCKET}/{storage_paths.quoted(path)}",
+                      headers={**_storage_headers(), "Content-Type": storage_paths.sniff_upload_type(data)},
                       content=data, timeout=60)
     if not resp.is_success:
         raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
@@ -214,15 +216,20 @@ class ReceiptRef(BaseModel):
     name: str = ""
 
 
+def _receipt_dir(email: str) -> str:
+    return f"reimbursements/{_norm(email)}/"
+
+
 def _own_receipts(user: dict, refs: List[ReceiptRef]) -> list:
-    """Only paths this user staged themselves."""
-    mine = f"reimbursements/{_norm(user['email'])}/"
+    """Only paths this user staged themselves - a plain key under their own
+    folder, no '..' or encoded segment (storage_paths.safe_object_path)."""
+    mine = _receipt_dir(user["email"])
     out = []
     for x in refs or []:
         p = (x.path or "").strip()
         if not p:
             continue
-        if not p.startswith(mine):
+        if not storage_paths.safe_object_path(p, mine):
             raise HTTPException(400, "Bad receipt")
         out.append({"path": p, "name": (x.name or "").strip()[:200]})
     return out
@@ -567,7 +574,12 @@ def receipt_url(rid: str, i: int = 0, user: dict = Depends(get_current_user), db
     me = _norm(user["email"])
     if me not in (r.employee_email, r.approver_email) and not _may_see_person(db, user, r.employee_email):
         raise HTTPException(404, "No receipt")
-    resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/sign/{_DOC_BUCKET}/{recs[i]['path']}",
+    # Checked again here: a claim saved before the path check could carry
+    # a path that walks out of the employee's folder.
+    path = (recs[i] or {}).get("path") if isinstance(recs[i], dict) else ""
+    if not storage_paths.safe_object_path(path or "", _receipt_dir(r.employee_email or "")):
+        raise HTTPException(404, "No receipt")
+    resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/sign/{_DOC_BUCKET}/{storage_paths.quoted(path)}",
                       headers=_storage_headers(), json={"expiresIn": 300}, timeout=15)
     if not resp.is_success:
         raise HTTPException(502, "Could not open the receipt")

@@ -128,8 +128,11 @@ def file_ask_hr(db: Session, user: dict, kind: str, message: str, background_tas
         raise HTTPException(400, "Say what you need from HR")
     me = (user.get("email") or "").strip().lower()
     apath = (attachment_path or "").strip()
-    if apath and not apath.startswith(f"self-requests/{me}/"):
-        raise HTTPException(400, "Bad attachment")
+    if apath:
+        import storage_paths
+        # A plain key under their own folder - no '..' or encoded segment.
+        if not storage_paths.safe_object_path(apath, f"self-requests/{me}/"):
+            raise HTTPException(400, "Bad attachment")
     body = T.TicketBody(subject=_subject(kind, msg), description=_description(msg[:4000]),
                         type="other", priority="medium", requester_email=me,
                         application=KIND_LABEL[kind], type_fields={KIND_KEY: kind})

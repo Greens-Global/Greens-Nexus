@@ -1,7 +1,8 @@
 """Files (documents) grant levels on Nexus Sign (11/12/2026, routers/esign.py
 _hr_or_documents): Viewer opens the screen and signs what is sent to them,
 Editor also keeps sign templates and sends envelopes (and opens the ones they
-sent), Full also voids, corrects and deletes; the HR lists stay People's.
+sent), Full also voids, corrects and deletes - its OWN envelopes only
+(12/09/2026: anyone else's is 404); the HR lists stay People's.
 
     python -m pytest test_levels_documents.py
 """
@@ -39,6 +40,7 @@ class DocumentsLevelTests(unittest.TestCase):
             db.add(models.HrSignTemplate(id="t1", name="Old", created_by=HR))
             db.add(models.HrSignRequest(id="r-mine", title="Mine", created_by=EDITOR, status="pending"))
             db.add(models.HrSignRequest(id="r-hr", title="HR's", created_by=HR, status="pending"))
+            db.add(models.HrSignRequest(id="r-full", title="Full's", created_by=FULL, status="pending"))
             db.commit()
         finally:
             db.close()
@@ -62,7 +64,8 @@ class DocumentsLevelTests(unittest.TestCase):
 
     def test_full_voids_and_deletes_but_hr_lists_stay_peoples(self):
         kit.as_(FULL)
-        self.assertEqual(self.client.post("/esign/requests/r-hr/void").status_code, 200)
+        self.assertEqual(self.client.post("/esign/requests/r-hr/void").status_code, 404)   # not theirs
+        self.assertEqual(self.client.post("/esign/requests/r-full/void").status_code, 200)
         self.assertEqual(self.client.delete("/esign/templates/t1").status_code, 200)
         self.assertEqual(self.client.get("/esign/requests").status_code, 403)
 
