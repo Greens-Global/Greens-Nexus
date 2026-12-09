@@ -631,9 +631,10 @@ const GROUPS = [
     sub: 'The item types and extra fields available to everyone when adding or editing items.',
     keywords: 'inventory equipment catalog fields types' },
   // Operations
+  // Super Administrators only (Neil, 12/09/2026) - routers/ops_settings.py refuses anyone else; no grant opens it.
   { id: 'ops-cubby-push', subject: 'operations', face: 'org', scope: 'org', icon: Warehouse, title: 'Push to Cubby',
-    needs: { role: 'administrator', grant: ['operations', 'full'] },
-    sub: 'Off by default: Nexus only reads from Cubby and staff mark changes Entered in Cubby. On: approved rate and rent changes can be pushed to Cubby from Nexus.',
+    needs: { role: 'owner' },
+    sub: 'Off by default: Nexus only reads from Cubby and staff mark changes Entered in Cubby. On: approved rate and rent changes can be pushed to Cubby from Nexus. Only a Super Administrator can change it.',
     keywords: 'cubby push sync write rates rent ecri rate management revenue management storage facilities operations locked switch' },
   { id: 'ops-cubby-tasks', subject: 'operations', face: 'org', scope: 'org', icon: Warehouse, title: 'Cubby Tasks',
     needs: { role: 'administrator', grant: ['operations', 'full'] },

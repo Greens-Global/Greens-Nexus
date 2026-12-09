@@ -193,7 +193,7 @@ MATRIX = {
     "operations": [
         route("GET", "/facility-ops/settings", 1, 2),
         route("PUT", "/facility-ops/rates/draft", 2, 3, {}),
-        route("PUT", "/facility-ops/settings", 3, 4, {}),
+        route("PUT", "/facility-ops/settings", None, 5, {}, note="Super Administrator only (Neil, 12/09/2026)"),
         route("POST", "/ops-budget/upload", 3, 4, {}),
     ],
     "workforce-scorecard": [

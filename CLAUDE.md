@@ -2067,6 +2067,36 @@ keep the diff minimal.
   rent increases) goes to Cubby as an import file; only small single actions
   (a note, a task, a move-out notice) may go directly, each behind its own
   switch.
+- **Pushing rent increases and street rates to Cubby (Neil, 12/09/2026,
+  `ops_cubby_push.py`, `routers/ops_revenue.py`, `routers/ops_cma.py`).**
+  This reverses the 11/17 "bulk goes as an import file" line for rates and
+  rent increases: both go DIRECTLY through Cubby's API, and a rent increase
+  batch may ALSO go as Cubby's Tenant rates import file (Download Cubby
+  Import File: sheet "Tenant rates", "Lease ID 🔒" and "🖊 Edit rate" in
+  dollars). Who: a Manager and above BY TIER (`ops_cubby_push.may_push`,
+  never a grant); below that, Mark Entered in Cubby stays. The Push to
+  Cubby switch (default off) is flipped by Super Administrators only, every
+  flip audited. Only the PRODUCTION API writes (`writes_allowed_here`) -
+  dev and a laptop read the same Cubby, so they refuse before any HTTP.
+  Every write is checked live first (a lease moved out, a rent that changed
+  or a change already scheduled HOLDS the row; a street rate Cubby changed
+  since approval holds it) and READ BACK after: Confirmed only when Cubby
+  holds what was sent; a call with no answer is Not Sure It Landed and is
+  read, never sent again. Cubby's rent change date is accepted unless it is
+  earlier than the batch's effective date or today plus the notice days -
+  then the row is held for a person. Cubby sends the tenant's notice;
+  Nexus's letters print Cubby's date, and once Cubby confirms it mails the
+  notice (`CUBBY_SENDS_NOTICE`) Nexus stops printing letters for rows in
+  Cubby - one notice, never two. The 15-minute sync confirms or flags every
+  sent or imported row (one bell per batch, in place). A batch is Applied
+  only when every row is confirmed or entered. Only the rates that change
+  are sent. Rate plans (Economy / Premium tiers) stay on hold and feed no
+  proposed rate. Never add a push path around `require_push`, never resend
+  an unknown row, never move a write to dev. Nothing is pushed under Act
+  As. A street rate change marked "push immediately" whose read of Cubby
+  before sending failed stays Approved, says nothing was sent and waits for
+  a person to press Push Now - the hourly queue never sends it (Neil,
+  12/09/2026: "Keep it that way and make sure it cannot fail").
 - **Knowledge Base filing and links (Neil, 11/02/2026):** a page APPLIES TO
   many departments (`kb_documents.departments`, the original comma column,
   read through `kb_core.departments_of`; default = its collection's
