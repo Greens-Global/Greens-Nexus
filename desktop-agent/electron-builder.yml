@@ -20,6 +20,7 @@ extraResources:
     filter:
       - "NexusMonitorService.exe"
       - "*.ps1"
+      - "TOKEN_HANDOFF"     # tells install.ps1 the service hands the token over
   # Silent auto-updater, run from a hidden scheduled task install.ps1 registers.
   # Lands at <installDir>\resources\updater\updater.ps1.
   - from: install/updater.ps1

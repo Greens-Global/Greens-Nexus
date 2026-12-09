@@ -1,0 +1,4 @@
+Marker file: its presence in the bundle (resources\service\TOKEN_HANDOFF) tells
+install.ps1 that NexusMonitorService.exe reads ProgramData\Plugin\device-token.txt
+itself and passes it to the agent as NEXUS_AGENT_TOKEN, so the token file can be
+locked to SYSTEM + Administrators. Keep it while the service does that.

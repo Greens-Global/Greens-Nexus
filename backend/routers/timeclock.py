@@ -5641,6 +5641,12 @@ class SelfEnrollIn(BaseModel):
     mac: Optional[str] = ""
     platform: Optional[str] = ""
     device_user: Optional[str] = ""
+    # The token already on this PC (install.ps1 reads it, elevated, on a
+    # reinstall). Required to rotate a PC that is paired to a person.
+    current_token: Optional[str] = ""
+
+
+_PAIRED_PC_MSG = "This PC is already paired to a person. Reinstall on that PC, or ask IT to pair it again."
 
 
 @router.post("/agent/self-enroll")
@@ -5649,7 +5655,14 @@ def agent_self_enroll(body: SelfEnrollIn, db: Session = Depends(get_db)):
     by install.ps1 once per PC at install time (no Nexus login on the box). Gated
     only by the shared key - by design, since the target has no user identity;
     identity is bound later at website clock-in. Idempotent per MAC so a reinstall
-    rotates the token onto the existing PC row instead of piling up duplicates."""
+    rotates the token onto the existing PC row instead of piling up duplicates.
+
+    The shared key is in every install one-liner and a MAC is easy to read, so a
+    PC that belongs to a person (an owner, or someone clocked in on it) is only
+    rotated by a reinstall that proves it holds that PC's current token - else
+    anyone could take over a coworker's PC identity. Refused, nothing changes and
+    no row is made; IT re-pairs a wiped PC by revoking (or deleting) its old row
+    in the Monitoring device list, after which the next install enrolls anew."""
     if not _AGENT_ENROLL_KEY:
         raise HTTPException(503, "Self-enrollment is not enabled")
     if not body.enroll_key or not secrets.compare_digest(body.enroll_key.strip(), _AGENT_ENROLL_KEY):
@@ -5662,6 +5675,10 @@ def agent_self_enroll(body: SelfEnrollIn, db: Session = Depends(get_db)):
         dev = (db.query(AgentDevice)
                .filter(AgentDevice.mac == mac, AgentDevice.revoked == 0)
                .order_by(AgentDevice.created_at.desc()).first())
+    if dev and ((dev.employee_email or "").strip() or (dev.active_email or "").strip()):
+        cur = (body.current_token or "").strip()
+        if not cur or not dev.token_hash or not secrets.compare_digest(_hash_token(cur), dev.token_hash):
+            raise HTTPException(403, _PAIRED_PC_MSG)
     if dev:
         dev.token_hash = _hash_token(raw)     # reinstall on a known PC -> rotate token
         dev.device_name = (body.hostname or dev.device_name or "")[:120]
@@ -5885,14 +5902,52 @@ def agent_manifest(dev: AgentDevice = Depends(get_agent_device), db: Session = D
            .filter(AgentRelease.is_current == 1, AgentRelease.version != "")
            .order_by(AgentRelease.published_at.desc()).first())
     if rel:
-        return {"version": rel.version, "bundleUrl": rel.bundle_url or "",
-                "sha256": rel.sha256 or "", "minVersion": rel.min_version or ""}
-    return {
-        "version": _AGENT_VERSION,
-        "bundleUrl": _AGENT_BUNDLE_URL,
-        "sha256": _AGENT_BUNDLE_SHA256,
-        "minVersion": _AGENT_MIN_VERSION,
-    }
+        out = {"version": rel.version, "bundleUrl": rel.bundle_url or "",
+               "sha256": rel.sha256 or "", "minVersion": rel.min_version or ""}
+    else:
+        out = {
+            "version": _AGENT_VERSION,
+            "bundleUrl": _AGENT_BUNDLE_URL,
+            "sha256": _AGENT_BUNDLE_SHA256,
+            "minVersion": _AGENT_MIN_VERSION,
+        }
+    # Only a release that passes the publish checks is ever offered: a bundle
+    # with no valid sha256 or hosted anywhere but our own storage reads as "no
+    # target", so every agent stays where it is instead of installing it.
+    if out["version"] and _agent_release_problem(out["bundleUrl"], out["sha256"]):
+        return {"version": "", "bundleUrl": "", "sha256": "", "minVersion": ""}
+    return out
+
+
+_SHA256_HEX = re.compile(r"^[0-9a-fA-F]{64}$")
+# The CI publish step uploads every bundle to this bucket (agent-release.yml).
+_AGENT_BUNDLE_PREFIX = "/storage/v1/object/public/agent-dist/"
+
+
+def _agent_release_problem(bundle_url: str, sha256: str) -> str:
+    """Why a release cannot be offered to agents, or "" when it can. The bundle
+    must carry a 64-hex sha256 and live on THIS deployment's own Supabase storage
+    (SUPABASE_URL), over https, in the agent-dist bucket - no SUPABASE_URL set
+    means nothing passes. The updater runs as SYSTEM, so a release pointing
+    anywhere else would be code execution on every enrolled PC."""
+    from urllib.parse import urlparse
+    if not _SHA256_HEX.match((sha256 or "").strip()):
+        return "sha256 must be 64 hex characters"
+    base = (os.getenv("SUPABASE_URL", "") or "").strip()
+    own = urlparse(base) if base else None
+    if not own or own.scheme != "https" or not own.hostname:
+        return "SUPABASE_URL is not set to an https address, so no bundle host is trusted"
+    u = urlparse((bundle_url or "").strip())
+    try:
+        port = u.port
+    except ValueError:
+        port = -1
+    if u.scheme != "https" or (u.hostname or "").lower() != own.hostname.lower() or port not in (None, 443):
+        return "bundle_url must be https on this deployment's own storage host"
+    if u.username or u.password or not u.path.startswith(_AGENT_BUNDLE_PREFIX) or ".." in u.path \
+            or len(u.path) <= len(_AGENT_BUNDLE_PREFIX):
+        return "bundle_url must point into the agent-dist storage bucket"
+    return ""
 
 
 class AgentReleaseIn(BaseModel):
@@ -5918,13 +5973,16 @@ def agent_publish_release(body: AgentReleaseIn, db: Session = Depends(get_db)):
     version = (body.version or "").strip()
     if not version:
         raise HTTPException(400, "version is required")
+    problem = _agent_release_problem(body.bundle_url, body.sha256)
+    if problem:
+        raise HTTPException(400, problem)
     now = _now_iso()
     # Demote the current release, then upsert this version as the new current.
     db.query(AgentRelease).filter(AgentRelease.is_current == 1).update({AgentRelease.is_current: 0})
     rel = db.query(AgentRelease).filter(AgentRelease.version == version).first()
     if rel:
         rel.bundle_url = (body.bundle_url or "").strip()
-        rel.sha256 = (body.sha256 or "").strip()
+        rel.sha256 = (body.sha256 or "").strip().lower()
         rel.min_version = (body.min_version or "").strip()
         rel.notes = (body.notes or "").strip()[:500]
         rel.is_current = 1
@@ -5933,7 +5991,7 @@ def agent_publish_release(body: AgentReleaseIn, db: Session = Depends(get_db)):
     else:
         db.add(AgentRelease(id=str(uuid.uuid4()), version=version,
                             bundle_url=(body.bundle_url or "").strip(),
-                            sha256=(body.sha256 or "").strip(),
+                            sha256=(body.sha256 or "").strip().lower(),
                             min_version=(body.min_version or "").strip(),
                             notes=(body.notes or "").strip()[:500],
                             is_current=1, published_by="ci", published_at=now))
@@ -6838,6 +6896,19 @@ class TrackClockIn(BaseModel):
     tz_offset_min: Optional[int] = 0
 
 
+_DESKTOP_PLATFORMS = {"win32", "windows", "darwin", "mac", "macos", "linux"}
+
+
+def _is_desktop_agent(dev: AgentDevice) -> bool:
+    """A desktop-agent identity, as opposed to a field phone. Phones are minted by
+    /agent/enroll and never call /agent/checkin, so they carry no platform and no
+    agent version; a PC either self-enrolled, or reports its OS and build on every
+    checkin. created_by and agent_version cannot be cleared by the device itself."""
+    return bool((dev.created_by or "") == "self-enroll"
+                or (dev.agent_version or "").strip()
+                or (dev.platform or "").strip().lower() in _DESKTOP_PLATFORMS)
+
+
 @router.post("/track/clock")
 def track_clock(body: TrackClockIn, request: Request, dev: AgentDevice = Depends(get_agent_device),
                 db: Session = Depends(get_db)):
@@ -6847,7 +6918,14 @@ def track_clock(body: TrackClockIn, request: Request, dev: AgentDevice = Depends
     and approvals as web punches (source='mobile', adjustable)."""
     if body.kind not in ("in", "out"):
         raise HTTPException(400, "kind must be 'in' or 'out'")
-    email = dev.employee_email
+    # Only the field phone punches here. The desktop agent never calls this route
+    # (it captures; people clock in on the website), so a desktop identity that
+    # does is a lifted token - refuse it rather than punch its owner in or out.
+    if _is_desktop_agent(dev):
+        raise HTTPException(403, "Clock in from Nexus or the field phone app - a computer's agent cannot punch.")
+    email = (dev.employee_email or "").strip()
+    if not email:
+        raise HTTPException(403, "This device is not linked to a person.")
     last = (db.query(TimePunch)
             .filter(TimePunch.employee_email == email, TimePunch.voided == 0)
             .order_by(TimePunch.at.desc()).first())
