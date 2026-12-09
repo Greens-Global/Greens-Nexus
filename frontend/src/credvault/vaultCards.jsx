@@ -5,6 +5,8 @@
 // the list and the audit export (auditExport.js).
 import { useMemo, useState } from "react";
 import { logoSources } from "../components/LinkIcon";
+import { usePhotoMap } from "../lib/peoplePhotos";
+import { colorForKey } from "../tasks/theme";
 import { siteOf } from "./vaultModel";
 
 export const DEPT_COLORS = ["#2b45e1", "#dc7a18", "#248f4b", "#8a31c9", "#b8860b", "#0e7490", "#be123c"];
@@ -63,8 +65,14 @@ export function SiteIcon({ cred, depts, size = 32 }) {
   );
 }
 
-/** A person's initials in a quiet circle, before their name. Drawn by CSS from
- *  the attribute, so the row's text is still the name alone. */
-export function Initials({ name }) {
-  return <span className="cv-av" data-initials={twoLetters(name)} aria-hidden="true" />;
+/** A person's face before their name (Pranshu, 12/09/2026: "should have profile
+ *  pictures"): their Nexus People photo - the same cached directory every
+ *  avatar in Nexus reads (lib/peoplePhotos) - else their initials in the color
+ *  the rest of Nexus gives them. The initials are drawn by CSS from the
+ *  attribute, so the row's text is still the name alone. */
+export function Face({ email = "", name = "", size = 24 }) {
+  const photo = usePhotoMap()[String(email || "").toLowerCase()] || "";
+  const box = { width: size, height: size };
+  if (photo) return <img className="cv-av cv-av-photo" src={photo} alt="" style={box} loading="lazy" />;
+  return <span className="cv-av" data-initials={twoLetters(name || email)} aria-hidden="true" style={{ ...box, background: colorForKey(email || name), color: "#fff" }} />;
 }

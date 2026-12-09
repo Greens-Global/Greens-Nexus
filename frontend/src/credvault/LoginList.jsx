@@ -38,7 +38,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User, Lock, Pencil, Plus } from "lucide-react";
 import { ACCESS_LABEL, FACET_LABEL, flagWords, healthFlags, listLogins, rotationDaysLeft, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
-import { Initials, SiteIcon } from "./vaultCards";
+import { Face, SiteIcon } from "./vaultCards";
 
 export { SiteIcon };
 
@@ -104,7 +104,7 @@ function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false
     showCo && { key: "co", narrow: false, title: cos.join(", "), body: cos.length > 1 ? <>{cos[0]} <span className="cv-more-n">+{cos.length - 1}</span></> : cos[0] || "" },
     { key: "dept", narrow: true, title: dept, body: dept },
     // The owner is its own column on a computer; a narrow row names the owner only where you have to ask them.
-    { key: "owner", narrow: locked, title: owner, body: !owner ? "" : <><Initials name={owner} />{locked && <span className="cv-narrow">owned by </span>}<span className="cv-c-words">{mine && !locked ? "You" : owner}</span></> },
+    { key: "owner", narrow: locked, title: owner, body: !owner ? "" : <><Face email={cred.owner} name={owner} />{locked && <span className="cv-narrow">owned by </span>}<span className="cv-c-words">{mine && !locked ? "You" : owner}</span></> },
     { key: "state", narrow: state.length > 0, title: state.map((p) => p.text).join(" - ") || calm,
       body: state.length ? state.map((p, i) => [i > 0 && <span key={`sep${i}`} aria-hidden="true"> - </span>,
         <span key={p.key} className={p.tone ? `tone-${p.tone}` : undefined} title={p.hint}>{p.text}</span>]) : calm ? <span className="cv-calm">{calm}</span> : "" },
@@ -316,7 +316,7 @@ export default function LoginList({
   );
 
   return (
-    <div className={`cv-one${showCo ? " has-co" : ""}${selectMode ? " is-selecting" : ""}`} data-login-list="">
+    <div className={`cv-one${showCo ? " has-co" : ""}${selectMode ? " is-selecting" : ""}${g.folds ? " is-folding" : ""}`} data-login-list="">
       {/* One first row: the search, then "+ New" and "..." at its end - not a row of their own above it. */}
       <div className="cv-top">
       <div className="cv-search-wrap">

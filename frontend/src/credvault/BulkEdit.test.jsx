@@ -54,14 +54,17 @@ describe('bulkPatch', () => {
 });
 
 describe('Edit Several', () => {
-  it('nothing is sent until something is set; names the logins it will change', () => {
+  it('nothing is sent until something is set; names the logins it will change', async () => {
     const onSave = vi.fn();
     render(<BulkEditModal creds={CREDS} people={PEOPLE} onClose={() => {}} onSave={onSave} />);
     expect(screen.getByRole('dialog', { name: 'Edit 5 Logins' })).toBeTruthy();
     expect(screen.getByText(/Stripe, GoDaddy, Hostinger, Canva and 1 more\. Only what you set here changes/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Update 5 Logins' }).disabled).toBe(true);
     expect(['Tier', 'Type', 'Location', 'Rotate every'].map((n) => screen.getByRole('combobox', { name: n }).value)).toEqual(['', '', '', '']);
-    expect(document.querySelector('[data-scope="companies"]')).toBeNull();          // companies wait for Change
+    // Company and Department are in sight from the start (12/09/2026), Department waiting for a company
+    await waitFor(() => expect(companies().getByRole('button', { name: 'Greens' })).toBeTruthy());
+    expect(document.querySelector('[data-scope="departments-waiting"]').textContent).toBe('Leave As It Is - pick a company first');
+    expect(screen.getByRole('button', { name: 'Update 5 Logins' }).disabled).toBe(true);
   });
   it('sets several fields at once and sends only those', async () => {
     const onSave = vi.fn().mockResolvedValue({});
@@ -73,15 +76,14 @@ describe('Edit Several', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update 2 Logins' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith({ tier: 'Critical', rotationMax: 60, owner: 'amy@x.com' }));
   });
-  it('Change opens Company and Department; several companies are filed at once', async () => {
+  it('Company and Department are picked right on the sheet; several companies are filed at once', async () => {
     const onSave = vi.fn().mockResolvedValue({});
     render(<BulkEditModal creds={CREDS.slice(0, 3)} people={PEOPLE} onClose={() => {}} onSave={onSave} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     await waitFor(() => expect(companies().getByRole('button', { name: 'Greens' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Update 3 Logins' }));       // nothing picked yet
-    expect(screen.getByText('Pick at least one company.')).toBeTruthy();
-    expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(companies().getByRole('button', { name: 'Greens' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update 3 Logins' }));       // a company with no department yet
+    expect(screen.getByText('Pick at least one department, or All.')).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(companies().getByRole('button', { name: 'Oversite' }));
     expect(document.querySelector('[data-scope="groups"]')).toBeNull();             // Access Groups are not part of a bulk edit
     fireEvent.click(depts().getByRole('button', { name: 'IT · Greens' }));
@@ -95,7 +97,8 @@ describe('Edit Several', () => {
     render(<BulkEditModal creds={CREDS.slice(0, 1)} people={PEOPLE} onClose={() => {}} onSave={onSave} />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'API key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update 1 Login' }));
-    expect((await screen.findByRole('status')).textContent).toBe('You can file a login under your own department only.');
+    // by its words: the company picker's loader is a status too while it loads
+    expect((await screen.findByText('You can file a login under your own department only.')).getAttribute('role')).toBe('status');
     expect(screen.getByRole('button', { name: 'Update 1 Login' }).disabled).toBe(false);
   });
 });

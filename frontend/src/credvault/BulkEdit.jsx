@@ -39,7 +39,6 @@ export function bulkPatch(f, scopeOn, scope, cos) {
 export default function BulkEditModal({ creds, people = [], sites = [], onClose, onSave }) {
   const optsState = useAudienceOptions();
   const n = creds.length;
-  const [scopeOn, setScopeOn] = useState(false);
   const [cos, setCos] = useState([]);
   const [rows, setRows] = useState([]);
   const [f, setF] = useState({ tier: "", type: "", siteId: "", rotationMax: "", owner: "", backupOwner: "" });
@@ -48,6 +47,7 @@ export default function BulkEditModal({ creds, people = [], sites = [], onClose,
   const [showErrors, setShowErrors] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const scope = rows.filter((a) => a.kind === "company" || a.kind === "department");
+  const scopeOn = cos.length > 0;          // a company picked = these logins are being moved
   const errors = !scopeOn ? {} : !cos.length ? { cos: "Pick at least one company." } : !scope.length ? { depts: "Pick at least one department, or All." } : {};
   const dirty = scopeOn || Object.values(f).some(Boolean);
   const names = creds.slice(0, SHOWN).map((c) => c.name).join(", ") + (n > SHOWN ? ` and ${n - SHOWN} more` : "");
@@ -69,18 +69,14 @@ export default function BulkEditModal({ creds, people = [], sites = [], onClose,
       <div className="cv-root" style={{ gap: 0, animation: "none" }} data-bulk-edit="">
         <div className="cv-form-stack">
           <p className="cv-hint">{names}. Only what you set here changes - everything else stays as it is on each login.</p>
-          {scopeOn ? (<>
-            <ScopePicker show="scope" value={rows} onChange={setRows} cos={cos} onCos={setCos} errors={showErrors ? errors : {}} optsState={optsState} />
+          {/* Company and Department stand first, in sight (Pranshu, 12/09/2026: the "Change" button hid them). */}
+          <div className="cv-form-grid" data-bulk-scope="">
+            <ScopePicker show="scope" blank="Leave As It Is" value={rows} onChange={setRows} cos={cos} onCos={setCos} errors={showErrors ? errors : {}} optsState={optsState} />
+          </div>
+          {scopeOn && (
             <p className="cv-hint">
-              These replace the companies and departments on each login. Its people and Access Groups stay. <button type="button" className="cv-link" onClick={() => { setScopeOn(false); setRows([]); setCos([]); setShowErrors(false); setError(""); }}>Leave Them as They Are</button>
+              These replace the companies and departments on each login. Its people and Access Groups stay. <button type="button" className="cv-link" onClick={() => { setRows([]); setCos([]); setShowErrors(false); setError(""); }}>Leave Them as They Are</button>
             </p>
-          </>) : (
-            <Field label="Company and Department" as="div">
-              <div className="cv-bulk-row">
-                <span>Left as they are on each login.</span>
-                <button type="button" className="cv-btn cv-btn-sm" onClick={() => setScopeOn(true)}>Change</button>
-              </div>
-            </Field>
           )}
           <div className="cv-form-grid">
             <Field label="Tier">

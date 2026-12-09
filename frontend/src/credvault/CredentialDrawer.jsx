@@ -17,7 +17,7 @@ import { formatDate, formatDateTime } from "../lib/datetime";
 import { agoLabel, actionTone, Pager, typeLabel } from "./vaultShared";
 import PersonActions from "../components/PersonActions";
 import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, siteOf, timeLeft } from "./vaultModel";
-import { Initials, SiteIcon } from "./vaultCards";
+import { Face, SiteIcon } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
 import ProgressTrack from "../ui/ProgressTrack";
 import { useAutoHide } from "./useAutoHide";
@@ -64,6 +64,24 @@ function TotpRow({ credId, first, onCopied, clip }) {
     </div>
   );
 }
+
+/** One line of the Access list (12/09/2026): the person's photo (or a group's
+ *  glyph), the name, and what they are to this login in quiet words under it. */
+function Who({ email = "", name, group = false, children }) {
+  return (
+    <span className="cv-who">
+      {group ? <span className="cv-av cv-av-group" aria-hidden="true"><Users size={14} /></span> : <Face email={email} name={name} size={28} />}
+      <span className="cv-who-words"><span className="cv-who-name">{name}</span><span className="cv-muted">{children}</span></span>
+    </span>
+  );
+}
+
+// "Copied" -> "copied the password": what happened, said as a line of the login's story.
+const DID = {
+  Created: "added this login", Imported: "imported this login", Edited: "edited it", Rotated: "changed the password", Revealed: "revealed the password",
+  Copied: "copied the password", Shared: "shared it", Requested: "asked for access", Denied: "turned down a request", Revoked: "ended someone's access",
+  Removed: "moved it to the trash", Recovered: "recovered it from the trash", Transferred: "gave it a new owner", Offboarded: "was offboarded",
+};
 
 export function CredentialDetail({
   cred, logs, myEmail, nameOf, depts = [], siteName = "", favorite, onToggleFavorite,
@@ -253,33 +271,35 @@ export function CredentialDetail({
               {cred.canEdit && !inTrash && <button type="button" className="cv-btn" style={{ padding: "3px 9px", fontSize: 12 }} onClick={onShare}><Share2 size={13} /> Share</button>}
             </div>
             <div className="cv-person">
-              <span><Initials name={nameOf(cred.owner)} />{nameOf(cred.owner)} <span className="cv-muted">· Owner</span></span>
+              <Who email={cred.owner} name={nameOf(cred.owner)}>Owner</Who>
               <PersonActions email={cred.owner} name={nameOf(cred.owner)} myEmail={myEmail} />
             </div>
             {cred.backupOwner && (
               <div className="cv-person">
-                <span><Initials name={nameOf(cred.backupOwner)} />{nameOf(cred.backupOwner)} <span className="cv-muted">· Backup Owner</span></span>
+                <Who email={cred.backupOwner} name={nameOf(cred.backupOwner)}>Backup Owner</Who>
                 <PersonActions email={cred.backupOwner} name={nameOf(cred.backupOwner)} myEmail={myEmail} />
               </div>
             )}
             {access?.heads?.filter((h) => h !== cred.owner && h !== cred.backupOwner).map((h) => (
               <div className="cv-person" key={h}>
-                <span><Initials name={nameOf(h)} />{nameOf(h)} <span className="cv-muted">· {access?.headRoles?.[h] || "Department Head"}</span></span>
+                <Who email={h} name={nameOf(h)}>{access?.headRoles?.[h] || "Department Head"}</Who>
                 <PersonActions email={h} name={nameOf(h)} myEmail={myEmail} />
               </div>
             ))}
             {/* Who may open it (Oct 29 2026): the audience rows, or the old department rule when there are none. */}
             {(cred.audiences || []).filter((a) => cred.tier !== "Critical" || a.kind === "person").map((a) => (
               <div className="cv-person" key={`${a.kind}:${a.value}`}>
-                <span>{a.kind === "person" ? <Initials name={nameOf(a.value)} /> : <span className="cv-av" aria-hidden="true"><Users size={12} /></span>}{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
+                <Who group={a.kind !== "person"} email={a.kind === "person" ? a.value : ""} name={a.kind === "person" ? nameOf(a.value) : a.label}>
+                  {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}
+                </Who>
                 {a.kind === "person" && <PersonActions email={a.value} name={nameOf(a.value)} myEmail={myEmail} />}
               </div>
             ))}
-            {!(cred.audiences || []).length && cred.dept && cred.tier !== "Critical" && <div className="cv-person"><span><span className="cv-av" aria-hidden="true"><Users size={12} /></span>Everyone in {cred.dept} <span className="cv-muted">· Department</span></span></div>}
+            {!(cred.audiences || []).length && cred.dept && cred.tier !== "Critical" && <div className="cv-person"><Who group name={`Everyone in ${cred.dept}`}>Department</Who></div>}
             {cred.tier === "Critical" && <div className="cv-person"><span className="cv-muted">Critical: only the owners, the department head, admins, the people named here and people given timed access can open this.</span></div>}
             {access?.grants?.map((g) => (
               <div className="cv-person" key={g.id}>
-                <span><Initials name={g.name} />{g.name} <span className="cv-muted">· <Clock size={11} style={{ verticalAlign: -1 }} /> {timeLeft(g.expiresAt - now)} left</span></span>
+                <Who email={g.email || ""} name={g.name}><Clock size={11} style={{ verticalAlign: -1 }} /> {timeLeft(g.expiresAt - now)} left</Who>
                 <HoldButton size="sm" label="End Access" doneLabel="Ended" icon={UserMinus} ariaLabel={`End access for ${g.name}`}
                   fallbackMessage={`End ${g.name}'s access to ${cred.name} now?`} onConfirm={() => revoke(g)} onDone={() => dropGrant(g)} />
               </div>
@@ -321,18 +341,20 @@ export function CredentialDetail({
             {allHistory.length === 0 ? <p className="cv-hint">Nothing logged yet.</p> : (
               <div className="cv-history">
                 {history.map((e) => (
-                  <div key={e.id}>
-                    <div className="cv-history-row">
-                      <b>{e.actor}</b>
-                      <span style={actionTone(e.action)}>{e.action}</span>
-                      {e.ip ? <span className="cv-muted" title={e.userAgent || ""} style={{ fontSize: 11 }}>from {e.ip}</span> : null}
-                      <time title={formatDateTime(e.ts)}>{agoLabel(e.ts)}</time>
-                    </div>
-                    {Array.isArray(e.detail) && e.detail.length > 0 && (
-                      <div className="cv-diff">
-                        {e.detail.map((d, i) => <span key={i} style={{ marginRight: 10 }}>{d.field}: {d.from ? <><s>{d.from}</s> → </> : null}{d.to}</span>)}
+                  // One entry (12/09/2026): who, with their photo, and what they did as a sentence; when, at the
+                  // row's end; what changed, a line each, under it.
+                  <div key={e.id} className="cv-hist" data-action={e.action}>
+                    <Face email={e.actorEmail || ""} name={e.actor} size={28} />
+                    <div className="cv-hist-main">
+                      <div className="cv-hist-line">
+                        <span className="cv-hist-what"><b>{e.actor}</b> <span style={actionTone(e.action)} title={e.action}>{DID[e.action] || String(e.action || "").toLowerCase()}</span></span>
+                        <time title={formatDateTime(e.ts)}>{agoLabel(e.ts)}</time>
                       </div>
-                    )}
+                      {Array.isArray(e.detail) && e.detail.map((d, i) => (
+                        <div key={i} className="cv-diff">{d.field}: {d.from ? <><s>{d.from}</s> → </> : null}{d.to}</div>
+                      ))}
+                      {e.ip ? <div className="cv-hist-from" title={e.userAgent || ""}>from {e.ip}</div> : null}
+                    </div>
                   </div>
                 ))}
               </div>

@@ -77,7 +77,10 @@ const ALL = "*";
 // administrator files a login under any department; everyone else only under
 // their own and the ones they head (`opts.me.depts`) - other departments are
 // not offered. What a login already has stays listed, so an edit keeps it.
-export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors = {}, optsState, show = "all" }) {
+// `blank` (Edit Several): the words an untouched picker shows ("Leave As It Is").
+// With it neither field is required, and Department stands in its place - saying
+// it waits for a company - before one is picked, so both are in sight at once.
+export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors = {}, optsState, show = "all", blank = "" }) {
   const { opts, error, retry, loaded } = optsState;
   const multi = opts.companies.length > 1;
   const any = opts.me?.anyDept !== false;
@@ -133,18 +136,23 @@ export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors =
   return (
     <>
       {scope && (
-      <Field label="Company" required as="div" error={errors.cos}>
+      <Field label="Company" required={!blank} as="div" error={errors.cos}>
         <div className={`cv-pick-box${errors.cos ? " is-error" : ""}`} data-scope="companies">
           {!loaded ? <LoadingState compact label="Loading companies" style={{ padding: "4px 0", minHeight: 0 }} /> : companies.length === 0
             ? <span className="cv-hint">{any ? "No companies set up under Settings > Companies." : "Your profile has no department yet - ask an administrator to set it in People, then add the login."}</span>
-            : <ChipMultiSelect value={allCos ? [ALL] : cos} onChange={pickCompanies} placeholder="Pick a company" searchPlaceholder="Search companies…"
+            : <ChipMultiSelect value={allCos ? [ALL] : cos} onChange={pickCompanies} placeholder={blank || "Pick a company"} placeholderInk={!!blank} searchPlaceholder="Search companies…"
                 options={[...(any && allIds.length > 1 ? [{ id: ALL, label: "All Companies" }] : []), ...companies.map((c) => ({ id: c.id, label: c.name }))]} />}
         </div>
       </Field>
       )}
+      {scope && blank && cos.length === 0 && loaded && companies.length > 0 && (
+        <Field label="Department" as="div">
+          <div className="cv-pick-box" data-scope="departments-waiting"><span className="cv-ipt cv-ipt-off">{blank} - pick a company first</span></div>
+        </Field>
+      )}
       {cos.length > 0 && (<>
         {scope && (
-        <Field label="Department" required as="div" error={errors.depts}>
+        <Field label="Department" required={!blank} as="div" error={errors.depts}>
           <div className={`cv-pick-box${errors.depts ? " is-error" : ""}`} data-scope="departments">
             {depts.length === 0
               ? <span className="cv-hint">{any ? <>No departments set up for {cos.length === 1 ? coName(cos[0]) : "these companies"} under Settings &gt; Companies.</> : `Your department is not at ${cos.length === 1 ? coName(cos[0]) : "these companies"}.`}</span>
