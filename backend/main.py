@@ -4206,6 +4206,9 @@ def _run_migrations():
         # Underwriting's market study (12/09/2026). models.UwDeal.
         "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market JSON",
         "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market_rev INTEGER DEFAULT 0",
+        # Underwriting: packages received and their readings (12/09/2026). Two new tables.
+        "ALTER TABLE uw_packages ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_readings ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6479,3 +6482,5 @@ from routers import hr_incidents as hr_incidents_router  # noqa: E402
 app.include_router(hr_incidents_router.router)  # /hr-incidents: Corrective Action - incident reports, HR review, the notice (Neil, 12/07/2026)
 from routers import underwriting as underwriting_router  # noqa: E402
 app.include_router(underwriting_router.router)  # /underwriting: deal analysis, phase planning, the Library (Neil, 12/08/2026)
+from routers import underwriting_packages as underwriting_packages_router  # noqa: E402
+app.include_router(underwriting_packages_router.router)  # /underwriting/packages: packages received and what was read out of them (Neil, 12/09/2026)

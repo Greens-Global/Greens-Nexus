@@ -7,8 +7,21 @@ Build Mode only.
 ## What It Is
 
 - Address: `<Nexus API>/nexus-mcp/mcp` (Streamable HTTP, plain JSON).
-- Read only. Tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
-  `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`.
+- Read only, with ONE exception (below). Tools: `whoami`, `my_work`,
+  `search_tasks`, `get_task`, `search_tickets`, `get_ticket`, `search_kb`,
+  `get_kb_page`, and for holders of the Underwriting grant
+  `underwriting_deals`, `underwriting_deal`, `underwriting_packages`,
+  `underwriting_package_file`, `underwriting_reading_format`,
+  `underwriting_file_reading`.
+- **The one tool that writes** (Neil, 12/09/2026: "Token route is good"):
+  `underwriting_file_reading` files what an assistant read out of a package
+  received as a DRAFT reading - on a package, or as a new package on a deal or
+  on none. It takes Editor in Underwriting. It changes no deal, no model and
+  no market study: a person reviews the draft in Nexus and keeps what they
+  tick (`docs/Underwriting.md`, "Packages received"). Every call is an Audit
+  Log row. Never add a second writing tool on the strength of this one.
+- A package's file is handed over as its TEXT, in parts, or - for a scan - as
+  one page's picture. A file link never leaves through this server.
 - A person sees what their own Nexus access shows them, decided by each
   module's own rule. Never: confidential (Ask HR) tickets, internal ticket
   notes, unpublished pages, HR, pay, Time Sheets, Passwords, personal
@@ -52,4 +65,7 @@ offer yet: it works with clients that can send a header.
 In `backend/nexus_mcp_tools.py`. Call the module's own read rule, never a
 second one; return only the fields needed; add a test in `test_nexus_mcp.py`
 that someone without access gets nothing. A tool that writes, or that reaches
-a module in the "Never" list, needs Neil's decision first.
+a module in the "Never" list, needs Neil's decision first. A handler that
+writes commits itself (`_call` rolls the session back after every call) and
+is registered with `write=True`, so clients are told it is not read-only;
+`test_one_tool_writes_and_the_list_is_the_list` names every tool that may.

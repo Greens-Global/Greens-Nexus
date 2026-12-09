@@ -27,14 +27,15 @@ function Choice({ name, value, checked, onPick, title, hint }) {
   );
 }
 
-export default function NewDealSheet({ me, onClose, onCreated, toastErr }) {
-  const [name, setName] = useState('');
+/** `start`: what a package received already says (name, place, asking price) - filled in for the person to check. */
+export default function NewDealSheet({ me, onClose, onCreated, toastErr, start = null, startWords = '' }) {
+  const [name, setName] = useState(start?.name || '');
   const [kind, setKind] = useState('acquisition');
-  const [state, setState] = useState('');
-  const [city, setCity] = useState('');
-  const [address, setAddress] = useState('');
-  const [source, setSource] = useState('');
-  const [price, setPrice] = useState(null);
+  const [state, setState] = useState(US_STATES.includes(start?.state) ? start.state : '');
+  const [city, setCity] = useState(start?.city || '');
+  const [address, setAddress] = useState(start?.address || '');
+  const [source, setSource] = useState(start?.source || '');
+  const [price, setPrice] = useState(start?.price || null);
   const [from, setFrom] = useState('');           // 's:<starter>' | 'p:<playbook id>', '' = follow the kind
   const [books, setBooks] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -109,6 +110,7 @@ export default function NewDealSheet({ me, onClose, onCreated, toastErr }) {
         <div style={{ ...HINT, marginBottom: 6 }}>
           The deal opens as a working model with placeholder numbers. Replace them with the real ones as you get them - the results follow as you type.
         </div>
+        {startWords && <div style={{ ...BODY, margin: '4px 0 8px' }} data-testid="uw-new-from-package">{startWords}</div>}
         <Fields min={220}>
           <Field label="Deal Name" span={2}>
             {(id) => <input id={id} className="form-input" value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Maple Street Storage"

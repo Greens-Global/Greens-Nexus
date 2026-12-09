@@ -117,3 +117,13 @@ select.uw-text { appearance: none; padding-right: 20px; cursor: pointer; backgro
   .uw-package { grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; }
   .uw-package > aside { position: static !important; order: -1; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
 }
+
+/* What Was Read: one figure a row - tick, the figure, the package, the deal, where it says so. */
+.uw-read-row { display: grid; grid-template-columns: 28px minmax(150px, 1.1fr) minmax(110px, .8fr) minmax(110px, .8fr) minmax(180px, 1.6fr); gap: 0 14px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.uw-read-row .r { text-align: right; }
+.uw-read-head { font-size: var(--fs-label); font-weight: 600; color: var(--muted); padding: 6px 0; }
+@media (max-width: 760px) {
+  .uw-read-row { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr); }
+  .uw-read-row > :nth-child(4), .uw-read-row > :nth-child(5) { grid-column: 2 / -1; text-align: left; }
+  .uw-read-head > :nth-child(4), .uw-read-head > :nth-child(5) { display: none; }
+}

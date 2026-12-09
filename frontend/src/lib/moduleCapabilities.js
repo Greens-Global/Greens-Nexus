@@ -123,8 +123,8 @@ export const MODULE_CAPABILITIES = {
     tiers:  { manager: 'edits without a grant', administrator: 'deletes' },
   },
   underwriting: {
-    viewer: 'Open every deal, its scenarios and the Library, try changes on screen (nothing is saved) and download the package.',
-    editor: 'Also start deals, change and save them, add scenarios, move a deal to the Trash and keep their own Library items.',
+    viewer: 'Open every deal, its scenarios, the packages received and the Library, try changes on screen (nothing is saved) and download the package.',
+    editor: 'Also start deals, change and save them, add scenarios, add packages received and keep what was read from them, move a deal to the Trash and keep their own Library items.',
     full:   'Also delete a deal forever from the Trash and change or delete Library items other people shared.',
     tiers:  { administrator: 'everything, with no grant' },
   },

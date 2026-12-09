@@ -135,10 +135,14 @@ def test_protocol():
         assert _tool(hdr, "search_tasks", **args)[0] is True, args
 
 
-def test_every_tool_is_read_only_and_the_list_is_the_list():
+def test_one_tool_writes_and_the_list_is_the_list():
     assert {t["name"] for t in T.TOOLS} == set(T._RUN) == {
-        "whoami", "my_work", "search_tasks", "get_task", "search_tickets", "get_ticket", "search_kb", "get_kb_page"}
-    assert all(t["annotations"]["readOnlyHint"] for t in T.TOOLS)
+        "whoami", "my_work", "search_tasks", "get_task", "search_tickets", "get_ticket", "search_kb", "get_kb_page",
+        "underwriting_deals", "underwriting_deal", "underwriting_packages", "underwriting_package_file",
+        "underwriting_reading_format", "underwriting_file_reading"}
+    # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
+    assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
+    assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)
 
 
 def test_tasks_follow_the_persons_own_sight_and_grant():
@@ -201,3 +205,116 @@ def test_each_call_is_on_record_without_its_words_and_a_crash_says_nothing(monke
         raise RuntimeError("secret internals")
     monkeypatch.setitem(T._RUN, "whoami", boom)
     assert _tool(hdr, "whoami") == (True, "Nexus could not answer that just now")
+
+
+# -- Underwriting (Neil, 12/09/2026): the grant is the door, and the one write files a DRAFT --
+
+UW_READING = {
+    "summary": "A 61,000 square foot facility in Reno.", "files": ["Maple OM.pdf"],
+    "facts": [{"key": "price", "value": 7_900_000, "source": "Maple OM.pdf p. 2"},
+              {"key": "capRate", "value": 6.1, "source": "Maple OM.pdf p. 2"}],
+    "units": [{"label": "10x10 Climate", "count": 120, "sf": 100, "occupied": 104, "rate": 165, "source": "Maple OM.pdf p. 6"}],
+}
+
+
+def _uw_deal(name="Maple Street Storage"):
+    model = {"purchase": {"price": 8_000_000}, "inPlace": {"brokerNoi": 580_000},
+             "components": [{"name": "Storage", "units": [{"label": "10x10", "count": 100, "sf": 100, "streetRate": 150},
+                                                          {"label": "10x20", "count": 40, "sf": 200, "phaseId": "ph1"}]}]}
+    _add(m.UwDeal(id="d1", name=name, kind="acquisition", status="screening", city="Reno", state="NV",
+                  base_scenario_id="s1", deleted_at="", updated_at="2026-12-01T00:00:00"),
+         m.UwScenario(id="s1", deal_id="d1", name="Base Case", model=model, results={"verdict": "pursue", "price": 8_000_000}),
+         m.UwDeal(id="d2", name="In the Trash", kind="acquisition", status="passed", deleted_at="2026-12-02T00:00:00"))
+
+
+def test_underwriting_is_behind_its_own_grant():
+    _uw_deal()
+    hdr = _hdr()                                   # Ana: a Tasks grant, no Underwriting
+    for name, args in (("underwriting_deals", {}), ("underwriting_deal", {"id": "d1"}), ("underwriting_packages", {}),
+                       ("underwriting_reading_format", {}), ("underwriting_file_reading", {"reading": UW_READING}),
+                       ("underwriting_package_file", {"package_id": "x", "file_id": "y"})):
+        failed, text = _tool(hdr, name, **args)
+        assert failed and "does not include Underwriting" in text and "Maple" not in text, name
+    with database.SessionLocal() as db:
+        assert db.query(m.UwPackage).count() == 0 and db.query(m.UwReading).count() == 0
+
+
+def test_underwriting_reads_what_the_deal_holds():
+    _uw_deal()
+    GRANTS[ANA] = {"underwriting": 1}
+    hdr = _hdr()
+    failed, got = _tool(hdr, "underwriting_deals", query="reno")
+    assert not failed and [d["name"] for d in got["deals"]] == ["Maple Street Storage"]      # never one in the Trash
+    assert got["deals"][0]["headline"] == {"verdict": "pursue", "price": 8_000_000}
+    assert _tool(hdr, "underwriting_deals")[1]["deals"][0]["id"] == "d1"
+    failed, deal = _tool(hdr, "underwriting_deal", id="d1")
+    assert not failed and deal["purchasePrice"] == 8_000_000 and deal["asPresented"] == {"brokerNoi": 580_000}
+    assert [u["label"] for u in deal["unitMix"]] == ["10x10"]                               # what exists, not what a phase builds
+    assert _tool(hdr, "underwriting_deal", id="d2") == (True, "Deal not found")
+    fmt = _tool(hdr, "underwriting_reading_format")[1]
+    assert "price" in fmt["facts"]["keys"] and "never a guess" in fmt["about"]
+
+
+def test_a_viewer_cannot_file_and_an_editor_files_only_a_draft():
+    _uw_deal()
+    GRANTS[ANA], GRANTS[BO] = {"underwriting": 1}, {"underwriting": 2}
+    failed, text = _tool(_hdr(ANA), "underwriting_file_reading", reading=UW_READING, deal_id="d1")
+    assert failed and "takes Editor" in text
+    hdr = _hdr(BO)
+    failed, got = _tool(hdr, "underwriting_file_reading", reading=UW_READING, deal_id="d1", sender="Avery Brokerage")
+    assert not failed and got["filed"] and got["state"] == "draft" and not got["already_filed"]
+    assert got["where"] == "Finance > Underwriting > Maple Street Storage > Received"
+    assert got["kept_counts"]["facts"] == 1 and any("capRate" in x for x in got["left_out"])
+    # Sent again (a client that retried): the same reading, on the package it made.
+    failed, again = _tool(hdr, "underwriting_file_reading", reading=UW_READING, package_id=got["package_id"])
+    assert not failed and again["already_filed"] and again["reading_id"] == got["reading_id"]
+    with database.SessionLocal() as db:
+        pk, rd = db.query(m.UwPackage).one(), db.query(m.UwReading).one()
+        assert (pk.deal_id, pk.name, pk.sender, pk.created_by) == ("d1", "Maple OM", "Avery Brokerage", BO)
+        assert (rd.source, rd.reader, rd.status, rd.kept) == ("assistant", BO, "draft", {})
+        # The deal is exactly as it was: a draft changes no model, no rev, no market study.
+        deal, sc = db.get(m.UwDeal, "d1"), db.get(m.UwScenario, "s1")
+        assert sc.model["purchase"]["price"] == 8_000_000 and (deal.market or {}) == {} and (deal.market_rev or 0) == 0
+        audit = db.query(m.AuditLog).filter(m.AuditLog.action == "nexus_mcp_underwriting_file_reading").all()
+        assert len(audit) == 3 and all("7900000" not in (a.details or "") for a in audit)
+    # With no deal it waits; a reading with nothing usable, or one that is not an object, is refused in words.
+    failed, waiting = _tool(hdr, "underwriting_file_reading", reading={**UW_READING, "summary": "Another one."})
+    assert not failed and waiting["where"] == "Finance > Underwriting > Deals > Packages Received"
+    assert [p["id"] for p in _tool(hdr, "underwriting_packages")[1]["packages"]] == [waiting["package_id"]]
+    failed, text = _tool(hdr, "underwriting_file_reading", reading={"facts": [{"key": "nope", "value": 1}]})
+    assert failed and "Nothing in that reading could be used" in text
+    assert _tool(hdr, "underwriting_file_reading", reading="price is 7.9m")[0]
+    assert _tool(hdr, "underwriting_file_reading", reading=UW_READING, deal_id="d2") == (True, "Deal not found")
+    with database.SessionLocal() as db:
+        assert db.query(m.UwPackage).count() == 2                                            # the refused ones left nothing
+
+
+def test_a_package_file_is_read_in_parts_and_a_scan_as_a_picture(monkeypatch):
+    from routers import underwriting_packages as P
+    _uw_deal()
+    GRANTS[ANA] = {"underwriting": 1}
+    _add(m.UwPackage(id="p1", deal_id="d1", name="Maple", removed_at="", created_at="2026-12-03T00:00:00", files=[
+        {"id": "f1", "name": "Rent Roll.csv", "url": "data:text/csv,x"}, {"id": "f2", "name": "site.png", "url": "data:x,y"}]))
+    rows = "Unit,Size,Rent\n" + "".join(f"{n},10x10,95\n" for n in range(101, 1400))
+    from PIL import Image
+    import io
+    png = io.BytesIO()
+    Image.new("RGB", (400, 300), "white").save(png, format="PNG")
+    monkeypatch.setattr(P, "_fetch", lambda url: rows.encode() if "csv" in url else png.getvalue())
+    P._text_cache.clear()
+    hdr = _hdr()
+    deal = _tool(hdr, "underwriting_deal", id="d1")[1]
+    assert [f["name"] for f in deal["packages"][0]["files"]] == ["Rent Roll.csv", "site.png"]
+    assert "url" not in json.dumps(deal)                                                    # a link never leaves through here
+    failed, part = _tool(hdr, "underwriting_package_file", package_id="p1", file_id="f1")
+    assert not failed and part["kind"] == "sheet" and "row 2: 101 | 10x10 | 95" in part["text"] and part["next_offset"]
+    more = _tool(hdr, "underwriting_package_file", package_id="p1", file_id="f1", offset=part["next_offset"])[1]
+    assert more["text"] and more["text"] != part["text"]
+    failed, scan = _tool(hdr, "underwriting_package_file", package_id="p1", file_id="f2")
+    assert not failed and scan["text"] == "" and "page=1" in scan["note"]
+    out = _rpc(hdr, "tools/call", {"name": "underwriting_package_file",
+                                   "arguments": {"package_id": "p1", "file_id": "f2", "page": 1}}).json()["result"]
+    assert not out["isError"] and [c["type"] for c in out["content"]] == ["text", "image"]
+    assert out["content"][1]["mimeType"] == "image/jpeg" and out["content"][1]["data"]
+    assert _tool(hdr, "underwriting_package_file", package_id="p1", file_id="nope") == (True, "File not found")
+    assert _tool(hdr, "underwriting_package_file", package_id="gone", file_id="f1") == (True, "Package not found")

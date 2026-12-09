@@ -4,7 +4,7 @@
 // hairlines, no tiles, no pills). "+ New" starts a deal from a starter or a
 // playbook. The figures are the base scenario's, kept at its last save.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Briefcase, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Briefcase, Inbox, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import { ModuleActions } from '../components/ModuleTabs';
 import NewButton from '../components/NewButton';
@@ -14,6 +14,7 @@ import HoldButton from '../ui/HoldButton';
 import { FS } from '../lib/typeScale';
 import { DEAL_KINDS, DEAL_STATUSES, statusLabel } from './engine/defaults';
 import NewDealSheet from './NewDealSheet';
+import InboxSheet from './intake/InboxSheet';
 import { MenuButton } from './ui';
 import { BODY, ERR, HINT, NUMS, count, day, money, mult, pct, plural, problemOf, verdictTone, verdictWords } from './lib';
 
@@ -104,8 +105,12 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
   const [err, setErr] = useState('');
   const [queue, setQueue] = useState('open');
   const [q, setQ] = useState('');
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(false);       // false | true | { pkg, start } (a deal started from a package received)
   const [trash, setTrash] = useState(false);
+  const [inbox, setInbox] = useState(false);
+  const [waiting, setWaiting] = useState(0);         // packages received that are on no deal yet
+  const loadWaiting = useCallback(() => api.uwPackages('').then((d) => setWaiting((d.packages || []).length)).catch(() => { /* the line is simply not drawn */ }), []);
+  useEffect(() => { loadWaiting(); }, [loadWaiting]);
 
   const load = useCallback(() => api.uwDeals()
     .then((d) => { setDeals(d.deals); setErr(''); })
@@ -126,14 +131,24 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
         <MenuButton iconOnly ariaLabel="More" items={[{ key: 'trash', label: 'Trash', hint: 'Deals moved out of the list', Icon: Trash2, onPick: () => setTrash(true) }]} />
         {me.canEdit && (
           <NewButton testId="uw-new" title="Start a deal"
-            items={[{ key: 'deal', label: 'Deal', hint: 'An acquisition, a build or a change to a property', Icon: Briefcase }]}
-            onPick={() => setAdding(true)} />
+            items={[
+              { key: 'deal', label: 'Deal', hint: 'An acquisition, a build or a change to a property', Icon: Briefcase },
+              { key: 'package', label: 'From a Package Received...', hint: 'Add what a broker sent and start the deal from it', Icon: Inbox },
+            ]}
+            onPick={(key) => (key === 'package' ? setInbox(true) : setAdding(true))} />
         )}
       </ModuleActions>
 
       {err ? <div style={ERR}>{err}</div> : !deals ? <LoadingState label="Loading deals" /> : (
         <>
-          <div style={{ ...BODY, fontSize: FS.read, margin: '4px 0 12px' }}>{sentence(rows)}</div>
+          <div style={{ ...BODY, fontSize: FS.read, margin: '4px 0 12px' }}>
+            {sentence(rows)}
+            {waiting > 0 && (
+              <>{' '}<button type="button" className="uw-link" onClick={() => setInbox(true)} data-testid="uw-waiting">
+                {plural(waiting, 'package')} received {waiting === 1 ? 'is' : 'are'} not on a deal yet.
+              </button></>
+            )}
+          </div>
           {rows.length > 0 && (
             <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
               <div style={{ flex: 1, minWidth: 260 }}>
@@ -169,7 +184,20 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
 
       {adding && (
         <NewDealSheet me={me} onClose={() => setAdding(false)} toastErr={toastErr}
-          onCreated={(deal) => { setAdding(false); toastOk?.(`${deal.name} started`); onOpen(deal.id); }} />
+          start={adding.start || null} startWords={adding.pkg ? `Starting from the package "${adding.pkg.name}". Check what it filled in below; its figures wait on the deal's Received tab for you to go through.` : ''}
+          onCreated={async (deal) => {
+            const pkg = adding.pkg;
+            setAdding(false);
+            if (!pkg) { toastOk?.(`${deal.name} started`); onOpen(deal.id); return; }
+            try { await api.uwPatchPackage(pkg.id, { dealId: deal.id }); toastOk?.(`${deal.name} started. Go through what was read from the package.`); }
+            catch (e) { toastErr?.(problemOf(e, 'The deal started, but the package could not be moved to it.')); }
+            onOpen(deal.id, 'received');
+          }} />
+      )}
+      {inbox && (
+        <InboxSheet me={me} deals={rows.filter((d) => OPEN.includes(d.status))} toastOk={toastOk} toastErr={toastErr}
+          onClose={() => { setInbox(false); loadWaiting(); }} onChanged={loadWaiting} onOpenDeal={onOpen}
+          onStartDeal={(pkg, start) => { setInbox(false); setAdding({ pkg, start }); }} />
       )}
       {trash && <TrashSheet me={me} onClose={() => setTrash(false)} onChanged={load} toastErr={toastErr} />}
     </div>

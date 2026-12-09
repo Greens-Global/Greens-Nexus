@@ -11318,3 +11318,46 @@ class UwActivity(Base):
     by      = Column(String, default="")
     action  = Column(String, default="")
     detail  = Column(String, default="")
+
+
+class UwPackage(Base):
+    """Underwriting: a package RECEIVED from a seller or broker (Neil,
+    12/09/2026, routers/underwriting_packages.py) - an offering memorandum, a
+    rent roll, a trailing twelve months. `deal_id` '' = received and not on a
+    deal yet. `files` is a list of {id, name, url, size, type, addedBy,
+    addedAt}; the bytes are in the private `task-files` bucket under
+    `underwriting/`. Removed = `removed_at`, never a deleted row. New table:
+    RLS on dev and prod (the Postgres migration list carries the line)."""
+    __tablename__ = "uw_packages"
+    id         = Column(String, primary_key=True)
+    deal_id    = Column(String, default="", index=True)
+    name       = Column(String, default="")
+    sender     = Column(String, default="")              # who sent it, as typed
+    note       = Column(Text, default="")
+    files      = Column(JSON, default=list)
+    created_by = Column(String, default="", index=True)
+    created_at = Column(String, default="")
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")
+    removed_at = Column(String, default="", index=True)  # '' = live
+    removed_by = Column(String, default="")
+
+
+class UwReading(Base):
+    """What was read out of a package, in the one reading format
+    (underwriting_reading.clean). `source`: rules | assistant | nexus_ai.
+    `status`: draft | kept | set_aside - a reading is a DRAFT until a person
+    goes through it; `kept` records what they ticked. It never changes a
+    model by itself. `digest` makes the same reading filed twice one row."""
+    __tablename__ = "uw_readings"
+    id         = Column(String, primary_key=True)
+    package_id = Column(String, default="", index=True)
+    source     = Column(String, default="rules")
+    reader     = Column(String, default="")              # the person whose browser or assistant read it
+    data       = Column(JSON, default=dict)
+    digest     = Column(String, default="", index=True)
+    status     = Column(String, default="draft", index=True)
+    kept       = Column(JSON, default=dict)
+    decided_by = Column(String, default="")
+    decided_at = Column(String, default="")
+    created_at = Column(String, default="")

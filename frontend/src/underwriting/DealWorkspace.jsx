@@ -2,9 +2,9 @@
 // Expenses, Market, Build, Capital, Returns, Logic, Scenarios, Package); the page is
 // the deal's name, the scenario on screen, and two columns - what you change
 // on the left, what it comes to on the right. Every change saves by itself.
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  ClipboardList, Copy, FileText, GitBranch, Hammer, Landmark, LineChart, MapPin, Receipt, Redo2, SlidersHorizontal, Trash2, TrendingUp, Undo2, Layers,
+  ClipboardList, Copy, FileText, GitBranch, Hammer, Inbox, Landmark, LineChart, MapPin, Receipt, Redo2, SlidersHorizontal, Trash2, TrendingUp, Undo2, Layers,
 } from 'lucide-react';
 import { api } from '../api';
 import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
@@ -26,11 +26,13 @@ import ReturnsTab from './tabs/ReturnsTab';
 import LogicTab from './tabs/LogicTab';
 import ScenariosTab from './tabs/ScenariosTab';
 import PackageTab from './tabs/PackageTab';
+import ReceivedTab from './tabs/ReceivedTab';
 import { MenuButton, Pick } from './ui';
 import { ERR, HINT, TONE, problemOf, verdictWords } from './lib';
 
 const TABS = [
   { key: 'summary', label: 'Summary', Icon: ClipboardList },
+  { key: 'received', label: 'Received', Icon: Inbox },
   { key: 'income', label: 'Income', Icon: TrendingUp },
   { key: 'expenses', label: 'Expenses', Icon: Receipt },
   { key: 'market', label: 'Market', Icon: MapPin },
@@ -41,8 +43,8 @@ const TABS = [
   { key: 'scenarios', label: 'Scenarios', Icon: GitBranch },
   { key: 'package', label: 'Package', Icon: FileText },
 ];
-const WIDE = new Set(['market', 'returns', 'scenarios', 'package']);     // tabs that take the whole width (Market: a column a size tracked)
-const VIEWS = { summary: SummaryTab, income: IncomeTab, expenses: ExpensesTab, market: MarketTab, build: BuildTab, capital: CapitalTab, returns: ReturnsTab, logic: LogicTab, scenarios: ScenariosTab, package: PackageTab };
+const WIDE = new Set(['received', 'market', 'returns', 'scenarios', 'package']);     // tabs that take the whole width (Market: a column a size tracked)
+const VIEWS = { summary: SummaryTab, received: ReceivedTab, income: IncomeTab, expenses: ExpensesTab, market: MarketTab, build: BuildTab, capital: CapitalTab, returns: ReturnsTab, logic: LogicTab, scenarios: ScenariosTab, package: PackageTab };
 
 function SaveWords({ save, canEdit, onRetry, onKeepMine, onTakeTheirs }) {
   const base = { fontSize: FS.label, color: 'var(--muted)', whiteSpace: 'nowrap' };
@@ -84,6 +86,10 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
   const d = useDeal(dealId, { canEdit });
   const { deal, model, result } = d;
   const active = TABS.some((t) => t.key === tab) ? tab : 'summary';
+  // Readings waiting to be gone through: a plain number after Received, from the deal's own read and then the tab itself.
+  const [received, setReceived] = useState(null);
+  const drafts = (received || deal?.received)?.drafts || 0;
+  const tabs = useMemo(() => TABS.map((t) => (t.key === 'received' && drafts ? { ...t, count: drafts } : t)), [drafts]);
   useTrailCrumbs([{ label: 'Deals', onClick: onClose }]);
 
   // Ctrl+Z / Ctrl+Shift+Z outside a text box walk the model's own history.
@@ -124,18 +130,18 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
     deal, model, result, update: d.update, replace: d.replace, canEdit, me, toastOk, toastErr, onTab,
     market: d.market, updateMarket: d.updateMarket,
     scenarios: d.scenarios, activity: d.activity, patchDeal: d.patchDeal, addScenario: d.addScenario, switchTo: d.switchTo,
-    saveScenarioMeta: d.saveScenarioMeta, makeBase: d.makeBase, removeScenario: d.removeScenario, reload: d.reload,
+    saveScenarioMeta: d.saveScenarioMeta, makeBase: d.makeBase, removeScenario: d.removeScenario, reload: d.reload, onReceived: setReceived,
   }), [deal, model, result, d.update, d.replace, canEdit, me, toastOk, toastErr, onTab, d.market, d.updateMarket, d.scenarios, d.activity, d.patchDeal, d.addScenario, d.switchTo, d.saveScenarioMeta, d.makeBase, d.removeScenario, d.reload]);
 
   if (d.error) {
     return (
       <div>
-        <ModuleTabs tabs={TABS} active={active} onChange={onTab} overflow />
+        <ModuleTabs tabs={tabs} active={active} onChange={onTab} overflow />
         <div style={{ ...ERR, padding: '24px 4px' }}>{d.error} <button type="button" className="uw-link" onClick={onClose}>Back to Deals</button></div>
       </div>
     );
   }
-  if (!deal || !model || !result) return <div><ModuleTabs tabs={TABS} active={active} onChange={onTab} overflow /><LoadingState label="Opening the deal" /></div>;
+  if (!deal || !model || !result) return <div><ModuleTabs tabs={tabs} active={active} onChange={onTab} overflow /><LoadingState label="Opening the deal" /></div>;
 
   const View = VIEWS[active];
   const kind = DEAL_KINDS.find((k) => k.key === deal.kind)?.label || '';
@@ -145,7 +151,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
 
   return (
     <div data-testid="uw-deal">
-      <ModuleTabs tabs={TABS} active={active} onChange={onTab} overflow />
+      <ModuleTabs tabs={tabs} active={active} onChange={onTab} overflow />
       <ModuleActions>
         <button type="button" className="uw-icon-btn" onClick={d.undo} disabled={!d.canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" style={{ opacity: d.canUndo ? 1 : 0.35 }}><Undo2 size={16} aria-hidden="true" /></button>
         <button type="button" className="uw-icon-btn" onClick={d.redo} disabled={!d.canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" style={{ opacity: d.canRedo ? 1 : 0.35 }}><Redo2 size={16} aria-hidden="true" /></button>

@@ -15,12 +15,18 @@ const uwLibrary = vi.fn();
 const uwSaveScenario = vi.fn();
 const uwSaveMarket = vi.fn();
 const uwAiMemo = vi.fn();
+const uwPackages = vi.fn();
+const uwDecideReading = vi.fn();
+const uwAddPackage = vi.fn();
+const nexusMcpTokens = vi.fn();
 vi.mock('../api', () => ({ api: {
   uwMe: (...a) => uwMe(...a), uwDeals: (...a) => uwDeals(...a), uwDeal: (...a) => uwDeal(...a),
   uwLibrary: (...a) => uwLibrary(...a), uwSaveScenario: (...a) => uwSaveScenario(...a),
   uwTrash: () => Promise.resolve({ deals: [] }),
   uwSaveMarket: (...a) => uwSaveMarket(...a), uwAiMemo: (...a) => uwAiMemo(...a),
   uwOpsFacilities: () => Promise.resolve({ facilities: [] }),
+  uwPackages: (...a) => uwPackages(...a), uwDecideReading: (...a) => uwDecideReading(...a), uwAddPackage: (...a) => uwAddPackage(...a),
+  nexusMcpTokens: (...a) => nexusMcpTokens(...a),
 } }));
 vi.mock('../components/ModuleTabs', () => ({
   default: ({ tabs, active, onChange }) => (
@@ -58,6 +64,29 @@ const ITEMS = [
   { id: 'l2', kind: 'unit_mix', name: 'Sun Belt Drive-Up Mix', description: '', shared: false, isDefault: false, mine: true, data: { component: MODEL.components[0] }, createdByName: 'Jordan Avery', updatedAt: '2026-12-08T18:30:00Z' },
 ];
 
+// A package a broker sent, read by rules: a draft waiting to be gone through.
+const READING = {
+  id: 'r1', packageId: 'p1', source: 'rules', reader: 'jordan@example.com', readerName: 'Jordan Avery', status: 'draft', kept: {}, createdAt: '2026-12-09T17:00:00Z',
+  data: {
+    summary: 'Read by rules from 2 files: a rent roll and a trailing twelve months.', files: ['Rent Roll.xlsx', 'T12.xlsx'],
+    facts: [
+      { key: 'price', value: 6100000, source: 'OM.pdf p. 2', quote: 'Asking Price: $6,100,000' },
+      { key: 't12Revenue', value: 742000, source: 'T12.xlsx > T-12 N9' },
+      { key: 'brokerNoi', value: 455000, source: 'T12.xlsx > T-12 N31' },
+    ],
+    units: [{ label: '10x10 Drive-Up', count: 120, sf: 100, occupied: 109, rate: 118, streetRate: 129, source: 'Rent Roll.xlsx > Units rows 2-121' }],
+    income: [{ label: 'Rental Income', amount: 700000, source: 'T12.xlsx > T-12 N5' }], expenses: [{ label: 'Property Tax', amount: 61000, source: 'T12.xlsx > T-12 N14' }],
+    competitors: [], notes: [{ text: 'The rent roll shows 11 units at no rent.', source: 'Rent Roll.xlsx' }],
+  },
+};
+const PACKAGE = {
+  id: 'p1', dealId: 'd1', name: 'Maple Street Offering', sender: 'Harbor Brokerage', note: '', createdAt: '2026-12-09T17:00:00Z', createdByName: 'Jordan Avery',
+  files: [{ id: 'f1', name: 'Rent Roll.xlsx', url: 'https://x.example/files/view?u=1', size: 48000 }, { id: 'f2', name: 'T12.xlsx', url: 'https://x.example/files/view?u=2', size: 31000 }],
+  readings: [READING],
+};
+
+const uwNexusCalls = () => nexusMcpTokens.mock.calls.length;
+
 function Shell({ start = 'uw-deals' }) {
   const [sub, setSub] = (Shell.useState)(start);
   return <Underwriting activeSub={sub} onSubChange={setSub} />;
@@ -72,6 +101,8 @@ beforeEach(() => {
   uwLibrary.mockResolvedValue({ items: ITEMS });
   uwSaveScenario.mockResolvedValue({ scenario: { id: 's1', rev: 6 } });
   uwSaveMarket.mockResolvedValue({ marketRev: 3 });
+  uwPackages.mockResolvedValue({ packages: [] });
+  nexusMcpTokens.mockResolvedValue({ enabled: false, tokens: [] });
 });
 
 describe('Underwriting', () => {
@@ -97,7 +128,7 @@ describe('Underwriting', () => {
   it('draws every tab of an open deal', async () => {
     const { container } = render(<Shell start="d:d1:summary" />);
     await waitFor(() => expect(container.querySelector('.uw-work')).toBeTruthy());
-    for (const name of ['Summary', 'Income', 'Expenses', 'Market', 'Build', 'Capital', 'Returns', 'Logic', 'Scenarios', 'Package']) {
+    for (const name of ['Summary', 'Received', 'Income', 'Expenses', 'Market', 'Build', 'Capital', 'Returns', 'Logic', 'Scenarios', 'Package']) {
       fireEvent.click(screen.getByRole('tab', { name }));
       await waitFor(() => expect(screen.getByRole('tab', { name }).getAttribute('aria-selected')).toBe('true'));
       // Returns, Scenarios and Package take the whole width; the rest sit beside the results.
@@ -123,6 +154,57 @@ describe('Underwriting', () => {
     const { container } = render(<Shell start="d:d1:market" />);
     await waitFor(() => expect(container.querySelector('[data-testid="uw-market"]')).toBeTruthy());
     expect(screen.getByRole('button', { name: 'Add a Competitor' })).toBeTruthy();
+  });
+
+  it('Received: a package, what was read out of it, and nothing kept until it is ticked', async () => {
+    uwPackages.mockImplementation((dealId) => Promise.resolve({ packages: dealId === 'd1' ? [PACKAGE] : [] }));
+    uwDecideReading.mockImplementation((id, status, kept) => Promise.resolve({ reading: { ...READING, status, kept, decidedByName: 'Jordan Avery', decidedAt: '2026-12-09T17:05:00Z' } }));
+    const { container } = render(<Shell start="d:d1:received" />);
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-package"]')).toBeTruthy());
+    const tab = container.querySelector('[data-testid="uw-received"]');
+    expect(container.querySelector('[data-testid="uw-received-words"]').textContent).toBe('1 package received. 1 reading is waiting for you to go through.');
+    for (const word of ['Maple Street Offering', 'From Harbor Brokerage', 'Rent Roll.xlsx', 'Read by Rules', 'Waiting for you to go through it', 'As Presented Beside Ours', '$742,000', 'Read With Your Own Assistant', 'underwriting_file_reading', 'or press Ctrl+V']) expect(tab.textContent, word).toContain(word);
+    expect(tab.textContent).toMatch(/Reading a package with Nexus AI is not connected yet/);
+    expect(tab.textContent).not.toMatch(/\u2014/);
+    // Opening the tab reads; it keeps nothing.
+    expect(uwDecideReading).not.toHaveBeenCalled();
+    expect(uwSaveScenario).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    const sheet = await screen.findByTestId('uw-reading-review');
+    for (const word of ['Asking Price', '$6,100,000', 'OM.pdf p. 2', 'T12.xlsx > T-12 N9', '10x10 Drive-Up', 'The rent roll shows 11 units at no rent.']) expect(sheet.textContent, word).toContain(word);
+    // The seller's lines are shown and have no tick: they never become our expenses.
+    expect(sheet.textContent).toContain('Property Tax');
+    fireEvent.click(screen.getByTestId('uw-read-keep'));
+    await waitFor(() => expect(uwDecideReading).toHaveBeenCalled());
+    const [id, status, kept] = uwDecideReading.mock.calls[0];
+    expect([id, status]).toEqual(['r1', 'kept']);
+    expect(kept.facts).toEqual(['t12Revenue', 'brokerNoi']);        // our own price is never ticked to be replaced
+    expect(kept.units).toBe(true);
+  });
+
+  it('Received for a viewer: everything can be read, nothing can be added or kept', async () => {
+    uwMe.mockResolvedValue({ level: 'viewer', canEdit: false, canFull: false, name: 'Sam Lee', email: 'sam@example.com' });
+    uwPackages.mockResolvedValue({ packages: [PACKAGE] });
+    const { container } = render(<Shell start="d:d1:received" />);
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-package"]')).toBeTruthy());
+    expect(container.querySelector('[data-testid="uw-add-package"]')).toBeNull();
+    expect(container.querySelector('[data-testid="uw-assistant-help"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await screen.findByTestId('uw-reading-review');
+    expect(screen.queryByTestId('uw-read-keep')).toBeNull();
+    expect(uwNexusCalls()).toBe(0);
+  });
+
+  it('Deals says when packages received are not on a deal yet, and lists them', async () => {
+    uwPackages.mockResolvedValue({ packages: [{ ...PACKAGE, dealId: '' }] });
+    render(<Shell />);
+    const line = await screen.findByTestId('uw-waiting');
+    expect(line.textContent).toBe('1 package received is not on a deal yet.');
+    fireEvent.click(line);
+    const box = await screen.findByTestId('uw-inbox');
+    expect(box.textContent).toContain('Maple Street Offering');
+    expect(screen.getByRole('button', { name: 'Start a Deal From It' })).toBeTruthy();
   });
 
   it('AI stays dormant until Nexus AI is on: a quiet line, never a button, never a call', async () => {

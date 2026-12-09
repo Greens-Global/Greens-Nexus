@@ -105,6 +105,10 @@ export function activityWords(a) {
     case 'trashed': return 'moved it to the Trash';
     case 'restored': return 'brought it back from the Trash';
     case 'market_updated': return `updated the market study (${a.detail})`;
+    case 'package_added': return `added the package "${a.detail}"`;
+    case 'package_moved': return `took the package "${a.detail}" off this deal`;
+    case 'package_removed': return `removed the package "${a.detail}"`;
+    case 'reading_kept': return `kept ${a.detail || 'figures'} from a package reading`;
     default: return a.action;
   }
 }

@@ -2559,8 +2559,31 @@ carry, with construction and phase planning.
   - keep the two in step): pieces of a MODEL are extracted and applied by
   `extract` / `applyItem`; a kind marked `market` (Competitor Sets) is the
   study's and goes through `toCompSet` / `mergeCompetitors` instead.
-- Four tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`) need
-  RLS on dev and prod at release.
+- **Packages received (Neil, 12/09/2026: "upload packages received and it
+  should strip the data ... I'd like to use my tokens on that and build that
+  into the mcp"; "Token route is good").** A package (`uw_packages`: the files
+  a broker or seller sent, in the private `task-files` bucket under
+  `underwriting/`) sits on a deal's Received tab or waits on no deal (Deals).
+  What is read out of one is a READING (`uw_readings`) in ONE format
+  (`underwriting_reading.py clean`, `engine/reading.js`), every figure with
+  its source (file and page, or sheet and cell), whoever read it: `rules` in
+  the browser (`intake/sheetReader.js`, `intake/pdfReader.js` - no AI, no
+  tokens, nothing uploaded to read), a person's own `assistant` through the
+  Nexus MCP (their tokens; Nexus calls nobody), or `nexus_ai` (dormant behind
+  the ONE switch, through `underwriting_ai`). **A reading is a DRAFT: filing
+  one changes no deal, model or market study** - a person goes through it
+  (`intake/ReadingReview.jsx`) and keeps what they tick, one undoable change.
+  The seller's figures go only where the model keeps what was PRESENTED
+  (`inPlace`, `tax.currentTax`); the seller's income and expense lines are
+  never put into our expenses; our own price and the deal's name and place
+  are never ticked to be replaced. `underwriting_file_reading` is the Nexus
+  MCP's ONE writing tool and all it writes is a draft (Editor; `docs/
+  Nexus-MCP.md`) - never widen it, never hand a file link out through the
+  MCP (text in parts, a scan's page as a picture), never add a reader that
+  saves without a person. A new fact = one row in `underwriting_reading.FACTS`
+  and one in `reading.js FACT_DEFS`.
+- Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
+  `uw_packages`, `uw_readings`) need RLS on dev and prod at release.
 
 ## Gotchas
 

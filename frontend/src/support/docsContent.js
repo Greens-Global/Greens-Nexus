@@ -2079,6 +2079,16 @@ export const DOCS = [
         ],
       },
       {
+        title: 'Read a Package Received',
+        steps: [
+          'Open the deal and click the Received tab. With no deal yet, click New on Deals and pick From a Package Received.',
+          'Click Add a Package and choose what the broker or seller sent - the memorandum, the rent roll, the trailing twelve months. You can also drop the files on the page or press Ctrl+V.',
+          'What Was Read opens: each figure beside what the deal holds now, with the page or cell it came from.',
+          'Tick what to keep and click Keep the Ticked Ones. Undo brings the model back as it was.',
+          'For a scan or a long memorandum, copy the words under Read With Your Own Assistant and give them to your own Claude. What it reads arrives here as a draft for you to go through.',
+        ],
+      },
+      {
         title: 'Track the Competitors',
         steps: [
           'Open the deal and click the Market tab.',
@@ -2107,6 +2117,7 @@ export const DOCS = [
     features: [
       { name: 'Deals', desc: 'Every deal with its stage, price and where it stands against the rules. Compare puts deals side by side.' },
       { name: 'Summary', desc: 'The deal in a few sentences, the purchase, what the seller presented beside our own Year 1, the thesis and the open questions.' },
+      { name: 'Received', desc: 'The packages a seller or broker sent, the files kept with the deal, and what was read out of each. Nothing read goes into the deal until you tick it, and the seller\'s figures stay beside ours.' },
       { name: 'Income and Expenses', desc: 'Unit mixes and leases with lease-up and rent growth; operating lines, the management fee and property tax with reassessment on sale.' },
       { name: 'Market', desc: 'Competitors, their rate surveys over time, what is planned or being built nearby and the trade area. It compares the market with the rates in the model and counts the storage the area has a person.' },
       { name: 'Build', desc: 'Phases with their budgets, when each starts and how long it takes.' },
@@ -2121,6 +2132,7 @@ export const DOCS = [
     tips: [
       'A Viewer can change any number to see what it does. Nothing a Viewer changes is saved.',
       'The market study belongs to the deal, so every scenario reads the same competitors.',
+      'Spreadsheets and PDFs with real text are read by rules, with no AI. A scan is read by your own assistant.',
       'A rule can test the market too: Our Rents vs. Competitors, Storage Sq Ft per Person, Competitor Occupancy and New Supply Coming are on Logic.',
       'It is a screening model for our own decisions, not an appraisal or investment advice.',
     ],

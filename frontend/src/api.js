@@ -4240,3 +4240,14 @@ const _uwAi = (path, body) => req(_uw(`/ai/${path}`), { method: 'POST', body: JS
 api.uwAiMemo = (facts) => _uwAi('memo', { facts });
 api.uwAiCompetitors = (text) => _uwAi('competitors', { text });
 api.uwAiOffering = (text) => _uwAi('offering', { text });
+// Packages received and what was read out of them (12/09/2026, routers/underwriting_packages.py).
+// A reading is a draft: filing one changes nothing in a deal.
+api.uwPackages = (dealId = '') => req(_uw(`/packages${dealId ? `?deal_id=${encodeURIComponent(dealId)}` : ''}`));
+api.uwAddPackage = (data) => _uwSend('POST', '/packages', data);
+api.uwPatchPackage = (id, data) => _uwSend('PATCH', `/packages/${encodeURIComponent(id)}`, data);
+api.uwAddPackageFiles = (id, files) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/files`, { files });
+api.uwRemovePackage = (id) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/remove`);
+api.uwRestorePackage = (id) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/restore`);
+api.uwAddReading = (packageId, source, data) => _uwSend('POST', `/packages/${encodeURIComponent(packageId)}/readings`, { source, data });
+api.uwDecideReading = (id, status, kept = {}) => _uwSend('POST', `/readings/${encodeURIComponent(id)}/decide`, { status, kept });
+api.uwAiReading = (text, files) => _uwAi('reading', { text, files });

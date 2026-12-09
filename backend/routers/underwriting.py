@@ -245,6 +245,15 @@ def create_deal(body: DealIn, user: dict = Depends(can_edit), db: Session = Depe
     return {"deal": _deal_out(deal, names, sc.results, 1), "scenarios": [_scenario_out(sc, names)]}
 
 
+def received_counts(db: Session, deal_id: str) -> dict:
+    """How many packages the deal has received and how many readings wait to be gone
+    through (routers/underwriting_packages.py) - one statement."""
+    rows = (db.query(models.UwPackage.id, models.UwReading.status)
+            .outerjoin(models.UwReading, models.UwReading.package_id == models.UwPackage.id)
+            .filter(models.UwPackage.deal_id == deal_id, models.UwPackage.removed_at == "").all())
+    return {"packages": len({pid for pid, _ in rows}), "drafts": sum(1 for _, st in rows if st == "draft")}
+
+
 @router.get("/deals/{deal_id}")
 def get_deal(deal_id: str, user: dict = Depends(can_read), db: Session = Depends(get_db)):
     d = _deal_or_404(db, deal_id, trashed=None)
@@ -258,6 +267,7 @@ def get_deal(deal_id: str, user: dict = Depends(can_read), db: Session = Depends
         "deal": _deal_out(d, names, (base.results if base else {}) or {}, len(scs)),
         "scenarios": [_scenario_out(s, names) for s in scs],
         "market": d.market or {}, "marketRev": d.market_rev or 0,
+        "received": received_counts(db, d.id),
         "activity": [{"id": a.id, "at": a.at, "by": a.by, "byName": _who(names, a.by), "action": a.action,
                       "detail": a.detail} for a in trail],
     }

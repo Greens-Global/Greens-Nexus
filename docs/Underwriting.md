@@ -53,6 +53,7 @@ Nothing here calls Intacct, and nothing writes to another module.
 | Tab | What it holds |
 | --- | --- |
 | Summary | The deal in a few sentences, the chart, the purchase, timing, what the seller presented beside our own Year 1, the thesis and the open questions. |
+| Received | The packages a seller or broker sent, their files, and what was read out of each. See "Packages received". |
 | Income | The income components (unit mix or leases), lease-up, rent growth, other income. |
 | Expenses | Operating lines (a year, a unit, a square foot or a share of income), the management fee, property tax with reassessment on sale. |
 | Market | Competitors, their rate surveys, new supply and the trade area. See below. |
@@ -65,7 +66,7 @@ Nothing here calls Intacct, and nothing writes to another module.
 
 The results rail beside the input tabs gives the verdict (Pursue / Works at a
 Lower Price / Pass), each rule against its figure, the headline numbers and
-what to check. Market, Returns, Scenarios and Package take the whole width.
+what to check. Received, Market, Returns, Scenarios and Package take the whole width.
 
 ### Income components
 
@@ -198,7 +199,8 @@ is Neil's call, not a code change someone makes on their own.
 
 ## Releasing it
 
-- Four tables: `uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`.
+- Six tables: `uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
+  `uw_packages`, `uw_readings`.
   `create_all` makes them with RLS off - enable row level security on each on
   dev AND prod, then run `get_advisors`.
 - `uw_deals.market` and `uw_deals.market_rev` are in both migration lists in
@@ -211,43 +213,93 @@ is Neil's call, not a code change someone makes on their own.
   market save, the Operations bring-in, AI dormant and AI on (the model call
   faked).
 - `backend/test_ai_switch.py` - `underwriting_ai` is behind the switch.
+- `backend/test_underwriting_packages.py` - packages, readings, the cleaner,
+  a draft changes nothing, reading a file's text and a scan's picture.
+- `backend/test_nexus_mcp.py` - the Underwriting tools: the grant, a Viewer
+  cannot file, an Editor files only a draft, no file link ever leaves.
+- `frontend/src/underwriting/intake/intake.test.js` - the rules readers and
+  what keeping a reading does.
 - `frontend/src/underwriting/engine/engine.test.js` - the engine.
 - `frontend/src/underwriting/engine/market.test.js` - the market study.
 - `frontend/src/underwriting/underwriting.test.js` - strategies, the Library,
   the package, the PDF and the workbook.
 - `frontend/src/views/Underwriting.test.jsx` - every screen draws.
 
-## Next major lift: packages received (Neil, 12/09/2026)
+## Packages received (Neil, 12/09/2026)
 
 Neil: "We should be able to upload packages received and it should strip the
 data and put it into a format that is understandable here. I'd like to use my
-tokens on that and build that into the mcp later." To be designed with Neil
-AFTER this build and gotten right - not started yet.
+tokens on that and build that into the mcp." Then: "Token route is good. Let's
+go ahead and build all."
 
-What it means:
+**A package** (`uw_packages`) is what a broker or seller sent - an offering
+memorandum, a rent roll, a trailing twelve months, a survey. Its files are kept
+in the private `task-files` bucket under `underwriting/<deal id | inbox>/` and
+open only through the signed-in viewer. A package sits on a deal (the deal's
+**Received** tab) or on no deal yet (Deals > "N packages received are not on a
+deal yet", and "+ New" > From a Package Received), where it starts a deal - the
+name, place and asking price filled in for the person to check - or moves to
+one. Removing a package keeps the row; Undo brings it back.
 
-- A package a broker or seller sends (an offering memorandum, a rent roll, a
-  trailing 12-month statement, a unit mix, a comp survey - PDF, Excel, scans)
-  is uploaded to a deal, and what is in it lands in the model in the shape
-  this module already uses: the property and price, the unit mix, in-place
-  and street rates, occupancy, the seller's income and expense lines, taxes,
-  and the competitors with their rates.
-- The reading is paid for with Neil's own Claude tokens, not the Nexus key.
-  Nexus AI stays off (the 10/29/2026 rule is unchanged).
-- Later it is offered through the Nexus MCP connector, so a Claude session
-  can read a package and file it into a deal.
+**A reading** (`uw_readings`) is what was read OUT of a package, in ONE format
+whoever read it (`backend/underwriting_reading.py`, mirrored by
+`frontend/src/underwriting/engine/reading.js`): `facts` (name, address, city,
+state, seller, broker, price, nrsf, unitCount, yearBuilt, acres,
+physicalOccPct, economicOccPct, t12Revenue, t12Expenses, brokerNoi,
+currentTax), `units`, the seller's `income` and `expenses` lines,
+`competitors`, `notes` - and **every figure carries its source**: the file and
+page, or the sheet and cell, and the line it was read from. The server keeps
+only what it knows (`clean`); anything else is named back to whoever sent it.
 
-Already in place to build on: `applyOffering` and `mergeCompetitors` in
-`engine/market.js` (they take what was read and put it in the right place,
-and only what was read), the three draft shapes in `underwriting_ai.py`, and
-the rule that everything read is a DRAFT a person checks before it is kept.
+Three readers, one format:
 
-To settle with Neil before building: where the tokens come from (a Claude
-session of his own through the connector, as Build Mode's cloud sessions do,
-or a key of his own kept for Underwriting alone), which file types first,
-whether the files themselves are kept (and in which private bucket) or only
-what was read, how a figure is traced back to the page it came from, and who
-may run it.
+| Reader | What it reads | Whose tokens |
+| --- | --- | --- |
+| `rules` - `intake/sheetReader.js`, `intake/pdfReader.js`, in the browser | Rent rolls (added up by unit type), unit mix tables and operating statements in Excel or CSV; labeled figures and unit mix rows in a PDF with a text layer | None. No AI. Nothing leaves the browser. |
+| `assistant` - a person's own Claude through the Nexus MCP | Anything, scans included (a scan is handed over a page at a time as a picture) | That person's own plan. Nexus calls nobody. |
+| `nexus_ai` - `POST /underwriting/ai/reading` | The PDF text | Nexus's key - DORMANT until Nexus AI is on, like the other helpers |
+
+The rules that hold it together:
+
+- **A reading is a DRAFT.** Filing one changes no deal, no model and no market
+  study (`test_underwriting_packages.py` and `test_nexus_mcp.py` pin it). It
+  waits on the Received tab; the tab's number is the drafts waiting.
+- **A person goes through it** (`intake/ReadingReview.jsx`, "What Was Read"):
+  each figure beside what the deal holds now and where the package says so,
+  with a tick. Keeping the ticked ones is ONE undoable change to the model
+  (`applyReading`), the deal's own fields through its ordinary save, and
+  competitors through `mergeCompetitors` (never doubled up).
+- **The seller's numbers are the seller's.** Trailing revenue, expenses, NOI,
+  occupancy and the tax bill go where the model already keeps what was
+  PRESENTED (`inPlace`, `tax.currentTax`), beside our underwriting. The
+  seller's income and expense lines are never put into our expenses - they
+  stay on the reading and are shown as "As Presented Beside Ours".
+- **What a person typed is never ticked to be replaced**: the deal's name and
+  place, and OUR price. The asking price waits for a tick. A unit mix the deal
+  already holds is not ticked to go in again.
+- A unit mix read goes into the first component made of units and replaces
+  only the units that exist today - what a phase builds stays.
+- The same reading filed twice on one package is one reading (a digest).
+- Viewer reads everything; adding a package, filing and keeping take Editor.
+
+### The assistant route (the Nexus MCP)
+
+`docs/Nexus-MCP.md` has the setup. Six tools, all behind the `underwriting`
+grant: `underwriting_deals`, `underwriting_deal`, `underwriting_packages`,
+`underwriting_package_file` (a file's text in parts; a scan's page as a JPEG;
+never a file link), `underwriting_reading_format`, and
+`underwriting_file_reading` - **the server's one tool that writes, and all it
+writes is a draft reading** (Editor; onto a package, or a new package on a
+deal or on none). The Received tab hands over the words to give the assistant
+("Read With Your Own Assistant" - Copy These Words).
+
+What an assistant reads leaves Nexus to its provider under that person's own
+plan - the same sentence as the rest of the connector. Start with Neil alone
+in `NEXUS_MCP_USERS`.
+
+Not built: **sign-in for the Claude app's own connector list (OAuth)**. The
+server takes a token in a header, which Claude Code and other header clients
+send. OAuth is its own security-reviewed piece of work.
 
 ## Not built yet
 
@@ -256,3 +308,6 @@ may run it.
 - Header search, a record kind and a Quick Actions row for deals.
 - Linking a deal to its property in Asset Management.
 - The market figures in the sensitivity tables.
+- OAuth sign-in for the Nexus MCP (the Claude app's connector list).
+- A package section that prints As Presented beside ours.
+- Rules for a scanned PDF or a photo: those are an assistant's to read.
