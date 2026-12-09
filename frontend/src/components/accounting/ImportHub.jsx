@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRightLeft, Clock, Download, FileSpreadsheet, Landmark, ListChecks, X } from 'lucide-react';
 import { api } from '../../api';
-import { EntityPicker, control } from './reportControls';
+import { BarSearchSlot, EntityPicker, control } from './reportControls';
 import { buildIntacctRows, classifyLines, findHeaderRow, guessColumns, readSheetFile, readTransactions, ruleFromLine, toCsv, usDate } from './statementImport';
 import { PayrollHoursToQb, QbPayrollToIntacct, UploadZone } from './PayrollImport';
 import StatementRules from './StatementRules';
@@ -328,7 +328,10 @@ export default function ImportHub() {
   const pick = (t) => { setTool(t); setSeen((s) => (s.includes(t) ? s : [...s, t])); try { localStorage.setItem(TOOL_KEY, t); } catch { /* per-browser convenience */ } };
   return (
     <div style={{ display: 'grid', gap: 14 }}>
-      <div className="scroll-tabs" role="tablist" aria-label="Import Tools" style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(220px, 1fr)', gap: 10 }}>
+      {/* The ledger search docks at the right end of the tool row (12/09/2026) -
+          never on a row of its own above it. */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0 }}>
+      <div className="scroll-tabs" role="tablist" aria-label="Import Tools" style={{ flex: 1, minWidth: 0, display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(220px, 1fr)', gap: 10 }}>
         {TOOLS.map(({ key, title, text, Icon }) => {
           const on = key === tool;
           return (
@@ -343,6 +346,8 @@ export default function ImportHub() {
             </button>
           );
         })}
+      </div>
+      <BarSearchSlot />
       </div>
       {/* All three stay mounted, the others hidden, so switching cards never
           throws away an uploaded file, its mapping or the picks. */}

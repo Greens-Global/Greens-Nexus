@@ -6,15 +6,13 @@
 // draws them. Each count opens the people behind it (GET /hr/analytics/people),
 // built from the same dataset, so a card and its list always agree.
 //
-// The look is the Insights board's (dashboard/BiInsights.jsx): content-sized
-// `.dash-card.bi-card` cards, labeled counts in `.bi-stats` rows that open a
+// The look is the Insights board's (dashboard/BiInsights.jsx), without the
+// boxes (12/09/2026): sections over hairlines, labeled counts in `.bi-stats` rows that open a
 // breakdown, `.bi-split` / `.bi-stages` for shares. No chart-type pickers, no
 // drag canvas (Neil, Oct 13). Bars appear only where the shape over the
 // months is the point.
 import { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Users, ArrowLeftRight, TrendingDown, Hourglass, CalendarOff, Wallet, X, ChevronRight, Info,
-} from 'lucide-react';
+import { X, ChevronRight, Info } from 'lucide-react';
 import { api } from '../api';
 import { SkeletonBlocks, LoadingState, ErrorBanner } from './AsyncState';
 import { formatDate } from '../lib/datetime';
@@ -50,17 +48,16 @@ function addMonths(key, n) {
 }
 
 // ── Pieces in the Insights idiom ─────────────────────────────────────────────
-function Card({ Icon, color, title, sub, children }) {
+// A section, not a card (12/09/2026, the 11/17 rule): no box, no shadow, no
+// tinted icon tile - the title and its line over a hairline, whitespace
+// between sections.
+function Card({ title, sub, children }) {
   return (
-    <section className="dash-card bi-card" aria-label={title}>
-      <div className="dash-card-head" style={{ marginBottom: 10, alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <span className={`dk-chip dk-chip--${color}`}><Icon /></span>
-          <div style={{ minWidth: 0 }}>
-            <div className="dash-card-title">{title}</div>
-            {sub && <div className="dash-card-sub">{sub}</div>}
-          </div>
-        </div>
+    <section className="bi-card hra-section" aria-label={title}
+      style={{ padding: '14px 8px 4px', background: 'none', boxShadow: 'none', borderRadius: 0, borderTop: '1px solid var(--line)' }}>
+      <div style={{ marginBottom: 10, minWidth: 0 }}>
+        <div className="dash-card-title">{title}</div>
+        {sub && <div className="dash-card-sub">{sub}</div>}
       </div>
       {children}
     </section>
@@ -214,7 +211,7 @@ function HeadcountCard({ hc, onDrill }) {
   const last = hc.months[hc.months.length - 1];
   const parts = (last?.[`by${split}`] || []).map((r) => ({ ...r, key: r.label }));
   return (
-    <Card Icon={Users} color="blue" title="Headcount" sub="Everyone employed on each month's last day">
+    <Card title="Headcount" sub="Everyone employed on each month's last day">
       <div className="bi-stats">
         <Stat label="Headcount Today" value={count(hc.now)} onDrill={() => onDrill({ metric: 'headcount' })} />
         <Stat label="Average Month-End" value={count(hc.average)} />
@@ -247,7 +244,7 @@ function HeadcountCard({ hc, onDrill }) {
 
 function FlowCard({ flow, onDrill }) {
   return (
-    <Card Icon={ArrowLeftRight} color="green" title="Joiners And Leavers" sub="Starts and last days in each month">
+    <Card title="Joiners And Leavers" sub="Starts and last days in each month">
       <div className="bi-stats">
         <Stat label="Joiners" value={count(flow.joiners)} color="green" onDrill={() => onDrill({ metric: 'joiners' })} />
         <Stat label="Leavers" value={count(flow.leavers)} color="orange" onDrill={() => onDrill({ metric: 'leavers' })} />
@@ -264,7 +261,7 @@ function AttritionCard({ at, onDrill }) {
   // The bars stack the server's monthly rates; Other and Not Recorded share
   // one shade (otherRate).
   return (
-    <Card Icon={TrendingDown} color="orange" title="Attrition" sub="Leavers over average headcount">
+    <Card title="Attrition" sub="Leavers over average headcount">
       <div className="bi-stats">
         <Stat label="Trailing 12 Months" value={pct(t.trailing12)} />
         <Stat label="Voluntary, Trailing 12 Months" value={pct(t.trailing12Voluntary)} color="orange" />
@@ -282,7 +279,7 @@ function AttritionCard({ at, onDrill }) {
 
 function TenureCard({ tenure, onDrill }) {
   return (
-    <Card Icon={Hourglass} color="purple" title="Tenure" sub="Active people, from their current start date">
+    <Card title="Tenure" sub="Active people, from their current start date">
       <div className="bi-stats">
         <Stat label="Active People" value={count(tenure.total)} onDrill={() => onDrill({ metric: 'tenure' })} />
       </div>
@@ -295,7 +292,7 @@ function AbsenceCard({ ab, onDrill }) {
   const reasons = (ab.byReason || []).map((r) => ({ key: r.key, label: r.label, value: r.days, color: REASON_COLOR[r.key] }));
   const rows = ab.months.map((m) => ({ month: m.month, ...m.byReason }));
   return (
-    <Card Icon={CalendarOff} color="red" title="Absence" sub="Approved time off and leave punches, in days">
+    <Card title="Absence" sub="Approved time off and leave punches, in days">
       <div className="bi-stats">
         <Stat label="Days Off" value={count(ab.days)} onDrill={() => onDrill({ metric: 'absence' })} />
         <Stat label="Unplanned Sick Days" value={count(ab.unplannedSick)} color="red" onDrill={() => onDrill({ metric: 'absence', key: 'unplanned' })} />
@@ -309,7 +306,7 @@ function AbsenceCard({ ab, onDrill }) {
 
 function LiabilityCard({ li, money, onDrill }) {
   return (
-    <Card Icon={Wallet} color="brand" title="Leave Liability" sub="Unused vacation of people employed today">
+    <Card title="Leave Liability" sub="Unused vacation of people employed today">
       <div className="bi-stats">
         <Stat label="Unused Vacation Hours" value={typeof li.hours === 'number' ? formatHoursHM(li.hours) : '-'} onDrill={() => onDrill({ metric: 'liability' })} />
         <Stat label="People With Unused Vacation" value={count(li.people)} />
@@ -413,12 +410,11 @@ export default function HrAnalytics({ onOpenPerson }) {
 
   return (
     <div className="bi-root" style={{ gap: 16 }}>
-      <div className="bi-section-head">
-        <div>
-          <h3 className="bi-section-title">People Analytics</h3>
-          <div className="bi-section-sub">
-            Click a count to see the people behind it. Months follow {filters.company ? "the company's" : 'each company\'s'} own calendar.
-          </div>
+      {/* No "People Analytics" title (the header names the tab, 12/09/2026):
+          the line that says how to read it shares the filters' row. */}
+      <div className="bi-section-head" style={{ alignItems: 'center' }}>
+        <div className="bi-section-sub" style={{ marginTop: 0, flex: '1 1 320px', minWidth: 0 }}>
+          Click a count to see the people behind it. Months follow {filters.company ? "the company's" : 'each company\'s'} own calendar.
         </div>
         <div className="bi-filters">
           <select className="form-input" aria-label="Company" value={filters.company} onChange={(e) => set('company', e.target.value)} style={{ width: 'auto', minWidth: 160 }}>
@@ -448,7 +444,7 @@ export default function HrAnalytics({ onOpenPerson }) {
                 </span>
               </div>
             )}
-            <div className="bi-grid hra-grid">
+            <div className="bi-grid hra-grid" style={{ columnGap: 32, rowGap: 28 }}>
               {d.headcount && <HeadcountCard hc={d.headcount} onDrill={setDrill} />}
               {d.flow && <FlowCard flow={d.flow} onDrill={setDrill} />}
               {d.attrition && <AttritionCard at={d.attrition} onDrill={setDrill} />}

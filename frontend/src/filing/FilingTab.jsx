@@ -1,5 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderInput, RefreshCw, SlidersHorizontal, Square, X } from 'lucide-react';
+import { RefreshCw, SlidersHorizontal, Square, X } from 'lucide-react';
 import { api } from '../api';
 import EgnyteTree from '../egnyte/EgnyteTree';
 import EgnytePreview from '../egnyte/EgnytePreview';
@@ -393,13 +393,11 @@ export default function FilingTab({ toastOk, toastErr }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Header row */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      {/* One line: what the screen does, then its buttons - no title, the
+          header already says Filing & Sorting (Neil, 12/09/2026). */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FolderInput size={18} /> Filing & Sorting
-          </div>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4, maxWidth: 640 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', maxWidth: 640 }}>
             Pick folders on the left - or scan the #Unsorted staging folders by default - and every file inside gets a proposed name and home per the naming SOPs. Nothing moves until you press Move.
           </div>
         </div>

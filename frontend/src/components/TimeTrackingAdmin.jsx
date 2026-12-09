@@ -710,7 +710,7 @@ export default function TimeTrackingAdmin({ initialSub = 'coverage', module = fa
               fontFamily: 'Inter, sans-serif', fontSize: 13, fontWeight: sub === t.id ? 700 : 500,
               color: sub === t.id ? 'hsl(var(--color-green))' : 'var(--muted)',
               borderBottom: sub === t.id ? '2px solid hsl(var(--color-green))' : '2px solid transparent',
-              marginBottom: -1 }}>
+              marginBottom: -1, whiteSpace: 'nowrap' }}>
             {t.label}
           </button>
         ))}

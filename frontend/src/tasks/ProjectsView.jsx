@@ -297,8 +297,9 @@ export default function ProjectsView({ onNavigate, actions }) {
                 cannot drift apart on padding, radius or active state. */}
             <ViewToggle view={view} onChange={switchView} isMobile={isMobile} />
           </div>
+          {/* marginLeft auto: on a narrower window that wraps, the group keeps the right edge. */}
           {!isMobile && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
               <button title="Browse and manage reusable project blueprints"
                 style={btn('outline')}
                 onClick={() => onNavigate?.('templates')}><LayoutTemplate size={15} />Templates</button>
