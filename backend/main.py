@@ -6466,3 +6466,5 @@ from routers import hr_handover as hr_handover_router  # noqa: E402 - no new tab
 app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)
 from routers import hr_incidents as hr_incidents_router  # noqa: E402
 app.include_router(hr_incidents_router.router)  # /hr-incidents: Corrective Action - incident reports, HR review, the notice (Neil, 12/07/2026)
+from routers import storage_uploads as storage_uploads_router  # noqa: E402 - no table: signs one upload at a time with the service key
+app.include_router(storage_uploads_router.router)  # POST /storage/upload-url: browser uploads get a one-time signed token, never the anon key (security fix, 12/09/2026)

@@ -2,6 +2,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../api';
 import { supabase } from '../lib/supabase';
+import { uploadSigned } from '../lib/signedUpload';
 import { cleanName } from '../lib/utils';
 import { toViewUrl } from '../lib/storageView';
 
@@ -351,13 +352,12 @@ export function InventoryProvider({ children }) {
       if (file.size > MAX_BYTES) throw new Error('Photo must be under 10 MB');
       const ext  = file.type.split('/')[1] || 'jpg';
       const path = `${id}/${Date.now()}.${ext}`;
-      const { data: uploaded, error } = await supabase.storage
-        .from('return-photos')
-        .upload(path, file, { contentType: file.type, upsert: false, cacheControl: '31536000' });
-      if (!error && uploaded) {
-        const { data: urlData } = supabase.storage.from('return-photos').getPublicUrl(uploaded.path);
-        permanentUrl = toViewUrl(urlData.publicUrl);
-      } else if (error) {
+      let error = null;
+      try {
+        const { publicUrl } = await uploadSigned('return-photos', path, file);
+        permanentUrl = toViewUrl(publicUrl);
+      } catch (e) { error = e; }
+      if (error) {
         photoUploadError = error.message || 'Photo upload failed';
         // Evidence is mandatory unless the item is flagged photo-optional - never
         // mark the checkout returned without it. Reject BEFORE the status change.

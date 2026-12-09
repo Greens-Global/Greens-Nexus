@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useEffect } from 'react';
 import { useMsal } from '@azure/msal-react';
 import { api } from '../api';
 import { supabase } from '../lib/supabase';
+import { uploadSigned } from '../lib/signedUpload';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { toViewUrl } from '../lib/storageView';
 
@@ -327,13 +328,10 @@ export function RequisitionProvider({ children }) {
         const ext  = photoFile.type.split('/')[1] || 'jpg';
         const path = `${reqId}/${Date.now()}.${ext}`;
         photoName  = photoFile.name || path;
-        const { data: uploaded, error } = await supabase.storage
-          .from('return-photos')
-          .upload(path, photoFile, { contentType: photoFile.type, upsert: false });
-        if (!error && uploaded) {
-          const { data: urlData } = supabase.storage.from('return-photos').getPublicUrl(uploaded.path);
-          permanentUrl = toViewUrl(urlData.publicUrl);
-        }
+        try {
+          const { publicUrl } = await uploadSigned('return-photos', path, photoFile);
+          permanentUrl = toViewUrl(publicUrl);
+        } catch { /* the return still goes through without the photo, as before */ }
       }
     }
 

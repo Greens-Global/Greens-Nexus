@@ -3,6 +3,7 @@
 // canonical public-style URL (api.js shows it through /files/view). Same
 // immutable caching as every other upload helper in the app.
 import { supabase } from '../../lib/supabase';
+import { uploadSigned } from '../../lib/signedUpload';
 
 export const BUCKET = 'qa-evidence';
 export const KINDS = new Set(['screenshot', 'page', 'video', 'sheet', 'paste', 'after']);
@@ -22,10 +23,8 @@ export async function uploadDevNoteFile(noteId, kind, blob, ext = extOf(blob)) {
   if (!supabase) throw new Error('File storage is not configured on this build.');
   if (!noteId || !KINDS.has(kind)) throw new Error('Bad upload target.');
   const path = `dev-notes/${noteId}/${kind}-${Date.now()}.${ext}`;
-  const { data, error } = await supabase.storage.from(BUCKET)
-    .upload(path, blob, { contentType: blob.type || MIME[ext] || 'application/octet-stream', upsert: false, cacheControl: '31536000' });
-  if (error || !data) throw new Error(error?.message || 'Upload failed');
-  return supabase.storage.from(BUCKET).getPublicUrl(data.path).data.publicUrl;
+  const { publicUrl } = await uploadSigned(BUCKET, path, blob, { contentType: blob.type || MIME[ext] || 'application/octet-stream' });
+  return publicUrl;
 }
 
 export const storageReady = () => !!supabase;

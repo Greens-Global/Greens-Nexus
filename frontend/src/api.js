@@ -4208,3 +4208,7 @@ api.incidentVoid = (id, reason) => _incPost(`${_inc(id)}/void`, { reason });
 api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(`/hr-incidents/suggest?employeeId=${encodeURIComponent(employeeId)}&category=${encodeURIComponent(category)}&incidentDate=${encodeURIComponent(incidentDate || '')}&exclude=${encodeURIComponent(exclude)}`);
 api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
 api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);
+// Signed uploads (security fix, 12/09/2026; routers/storage_uploads.py): a one-time
+// token for ONE file at bucket/path - lib/signedUpload.js is the only caller. The
+// browser never writes to storage with the anon key.
+api.storageUploadUrl = (bucket, path, contentType, size) => req('/storage/upload-url', { method: 'POST', body: JSON.stringify({ bucket, path, contentType, size }) });

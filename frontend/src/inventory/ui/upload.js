@@ -1,6 +1,7 @@
 // Item Management - Photo upload to Supabase storage and Ctrl+V clipboard paste.
 // Moved out of views/InventoryManagement.jsx unchanged (items split, Nov 2 2026).
 import { supabase } from '../../lib/supabase';
+import { uploadSigned } from '../../lib/signedUpload';
 import { toViewUrl } from '../../lib/storageView';
 
 // First image on a paste event (screenshot Ctrl+V) as an upload-ready File -
@@ -20,10 +21,11 @@ export async function uploadToSupabase(file, bucket, path) {
   const ALLOWED = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
   if (!ALLOWED.includes(file.type)) return { url: '', error: 'Only JPEG, PNG, GIF, or WebP images allowed' };
   if (file.size > 10 * 1024 * 1024) return { url: '', error: 'Photo must be under 10 MB' };
-  // cacheControl 1 year: paths are unique and files never change, so browsers
-  // should cache them immutably instead of revalidating every page visit
-  const { data: uploaded, error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type, upsert: false, cacheControl: '31536000' });
-  if (error || !uploaded) return { url: '', error: error?.message || 'Upload failed' };
-  const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(uploaded.path);
-  return { url: toViewUrl(urlData.publicUrl), error: null };
+  // A signed upload (lib/signedUpload.js): cached 1 year, paths are unique.
+  try {
+    const { publicUrl } = await uploadSigned(bucket, path, file);
+    return { url: toViewUrl(publicUrl), error: null };
+  } catch (e) {
+    return { url: '', error: e?.message || 'Upload failed' };
+  }
 }
