@@ -9,6 +9,10 @@ on:
   pull_request:
     branches: ["main", "dev"]
 
+# Read-only token: no job here writes to the repository, a PR or a release.
+permissions:
+  contents: read
+
 jobs:
   lint-frontend:
     name: Lint Frontend
@@ -142,8 +146,10 @@ jobs:
           VITE_SUPABASE_URL: https://xemoocdvqzhfbwjxcjdx.supabase.co
           VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhlbW9vY2R2cXpoZmJ3anhjamR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAzMDkxNDEsImV4cCI6MjA5NTg4NTE0MX0.DjSAmTAobHsm-e_xcr99YkNWB-mYAOPC2-UQm1XMxoE
         run: npm run build
+      # A gate since 12/09/2026: the shipped dependencies were brought to zero
+      # advisories, so a new high or critical one fails the build.
       - name: Dependency vulnerability scan
-        run: npm audit --omit=dev --audit-level=high || echo "::warning::npm audit found issues - review before release"
+        run: npm audit --omit=dev --audit-level=high
 
   test-pdf-tools:
     name: PDF Tools Engine (Playwright)
