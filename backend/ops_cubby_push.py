@@ -82,6 +82,7 @@ WRITE_MISSING = (f"Pushing to Cubby is turned on, but this server has no Cubby k
 PUSH_LEVEL = 3      # Manager (Neil, 12/09/2026) - by tier only, never a grant
 NOT_MANAGER = ("Only a Manager and above can push to Cubby. Enter the change in Cubby by hand and mark it "
                "Entered in Cubby here, or ask a manager to push it.")
+ACTING_AS = ("Nothing goes to Cubby while you are acting as someone - exit Act As and push it as yourself.")
 SCHEDULE_CHUNK = 50  # lease ids per read of Cubby's next possible rent change dates
 
 
@@ -137,7 +138,11 @@ def write_configured() -> bool:
 
 
 def may_push(user: dict | None) -> bool:
-    """The one rule for WHO may push: a Manager and above, by tier."""
+    """The one rule for WHO may push: a Manager and above, by tier - and never
+    under Act As (12/09/2026: the tier and the record would be the target's,
+    while the person changing real rents is someone else)."""
+    if (user or {}).get("acting_as"):
+        return False
     try:
         return int((user or {}).get("level") or 0) >= PUSH_LEVEL
     except (TypeError, ValueError):
@@ -205,6 +210,8 @@ def require_push(db, user: dict) -> None:
     the write key is missing. Never a 401 (a refusal here is not a dead
     sign-in)."""
     from fastapi import HTTPException
+    if (user or {}).get("acting_as"):
+        raise HTTPException(status_code=403, detail=ACTING_AS)
     if not may_push(user):
         raise HTTPException(status_code=403, detail=NOT_MANAGER)
     if not is_on(db):
