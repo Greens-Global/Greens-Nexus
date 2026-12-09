@@ -54,7 +54,7 @@ import hiring_openings as ho
 import models
 import scoped_settings
 import workflows
-from auth import (_module_level, company_of, company_ok, company_scope, get_current_user, hr_scope,
+from auth import (_module_level, people_level, company_of, company_ok, company_scope, get_current_user, hr_scope,
                   hr_team_limited, is_team_scope)
 from database import get_db
 
@@ -103,7 +103,7 @@ def _hr_reader(db: Session, user: dict, company: Optional[str] = None) -> bool:
     up) - never the manager tier, whose People grant covers only their team."""
     if user.get("external") or hr_team_limited(user):
         return False
-    if user.get("level", 0) < 4 and _module_level(user["email"], "hr", db) < 1:
+    if user.get("level", 0) < 4 and people_level(user, db) < 1:      # a backup manager standing in counts here
         return False
     if company is None:
         return True
@@ -114,7 +114,7 @@ def _hr_reader(db: Session, user: dict, company: Optional[str] = None) -> bool:
 def _hr_editor(db: Session, user: dict, company: Optional[str] = None) -> bool:
     if not _hr_reader(db, user, company):
         return False
-    return user.get("level", 0) >= 4 or _module_level(user["email"], "hr", db) >= _EDITOR
+    return user.get("level", 0) >= 4 or people_level(user, db) >= _EDITOR
 
 
 def _comp(db: Session, user: dict) -> bool:

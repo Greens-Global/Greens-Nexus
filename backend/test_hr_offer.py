@@ -575,14 +575,15 @@ class InPersonTests(OfferCase):
 
 
 class SubmitAndContinueTests(OfferCase):
-    """Submit And Continue (Pranshu, 11/04/2026) never skips what HR's check
-    would stop on: a Signs Once nobody adopted keeps the packet for review."""
+    """Submit And Continue (Pranshu, 11/04/2026): the packet opens for the new
+    hire the moment their details are in. Since 12/09/2026 (Neil: "why not
+    send them the packet instantly?") a company signature nobody adopted yet
+    no longer sends it to HR's review - that signer signs when their turn
+    comes. What only HR can settle still waits for HR."""
 
-    def test_a_packet_hr_must_still_finish_waits_for_review(self):
+    def _details_in(self, **setting):
         db = database.SessionLocal()
-        db.query(models.HrPacketSetting).filter_by(id="s-hire").update({"flow": [
-            {"key": "company", "role": "hr", "action": "sign", "once": True},
-            {"key": "employee", "role": "employee", "action": "sign"}]})
+        db.query(models.HrPacketSetting).filter_by(id="s-hire").update(setting)
         db.commit()
         db.close()
         offer = self._offer().json()
@@ -593,10 +594,24 @@ class SubmitAndContinueTests(OfferCase):
             "first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["signUrl"], "")
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
-        self.assertEqual(self._ev(packet.id).status, "review")
-        self.assertTrue(self._ev(packet.id).intake.get("first_name"))         # their details are kept
+        return r.json(), self._ev(packet.id)
+
+    def test_a_company_signature_not_adopted_yet_does_not_hold_the_packet(self):
+        out, packet = self._details_in(flow=[{"key": "company", "role": "hr", "action": "sign", "once": True},
+                                             {"key": "employee", "role": "employee", "action": "sign"}])
+        self.assertTrue(out["signUrl"])                                       # straight on to signing
+        self.assertEqual(packet.status, "sent")
+        self.assertTrue(packet.intake.get("first_name"))                      # their details are kept
+        # The company signer is asked to Sign Once, and signs this one after the person.
+        titles = [n.title for n in self.db.query(models.NexusNotification).filter_by(recipient=HR).all()]
+        self.assertTrue(any(t.startswith("Sign Once - ") for t in titles), titles)
+        parties = {p.email: p.status for p in self.db.query(models.HrSignParty).filter_by(request_id=packet.sign_request_id)}
+        self.assertNotEqual(parties.get(HR), "signed")                        # nobody signs before the person
+
+    def test_a_packet_that_must_be_verified_by_someone_else_still_waits_for_hr(self):
+        out, packet = self._details_in(verify_distinct=1)
+        self.assertEqual((out["signUrl"], packet.status), ("", "review"))
 
 
 class WelcomeEmailTests(OfferCase):

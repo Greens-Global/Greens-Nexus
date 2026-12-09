@@ -739,16 +739,16 @@ def signing_blanks(setting, snap: Snap, merge: dict, *, any_left: bool = False) 
     reserved = _reserved_tokens()
     out = {}
     for t in unresolved(snap, merge):
-        if any_left and left_for_them(t, snap.defs):
-            fd = snap.defs.get(t) or {}
+        fd = snap.defs.get(t) or {}
+        if not (t in reserved or "." in t or is_pay_token(t, snap.defs)):
+            # A field the template itself leaves for signing keeps its own Required
+            # setting, tick or no tick (12/09/2026: the packet now opens with
+            # `any_left` by itself, and an optional answer must stay optional).
+            out[t] = FillBox(t, str(fd.get("label") or t.replace("_", " ").title())[:120],
+                             fd.get("required"), fd.get("sensitive"))
+        elif any_left and left_for_them(t, snap.defs):
             # Sent on purpose for them to fill: required, so it never comes back blank.
             out[t] = FillBox(t, str(fd.get("label") or re.sub(r"[._]", " ", t).title())[:120], True, fd.get("sensitive"))
-            continue
-        if t in reserved or "." in t or is_pay_token(t, snap.defs):
-            continue
-        fd = snap.defs.get(t) or {}
-        out[t] = FillBox(t, str(fd.get("label") or t.replace("_", " ").title())[:120],
-                         fd.get("required"), fd.get("sensitive"))
     return out
 
 
@@ -1015,11 +1015,11 @@ def event_plan(db: Session, ev, setting: HrPacketSetting, *, sender: str, can_se
     missing = missing_answers(form, event_answers(ev)) if ev.kind in ("hire", "offer") else []
     if missing:
         extra.append("Still needed on the Details Form: " + ", ".join(missing) + ".")
-    for s in p["signOnce"]:
-        if not s["signed"]:
-            extra.append(f"{s['name']} ({s['roleLabel']}) signs this packet once before it can be sent - they open "
-                         f"it and click Sign Once. After that their signature goes on every packet automatically.")
-    p["problems"] = list(dict.fromkeys(p["problems"] + extra))
+    once = [f"{s['name']} ({s['roleLabel']}) signs this packet once before it can be sent - they open "
+            f"it and click Sign Once. After that their signature goes on every packet automatically."
+            for s in p["signOnce"] if not s["signed"]]
+    p["onceProblems"] = once         # release_after_intake does not wait on these
+    p["problems"] = list(dict.fromkeys(p["problems"] + extra + once))
     return p
 
 
@@ -1368,17 +1368,27 @@ def verify_and_send(db: Session, ev, user: dict, *, seen: dict, excluded_ack: bo
 def release_after_intake(db: Session, ev, setting: HrPacketSetting, p: dict) -> bool:
     """Submit And Continue (Pranshu, 11/04/2026): the hiring packet after a
     signed offer opens for signing the moment the new hire sends their
-    details - one flow, no second email. HR checked the offer, and the
-    company still countersigns after the person. Anything the verifier would
-    have stopped on - a detail still missing, a Signs Once not adopted, a
-    document that will not render - leaves it for HR's review exactly as
-    before. True when it opened. The caller has committed the details first:
-    Nexus Sign commits the envelope, and a failure here rolls back to them."""
+    details - one flow, no second email, no HR step (Neil, 12/09/2026: "as
+    soon as the offer letter gets signed, why not send them the packet
+    instantly?"; Pranshu: "still the HR is reviewing the hiring packet and
+    then they are sending it - this is what we need to eliminate"). Two things
+    that used to send it to HR's review no longer do:
+      * a company signature not adopted yet (Signs Once) - the person signs
+        first either way, and that signer signs this packet when their turn
+        comes (and is asked to Sign Once meanwhile);
+      * a detail still unfilled that the new hire can type - it prints as a
+        box they fill while signing (`any_left`, HR's tick of 12/07/2026).
+    What still leaves it for HR: a detail only HR can give, a document that
+    will not render, a packet set up wrongly, or one that must be verified by
+    someone other than who started it. True when it opened. The caller has
+    committed the details first: Nexus Sign commits the envelope, and a
+    failure here rolls back to them."""
     import hr_life_events as hle
     from datetime import datetime, timezone
     if ev.kind != "hire" or not (ev.inputs or {}).get("after_offer") or setting.verify_distinct:
         return False
-    if list(p["problems"]) + _hire_problems(db, ev):
+    waits = set(p.get("onceProblems") or [])
+    if [x for x in p["problems"] if x not in waits] + _hire_problems(db, ev):
         return False
     # HR may have pressed Verify And Send meanwhile (the details were committed
     # and the lock let go): lock the row again and go on only if it still waits.
@@ -1389,7 +1399,7 @@ def release_after_intake(db: Session, ev, setting: HrPacketSetting, p: dict) -> 
     checker = ((offer.verified_by if offer is not None else "") or ev.created_by or "").lower()
     try:
         hle.refresh_due(ev)
-        out = build_envelope(db, ev, setting, {"email": checker}, p, excluded_ack=True, in_flow=True)
+        out = build_envelope(db, ev, setting, {"email": checker}, p, excluded_ack=True, in_flow=True, any_left=True)
     except Exception as e:   # noqa: BLE001 - HR's review takes it from here, as before
         db.rollback()
         print(f"[life-events] packet {ev.id} not opened after the details form: {type(e).__name__}: {e}")
@@ -1401,6 +1411,7 @@ def release_after_intake(db: Session, ev, setting: HrPacketSetting, p: dict) -> 
     hle._stage_note(db, ev, f"Details received - the hiring packet opened for {ev.subject_name} to sign straight away, "
                             f"with no separate check (the offer was checked by {name_of(db, checker) or 'HR'})",
                     by="candidate")
+    hle.ask_sign_once(db, ev, p)      # a company signer still to adopt their signature hears of it
     return True
 
 

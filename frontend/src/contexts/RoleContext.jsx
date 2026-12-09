@@ -142,6 +142,9 @@ export function RoleProvider({ children }) {
   // Manager tier (Oct 6): People shows only their own team - the list, five
   // read-only profile tabs and Time - and never pay. Set by the server.
   const [hrTeam, setHrTeam] = useState(false);
+  // What the person holds without an Access Group: a backup manager stands in at
+  // the manager's People level (auth.stand_in, 12/09/2026). { hr: 'viewer' | ... }
+  const [standIn, setStandIn] = useState({});
   // The companies whose HR contact this person is (11/02/2026, /roles/me
   // hr_contact_for): HR for those companies whatever their grant says, so a
   // screen can show an HR action the server would allow (Send Federal Form).
@@ -236,6 +239,7 @@ export function RoleProvider({ children }) {
             setIsExternal(!!data.is_external);
             setHrScope(Array.isArray(data.hr_scope) ? data.hr_scope : null);
             setHrTeam(!!data.hr_team);
+            setStandIn(data.stand_in_grants && typeof data.stand_in_grants === 'object' ? data.stand_in_grants : {});
             setServerLevel(Number.isInteger(data.level) ? data.level : null);
             setMyTitle(typeof data.title === 'string' ? data.title.trim() : '');
             setHrContactFor(Array.isArray(data.hr_contact_for) ? data.hr_contact_for : []);
@@ -449,8 +453,14 @@ export function RoleProvider({ children }) {
         if (nextRank > prevRank) map.set(id, level);
       });
     });
+    // ...and what they hold by standing in for a manager (the higher of the two).
+    Object.entries(standIn).forEach(([id, raw]) => {
+      if (!raw) return;
+      const level = grantLevel(raw);
+      if (MODULE_LEVELS[level].rank > (MODULE_LEVELS[map.get(id)]?.rank ?? 0)) map.set(id, level);
+    });
     return map;
-  }, [groups, myEmail]);
+  }, [groups, myEmail, standIn]);
 
   // The role key decides the level; the server's number only stands in for a
   // key this build does not know. Exposed on the context (it was computed
