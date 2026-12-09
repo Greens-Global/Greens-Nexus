@@ -844,14 +844,40 @@ def _country_name(code: str) -> str:
     return _COUNTRY_NAMES.get(code, code)
 
 
+MAX_OWN_WORDING = 400_000      # characters of JSON - a job description, not a book
+
+
+def own_wording_template(ev) -> str:
+    """The one document of an offer whose wording may be changed for this
+    candidate alone: its job description, when that is a Documents template
+    (Neil, 12/09/2026: "you should have an option to edit that specific job
+    description at the time of sending out ... you've hired someone, but
+    you're asking them to do something slightly different"). '' = none - an
+    uploaded file is a PDF, and a packet after the offer carries no job
+    description."""
+    d = ev.inputs or {}
+    if ev.kind != "offer" or not d.get("jd_in_offer") or d.get("role_jd_file") or not offer_has_jd(d):
+        return ""
+    return str(d.get("jd_template_id") or "")
+
+
+def with_own_wording(snaps: list, own: Optional[dict]) -> list:
+    """Snaps with this person's own wording in place of the template's. The
+    template in Documents is never touched; the wording lives on the event."""
+    own = own or {}
+    return [Snap(x.tpl, own[x.tpl.id], x.meta, x.version) if isinstance(own.get(x.tpl.id), dict) else x
+            for x in snaps]
+
+
 def plan(db: Session, setting: HrPacketSetting, *, ctx: dict, overrides: dict, pay: Optional[dict],
          can_see_pay: bool, employee_id: str = "", candidate_id: str = "", entity_id: str = "",
-         extra_template_ids: Optional[list] = None) -> dict:
+         extra_template_ids: Optional[list] = None, own_wording: Optional[dict] = None) -> dict:
     """The packet as it would go out: its documents (with what is still
     unfilled in each), the signing order with real names, the verifier, and
     every problem. Writes nothing."""
     ids = _whole_packet(setting, extra_template_ids)
     snaps, snap_problems = load_snaps(db, ids)
+    snaps = with_own_wording(snaps, own_wording)
     snaps = with_sources(setting, signed_snaps(setting, snaps))
     problems = config_problems(db, setting, snaps, snap_problems)
     parties, remap, party_problems = build_parties(db, setting, ctx)
@@ -979,7 +1005,8 @@ def event_plan(db: Session, ev, setting: HrPacketSetting, *, sender: str, can_se
     p = plan(db, setting, ctx=event_ctx(db, ev, setting, sender), overrides=event_overrides(db, ev),
              pay=ev.pay or {}, can_see_pay=can_see_pay, employee_id=ev.employee_id or "",
              candidate_id=ev.candidate_id or "", entity_id=ev.entity_id or "",
-             extra_template_ids=event_template_ids(ev, setting))
+             extra_template_ids=event_template_ids(ev, setting),
+             own_wording=(ev.inputs or {}).get("own_wording"))
     # A changed Sensitive answer must still regenerate (and re-version) the
     # documents the verifier is looking at - its hash, never its value.
     p["restrictedHash"] = values_hash(answer_values(form, event_answers(ev))[1])
@@ -1131,10 +1158,14 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
     signing_by_tpl = {d["templateId"]: d.get("atSigning", []) for d in p["documents"]}
     prints_by_tpl = {d["templateId"]: d["printsPay"] for d in p["documents"]}
     docs = []
+    own_tpl, own = own_wording_template(ev), (ev.inputs or {}).get("own_wording") or {}
     for e in ev.documents or []:
         tpl = db.query(DocTemplate).filter(DocTemplate.id == e.get("templateId")).first()
         prints = prints_by_tpl.get(e.get("templateId"), True)
         docs.append({"documentId": e["documentId"], "title": e.get("title", ""), "templateId": e.get("templateId"),
+                     # The job description may be reworded for this candidate alone, until it is sent.
+                     "canReword": bool(own_tpl) and e.get("templateId") == own_tpl and ev.status == "review",
+                     "reworded": e.get("templateId") in own,
                      "templateName": tpl.name if tpl else "", "templateVersion": e.get("templateVersion"),
                      "version": e.get("version", 1), "publishedAt": (tpl.published_at if tpl else "") or "",
                      "publishedBy": (tpl.published_by if tpl else "") or "",
@@ -1185,8 +1216,8 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
     warnings = ([f"Prints blank: {', '.join(blank)} - {first} left {them(len(blank))} empty. "
                  f"Click Edit to fill {them(len(blank))} in, or send as is."] if blank else [])
     me = (user["email"] or "").lower()
-    can_verify = (ev.status == "review" and bool(p["verifier"]["email"]) and p["verifier"]["email"] == me
-                  and not problems and not any(stale.values()))
+    sends = may_send(ev, setting, p["verifier"]["email"], me)
+    can_verify = ev.status == "review" and sends and not problems and not any(stale.values())
     d = ev.inputs or {}
     jd = db.query(DocTemplate).filter(DocTemplate.id == d.get("jd_template_id")).first() if d.get("jd_template_id") else None
     offer = {"roleId": d.get("role_id", ""), "jobTitle": d.get("job_title", ""), "department": d.get("department", ""),
@@ -1209,7 +1240,11 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
            "outdated": any(stale.values()), "canVerify": can_verify,
            # Unfilled details HR may send for the new hire to fill (the tick under Confirm and send).
            "leftForThem": left_over,
-           "isVerifier": p["verifier"]["email"] == me,
+           # May this reader check and send it: the verifier, or an offer's own maker (may_send).
+           "isVerifier": sends,
+           # ...and as whom, when it is not as the verifier: the screen says "Checked and sent by <them>".
+           "sendsAs": ({"name": name_of(db, me) or me, "roleLabel": "made this offer"}
+                       if sends and p["verifier"]["email"] != me else None),
            "details": {k: v for k, v in (ev.intake or {}).items() if k != "answers"},
            # The packet's Details Form with what was entered (Sensitive ones
            # only for Pay & Benefits), and the Signs Once steps (Oct 14).
@@ -1256,12 +1291,29 @@ def _hire_problems(db: Session, ev) -> list:
     return out
 
 
+def may_send(ev, setting: HrPacketSetting, verifier_email: str, email: str) -> bool:
+    """Who may check and send a packet: its verifier (the person the packet's
+    Verified By role resolves to) - and, for an OFFER LETTER, the person who
+    made the offer (Neil, 12/09/2026: "the person creating it should be the
+    one checking it ... the manager sends out the offer letter"; Pranshu:
+    "it should not be only HR who can send the offer letter"). Not when the
+    packet asks for someone other than who started it. Pay is a separate
+    rule: a letter that prints pay still needs Pay & Benefits access."""
+    me = (email or "").strip().lower()
+    if not me:
+        return False
+    if me == (verifier_email or "").strip().lower():
+        return True
+    return ev.kind == "offer" and me == (ev.created_by or "").strip().lower() and not setting.verify_distinct
+
+
 def verify_and_send(db: Session, ev, user: dict, *, seen: dict, excluded_ack: bool,
                     can_see_pay: bool, ip: str = "", user_agent: str = "", in_person: bool = False,
                     any_left: bool = False) -> None:
-    """Only the verifier - the person the packet's verify role resolves to
-    today - releases it, after checking every document. The caller holds the
-    event row lock; this commits (Nexus Sign commits the envelope)."""
+    """The verifier - the person the packet's verify role resolves to today -
+    or, for an offer letter, whoever made the offer (may_send) releases it,
+    after checking every document. The caller holds the event row lock; this
+    commits (Nexus Sign commits the envelope)."""
     import hr_life_events as hle
     from datetime import datetime, timezone
     if ev.status != "review":
@@ -1272,11 +1324,12 @@ def verify_and_send(db: Session, ev, user: dict, *, seen: dict, excluded_ack: bo
     me = (user["email"] or "").lower()
     p = event_plan(db, ev, setting, sender=me, can_see_pay=True)
     vemail = p["verifier"]["email"]
-    if not vemail:
-        raise hle.PacketError(f"Nobody holds {p['verifier']['roleLabel']} to verify this packet.", 409)
-    if me != vemail:
-        raise hle.PacketError(f"Only {p['verifier']['name']} ({p['verifier']['roleLabel']}) can verify and send "
-                              f"this packet.", 403)
+    if not may_send(ev, setting, vemail, me):
+        if not vemail:
+            raise hle.PacketError(f"Nobody holds {p['verifier']['roleLabel']} to verify this packet.", 409)
+        who = f"{p['verifier']['name']} ({p['verifier']['roleLabel']})"
+        also = " or whoever made the offer" if ev.kind == "offer" and not setting.verify_distinct else ""
+        raise hle.PacketError(f"Only {who}{also} can verify and send this packet.", 403)
     if setting.verify_distinct and me == (ev.created_by or "").lower():
         raise hle.PacketError("This packet must be verified by someone other than who started it.", 403)
     if p["printsPay"] and not can_see_pay:

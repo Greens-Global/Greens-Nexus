@@ -6021,6 +6021,15 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
 
     if not by_nexus:
         _mail_copy(sender["name"], req.created_by, deep_link)
+    # An HR life event may name others who get the signed copy - a signed
+    # offer letter goes to the company's HR contact (Neil, 12/09/2026).
+    if (getattr(req, "link_kind", "") or "") == "life_event":
+        try:
+            import hr_life_events
+            for name, email in hr_life_events.sealed_copy_to(db, req):
+                _mail_copy(name, email, deep_link)
+        except Exception as e:      # noqa: BLE001 - the copy is a courtesy; the signing is done
+            print(f"[nexus-sign] HR copy not sent for {req.id}: {type(e).__name__}: {e}")
     for p in parties:
         if p.kind == "internal":
             if p.email != req.created_by:

@@ -36,7 +36,8 @@ export const MODULE_CAPABILITIES = {
     viewer: 'See salary and bank details.',
     editor: 'Change them. With Accounting at Full as well: import pay history from before Nexus (Accounting > Compensation > Pay Changes).',
     full:   'Same as Editor.',
-    tiers:  { super: 'the only tier that sees pay without this grant; an Administrator never does' },
+    // Offer pay (Neil, 12/09/2026): whoever makes an offer enters and sees the pay on that offer - no grant.
+    tiers:  { super: 'the only tier that sees pay without this grant; an Administrator never does. Whoever makes an offer enters the pay on that one offer without it' },
   },
   myhr: {
     viewer: 'Open Workday - their own time off, requests, documents and pay stubs. Everyone has it; the grant matters only for external guests.',

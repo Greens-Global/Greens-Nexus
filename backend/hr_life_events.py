@@ -1150,7 +1150,7 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     if not region and country == country_of(db, cand.company):
         region = region_of(db, cand.company)
     d.update({"worker_type": wt, "country": country, "region": region,
-              "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:200]})
+              "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:500]})
     frm = "department_head" if inputs.get("offer_from") == "department_head" else "hr"
     email = offer_from_people(db, cand.company, d["department"])[frm]
     if frm == "department_head" and not email:
@@ -1354,9 +1354,17 @@ def start_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[d
     HR's answers for the hiring packet that follows are kept with it, so
     nobody is asked twice. Commits."""
     ev, p = _build_offer(db, user, cid, inputs, pay, pay_values, details, scope, preview=False)
-    _stage_note(db, ev, f"Offer letter prepared - waiting for {p['verifier']['name'] or 'HR'} to verify",
-                by=user["email"])
-    _ask_verifier(db, ev, p)
+    # Whoever made the offer checks and sends it themselves, pay and all (Neil,
+    # 12/09/2026) - the verifier is asked only when the packet wants a second person.
+    import hr_packet_docs as hpd
+    setting = hpd.event_setting(db, ev)
+    by_maker = setting is not None and hpd.may_send(ev, setting, p["verifier"]["email"], user["email"])
+    if by_maker:
+        _stage_note(db, ev, "Offer letter created - to check and send", by=user["email"])
+    else:
+        _stage_note(db, ev, f"Offer letter created - waiting for {p['verifier']['name'] or 'HR'} to check and send it",
+                    by=user["email"])
+        _ask_verifier(db, ev, p)
     db.commit()
     return ev
 
@@ -1464,6 +1472,7 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
         cand.stage = "offer"
         import hiring_decision
         hiring_decision.close(db, cand)      # the decision is made - the offer is out
+        tell_hr_offer(db, cand, user["email"], f"with {setting.name or 'an offer letter'}")
     card_from_intake(db, ev)
     db.flush()
     p = hpd.event_plan(db, ev, setting, sender=user["email"], can_see_pay=True)
@@ -1861,9 +1870,113 @@ def _stage_note(db: Session, ev: HrLifeEvent, note: str, by: str = "") -> None:
                             created_at=_now()))
 
 
+def hr_contact(db: Session, entity_id: str) -> str:
+    """The company's HR contact, lower-cased ('' = none set)."""
+    e = db.query(HrEntity).filter(HrEntity.id == entity_id).first() if entity_id else None
+    return ((e.hr_contact_email if e else "") or "").strip().lower()
+
+
+def tell_hr_offer(db: Session, cand: HrCandidate, by: str, how: str = "") -> None:
+    """The company's HR contact hears when a candidate moves to Offer (Neil,
+    12/09/2026: "does HR get a notification when it moves from decision to
+    offer? If not, it should") - unless they made the move themselves. The
+    bell opens the candidate's card."""
+    from hr_packet_docs import name_of
+    from routers.hr import _hr_notify, hiring_bell_action
+    to = hr_contact(db, cand.company)
+    if not to or to == (by or "").strip().lower():
+        return
+    name = f"{cand.first_name} {cand.last_name}".strip()
+    role = cand.role_title or cand.department or "candidate"
+    _hr_notify(db, to, f"Moved To Offer - {name}",
+               f"{name_of(db, by) or 'Someone'} moved {name} ({role}) to Offer{f' {how}' if how else ''}.",
+               ref_id=cand.id, requested_by=by, action=hiring_bell_action(db, to, cand))
+
+
+def sealed_copy_to(db: Session, req) -> list:
+    """[(name, email)] who also get the signed copy by email, besides the
+    sender and the signers: a signed OFFER LETTER goes to the company's HR
+    contact (Neil, 12/09/2026: "HR should get a notification and a copy of
+    this offer letter")."""
+    from hr_packet_docs import name_of
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.sign_request_id == req.id).first()
+    to = hr_contact(db, ev.entity_id) if ev is not None and ev.kind == "offer" else ""
+    return [(name_of(db, to) or to, to)] if to else []
+
+
+# ── a document reworded for one candidate (Neil, 12/09/2026) ─────────────────
+# The job description that goes with an offer may differ for one person - a
+# line on their hours, one duty more. The wording is kept on the offer
+# (inputs["own_wording"] = {template id: content}); the template in Documents
+# and every other candidate's job description stay as they are.
+
+def _own_wording_row(db: Session, ev: HrLifeEvent, document_id: str) -> tuple:
+    import hr_packet_docs as hpd
+    entry = next((e for e in (ev.documents or []) if e.get("documentId") == document_id), None)
+    if entry is None:
+        raise PacketError("That document is not part of this offer.", 404)
+    if entry.get("templateId") != hpd.own_wording_template(ev):
+        raise PacketError("Only the job description can be changed for one candidate - the other documents "
+                          "follow their templates in Documents.", 409)
+    return entry, hpd
+
+
+def own_wording_read(db: Session, ev: HrLifeEvent, document_id: str) -> dict:
+    from models import Document
+    entry, _hpd = _own_wording_row(db, ev, document_id)
+    row = db.query(Document).filter(Document.id == document_id).first()
+    return {"title": entry.get("title", ""), "content": (row.content if row is not None else {}) or {},
+            "reworded": entry.get("templateId") in ((ev.inputs or {}).get("own_wording") or {}),
+            "editable": ev.status == "review"}
+
+
+def own_wording_save(db: Session, ev: HrLifeEvent, user: dict, document_id: str, content) -> None:
+    """Keep `content` as this candidate's job description (None = back to the
+    role's own wording). The documents regenerate. The caller holds the row
+    lock; this commits."""
+    import json
+    from routers.documents import as_pages, signature_roles
+    entry, hpd = _own_wording_row(db, ev, document_id)
+    if ev.status != "review":
+        raise PacketError(f"This offer is {ev.status.replace('_', ' ')} - its documents can no longer be changed.", 409)
+    setting = hpd.event_setting(db, ev)
+    if setting is None:
+        raise PacketError("This packet's settings were deleted - void it and start again.", 409)
+    tid = entry["templateId"]
+    own = dict((ev.inputs or {}).get("own_wording") or {})
+    if content is None:
+        own.pop(tid, None)
+    else:
+        if not isinstance(content, dict):
+            raise PacketError("That is not a document.")
+        clean = as_pages(content)
+        if len(json.dumps(clean)) > hpd.MAX_OWN_WORDING:
+            raise PacketError("That job description is too long to keep.", 413)
+        # Who signs it does not change with the wording: the same signature spots, no more, no fewer.
+        snaps, _ = hpd.load_snaps(db, [tid])
+        was = set(hpd.signed_snaps(setting, snaps)[0].signature_roles) if snaps else set()
+        if set(signature_roles(clean)) != was:
+            raise PacketError("Keep the signature spot as it is - who signs the job description is set on the template.")
+        own[tid] = clean
+    ev.inputs = {**(ev.inputs or {}), "own_wording": own}      # reassigned, never mutated in place (JSON column)
+    db.flush()
+    p = hpd.event_plan(db, ev, setting, sender=ev.created_by or user["email"], can_see_pay=True)
+    hpd.sync_documents(db, ev, setting, p, user["email"].lower())
+    ev.updated_at = _now()
+    _stage_note(db, ev, ("Job description changed for this candidate only" if content is not None
+                         else "Job description put back to the role's own wording"), by=user["email"])
+    db.commit()
+
+
 def _notify(db: Session, to: str, title: str, body: str, ev: HrLifeEvent, priority: int = 0) -> None:
     from routers.hr import _hr_notify
-    sub = "hr-hiring" if ev.kind in CANDIDATE_KINDS and not ev.employee_id else "hr-people"
+    # A hiring bell opens the candidate's own card - the next step is on it
+    # (Neil, 12/09/2026: "when we click on that, it should take us directly to
+    # the next steps") - never the Hiring list to search.
+    if ev.kind in CANDIDATE_KINDS and ev.candidate_id:
+        sub = f"hr-hiring-{ev.candidate_id}"
+    else:
+        sub = "hr-hiring" if ev.kind in CANDIDATE_KINDS and not ev.employee_id else "hr-people"
     _hr_notify(db, to, title, body, ref_id=ev.id, requested_by="nexus-sign",
                action={"view": "hr", "sub": sub}, priority=priority)
 
@@ -1995,7 +2108,10 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
         title, body = (f"{ev.subject_name} Signed the Hiring Packet",
                        f"{ev.subject_name} signed every document and is now in People as onboarding"
                        + (f", starting {start}" if start else "") + ".")
-    for to in {ev.created_by, (cand.created_by or "").lower(), (emp.manager_email or "").lower()} - {""}:
+    # ...and the company's HR contact (Neil, 12/09/2026: "how does HR find out
+    # that this happened?" - the manager makes the offer, HR takes it from here).
+    for to in {ev.created_by, (cand.created_by or "").lower(), (emp.manager_email or "").lower(),
+               hr_contact(db, ev.entity_id)} - {""}:
         _notify(db, to, title, body, ev)
 
 

@@ -1076,8 +1076,23 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                       for r in roles],
             "departments": depts, "departmentLeads": leads, "sources": list(HIRING_SOURCES),
             "addresses": _interview_addresses(db, company_id),
+            "locations": _work_locations(db, company_id),
             # Interview scoring, the Leaderboard and Final Round show only while AI is on (11/14/2026).
             "aiEnabled": _hiring_ai_on()}
+
+
+def _work_locations(db: Session, company_id: str) -> list:
+    """Where a new hire can be placed, for Make Offer's Work Location (Neil,
+    12/09/2026: "the location options should be remote, all of our offices,
+    and then multiple"): the locations the company picked from the library,
+    by name - or the whole library while the company has picked none."""
+    if not company_id:
+        return []
+    mine = (db.query(HrWorkSite).join(HrCompanyWorkSite, HrCompanyWorkSite.site_id == HrWorkSite.id)
+            .filter(HrCompanyWorkSite.company_id == company_id).order_by(HrWorkSite.name).all())
+    rows = mine or db.query(HrWorkSite).order_by(HrWorkSite.name).all()
+    return [{"id": s.id, "name": s.name or "", "address": " ".join((s.address or "").split())}
+            for s in rows if (s.name or "").strip()]
 
 
 def _interview_addresses(db: Session, company_id: str) -> list:
@@ -1597,6 +1612,13 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                        + (f"\nNote: {body.stage_note.strip()}" if (body.stage_note or '').strip() else ''),
                        ref_id=row.id, requested_by=user["email"],
                        action=hiring_bell_action(db, row.created_by, row))
+        # The company's HR contact hears of every move to Offer (Neil, 12/09/2026) -
+        # once: not again when they are the owner just told above.
+        if body.stage == "offer":
+            import hr_life_events as hle
+            told = (row.created_by or "").lower() if (row.created_by or "").lower() != user["email"].lower() else ""
+            if hle.hr_contact(db, row.company) != told:
+                hle.tell_hr_offer(db, row, user["email"], "without an offer letter")
 
     # Interview scheduling: record + notify the candidate owner (the daily
     # reminder job pings again on the day itself).

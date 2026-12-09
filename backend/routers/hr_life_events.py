@@ -753,9 +753,24 @@ class HirePacketIn(BaseModel):
     excluded_ack: Optional[bool] = False
 
 
-def _pay_allowed(body: HirePacketIn, user: dict, db: Session) -> Optional[dict]:
+def _offer_pay(user: dict, db: Session, ev=None) -> bool:
+    """Who works with the pay on an offer or packet: Pay & Benefits holders -
+    and, on an OFFER LETTER, the person who made that offer (Neil, 12/09/2026:
+    the manager makes the offer - "the only control is how much does a guy get
+    paid and what is his role"; Pranshu: "while making an offer, manager can
+    just enter the pay and can send the offer letter" - without the Pay &
+    Benefits grant). Their own offer only: never someone else's offer, never
+    the hiring packet after it, never pay anywhere else in People."""
+    if _has_comp(user, db):
+        return True
+    return (ev is not None and ev.kind == "offer"
+            and (ev.created_by or "").strip().lower() == (user["email"] or "").strip().lower())
+
+
+def _pay_allowed(body: HirePacketIn, user: dict, db: Session, own_offer: bool = False) -> Optional[dict]:
+    """`own_offer`: the caller is making an offer - its pay is theirs to enter (_offer_pay)."""
     if body.pay and body.pay.get("base") not in (None, ""):
-        if not _has_comp(user, db):
+        if not own_offer and not _has_comp(user, db):
             raise HTTPException(403, "Entering pay needs the Pay & Benefits (hr_comp) access - "
                                      "type the pay as text in the offer instead.")
         return body.pay
@@ -831,9 +846,9 @@ class StartPacketIn(BaseModel):
     details:    Optional[dict] = None   # the person's details (legal name, address, phone, emergency contact)
 
 
-def _pay_values_allowed(values: Optional[dict], user: dict, db: Session) -> Optional[dict]:
+def _pay_values_allowed(values: Optional[dict], user: dict, db: Session, own_offer: bool = False) -> Optional[dict]:
     if values and any(str(v or "").strip() for v in values.values()):
-        if not _has_comp(user, db):
+        if not own_offer and not _has_comp(user, db):
             raise HTTPException(403, "Entering pay needs Pay & Benefits access.")
         return values
     return None
@@ -900,14 +915,15 @@ class OfferIn(BaseModel):
 def start_offer(cid: str, body: OfferIn, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     """Move To Offer: the offer letter is generated from HR's answers and the
     verifier checks it. Nothing goes to the candidate until Verify And Send."""
-    pay = _pay_allowed(HirePacketIn(pay=body.pay), user, db)
+    pay = _pay_allowed(HirePacketIn(pay=body.pay), user, db, own_offer=True)
     try:
-        ev = hle.start_offer(db, user, cid, body.inputs or {}, pay, _pay_values_allowed(body.pay_values, user, db),
+        ev = hle.start_offer(db, user, cid, body.inputs or {}, pay,
+                             _pay_values_allowed(body.pay_values, user, db, own_offer=True),
                              body.details or {}, hr_scope(user, db))
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
 
 
 @router.post("/candidates/{cid}/offer/preview")
@@ -917,12 +933,12 @@ def preview_offer(cid: str, body: OfferIn, user: dict = Depends(require_hr_write
     Nothing is saved - the request is rolled back. {pdf: base64, unfilled:
     the names that would print blank}."""
     import base64
-    comp = _has_comp(user, db)
-    pay = _pay_allowed(HirePacketIn(pay=body.pay), user, db)
+    # The preview is of the offer the caller is making - with the pay they typed.
+    pay = _pay_allowed(HirePacketIn(pay=body.pay), user, db, own_offer=True)
     try:
         pdf, unfilled = hle.preview_offer(db, user, cid, body.inputs or {}, pay,
-                                          _pay_values_allowed(body.pay_values, user, db), body.details or {},
-                                          hr_scope(user, db), can_see_pay=comp)
+                                          _pay_values_allowed(body.pay_values, user, db, own_offer=True),
+                                          body.details or {}, hr_scope(user, db), can_see_pay=True)
     except hle.PacketError as e:
         _raise(e)
     return {"pdf": base64.b64encode(pdf).decode("ascii"), "unfilled": unfilled}
@@ -963,7 +979,7 @@ def reopen_packet_intake(eid: str, background: BackgroundTasks, user: dict = Dep
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
-    out = hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    out = hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
     out["intakeUrl"] = _mail_intake(db, ev, token, background)
     return out
 
@@ -1016,7 +1032,7 @@ def review_packet(eid: str, user: dict = Depends(require_hr_read), db: Session =
     if not ev:
         raise HTTPException(404, "Not found")
     _event_in_scope(db, ev, hr_scope(user, db), user)
-    return hpd.review_out(db, ev, user, can_see_pay=_has_comp(user, db))
+    return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
 
 
 @router.get("/life-events/{eid}/documents/{did}/pdf")
@@ -1032,7 +1048,7 @@ def packet_document_pdf(eid: str, did: str, user: dict = Depends(require_hr_read
     if not row:
         raise HTTPException(404, "Document not found")
     setting = hpd.event_setting(db, ev)
-    comp = _has_comp(user, db)
+    comp = _offer_pay(user, db, ev)
     prints = setting is None or hpd.doc_prints_pay(setting, hpd.row_snap(db, row))
     if prints and not comp:
         raise HTTPException(403, "This document shows pay - Pay & Benefits access is needed.")
@@ -1071,11 +1087,42 @@ def patch_packet_values(eid: str, body: PacketValuesIn, user: dict = Depends(req
                         db: Session = Depends(get_db)):
     ev = _locked_event(db, eid, user)
     try:
-        hle.patch_values(db, ev, user, body.model_dump(exclude_unset=True), can_see_pay=_has_comp(user, db))
+        hle.patch_values(db, ev, user, body.model_dump(exclude_unset=True), can_see_pay=_offer_pay(user, db, ev))
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
-    return hpd.review_out(db, ev, user, can_see_pay=_has_comp(user, db))
+    return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
+
+
+class OwnWordingIn(BaseModel):
+    content: Optional[dict] = None       # None = back to the role's own wording
+
+
+@router.get("/life-events/{eid}/documents/{did}/wording")
+def read_own_wording(eid: str, did: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """The job description of one offer, to change for this candidate alone."""
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
+    if not ev:
+        raise HTTPException(404, "Not found")
+    _event_in_scope(db, ev, hr_scope(user, db))
+    try:
+        return hle.own_wording_read(db, ev, did)
+    except hle.PacketError as e:
+        _raise(e)
+
+
+@router.put("/life-events/{eid}/documents/{did}/wording")
+def save_own_wording(eid: str, did: str, body: OwnWordingIn, user: dict = Depends(require_hr_write),
+                     db: Session = Depends(get_db)):
+    """Keep the wording for this candidate only - the template in Documents is
+    never changed. `content` null puts the role's own wording back."""
+    ev = _locked_event(db, eid, user)
+    try:
+        hle.own_wording_save(db, ev, user, did, body.content)
+    except hle.PacketError as e:
+        db.rollback()
+        _raise(e)
+    return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
 
 
 @router.post("/life-events/{eid}/regenerate")
@@ -1092,7 +1139,7 @@ def regenerate_packet(eid: str, user: dict = Depends(require_hr_write), db: Sess
     if hpd.sync_documents(db, ev, setting, p, user["email"].lower()):
         ev.updated_at = _now()
     db.commit()
-    return hpd.review_out(db, ev, user, can_see_pay=_has_comp(user, db))
+    return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
 
 
 class VerifyIn(BaseModel):
@@ -1111,13 +1158,13 @@ def verify_and_send_packet(eid: str, body: VerifyIn, request: Request, user: dic
     ip, ua = _client_meta(request)
     try:
         hpd.verify_and_send(db, ev, user, seen=body.seen or {}, excluded_ack=bool(body.excluded_ack),
-                            can_see_pay=_has_comp(user, db), ip=ip, user_agent=ua, in_person=bool(body.in_person),
+                            can_see_pay=_offer_pay(user, db, ev), ip=ip, user_agent=ua, in_person=bool(body.in_person),
                             any_left=bool(body.any_left))
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
     db.refresh(ev)
-    out = hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    out = hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
     out["senderPartyId"] = hle.sender_party_id(db, ev, user["email"])
     return out
 
@@ -1151,7 +1198,7 @@ def print_in_person(eid: str, user: dict = Depends(require_hr_write), db: Sessio
         raise HTTPException(404, "Not found")
     _event_in_scope(db, ev, hr_scope(user, db), user)
     req = _in_person_request(db, ev)
-    if req.prints_pay and not _has_comp(user, db):
+    if req.prints_pay and not _offer_pay(user, db, ev):
         raise HTTPException(403, "These documents show pay - Pay & Benefits access is needed to print them.")
     out = PdfWriter()
     for path in [req.pdf_storage_path] + [d.get("path") for d in (req.documents or []) if d.get("path")]:
@@ -1183,7 +1230,7 @@ def signed_in_person(eid: str, request: Request, file: UploadFile = File(...), u
     ip, ua = _client_meta(request)
     esign.record_in_person(db, req, party, file, by_name=hpd.name_of(db, user["email"]), ip=ip, ua=ua)
     db.refresh(ev)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
 
 
 @router.post("/life-events/{eid}/signed-on-paper")
@@ -1198,7 +1245,7 @@ def signed_on_paper(eid: str, file: UploadFile = File(...), user: dict = Depends
         db.rollback()
         _raise(e)
     db.refresh(ev)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
 
 
 # ── Documents > HR Records (Oct 14) ──────────────────────────────────────────
@@ -1597,7 +1644,7 @@ def list_events(candidate_id: Optional[str] = "", employee_id: Optional[str] = "
         q = q.filter(HrLifeEvent.employee_id == employee_id)
     show_pay = _has_comp(user, db)
     rows = q.order_by(HrLifeEvent.created_at.desc()).all()
-    return [hle.ser_event(db, ev, show_pay=show_pay)
+    return [hle.ser_event(db, ev, show_pay=show_pay or _offer_pay(user, db, ev))
             | {"senderPartyId": hle.sender_party_id(db, ev, user["email"])} for ev in rows]
 
 
@@ -1613,7 +1660,7 @@ def retry_filing(eid: str, user: dict = Depends(require_hr_write), db: Session =
         raise HTTPException(409, "Already filed in Egnyte.")
     ev.filing_attempts = 0
     hle.run_filing(db, ev)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
 
 
 class FileByHandIn(BaseModel):
@@ -1658,7 +1705,7 @@ def retry_apply(eid: str, user: dict = Depends(require_hr_write), db: Session = 
         db.rollback()
         raise HTTPException(500, f"Still failing: {type(e).__name__}: {str(e)[:300]}")
     db.refresh(ev)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
 
 
 @router.post("/life-events/{eid}/void")
@@ -1673,10 +1720,10 @@ def void_event(eid: str, user: dict = Depends(require_hr_write), db: Session = D
             hle.void_open(db, ev, user["email"])
         except hle.PacketError as e:
             _raise(e)
-        return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+        return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
     if ev.status not in hle.ACTIVE:
         raise HTTPException(409, f"This packet is already {ev.status}.")
     from routers.esign import void_request
     void_request(ev.sign_request_id, user=user, db=db)   # moves the event via the hook
     db.refresh(ev)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
