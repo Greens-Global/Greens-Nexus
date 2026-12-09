@@ -1780,10 +1780,11 @@ def _links(pairs: list) -> str:
 
 def _decision_buttons(kind: str, action_id: str, email: str, *, labels=("Approve", "Reject"),
                       small: bool = False) -> list:
-    # Two links, one per decision - NOT a single link that mutates on GET.
-    # Email link scanners (Outlook Safe Links, Gmail) prefetch every URL in a
-    # message; each link opens a one-tap confirm page
-    # (routers/briefing_actions.py) that only acts on its own POST.
+    # Two links, one per decision. Neither decides by itself (12/09/2026,
+    # Neil: a decision needs a Microsoft sign-in click): each opens the
+    # request in Dashboard > Approvals behind the normal sign-in, for the
+    # person the email went to only (routers/briefing_actions.py). The
+    # Outlook card's buttons still decide in place - Microsoft signs those.
     size = {"pad": "6px 12px", "size": "12.5px"} if small else {}
     return [_button(labels[0], briefing_mail_actions.action_url(kind, action_id, "approve", email), "approve", **size),
             _button(labels[1], briefing_mail_actions.action_url(kind, action_id, "reject", email), "reject", **size)]

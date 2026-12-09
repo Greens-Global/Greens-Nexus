@@ -44,7 +44,7 @@ import { UNDO_MS, bulkAction, doneWord, preflight, runApproval, runsInline, wait
 import ApprovalsPhone from './ApprovalsPhone';
 import ScheduleContext from './ScheduleContext';
 import ShiftsAlso from './ShiftsAlso';
-import { takeApprovalFocus } from './focus';
+import { onApprovalFocus, takeApprovalFocus } from './focus';
 import { NO_KEYS, NOTE_ASK, PersonMark, daysWaiting, fullName, sectionize } from './shared';
 
 const actClass = (a) => (a.tone === 'primary' ? 'primary-btn apv-btn apv-yes'
@@ -190,12 +190,14 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
   const reloadSoon = () => { clearTimeout(reloadTimer.current); reloadTimer.current = setTimeout(() => { load(); loadHistory(); setAlsoTick((n) => n + 1); }, 900); };
   // A request opened from elsewhere (the Shift Planner's strip, focus.js):
   // once the list has it, it is the row under review.
+  const [focusAsk, setFocusAsk] = useState(0);
+  useEffect(() => onApprovalFocus(() => setFocusAsk((n) => n + 1)), []);
   useEffect(() => {
     if (!data?.rows) return;
     const key = takeApprovalFocus((k) => data.rows.some((r) => r.key === k));
     const r = key && data.rows.find((x) => x.key === key);
     if (r) { setFocusKey(r.key); setReviewing(r); }
-  }, [data]);
+  }, [data, focusAsk]);
 
   const commit = useCallback(async (key) => {
     const p = pending.current.get(key);

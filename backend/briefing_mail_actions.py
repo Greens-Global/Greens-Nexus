@@ -3,8 +3,12 @@ daily_briefing.py's module-accordion header for the "collapsed by module, act
 without opening Nexus" ask). Same shape as task_mail_actions.py's tokens, with
 its own context prefix so a token minted for one purpose can never be replayed
 as the other, and its own recipient-bound routing (routers/briefing_actions.py)
-- GET only ever renders a confirm page, never mutates, because link scanners
-(Outlook Safe Links, Gmail) prefetch every URL in a message.
+- GET never mutates, because link scanners (Outlook Safe Links, Gmail)
+prefetch every URL in a message. Since 12/09/2026 (Neil: a decision needs a
+Microsoft sign-in click) a plain link decides nothing at all: it opens the
+request in Dashboard > Approvals behind the normal sign-in, for its recipient
+only. Only the Outlook card, whose clicks carry Microsoft's own token,
+decides in place.
 
 Scope is deliberately narrow: only a row that is a single yes/no decision with
 no photo or picker attached gets a token (task approval, a single time-off

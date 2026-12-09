@@ -233,21 +233,19 @@ class ToggleCompletionTests(_Case):
         self.assertEqual(self._toggle("done"), "Already complete")
         self.assertTrue(self._done())
 
-    def test_the_comment_page_shows_the_recent_comments(self):
+    def test_the_comment_page_shows_no_task_words_without_a_sign_in(self):
+        # 12/09/2026: a plain link is no sign-in - the title and the comments
+        # wait for Nexus; the page only offers the box and the way in.
         import task_mail_actions
+        self.db.add(models.TaskComment(id=gen_id(), task_id=self.tid, author_email=AMY, body="<p>Gate code is 4471</p>",
+                                       internal=False, created_at="2026-09-20T10:00:00"))
+        self.db.commit()
         tok = task_mail_actions.sign_token(self.tid, AMY)
         page = mail_actions.action_page(token=tok, do="comment").body.decode()
-        self.assertIn("No comments yet", page)
-        for i, (body, internal) in enumerate((("Gate code is 4471", False), ("HR only", True), ("Done on site", False))):
-            self.db.add(models.TaskComment(id=gen_id(), task_id=self.tid, author_email=AMY, body=f"<p>{body}</p>",
-                                           internal=internal, created_at=f"2026-09-2{i}T10:00:00"))
-        self.db.commit()
-        page = mail_actions.action_page(token=tok, do="comment").body.decode()
-        self.assertIn("Recent Comments", page)
-        self.assertLess(page.index("Gate code is 4471"), page.index("Done on site"))   # oldest first
-        self.assertIn("09/20/2026", page)
-        self.assertNotIn("HR only", page)
-        self.assertLess(page.index("Recent Comments"), page.index("<textarea"))
+        self.assertNotIn("Gate code is 4471", page)
+        self.assertNotIn("Recent Comments", page)
+        self.assertIn("Sign In to See This Task", page)
+        self.assertIn("<textarea", page)
 
     def test_the_page_offers_the_right_way_round(self):
         import task_mail_actions

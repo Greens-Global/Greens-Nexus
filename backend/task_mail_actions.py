@@ -41,6 +41,15 @@ Two layers, both added to a finished email by `decorate()`:
    and one recipient. GET only ever renders a form - link scanners (Safe Links)
    prefetch URLs, so nothing may change on GET.
 
+   A plain link carries no Microsoft sign-in, so it is held to less than the
+   card (12/09/2026, Neil: approvals need a sign-in click): it acts for
+   LINK_TTL_SEC (7 days) after the email was sent, only on the recipient's OWN
+   task (an assignee or the owner - routers/mail_actions._owns), never shows
+   the task's words without a sign-in, and stops when the person's links are
+   revoked (`revoke_links`, `links_revoked`). A link for someone else's task
+   opens the task in Nexus, behind the normal sign-in. The card keeps the
+   token's full life: its clicks carry Microsoft's own token.
+
 Both layers act as a real person through the SAME task update / comment code
 the app uses (routers/tasks.update_task / add_comment), so permission checks,
 activity, notifications and recurrence behave exactly as they do in Nexus.
@@ -81,7 +90,12 @@ def am_enabled() -> bool:
 _SECRET = secret_box.signing_secret("nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 _CONTEXT = b"task-mail-action:v1:"
 
-TOKEN_TTL_SEC = 30 * 24 * 3600   # a month: long enough for a reminder read late
+TOKEN_TTL_SEC = 30 * 24 * 3600   # a month: the Outlook card's buttons (a Microsoft
+                                  # token names who clicked) - long enough for a
+                                  # reminder read late
+LINK_TTL_SEC = 7 * 24 * 3600     # a plain link (no sign-in behind it) acts this
+                                  # long after the email was sent (12/09/2026)
+_REVOKE_KEY = "mail_links.revoked_before:"   # nexus_settings, per recipient
 
 # Events that get the full action set (status, complete, comment).
 ACTION_EVENTS = {"created", "assigned", "due_soon", "overdue", "recurring",
@@ -122,9 +136,12 @@ def _unb64(s: str) -> bytes:
 
 
 def sign_token(task_id: str, recipient: str, *, now: float | None = None) -> str:
-    """Opaque `<payload>.<sig>` binding one task to one recipient until expiry."""
+    """Opaque `<payload>.<sig>` binding one task to one recipient until expiry.
+    `i` is when it was made: a plain link's shorter life and a revocation
+    count from it."""
+    at = int(now or time.time())
     payload = json.dumps({"t": task_id, "r": (recipient or "").lower(),
-                          "e": int((now or time.time()) + TOKEN_TTL_SEC)},
+                          "e": at + TOKEN_TTL_SEC, "i": at},
                          separators=(",", ":")).encode()
     sig = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:16]
     return f"{_b64(payload)}.{_b64(sig)}"
@@ -144,6 +161,59 @@ def verify_token(token: str, *, now: float | None = None) -> dict | None:
         return {"task_id": data["t"], "recipient": data.get("r", "")}
     except Exception:
         return None
+
+
+def _issued(token: str) -> int:
+    """When a token was made. One sent before 12/09/2026 carries no `i`: it was
+    made TOKEN_TTL_SEC before its expiry, the only life a token had then."""
+    try:
+        data = json.loads(_unb64((token or "").split(".", 1)[0]))
+        return int(data["i"]) if data.get("i") else int(data.get("e", 0)) - TOKEN_TTL_SEC
+    except Exception:
+        return 0
+
+
+def verify_link(token: str, *, now: float | None = None) -> dict | None:
+    """verify_token for a PLAIN link (no Microsoft sign-in behind the click):
+    also refused LINK_TTL_SEC after the email was sent - a link already out
+    from before the change included. Adds `issued` for the revocation check
+    (links_revoked), which needs the database."""
+    info = verify_token(token, now=now)
+    if not info:
+        return None
+    issued = _issued(token)
+    if issued + LINK_TTL_SEC < (now or time.time()):
+        return None
+    return {**info, "issued": issued}
+
+
+def links_revoked(db, recipient: str, issued: int) -> bool:
+    """True when the recipient's plain links made at `issued` were revoked
+    since (revoke_links) - the per-person switch, like the calendar feed's
+    salt (routers/shift_ical.py), without a column of its own."""
+    import models
+    row = db.query(models.NexusSetting).filter(
+        models.NexusSetting.key == _REVOKE_KEY + (recipient or "").lower()).first()
+    try:
+        return bool(row) and issued <= int(row.value or 0)
+    except ValueError:
+        return False
+
+
+def revoke_links(db, recipient: str, by: str = "") -> None:
+    """Every plain task-email link already sent to `recipient` stops acting.
+    New emails carry new links. Commits."""
+    import models
+    from datetime import datetime, timezone
+    key = _REVOKE_KEY + (recipient or "").lower()
+    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == key).first()
+    if row is None:
+        row = models.NexusSetting(key=key)
+        db.add(row)
+    row.value = str(int(time.time()))
+    row.updated_by = (by or "").lower()
+    row.updated_at = datetime.now(timezone.utc).isoformat()
+    db.commit()
 
 
 # ── Status options ───────────────────────────────────────────────────────────

@@ -4208,3 +4208,7 @@ api.incidentVoid = (id, reason) => _incPost(`${_inc(id)}/void`, { reason });
 api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(`/hr-incidents/suggest?employeeId=${encodeURIComponent(employeeId)}&category=${encodeURIComponent(category)}&incidentDate=${encodeURIComponent(incidentDate || '')}&exclude=${encodeURIComponent(exclude)}`);
 api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
 api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);
+
+// An email's Approve / Reject link, once signed in (12/09/2026, lib/mailLink.js):
+// which Approvals row it names - for the person it was sent to only. Decides nothing.
+api.mailLinkOpen = (token) => req(`/briefing-actions/open?token=${encodeURIComponent(token)}`);

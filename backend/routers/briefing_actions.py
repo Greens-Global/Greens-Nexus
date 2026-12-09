@@ -1,29 +1,46 @@
-"""Executes a Daily Briefing one-click action (see briefing_mail_actions.py).
+"""Daily Briefing decisions from an email (see briefing_mail_actions.py).
 
-Same GET-renders/POST-executes split as routers/mail_actions.py, and reuses
-its confirm-page chrome and "act as the person the token names" helper rather
-than re-deriving either. Three kinds exist so far - task_approval,
-timeoff_approval, ticket_approval - because those are the only Action
-Required rows that are a plain yes/no decision (see briefing_mail_actions.py's
-module docstring for why the rest stay "Open in Nexus"). ticket_approval's
-reject still needs one text field (Nexus requires a reason when rejecting a
-ticket request) - the confirm page adds it only for that one case rather than
-carrying a note field the other two kinds don't use.
+Three kinds exist - task_approval, timeoff_approval, ticket_approval - the
+Action Required rows that are a plain yes/no decision on someone else's
+request.
+
+A DECISION NEEDS A MICROSOFT SIGN-IN (12/09/2026, Neil: "Yes"). Two ways in:
+
+  POST /briefing-actions/card   The Outlook card. Outlook signs every click
+                                with a Microsoft Entra token naming who
+                                clicked (routers/mail_actions.am_performer) -
+                                that IS a sign-in, so the card still decides
+                                in place.
+  GET  /briefing-actions/page   A plain link (every other client). It no
+                                longer decides anything: a forwarded email or
+                                a shared mailbox is not the approver. It
+                                sends the browser to Dashboard > Approvals
+                                (`?mailLink=<token>`), where the app's normal
+                                sign-in runs; the app then asks GET
+                                /briefing-actions/open, which answers only
+                                the person the link was sent to (anyone else
+                                a 403 that names them), and opens that
+                                request in Approvals. Nothing is decided until
+                                the person presses Approve or Decline there,
+                                through Approvals' own checks. A link sent
+                                before this lands the same way, and so does a
+                                confirm page already open (its POST).
 """
 import asyncio
 from datetime import datetime, timedelta, timezone
-from html import escape
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 import auth
 import briefing_mail_actions
 import models
 import task_mail_actions
-from database import SessionLocal
-from routers.mail_actions import _BTN, _page, _perform, _user_for, am_performer
+from database import SessionLocal, get_db
+from routers.mail_actions import _page, _perform, _user_for, am_performer
 
 router = APIRouter(prefix="/briefing-actions", tags=["Briefing Actions"])
 
@@ -234,8 +251,8 @@ def _decided_line(db, kind: str, entity_id: str) -> str:
     """"" while the item still waits on a decision - else one sentence saying
     where it stands (Neil, Oct 26: an email cannot change after it is sent,
     so a link to an already-approved request still read "Reject this time
-    off request?"). Every page checks this when it OPENS, so the buttons
-    shown are always the ones that still apply."""
+    off request?"). GET /open hands it to the app, which says it instead of
+    opening a request that no longer waits."""
     import daily_briefing
     if kind == "timeoff_approval":
         r = db.query(models.TimeOffRequest).filter(models.TimeOffRequest.id == entity_id).first()
@@ -269,15 +286,6 @@ def _decided_line(db, kind: str, entity_id: str) -> str:
     return line + "."
 
 
-def _decided_page(line: str) -> HTMLResponse:
-    from app_url import app_url
-    return _page("Already Decided",
-                 f"<p style='font-size:15px;font-weight:600;margin:0 0 8px'>{escape(line)}</p>"
-                 "<p style='font-size:13px;color:#6b7280;margin:0 0 16px'>Nothing is waiting on you here. "
-                 "To change a decision, open it in Nexus.</p>"
-                 f"<a href='{escape(app_url())}' style='{_BTN};text-decoration:none'>Open Nexus</a>")
-
-
 def _ids(info: dict) -> list:
     """The request ids a token names - one, or several for a bundled row
     (daily_briefing._bundle_buttons joins them with commas)."""
@@ -291,174 +299,76 @@ def _is_bundle(info: dict) -> bool:
 _EXPIRED = "<p>This link has expired. Open Nexus to take this action instead.</p>"
 
 
-def _bundle_page(token: str, info: dict) -> HTMLResponse:
-    """Several time-off requests from one employee on one page (Neil, Oct 26):
-    a checkbox each, all ticked, and both decisions at the bottom - the
-    button clicked in the email first. Only requests still pending are
-    listed; the dates and type are what the email already showed its
-    recipient (_leave_labeler keeps a confidential type hidden)."""
-    import daily_briefing
-    db = SessionLocal()
-    try:
-        reqs = (db.query(models.TimeOffRequest)
-                .filter(models.TimeOffRequest.id.in_(_ids(info))).all())
-        reqs.sort(key=lambda r: r.start_date or "")
-        pending = [r for r in reqs if r.status == "pending"]
-        if not pending:
-            return _decided_page(f"All {len(reqs)} requests have already been decided."
-                                 if reqs else "These requests no longer exist.")
-        leave = daily_briefing._leave_labeler(db, info["recipient"])
-        who = (pending[0].employee_email or "").lower()
-        emp = (db.query(models.NexusEmployee)
-               .filter(func.lower(models.NexusEmployee.work_email) == who).first())
-        name = (f"{emp.first_name or ''} {emp.last_name or ''}".strip() if emp else "") or who
-        rows = "".join(
-            "<label style='display:flex;align-items:center;gap:12px;padding:12px 4px;"
-            "border-top:1px solid #e5e7eb;font-size:14px;cursor:pointer'>"
-            f"<input type='checkbox' name='ids' value='{escape(r.id)}' checked "
-            "style='width:18px;height:18px;margin:0;flex:none'>"
-            f"<span><span style='font-weight:600'>{escape(daily_briefing._fmt_date(r.start_date))} - "
-            f"{escape(daily_briefing._fmt_date(r.end_date))}</span> "
-            f"<span style='color:#6b7280'>({escape(leave(r))})</span></span></label>"
-            for r in pending)
-        # Decided since the email went out: shown, but no longer pickable.
-        rows += "".join(
-            "<div style='display:flex;align-items:center;gap:12px;padding:12px 4px;"
-            "border-top:1px solid #e5e7eb;font-size:14px;color:#6b7280'>"
-            "<span style='width:18px;flex:none;text-align:center'>&#10003;</span>"
-            f"<span><span style='font-weight:600'>{escape(daily_briefing._fmt_date(r.start_date))} - "
-            f"{escape(daily_briefing._fmt_date(r.end_date))}</span> ({escape(leave(r))}) - "
-            f"{escape(_decided_line(db, 'timeoff_approval', r.id))}</span></div>"
-            for r in reqs if r.status != "pending")
-        order = ("approve", "reject") if info["action"] == "approve" else ("reject", "approve")
-        colors = {"approve": "#1f7a40", "reject": "#b91c1c"}
-        buttons = "".join(
-            f"<button type='submit' name='decision' value='{d}' "
-            f"style='{_BTN};background:{colors[d]};margin:0 8px 8px 0'>{d.title()} Selected</button>"
-            for d in order)
-        plural = "" if len(pending) == 1 else "s"
-        form = (f"<p style='margin:0 0 12px;font-size:14px'>{escape(name)} has {len(pending)} pending "
-                f"time off request{plural}. Untick any you want to leave for later.</p>"
-                "<form method='post' action='/briefing-actions/page'>"
-                f"<input type='hidden' name='token' value='{escape(token)}'>"
-                f"<div style='border-bottom:1px solid #e5e7eb;margin-bottom:18px'>{rows}</div>"
-                f"{buttons}</form>")
-        return _page(f"Time Off - {name}", form)
-    finally:
-        db.close()
+def _open_url(token: str) -> str:
+    """Dashboard > Approvals in Nexus, carrying the link for the app to open
+    once the person has signed in (frontend lib/mailLink.js)."""
+    from app_url import app_url
+    return f"{app_url()}/dashboard/approvals?{urlencode({'mailLink': token})}"
+
+
+def _decision_token(token: str) -> dict | None:
+    info = briefing_mail_actions.verify_token(token)
+    return info if info and info["kind"] in _KIND_LABELS else None
 
 
 @router.get("/page", response_class=HTMLResponse)
 def action_page(token: str = ""):
-    info = briefing_mail_actions.verify_token(token)
-    if not info:
+    """The email's Approve / Reject link. It decides nothing (a link scanner,
+    a forwarded copy and a shared mailbox all reach it): it opens the
+    request in Nexus, behind the normal Microsoft sign-in."""
+    if not _decision_token(token):
         return _page("Link Expired", _EXPIRED)
-    if _is_bundle(info):
-        return _bundle_page(token, info)
-    db = SessionLocal()
-    try:
-        line = _decided_line(db, info["kind"], info["id"])
-    finally:
-        db.close()
-    if line:
-        return _decided_page(line)
-    label = _KIND_LABELS.get(info["kind"], "item")
-    verb = "Approve" if info["action"] == "approve" else "Reject"
-    # Ticket rejection is the one decision here that Nexus requires a reason
-    # for (routers/tickets.decide_approval) - task/time-off rejection need
-    # nothing extra, so the field only appears for this one combination.
-    needs_note = info["kind"] == "ticket_approval" and info["action"] == "reject"
-    note_field = ("<textarea name='note' required placeholder='Reason for rejecting (required)' "
-                  "style='width:100%;min-height:80px;margin:4px 0 16px;padding:8px;"
-                  "border:1px solid #d1d5db;border-radius:6px;font:inherit;box-sizing:border-box'>"
-                  "</textarea>") if needs_note else ""
-    form = (f"<p style='margin:0 0 16px;font-size:14px'>{escape(verb)} this {escape(label)}?</p>"
-            f"<form method='post' action='/briefing-actions/page'>"
-            f"<input type='hidden' name='token' value='{escape(token)}'>"
-            f"{note_field}"
-            f"<button type='submit' style='{_BTN}'>{escape(verb)}</button></form>")
-    return _page(f"{verb} {label.title()}", form)
+    return RedirectResponse(_open_url(token), status_code=302)
 
 
 @router.post("/page", response_class=HTMLResponse)
 async def action_page_submit(request: Request):
+    """The old confirm page's button (a page opened before 12/09/2026): it
+    no longer decides either - the same way into Nexus."""
     form = await request.form()
-    return await asyncio.to_thread(_action_page_submit_sync, request, str(form.get("token") or ""),
-                                   str(form.get("note") or ""), str(form.get("decision") or ""),
-                                   [str(i) for i in form.getlist("ids")])
-
-
-def _bundle_submit(request: Request, info: dict, decision: str, picked: list) -> HTMLResponse:
-    """Decides the ticked requests of a bundle, each through _execute exactly
-    as a single one is - a refused request (already decided, out of scope)
-    is reported and never stops the rest. Only ids the token names count;
-    either decision may be made, since the email carried both buttons."""
-    import daily_briefing
-    if decision not in ("approve", "reject"):
-        decision = info["action"]
-    wanted = set(picked)
-    chosen = [i for i in _ids(info) if i in wanted]
-    if not chosen:
-        return _page("Nothing Selected", "<p>Tick at least one request, then try again - "
-                     "your browser's Back button returns to the list.</p>")
-    db = SessionLocal()
-    bt = BackgroundTasks()
-    try:
-        user = _user_for(request, info["recipient"], db)
-        reqs = {r.id: (r.start_date, r.end_date) for r in db.query(models.TimeOffRequest)
-                .filter(models.TimeOffRequest.id.in_(chosen)).all()}
-        chosen.sort(key=lambda i: (reqs.get(i) or ("",))[0] or "")   # date order, as listed
-        word = "Approved" if decision == "approve" else "Rejected"
-        lines, done = [], 0
-        for rid in chosen:
-            span = reqs.get(rid)
-            when = (f"{daily_briefing._fmt_date(span[0])} - {daily_briefing._fmt_date(span[1])}"
-                    if span else "A request")
-            try:
-                _execute(db, bt, user=user, kind="timeoff_approval", entity_id=rid, action=decision)
-                done += 1
-                result = f"<span style='color:#1f7a40;font-weight:600'>{word}</span>"
-            except HTTPException as e:
-                db.rollback()
-                result = f"<span style='color:#b91c1c'>{escape(str(e.detail))}</span>"
-            lines.append(f"<li style='margin:4px 0'>{escape(when)}: {result}</li>")
-        if done:
-            head = (f"<p style='font-size:15px;font-weight:600;color:#1f7a40'>"
-                    f"{done} request{'' if done == 1 else 's'} {word.lower()}.</p>")
-        else:
-            head = "<p style='font-size:15px;font-weight:600;color:#b91c1c'>Nothing was saved.</p>"
-        resp = _page("Done" if done else "Could Not Save",
-                     f"{head}<ul style='padding-left:18px;font-size:14px'>{''.join(lines)}</ul>"
-                     "<p style='font-size:13px;color:#6b7280'>You can close this page.</p>")
-        resp.background = bt
-        return resp
-    finally:
-        db.close()
-
-
-def _action_page_submit_sync(request: Request, token: str, note: str = "", decision: str = "",
-                             picked: list | None = None) -> HTMLResponse:
-    info = briefing_mail_actions.verify_token(token)
-    if not info:
+    token = str(form.get("token") or "")
+    if not _decision_token(token):
         return _page("Link Expired", _EXPIRED)
-    if _is_bundle(info):
-        return _bundle_submit(request, info, decision, picked or [])
-    db = SessionLocal()
-    bt = BackgroundTasks()
-    try:
-        user = _user_for(request, info["recipient"], db)
-        try:
-            subject, status = _execute(db, bt, user=user, kind=info["kind"], entity_id=info["id"],
-                                       action=info["action"], note=note)
-        except HTTPException as e:
-            return _page("Could Not Save", f"<p style='color:#b91c1c'>{escape(str(e.detail))}</p>")
-        resp = _page("Done", f"<p style='font-size:15px;font-weight:600;color:#1f7a40'>"
-                     f"{escape(subject)} {escape(status)}.</p>"
-                     "<p style='font-size:13px;color:#6b7280'>You can close this page.</p>")
-        resp.background = bt
-        return resp
-    finally:
-        db.close()
+    return RedirectResponse(_open_url(token), status_code=303)
+
+
+# The Approvals rows (approvals_inbox.row keys) a decision link names.
+_ROW_KINDS = {"task_approval": ("task_approval",), "ticket_approval": ("ticket_approval",),
+              "timeoff_approval": ("time_off", "time_off_hr")}
+_GROUPS = {"task_approval": "work", "ticket_approval": "work", "timeoff_approval": "timeoff"}
+
+
+@router.get("/open")
+def open_link(token: str = "", user: dict = Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    """Signed in: which request in Approvals the email's link names - only for
+    the person it was sent to. Decides nothing; Approvals' own buttons do.
+    A 403 (never a 401 - lib/session401.js) for anyone else."""
+    info = _decision_token(token)
+    if not info:
+        raise HTTPException(410, "This link has expired. Open Approvals to find the request.")
+    if user.get("real_email"):
+        raise HTTPException(403, "Exit Act As, then open this link again.")
+    recipient = (info["recipient"] or "").lower()
+    if (user.get("email") or "").lower() != recipient:
+        raise HTTPException(403, f"This link was sent to {_who(db, recipient)}. Sign in as them to act on it.")
+    ids = _ids(info)
+    kind = info["kind"]
+    if kind == "timeoff_approval":
+        reqs = db.query(models.TimeOffRequest).filter(models.TimeOffRequest.id.in_(ids)).all()
+        reqs.sort(key=lambda r: r.start_date or "")
+        pending = [r.id for r in reqs if r.status == "pending"]
+        if not pending:
+            decided = (_decided_line(db, kind, ids[0]) if len(ids) == 1 else
+                       f"All {len(reqs)} requests have already been decided." if reqs else
+                       "These requests no longer exist.")
+        else:
+            decided = ""
+        ids = pending or ids
+    else:
+        decided = _decided_line(db, kind, ids[0]) if ids else "This request no longer exists."
+    keys = [f"{rk}:{i}" for i in ids for rk in _ROW_KINDS[kind]]
+    return {"kind": kind, "action": info["action"], "keys": keys, "group": _GROUPS[kind],
+            "decided": decided, "label": _KIND_LABELS[kind]}
 
 
 # Kept for main.py's CSRF exemption list.
