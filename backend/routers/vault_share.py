@@ -91,25 +91,27 @@ def send_code(token: str, body: CodeIn, request: Request, response: Response, db
     cv = _cv()
     share, cred = _live(db, token)
     key = f"ext:{share.id}"
-    recent = (db.query(models.VaultOtpChallenge)
-              .filter(models.VaultOtpChallenge.email == key, models.VaultOtpChallenge.purpose == PURPOSE)
-              .order_by(models.VaultOtpChallenge.created_at.desc()).all())
     hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    if len([r for r in recent if (r.created_at or "") >= hour_ago]) >= CODES_PER_HOUR:
+    if (db.query(models.VaultOtpChallenge)
+            .filter(models.VaultOtpChallenge.email == key, models.VaultOtpChallenge.purpose == PURPOSE,
+                    models.VaultOtpChallenge.created_at >= hour_ago).count()) >= CODES_PER_HOUR:
         raise HTTPException(429, "Too many codes for this link - try again in an hour.")
-    if recent and cv._seconds_since(recent[0].created_at) < cv.OTP_RESEND_COOLDOWN_SEC:
-        wait = max(1, int(cv.OTP_RESEND_COOLDOWN_SEC - cv._seconds_since(recent[0].created_at)))
-        raise HTTPException(429, f"Please wait {wait}s before asking again.")
     channel = "sms" if body.channel == "sms" and share.phone else "email"
     code, cid = cv._gen_otp_code(), str(uuid.uuid4())
-    if channel == "sms":
-        dev, masked = cv._send_sms_or_stub(share.phone, code), cv._mask_phone(share.phone)
-    else:
-        dev, masked = cv._send_email_otp(share.email, code), cv._mask_email(share.email)
-    db.add(models.VaultOtpChallenge(
-        id=cid, email=key, purpose=PURPOSE, channel=channel, target=share.phone if channel == "sms" else share.email,
-        code_hash=cv._hash_otp_code(cid, code), attempts=0, consumed_at="",
-        expires_at=(datetime.now(timezone.utc) + timedelta(seconds=cv.OTP_CODE_TTL_SEC)).isoformat(), created_at=cv._now()))
+    # The slot is claimed BEFORE the send (12/09/2026): a burst used to count
+    # first and add its rows after, so every request in it sent a code.
+    cv._claim_code(db, cid=cid, email=key, purpose=PURPOSE, channel=channel,
+                   target=share.phone if channel == "sms" else share.email, code=code, any_recent=True,
+                   cap_msg="Too many codes for this link - try again in an hour.",
+                   wait_msg="Please wait {s}s before asking again.")
+    try:
+        if channel == "sms":
+            dev, masked = cv._send_sms_or_stub(share.phone, code), cv._mask_phone(share.phone)
+        else:
+            dev, masked = cv._send_email_otp(share.email, code), cv._mask_email(share.email)
+    except Exception:
+        cv._kill_claim(db, cid)
+        raise
     _remember(request)
     cv._log(db, _who(share), "Outside Share Code Sent", cred.name, cred.dept, cred.id, detail=[{"field": "By", "from": "", "to": channel}])
     db.commit()

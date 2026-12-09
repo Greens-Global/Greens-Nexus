@@ -46,10 +46,12 @@ from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import auth
 import cache
+import client_ip
 import graph_mail
 import models
 from auth import require_module_grant
@@ -102,8 +104,9 @@ def session_hash(request: Request) -> str:
 
 
 def _ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else ""))[:60]
+    # The address we can vouch for (client_ip.py) - the first X-Forwarded-For
+    # hop is whatever a caller reaching the origin directly says it is.
+    return (client_ip.client_ip(request) or "")[:60]
 
 
 def log(db: Session, profile_id: str, email: str, action: str, ip: str = "", details: Optional[dict] = None) -> None:
@@ -434,18 +437,36 @@ def verify(file_id: str, body: VerifyBody, request: Request, background: Backgro
     expires = _parse(row.expires_at)
     if expires is None or now >= expires:
         raise HTTPException(status_code=400, detail="That code has expired. Ask for a new one.")
-    if (row.attempts or 0) >= MAX_ATTEMPTS:
+    # Every try is counted with ONE conditional write BEFORE the compare
+    # (12/09/2026): wrong guesses sent at once used to all read attempts=0 and
+    # all get compared. The write holds the row until this request commits, so
+    # a parallel try waits and then sees the new count.
+    took = (db.query(models.PfsAccessChallenge)
+            .filter(models.PfsAccessChallenge.id == row.id, models.PfsAccessChallenge.consumed_at == "",
+                    models.PfsAccessChallenge.attempts < MAX_ATTEMPTS)
+            .update({models.PfsAccessChallenge.attempts: func.coalesce(models.PfsAccessChallenge.attempts, 0) + 1},
+                    synchronize_session=False))
+    if not took:
+        db.commit()
         raise HTTPException(status_code=429, detail="Too many wrong codes. Ask for a new one.")
     if len(code) != 6 or not secrets.compare_digest(_hash_code(row.id, code), row.code_hash or ""):
-        row.attempts = (row.attempts or 0) + 1
-        log(db, file_id, email, "failed", _ip(request), {"attempt": row.attempts})
+        tries = (db.query(models.PfsAccessChallenge.attempts)
+                 .filter(models.PfsAccessChallenge.id == row.id).scalar() or 0)
+        log(db, file_id, email, "failed", _ip(request), {"attempt": tries})
         db.commit()
-        left = MAX_ATTEMPTS - row.attempts
+        left = MAX_ATTEMPTS - tries
         raise HTTPException(status_code=400 if left > 0 else 429,
                             detail=f"That code is not right. {left} {'try' if left == 1 else 'tries'} left." if left > 0
                             else "Too many wrong codes. Ask for a new one.")
-    row.consumed_at = _iso(now)
-    row.granted_until = _iso(now + timedelta(seconds=UNLOCK_TTL_SEC))
+    # Consumed with a conditional write too: one right code opens the file once.
+    until = _iso(now + timedelta(seconds=UNLOCK_TTL_SEC))
+    if not (db.query(models.PfsAccessChallenge)
+            .filter(models.PfsAccessChallenge.id == row.id, models.PfsAccessChallenge.consumed_at == "")
+            .update({models.PfsAccessChallenge.consumed_at: _iso(now),
+                     models.PfsAccessChallenge.granted_until: until}, synchronize_session=False)):
+        db.commit()
+        raise HTTPException(status_code=400, detail="That code was already used. Ask for a new one.")
+    db.refresh(row)
     log(db, file_id, email, "unlocked", _ip(request), {"until": row.granted_until})
     db.commit()
     background.add_task(notify_borrowers, file_id, email, row.consumed_at)

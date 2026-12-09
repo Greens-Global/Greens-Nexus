@@ -83,8 +83,10 @@ def _iso(dt: datetime | None = None) -> str:
 
 
 def _client_ip(request: Request) -> str:
-    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    return fwd or (request.client.host if request.client else "")
+    # The address we can vouch for (client_ip.py), never the first
+    # X-Forwarded-For hop: anyone reaching the Azure origin directly chooses
+    # that one, and the per-IP hourly cap keys on this.
+    return client_ip.client_ip(request)
 
 
 def _audit(db, email: str, action: str, details: str, ip: str) -> None:
@@ -197,18 +199,57 @@ def _rate_limited(db, email: str, ip: str) -> bool:
     return bool(recent)
 
 
-def _issue_code(db, email: str, purpose: str, channel: str, ip: str) -> str:
+def _over_limit_with(db, email: str, ip: str, own_id: str) -> bool:
+    """`_rate_limited` read AFTER this request's own row is in (12/09/2026):
+    a burst of sends used to all count first and insert after, so every one
+    of them passed. Each send now claims its row first; the row committed
+    k-th sees at least k rows, so no burst gets past the caps. A send that
+    loses a race is refused too - never more sends than the caps."""
+    hour_ago = _iso(_now_dt() - timedelta(hours=1))
+    per_hour = _sec.get("guestRequestsPerHour", db)
+    q = db.query(ExternalLoginCode).filter(
+        ExternalLoginCode.purpose.in_(("activate", "activate2", "login")),
+        ExternalLoginCode.created_at > hour_ago)
+    if q.filter(ExternalLoginCode.email == email).count() > per_hour:
+        return True
+    if ip and q.filter(ExternalLoginCode.created_ip == ip).count() > per_hour:
+        return True
+    throttle = _iso(_now_dt() - timedelta(seconds=RESEND_THROTTLE_S))
+    return bool(db.query(ExternalLoginCode.id)
+                .filter(ExternalLoginCode.email == email, ExternalLoginCode.id != own_id,
+                        ExternalLoginCode.purpose.in_(("activate", "activate2", "login")),
+                        ExternalLoginCode.created_at > throttle).first())
+
+
+def _issue_code(db, email: str, purpose: str, channel: str, ip: str,
+                limited: bool = False) -> str | None:
     """Mint a fresh 6-digit code, invalidating any prior live ones. Returns the
-    PLAINTEXT once, for delivery only - it is never stored or logged."""
+    PLAINTEXT once, for delivery only - it is never stored or logged.
+    `limited`: the row is claimed BEFORE the caps are read (see
+    `_over_limit_with`); over a cap it is taken out unsent and None comes back."""
     code = f"{secrets.randbelow(1_000_000):06d}"
-    # Also kill prior codes of the SAME purpose - purposes outside the default
-    # tuple (activate2, staged_test) would otherwise leave stale live rows.
-    _invalidate_codes(db, email, purposes=("activate", "login", purpose))
+    cid = str(uuid.uuid4())
     db.add(ExternalLoginCode(
-        id=str(uuid.uuid4()), email=email, code_hash=_hash_code(code),
+        id=cid, email=email, code_hash=_hash_code(code),
         purpose=purpose, channel=channel,
         expires_at=_iso(_now_dt() + timedelta(minutes=_sec.get("guestCodeTtlMin", db))),
         attempts=0, created_ip=ip, consumed_at="", created_at=_iso()))
+    db.commit()
+    if limited and _over_limit_with(db, email, ip, cid):
+        # Taken out again: it was never sent, and a refused request must not
+        # stretch the caps (a code that WAS sent keeps counting).
+        db.query(ExternalLoginCode).filter(ExternalLoginCode.id == cid).delete(synchronize_session=False)
+        db.commit()
+        return None
+    # Kill prior codes (the SAME purpose too - purposes outside the default
+    # tuple, activate2 and staged_test, would otherwise leave stale live rows),
+    # only once this one may go: a send refused above never voids the code
+    # another request just sent.
+    (db.query(ExternalLoginCode)
+     .filter(ExternalLoginCode.email == email, ExternalLoginCode.id != cid,
+             ExternalLoginCode.purpose.in_(("activate", "login", purpose)),
+             ExternalLoginCode.consumed_at == "")
+     .update({"consumed_at": _iso()}, synchronize_session=False))
     db.commit()
     return code
 
@@ -330,15 +371,20 @@ def _deliver_code(db, emp: NexusEmployee, purpose: str, ip: str,
                   phone_override: str = "", force_email: bool = False) -> tuple[str, bool]:
     """Issue + deliver one code. Returns (channel_used, delivered). SMS via
     sent.dm when a phone is available (override during activation, else the
-    VERIFIED phone); any SMS failure degrades automatically to email."""
+    VERIFIED phone); any SMS failure degrades automatically to email.
+    ("", False) = refused by the send caps, nothing sent."""
     email = (emp.work_email or "").lower()
     phone = (phone_override or "").strip()
     if not phone and not force_email:
         if (emp.phone or "").strip() and (getattr(emp, "phone_verified_at", "") or "").strip():
             phone = emp.phone.strip()
 
+    claimed = False
     if phone and not force_email:
-        code = _issue_code(db, email, purpose, "sms", ip)
+        code = _issue_code(db, email, purpose, "sms", ip, limited=True)
+        if code is None:
+            return "", False
+        claimed = True
         ok, err = sentdm.send_code(phone, code)
         if ok:
             return "sms", True
@@ -348,7 +394,10 @@ def _deliver_code(db, emp: NexusEmployee, purpose: str, ip: str,
         print(f"[external-auth] SMS delivery degraded to email for {email}: {err}")
         _audit(db, email, "external_sms_degraded", err, ip)
 
-    code = _issue_code(db, email, purpose, "email", ip)
+    # The email fallback after a failed SMS rides the SMS send's claim.
+    code = _issue_code(db, email, purpose, "email", ip, limited=not claimed)
+    if code is None:
+        return "", False
     try:
         _send_email_code(email, code)
         return "email", True
@@ -558,14 +607,24 @@ def activate_send_code(body: ActivateSendIn, request: Request):
         if _locked_out(db, email) or _rate_limited(db, email, ip):
             return JSONResponse(status_code=429, content={"detail": "Too many attempts - wait a bit and try again."})
         phone = re.sub(r"[^\d+]", "", body.phone or "")
-        if phone:
+        on_file = (emp.phone or "").strip()
+        if phone and phone != on_file:
+            # Only a number nobody has proven yet may be replaced from the
+            # invitation page (12/09/2026): an invite-token holder could
+            # otherwise overwrite a verified number and text any number.
+            if (getattr(emp, "phone_verified_at", "") or "").strip():
+                return JSONResponse(status_code=409, content={
+                    "detail": "The phone number on this invitation is already verified - "
+                              "ask your Greens Global contact to change it."})
             emp.phone = phone
             emp.phone_verified_at = ""      # a NEW number is unverified until its code lands
             db.commit()
         force_email = (body.channel or "").lower() == "email"
-        use_phone = "" if force_email else (phone or (emp.phone or "").strip())
+        use_phone = "" if force_email else (phone or on_file)
         channel, delivered = _deliver_code(db, emp, "activate", ip,
                                            phone_override=use_phone, force_email=force_email)
+        if not channel:
+            return JSONResponse(status_code=429, content={"detail": "Too many attempts - wait a bit and try again."})
         return {"ok": True, "channel": channel, "delivered": delivered,
                 "hint": _mask_phone(use_phone) if channel == "sms" else email}
     finally:
@@ -658,7 +717,9 @@ def activate_send_phone_code(body: TokenIn, request: Request):
         email = (emp.work_email or "").lower()
         if _locked_out(db, email) or _rate_limited(db, email, ip):
             return JSONResponse(status_code=429, content={"detail": "Too many attempts - wait a bit and try again."})
-        code = _issue_code(db, email, "activate2", "sms", ip)
+        code = _issue_code(db, email, "activate2", "sms", ip, limited=True)
+        if code is None:
+            return JSONResponse(status_code=429, content={"detail": "Too many attempts - wait a bit and try again."})
         ok, err = sentdm.send_code(emp.phone.strip(), code)
         if not ok:
             _invalidate_codes(db, email, purposes=("activate2",))
@@ -743,17 +804,40 @@ def _verify_code(db, email: str, purpose: str, code: str, ip: str,
     row = _live_code_row(db, email, purpose)
     if not row or not re.fullmatch(pattern, code or ""):
         return JSONResponse(status_code=400, content={"detail": "Invalid or expired code."})
+    # Every try is counted with ONE conditional write BEFORE the compare
+    # (12/09/2026): guesses sent at once used to all read attempts=0, so the
+    # 5-try burn barely moved. The write holds the row until this request
+    # commits, so a parallel guess waits and then sees the new count.
+    took = (db.query(ExternalLoginCode)
+            .filter(ExternalLoginCode.id == row.id, ExternalLoginCode.consumed_at == "",
+                    ExternalLoginCode.attempts < max_attempts)
+            .update({ExternalLoginCode.attempts: func.coalesce(ExternalLoginCode.attempts, 0) + 1},
+                    synchronize_session=False))
+    if not took:
+        db.commit()
+        if _locked_out(db, email):
+            return JSONResponse(status_code=429, content={"detail": locked_msg})
+        return JSONResponse(status_code=400, content={"detail": "Invalid or expired code."})
     if not _code_matches(code, row.code_hash):
-        row.attempts = (row.attempts or 0) + 1
-        if row.attempts >= max_attempts:
-            row.consumed_at = _iso()     # dead + timestamps the lockout window
+        tries = (db.query(ExternalLoginCode.attempts)
+                 .filter(ExternalLoginCode.id == row.id).scalar() or 0)
+        if tries >= max_attempts:
+            (db.query(ExternalLoginCode)    # dead + timestamps the lockout window
+             .filter(ExternalLoginCode.id == row.id, ExternalLoginCode.consumed_at == "")
+             .update({ExternalLoginCode.consumed_at: _iso()}, synchronize_session=False))
             db.commit()
             _audit(db, email, "external_login_lockout",
                    f"{max_attempts} failed code attempts", ip)
             return JSONResponse(status_code=429, content={"detail": locked_msg})
         db.commit()
         return JSONResponse(status_code=400, content={"detail": "Invalid or expired code."})
-    row.consumed_at = _iso()
+    # Consumed with a conditional write too: one right code opens one session.
+    if not (db.query(ExternalLoginCode)
+            .filter(ExternalLoginCode.id == row.id, ExternalLoginCode.consumed_at == "")
+            .update({ExternalLoginCode.consumed_at: _iso()}, synchronize_session=False)):
+        db.commit()
+        return JSONResponse(status_code=400, content={"detail": "Invalid or expired code."})
+    db.refresh(row)
     if row.channel == "sms":
         emp = (db.query(NexusEmployee)
                .filter(func.lower(NexusEmployee.work_email) == email).first())

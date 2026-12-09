@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import graph_mail
@@ -240,7 +241,9 @@ def _send_email(to_email: str, code: str, title: str, sender_name: str) -> str:
         try:
             graph_mail.send_mail(
                 from_email=graph_mail.DEFAULT_FROM_EMAIL, to=[to_email], cc=None,
-                subject=f"Your Nexus Sign Verification Code: {code}",
+                # The code is in the body only (12/09/2026): a subject is shown
+                # on a locked phone's screen and in every inbox list.
+                subject="Your Nexus Sign Verification Code",
                 html=_otp_email_html(code, title, sender_name))
         except graph_mail.GraphMailError as e:
             print(f"[nexus-sign] OTP email failed: {e}")
@@ -331,16 +334,31 @@ def verify_code(db: Session, req, party, code: str) -> HrSignOtpChallenge:
     expires = _parse(row.expires_at or "")
     if expires and now >= expires:
         raise HTTPException(400, "That code has expired - request a new one.")
-    if (row.attempts or 0) >= MAX_ATTEMPTS:
+    # Every try is counted with ONE conditional write BEFORE the compare
+    # (12/09/2026): wrong guesses sent at once used to all read attempts=0 and
+    # all get compared. The write holds the row until this request commits, so
+    # a parallel try waits and then sees the new count.
+    took = (db.query(HrSignOtpChallenge)
+            .filter(HrSignOtpChallenge.id == row.id, HrSignOtpChallenge.consumed_at == "",
+                    HrSignOtpChallenge.attempts < MAX_ATTEMPTS)
+            .update({HrSignOtpChallenge.attempts: func.coalesce(HrSignOtpChallenge.attempts, 0) + 1},
+                    synchronize_session=False))
+    if not took:
+        db.commit()
         raise HTTPException(429, "Too many incorrect codes - request a new one.")
     if not secrets.compare_digest(_hash_code(row.id, code), row.code_hash or ""):
-        row.attempts = (row.attempts or 0) + 1
         db.commit()
-        left = MAX_ATTEMPTS - row.attempts
+        db.refresh(row)
+        left = MAX_ATTEMPTS - (row.attempts or 0)
         raise HTTPException(400, "That code wasn't right - try again."
                             if left > 0 else "Too many incorrect codes - request a new one.")
-    row.consumed_at = _iso(now)
+    # Consumed with a conditional write too: one right code authorizes once.
+    if not (db.query(HrSignOtpChallenge)
+            .filter(HrSignOtpChallenge.id == row.id, HrSignOtpChallenge.consumed_at == "")
+            .update({HrSignOtpChallenge.consumed_at: _iso(now)}, synchronize_session=False)):
+        raise HTTPException(400, "That code was already used - request a new one.")
     db.flush()
+    db.refresh(row)
     return row
 
 
