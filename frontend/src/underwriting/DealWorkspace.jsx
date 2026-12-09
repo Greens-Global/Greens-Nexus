@@ -4,7 +4,7 @@
 // on the left, what it comes to on the right. Every change saves by itself.
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ClipboardList, Copy, FileText, GitBranch, Hammer, Inbox, Landmark, LineChart, MapPin, Receipt, Redo2, SlidersHorizontal, Trash2, TrendingUp, Undo2, Layers,
+  ClipboardList, Copy, FileText, GitBranch, Hammer, Inbox, Landmark, LineChart, MapPin, Receipt, Redo2, SlidersHorizontal, Trash2, TrendingUp, Undo2, Layers, Unlink, Warehouse,
 } from 'lucide-react';
 import { api } from '../api';
 import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
@@ -16,6 +16,7 @@ import { DEAL_KINDS, DEAL_STATUSES } from './engine/defaults';
 import useDeal from './useDeal';
 import ResultsRail from './ResultsRail';
 import LibraryMenu from './LibraryMenu';
+import OurPlaceSheet from './OurPlaceSheet';
 import SummaryTab from './tabs/SummaryTab';
 import IncomeTab from './tabs/IncomeTab';
 import ExpensesTab from './tabs/ExpensesTab';
@@ -88,6 +89,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
   const active = TABS.some((t) => t.key === tab) ? tab : 'summary';
   // Readings waiting to be gone through: a plain number after Received, from the deal's own read and then the tab itself.
   const [received, setReceived] = useState(null);
+  const [placing, setPlacing] = useState(false);
   const drafts = (received || deal?.received)?.drafts || 0;
   const tabs = useMemo(() => TABS.map((t) => (t.key === 'received' && drafts ? { ...t, count: drafts } : t)), [drafts]);
   useTrailCrumbs([{ label: 'Deals', onClick: onClose }]);
@@ -121,6 +123,20 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
       onClose();
       dialog.undo(`${deal.name} moved to the Trash`, async () => { try { await api.uwRestoreDeal(dealId); toastOk?.(`${deal.name} is back`); } catch (e) { toastErr?.(problemOf(e)); } });
     } catch (e) { toastErr?.(problemOf(e)); }
+  };
+  // One of ours: which facility or property the deal is about. No number changes with it.
+  const tied = !!(deal?.facilityId || deal?.propertyAssetId);
+  const tie = async (patch, name) => {
+    await d.patchDeal(patch);
+    setPlacing(false);
+    toastOk?.(`Tied to ${name}`);
+  };
+  const untie = async () => {
+    const was = { facilityId: deal.facilityId || '', propertyAssetId: deal.propertyAssetId || '' };
+    try {
+      await d.patchDeal({ facilityId: '', propertyAssetId: '' });
+      dialog.undo(`${deal.name} is no longer tied to a place of ours`, async () => { try { await d.patchDeal(was); } catch (e) { toastErr?.(problemOf(e)); d.reload(); } });
+    } catch (e) { toastErr?.(problemOf(e)); d.reload(); }
   };
   const setStatus = async (status) => {
     try { await d.patchDeal({ status }); } catch (e) { toastErr?.(problemOf(e)); d.reload(); }
@@ -165,7 +181,11 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
           { key: 'all', sep: !canEdit, label: 'Compare and Manage Scenarios', Icon: GitBranch, onPick: () => onTab('scenarios') },
         ]} />
         <LibraryMenu kind="playbook" label="Playbook" model={model} dealKind={deal.kind} canEdit={canEdit} onApply={d.replace} toastOk={toastOk} />
-        {canEdit && !trashed && <MenuButton iconOnly ariaLabel="More" items={[{ key: 'trash', label: 'Move to Trash', hint: 'It can be restored from the Trash', Icon: Trash2, onPick: trash }]} />}
+        {canEdit && !trashed && <MenuButton iconOnly ariaLabel="More" items={[
+          { key: 'ours', label: tied ? 'Change Which Place This Is...' : 'This Is One of Ours...', hint: 'Tie the deal to its facility or property', Icon: Warehouse, onPick: () => setPlacing(true) },
+          tied && { key: 'untie', label: 'Not One of Ours', hint: 'Take the tie off. No number changes', Icon: Unlink, onPick: untie },
+          { key: 'trash', sep: true, label: 'Move to Trash', hint: 'It can be restored from the Trash', Icon: Trash2, onPick: trash },
+        ]} />}
       </ModuleActions>
 
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', margin: '2px 0 2px' }}>
@@ -189,6 +209,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
           <ResultsRail result={result} model={model} onGo={onTab} />
         </div>
       )}
+      {placing && <OurPlaceSheet deal={deal} onTie={tie} onClose={() => setPlacing(false)} />}
     </div>
   );
 }

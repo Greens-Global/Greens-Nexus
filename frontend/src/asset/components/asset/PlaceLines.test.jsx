@@ -3,7 +3,7 @@
 // opens the module that owns it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ConnectedTo, MarketingLines, OnSiteLines, OpenOperations, OperationsLines, PlaceTasks } from './PlaceLines.jsx';
+import { ConnectedTo, MarketingLines, OnSiteLines, OpenOperations, OperationsLines, PlaceTasks, UnderwritingLines } from './PlaceLines.jsx';
 
 const CONNECTED = {
   company: { id: 'co', name: 'Greens Storage, LLC' },
@@ -151,5 +151,24 @@ describe('MarketingLines', () => {
   it('never shows a sample: with nothing connected it says so', () => {
     render(<MarketingLines marketing={{ site: 'Temecula', listings: [], ads: null }} />);
     expect(screen.getByText('No Google listing or ads campaign is matched to Temecula yet.')).toBeTruthy();
+  });
+});
+
+describe('UnderwritingLines', () => {
+  it('names each deal about the place with its kind and stage, and opens it in Underwriting', () => {
+    const nav = navigations();
+    const { container } = render(<UnderwritingLines underwriting={{ deals: [
+      { id: 'uw-2', name: 'Temecula Refinance', kind: 'Refinance or Hold Review', stage: 'LOI Out' },
+      { id: 'uw-1', name: 'Temecula Phase Two', kind: 'Expansion or Modification', stage: 'Screening' }] }} />);
+    expect(screen.getByText('Refinance or Hold Review - LOI Out')).toBeTruthy();
+    expect(container.textContent).not.toMatch(/\$|%/);                       // a name and words, never a figure
+    fireEvent.click(screen.getByText('Temecula Phase Two'));
+    expect(nav.seen).toEqual([{ view: 'underwriting', sub: 'd:uw-1' }]);
+    nav.off();
+  });
+
+  it('draws nothing when no deal is about the place', () => {
+    expect(render(<UnderwritingLines underwriting={{ deals: [] }} />).container.innerHTML).toBe('');
+    expect(render(<UnderwritingLines underwriting={null} />).container.innerHTML).toBe('');
   });
 });

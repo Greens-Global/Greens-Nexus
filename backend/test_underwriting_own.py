@@ -110,7 +110,7 @@ class Case(unittest.TestCase):
 
     def test_operations_decides_the_facilities(self):
         c = self.as_(EDITOR)                                   # Underwriting, and no way into Operations
-        self.assertEqual(c.get("/underwriting/ops/own").json(), {"facilities": []})
+        self.assertEqual(c.get("/underwriting/ops/own").json(), {"facilities": [], "assets": False})
         self.assertEqual(c.get(f"/underwriting/ops/own/{F1}").status_code, 404)
         did = self.deal()["id"]
         r = c.post(f"/underwriting/ops/own/{F1}/reading", json={"dealId": did})
@@ -121,8 +121,12 @@ class Case(unittest.TestCase):
         self.assertEqual([(f["id"], f["units"], f["rented"]) for f in rows], [(F1, 6, 4)])
         self.assertEqual(self.as_(OPS).get(f"/underwriting/ops/own/{F2}").status_code, 404)
 
-        rows = self.as_(ADMIN, 4, "administrator").get("/underwriting/ops/own").json()["facilities"]
-        self.assertEqual([f["id"] for f in rows], [F1, F2])
+        got = self.as_(ADMIN, 4, "administrator").get("/underwriting/ops/own").json()
+        self.assertEqual([f["id"] for f in got["facilities"]], [F1, F2])
+        # `assets` says only whether Asset Management is open to the caller, so the screen offers
+        # "a property of ours" to someone its search could answer. OPS has Operations and no Asset Management.
+        self.assertTrue(got["assets"])
+        self.assertFalse(self.as_(OPS).get("/underwriting/ops/own").json()["assets"])
 
     def test_a_viewer_never_files(self):
         did = self.deal()["id"]

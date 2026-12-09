@@ -64,13 +64,16 @@ def _rows(db: Session, facility_id: str) -> list:
 
 @router.get("/ops/own")
 def own_facilities(user: dict = Depends(can_read), db: Session = Depends(get_db)):
+    # `assets`: whether this person has a way into Asset Management at all, so the screen
+    # offers "a property of ours" only to someone its search could answer.
+    assets = bool(place_view.may_open_assets(db, user))
     reached = _ops_reach(user, db)
     if reached is None:
-        return {"facilities": []}
+        return {"facilities": [], "assets": assets}
     facs = [f for f in db.query(models.CubbyFacility).filter(models.CubbyFacility.enabled.is_(True)).all()
             if ops_access.sees(reached, f.facility_id)]
     if not facs:
-        return {"facilities": []}
+        return {"facilities": [], "assets": assets}
     ids = [f.facility_id for f in facs]
     total = dict(db.query(models.CubbyUnit.facility_id, func.count(models.CubbyUnit.id))
                  .filter(models.CubbyUnit.facility_id.in_(ids)).group_by(models.CubbyUnit.facility_id).all())
@@ -80,7 +83,7 @@ def own_facilities(user: dict = Depends(can_read), db: Session = Depends(get_db)
     out = [{"id": f.facility_id, "name": f.name or "A facility", "units": int(total.get(f.facility_id, 0)),
             "rented": int(rented.get(f.facility_id, 0)), "state": ops_portfolio._state(f.data or {}),
             "asOf": own.local_day(f.synced_at or "", f.time_zone or "")} for f in facs]
-    return {"facilities": sorted(out, key=lambda r: r["name"].lower())}
+    return {"facilities": sorted(out, key=lambda r: r["name"].lower()), "assets": assets}
 
 
 def _reading(db: Session, user: dict, fac: models.CubbyFacility, place: dict) -> dict:

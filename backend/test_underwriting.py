@@ -109,6 +109,19 @@ class Case(unittest.TestCase):
 
     # ── the door ────────────────────────────────────────────────────────────
 
+    def test_the_words_for_a_kind_and_a_stage_are_the_browsers(self):
+        import re
+        from pathlib import Path
+        from routers import underwriting as uw
+        src = (Path(__file__).resolve().parent.parent / "frontend" / "src" / "underwriting" / "engine" / "defaults.js").read_text()
+
+        def block(name):
+            body = src.split(f"export const {name} = [", 1)[1].split("];", 1)[0]
+            return dict(re.findall(r"key: '([a-z_]+)', label: '([^']+)'", body))
+        self.assertEqual(block("DEAL_KINDS"), uw.KIND_LABELS)
+        self.assertEqual(block("DEAL_STATUSES"), uw.STATUS_LABELS)
+        self.assertEqual((tuple(uw.KIND_LABELS), tuple(uw.STATUS_LABELS)), (uw.KINDS, uw.STATUSES))
+
     def test_no_grant_no_entry(self):
         made = self.deal()
         sid = made["scenarios"][0]["id"]

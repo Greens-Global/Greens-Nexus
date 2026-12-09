@@ -68,6 +68,14 @@ router = APIRouter(prefix="/underwriting", tags=["Underwriting"], dependencies=[
 MODULE = "underwriting"
 KINDS = ("acquisition", "development", "expansion", "conversion", "refinance")
 STATUSES = ("screening", "underwriting", "loi", "contract", "closed", "passed")
+# The words for a kind and a stage, for the places outside Underwriting that name a deal
+# (header search, a property's page). The same words as the browser's DEAL_KINDS and
+# DEAL_STATUSES (frontend/src/underwriting/engine/defaults.js) - test_underwriting keeps them in step.
+KIND_LABELS = {"acquisition": "Acquisition", "development": "Ground-Up Development",
+               "expansion": "Expansion or Modification", "conversion": "Conversion",
+               "refinance": "Refinance or Hold Review"}
+STATUS_LABELS = {"screening": "Screening", "underwriting": "Underwriting", "loi": "LOI Out",
+                 "contract": "Under Contract", "closed": "Closed", "passed": "Passed"}
 LIBRARY_KINDS = ("playbook", "unit_mix", "income", "expenses", "build", "capital", "rules", "logic", "comp_set")
 MAX_MODEL_BYTES = 600_000       # a big model is ~60 KB; this is a ceiling, not a target
 MAX_RESULTS_BYTES = 8_000

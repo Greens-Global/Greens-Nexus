@@ -290,6 +290,27 @@ def marketing(db, user: dict, prop):
     return {"site": site, "listings": listings, "ads": ads}
 
 
+# ── Underwriting ─────────────────────────────────────────────────────────────
+
+def underwriting(db, user: dict, prop, facility_id: str = ""):
+    """The live Underwriting deals about this place - tied to the property, or
+    to the facility it is - by Underwriting's own gate (the grant at Viewer and
+    above, an Administrator, never an outside guest). A name, the kind and the
+    stage: never a figure. None = not this caller's, or no deal is about it."""
+    from routers import underwriting as uw
+    if prop is None or not (user or {}).get("email") or uw._rank(user, db) < 1:
+        return None
+    D = models.UwDeal
+    about = D.property_asset_id == prop.id
+    if facility_id:
+        about = about | (D.facility_id == facility_id)
+    rows = db.query(D).filter(D.deleted_at == "", about).order_by(D.updated_at.desc()).limit(8).all()
+    if not rows:
+        return None
+    return {"deals": [{"id": d.id, "name": d.name or "Deal", "kind": uw.KIND_LABELS.get(d.kind or "", ""),
+                       "stage": uw.STATUS_LABELS.get(d.status or "", "")} for d in rows]}
+
+
 # ── One read ─────────────────────────────────────────────────────────────────
 
 def for_property(db, user: dict, prop) -> dict:
@@ -302,6 +323,7 @@ def for_property(db, user: dict, prop) -> dict:
         "onSite": on_site(db, user, prop),
         "tasks": tasks(db, user, fid),
         "marketing": marketing(db, user, prop),
+        "underwriting": underwriting(db, user, prop, fid),
     }
 
 

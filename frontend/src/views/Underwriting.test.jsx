@@ -23,6 +23,9 @@ const uwOwnFacilities = vi.fn();
 const uwOwnFacility = vi.fn();
 const uwOwnReading = vi.fn();
 const uwCreateDeal = vi.fn();
+const uwPatchDeal = vi.fn();
+const searchRecords = vi.fn();
+const resolveRecords = vi.fn();
 vi.mock('../api', () => ({ api: {
   uwMe: (...a) => uwMe(...a), uwDeals: (...a) => uwDeals(...a), uwDeal: (...a) => uwDeal(...a),
   uwLibrary: (...a) => uwLibrary(...a), uwSaveScenario: (...a) => uwSaveScenario(...a),
@@ -32,7 +35,8 @@ vi.mock('../api', () => ({ api: {
   uwPackages: (...a) => uwPackages(...a), uwDecideReading: (...a) => uwDecideReading(...a), uwAddPackage: (...a) => uwAddPackage(...a),
   nexusMcpTokens: (...a) => nexusMcpTokens(...a),
   uwOwnFacilities: (...a) => uwOwnFacilities(...a), uwOwnFacility: (...a) => uwOwnFacility(...a), uwOwnReading: (...a) => uwOwnReading(...a),
-  uwCreateDeal: (...a) => uwCreateDeal(...a),
+  uwCreateDeal: (...a) => uwCreateDeal(...a), uwPatchDeal: (...a) => uwPatchDeal(...a),
+  searchRecords: (...a) => searchRecords(...a), resolveRecords: (...a) => resolveRecords(...a),
 } }));
 vi.mock('../components/ModuleTabs', () => ({
   default: ({ tabs, active, onChange }) => (
@@ -92,7 +96,7 @@ const PACKAGE = {
 };
 
 // One of our own facilities, as Operations gives it: the unit mix by size and type, never a tenant.
-const FACILITY = { id: 'fac1', name: 'Cedar Ridge Storage', units: 412, rented: 371, state: 'ID', asOf: '2026-12-08T18:30:00+00:00' };
+const FACILITY = { id: 'fac1', name: 'Cedar Ridge Storage', units: 412, rented: 371, state: 'ID', asOf: '2026-12-08' };
 const OWN_READING = {
   id: 'r9', packageId: 'p9', source: 'operations', reader: 'jordan@example.com', readerName: 'Jordan Avery', status: 'draft', kept: {}, createdAt: '2026-12-09T18:00:00Z',
   data: {
@@ -124,7 +128,9 @@ beforeEach(() => {
   uwSaveMarket.mockResolvedValue({ marketRev: 3 });
   uwPackages.mockResolvedValue({ packages: [] });
   nexusMcpTokens.mockResolvedValue({ enabled: false, tokens: [] });
-  uwOwnFacilities.mockResolvedValue({ facilities: [] });
+  uwOwnFacilities.mockResolvedValue({ facilities: [], assets: false });
+  resolveRecords.mockResolvedValue({ records: {} });
+  searchRecords.mockResolvedValue({ groups: [] });
 });
 
 describe('Underwriting', () => {
@@ -247,6 +253,58 @@ describe('Underwriting', () => {
     const sent = uwCreateDeal.mock.calls[0][0];
     expect([sent.kind, sent.facilityId, sent.propertyAssetId, sent.state]).toEqual(['expansion', 'fac1', 'cedar-ridge', 'ID']);
     await screen.findByTestId('uw-received');
+  });
+
+  it('ties a deal to one of our places from its menu, and takes the tie off again', async () => {
+    uwOwnFacilities.mockResolvedValue({ facilities: [FACILITY], assets: true });
+    uwOwnFacility.mockResolvedValue({ facility: { id: 'fac1', name: 'Cedar Ridge Storage', asOf: FACILITY.asOf }, place: { propertyAssetId: 'cedar-ridge' }, summary: '', unitTypes: 2 });
+    let rev = DEAL.rev;
+    uwPatchDeal.mockImplementation((id, body) => { rev += 1; return Promise.resolve({ deal: { ...DEAL, ...body, rev } }); });
+    resolveRecords.mockImplementation((refs) => Promise.resolve({ records: Object.fromEntries(refs.map((r) => [r, {
+      'property:cedar-ridge': { kind: 'property', id: 'cedar-ridge', title: 'Cedar Ridge' }, 'facility:fac1': { kind: 'facility', id: 'fac1', title: 'Cedar Ridge Storage' },
+      'property:lot-9': { kind: 'property', id: 'lot-9', title: 'Lot 9 on Marina Way' },
+    }[r] || null])) }));
+    searchRecords.mockResolvedValue({ groups: [{ kind: 'property', rows: [{ kind: 'property', id: 'lot-9', title: 'Lot 9 on Marina Way', detail: 'Reno, NV' }] }] });
+    const { container } = render(<Shell start="d:d1" />);
+    await screen.findByTestId('uw-deal');
+    expect(container.querySelector('[data-testid="uw-deal-places"]')).toBeNull();          // a deal about no place of ours says nothing
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByText('This Is One of Ours...'));
+    const sheet = await screen.findByTestId('uw-place-sheet');
+    fireEvent.click(await screen.findByTestId('uw-place-facility'));
+    // The facility brings its property with it, and no number is saved.
+    await waitFor(() => expect(uwPatchDeal).toHaveBeenCalledWith('d1', { rev: 3, facilityId: 'fac1', propertyAssetId: 'cedar-ridge' }));
+    expect(sheet.textContent).toContain('No number changes');
+    const line = await screen.findByTestId('uw-deal-places');
+    expect(line.textContent).toBe('One of ours: Cedar Ridge in Asset Management and Cedar Ridge Storage in Operations.');
+    expect(uwSaveScenario).not.toHaveBeenCalled();
+
+    // A property Operations does not run is found through Asset Management's own search.
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByText('Change Which Place This Is...'));
+    fireEvent.change(await screen.findByTestId('uw-place-search'), { target: { value: 'marina' } });
+    fireEvent.click(await screen.findByTestId('uw-place-property'));
+    await waitFor(() => expect(uwPatchDeal).toHaveBeenLastCalledWith('d1', { rev: 4, propertyAssetId: 'lot-9' }));
+    expect(searchRecords).toHaveBeenCalledWith('marina', ['property'], 8);
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByText('Not One of Ours'));
+    await waitFor(() => expect(uwPatchDeal).toHaveBeenLastCalledWith('d1', { rev: 5, facilityId: '', propertyAssetId: '' }));
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-deal-places"]')).toBeNull());
+  });
+
+  it('a person with no place of ours to offer is told so, and a viewer is never offered the tie', async () => {
+    const first = render(<Shell start="d:d1" />);
+    await screen.findByTestId('uw-deal');
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByText('This Is One of Ours...'));
+    expect((await screen.findByTestId('uw-place-none')).textContent).toContain('no place of ours to tie this deal to');
+    expect(first.container.querySelector('[data-testid="uw-place-search"]')).toBeNull();
+    first.unmount();
+    uwMe.mockResolvedValue({ level: 'viewer', canEdit: false, canFull: false, name: 'Jordan Avery', email: 'jordan@example.com' });
+    render(<Shell start="d:d1" />);
+    await screen.findByTestId('uw-deal');
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
   });
 
   it('Received for a viewer: everything can be read, nothing can be added or kept', async () => {

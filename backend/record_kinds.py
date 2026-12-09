@@ -351,18 +351,15 @@ def _get_expense(db, user, rid):
 # above, an Administrator, never an outside guest). A deal in the Trash is not
 # found and not named.
 
-_DEAL_KIND = {"acquisition": "Acquisition", "development": "Ground-Up Development", "expansion": "Expansion or Modification",
-              "conversion": "Conversion", "refinance": "Refinance or Hold Review"}
-
-
 def _may_open_deals(db, user) -> bool:
     from routers import underwriting
     return bool((user or {}).get("email")) and underwriting._rank(user, db) >= 1
 
 
 def _deal_row(d):
+    from routers import underwriting
     place = ", ".join(x for x in ((d.city or "").strip(), (d.state or "").strip()) if x)
-    return _row("deal", d.id, d.name or "Deal", " · ".join(x for x in (_DEAL_KIND.get(d.kind, ""), place) if x))
+    return _row("deal", d.id, d.name or "Deal", " · ".join(x for x in (underwriting.KIND_LABELS.get(d.kind, ""), place) if x))
 
 
 def _get_deal(db, user, rid):
