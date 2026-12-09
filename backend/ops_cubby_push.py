@@ -18,6 +18,16 @@ hand and mark them "Entered in Cubby". Every push route refuses (403, PUSH_OFF)
 and `_write` below refuses BEFORE any HTTP is attempted, so no Cubby write can
 leave the server even if a route forgot its own check.
 
+WHO (Neil, 12/09/2026: "Build with a direct push but let's make it only
+available to managers and above"): a push is a Manager and above BY TIER -
+`may_push`, the one rule. An Operations grant at Full does not open it (a
+grant never replaces a tier check); below Manager a person still marks a
+change Entered in Cubby after typing it there. Every push route calls
+`require_push(db, user)`, which checks the person first. Bulk rate and rent
+changes go DIRECTLY through the API (this reverses the 11/17/2026 "import
+file" line for rates and rent increases), one Cubby call per pricing group or
+per lease so a refusal stays that row's.
+
 ON: pushes use CUBBY_MANAGER_API_KEY when it is set, else the sync's own
 CUBBY_API_KEY, which carries every role for our organization (11/05/2026).
 ON with no key at all = a clear 503 (WRITE_MISSING), no crash. Reads stay on ops_rate_mgmt._call, which still refuses anything that is
@@ -57,6 +67,12 @@ PUSH_OFF = ("Pushing to Cubby is turned off. Nexus only reads from Cubby: enter 
 WRITE_MISSING = (f"Pushing to Cubby is turned on, but this server has no Cubby key "
                  f"({WRITE_KEY_ENV} or CUBBY_API_KEY). An administrator needs to add it; until then, enter the "
                  f"change in Cubby and mark it Entered in Cubby here.")
+
+
+PUSH_LEVEL = 3      # Manager (Neil, 12/09/2026) - by tier only, never a grant
+NOT_MANAGER = ("Only a Manager and above can push to Cubby. Enter the change in Cubby by hand and mark it "
+               "Entered in Cubby here, or ask a manager to push it.")
+SCHEDULE_CHUNK = 50  # lease ids per read of Cubby's next possible rent change dates
 
 
 class PushOff(Exception):
@@ -99,10 +115,22 @@ def write_configured() -> bool:
     return bool(_write_key())
 
 
-def status(db) -> dict:
-    """What a screen needs: whether pushing is on and whether it can work."""
+def may_push(user: dict | None) -> bool:
+    """The one rule for WHO may push: a Manager and above, by tier."""
+    try:
+        return int((user or {}).get("level") or 0) >= PUSH_LEVEL
+    except (TypeError, ValueError):
+        return False
+
+
+def status(db, user: dict | None = None) -> dict:
+    """What a screen needs: whether pushing is on and whether it can work,
+    and - given the person - whether they may push."""
     on = is_on(db)
-    return {"pushOn": on, "writeConfigured": write_configured(), "pushReady": on and write_configured()}
+    out = {"pushOn": on, "writeConfigured": write_configured(), "pushReady": on and write_configured()}
+    if user is not None:
+        out["mayPush"] = may_push(user)
+    return out
 
 
 def save(db, on: bool, user: dict) -> dict:
@@ -148,10 +176,14 @@ def history(db, limit: int = 20) -> list[dict]:
     return out
 
 
-def require_push(db) -> None:
-    """Raise the HTTP answer a push route gives when it cannot push: 403 when
-    the switch is off, 503 when it is on but the write key is missing."""
+def require_push(db, user: dict) -> None:
+    """Raise the HTTP answer a push route gives when it cannot push: 403 for
+    someone below Manager, 403 when the switch is off, 503 when it is on but
+    the write key is missing. Never a 401 (a refusal here is not a dead
+    sign-in)."""
     from fastapi import HTTPException
+    if not may_push(user):
+        raise HTTPException(status_code=403, detail=NOT_MANAGER)
     if not is_on(db):
         raise HTTPException(status_code=403, detail=PUSH_OFF)
     if not write_configured():
@@ -196,14 +228,23 @@ def change_rate(db, pricing_group_id: str, standard_rate: int, web_rate: int) ->
         {"pricingGroupId": pricing_group_id, "standardRate": int(standard_rate), "webRate": int(web_rate)}]})
 
 
+def rent_change_schedules(db, lease_ids) -> dict[str, dict]:
+    """{lease id: Cubby's next possible rent change date and notice date},
+    SCHEDULE_CHUNK leases a call. (A POST under the write key, so it sits
+    behind the switch too.) A lease Cubby gives no schedule for is absent."""
+    ids = list(dict.fromkeys(i for i in lease_ids if i))
+    out: dict[str, dict] = {}
+    for k in range(0, len(ids), SCHEDULE_CHUNK):
+        got = _write(db, "leases/get-rent-change-schedules", {"leaseIds": ids[k:k + SCHEDULE_CHUNK]})
+        for s in got.get("rentChangeSchedules") or []:
+            if s.get("leaseId") in ids:
+                out[s["leaseId"]] = s
+    return out
+
+
 def rent_change_schedule(db, lease_id: str) -> dict | None:
-    """Cubby's next possible rent change date and notice date for a lease.
-    (A POST under the Manager key, so it sits behind the switch too.)"""
-    got = _write(db, "leases/get-rent-change-schedules", {"leaseIds": [lease_id]})
-    for s in got.get("rentChangeSchedules") or []:
-        if s.get("leaseId") == lease_id:
-            return s
-    return None
+    """One lease's schedule (rent_change_schedules for one)."""
+    return rent_change_schedules(db, [lease_id]).get(lease_id)
 
 
 def change_rent(db, lease_id: str, new_cents: int, change_date: str, notice: str) -> dict:

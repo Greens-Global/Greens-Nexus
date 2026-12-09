@@ -151,7 +151,8 @@ export default function CmaReview({ facility, onSection, onChanged }) {
     setPicked(s);
   };
   const needsOwner = chosen.some((x) => x.needsOwner);
-  const pushReady = d.pushOn && d.pushReady;
+  // Pushing is a Manager and above by tier (Neil, 12/09/2026) - the server says so in mayPush.
+  const pushReady = d.pushOn && d.pushReady && d.mayPush !== false;
   const proposers = [...new Set(items.map((x) => x.proposedBy).filter(Boolean))];
   const firstEff = chosen.map((x) => x.effective).filter(Boolean).sort()[0] || '';
   const setView = (data) => { setState({ status: 'ready', data }); onChanged?.(); };
@@ -221,6 +222,9 @@ export default function CmaReview({ facility, onSection, onChanged }) {
         </div>
         {!d.pushOn && (
           <p className="cma-note">Push to Cubby is turned off (Settings &gt; Operations), so Nexus only reads from Cubby. Enter the approved changes in Cubby by hand, then mark them entered here.</p>
+        )}
+        {d.pushOn && d.pushReady && d.mayPush === false && (
+          <p className="cma-note">Pushing to Cubby is for Managers and above. Approve the changes and enter them in Cubby by hand, or ask a manager to push them.</p>
         )}
         {d.pushOn && !d.pushReady && <p className="cma-note" style={{ color: 'var(--warn-fg)' }}>Push to Cubby is on, but this server has no Cubby key with the Manager role yet, so changes can only be marked entered.</p>}
         <div className="cma-actions">

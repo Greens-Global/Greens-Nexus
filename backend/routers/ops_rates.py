@@ -226,7 +226,7 @@ def _view(db: Session, facility: dict, groups: list, fac: dict, groups_error: st
         "proposedPromos": open_changes,
         "canEdit": _can_edit(user, db), "canMark": _can_edit(user, db),
         # Push to Cubby (Oct 21 2026): only with the Operations switch on.
-        **ops_cubby_push.status(db), "canPush": user.get("level", 0) >= 3,
+        **ops_cubby_push.status(db, user), "canPush": ops_cubby_push.may_push(user),
     }
 
 
@@ -352,7 +352,7 @@ async def push(body: PushBody, user: dict = Depends(require_manager), db: Sessio
     """Send the chosen drafts to Cubby, one pricing group per call, and record
     each result. Refused (403) while the Operations switch is off - nothing is
     sent. A failed row keeps its draft so it can be tried again."""
-    await asyncio.to_thread(ops_cubby_push.require_push, db)
+    await asyncio.to_thread(ops_cubby_push.require_push, db, user)
     if not body.confirm:
         raise HTTPException(status_code=422, detail="Confirm the push in the review first")
     facility = await facility_ops._facility(body.facility_id)

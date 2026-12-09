@@ -25,7 +25,9 @@ Surveys, overrides, imports, closing a competitor and proposing promotions =
 a manager or an Operations Editor grant (the Proposed-rate door). Approving
 or rejecting = an Ops Manager (level 3, or Operations Full); a change over
 10% or below the market low needs the Owner (level 4 administrator, or the
-Operations Owner grant). Pushing also needs the Push to Cubby switch on
+Operations Owner grant). Pushing is a Manager and above by TIER only (Neil,
+12/09/2026, ops_cubby_push.may_push - an Operations Full grant approves and
+marks entered, never pushes) and needs the Push to Cubby switch on
 (ops_cubby_push.py) - while it is off nothing here writes to Cubby and the
 screen ends in Mark Entered in Cubby.
 
@@ -625,7 +627,7 @@ def _review(db: Session, facility: dict, groups: list, fac: dict, err: str, user
                            "variancePct": r["variancePct"]} for r in view["rows"]],
             "roles": {k: _role_ok(user, k, db) for k in ROLES}, "roleLabels": ROLES,
             "canPropose": view["canEdit"], "calculations": ops_cma.CALCULATIONS,
-            **ops_cubby_push.status(db)}
+            **ops_cubby_push.status(db, user)}
 
 
 @router.get("/review")
@@ -763,7 +765,7 @@ async def apply(body: ApplyIn, user: dict = Depends(require_approver), db: Sessi
     if not _role_ok(user, body.approver_role, db):
         raise HTTPException(status_code=403, detail=f"You can't approve as {ROLES[body.approver_role]}")
     if body.mode == "push":
-        await asyncio.to_thread(ops_cubby_push.require_push, db)
+        await asyncio.to_thread(ops_cubby_push.require_push, db, user)
     facility, today = await _facility_today(body.facility_id)
     groups, fac, err = await ops_rates._groups(body.facility_id, fresh=body.mode == "push")
     if body.mode == "push" and err:
@@ -937,8 +939,9 @@ async def change_entered(cid: str, user: dict = Depends(require_editor), db: Ses
 
 @router.post("/changes/{cid}/retry")
 async def change_retry(cid: str, user: dict = Depends(require_approver), db: Session = Depends(get_db)):
-    """Push a failed or queued rate change again, now (switch on)."""
-    await asyncio.to_thread(ops_cubby_push.require_push, db)
+    """Push a failed or queued rate change again, now (switch on; Managers
+    and above only - ops_cubby_push.may_push)."""
+    await asyncio.to_thread(ops_cubby_push.require_push, db, user)
 
     def _run():
         c = _change(db, cid)
@@ -954,8 +957,9 @@ async def change_retry(cid: str, user: dict = Depends(require_approver), db: Ses
 @router.post("/changes/{cid}/revert")
 async def change_revert(cid: str, user: dict = Depends(require_approver), db: Session = Depends(get_db)):
     """One-click revert to the rates before this change. With Push to Cubby
-    on (and a key): the old rates are pushed now and read back. Off: the old
-    rates become a proposed rate in Review & Push, to enter in Cubby."""
+    on (and a key) and a Manager and above pressing it: the old rates are
+    pushed now and read back. Otherwise the old rates become a proposed rate
+    in Review & Push, to push or enter in Cubby."""
     status = await asyncio.to_thread(ops_cubby_push.status, db)
 
     def _run():
@@ -964,7 +968,7 @@ async def change_revert(cid: str, user: dict = Depends(require_approver), db: Se
             raise HTTPException(status_code=409, detail="Only a rate change that reached Cubby can be reverted, once")
         stamp = _now()
         c.reverted_by, c.reverted_at = user["email"], stamp
-        if status["pushReady"]:
+        if status["pushReady"] and ops_cubby_push.may_push(user):
             r = models.OpsCmaChange(
                 id=str(uuid.uuid4()), request_id=str(uuid.uuid4()), facility_id=c.facility_id, kind="rate",
                 unit_type=c.unit_type, pricing_group_id=c.pricing_group_id, old_web_cents=c.new_web_cents,
