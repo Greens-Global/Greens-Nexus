@@ -47,8 +47,6 @@ Everything here is synchronous DB and HTTP work: the routes are plain
 """
 import asyncio
 import base64
-import hashlib
-import hmac
 import json
 import time
 import uuid
@@ -87,9 +85,17 @@ def _iso(dt: datetime = None) -> str:
 
 # ── Signed acknowledgment links ───────────────────────────────────────────
 
-def _secret() -> bytes:
-    from task_mail_actions import _SECRET
-    return _SECRET
+def _signer():
+    """Its own derived key (12/09/2026, secret_box.Signer); a link signed
+    before with the raw vault key still verifies."""
+    global _SIGNER
+    if _SIGNER is None:
+        import secret_box
+        _SIGNER = secret_box.Signer("weather-call-ack", "nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+    return _SIGNER
+
+
+_SIGNER = None
 
 
 def _b64(b: bytes) -> str:
@@ -103,7 +109,7 @@ def _unb64(s: str) -> bytes:
 def sign_ack(decision_id: str, email: str, *, now: float = None) -> str:
     payload = json.dumps({"d": decision_id, "r": (email or "").lower(), "e": int((now or time.time()) + TOKEN_TTL_SEC)},
                          separators=(",", ":")).encode()
-    sig = hmac.new(_secret(), _CONTEXT + payload, hashlib.sha256).digest()[:16]
+    sig = _signer().mac(_CONTEXT + payload)[:16]
     return f"{_b64(payload)}.{_b64(sig)}"
 
 
@@ -111,8 +117,7 @@ def verify_ack(token: str, *, now: float = None) -> dict | None:
     try:
         p64, s64 = (token or "").split(".", 1)
         payload = _unb64(p64)
-        want = hmac.new(_secret(), _CONTEXT + payload, hashlib.sha256).digest()[:16]
-        if not hmac.compare_digest(want, _unb64(s64)):
+        if not _signer().verify(_CONTEXT + payload, _unb64(s64), 16):
             return None
         data = json.loads(payload)
         if int(data.get("e", 0)) < (now or time.time()):

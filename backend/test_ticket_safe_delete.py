@@ -245,13 +245,17 @@ class TicketSafeDeleteTests(unittest.TestCase):
 
         self.assertEqual(self._status(T.delete_ticket_view, v.id, user=AGENT, db=self.db), 404)
 
-    def test_component_delete_takes_a_manager(self):
+    def test_component_delete_takes_an_unwalled_manager(self):
         c = models.TaskTicketComponent(id=gen_id(), name="Network", created_at=now_iso())
         self.db.add(c)
         self.db.commit()
 
         self.assertEqual(self._status(T.delete_ticket_component, c.id, user=AGENT, db=self.db), 403)
-        T.delete_ticket_component(c.id, user=MANAGER, db=self.db)
+        # A manager walled to company A cannot take a desk-wide component away
+        # from every other company (12/09/2026 security review); an
+        # Administrator, who works every company's desk, deletes it.
+        self.assertEqual(self._status(T.delete_ticket_component, c.id, user=MANAGER, db=self.db), 403)
+        T.delete_ticket_component(c.id, user={"email": "admin@example.com", "level": 4}, db=self.db)
         self.assertEqual(self.db.query(models.TaskTicketComponent).count(), 0)
 
 
