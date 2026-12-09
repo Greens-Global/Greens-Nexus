@@ -1643,7 +1643,8 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
         onOpenRoom={cand => { setDetail(null); setIvFor(cand); }}
         onSendPacket={cand => setPacketFor(cand)} onMakeOffer={cand => setOfferFor(cand)} onSignPacket={setSignParty}
         toastOk={toastOk} toastErr={toastErr} />}
-      {offerFor && <OfferModal candidate={offerFor} canSeePay={canSeePay} toastErr={toastErr}
+      {/* Whoever makes an offer enters its pay - no Pay & Benefits grant needed for their own offer (Neil, 12/09/2026). */}
+      {offerFor && <OfferModal candidate={offerFor} canSeePay toastErr={toastErr}
         onClose={() => setOfferFor(null)}
         onMoveWithout={cand => { setOfferFor(null); moveStage(cand, 'offer', 'Moved to Offer - no offer letter set up yet'); }}
         onStarted={ev => {

@@ -734,6 +734,33 @@ class HrHearsAndOwnWordingTests(OfferCase):
         self.assertEqual(r.status_code, 403, r.text)
         self.assertIn("Only Hema Contact (HR) can verify and send", r.json()["detail"])
 
+    # Pranshu, 12/09/2026: "while making an offer, manager can just enter the
+    # pay and can send the offer letter" - without the Pay & Benefits grant.
+    def test_the_maker_enters_the_pay_and_sends_with_no_pay_and_benefits_grant(self):
+        from test_hr_packet_review import PLAIN
+        self._as(PLAIN)                       # People editor, no Pay & Benefits
+        r = self._offer(worker_type="contractor", employment_type="contractor", country="IN")
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        review = self._review(eid)
+        self.assertTrue(review["printsPay"])                                   # the letter prints the fee they typed
+        self.assertTrue(all(d["canOpen"] for d in review["documents"]))
+        self.assertEqual((review["isVerifier"], review["canVerify"]), (True, True), review["problems"])
+        self.assertEqual(self._verify(eid, review).status_code, 200)
+        self.assertEqual(self._ev(eid).status, "sent")
+        # Their own offer only: someone else in People with no Pay & Benefits still cannot open it.
+        db = database.SessionLocal()
+        db.add(models.NexusGroupMember(group_id="g-hr", email="olga.other@greensglobal.com"))
+        db.commit()
+        db.close()
+        import cache
+        cache.module_grants.invalidate()
+        self._as("olga.other@greensglobal.com")
+        other = self._review(eid)
+        self.assertFalse(any(d["canOpen"] for d in other["documents"] if d["printsPay"]))
+        pdf = self.client.get(f"/hr/life-events/{eid}/documents/{other['documents'][0]['documentId']}/pdf")
+        self.assertEqual(pdf.status_code, 403)
+
     def test_the_job_description_is_reworded_for_this_candidate_only(self):
         r = self._offer()
         self.assertEqual(r.status_code, 200, r.text)
