@@ -82,7 +82,7 @@ The route to accessible units, the office, the restroom, the keypad and accessib
 
 **Temecula.** Officers bring a warrant. You read it, note the details, get a copy, open the gate and call your manager. You do not call the tenant.
 
-**Fairfield.** A customer in a wheelchair asks for a unit near the office. You show what is accessible and offer help with the paperwork. You do not ask about her disability.
+**Valley Center.** A customer in a wheelchair asks for a unit near the office. You show what is accessible and offer help with the paperwork. You do not ask about her disability.
 
 ## Common Mistakes
 

@@ -44,13 +44,14 @@ At the desk that means: collect address, phone and email every time; in Californ
 
 ## SB 709: California's First Page
 
-For California agreements signed **on or after 01/01/2026**, the first page, in larger contrasting type, must show:
+For California agreements signed **on or after 01/01/2026**, the first page must show these, in larger type than the text around them and set off so they catch the eye:
 
 - the initial term and the renewal term (for example, month-to-month);
 - whether the move-in rate is promotional or discounted, and for how long;
 - whether the rate can change, and **the maximum rent the owner could charge in the first 12 months**;
-- every step needed to end the agreement, including removing all property;
-- the owner's contact information.
+- every step needed to end the agreement, including removing all property.
+
+The agreement must also give the owner's contact information, though not necessarily on page one.
 
 Point to and explain each one before the tenant signs. Never promise a rate will not rise; point to the disclosed maximum. Never describe a promotion as permanent.
 
@@ -102,5 +103,5 @@ If you see a prohibited item or use, do not confront the tenant and never enter 
 
 - A storage agreement is a month-to-month rental of space: not a home lease, not a bailment.
 - California: 14-day lien statement, alternate contact requested, signed consent for email notices. Texas: lien and email language underlined or bold.
-- SB 709: agreements signed on or after 01/01/2026 show the term, any promotion, the 12-month maximum rent, how to end it and the owner's contact on page one.
+- SB 709: agreements signed on or after 01/01/2026 show the term, any promotion, the 12-month maximum rent and how to end it on page one.
 - No living in units, no hazardous materials, food or explosives; store business goods but never run a business there.

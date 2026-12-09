@@ -18,9 +18,9 @@ A size is **width x depth in feet**. A 10x15 is 10 feet wide (the door side) and
   {"name": "5x5", "w": 5, "h": 5, "note": "a hall closet"},
   {"name": "5x10", "w": 5, "h": 10, "note": "a walk-in closet"},
   {"name": "10x10", "w": 10, "h": 10, "note": "half a one-car garage"},
-  {"name": "10x15", "w": 10, "h": 15, "note": "two-thirds of a garage"},
+  {"name": "10x15", "w": 10, "h": 15, "note": "three-quarters of a one-car garage"},
   {"name": "10x20", "w": 10, "h": 20, "note": "a one-car garage"},
-  {"name": "10x30", "w": 10, "h": 30, "note": "a two-car garage"}],
+  {"name": "10x30", "w": 10, "h": 30, "note": "a one-car garage and a half"}],
  "caption": "Width is the door side; depth runs back from it."}
 ```
 
@@ -65,11 +65,11 @@ A vehicle space is **uncovered** (open, on gravel or pavement), **covered** (und
 
 ## Mailboxes
 
-Valley Center and Escondido rent **mailboxes**: a locking box in the mailbox room that gives a customer a street address for mail and packages. Mailbox customers are often small businesses, people between homes and people who want a private address. A mailbox is a lease in Cubby like a unit, with its own one-time Mailbox Administration Fee instead of the unit admin fee, optional monthly package plans, its own small late fee and its own collection call tasks (amounts on Greens Fees and Charges). The Postal Service sets rules for any business that receives mail for customers, including an application form and identification; your manager has Greens' mailbox move-in steps.
+Valley Center and Escondido rent **mailboxes**: a locking box in the mailbox room that gives a customer a street address for mail and packages. Mailbox customers are often small businesses, people between homes and people who want a private address. A mailbox is a lease in Cubby like a unit, with its own one-time Mailbox Administration Fee instead of the unit admin fee, optional monthly package plans, its own small late fee and its own collection call tasks (each explained on Greens Fees and Charges, amounts on Greens by the Numbers). The Postal Service sets rules for any business that receives mail for customers, including an application form and identification; your manager has Greens' mailbox move-in steps.
 
 ## At Greens
 
-**Valley Center.** The two-bedroom caller has a king bed, a sectional and a washer and dryer. You recommend a 10x15, a 10x20 for an aisle, and ask about wood furniture, which leads to climate control.
+**Valley Center.** The two-bedroom caller has a king bed, a sectional and a washer and dryer. You recommend a 10x15, or a 10x20 for an aisle, and ask about wood furniture. Valley Center has no climate-controlled units, so if that matters to the caller you mention Escondido's.
 
 **Temecula.** "A 10x10 for my boat." You switch to parking and ask the boat's length on its trailer.
 

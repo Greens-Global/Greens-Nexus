@@ -47,8 +47,10 @@ Stop the ladder and call your manager the same day if:
 
 - a Declaration in Opposition arrives;
 - the tenant says they or their spouse are on active military duty;
-- a bankruptcy notice or a death report arrives;
-- the tenant disputes the balance in writing.
+- a bankruptcy notice arrives, or the tenant says they filed;
+- a death report arrives;
+- the tenant disputes the balance, or asks in writing that we stop contacting them;
+- the tenant or someone for them mentions a lawyer.
 
 ## What the Law Requires
 
@@ -59,4 +61,4 @@ Stop the ladder and call your manager the same day if:
 
 - Calls on the 2nd and 6th; late fee and gate change on the 11th; preliminary notice on the 15th; overlock on the 20th; final call on the 30th; lien notice on the 35th; vehicles on the 61st; sale ad on the 62nd.
 - Payment in full stops everything. A partial payment does not.
-- Five events stop the ladder the same day.
+- Six events stop the ladder the same day; when unsure, stop and call your manager.

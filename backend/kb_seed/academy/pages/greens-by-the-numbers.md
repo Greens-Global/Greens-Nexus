@@ -36,7 +36,7 @@ Cubby counts mailboxes as units, so a Cubby total of "enclosed units" that inclu
 | Valley Center | 568 (465) | 3 (3) | 279 (43) |
 | **All five** | **1,331 (1,194)** | **1,038 (777)** | **356 (71)** |
 
-Of the active leases, 759 store a vehicle. Storage units plus mailboxes make 1,687, the figure Cubby shows as enclosed units. Valley Center's three vehicle spaces are two enclosed garages and one open space; its site page also counts a fourth lease that stores a vehicle.
+Of the active leases, 759 store a vehicle. Storage units plus mailboxes make 1,687, the figure Cubby shows as enclosed units. Murrieta's eight storage units are two real units plus six Dump Station Agreements, which Cubby lists as units with no size (see Site Profile: Murrieta). Valley Center's three vehicle spaces are two enclosed garages and one open space; its site page also counts a fourth lease that stores a vehicle.
 
 ## Length of Stay
 

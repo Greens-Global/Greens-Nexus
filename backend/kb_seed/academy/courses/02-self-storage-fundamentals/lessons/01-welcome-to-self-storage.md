@@ -17,7 +17,7 @@ Demand grew because people own more things and move more often, because life eve
 
 ## How Big It Is
 
-About **1 in 8 U.S. households** rents storage, and there is a storage site in almost every town. That is the one industry number worth saying out loud: competition is real, so every caller and every tenant you keep matters.
+About **1 in 10 U.S. households** rents storage (a little over 11% in the industry's demand study), and there is a storage site in almost every town. That is the one industry number worth saying out loud: competition is real, so every caller and every tenant you keep matters.
 
 ## Who Owns and Runs Storage
 
@@ -63,7 +63,7 @@ The counts per site, and how fast they change, are on **Greens by the Numbers**.
 ## Key Points
 
 - Self-storage rests on one idea: the tenant brings the lock and keeps the only key.
-- About 1 in 8 U.S. households rents storage; competition is in every town.
+- About 1 in 10 U.S. households rents storage; competition is in every town.
 - REITs are public companies, independents run their own sites, third-party managers run sites for owners. Greens is a private regional operator.
 - Greens runs five California sites on Cubby; its Texas stores are run by CubeSmart.
 - Greens rents enclosed units, vehicle spaces and mailboxes; the counts live on Greens by the Numbers.

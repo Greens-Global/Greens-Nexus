@@ -30,6 +30,7 @@ The trainer plays a caller and you answer as you would on the job: about 10 minu
 - Pick a caller from **Practice: Twenty Scenarios, Part 1** or **Part 2** in that course, such as the price-only caller or "I'll think about it."
 - If the site has vehicle spaces, run a second call from someone storing an RV or a boat. It tests whether you ask the length, the height and how often they use it.
 - Stay in character, sit where you cannot see the learner's notes, and push back once when the learner asks for the rental.
+- End with a one-minute privacy call: you are a spouse or relative asking about a tenant's balance or gate code. The learner confirms nothing: "I'm not able to share whether that person is a customer." This is not on the score sheet; it is its own check.
 - Mark each item Yes, No or N/A. Not asking is a No. Score = Yes divided by the items that applied.
 
 **The pass mark** is 70% of the items that applied. A wrong price or fee, calling the protection plan "insurance," or promising something outside your authority is not a pass, whatever the percentage.
@@ -39,11 +40,12 @@ The trainer plays a caller and you answer as you would on the job: about 10 minu
 - [ ] Score worked out: Yes divided by the items that applied, N/A removed
 - [ ] Score is 70% or higher
 - [ ] No wrong price or fee, no "insurance," no promise outside the learner's authority
+- [ ] On the privacy call, confirmed nothing about the account, not even that the person rents
 - [ ] Learner and trainer picked the two items that would help most next time
 
 ## Part 2: The Guided Site Walk
 
-You lead the trainer around the site for about 30 minutes, talking through what you check and why. The trainer asks questions and points out anything you pass. The checks are the ones from **Running the Site: Open to Close** (Self-Storage Fundamentals) and **Walking the Lot** (RV & Boat Storage Fundamentals).
+You lead the trainer around the site for about 30 minutes, talking through what you check and why. The trainer asks questions and points out anything you pass. The checks are the ones from **Running the Site: Open to Close** and the Walk Your Site list in **Inside a Unit and the Roll-Up Door** (Self-Storage Fundamentals), and **Walking the Lot** (RV & Boat Storage Fundamentals).
 
 **Rules for the walk:** bring your phone, charged, with Nexus and Cubby open. Never move a tenant's vehicle or open a tenant's unit. Watch for traffic, especially a rig backing up. Record exceptions with a dated photo and a note, in Cubby and in Nexus.
 
@@ -57,7 +59,7 @@ You lead the trainer around the site for about 30 minutes, talking through what 
 
 **The vacant unit check:**
 
-- [ ] Opens a vacant unit: empty and clean; floor, walls, door and lights free of damage, leaks and pests
+- [ ] Opens a vacant unit: empty and clean; slab, partitions, mesh, door and latch free of damage, leaks and pests
 - [ ] Confirms the facility lock is on and Cubby shows it vacant and rentable
 - [ ] Says what happens before it is rented again
 
@@ -68,6 +70,13 @@ You lead the trainer around the site for about 30 minutes, talking through what 
 - [ ] Checks tags, tires, jacks, leaks, covers and tarps
 - [ ] Records one exception with a dated photo and a note
 - [ ] Walks it safely, on foot or in a cart at walking speed
+
+**Safety on the site:**
+
+- [ ] Shows the fire extinguishers and reads a tag, the fire lanes, and the gate's manual release and fire access (where they are, not the code)
+- [ ] Says the evacuation route and what they do in an evacuation order
+- [ ] Says what they do on finding a smell, smoke or signs someone is living in a unit: step away, never open it, call the manager, and 911 first if anyone may be in danger
+- [ ] Shows how a broken light, door or gate is reported: Report a Problem or a ticket in Nexus
 
 **Trainer's tally:**
 
@@ -87,16 +96,21 @@ You do a move-in in Cubby with the trainer beside you, for about 30 minutes, fol
 - [ ] Picks the unit type, then the exact unit, and checks it is vacant and rentable on the site map
 - [ ] For a vehicle space, checks the fit: length plus a margin, and height for covered or enclosed spaces
 - [ ] Reads each line of the move-in charges out loud and checks the total against the quote, using **Greens Fees and Charges** for the current fees
-- [ ] Sets coverage: the Greens plan, the tenant's own policy (with proof) or none, asking the manager before None
+- [ ] Collects address, phone and email, and asks for an alternate contact for lien notices
+- [ ] Asks "Are you or your spouse on active-duty military service?" and records the answer
+- [ ] Walks the tenant through page one of the agreement: the term, any promotion, the 12-month maximum rent and how to end it
+- [ ] Sets coverage: the Greens plan, the tenant's own policy (with proof) or none, asking the manager before None; never calls the plan "insurance"
 - [ ] Takes the payment and waits for Cubby to show it succeeded; knows what a decline and a pending payment mean
 - [ ] Offers autopay
 - [ ] Gets the lease signed and approved, records the ID and the vehicle type
 - [ ] Sets the gate code, only after the payment succeeded, and attaches the lock if one is sold
+- [ ] Tells the tenant both gate hours and office hours, and offers a disc lock
 - [ ] Adds a useful note, walks the tenant to the unit, and leaves nothing showing Incomplete
 
 **Trainer's tally:**
 
 - [ ] Charges read to the customer line by line
+- [ ] Alternate contact, military status and the coverage choice all recorded
 - [ ] No gate code or lock handed out before the payment succeeded
 - [ ] Every document complete; any test lease cleaned up with the manager
 

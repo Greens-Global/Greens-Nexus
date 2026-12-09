@@ -9,6 +9,7 @@ On your morning walk at Escondido you see a tenant's lock on unit 2207. Cubby sa
 
 ## Opening
 
+- [ ] Punch in on Nexus first: opening the site is paid work.
 - [ ] Disarm the alarm; note overnight alarm or gate events.
 - [ ] Check the cameras for anything after hours.
 - [ ] Walk the gate and fence: the gate opens and closes fully, the keypad works.
@@ -17,14 +18,13 @@ On your morning walk at Escondido you see a tenant's lock on unit 2207. Cubby sa
 - [ ] Count the cash drawer against the opening bank.
 - [ ] Today's list in Cubby: move-ins, move-outs, payments, collection and lien tasks.
 - [ ] Face the retail wall, clean the restroom, put signs out.
-- [ ] Punch in on Nexus.
 
 > [!TIP]
 > A web lead called back in the first hour is far more likely to rent than one called in the afternoon.
 
 ## The Walk and the Lock Check
 
-Walk every aisle and hallway, or drive every row of the lot, as often as your site sets, usually daily. Look for missing or cut locks, doors not fully closed, odors or liquids under a door, pests, dumped trash, damaged doors and lights, blocked aisles, and vehicles where they should not be. Signs someone is living in a unit (bedding, cooking smells, voices, an extension cord) are reported to your manager at once, with 911 if anyone may be in danger. Never open a unit to investigate.
+Walk every aisle and hallway, or drive every row of the lot, as often as your site sets, usually daily. Look for missing or cut locks, doors not fully closed, odors or liquids under a door, pests, dumped trash, damaged doors and lights, blocked aisles, and vehicles where they should not be. Signs someone is living in a unit (bedding, cooking smells, voices, an extension cord) are reported to your manager at once, with 911 if anyone may be in danger. Never open a unit to investigate. Anything broken on the site itself (a light, a door, the gate, a fence) goes to Report a Problem or a ticket in Nexus the same day (see the lesson The Facility: What a Storage Site Is Made Of).
 
 The most important part is comparing what you see with Cubby:
 
@@ -77,7 +77,7 @@ The best cash policy is less cash: offer autopay at every move-in.
 - [ ] Gate closed and locked.
 - [ ] Cash closed out, end-of-day reports run.
 - [ ] Alarm set, lights per the routine, office locked.
-- [ ] Punch out on Nexus.
+- [ ] Punch out on Nexus last, once the closing work is done.
 
 ## At Greens
 

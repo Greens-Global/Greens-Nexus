@@ -60,11 +60,15 @@ Hallway lights are often on motion sensors, which is why a hall looks dark until
 
 ## Lights, Cameras, Signs
 
-Lights on the eaves and poles run dusk to dawn or on timers; a dark corner is where break-ins and falls happen, so report a dead light the day you see it. **Cameras** record the gate, office, aisles and halls and overwrite after a set number of days; they are a record, not a guard. **Signs** state the rules at the gate, mark buildings and unit ranges, and post the **clear height** at covered rows and enclosed doors.
+Lights on the eaves and poles run dusk to dawn or on timers; a dark corner is where break-ins and falls happen, so report a dead light the day you see it. **Cameras** record the gate, office, aisles and halls and overwrite after a set number of days; they are a record, not a guard. **Signs** state the rules at the gate, mark buildings and unit ranges, and, where a site has posted it, the **clear height** at covered rows and enclosed doors. Most sites have not posted it yet, so until your site page lists it, ask your manager before a tall rig goes under a roof.
 
 ## Water and Fire
 
 Roofs leak at seams, gutters clog, and a lot that drains toward a row sends water at the doors. After a storm, walk the rows and look at the low corners of drive-up doors: a dark stain at the base means water got in, and the tenant should hear it from you first. Fire protection is extinguishers on tagged inspections, sprinklers in most multi-story buildings, and clear fire lanes and hydrants.
+
+## Where a Report Goes
+
+"Report it" always means the same thing: a photo, and then Nexus. Scan the site's QR tag and tap **Report a Problem**, or file a ticket, so maintenance sees it and it is tracked until it is fixed (the lesson Getting Help: Tickets and Forms in Nexus Fundamentals shows the steps). Tell your manager as well when it affects security or safety: a gate stuck open, a cut fence, a dark aisle. A problem with a tenant's own account or space goes in Cubby, not in a ticket.
 
 ## Common Mistakes
 
@@ -78,4 +82,4 @@ Roofs leak at seams, gutters clog, and a lot that drains toward a row sends wate
 - A site is a closed perimeter, one gate, an office that watches it, aisles that reach every door and three kinds of building.
 - The gate has an entry keypad, an exit keypad or loop, safety loops, stacking room and a manual release; it breaks most.
 - Fire lanes are never blocked; bollards are meant to be hit.
-- Report every broken light, fence, drain and bollard the day you see it.
+- Report every broken light, fence, drain and bollard the day you see it, through Report a Problem or a ticket in Nexus.

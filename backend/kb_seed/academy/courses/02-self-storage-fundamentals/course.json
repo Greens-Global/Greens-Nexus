@@ -860,7 +860,7 @@
    },
    {
     "type": "single",
-    "q": "A Fairfield RV tenant calls at 6:00 AM on the 12th: the gate will not open. He has a balance from the 1st. What do you do?",
+    "q": "A Fairfield RV tenant calls at 9:00 AM on the 12th: the gate will not open. He has a balance from the 1st. What do you do?",
     "options": [
      "Give him the master code",
      "Take payment, then test code",
@@ -1264,7 +1264,7 @@
    },
    {
     "type": "single",
-    "q": "At 7:00 AM you see someone inside the fence cutting a lock. What do you do?",
+    "q": "While you are opening at 8:15 AM, you see someone inside the fence cutting a lock. What do you do?",
     "options": [
      "Shout and chase them",
      "Get safe; call 911",
@@ -1471,6 +1471,36 @@
     ],
     "explanation": "In-place is what an existing tenant pays now; street rate is today's price for a new customer.",
     "lesson": "academy-glossary"
+   },
+   {
+    "type": "single",
+    "q": "On your morning walk at Escondido a light over a drive-up row is dead. What do you do?",
+    "options": [
+     "Leave it; it is only one light",
+     "Photo, then Report a Problem",
+     "Note it on a tenant's lease",
+     "Replace the fixture yourself"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "A dark corner is where break-ins and falls happen. Site problems go to Report a Problem or a ticket in Nexus the same day, so maintenance sees them; Cubby is for a tenant's account.",
+    "lesson": "03a-the-facility-what-a-storage-site-is-made-of.md"
+   },
+   {
+    "type": "single",
+    "q": "You arrive to open Temecula. When do you punch in on Nexus?",
+    "options": [
+     "Before the opening routine",
+     "After the cash drawer is counted",
+     "Once the first customer arrives",
+     "At 8:30 AM, whatever time you started"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Disarming the alarm, walking the gate and counting the drawer are work. Punch in first and punch out last, once the closing work is done.",
+    "lesson": "13-running-the-site-open-to-close.md"
    }
   ]
  }

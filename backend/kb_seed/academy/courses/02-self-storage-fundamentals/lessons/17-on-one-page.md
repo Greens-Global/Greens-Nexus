@@ -10,7 +10,7 @@ A caller, a tenant at the window and a task on the list, all at once. This page 
 ## At Every Move-In
 
 - [ ] Size from the largest item, then rooms, appliances and access (The Product: Units and Sizes).
-- [ ] Walk through page one of the agreement: term, any promotion, the 12-month maximum, how to end it, contact (The Rental Agreement).
+- [ ] Walk through page one of the agreement: term, any promotion, the 12-month maximum, how to end it (The Rental Agreement).
 - [ ] Address, phone, email, and in California an alternate contact.
 - [ ] "Are you or your spouse on active-duty military service?" Record it.
 - [ ] Protection: Greens' plan at today's price, or their own policy with number and expiration date (Tenant Protection and Insurance).
@@ -64,5 +64,5 @@ Anyone in danger: 911 first, then your manager. Never confront a thief, never op
 
 - The move-in checklist sets up everything that follows, including the lien process.
 - The early calls stop most delinquencies.
-- Five events stop the ladder; when in doubt, stop.
+- Six events stop the ladder (see Greens Delinquency Timeline); when in doubt, stop.
 - Changing numbers live on Greens by the Numbers.

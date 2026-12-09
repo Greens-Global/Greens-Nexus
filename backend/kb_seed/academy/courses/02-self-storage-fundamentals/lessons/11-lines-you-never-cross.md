@@ -72,6 +72,7 @@ A daughter calls: "My father rented here. He passed away last week."
 | A bankruptcy notice, or the tenant says they filed | The automatic stay |
 | A death report | Access and notices change; the sale is sensitive |
 | A written dispute of the balance | The amount may be wrong |
+| A written request to stop contact, or a lawyer is mentioned | Collection rules change; your manager decides how to answer |
 | Anything you do not understand about a notice or date | Stopping is safe; guessing is not |
 
 Call your manager the same day with the facts: the tenant, the unit, what arrived or was said, when, and copies or photos of any document.

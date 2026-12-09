@@ -27,7 +27,7 @@ From due date to sale takes at least about six weeks, and in practice longer.
 
 ```figure
 {"kind": "timeline", "title": "California Minimums", "items": [
-  {"at": "Day 0", "label": "Rent due"},
+  {"at": "Due date", "label": "Rent due"},
   {"at": "14 days unpaid", "label": "Preliminary Lien Notice may go out"},
   {"at": "+14 days", "label": "Termination date; lien attaches"},
   {"at": "Then", "label": "Notice of Lien Sale with blank Declaration"},
@@ -46,7 +46,7 @@ The proceeds are applied to what the tenant already owed: rent and fees Greens h
 - **The lien attaches** when the goods are placed in the facility (59.006).
 - **No sale without a court** unless the lien is underlined or in conspicuous bold in a written agreement (59.041).
 - **Notice of claim (59.042, 59.043):** in person, by verified mail, or by email if the agreement's email language is underlined or bold. It itemizes the claim, says the contents have been seized, gives the tenant until the **14th day after delivery** to pay, and carries a **bold or underlined request that a tenant in military service say so**.
-- **Advertising (59.044):** once in each of two consecutive weeks in a county newspaper, or posting at the facility and five other places.
+- **Advertising (59.044):** once in each of two consecutive weeks in a county newspaper; only where the county has no such newspaper, posting at the facility and five other places nearby.
 - **Sale (59.045):** public, at or near the facility or on a public website.
 - **Excess:** paid on request within **two years**; after that the lessor keeps it.
 - **Vehicles and boats** need notice to the owner and every lienholder (59.0445); towing only if the agreement authorizes it (59.052).
@@ -60,7 +60,7 @@ The proceeds are applied to what the tenant already owed: rent and fees Greens h
 | Delivery | Certified, first-class with certificate, or consented email; tenant AND alternate | In person, verified mail, or email |
 | Time to pay | At least 14 days after mailing | Until the 14th day after delivery |
 | Tenant's shield | Declaration in Opposition stops the sale | Pay before the sale |
-| Advertising | Two weeks of newspaper, or newspaper plus 7 days online | Two consecutive weeks of newspaper, or posting |
+| Advertising | Two weeks of newspaper, or newspaper plus 7 days online | Two consecutive weeks of newspaper; posting only where the county has none |
 | Excess proceeds | Held one year, then the county | Two years, then the lessor |
 | Military | Federal SCRA | Federal SCRA plus Texas Guard members |
 

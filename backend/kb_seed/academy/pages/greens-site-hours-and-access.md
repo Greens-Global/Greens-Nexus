@@ -42,7 +42,7 @@ California ties denial of access to the lien attaching, after the preliminary li
 
 ## Example
 
-A Fairfield RV tenant calls at 6:00 AM on the 12th: the gate will not open. You see a balance from the 1st and a late fee from the 11th. Explain that the account is past due, take the payment, then check that the gate code works before they hang up. Do not give out a master code.
+A Fairfield RV tenant calls at 9:00 AM on the 12th: the gate will not open. You see a balance from the 1st and a late fee from the 11th. Explain that the account is past due, take the payment, then check that the gate code works before they hang up. Do not give out a master code.
 
 ## Key Points
 

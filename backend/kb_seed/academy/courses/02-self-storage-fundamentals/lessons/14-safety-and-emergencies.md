@@ -6,7 +6,7 @@ teaches: Forms
 
 ## Someone Is Cutting a Lock
 
-It is 7:00 AM at Temecula and you see a man inside the fence cutting a lock. Every instinct says go stop him. Do not. No unit, vehicle or payment is worth getting hurt, and you are not a guard, a police officer or a firefighter. This lesson teaches how to stay safe, when to call 911, and how to write the incident up so Greens and the tenant have what they need.
+It is 8:15 AM at Temecula, you are opening, and you see a man inside the fence cutting a lock. Every instinct says go stop him. Do not. No unit, vehicle or payment is worth getting hurt, and you are not a guard, a police officer or a firefighter. This lesson teaches how to stay safe, when to call 911, and how to write the incident up so Greens and the tenant have what they need.
 
 > [!SAFETY]
 > If anyone may be in danger, call 911 first. Then call your manager.
@@ -60,7 +60,7 @@ If a customer, vendor or coworker is hurt: call 911 if it is serious; help only 
 
 ## Documenting an Incident With Nexus Forms
 
-Every incident is written up the same day: a break-in, an injury, damage, a person living in a unit, a fire, a flood. In Nexus, open **Fill a Form** (from Workday, the bolt in the header or the Quick Actions dock) and choose the incident report your site uses.
+Every incident is written up the same day: a break-in, an injury, damage, a person living in a unit, a fire, a flood. In Nexus, open **Fill a Form** (on Workday, or from the green bolt in the header) and choose the incident report your manager has picked for your site.
 
 | Part | Example |
 |---|---|
