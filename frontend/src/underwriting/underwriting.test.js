@@ -308,6 +308,32 @@ describe('the package says what was received', () => {
     const doc = await PDFDocument.load(await packagePdf(build([OURS, SELLER])));
     expect(doc.getPageCount()).toBeGreaterThan(3);
   }, 20000);
+
+  it('goes into the workbook as numbers that add up, on a sheet of its own', async () => {
+    const book = async (received) => XLSX.read(await packageXlsx({ deal: DEAL, scenario: SCENARIO, model, result, received }), { type: 'array' });
+    // Nothing received (or the read of it failed): no sheet, and the rest of the workbook is as it was.
+    for (const none of [null, undefined, []]) expect((await book(none)).SheetNames).not.toContain('Received');
+    const wb = await book([OURS, SELLER]);
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets.Received, { header: 1 });
+    expect(rows[0]).toEqual(['Package', 'From', 'Received On', 'Files', 'What Was Done']);
+    expect(rows[1].slice(0, 3)).toEqual(['Desert Sky Storage - Operations, 12/08/2026', 'Operations', '12/09/2026']);
+    expect(rows[1][4]).toBe('Read, not gone through yet');
+    expect(rows[2]).toEqual(['Maple - Offering Memorandum', 'Avery Brokerage', '12/08/2026', 2, 'Kept 2 figures and the unit mix - Jordan Avery']);
+    const at = (label) => rows.find((r) => r[0] === label);
+    // The seller's lines are numbers, with the place that says so, and the totals are theirs added up.
+    expect(at('Rental Income')).toEqual(['Rental Income', 900000, 'T12.xlsx, T12 B6']);
+    expect(at('Income')[1]).toBe(940000);
+    expect(at('Expenses')[1]).toBe(180000);
+    expect(at('Net Operating Income')[1]).toBe(760000);
+    // A kept figure is a number in its own format: a percent typed as 91.5 is 91.5% in the cell.
+    expect(at('Asking Price')).toEqual(['Asking Price', 7900000, 'OM.pdf, page 2', 'Maple - Offering Memorandum']);
+    expect(at('Physical Occupancy')[1]).toBeCloseTo(0.915, 6);
+    const occ = Object.values(wb.Sheets.Received).find((c) => c && typeof c.v === 'number' && Math.abs(c.v - 0.915) < 1e-9);
+    expect(occ.w || XLSX.utils.format_cell(occ)).toBe('91.5%');
+    // What a draft has not kept is not there, and neither is anything of ours as the seller's.
+    expect(at('Units')).toBeUndefined();
+    expect(JSON.stringify(rows)).not.toContain('412');
+  });
 });
 
 describe('the address of a deal', () => {

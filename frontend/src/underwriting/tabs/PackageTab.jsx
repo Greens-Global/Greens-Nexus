@@ -74,7 +74,7 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
         saveBlob(new Blob([bytes], { type: 'application/pdf' }), packageFileName(deal.name, 'pdf'));
       } else {
         const { packageXlsx } = await import('../package/xlsx');
-        const bytes = await packageXlsx({ deal, scenario, model, result });
+        const bytes = await packageXlsx({ deal, scenario, model, result, received });
         saveBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), packageFileName(deal.name, 'xlsx'));
       }
       toastOk?.(kind === 'pdf' ? 'Package downloaded' : 'Workbook downloaded');

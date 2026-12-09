@@ -2079,6 +2079,16 @@ export const DOCS = [
         ],
       },
       {
+        title: 'Start From One of Our Own Facilities',
+        steps: [
+          'Open Underwriting, click New and pick From One of Our Facilities. It is offered when you have facilities in Operations.',
+          'Pick the facility. New Deal opens with its name and place filled in. Click Start Deal.',
+          'Open the Received tab. The facility\'s unit types, counts and rents from Operations wait there as a draft - never a tenant\'s name or a unit number.',
+          'Tick what to keep and click Keep the Ticked Ones. Nothing is ever written back to Operations.',
+          'For a deal that already exists, click the three dots at the top of the deal and pick This Is One of Ours to tie it to its facility or property.',
+        ],
+      },
+      {
         title: 'Read a Package Received',
         steps: [
           'Open the deal and click the Received tab. With no deal yet, click New on Deals and pick From a Package Received.',
@@ -2125,7 +2135,8 @@ export const DOCS = [
       { name: 'Returns', desc: 'Cash flow by year, the price that reaches a target, sensitivity tables and what moves the result most.' },
       { name: 'Logic', desc: 'The rules a deal must pass, our own named numbers, and our own figures written as formulas.' },
       { name: 'Scenarios', desc: 'Several versions of the same deal, and ready-made strategies to try.' },
-      { name: 'Package', desc: 'The whole analysis as a PDF and an Excel file.' },
+      { name: 'Package', desc: 'The whole analysis as a PDF and an Excel file. Packages Received says what came in, prints the seller\'s lines as printed and shows where every kept figure came from.' },
+      { name: 'One of Ours', desc: 'A deal about a property we already run links to it in Asset Management and Operations, and the property\'s own page lists the deals about it. Deals are found from the search at the top of any screen.' },
       { name: 'Library', desc: 'Saved playbooks, unit mixes, other income, expenses, build budgets, capital stacks, rules, logic and competitor sets. One playbook can be the default new deals start from.' },
       { name: 'AI Helpers', desc: 'Drafting the thesis, reading competitors from pasted text and filling a new deal from an offering memorandum are built and switched off. They turn on with Nexus AI, and each one only ever hands back a draft for a person to check.' },
     ],

@@ -44,9 +44,13 @@ export function CashFlowGrid({ result }) {
   );
 }
 
-function Sensitivity({ model, result }) {
+function Sensitivity({ model, result, market }) {
   const drivers = useMemo(() => usefulDrivers(model), [model]);
+  // Our Rents vs. Competitors is the one market figure a driver here moves (Rental Rates), so it
+  // is the one offered - and only once the study has rates to compare ours with.
+  const vsMarket = result.metrics.rent_vs_market !== null && result.metrics.rent_vs_market !== undefined;
   const metrics = [...METRICS.filter((d) => ['levered_irr', 'unlevered_irr', 'equity_multiple', 'yoc', 'dscr_min', 'profit', 'equity', 'lp_irr', 'coc_stab'].includes(d.key)),
+    ...(vsMarket ? [metricDef('rent_vs_market')] : []),
     ...result.custom.filter((c) => c.label).map((c) => ({ key: `m:${c.id}`, label: c.label }))];
   const [xKey, setX] = useState('exit_cap');
   const [yKey, setY] = useState('rent');
@@ -55,7 +59,7 @@ function Sensitivity({ model, result }) {
   const x = has(xKey) ? xKey : drivers[0]?.key;
   const y = has(yKey) && yKey !== x ? yKey : drivers.find((d) => d.key !== x)?.key;
   const mKey = metrics.some((d) => d.key === metric) ? metric : 'levered_irr';
-  const grid = useSettled(() => (x && y ? sensitivityGrid(model, { x: { key: x }, y: { key: y }, metric: mKey }) : null), [model, x, y, mKey]);
+  const grid = useSettled(() => (x && y ? sensitivityGrid(model, { x: { key: x }, y: { key: y }, metric: mKey }, { market }) : null), [model, market, x, y, mKey]);
   const rule = model.criteria.find((c) => c.metric === mKey);
   const fails = (v) => (rule && v !== null ? (rule.op === '>=' ? v < rule.value - 1e-9 : v > rule.value + 1e-9) : false);
   if (!x || !y) return <div style={{ ...HINT, padding: '10px 0' }}>Add a price, income or a loan to see how the answer moves.</div>;
@@ -121,7 +125,7 @@ function PriceGoal({ model, update }) {
   );
 }
 
-export default function ReturnsTab({ model, result, update }) {
+export default function ReturnsTab({ model, result, update, market }) {
   const k = result.metrics; const wf = result.waterfall;
   const [tMetric, setTMetric] = useState('levered_irr');
   const tor = useSettled(() => tornado(model, tMetric), [model, tMetric]);
@@ -170,7 +174,7 @@ export default function ReturnsTab({ model, result, update }) {
       </Section>
 
       <Section title="If Two Things Moved" hint="Pick any two inputs; every cell is the whole model run again.">
-        <Sensitivity model={model} result={result} />
+        <Sensitivity model={model} result={result} market={market} />
       </Section>
 
       <Section title="What Matters Most" hint="Where to spend diligence: the inputs that swing the answer furthest."

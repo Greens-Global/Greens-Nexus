@@ -2,7 +2,7 @@
 // competitors are brought in without doubling up, how it reaches the rules
 // and the read, and that a deal with no study is exactly as it was.
 import { describe, it, expect } from 'vitest';
-import { analyze } from './analyze';
+import { analyze, sensitivityGrid, tornado } from './analyze';
 import { runModel } from './run';
 import { buildStarter } from './starters';
 import { normalizeModel } from './defaults';
@@ -150,6 +150,32 @@ describe('what the study changes, and what it never does', () => {
     const r = runModel(normalizeModel(m), { market: study(), today: TODAY });
     expect(r.custom[0].value).toBeCloseTo(0.2 - (27000 / 23500 - 1), 6);
     expect(runModel(normalizeModel(m)).custom[0].value).toBeCloseTo(0.2, 6);       // no study reads as zero in a formula
+  });
+
+  it('the sensitivity tables read it: our rents against the market move with Rental Rates and with nothing else', () => {
+    const m = model();
+    const opts = { market: study(), today: TODAY };
+    const base = 27000 / 23500 - 1;
+    const g = sensitivityGrid(m, { x: { key: 'rent' }, y: { key: 'exit_cap' }, metric: 'rent_vs_market' }, opts);
+    expect(g.fmt).toBe('pct');
+    const at = (step) => g.rows[g.ys.indexOf(0)][g.xs.indexOf(step)];
+    expect(at(0)).toBeCloseTo(base * 100, 6);
+    expect(at(10)).toBeCloseTo((27000 * 1.1 / 23500 - 1) * 100, 6);
+    expect(at(-10)).toBeCloseTo((27000 * 0.9 / 23500 - 1) * 100, 6);
+    // The exit cap is not a rent: every row down the table is the same.
+    for (const row of g.rows) expect(row[g.xs.indexOf(5)]).toBeCloseTo(at(5), 9);
+    // With no study there is no figure, in every cell - as on the rail.
+    expect(sensitivityGrid(m, { x: { key: 'rent' }, y: { key: 'exit_cap' }, metric: 'rent_vs_market' }).rows.flat().every((v) => v === null)).toBe(true);
+    // A formula of ours built on the market answers in the table what it answers on the rail.
+    m.metrics = [{ id: 'x1', label: 'Room Above the Market', fmt: 'pct', formula: '0.20 - rent_vs_market' }];
+    const own = sensitivityGrid(normalizeModel(m), { x: { key: 'rent' }, y: { key: 'exit_cap' }, metric: 'm:x1' }, opts);
+    expect(own.rows[own.ys.indexOf(0)][own.xs.indexOf(0)]).toBeCloseTo((0.2 - base) * 100, 6);
+    // What moves it most is Rental Rates, alone; and the study moves no dollar in a table either.
+    const t = tornado(m, 'rent_vs_market', opts);
+    expect(t.rows[0].key).toBe('rent');
+    expect(t.rows.filter((r) => r.swing > 1e-9).map((r) => r.key)).toEqual(['rent']);
+    const irr = (o) => sensitivityGrid(m, { x: { key: 'rent' }, y: { key: 'exit_cap' }, metric: 'levered_irr' }, o).rows;
+    expect(irr(opts)).toEqual(irr());
   });
 
   it('sets our street rates from the competitors\' average only where a size is matched', () => {

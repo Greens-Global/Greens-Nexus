@@ -286,7 +286,9 @@ keep the diff minimal.
   https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** A record is named
   `<kind>:<id>` everywhere, and the kinds are ONE list, the same on the
   server and in the browser (`test_record_kinds.py` keeps the two in step):
-  note, task, job, kb, ticket, property, facility, person, document, vendor.
+  note, task, job, kb, ticket, property, facility, person, document, vendor,
+  deal (an Underwriting deal, 12/09/2026: by the `underwriting` grant, never
+  a figure in its line).
   That list feeds the [[ links, header search, Mentioned In and a From line.
   A new kind = one `_add` in `record_kinds.py` (its `get`, and a `find` when
   it has no search route of its own) and one row in `lib/recordKinds.js`
@@ -2302,7 +2304,9 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   /property-assets/{id}/place` (`place_view.for_property`): Connected To under
   the name, then Operations (unit counts only - never a dollar figure or a
   tenant), On Site Today, the tasks in the facility's Tasks project and
-  Marketing on the rail (`asset/components/asset/PlaceLines.jsx`). Each
+  Marketing and Underwriting (the deals about the property or its facility -
+  name, kind and stage, never a figure; `place_view.underwriting`) on the
+  rail (`asset/components/asset/PlaceLines.jsx`). Each
   section is read by ITS OWN MODULE'S access rule and is null - not drawn,
   never "you may not see this" - for anyone that rule would not let in; a new
   section does the same and never widens what a person could already open.
@@ -2612,6 +2616,29 @@ carry, with construction and phase planning.
   MCP (text in parts, a scan's page as a picture), never add a reader that
   saves without a person. A new fact = one row in `underwriting_reading.FACTS`
   and one in `reading.js FACT_DEFS`.
+- **One of our own places (12/09/2026, `underwriting_own.py`,
+  `routers/underwriting_own.py`, `OurPlaceSheet.jsx`).** A deal may be tied to
+  a property (`uw_deals.property_asset_id`) and a facility
+  (`uw_deals.facility_id`) - ONE check, `routers.underwriting._check_places`:
+  only by someone who could open that place in its own module, the same
+  refusal whether it is missing or not theirs; the tie moves no number. A
+  facility's units come in as a reading with source `operations` (unit types,
+  counts and rents added up - NEVER a tenant, a unit number or a move-in
+  date; cents to dollars; the "as of" day on the facility's own clock) and it
+  is a DRAFT like any other. Nothing is ever written to Operations or Cubby,
+  and what Operations held is never printed as the seller's. Operations' own
+  rule decides the facilities (`_ops_reach`); someone outside it gets an
+  empty list, never a name. A deal is the record kind `deal` (search, [[
+  links, Mentioned In, Quick Actions > New > Deal) and the property's page
+  lists its deals (`place_view.underwriting`) - each only with the
+  `underwriting` grant and never with a figure. The words for a kind and a
+  stage live in `engine/defaults.js` AND `routers/underwriting.py`
+  (`KIND_LABELS`, `STATUS_LABELS`; `test_underwriting.py` keeps them equal).
+  Packages Received in the package, the PDF and the workbook read ONE view,
+  `package/received.js receivedView`. Not built on purpose: a trailing
+  twelve months from the Intacct books - a reading is kept on the deal for
+  everyone with Underwriting, a ledger figure needs the Accounting grant and
+  entity access. Ask Neil.
 - Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
   `uw_packages`, `uw_readings`) need RLS on dev and prod at release.
 

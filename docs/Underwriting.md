@@ -149,6 +149,14 @@ The study saves by itself with its own rev (`PUT
 the package (Market and Competitors) and the Excel file (Market, Rate
 Surveys).
 
+**In the sensitivity tables** (12/09/2026): `sensitivityGrid` and `tornado`
+take the study (`opts.market`) like every other run, so a figure that reads
+the market answers in a table what it answers on the rail - a formula of ours
+built on one included. Returns > Sensitivity offers Our Rents vs. Competitors
+under Show once the study has rates to compare (it is the one market figure a
+driver there moves: Rental Rates), and a rule on it turns the cells that miss
+red. The study still moves no dollar in a table.
+
 ## The Library
 
 Playbooks (a whole set of assumptions a new deal starts from; one can be the
@@ -162,10 +170,20 @@ either replaces what is there or adds to it, and what belongs to this deal
 
 Built in the browser, from the scenario on screen: Summary and Verdict, Thesis
 and Open Questions, Property and Unit Mix, Market and Competitors, Year 1:
-Broker vs. Ours, Sources and Uses, Construction and Phases, Annual Cash Flow,
-Debt, Returns and Waterfall, Sensitivity, Assumptions. Any section can be left
-out. The Excel file adds the cash flow month by month and the rate surveys as
-rows; it holds values, not live formulas.
+Broker vs. Ours, Packages Received, Sources and Uses, Construction and Phases,
+Annual Cash Flow, Debt, Returns and Waterfall, Sensitivity, Assumptions. Any
+section can be left out. The Excel file adds the cash flow month by month, the
+rate surveys as rows and a Received sheet; it holds values, not live formulas.
+
+**Packages Received** (`package/received.js receivedView` - the ONE place it
+is worked out, read by the preview, the PDF and the workbook) is left out
+until the deal has a package. It says, a sentence each, what came, from whom,
+when and what was done with it; prints the seller's trailing twelve months as
+printed, with the page or cell beside every line (never a reading set aside,
+never what Operations held about a facility of ours); and lists every figure a
+person kept with where the files say so. One package behind every kept figure
+is named once under the table; several get a column. A long package name goes
+in a sentence because a table row does not wrap.
 
 ## AI helpers - dormant until Nexus AI is on
 
@@ -203,8 +221,12 @@ is Neil's call, not a code change someone makes on their own.
   `uw_packages`, `uw_readings`.
   `create_all` makes them with RLS off - enable row level security on each on
   dev AND prod, then run `get_advisors`.
-- `uw_deals.market` and `uw_deals.market_rev` are in both migration lists in
-  `main.py`.
+- `uw_deals.market`, `uw_deals.market_rev` and `uw_deals.facility_id` are in
+  both migration lists in `main.py`.
+- The bundle budget's total (`frontend/scripts/check-bundle-size.mjs`
+  `TOTAL_KB`) went from 22,400 to 23,400 KB on 12/09/2026: the module's lazy
+  chunks took the total to about 22,360. First paint (about 2,240 KB against
+  its own 3,000 cap) carries none of the module.
 - Give the `underwriting` grant to the people who should have it.
 
 ## Tests
@@ -222,8 +244,16 @@ is Neil's call, not a code change someone makes on their own.
 - `frontend/src/underwriting/engine/engine.test.js` - the engine.
 - `frontend/src/underwriting/engine/market.test.js` - the market study.
 - `frontend/src/underwriting/underwriting.test.js` - strategies, the Library,
-  the package, the PDF and the workbook.
-- `frontend/src/views/Underwriting.test.jsx` - every screen draws.
+  the package, the PDF and the workbook, Packages Received in each.
+- `frontend/src/views/Underwriting.test.jsx` - every screen draws; a deal from
+  one of our facilities; the tie and its Undo.
+- `backend/test_underwriting_own.py` - Operations' rule decides the
+  facilities, never a tenant, cents to dollars, the facility's own clock, a
+  filed reading is a draft, the tie is refused for a place the caller cannot
+  open.
+- `backend/test_record_kinds.py` - a deal is found and named only with the
+  grant; `backend/test_place_view.py` - a property's deals are Underwriting's
+  to show and never carry a figure.
 
 ## Packages received (Neil, 12/09/2026)
 
@@ -301,13 +331,80 @@ Not built: **sign-in for the Claude app's own connector list (OAuth)**. The
 server takes a token in a header, which Claude Code and other header clients
 send. OAuth is its own security-reviewed piece of work.
 
+## One of our own places (12/09/2026)
+
+An expansion, a conversion or a refinance of a property we already run starts
+from what Nexus holds instead of a rent roll typed over again.
+
+**A deal may be tied to one of ours**: `uw_deals.property_asset_id` (a
+property in Asset Management) and `uw_deals.facility_id` (a facility in
+Operations). `routers.underwriting._check_places` is the one check, on create
+and on every save of the deal: a property only by someone who could open it in
+Asset Management (`place_view.may_open_assets`, `property_links.is_listed`), a
+facility only by someone Operations' own rule lets in (`_ops_reach`,
+`ops_access.sees`) - refused with the same words whether the place is missing
+or not theirs. The tie moves no number.
+
+**Three ways in.**
+
+- Deals > "+ New" > From One of Our Facilities... (only when the caller has a
+  facility): pick one and New Deal opens with its name, place and state, kind
+  Expansion or Modification, tied to the facility and, when the caller may
+  open it, the property that facility is (`place_links`). Creating the deal
+  files the facility's units as a draft reading.
+- A deal's Received tab > From Operations...: the same reading, on a deal
+  that already exists. The deal's own facility is offered first.
+- A deal's "..." menu > This Is One of Ours... (`OurPlaceSheet.jsx`): a
+  facility from Operations, or a property found by name through the one
+  record search (`GET /records/search`, kind `property`) - the property
+  section is drawn only when `assets` on `GET /underwriting/ops/own` says the
+  caller may open Asset Management. Not One of Ours takes the tie off, with
+  Undo. Editors only.
+
+**The reading from Operations** (`backend/underwriting_own.py`,
+`routers/underwriting_own.py`, source `operations`): the facility's rows from
+the 15-minute Cubby sync, added up by size and type into the ONE reading
+format - unit types, counts, what tenants pay and what we ask. NEVER a tenant:
+no name, no unit number, no move-in date. Cubby's cents become dollars; a
+mailbox is left out, as Operations' own occupancy leaves it out. "As of" is
+the day of the last sync on the FACILITY's own clock (`local_day`; a sync at
+1:15 AM UTC on the 9th is 12/08/2026 in California). It is a DRAFT like any
+reading: it waits on the Received tab, What Was Read heads its column "In
+Operations", and nothing reaches the model until a person ticks it. Nothing is
+ever written to Operations or Cubby. The package it rides on has no file and
+says so ("brought in ... with no file - it is what Operations held"), and its
+figures are never printed as the seller's.
+
+| Route | What |
+| --- | --- |
+| `GET /underwriting/ops/own` | `{facilities, assets}` - the facilities the caller has in Operations (name, units, rented, state, as of); someone outside Operations gets an empty list, never a name |
+| `GET /underwriting/ops/own/{id}` | One facility: what New Deal starts with (404 outside the caller's reach) |
+| `POST /underwriting/ops/own/{id}/reading` | Its unit mix and rents filed on a deal as a draft (Editor) |
+
+**A deal is a record** (`deal:<id>`, `record_kinds.py` and
+`lib/recordKinds.js`): header search finds it, a [[ link points at it,
+Mentioned In stands on its Summary - all only for someone with the
+`underwriting` grant (never an outside guest; a deal in the Trash is not
+there). Its line is the kind and the place, never a figure. Quick Actions >
+New > Deal opens New Deal (`uw-deals:new`, Editor). The words for a kind and a
+stage are written twice - `DEAL_KINDS` / `DEAL_STATUSES` in
+`engine/defaults.js` and `KIND_LABELS` / `STATUS_LABELS` in
+`routers/underwriting.py` - and `test_underwriting.py` fails when they differ.
+
+**Both directions.** A tied deal's Summary says "One of ours: <property> in
+Asset Management and <facility> in Operations" (`DealPlaces.jsx`, through
+`GET /records/resolve`, so a place the reader could not open is simply not
+named). The property's page in Asset Management lists the deals about it or
+its facility under Underwriting (`place_view.underwriting`, a section of the
+ONE place read): name, kind and stage, eight at most, never a figure - by
+Underwriting's own gate, so null and not drawn for anyone without the grant.
+
 ## Not built yet
 
-- Starting a deal from one of our own facilities (unit mix and rents from
-  Operations).
-- Header search, a record kind and a Quick Actions row for deals.
-- Linking a deal to its property in Asset Management.
-- The market figures in the sensitivity tables.
+- A trailing twelve months from the Intacct books for one of our own
+  properties. It is Neil's call, not a missing piece: a reading is kept on the
+  deal, where everyone with Underwriting reads it, while a ledger figure needs
+  the Accounting grant AND the entity in the reader's entity access and is
+  never stored outside the books.
 - OAuth sign-in for the Nexus MCP (the Claude app's connector list).
-- A package section that prints As Presented beside ours.
 - Rules for a scanned PDF or a photo: those are an assistant's to read.

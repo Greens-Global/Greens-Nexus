@@ -141,27 +141,32 @@ export function usefulDrivers(model) {
   });
 }
 
-function moved(model, moves) {
+// `opts.market` is the deal's market study, when it has one: without it a figure that reads the
+// market (Our Rents vs. Competitors, or a formula of ours built on one) would have no answer
+// here while the rail beside it shows one.
+const runOpts = (opts) => ({ normalized: true, market: opts?.market || null, today: opts?.today });
+
+function moved(model, moves, opts) {
   const m = clone(model);
   for (const [key, d] of moves) if (d) driverDef(key)?.apply(m, d);
-  return runModel(normalizeModel(m), { normalized: true });
+  return runModel(normalizeModel(m), runOpts(opts));
 }
 
 /** A two-way table: metric at every pair of steps. `rows[i][j]` = y step i, x step j. */
-export function sensitivityGrid(model, { x, y, metric }) {
+export function sensitivityGrid(model, { x, y, metric }, opts = {}) {
   const xs = x.steps || driverDef(x.key).steps;
   const ys = y.steps || driverDef(y.key).steps;
-  const rows = ys.map((dy) => xs.map((dx) => metricValue(moved(model, [[x.key, dx], [y.key, dy]]), metric).value));
-  return { xs, ys, rows, fmt: metricValue(runModel(model, { normalized: true }), metric).fmt };
+  const rows = ys.map((dy) => xs.map((dx) => metricValue(moved(model, [[x.key, dx], [y.key, dy]], opts), metric).value));
+  return { xs, ys, rows, fmt: metricValue(runModel(model, runOpts(opts)), metric).fmt };
 }
 
 /** Each driver moved down and up one notch, sorted by how far the metric swings. */
-export function tornado(model, metric) {
-  const base = metricValue(runModel(model, { normalized: true }), metric);
+export function tornado(model, metric, opts = {}) {
+  const base = metricValue(runModel(model, runOpts(opts)), metric);
   const rows = usefulDrivers(model).filter((d) => d.key !== 'hold').map((d) => {
     const lo = d.steps.filter((s) => s < 0).pop() ?? null;
     const hi = d.steps.find((s) => s > 0) ?? null;
-    const at = (s) => (s === null ? null : metricValue(moved(model, [[d.key, s]]), metric).value);
+    const at = (s) => (s === null ? null : metricValue(moved(model, [[d.key, s]], opts), metric).value);
     const low = at(lo); const high = at(hi);
     const swing = Math.max(Math.abs((low ?? base.value) - base.value), Math.abs((high ?? base.value) - base.value));
     return { key: d.key, label: d.label, unit: d.unit, lo, hi, low, high, swing };

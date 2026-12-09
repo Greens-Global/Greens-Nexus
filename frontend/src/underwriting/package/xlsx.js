@@ -1,10 +1,12 @@
 // The deal as an Excel workbook: the summary, the cash flow by year and by
-// month, the unit mix, expenses, the build, debt and assumptions. Figures are
-// values (the model lives in Nexus), written as numbers so they can be added
-// up, charted and pulled into a lender's or partner's own sheet.
+// month, the unit mix, expenses, the build, debt, assumptions, the market and
+// what was received. Figures are values (the model lives in Nexus), written
+// as numbers so they can be added up, charted and pulled into a lender's or
+// partner's own sheet.
 import { BUDGET_CATEGORIES, EXPENSE_BASES, INCOME_BASES, LOAN_FUNDINGS, componentType, statusLabel } from '../engine/defaults';
 import { day, monthWords, verdictWords } from '../lib';
 import { cashFlowRows } from './cashflow';
+import { receivedView } from './received';
 
 const MONEY = '#,##0;[Red]-#,##0';
 const MONEY2 = '#,##0.00';
@@ -24,7 +26,7 @@ function sheet(XLSX, aoa, widths) {
   return ws;
 }
 
-export async function packageXlsx({ deal, scenario, model, result }) {
+export async function packageXlsx({ deal, scenario, model, result, received = null }) {
   const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
   const k = result.metrics; const wf = result.waterfall; const v = result.verdict;
@@ -169,6 +171,36 @@ export async function packageXlsx({ deal, scenario, model, result }) {
           : [[...base, '', '', '', s.occupancyPct ?? '', s.promo]];
       })),
     ], [30, 14, 14, 22, 10, 14, 12, 30]);
+  }
+
+  // What was received: the packages, the seller's lines as printed and every kept figure with its
+  // source - numbers a lender can add up, never mixed into our own income or expenses.
+  const rc = receivedView(received);
+  if (rc) {
+    const sum = (rows) => rows.reduce((s, x) => s + x.amount, 0);
+    const asRead = (x) => (typeof x.value !== 'number' || !Number.isFinite(x.value) ? String(x.value ?? '')
+      : x.fmt === 'money' ? n(x.value) : x.fmt === 'pct' ? n(x.value / 100, PCT) : x.fmt === 'year' ? x.value : n(x.value, x.fmt === 'num' ? '#,##0.00' : '#,##0'));
+    const sl = rc.seller;
+    add('Received', [
+      ['Package', 'From', 'Received On', 'Files', 'What Was Done'],
+      ...rc.packages.map((p) => [p.name, p.ours ? 'Operations' : p.sender, day(p.createdAt), p.ours ? '' : p.files, p.done]),
+      ...(sl ? [
+        [],
+        ["The Seller's Trailing Twelve Months, as Printed", 'A Year', 'Where It Says So'],
+        ...sl.income.map((x) => [x.label, n(x.amount), x.source || '']),
+        ...(sl.income.length ? [['Income', n(sum(sl.income))]] : []),
+        ...sl.expenses.map((x) => [x.label, n(x.amount), x.source || '']),
+        ...(sl.expenses.length ? [['Expenses', n(sum(sl.expenses))]] : []),
+        ...(sl.income.length && sl.expenses.length ? [['Net Operating Income', n(sum(sl.income) - sum(sl.expenses))]] : []),
+        [`As printed in ${sl.pkgName}. The seller's lines, never put into our expenses.`],
+      ] : []),
+      ...(rc.kept.length ? [
+        [],
+        ['Figure Kept', 'As Read', 'Where It Says So', 'Package'],
+        ...rc.kept.map((x) => [x.label, asRead(x), x.source, x.pkgName]),
+        ['Each was ticked by a person on the Received tab. A figure changed in the model since then is the model\'s, not the package\'s.'],
+      ] : []),
+    ], [44, 22, 30, 30, 44]);
   }
 
   return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
