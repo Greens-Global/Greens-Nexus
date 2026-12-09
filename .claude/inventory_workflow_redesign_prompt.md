@@ -12,10 +12,10 @@ accordion), a "Recent Return Photos" gallery, and — critically — it now
 user immediately saw the real cause: **the `return-photos` Supabase storage
 bucket doesn't exist** ("Bucket not found" toast).
 
-**Already done, just needs the user to run it:** `supabase_return_photos_bucket_setup.sql`
-(repo root) creates the bucket + RLS policies — same pattern as the existing
-`supabase_realtime_setup.sql`. Ask the user to run it in Supabase Dashboard →
-SQL Editor, then verify a return-with-photo actually shows up in the gallery.
+**Superseded (12/09/2026 security review):** the old root SQL scripts for this
+bucket and realtime now live in `docs/archive/` and must NOT be run - they grant
+the public anon key read access. The bucket exists and is private; uploads go
+through server-signed upload URLs (see `docs/Security-Storage-Policies.md`).
 
 ## New work: redesign the approval → allocation handoff
 
