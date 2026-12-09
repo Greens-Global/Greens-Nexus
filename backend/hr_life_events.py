@@ -1354,9 +1354,20 @@ def start_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[d
     HR's answers for the hiring packet that follows are kept with it, so
     nobody is asked twice. Commits."""
     ev, p = _build_offer(db, user, cid, inputs, pay, pay_values, details, scope, preview=False)
-    _stage_note(db, ev, f"Offer letter prepared - waiting for {p['verifier']['name'] or 'HR'} to verify",
-                by=user["email"])
-    _ask_verifier(db, ev, p)
+    # Whoever made the offer checks and sends it themselves (Neil, 12/09/2026) -
+    # the verifier is asked only when the maker cannot: the packet wants a second
+    # person, or the letter prints pay and the maker has no Pay & Benefits access.
+    import hr_packet_docs as hpd
+    from routers.hr import _has_comp
+    setting = hpd.event_setting(db, ev)
+    by_maker = (setting is not None and hpd.may_send(ev, setting, p["verifier"]["email"], user["email"])
+                and (not p["printsPay"] or _has_comp(user, db)))
+    if by_maker:
+        _stage_note(db, ev, "Offer letter created - to check and send", by=user["email"])
+    else:
+        _stage_note(db, ev, f"Offer letter created - waiting for {p['verifier']['name'] or 'HR'} to check and send it",
+                    by=user["email"])
+        _ask_verifier(db, ev, p)
     db.commit()
     return ev
 

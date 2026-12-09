@@ -703,6 +703,37 @@ class HrHearsAndOwnWordingTests(OfferCase):
         self.assertIn(("Jen Doe Accepted the Offer", "hr-hiring-cand-1"), self._bells(self.CONTACT))
         self.assertIn(self.CONTACT, copies)
 
+    # Pranshu, 12/09/2026: "It should not be only HR who can send the offer
+    # letter. If a manager is hiring, they should have the right to verify and send."
+    def test_whoever_made_the_offer_checks_and_sends_it(self):
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        review = self._review(eid)
+        self.assertEqual(review["verifier"]["email"], self.CONTACT)          # HR is still the packet's verifier
+        self.assertEqual((review["isVerifier"], review["canVerify"]), (True, True))
+        self.assertEqual(review["sendsAs"]["roleLabel"], "made this offer")
+        # HR is told it moved to Offer, but is not asked to check a letter its maker sends.
+        self.assertEqual([t for t, _ in self._bells(self.CONTACT)], ["Moved To Offer - Jen Doe"])
+        self.assertEqual(self._verify(eid, review).status_code, 200)
+        ev = self._ev(eid)
+        self.assertEqual((ev.status, ev.verified_by), ("sent", HR))
+
+    def test_a_packet_that_wants_a_second_person_still_waits_for_the_verifier(self):
+        db = database.SessionLocal()
+        db.query(models.HrPacketSetting).filter_by(id="s-offer").update({"verify_distinct": 1})
+        db.commit()
+        db.close()
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        review = self._review(eid)
+        self.assertEqual((review["isVerifier"], review["canVerify"], review["sendsAs"]), (False, False, None))
+        self.assertIn("Ready to Verify - Offer Letter for Jen Doe", [t for t, _ in self._bells(self.CONTACT)])
+        r = self._verify(eid, review)
+        self.assertEqual(r.status_code, 403, r.text)
+        self.assertIn("Only Hema Contact (HR) can verify and send", r.json()["detail"])
+
     def test_the_job_description_is_reworded_for_this_candidate_only(self):
         r = self._offer()
         self.assertEqual(r.status_code, 200, r.text)

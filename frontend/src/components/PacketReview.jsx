@@ -203,7 +203,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   );
   const todo = ev.status === 'intake' ? `Waiting for ${first} to fill in their details - the documents are generated the moment they do.`
     : inReview && data.isVerifier ? 'Read each document, check what is printed in it, then confirm and send.'
-      : inReview ? `Waiting for ${v.name || 'the verifier'} (${v.roleLabel || 'HR'}) to check and send it.`
+      : inReview ? `Waiting for ${v.name || 'the verifier'} (${v.roleLabel || 'HR'})${isOffer ? ' or whoever made the offer' : ''} to check and send it.`
         : `Sent${ev.verifiedBy ? ` after ${ev.verifiedBy} checked it` : ''}. What went out is in Nexus Sign and is never edited.`;
 
   return (
@@ -356,7 +356,9 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
             </div>
           ))}
           <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 8 }}>
-            Checked and sent by {v.name ? <b style={{ color: 'var(--ink)' }}>{v.name}</b> : 'nobody yet'} ({v.roleLabel || 'HR'}).
+            {data.sendsAs
+              ? <>Checked and sent by <b style={{ color: 'var(--ink)' }}>{data.sendsAs.name}</b>, who {data.sendsAs.roleLabel}.</>
+              : <>Checked and sent by {v.name ? <b style={{ color: 'var(--ink)' }}>{v.name}</b> : 'nobody yet'} ({v.roleLabel || 'HR'}).</>}
           </div>
         </div>
 

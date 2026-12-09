@@ -103,6 +103,15 @@ describe('PacketReview', () => {
     } finally { setDateFormat('MM/DD/YYYY'); }
   });
 
+  // 12/09/2026: whoever made an offer checks and sends it - the line names them, not HR.
+  it('the maker of an offer sends it, and the screen says so', async () => {
+    review = { ...base, canVerify: true, isVerifier: true, sendsAs: { name: 'Valinda Cruz', roleLabel: 'made this offer' } };
+    render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} toastOk={noop} toastErr={noop} />);
+    await waitFor(() => expect(screen.getByText('Valinda Cruz')).toBeTruthy());
+    expect(screen.getByText(/who made this offer/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Verify And Send/ })).toBeTruthy();
+  });
+
   // Neil, 12/09/2026: the job description - and only it - may be reworded for this candidate.
   it('offers Edit on the job description only, and says when it was reworded', async () => {
     review = { ...base, canVerify: true, isVerifier: true, documents: [
