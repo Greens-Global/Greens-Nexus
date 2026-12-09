@@ -103,6 +103,11 @@ function legend(entries, x0, y0, W) {
 
 const done = (height, items, hits = []) => ({ height: Math.ceil(height), items, hits });
 
+// On a phone a name gets a line of its own above its bar: beside it, either
+// the name is cut short or the bar is a sliver.
+const NARROW = 460; const NAME_LINE = 18;
+const stacked = (W) => W < NARROW;
+
 // ── One whole, split into parts: the tall segmented bar ────────────────────
 function segments(spec, W) {
   const items = []; const hits = []; let y = 0;
@@ -142,38 +147,41 @@ function hbars(spec, W) {
   const max = Math.max(...rows.map((r) => r.value), 0) || 1;
   const valueW = Math.max(...rows.map((r) => tw(r.text, BODY, true))) + 12;
   // A name is read before its bar: it gets the room it needs, down to a bar 72 wide.
-  const labelW = Math.min(Math.max(W * 0.5, W - valueW - 72), Math.max(...rows.map((r) => tw(r.label, BODY))) + 16);
+  const st = stacked(W); const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
+  const labelW = st ? 0 : Math.min(Math.max(W * 0.5, W - valueW - 72), Math.max(...rows.map((r) => tw(r.label, BODY))) + 16);
   const barW = Math.max(30, W - labelW - valueW);
   // Rows of different colors say what the colors are.
   const lg = legend(spec.legend || [], 0, 0, W);
   items.push(...lg.out);
   const top = lg.h ? lg.h + 4 : 0;
   rows.forEach((r, i) => {
-    const y = top + i * ROW; const w = r.value > 0 ? Math.max(2, (barW * r.value) / max) : 0;
-    items.push(text(0, y + 18.5, clip(r.label, BODY, labelW - 10), { color: r.quiet ? 'muted' : 'ink' }));
-    if (w) items.push(rect(labelW, y + 7, w, 14, r.color || spec.color || 's1', { r: [0, 4, 4, 0] }));
-    items.push(text(labelW + w + 8, y + 18.5, r.text, { weight: 600 }));
-    hits.push({ x: 0, y, w: W, h: ROW, tip: { title: r.label, rows: r.tip || [[spec.valueLabel || 'Amount', r.text]] } });
+    const y = top + i * RH; const w = r.value > 0 ? Math.max(2, (barW * r.value) / max) : 0;
+    items.push(text(0, y + (st ? 14 : 18.5), clip(r.label, BODY, st ? W : labelW - 10), { color: r.quiet ? 'muted' : 'ink' }));
+    if (w) items.push(rect(labelW, y + 7 + dy, w, 14, r.color || spec.color || 's1', { r: [0, 4, 4, 0] }));
+    items.push(text(labelW + w + 8, y + 18.5 + dy, r.text, { weight: 600 }));
+    hits.push({ x: 0, y, w: W, h: RH, tip: { title: r.label, rows: r.tip || [[spec.valueLabel || 'Amount', r.text]] } });
   });
-  items.unshift(line(labelW, top + 2, labelW, top + rows.length * ROW - 2, 'grid'));
-  return done(top + rows.length * ROW, items, hits);
+  if (!st) items.unshift(line(labelW, top + 2, labelW, top + rows.length * RH - 2, 'grid'));
+  return done(top + rows.length * RH, items, hits);
 }
 
 // ── A ratio a row against its own whole: the meter list ────────────────────
 function meters(spec, W) {
   const rows = spec.rows; const items = []; const hits = [];
-  const labelW = Math.min(W * 0.5, Math.max(...rows.map((r) => tw(r.label, BODY))) + 16);
+  const st = stacked(W) && Math.max(...rows.map((r) => tw(r.label, BODY))) > W * 0.4;
+  const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
+  const labelW = st ? 0 : Math.min(W * 0.5, Math.max(...rows.map((r) => tw(r.label, BODY))) + 16);
   const valueW = Math.max(...rows.map((r) => tw(r.text, BODY, true))) + 14;
   const barW = Math.max(30, W - labelW - valueW);
   rows.forEach((r, i) => {
-    const y = i * ROW; const v = Math.min(1, Math.max(0, r.value || 0));
-    items.push(text(0, y + 18.5, clip(r.label, BODY, labelW - 10)));
-    items.push(rect(labelW, y + 10, barW, 8, spec.color || 's1', { r: 4, opacity: 0.18 }));
-    if (v > 0) items.push(rect(labelW, y + 10, Math.max(8, barW * v), 8, spec.color || 's1', { r: 4 }));
-    items.push(text(W, y + 18.5, r.text, { weight: 600, anchor: 'end' }));
-    hits.push({ x: 0, y, w: W, h: ROW, tip: { title: r.label, rows: r.tip || [[spec.valueLabel || 'Share', r.text]] } });
+    const y = i * RH; const v = Math.min(1, Math.max(0, r.value || 0));
+    items.push(text(0, y + (st ? 14 : 18.5), clip(r.label, BODY, st ? W : labelW - 10)));
+    items.push(rect(labelW, y + 10 + dy, barW, 8, spec.color || 's1', { r: 4, opacity: 0.18 }));
+    if (v > 0) items.push(rect(labelW, y + 10 + dy, Math.max(8, barW * v), 8, spec.color || 's1', { r: 4 }));
+    items.push(text(W, y + 18.5 + dy, r.text, { weight: 600, anchor: 'end' }));
+    hits.push({ x: 0, y, w: W, h: RH, tip: { title: r.label, rows: r.tip || [[spec.valueLabel || 'Share', r.text]] } });
   });
-  return done(rows.length * ROW, items, hits);
+  return done(rows.length * RH, items, hits);
 }
 
 // ── A bridge: where one figure goes on its way to another, top to bottom ───
@@ -185,29 +193,30 @@ function bridge(spec, W) {
     if (s.kind === 'total') { spans.push([0, s.value]); run = s.value; } else { spans.push([run, run + s.value]); run += s.value; }
   }
   const lo = Math.min(0, ...spans.flat()); const hi = Math.max(0, ...spans.flat());
-  const labelW = Math.min(W * 0.4, Math.max(...steps.map((s) => tw(s.label, BODY, s.kind === 'total'))) + 16);
+  const st = stacked(W); const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
+  const labelW = st ? 0 : Math.min(W * 0.4, Math.max(...steps.map((s) => tw(s.label, BODY, s.kind === 'total'))) + 16);
   const valueW = Math.max(...steps.map((s) => tw(s.text, BODY, true))) + 12;
   const barW = Math.max(30, W - labelW - valueW);
   const X = (v) => labelW + ((v - lo) / (hi - lo || 1)) * barW;
-  if (lo < 0) items.push(line(X(0), 0, X(0), steps.length * ROW, 'muted', { opacity: 0.5 }));
+  if (lo < 0) items.push(line(X(0), 0, X(0), steps.length * RH, 'muted', { opacity: 0.5 }));
   steps.forEach((s, i) => {
-    const y = i * ROW; const [a, b] = spans[i];
+    const y = i * RH; const [a, b] = spans[i];
     const x0 = X(Math.min(a, b)); const x1 = X(Math.max(a, b));
     const fill = s.kind === 'total' ? 's1' : s.value >= 0 ? 's2' : 's0';
-    items.push(text(0, y + 18.5, clip(s.label, BODY, labelW - 10, s.kind === 'total'), { weight: s.kind === 'total' ? 600 : 400 }));
-    items.push(rect(x0, y + 7, Math.max(2, x1 - x0), 14, fill, { r: s.kind === 'total' ? (b >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4]) : 3 }));
-    items.push(text(x1 + 8, y + 18.5, s.text, { weight: 600 }));
-    // The running figure carried down to the next row.
-    if (i < steps.length - 1) items.push(line(X(b), y + 21, X(b), y + ROW + 7, 'muted', { opacity: 0.55 }));
-    hits.push({ x: 0, y, w: W, h: ROW, tip: { title: s.label, rows: [[s.kind === 'total' ? 'Comes to' : s.value >= 0 ? 'Adds' : 'Takes away', s.text], ...(s.kind === 'total' ? [] : [['Running figure', s.after || '']].filter((r) => r[1]))] } });
+    items.push(text(0, y + (st ? 14 : 18.5), clip(s.label, BODY, st ? W : labelW - 10, s.kind === 'total'), { weight: s.kind === 'total' ? 600 : 400 }));
+    items.push(rect(x0, y + 7 + dy, Math.max(2, x1 - x0), 14, fill, { r: s.kind === 'total' ? (b >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4]) : 3 }));
+    items.push(text(x1 + 8, y + 18.5 + dy, s.text, { weight: 600 }));
+    // The running figure carried down to the next row (beside the names it would cross them).
+    if (i < steps.length - 1 && !st) items.push(line(X(b), y + 21, X(b), y + ROW + 7, 'muted', { opacity: 0.55 }));
+    hits.push({ x: 0, y, w: W, h: RH, tip: { title: s.label, rows: [[s.kind === 'total' ? 'Comes to' : s.value >= 0 ? 'Adds' : 'Takes away', s.text], ...(s.kind === 'total' ? [] : [['Running figure', s.after || '']].filter((r) => r[1]))] } });
   });
   const lg = spec.legend === false ? { out: [], h: 0 } : legend([
     { label: spec.totalLabel || 'A total', color: 's1' },
     steps.some((s) => s.kind !== 'total' && s.value >= 0) && { label: 'Adds to it', color: 's2' },
     steps.some((s) => s.kind !== 'total' && s.value < 0) && { label: 'Comes out of it', color: 's0' },
-  ].filter(Boolean), 0, steps.length * ROW + 8, W);
+  ].filter(Boolean), 0, steps.length * RH + 8, W);
   items.push(...lg.out);
-  return done(steps.length * ROW + (lg.h ? lg.h + 8 : 0), items, hits);
+  return done(steps.length * RH + (lg.h ? lg.h + 8 : 0), items, hits);
 }
 
 // ── Each thing along the hold: when it starts and ends ─────────────────────
@@ -231,7 +240,11 @@ function gantt(spec, W) {
     else {
       const x0 = X(r.from); const x1 = Math.max(x0 + 4, X(r.to));
       items.push(rect(x0, y + 7, x1 - x0, 14, r.color || 's2', { r: 4 }));
-      if (r.text && x1 + 8 + tw(r.text, LABEL) <= W) items.push(text(x1 + 8, y + 18, r.text, { size: LABEL, color: 'muted' }));
+      // The figure after the bar; before it when the marker line would run through it; nowhere when neither fits.
+      const fw = r.text ? tw(r.text, LABEL) : 0; const mx = spec.marker && isNum(spec.marker.at) ? X(spec.marker.at) : null;
+      const under = (a, b) => mx !== null && mx > a - 4 && mx < b + 4;
+      if (r.text && x1 + 8 + fw <= W && !under(x1 + 8, x1 + 8 + fw)) items.push(text(x1 + 8, y + 18, r.text, { size: LABEL, color: 'muted' }));
+      else if (r.text && x0 - 8 - fw >= labelW + 4 && !under(x0 - 8 - fw, x0 - 8)) items.push(text(x0 - 8, y + 18, r.text, { size: LABEL, color: 'muted', anchor: 'end' }));
       hits.push({ x: labelW, y, w: W - labelW, h: ROW, tip: { title: r.label, rows: r.tip || [] } });
     }
   });
@@ -273,20 +286,20 @@ function columns(spec, W) {
   // Period names: as many as stand side by side, the first and the last always.
   const widest = Math.max(...spec.x.map((s) => tw(s, LABEL))) + 10;
   const every = Math.max(1, Math.ceil(widest / band));
+  // Counted back from the last, so the steps are even and the last is always named.
   spec.x.forEach((s, i) => {
-    const last = i === n - 1;
-    if (i % every === 0 && (last || (n - 1 - i) >= every || (n - 1) % every === 0)) items.push(text(cx(i), bottom + 16, s, { size: LABEL, color: 'muted', anchor: 'middle' }));
-    else if (last) items.push(text(cx(i), bottom + 16, s, { size: LABEL, color: 'muted', anchor: 'middle' }));
+    if ((n - 1 - i) % every === 0) items.push(text(cx(i), bottom + 16, s, { size: LABEL, color: 'muted', anchor: 'middle' }));
   });
   const bw = Math.min(24, Math.max(3, band * 0.58));
+  // A figure on the caps only where every cap has room for one: all of them or none.
+  const caps = !!(spec.capLabels && bars?.texts && bars.texts.every((t) => tw(t || '', META, true) + 4 <= band));
   if (bars) {
     bars.values.forEach((v, i) => {
       if (!isNum(v) || v === 0) return;
       const y0 = Y(Math.max(0, v)); const h = Math.max(1.5, Math.abs(Y(v) - Y(0)));
       const r = Math.min(4, h); const fill = bars.colors?.[i] || bars.color || 's2';
       items.push(rect(cx(i) - bw / 2, y0, bw, h, fill, { r: v >= 0 ? [r, r, 0, 0] : [0, 0, r, r] }));
-      // A figure on the cap only where every cap has room for one.
-      if (spec.capLabels && bars.texts && tw(bars.texts[i], META, true) + 4 <= band) items.push(text(cx(i), v >= 0 ? y0 - 5 : y0 + h + 12, bars.texts[i], { size: META, weight: 600, anchor: 'middle' }));
+      if (caps) items.push(text(cx(i), v >= 0 ? y0 - 5 : y0 + h + 12, bars.texts[i], { size: META, weight: 600, anchor: 'middle' }));
     });
   }
   if (spec.threshold && isNum(spec.threshold.value)) {
@@ -335,15 +348,18 @@ function lines(spec, W) {
     items.push(line(axisW, Y(v), axisW + plotW, Y(v), 'grid'));
     items.push(text(axisW - 8, Y(v) + 4, tickText(spec.tick, v), { size: LABEL, color: 'muted', anchor: 'end' }));
   }
-  let lastX = -1e9;
-  for (const t of spec.ticks || []) {
+  // Every tick where they stand side by side; else every second, every third: an even step, never a gap in the row.
+  const placed = (spec.ticks || []).map((t) => {
     const x = X(t.i); const w = tw(t.label, LABEL);
     const anchor = x + w / 2 > axisW + plotW + right ? 'end' : x - w / 2 < axisW ? 'start' : 'middle';
-    const x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
-    if (x0 < lastX + 10) continue;
-    items.push(text(x, bottom + 16, t.label, { size: LABEL, color: 'muted', anchor }));
-    lastX = x0 + w;
+    return { t, x, anchor, x0: anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2, w };
+  });
+  let stepBy = 1;
+  for (; stepBy < placed.length; stepBy += 1) {
+    const kept = placed.filter((_, i) => i % stepBy === 0);
+    if (kept.every((k, i) => i === 0 || k.x0 >= kept[i - 1].x0 + kept[i - 1].w + 10)) break;
   }
+  placed.forEach((k, i) => { if (i % stepBy === 0) items.push(text(k.x, bottom + 16, k.t.label, { size: LABEL, color: 'muted', anchor: k.anchor })); });
   if (spec.threshold && isNum(spec.threshold.value)) {
     const y = Y(spec.threshold.value);
     items.push(line(axisW, y, axisW + plotW, y, spec.threshold.color || 's1', { w: 2, dash: [5, 4] }));
@@ -392,24 +408,38 @@ function ranges(spec, W) {
   ].filter(Boolean), 0, 0, W);
   items.push(...lg.out);
   const top = lg.h + 8;
-  const labelW = Math.min(W * 0.34, Math.max(...rows.map((r) => tw(r.label, BODY))) + 16);
-  const endW = Math.max(0, ...rows.map((r) => tw(r.end || '', BODY, true))) + (rows.some((r) => r.end) ? 14 : 4);
+  // On a phone the name and the end words share a line and the range gets the whole width under them.
+  const st = stacked(W); const dy = st ? NAME_LINE : 0; const RH = ROW + dy;
+  const labelW = st ? 6 : Math.min(W * 0.34, Math.max(...rows.map((r) => tw(r.label, BODY))) + 16);
+  const endW = st ? 6 : Math.max(0, ...rows.map((r) => tw(r.end || '', BODY, true))) + (rows.some((r) => r.end) ? 14 : 4);
   const plotW = Math.max(60, W - labelW - endW);
   const X = (v) => labelW + ((v - sc.lo) / (sc.hi - sc.lo || 1)) * plotW;
-  const bottom = top + rows.length * ROW;
+  const bottom = top + rows.length * RH;
+  // Axis words: the center first, then each other one that does not sit on a word already there.
+  const taken = [];
+  const word = (v, mid) => {
+    const s = mid && spec.centerText ? spec.centerText : tickText(spec.tick || 'money', v); const w = tw(s, LABEL);
+    const x0 = Math.min(W - w, Math.max(0, X(v) - w / 2));
+    if (taken.some(([a, b]) => x0 < b + 8 && x0 + w > a - 8)) return;
+    taken.push([x0, x0 + w]);
+    items.push(text(x0, bottom + 16, s, { size: LABEL, color: 'muted' }));
+  };
+  const isMid = (v) => isNum(spec.center) && Math.abs(v - spec.center) < 1e-9;
+  for (const v of sc.ticks) if (isMid(v)) word(v, true);
   for (const v of sc.ticks) {
-    const mid = isNum(spec.center) && Math.abs(v - spec.center) < 1e-9;
-    if (!mid) items.push(line(X(v), top, X(v), bottom, 'grid'));
-    items.push(text(X(v), bottom + 16, mid && spec.centerText ? spec.centerText : tickText(spec.tick || 'money', v), { size: LABEL, color: 'muted', anchor: 'middle' }));
+    if (isMid(v)) continue;
+    items.push(line(X(v), top, X(v), bottom, 'grid'));
+    word(v, false);
   }
   rows.forEach((r, i) => {
-    const y = top + i * ROW; const cy = y + ROW / 2;
-    items.push(text(0, y + 18.5, clip(r.label, BODY, labelW - 10)));
+    const y = top + i * RH; const cy = y + dy + ROW / 2;
+    const endAt = r.end ? tw(r.end, BODY, true) + 12 : 0;
+    items.push(text(0, y + (st ? 14 : 18.5), clip(r.label, BODY, st ? W - endAt : labelW - 10)));
     if (isNum(r.low) && isNum(r.high) && r.high > r.low) items.push(rect(X(r.low), cy - 3, Math.max(6, X(r.high) - X(r.low)), 6, 'track', { r: 3 }));
     if (isNum(spec.center)) { /* the average is the line every row shares */ } else if (isNum(r.avg)) items.push(dot(X(r.avg), cy, 4, 's2'));
     if (isNum(r.ours)) items.push(dot(X(r.ours), cy, 5, 's1'));
-    if (r.end) items.push(text(W, y + 18.5, r.end, { weight: 600, anchor: 'end' }));
-    hits.push({ x: 0, y, w: W, h: ROW, tip: { title: r.label, rows: r.tip || [] } });
+    if (r.end) items.push(text(W, y + (st ? 14 : 18.5), r.end, { weight: 600, anchor: 'end' }));
+    hits.push({ x: 0, y, w: W, h: RH, tip: { title: r.label, rows: r.tip || [] } });
   });
   if (isNum(spec.center)) {
     // Drawn over the ranges, under the dots: find where the first dot is and slip the line in before it.
@@ -423,34 +453,37 @@ function ranges(spec, W) {
 // rows: [{ label, down: { text, note, size } | null, up: {...} | null, tip }] - size is 0..1 of the widest swing.
 function tornado(spec, W) {
   const rows = spec.rows; const items = []; const hits = [];
-  const labelW = Math.min(W * 0.3, Math.max(...rows.map((r) => tw(r.label, BODY, true))) + 16);
+  const st = stacked(W); const dy = st ? NAME_LINE : 0;
+  const labelW = st ? 0 : Math.min(W * 0.3, Math.max(...rows.map((r) => tw(r.label, BODY, true))) + 16);
   const figW = Math.max(...rows.flatMap((r) => [r.down, r.up]).filter(Boolean).map((e) => Math.max(tw(e.text, BODY, true), tw(e.note || '', META)))) + 12;
   const half = Math.max(30, (W - labelW - figW * 2) / 2);
-  const mid = labelW + figW + half; const R = 34;
+  const mid = labelW + figW + half; const R = 34 + dy;
   const lg = legend([{ label: spec.downLabel || 'Lower', color: 's0' }, { label: spec.upLabel || 'Higher', color: 's1' }], 0, 0, W);
   items.push(...lg.out);
   const top = lg.h + 6;
   rows.forEach((r, i) => {
     const y = top + i * R;
     items.push(line(0, y, W, y, 'grid'));
-    items.push(text(0, y + 21, clip(r.label, BODY, labelW - 10, true), { weight: 600 }));
+    items.push(text(0, y + (st ? 17 : 21), clip(r.label, BODY, st ? W : labelW - 10, true), { weight: 600 }));
     if (r.down) {
       const w = Math.max(2, half * r.down.size);
-      items.push(rect(mid - 1 - w, y + 10, w, 14, 's0', { r: [4, 0, 0, 4] }));
-      items.push(text(mid - 1 - w - 8, y + (r.down.note ? 16 : 21), r.down.text, { weight: 600, anchor: 'end' }));
-      if (r.down.note) items.push(text(mid - 1 - w - 8, y + 29, r.down.note, { size: META, color: 'muted', anchor: 'end' }));
+      items.push(rect(mid - 1 - w, y + 10 + dy, w, 14, 's0', { r: [4, 0, 0, 4] }));
+      items.push(text(mid - 1 - w - 8, y + dy + (r.down.note ? 16 : 21), r.down.text, { weight: 600, anchor: 'end' }));
+      if (r.down.note) items.push(text(mid - 1 - w - 8, y + 29 + dy, r.down.note, { size: META, color: 'muted', anchor: 'end' }));
     }
     if (r.up) {
       const w = Math.max(2, half * r.up.size);
-      items.push(rect(mid + 1, y + 10, w, 14, 's1', { r: [0, 4, 4, 0] }));
-      items.push(text(mid + 1 + w + 8, y + (r.up.note ? 16 : 21), r.up.text, { weight: 600 }));
-      if (r.up.note) items.push(text(mid + 1 + w + 8, y + 29, r.up.note, { size: META, color: 'muted' }));
+      items.push(rect(mid + 1, y + 10 + dy, w, 14, 's1', { r: [0, 4, 4, 0] }));
+      items.push(text(mid + 1 + w + 8, y + dy + (r.up.note ? 16 : 21), r.up.text, { weight: 600 }));
+      if (r.up.note) items.push(text(mid + 1 + w + 8, y + 29 + dy, r.up.note, { size: META, color: 'muted' }));
     }
     hits.push({ x: 0, y, w: W, h: R, tip: { title: r.label, rows: r.tip || [] } });
   });
   const bottom = top + rows.length * R;
   items.push(line(0, bottom, W, bottom, 'grid'));
-  items.push(line(mid, top + 2, mid, bottom - 2, 'muted', { opacity: 0.6 }));
+  // Stacked, the middle line is drawn a row at a time so it never runs through a name.
+  if (st) rows.forEach((_, i) => items.push(line(mid, top + i * R + dy + 6, mid, top + (i + 1) * R - 4, 'muted', { opacity: 0.6 })));
+  else items.push(line(mid, top + 2, mid, bottom - 2, 'muted', { opacity: 0.6 }));
   return done(bottom + 2, items, hits);
 }
 

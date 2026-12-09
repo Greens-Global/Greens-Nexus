@@ -247,6 +247,11 @@ The rules the kit keeps (the tests in `viz/viz.test.jsx` hold them):
   they fit.
 - Bars are thin (24 at most) with the data end rounded; fills that touch
   keep a 2px gap; a rule to pass is a dashed line named in the legend.
+- **On a phone a name stands over its bar** (a picture narrower than 460):
+  beside it either the name is cut short or the bar is a sliver. Axis words
+  never sit on each other - the middle one first, then the ones that fit;
+  period names step evenly back from the last; figures on the caps are all
+  there or none; a figure never sits under the marker line.
 - No chart library in Underwriting - `recharts` is no longer imported
   anywhere under `src/underwriting`.
 

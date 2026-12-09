@@ -197,6 +197,41 @@ describe('the layout keeps the rules', () => {
     expect(spec.rows[0].down.size === 1 || spec.rows[0].up.size === 1).toBe(true);
   });
 
+  it('on a phone a name stands over its bar, whole, and nothing leaves the picture', () => {
+    const kinds = [S.usesSpec(result), S.rentBridgeSpec(result, 1), S.expensesSpec(result, 1), S.tornadoSpec(tornado(model, 'levered_irr')),
+      S.ratesSpec({ lines: [{ label: '10x10 Climate', ours: 149, avg: 138.5, low: 135, high: 142, n: 2 }, { label: '5x10 Climate', ours: 89, avg: 82, low: 82, high: 82, n: 1 }] })];
+    for (const spec of kinds) {
+      expect(spec).toBeTruthy();
+      const list = layoutChart(spec, 366);
+      const words = of(list, 'text');
+      expect(words.some((t) => t.s.endsWith('...'))).toBe(false);
+      for (const t of words) {
+        const w = tw(t.s, t.size, t.weight >= 600);
+        const x0 = t.anchor === 'end' ? t.x - w : t.anchor === 'middle' ? t.x - w / 2 : t.x;
+        expect(x0).toBeGreaterThanOrEqual(-1);
+        expect(x0 + w).toBeLessThanOrEqual(366 + 1);
+      }
+      // No two words on one line run into each other.
+      for (const a of words) for (const b of words) {
+        if (a === b || Math.abs(a.y - b.y) > 6) continue;
+        const box = (t) => { const w = tw(t.s, t.size, t.weight >= 600); const x = t.anchor === 'end' ? t.x - w : t.anchor === 'middle' ? t.x - w / 2 : t.x; return [x, x + w]; };
+        const [a0, a1] = box(a); const [b0, b1] = box(b);
+        expect(a1 <= b0 + 2 || b1 <= a0 + 2).toBe(true);
+      }
+    }
+  });
+
+  it('period names step evenly back from the last, and cap figures are all or none', () => {
+    const spec = S.coverageSpec(result, model);
+    const list = layoutChart(spec, 366);
+    const names = of(list, 'text').filter((t) => /^Yr \d+$/.test(t.s)).map((t) => Number(t.s.slice(3)));
+    expect(names[names.length - 1]).toBe(spec.x.length);
+    const steps = names.slice(1).map((v, i) => v - names[i]);
+    expect(new Set(steps).size).toBeLessThanOrEqual(1);
+    const caps = of(list, 'text').filter((t) => /x$/.test(t.s) && t.weight === 600).length;
+    expect([0, spec.x.length]).toContain(caps);
+  });
+
   it('an axis has round steps, and a figure is written short', () => {
     expect(niceScale(0, 718000, 4).ticks).toEqual([0, 200000, 400000, 600000, 800000]);
     expect(niceScale(-5.2e6, 8.5e6, 4).lo).toBeLessThanOrEqual(-5.2e6);
