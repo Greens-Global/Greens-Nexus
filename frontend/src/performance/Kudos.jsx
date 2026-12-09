@@ -17,6 +17,7 @@ import { Modal, Avatar, PersonSelect, usePeople } from '../tasks/components';
 import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
 import { StatusLabel } from '../components/StatusLabel';
 import { Switch } from '../components/settings/SettingsUI';
+import LoadingButton from '../ui/LoadingButton';
 import { formatDate } from '../lib/datetime';
 import { Segmented } from './MyNumbers';
 import { card, cardHead, HD, LBL, muted } from './lib';
@@ -71,17 +72,18 @@ export function GiveKudosModal({ me, to = '', onClose, onGiven, toastErr, placeh
   const { values, teamsChat, teamsPlace } = opts;
   const choices = people.filter(p => !p.external && p.email !== me);
   async function send() {
-    if (!who) { toastErr?.('Pick who the kudos are for.'); return; }
+    if (!who) { toastErr?.('Pick who the kudos are for.'); return false; }
     setBusy(true);
-    try { onGiven?.(await api.perfKudosGive({ to: who, message: msg, value, post_teams: teamsChat && teams })); }
-    catch (e) { toastErr?.(e?.message || 'Could not send the kudos.'); }
+    // The button shows its check first; what it gets back runs once that has been seen.
+    try { const out = await api.perfKudosGive({ to: who, message: msg, value, post_teams: teamsChat && teams }); return () => onGiven?.(out); }
+    catch (e) { toastErr?.(e?.message || 'Could not send the kudos.'); throw e; }
     finally { setBusy(false); }
   }
   return (
     <Modal title="Give Kudos" onClose={onClose} isDirty={!!msg.trim()}
       footer={<>
         <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="primary-btn" disabled={busy || !who || msg.trim().length < 3} onClick={send}>{busy ? 'Sending' : 'Send Kudos'}</button>
+        <LoadingButton disabled={busy || !who || msg.trim().length < 3} onClick={send} busyLabel="Sending…" doneLabel="Sent">Send Kudos</LoadingButton>
       </>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 }}>
         <div style={muted}>Everyone in their company sees it, and so do they and their manager.</div>

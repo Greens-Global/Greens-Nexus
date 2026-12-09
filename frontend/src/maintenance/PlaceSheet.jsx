@@ -14,6 +14,7 @@ import { ticketNo } from '../tickets/ticketMeta';
 import { TicketLine, PhotoPicker, DictateButton } from './workUi';
 import { usePhotos, openTicket, field, box, OVERDUE_COLOR } from './workLib';
 import { PropertySelect } from '../tickets/PropertySelect';
+import LoadingButton from '../ui/LoadingButton';
 
 function NoAccess({ onClose }) {
   return (
@@ -41,16 +42,17 @@ function ReportForm({ data, onCancel, onFiled }) {
     return out;
   }, [data.topics]);
   const ready = topic && subject.trim() && !photos.busy;
+  // For the Send button: what it gets back runs once its check has been seen.
   const submit = async () => {
-    if (!ready) return;
+    if (!ready) return false;
     setBusy(true); setErr('');
     try {
       const made = await api.reportPlaceProblem(data.property.id, {
         topic, subject: subject.trim(), description: details, unit, asset_id: data.asset?.id || '',
         photos: photos.photos.map((p) => p.url),
       });
-      onFiled(made);
-    } catch (e) { setErr(e?.message || 'That did not send - try again.'); setBusy(false); }
+      return () => onFiled(made);
+    } catch (e) { setErr(e?.message || 'That did not send - try again.'); setBusy(false); throw e; }
   };
   if (!data.topics.length) {
     return <div style={{ fontSize: 13, color: 'var(--muted)', padding: '12px 0' }}>Problems here are not reported through Nexus for your company yet. Tell your manager.</div>;
@@ -84,8 +86,8 @@ function ReportForm({ data, onCancel, onFiled }) {
       <div style={field}>Photos<PhotoPicker state={photos} /></div>
       {err && <div role="alert" style={{ color: OVERDUE_COLOR, fontSize: 13 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <button type="button" className="secondary-btn" onClick={onCancel}>Cancel</button>
-        <button type="button" className="primary-btn" onClick={submit} disabled={!ready || busy}>{busy ? 'Sending...' : 'Send Report'}</button>
+        <button type="button" className="secondary-btn" onClick={onCancel} disabled={busy}>Cancel</button>
+        <LoadingButton onClick={submit} disabled={!ready || busy} busyLabel="Sending…" doneLabel="Sent">Send Report</LoadingButton>
       </div>
     </div>
   );
