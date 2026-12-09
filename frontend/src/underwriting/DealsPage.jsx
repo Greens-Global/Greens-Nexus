@@ -17,6 +17,7 @@ import NewDealSheet from './NewDealSheet';
 import InboxSheet from './intake/InboxSheet';
 import OwnFacilitySheet from './intake/OwnFacilitySheet';
 import { MenuButton } from './ui';
+import { dateWords, datedRows, isLate, nextDate } from './dealDates';
 import { BODY, ERR, HINT, NUMS, count, day, money, mult, pct, plural, problemOf, verdictTone, verdictWords } from './lib';
 
 const kindLabel = (k) => DEAL_KINDS.find((x) => x.key === k)?.label || 'Acquisition';
@@ -39,9 +40,24 @@ function sentence(deals) {
   return `${plural(open.length, 'open deal')}. ${parts.join(', ')}.`.replace(/\. ([a-z0-9])/, (_, c) => `. ${c.toUpperCase()}`);
 }
 
+const SOON_DAYS = 14;
+/** "1 date is late and 2 fall in the next two weeks." - over the open deals' dates nobody has ticked. */
+function datesSentence(deals) {
+  const open = deals.filter((d) => OPEN.includes(d.status)).flatMap((d) => datedRows(d.dates).filter((r) => !r.done));
+  const late = open.filter(isLate).length;
+  const soon = open.filter((r) => r.days >= 0 && r.days <= SOON_DAYS).length;
+  if (!late && !soon) return null;
+  // Only the late part is red: a date two weeks off is news, not a problem.
+  return {
+    late: late ? `${plural(late, 'date')} ${late === 1 ? 'is' : 'are'} late` : '',
+    soon: soon ? `${late ? soon : plural(soon, 'date')} ${soon === 1 ? 'falls' : 'fall'} in the next two weeks` : '',
+  };
+}
+
 function Row({ d, onOpen }) {
   const h = d.headline || {};
   const where = [d.city, d.state].filter(Boolean).join(', ');
+  const next = OPEN.includes(d.status) ? nextDate(d.dates) : null;
   const size = [h.nrsf ? `${count(h.nrsf)} sq ft` : '', h.units ? plural(h.units, 'unit') : ''].filter(Boolean).join(' - ');
   return (
     <button type="button" className="uw-row" onClick={() => onOpen(d.id)} data-testid="uw-deal-row">
@@ -61,7 +77,12 @@ function Row({ d, onOpen }) {
       </span>
       <span style={{ minWidth: 0 }}>
         <span style={{ ...BODY, fontWeight: 600, display: 'block', color: verdictTone(h.verdict) }}>{verdictWords(h.verdict, h.targetPrice)}</span>
-        <span style={{ ...HINT, display: 'block' }}>{[statusLabel(d.status), `${d.updatedByName} ${day(d.updatedAt)}`, d.scenarioCount > 1 ? plural(d.scenarioCount, 'scenario') : ''].filter(Boolean).join(' - ')}</span>
+        <span style={{ ...HINT, display: 'block' }}>
+          {statusLabel(d.status)} - {next
+            ? <span style={isLate(next) ? { color: 'hsl(var(--color-red))' } : undefined} data-testid="uw-row-date">{dateWords(next)}</span>
+            : `${d.updatedByName} ${day(d.updatedAt)}`}
+          {d.scenarioCount > 1 ? ` - ${plural(d.scenarioCount, 'scenario')}` : ''}
+        </span>
       </span>
     </button>
   );
@@ -147,6 +168,7 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr, startNew = fa
     return rows.filter((d) => inQueue(d, queue)).filter((d) => words.every((w) =>
       `${d.name} ${d.city} ${d.state} ${d.address} ${kindLabel(d.kind)} ${statusLabel(d.status)} ${d.source} ${verdictWords(d.headline?.verdict)}`.toLowerCase().includes(w)));
   }, [rows, queue, q]);
+  const dates = useMemo(() => datesSentence(rows), [rows]);
   const queues = QUEUES.filter((x) => x.key === 'open' || rows.some((d) => inQueue(d, x.key)));
 
   return (
@@ -168,6 +190,12 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr, startNew = fa
         <>
           <div style={{ ...BODY, fontSize: FS.read, margin: '4px 0 12px' }}>
             {sentence(rows)}
+            {dates && (
+              <>{' '}<span data-testid="uw-dates-line">
+                {dates.late && <span style={{ color: 'hsl(var(--color-red))' }}>{dates.late}</span>}
+                {dates.late && dates.soon ? ' and ' : ''}{dates.soon}.
+              </span></>
+            )}
             {waiting > 0 && (
               <>{' '}<button type="button" className="uw-link" onClick={() => setInbox(true)} data-testid="uw-waiting">
                 {plural(waiting, 'package')} received {waiting === 1 ? 'is' : 'are'} not on a deal yet.

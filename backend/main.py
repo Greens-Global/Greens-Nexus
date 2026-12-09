@@ -1752,6 +1752,8 @@ def _run_migrations():
             "ALTER TABLE uw_deals ADD COLUMN facility_id VARCHAR DEFAULT ''",
             # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
             "ALTER TABLE nexus_mcp_tokens ADD COLUMN can_write BOOLEAN DEFAULT 0",
+            # A deal's key dates (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN dates JSON",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4231,6 +4233,8 @@ def _run_migrations():
         "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS facility_id VARCHAR DEFAULT ''",
         # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
         "ALTER TABLE nexus_mcp_tokens ADD COLUMN IF NOT EXISTS can_write BOOLEAN DEFAULT FALSE",
+        # A deal's key dates (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS dates JSON",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

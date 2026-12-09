@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { METRICS, metricDef } from '../engine/defaults';
 import { driverDef, priceFor, sensitivityGrid, tornado, usefulDrivers } from '../engine/analyze';
-import { Field, Fields, Lines, Num, Pick, Section } from '../ui';
+import { whenToSell, whenToSellRead } from '../engine/whenToSell';
+import { DataTable, Field, Fields, Lines, Num, Pick, Section } from '../ui';
 import { HINT, TONE, count, fmtBy, money, monthWords, mult, pct } from '../lib';
 import { CashChart, Figure, FigureRow, Tornado } from '../charts';
 import { equityFlowSpec, profitBridgeSpec } from '../viz/specs';
@@ -47,11 +48,14 @@ export function CashFlowGrid({ result }) {
 
 function Sensitivity({ model, result, market }) {
   const drivers = useMemo(() => usefulDrivers(model), [model]);
-  // Our Rents vs. Competitors is the one market figure a driver here moves (Rental Rates), so it
-  // is the one offered - and only once the study has rates to compare ours with.
+  // Our Rents vs. Competitors and Our Price vs. Comparable Sales are the market figures a driver here
+  // moves (Rental Rates, Purchase Price), so they are the ones offered - each only once the study has
+  // something to compare ours with.
   const vsMarket = result.metrics.rent_vs_market !== null && result.metrics.rent_vs_market !== undefined;
+  const vsSales = result.metrics.price_vs_comps !== null && result.metrics.price_vs_comps !== undefined;
   const metrics = [...METRICS.filter((d) => ['levered_irr', 'unlevered_irr', 'equity_multiple', 'yoc', 'dscr_min', 'profit', 'equity', 'lp_irr', 'coc_stab'].includes(d.key)),
     ...(vsMarket ? [metricDef('rent_vs_market')] : []),
+    ...(vsSales ? [metricDef('price_vs_comps')] : []),
     ...result.custom.filter((c) => c.label).map((c) => ({ key: `m:${c.id}`, label: c.label }))];
   const [xKey, setX] = useState('exit_cap');
   const [yKey, setY] = useState('rent');
@@ -126,6 +130,33 @@ function PriceGoal({ model, update }) {
   );
 }
 
+/** Every year we could sell in: the model run again with the hold set to it. The plan is the bold row. */
+function WhenToSell({ model, market, update }) {
+  const out = useSettled(() => whenToSell(model, { market }), [model, market]);
+  if (!out) return <div style={{ ...HINT, padding: '14px 0' }}>Working it out...</div>;
+  if (!out.best) return <div style={{ ...HINT, padding: '10px 0' }}>Add a price and income to see what each year of holding earns.</div>;
+  const read = whenToSellRead(out);
+  const judged = out.rows.some((r) => r.passes !== null);
+  const move = !out.shortest && out.best.y !== out.plan && out.best.irr - (out.rows.find((r) => r.plan)?.irr ?? -Infinity) >= 0.0005;
+  return (
+    <div data-testid="uw-when-to-sell">
+      <p style={{ fontSize: 'var(--fs-read)', margin: '10px 0 8px', color: 'var(--ink)' }}>
+        {read.join(' ')}{' '}
+        {move && <button type="button" className="uw-link" onClick={() => update((m) => { m.general.holdYears = out.best.y; })}>Plan on Year {out.best.y}</button>}
+      </p>
+      <DataTable minWidth={620}
+        head={['Sell at the End Of', 'Sale Price', 'Levered IRR', 'Equity Multiple', 'Profit', 'Investor IRR', judged ? 'Must-Have Rules' : null].filter((h) => h !== null)}
+        rows={out.rows.map((r) => ({
+          total: r.plan,
+          cells: [`Year ${r.y}${r.plan ? ' - the plan' : ''}${r.y === out.best.y && !r.plan && !out.shortest ? ' - the most a year' : ''}`, money(r.value), pct(r.irr), mult(r.multiple), money(r.profit), pct(r.lpIrr),
+            ...(judged ? [r.passes ? 'Pass' : 'Miss'] : [])],
+          tones: [undefined, undefined, undefined, undefined, r.profit < 0 ? TONE.bad : undefined, undefined, ...(judged ? [r.passes ? undefined : TONE.bad] : [])],
+        }))} />
+      <div style={HINT}>Each row is the whole model run again with the sale moved to that year; nothing else changes.</div>
+    </div>
+  );
+}
+
 export default function ReturnsTab({ model, result, update, market }) {
   const k = result.metrics; const wf = result.waterfall;
   const [tMetric, setTMetric] = useState('levered_irr');
@@ -174,6 +205,10 @@ export default function ReturnsTab({ model, result, update, market }) {
       <Section title="Cash Flow by Year" hint="The first column is the day we close; the sale is in the last year we own it. The last column is the year after - the income the buyer is paying for.">
         <CashFlowGrid result={result} />
         <div style={{ marginTop: 16 }}><CashChart result={result} /></div>
+      </Section>
+
+      <Section title="When to Sell" hint="What the equity earns for every year we could sell in. The plan is the hold on Summary.">
+        <WhenToSell model={model} market={market} update={update} />
       </Section>
 
       <Section title="If the Price Changed" hint="The price that lands a figure exactly where you want it.">

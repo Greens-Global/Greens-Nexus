@@ -11303,6 +11303,11 @@ class UwDeal(Base):
     # (12/09/2026, routers/underwriting_own.py): a Cubby facility id. Set only by
     # someone who has that facility in Operations.
     facility_id       = Column(String, default="")
+    # The deal's key dates (12/09/2026): offers due, the LOI, the contract, the end
+    # of due diligence, the day the deposit goes hard, financing, closing - a list of
+    # {id, kind, label, on (yyyy-mm-dd), note, done}. The deal's, saved with the deal's
+    # own rev (PATCH /underwriting/deals/{id}); never a scenario's and never a reminder.
+    dates             = Column(JSON, default=list)
 
 
 class UwScenario(Base):

@@ -84,8 +84,8 @@ TOOLS = [
           _obj({"query": {**_OPT_TEXT, "description": "Words in the deal's name, city or state. Leave out for all."},
                 "limit": _LIMIT})),
     _tool("underwriting_deal", "Underwriting Deal",
-          "One deal: what the model holds today as presented by the seller, its unit mix, and the packages received "
-          "with each file's id. Takes the id from underwriting_deals.",
+          "One deal: what the model holds today as presented by the seller, its unit mix, its key dates (offers due, "
+          "due diligence, closing) and the packages received with each file's id. Takes the id from underwriting_deals.",
           _obj({"id": _ID}, ("id",))),
     _tool("underwriting_packages", "Underwriting Packages Received",
           "The packages received on a deal with each file's id and each reading's state. With no deal_id: the "
@@ -307,7 +307,10 @@ def _uw_deal(args, user, db):
                               "inPlaceRate": u.get("inPlaceRate")})
     return {**_uw_deal_row(d, (base.results if base else None) or {}), "source": d.source,
             "purchasePrice": (model.get("purchase") or {}).get("price"), "asPresented": model.get("inPlace") or {},
-            "unitMix": units[:120], "packages": _uw_package_rows(db, d.id)}
+            "unitMix": units[:120], "packages": _uw_package_rows(db, d.id),
+            # The deal's key dates as a person typed them: the day (yyyy-mm-dd), what it is, done or not.
+            "keyDates": [{"what": uw.date_label(r), "on": r.get("on") or "", "done": bool(r.get("done")),
+                          "note": r.get("note") or ""} for r in (d.dates or []) if r.get("on")]}
 
 
 def _uw_packages(args, user, db):

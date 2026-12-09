@@ -193,6 +193,47 @@ class Case(unittest.TestCase):
         trail = c.get(f"/underwriting/deals/{did}").json()["activity"]
         self.assertTrue(any(a["action"] == "status" and "loi" in a["detail"] for a in trail))
 
+    def test_key_dates_are_the_deals_cleaned_and_saved_with_its_rev(self):
+        import re
+        from pathlib import Path
+        from routers import underwriting as uw
+        src = (Path(__file__).resolve().parent.parent / "frontend" / "src" / "underwriting" / "dealDates.js").read_text()
+        body = src.split("export const DATE_KINDS = [", 1)[1].split("];", 1)[0]
+        self.assertEqual(dict(re.findall(r"key: '([a-z_]+)', label: '([^']+)'", body)), uw.DATE_LABELS)
+        self.assertEqual(tuple(uw.DATE_LABELS), uw.DATE_KINDS)
+        self.assertEqual((uw.date_label({"kind": "dd_end", "label": "x"}), uw.date_label({"kind": "other", "label": "Lender Call"}),
+                          uw.date_label({"kind": "other"})), ("Due Diligence Ends", "Lender Call", "Other"))
+
+        made = self.deal("Dates Storage")
+        did = made["deal"]["id"]
+        self.assertEqual(made["deal"]["dates"], [])
+        rows = [{"id": "a", "kind": "dd_end", "on": "2027-01-04", "note": " Title and survey first ", "done": False},
+                {"id": "b", "kind": "closing", "on": "02/15/2027"},            # not a day we keep: the date is dropped, the row stays
+                {"id": "c", "kind": "made_up", "label": "Lender Call", "on": "2026-12-20", "done": 1},
+                {"kind": "other"},                                              # says nothing: dropped
+                "junk"]
+        c = self.as_(VIEWER)
+        self.assertEqual(c.patch(f"/underwriting/deals/{did}", json={"rev": 1, "dates": rows}).status_code, 403)
+        r = self.as_(EDITOR).patch(f"/underwriting/deals/{did}", json={"rev": 1, "dates": rows})
+        self.assertEqual(r.status_code, 200, r.text)
+        kept = r.json()["deal"]["dates"]
+        self.assertEqual([(x["id"], x["kind"], x["on"], x["done"]) for x in kept],
+                         [("a", "dd_end", "2027-01-04", False), ("b", "closing", "", False), ("c", "other", "2026-12-20", True)])
+        self.assertEqual((kept[0]["note"], kept[2]["label"]), ("Title and survey first", "Lender Call"))
+        self.assertEqual(r.json()["deal"]["rev"], 2)
+        # An older rev is a conflict, and the list reads the dates too (the Deals line is drawn from it).
+        self.assertEqual(self.as_(EDITOR).patch(f"/underwriting/deals/{did}", json={"rev": 1, "dates": []}).status_code, 409)
+        listed = next(x for x in self.as_(VIEWER).get("/underwriting/deals").json()["deals"] if x["id"] == did)
+        self.assertEqual(len(listed["dates"]), 3)
+        # One line on the trail, not one a keystroke; a rename leaves the dates alone.
+        r = self.as_(EDITOR).patch(f"/underwriting/deals/{did}", json={"rev": 2, "dates": kept[:1]})
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.as_(EDITOR).patch(f"/underwriting/deals/{did}", json={"rev": 3, "name": "Dates Storage II"})
+        self.assertEqual(len(r.json()["deal"]["dates"]), 1)
+        trail = self.as_(VIEWER).get(f"/underwriting/deals/{did}").json()["activity"]
+        self.assertEqual([a["detail"] for a in trail if a["action"] == "dates"], ["2 dates on file"])
+        self.assertEqual(len(uw._clean_dates([{"kind": "closing", "on": "2027-03-01"}] * 50)), uw.MAX_DATES)
+
     def test_scenarios_and_the_base_case(self):
         made = self.deal()
         did, base = made["deal"]["id"], made["scenarios"][0]["id"]

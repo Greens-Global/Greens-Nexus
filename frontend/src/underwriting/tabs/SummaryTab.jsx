@@ -2,12 +2,14 @@
 // year by year - then what we are paying, when, what the seller says it earns
 // beside what we think it earns, and why we like it.
 import { Suspense, lazy, useMemo, useState } from 'react';
+import { ListPlus } from 'lucide-react';
 import { DEAL_KINDS, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Notes, Num, Pick, Section } from '../ui';
 import { CashChart, PhaseTimeline } from '../charts';
 import { dealRead } from '../read';
 import { AiAction, MemoSheet } from '../ai';
 import DealPlaces from '../DealPlaces';
+import KeyDates from '../KeyDates';
 import { H2, HINT, MONTH_NAMES, TONE, US_STATES, activityWords, money, pct, problemOf, when } from '../lib';
 
 function DealFacts({ deal, canEdit, patchDeal, update, toastOk, toastErr }) {
@@ -50,6 +52,8 @@ function DealFacts({ deal, canEdit, patchDeal, update, toastOk, toastErr }) {
 // ones this person may open, nothing at all when none do. Loaded apart: it shares the Notes
 // editor's link code, which a deal that nobody linked never needs.
 const MentionedIn = lazy(() => import('../../components/MentionedIn'));
+// Make Tasks carries the Tasks store with it; a deal nobody turns into tasks never loads it.
+const QuestionTasks = lazy(() => import('../QuestionTasks'));
 
 /** The deal in a few sentences, the figures in weight. Written by rules from the results on the right. */
 function Read({ deal, model, result }) {
@@ -66,6 +70,15 @@ function Read({ deal, model, result }) {
 
 export default function SummaryTab({ deal, model, result, update, canEdit, patchDeal, activity, me, toastOk, toastErr }) {
   const [memo, setMemo] = useState(false);
+  // The questions still open that no task was made for yet (Make Tasks never makes one twice).
+  const toTask = useMemo(() => model.checklist.filter((r) => !r.done && !r.task && r.text.trim()), [model.checklist]);
+  const [tasking, setTasking] = useState(null);       // null | the rows being turned into tasks
+  const tasksMade = () => {
+    const ids = new Set((tasking || []).map((r) => r.id));
+    update((m) => { m.checklist.forEach((r) => { if (ids.has(r.id)) r.task = true; }); });
+    toastOk?.(`${ids.size === 1 ? 'The task is' : `${ids.size} tasks are`} in Tasks. The questions stay here until you have the answers.`);
+    setTasking(null);
+  };
   const P = model.purchase; const G = model.general; const IP = model.inPlace;
   const k = result.metrics;
   const setP = (key) => (v) => update((m) => { m.purchase[key] = v; });
@@ -121,6 +134,8 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         </Fields>
       </Section>
 
+      <KeyDates key={deal.id} deal={deal} canEdit={canEdit} patchDeal={patchDeal} toastErr={toastErr} />
+
       <Section title="As Presented" hint={deal.propertyAssetId || deal.facilityId
         ? 'What the seller or broker says it earns - or, for a place of ours, the trailing twelve months our own books show. It is only compared with our numbers - it never feeds them.'
         : 'What the seller or broker says it earns. It is only compared with our numbers - it never feeds them.'}>
@@ -151,16 +166,27 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         <div style={{ marginTop: 8 }}><Notes value={model.thesis} onChange={(v) => update((m) => { m.thesis = v; })} ariaLabel="Thesis" placeholder="What is the opportunity, what has to go right, and what would make us walk away?" /></div>
       </Section>
 
-      <Section title="Open Questions" hint="What we still need from the broker or have to check ourselves.">
+      <Section title="Open Questions" hint="What we still need from the broker or have to check ourselves."
+        actions={canEdit && toTask.length > 0 ? (
+          <button type="button" className="secondary-btn" onClick={() => setTasking(toTask)} data-testid="uw-make-tasks">
+            <ListPlus size={14} aria-hidden="true" />Make {toTask.length === 1 ? 'a Task' : `${toTask.length} Tasks`}
+          </button>
+        ) : null}>
         <EditTable rows={model.checklist} onChange={(rows) => update((m) => { m.checklist = rows; })}
-          columns={[{ key: 'done', label: 'Have It', type: 'check', width: 70 }, { key: 'text', label: 'What We Need', type: 'text' }]}
-          makeRow={() => ({ id: uid('q'), text: '', done: false })} addLabel="Add a Question" empty="Nothing open." />
+          columns={[{ key: 'done', label: 'Have It', type: 'check', width: 70 }, { key: 'text', label: 'What We Need', type: 'text' },
+            model.checklist.some((r) => r.task) && { key: 'task', label: 'In Tasks', type: 'calc', align: 'left', width: 110, render: (r) => (r.task ? 'Task Made' : '') }]}
+          makeRow={() => ({ id: uid('q'), text: '', done: false, task: false })} addLabel="Add a Question" empty="Nothing open." />
       </Section>
 
       <Section title="Deal Details" hint="The name, the place and where it came from. The state sets the property tax starting point.">
         <DealFacts key={`${deal.id}:${deal.rev}`} deal={deal} canEdit={canEdit} patchDeal={patchDeal} update={update} toastOk={toastOk} toastErr={toastErr} />
       </Section>
 
+      {tasking && (
+        <Suspense fallback={null}>
+          <QuestionTasks lines={tasking.map((r) => `${r.text.trim()} - ${deal.name}`)} onDone={tasksMade} onClose={() => setTasking(null)} />
+        </Suspense>
+      )}
       {memo && <MemoSheet deal={deal} model={model} result={result} update={update} toastOk={toastOk} onClose={() => setMemo(false)} />}
 
       <Suspense fallback={null}>

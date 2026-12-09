@@ -104,6 +104,7 @@ export function activityWords(a) {
     case 'base_changed': return `made "${a.detail}" the base case`;
     case 'trashed': return 'moved it to the Trash';
     case 'restored': return 'brought it back from the Trash';
+    case 'dates': return `updated the key dates (${a.detail})`;
     case 'market_updated': return `updated the market study (${a.detail})`;
     case 'package_added': return `added the package "${a.detail}"`;
     case 'package_moved': return `took the package "${a.detail}" off this deal`;

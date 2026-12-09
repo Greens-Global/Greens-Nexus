@@ -232,7 +232,9 @@ def _uw_deal(name="Maple Street Storage"):
              "components": [{"name": "Storage", "units": [{"label": "10x10", "count": 100, "sf": 100, "streetRate": 150},
                                                           {"label": "10x20", "count": 40, "sf": 200, "phaseId": "ph1"}]}]}
     _add(m.UwDeal(id="d1", name=name, kind="acquisition", status="screening", city="Reno", state="NV",
-                  base_scenario_id="s1", deleted_at="", updated_at="2026-12-01T00:00:00"),
+                  base_scenario_id="s1", deleted_at="", updated_at="2026-12-01T00:00:00",
+                  dates=[{"id": "a", "kind": "dd_end", "on": "2027-01-04", "note": "", "done": False},
+                         {"id": "b", "kind": "other", "label": "Lender Call", "on": "", "done": False}]),
          m.UwScenario(id="s1", deal_id="d1", name="Base Case", model=model, results={"verdict": "pursue", "price": 8_000_000}),
          m.UwDeal(id="d2", name="In the Trash", kind="acquisition", status="passed", deleted_at="2026-12-02T00:00:00"))
 
@@ -260,6 +262,7 @@ def test_underwriting_reads_what_the_deal_holds():
     failed, deal = _tool(hdr, "underwriting_deal", id="d1")
     assert not failed and deal["purchasePrice"] == 8_000_000 and deal["asPresented"] == {"brokerNoi": 580_000}
     assert [u["label"] for u in deal["unitMix"]] == ["10x10"]                               # what exists, not what a phase builds
+    assert deal["keyDates"] == [{"what": "Due Diligence Ends", "on": "2027-01-04", "done": False, "note": ""}]   # only a row with a day
     assert _tool(hdr, "underwriting_deal", id="d2") == (True, "Deal not found")
     fmt = _tool(hdr, "underwriting_reading_format")[1]
     assert "price" in fmt["facts"]["keys"] and "never a guess" in fmt["about"]

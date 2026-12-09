@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { buildStarter } from '../underwriting/engine/starters';
 import { analyze, headline } from '../underwriting/engine/analyze';
 
@@ -182,7 +182,57 @@ describe('Underwriting', () => {
     const { container } = render(<Shell start="d:d1:market" />);
     await waitFor(() => expect(container.querySelector('[data-testid="uw-market"]')).toBeTruthy());
     expect(screen.getByRole('button', { name: 'Add a Competitor' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add a Sale' })).toBeTruthy();
   });
+
+  it('Market: the comparable sales are a sentence, a table and one picture, and a new sale is saved with the study', async () => {
+    const sales = [
+      { id: 'x1', name: 'Cedar Point Storage', place: 'Sparks, NV', soldOn: '2025-03-14', price: 7600000, nrsf: 20000, units: 160, capRatePct: 6.6, source: 'Broker' },
+      { id: 'x2', name: 'Harbor Mini', place: 'Reno, NV', soldOn: '2026-06-01', price: 4000000, nrsf: 10000 },
+    ];
+    uwDeal.mockResolvedValue({ deal: DEAL, scenarios: SCENARIOS, activity: [], market: { ...MARKET, sales }, marketRev: 2 });
+    const { container } = render(<Shell start="d:d1:market" />);
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-sales"]')).toBeTruthy());
+    const box = container.querySelector('[data-testid="uw-sales"]');
+    expect(container.querySelector('[data-testid="uw-sales-read"]').textContent).toMatch(/^Two sales since 03\/2025 average \$390 a sq ft and a 6\.6% cap rate on the one that gives one/);
+    for (const word of ['Property', 'Sold', '$ / Sq Ft', 'Cap Rate', 'More About It', '$380.00', '$400.00', 'Average Price a Sq Ft', 'Low to High', '160 units']) expect(box.textContent, word).toContain(word);
+    expect(box.querySelector('input[type="date"]')).toBeNull();
+    expect(box.querySelectorAll('[role="img"]').length).toBeLessThanOrEqual(1);          // one picture, never one a sale
+    expect(box.textContent).not.toMatch(/\u2014|2025-03-14|2026-06-01/);
+    expect(box.querySelector('input[value="Cedar Point Storage"]')).toBeTruthy();
+    // Opening it is not a change.
+    await new Promise((r) => { setTimeout(r, 50); });
+    expect(uwSaveMarket).not.toHaveBeenCalled();
+    // A new sale goes into the study, and the study is what is saved - whole, as before.
+    fireEvent.click(within(box).getByRole('button', { name: 'Add a Sale' }));
+    await waitFor(() => expect(uwSaveMarket).toHaveBeenCalled(), { timeout: 6000 });
+    const [dealId, body] = uwSaveMarket.mock.calls[0];
+    expect(dealId).toBe('d1');
+    expect(body.rev).toBe(2);
+    expect(body.market.sales).toHaveLength(3);
+    expect(body.market.sales[2]).toMatchObject({ name: '', price: null, nrsf: null, soldOn: '' });
+    expect(body.market.competitors).toHaveLength(3);
+  }, 20000);
+
+  it('Market: a study with no sales says so quietly, and a viewer reads the sales without the means to change them', async () => {
+    const { container, unmount } = render(<Shell start="d:d1:market" />);
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-sales"]')).toBeTruthy());
+    const box = container.querySelector('[data-testid="uw-sales"]');
+    expect(box.textContent).toMatch(/No comparable sales on file yet/);
+    expect(container.querySelector('[data-testid="uw-sales-read"]')).toBeNull();
+    expect(within(box).getByRole('button', { name: 'Add a Sale' })).toBeTruthy();
+    unmount();
+
+    uwMe.mockResolvedValue({ level: 'viewer', canEdit: false, canFull: false, name: 'Sam Lee', email: 'sam@example.com' });
+    uwDeal.mockResolvedValue({ deal: DEAL, scenarios: SCENARIOS, activity: [], market: { ...MARKET, sales: [{ id: 'x1', name: 'Cedar Point Storage', soldOn: '2025-03-14', price: 7600000, nrsf: 20000 }] }, marketRev: 2 });
+    const second = render(<Shell start="d:d1:market" />);
+    await waitFor(() => expect(second.container.querySelector('[data-testid="uw-sales-read"]')).toBeTruthy());
+    const read = second.container.querySelector('[data-testid="uw-sales"]');
+    expect(read.textContent).toContain('$380.00');
+    expect(within(read).queryByRole('button', { name: 'Add a Sale' })).toBeNull();
+    expect(read.querySelector('input[value="Cedar Point Storage"]').disabled).toBe(true);
+    expect(uwSaveMarket).not.toHaveBeenCalled();
+  }, 20000);
 
   it('Received: a package, what was read out of it, and nothing kept until it is ticked', async () => {
     uwPackages.mockImplementation((dealId) => Promise.resolve({ packages: dealId === 'd1' ? [PACKAGE] : [] }));
@@ -349,6 +399,50 @@ describe('Underwriting', () => {
     expect(on.container.querySelector('[data-testid="uw-ai-off"]')).toBeNull();
     expect(uwAiMemo).not.toHaveBeenCalled();            // connected is not asked: only a press sends anything
   });
+
+  it('Key Dates: the deal, its row and its header say what is next and what slipped', async () => {
+    const dated = { ...DEAL, status: 'contract', dates: [
+      { id: 'k1', kind: 'psa', label: '', on: '2026-01-05', note: '', done: true },
+      { id: 'k2', kind: 'dd_end', label: '', on: '2026-02-10', note: 'Phase I still out', done: false },
+      { id: 'k3', kind: 'closing', label: '', on: '2099-03-01', note: '', done: false },
+    ] };
+    uwDeals.mockResolvedValue({ deals: [dated, OTHER] });
+    uwDeal.mockResolvedValue({ deal: dated, scenarios: SCENARIOS, activity: [], market: MARKET, marketRev: 2 });
+    const list = render(<Shell />);
+    await waitFor(() => expect(screen.getByTestId('uw-dates-line').textContent).toBe('1 date is late.'));
+    expect(screen.getByTestId('uw-row-date').textContent).toMatch(/^Due Diligence Ends was/);
+    list.unmount();
+
+    const { container } = render(<Shell start="d:d1:summary" />);
+    await waitFor(() => expect(screen.getByTestId('uw-next-date').textContent).toMatch(/Due Diligence Ends was/));
+    const read = screen.getByTestId('uw-dates-read').textContent;
+    expect(read).toMatch(/Due Diligence Ends was \d+ days ago \(02\/10\/2026\) and is not marked done\./);
+    expect(read).toMatch(/Closing/);
+    expect(read).toContain('03/01/2099');
+    expect(container.textContent).not.toMatch(/2026-02-10|2099-03-01/);           // never a raw ISO day
+    expect(screen.getByRole('button', { name: /Add a Date/ })).toBeTruthy();
+    // The open questions can become tasks, through the one many-tasks door.
+    expect(screen.getByTestId('uw-make-tasks').textContent).toMatch(/Make \d+ Tasks/);
+  }, 20000);
+
+  it('Key Dates and Make Tasks are an editor\'s: a viewer reads the dates and is offered neither', async () => {
+    uwMe.mockResolvedValue({ level: 'viewer', canEdit: false, canFull: false, name: 'Sam Lee', email: 'sam@example.com' });
+    const dated = { ...DEAL, dates: [{ id: 'k3', kind: 'closing', label: '', on: '2099-03-01', note: '', done: false }] };
+    uwDeal.mockResolvedValue({ deal: dated, scenarios: SCENARIOS, activity: [], market: MARKET, marketRev: 2 });
+    render(<Shell start="d:d1:summary" />);
+    await waitFor(() => expect(screen.getByTestId('uw-dates-read').textContent).toMatch(/Next up: Closing/));
+    expect(screen.queryByRole('button', { name: /Add a Date/ })).toBeNull();
+    expect(screen.queryByTestId('uw-make-tasks')).toBeNull();
+    expect(uwPatchDeal).not.toHaveBeenCalled();
+  });
+
+  it('Returns: When to Sell draws a row a year with the plan marked', async () => {
+    render(<Shell start="d:d1:returns" />);
+    const box = await screen.findByTestId('uw-when-to-sell', {}, { timeout: 15000 });
+    expect(box.textContent).toMatch(new RegExp(`Year ${MODEL.general.holdYears} - the plan`));
+    expect(box.querySelectorAll('tbody tr').length).toBeGreaterThan(5);
+    expect(box.textContent).toContain('Sell at the End Of');
+  }, 30000);
 
   it('opens a deal for a viewer without ever saving', async () => {
     uwMe.mockResolvedValue({ level: 'viewer', canEdit: false, canFull: false, name: 'Sam Lee', email: 'sam@example.com' });

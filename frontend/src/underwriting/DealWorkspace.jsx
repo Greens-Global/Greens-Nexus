@@ -29,6 +29,7 @@ import ScenariosTab from './tabs/ScenariosTab';
 import PackageTab from './tabs/PackageTab';
 import ReceivedTab from './tabs/ReceivedTab';
 import { MenuButton, Pick } from './ui';
+import { dateWords, isLate, nextDate } from './dealDates';
 import { ERR, HINT, TONE, problemOf, verdictWords } from './lib';
 
 const TABS = [
@@ -164,6 +165,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
   const where = [deal.city, deal.state].filter(Boolean).join(', ');
   const trashed = !!deal.deletedAt;
   const stage = DEAL_STATUSES.find((x) => x.key === deal.status)?.label || '';
+  const upNext = DEAL_STATUSES.find((x) => x.key === deal.status)?.open ? nextDate(deal.dates) : null;
 
   return (
     <div data-testid="uw-deal">
@@ -199,6 +201,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
             style={{ width: `calc(${(stage || '').length}ch + 26px)`, fontWeight: 600, padding: '2px 6px', marginLeft: -6 }} />
         ) : <span>{stage}</span>}
         {d.scenarios.length > 1 && open && <span>- {open.name}{open.isBase && !/base/i.test(open.name) ? ', the base case' : ''}</span>}
+        {upNext && <span style={isLate(upNext) ? { color: TONE.bad } : undefined} data-testid="uw-next-date">- {dateWords(upNext)}</span>}
         {trashed && <span style={{ color: TONE.bad }}>- In the Trash</span>}
       </div>
       {!canEdit && <div style={{ ...HINT, marginBottom: 10 }}>You have Viewer access: you can change any number here to see what it does, and nothing you change is saved.</div>}

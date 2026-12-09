@@ -52,14 +52,14 @@ Nothing here calls Intacct, and nothing writes to another module.
 
 | Tab | What it holds |
 | --- | --- |
-| Summary | The deal in a few sentences, the chart, the purchase, timing, what the seller presented beside our own Year 1, the thesis and the open questions. |
+| Summary | The deal in a few sentences, the chart, the purchase, timing, the key dates, what the seller presented beside our own Year 1, the thesis and the open questions (Make Tasks). |
 | Received | The packages a seller or broker sent, their files, and what was read out of each. See "Packages received". |
 | Income | The income components (unit mix or leases), lease-up, rent growth, other income. |
 | Expenses | Operating lines (a year, a unit, a square foot or a share of income), the management fee, property tax with reassessment on sale. |
-| Market | Competitors, their rate surveys, new supply and the trade area. See below. |
+| Market | Competitors, their rate surveys, new supply, comparable sales and the trade area. See below. |
 | Build | Phases: what each builds, its budget, when it starts (a month, after another phase, or when occupancy reaches a level), how long it takes. |
 | Capital | Loans (acquisition, construction, refinance), the exit, and the equity split with its waterfall. |
-| Returns | Year-by-year cash flow, the price that reaches a target, two-way sensitivity tables, what moves the result most, the waterfall. |
+| Returns | Year-by-year cash flow, When to Sell, the price that reaches a target, two-way sensitivity tables, what moves the result most, the waterfall. |
 | Logic | The rules a deal must pass, our own named numbers and our own figures written as formulas. |
 | Scenarios | Scenarios side by side, and ready-made strategies to try in one click. |
 | Package | The whole analysis as a PDF and an Excel file, section by section. |
@@ -123,15 +123,34 @@ file all read it.
   change: Undo brings the old rates back.
 - **The trade area** (radius, population, households, income, growth, the
   source) is typed from a demographics report. Nexus does not look it up.
+- **Comparable sales** (12/09/2026). Recent sales of properties like this
+  one, typed from a broker, a county record or a data service: the property,
+  the place, the day it sold, the price and the rentable square feet, and
+  when known the cap rate, the source, miles away, units, occupancy when
+  sold, year built, buyer, seller and notes (the last seven under the row's
+  More About It). A study keeps 60. Nexus works out each sale a sq ft and a
+  unit, the average, low and high a sq ft, the average cap rate of the sales
+  that give one (and says how many do), and sets OUR price a sq ft - the same
+  Price per Sq Ft as the rail (`ourPricePerSf`) - and our exit cap rate
+  beside them. Every sale counts once in an average; a sale with no size has
+  no price a sq ft and none is made up. One sentence says it (`read.js
+  salesRead`), the table is edited in place, and one picture ranks the sales
+  a sq ft with ours among them.
 - **What gets flagged** is set per deal: the square feet a person at which the
   area reads as full (9 unless changed), how far above the market our rates
-  may sit (10%), and when a survey is old (90 days).
+  may sit (10%), when a survey is old (90 days), and how far above the
+  comparable sales' average our price a sq ft may sit (10%,
+  `area.priceOverCompsPct`). Two more are fixed: an exit cap rate more than
+  half a point under the sales' average ("We sell at a 5.5% cap; the
+  comparable sales average 6.4%.") and a newest sale more than 18 months old.
 
-The study moves no dollar by itself. It adds four figures a rule or a formula
+The study moves no dollar by itself. It adds six figures a rule or a formula
 can read - Our Rents vs. Competitors (`rent_vs_market`), Storage Sq Ft per
-Person (`sf_per_person`), Competitor Occupancy (`comp_occ`) and New Supply
-Coming (`new_supply`) - and warnings on the rail. With no study a rule on one
-of them says it has no figure.
+Person (`sf_per_person`), Competitor Occupancy (`comp_occ`), New Supply
+Coming (`new_supply`), Our Price vs. Comparable Sales (`price_vs_comps`, 0.08
+= 8% above their average a sq ft) and Comparable Sales Cap Rate (`comp_cap`)
+- and warnings on the rail. With no study, or no sales for the last two, a
+rule on one of them says it has no figure.
 
 **Bringing competitors in** never doubles one up: a competitor already on file
 (by name) gets the new surveys.
@@ -141,21 +160,24 @@ of them says it has no figure.
   own access rule (`ops_access.reach`): someone who could not open a facility
   in Operations is not offered it here.
 - **From a Saved Set.** Save These to the Library keeps a market's competitors
-  and their surveys as a Competitor Set for the next deal there.
+  and their surveys as a Competitor Set for the next deal there. Comparable
+  sales are not part of a set: they stay with the deal they were gathered for.
 - **Read From Pasted Text** is an AI helper (below).
 
 The study saves by itself with its own rev (`PUT
 /underwriting/deals/{id}/market`), is not on the Undo trail, and is carried in
-the package (Market and Competitors) and the Excel file (Market, Rate
-Surveys).
+the package (Market and Competitors, with Comparable Sales under it when
+there are any) and the Excel file (Market, Rate Surveys, and Sales when there
+are any).
 
 **In the sensitivity tables** (12/09/2026): `sensitivityGrid` and `tornado`
 take the study (`opts.market`) like every other run, so a figure that reads
 the market answers in a table what it answers on the rail - a formula of ours
 built on one included. Returns > Sensitivity offers Our Rents vs. Competitors
-under Show once the study has rates to compare (it is the one market figure a
-driver there moves: Rental Rates), and a rule on it turns the cells that miss
-red. The study still moves no dollar in a table.
+under Show once the study has rates to compare, and Our Price vs. Comparable
+Sales once it has sales with a price and a size (they are the market figures
+a driver there moves: Rental Rates and Purchase Price), and a rule on either
+turns the cells that miss red. The study still moves no dollar in a table.
 
 ## The Library
 
@@ -204,7 +226,7 @@ picture in Underwriting comes from ONE kit, `frontend/src/underwriting/viz/`:
 The kinds: `segments` (one bar split into its parts - who pays, income by
 source, supply in the area), `hbars` (ranked bars from one baseline - where
 the money goes, expenses, the budget, the unit mix, a figure across
-scenarios), `meters` (how full each size is), `bridge` (rent to net operating
+scenarios, the comparable sales a sq ft with ours among them), `meters` (how full each size is), `bridge` (rent to net operating
 income), `columns` (debt coverage against its rule, the equity's cash by
 year, cash flow with the NOI line), `lines` (how it fills, spent so far and
 the loan, a competitor's rates over time), `ranges` (each size's rate against
@@ -216,7 +238,8 @@ get it for free.
 Where they are: Summary (cash flow and NOI), Income (How It Fills, From Rent
 to Net Operating Income with a year picker, Income by Source, The Unit Mix at
 a Glance), Expenses (Where the Money Goes, Line by Line), Market (Rates
-Against the Market, How It Has Moved, Storage in the Trade Area), Build (the
+Against the Market, How It Has Moved, Comparable Sales, Storage in the Trade
+Area), Build (the
 phases, Spent So Far and the Loan Balance, The Budget by Kind of Cost),
 Capital (Debt Coverage by Year, Who Pays for It, Where the Money Goes),
 Returns (What Goes In and What Comes Back, The Equity's Cash, What Matters
@@ -294,8 +317,9 @@ is Neil's call, not a code change someone makes on their own.
   models' own DDL), ahead of the first deploy; `create_all` finds them there.
   `main.py` still enables RLS on each at every boot. Run `get_advisors` after
   the release as always.
-- `uw_deals.market`, `uw_deals.market_rev` and `uw_deals.facility_id` are in
-  both migration lists in `main.py`.
+- `uw_deals.market`, `uw_deals.market_rev`, `uw_deals.facility_id` and
+  `uw_deals.dates` are in both migration lists in `main.py`; the boot adds
+  the column, nothing is run by hand.
 - The bundle budget's total (`frontend/scripts/check-bundle-size.mjs`
   `TOTAL_KB`) went from 22,400 to 23,400 KB on 12/09/2026: the module's lazy
   chunks took the total to about 22,390 (the chart kit included). First paint (about 2,240 KB against
@@ -323,7 +347,11 @@ is Neil's call, not a code change someone makes on their own.
 - `frontend/src/underwriting/intake/intake.test.js` - the rules readers and
   what keeping a reading does.
 - `frontend/src/underwriting/engine/engine.test.js` - the engine.
-- `frontend/src/underwriting/engine/market.test.js` - the market study.
+- `frontend/src/underwriting/engine/market.test.js` - the market study and
+  its comparable sales.
+- `frontend/src/underwriting/dealDates.test.js` - the key dates' words.
+- `frontend/src/underwriting/engine/whenToSell.test.js` - a row is the
+  model run again; the plan's row is the run on screen; the read.
 - `frontend/src/underwriting/viz/viz.test.jsx` - the chart kit: the pictures
   add up to the engine's figures, the color order, the layout rules, a blank
   deal draws nothing, the package carries its charts and the PDF builds.
@@ -519,6 +547,53 @@ other: a person goes through it and keeps what they tick.
 - The ledger never leaves through the Nexus MCP: there is no books tool, and
   the tools hand a reading over as counts, never its lines. A figure a person
   KEPT into the deal's model is the deal's from then on.
+
+## Key dates, tasks from open questions, when to sell (12/09/2026)
+
+Three things a deal team asks for once the model exists.
+
+**Key Dates** (`underwriting/dealDates.js`, `KeyDates.jsx`, Summary). The
+days a deal has to hit - Offers Due, LOI Sent, Contract Signed, Due Diligence
+Ends, Deposit Goes Hard, Financing Deadline, Closing, or one of our own
+naming - each with a note and a Done tick.
+
+- They are the DEAL's, not a scenario's: `uw_deals.dates` (JSON), saved
+  through `PATCH /underwriting/deals/{id}` with the deal's rev, cleaned by
+  `routers.underwriting._clean_dates` (known kinds, a real day, 30 at most).
+  They are not on the Undo trail and they move no number.
+- The words for a kind live in `dealDates.js DATE_KINDS` AND
+  `routers/underwriting.py DATE_LABELS` (`test_underwriting.py` keeps them
+  equal). `dealDates.js` is the ONE place the sentences are written
+  (`dateWords`, `datesRead`); the Summary section, the deal's header line,
+  the row on Deals and the Deals sentence all read it.
+- A date that passed without its tick reads in red, in words, on the row's
+  own line - never a pill. A deal that is closed or passed says nothing.
+- Nexus sends NO reminder for a date: no bell, no email, no task by itself.
+  It is a record the team reads. (A reminder would be a new bell kind - ask
+  Neil.)
+- The Nexus MCP's `underwriting_deal` carries them as `keyDates` (what, on,
+  done, note) for someone with the grant.
+
+**Make Tasks** (Summary > Open Questions, `QuestionTasks.jsx`). An editor
+turns the questions still open into Tasks: the button opens
+`tasks/AddSeveralModal.jsx` - the one many-tasks door, the import engine -
+with one line a question and the deal's name on each. The project, the
+people and the due date are picked there; nothing is created until the
+person presses Add. The questions offered are then marked Task Made
+(`task: true` on the checklist row, kept by `normalizeModel`) so they are
+not offered twice. Known limit: a line the person deleted in Add Several is
+still marked. A task ticked done in Tasks does not tick the question.
+
+**When to Sell** (`engine/whenToSell.js`, Returns). The whole model run
+again with the sale moved to each year from 1 through a few past the plan
+(fifteen rows at most): sale price, levered IRR, equity multiple, profit,
+investor IRR and whether the must-have rules pass. Nothing new is worked
+out - a row is `runModel` with `general.holdYears` set - and the plan's row
+is the run on screen. `whenToSellRead` writes the sentences. When a later
+or earlier year earns more a year, Plan on Year N sets the hold (one
+undoable change). When the return is simply highest for the shortest hold
+and falls from there (a deal bought under its value always reads that way)
+it is said as a trade against profit and NO year is offered.
 
 ## Not built yet
 

@@ -46,6 +46,7 @@ switch in ai_switch.py. Off: `/me` says `ai: false` and each route answers
   POST   /underwriting/ai/memo | /competitors | /offering    drafts; 424 while AI is off
 """
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -81,6 +82,12 @@ MAX_MODEL_BYTES = 600_000       # a big model is ~60 KB; this is a ceiling, not 
 MAX_RESULTS_BYTES = 8_000
 MAX_SCENARIOS = 40
 MAX_MARKET_BYTES = 400_000      # 60 competitors with two years of monthly surveys is ~150 KB
+# A deal's key dates. `other` carries a label of its own; the rest are named here and by the
+# screen (frontend/src/underwriting/dealDates.js DATE_KINDS - test_underwriting.py keeps them equal).
+DATE_LABELS = {"offers_due": "Offers Due", "loi": "LOI Sent", "psa": "Contract Signed", "dd_end": "Due Diligence Ends",
+               "deposit_hard": "Deposit Goes Hard", "financing": "Financing Deadline", "closing": "Closing", "other": "Other"}
+DATE_KINDS = tuple(DATE_LABELS)
+MAX_DATES = 30
 
 
 def _now() -> str:
@@ -141,8 +148,43 @@ def _log(db: Session, deal_id: str, user: dict, action: str, detail: str = "") -
                              action=action, detail=detail[:300]))
 
 
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _clean_dates(rows: Any) -> list:
+    """A deal's key dates as they are kept: known kinds, a real day or none, bounded words.
+    A row with neither a day nor a label says nothing and is dropped."""
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict) or len(out) >= MAX_DATES:
+            continue
+        kind = r.get("kind") if r.get("kind") in DATE_KINDS else "other"
+        on = str(r.get("on") or "").strip()[:10]
+        if on:
+            try:
+                datetime.strptime(on, "%Y-%m-%d")
+            except ValueError:
+                on = ""
+            if on and not _DAY_RE.match(on):
+                on = ""
+        label = str(r.get("label") or "").strip()[:80]
+        if not on and not label and kind == "other":
+            continue
+        out.append({"id": str(r.get("id") or uuid.uuid4())[:40], "kind": kind, "label": label, "on": on,
+                    "note": str(r.get("note") or "").strip()[:240], "done": bool(r.get("done"))})
+    return out
+
+
+def date_label(row: dict) -> str:
+    """What a key date is called: its own words for "Other", the kind's otherwise."""
+    if row.get("kind") == "other" or row.get("kind") not in DATE_LABELS:
+        return row.get("label") or "Other"
+    return DATE_LABELS[row["kind"]]
+
+
 def _deal_out(d: models.UwDeal, names: dict, headline: Optional[dict] = None, scenario_count: int = 0) -> dict:
     return {
+        "dates": d.dates or [],
         "id": d.id, "name": d.name, "kind": d.kind, "status": d.status, "address": d.address, "city": d.city,
         "state": d.state, "propertyAssetId": d.property_asset_id, "facilityId": d.facility_id or "", "source": d.source,
         "baseScenarioId": d.base_scenario_id, "rev": d.rev,
@@ -312,6 +354,7 @@ class DealPatch(BaseModel):
     propertyAssetId: Optional[str] = Field(default=None, max_length=80)
     facilityId: Optional[str] = Field(default=None, max_length=80)
     source: Optional[str] = Field(default=None, max_length=200)
+    dates: Optional[list] = None
 
 
 @router.patch("/deals/{deal_id}")
@@ -344,6 +387,19 @@ def patch_deal(deal_id: str, body: DealPatch, user: dict = Depends(can_edit), db
             setattr(d, col, v.strip())
     if body.state is not None:
         d.state = body.state.strip().upper()
+    if body.dates is not None:
+        dates = _clean_dates(body.dates)
+        if dates != (d.dates or []):
+            # The dates save as they are typed: one line on the trail an hour per person.
+            last = (db.query(models.UwActivity.at)
+                    .filter(models.UwActivity.deal_id == d.id, models.UwActivity.action == "dates",
+                            models.UwActivity.by == user["email"])
+                    .order_by(models.UwActivity.at.desc()).first())
+            hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")
+            if last is None or (last[0] or "") < hour_ago:
+                n = sum(1 for r in dates if r["on"])
+                _log(db, d.id, user, "dates", f"{n} date{'' if n == 1 else 's'} on file")
+            d.dates = dates
     d.rev += 1
     _touch(d, user)
     db.commit()

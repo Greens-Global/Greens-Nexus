@@ -2118,6 +2118,41 @@ export const DOCS = [
         ],
       },
       {
+        title: 'Check the Price Against Comparable Sales',
+        steps: [
+          'Open the deal and click the Market tab.',
+          'Under Comparable Sales, click Add a Sale and enter the property, the day it sold, the price and the rentable square feet. Add the cap rate when you know it.',
+          'Click More About It on a row for miles away, units, occupancy when sold, year built, buyer, seller and notes.',
+          'Read the sentence above the table: what the sales average a sq ft and as a cap rate, and where our price sits beside them.',
+          'A price well above the sales, or an exit cap rate well under theirs, is listed under To Check beside the results.',
+        ],
+      },
+      {
+        title: 'Keep the Deal\'s Key Dates',
+        steps: [
+          'Open the deal. Key Dates is on the Summary tab.',
+          'Click Add a Date and pick what it is - LOI Sent, Contract Signed, Due Diligence Ends, Deposit Goes Hard, Financing Deadline, Closing - then its day.',
+          'Tick Done when it is behind you. The deal\'s header and its row on Deals say what is next, and a date that passed without being ticked shows in red.',
+          'Dates are a record for the team. Nexus sends no reminder for them.',
+        ],
+      },
+      {
+        title: 'Turn Open Questions Into Tasks',
+        steps: [
+          'Open the deal. Open Questions is on the Summary tab.',
+          'Click Make Tasks. Every question you do not have yet opens as one line in Add Several Tasks, with the deal\'s name on it.',
+          'Pick the project, who it is for and the due date, then add them. The questions are marked Task Made.',
+        ],
+      },
+      {
+        title: 'See When to Sell',
+        steps: [
+          'Open the deal and click the Returns tab.',
+          'When to Sell runs the whole model again for every year we could sell in: the sale price, the yearly return, the multiple and the profit.',
+          'The plan\'s row is in bold. When another year earns more a year, Plan on Year sets the hold to it.',
+        ],
+      },
+      {
         title: 'Try a Different Strategy',
         steps: [
           'Open the deal and click the Scenarios tab.',
@@ -2136,13 +2171,13 @@ export const DOCS = [
     ],
     features: [
       { name: 'Deals', desc: 'Every deal with its stage, price and where it stands against the rules. Compare puts deals side by side.' },
-      { name: 'Summary', desc: 'The deal in a few sentences, the purchase, what the seller presented beside our own Year 1, the thesis and the open questions.' },
+      { name: 'Summary', desc: 'The deal in a few sentences, the purchase, the key dates, what the seller presented beside our own Year 1, the thesis and the open questions, which can be made into tasks.' },
       { name: 'Received', desc: 'The packages a seller or broker sent, the files kept with the deal, and what was read out of each. Nothing read goes into the deal until you tick it, and the seller\'s figures stay beside ours.' },
       { name: 'Income and Expenses', desc: 'Unit mixes and leases with lease-up and rent growth; operating lines, the management fee and property tax with reassessment on sale.' },
-      { name: 'Market', desc: 'Competitors, their rate surveys over time, what is planned or being built nearby and the trade area. It compares the market with the rates in the model and counts the storage the area has a person.' },
+      { name: 'Market', desc: 'Competitors, their rate surveys over time, what is planned or being built nearby, comparable sales and the trade area. It compares the market with the rates in the model, counts the storage the area has a person and sets our price a sq ft beside what nearby properties sold for.' },
       { name: 'Build', desc: 'Phases with their budgets, when each starts and how long it takes.' },
       { name: 'Capital', desc: 'Acquisition, construction and refinance loans, the exit, and the equity split with its waterfall.' },
-      { name: 'Returns', desc: 'Cash flow by year, the price that reaches a target, sensitivity tables and what moves the result most.' },
+      { name: 'Returns', desc: 'Cash flow by year, what every year of holding earns, the price that reaches a target, sensitivity tables and what moves the result most.' },
       { name: 'Logic', desc: 'The rules a deal must pass, our own named numbers, and our own figures written as formulas.' },
       { name: 'Scenarios', desc: 'Several versions of the same deal, and ready-made strategies to try.' },
       { name: 'Package', desc: 'The whole analysis as a PDF and an Excel file. Packages Received says what came in, prints the seller\'s lines as printed and shows where every kept figure came from.' },
