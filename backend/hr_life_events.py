@@ -1724,8 +1724,12 @@ def _ask_verifier(db: Session, ev: HrLifeEvent, p: dict) -> None:
         _notify(db, v["email"], f"Ready to Verify - {EVENT_TITLES.get(ev.kind, 'Packet')} for {ev.subject_name}",
                 f"The documents are generated. Check them and click Verify And Send - nothing goes to "
                 f"{ev.subject_name} until you do.", ev, priority=1)
-    # Signs Once (Oct 14): a new HR contact / signatory has not signed this
-    # packet yet - ask them, once.
+    ask_sign_once(db, ev, p)
+
+
+def ask_sign_once(db: Session, ev: HrLifeEvent, p: dict) -> None:
+    """Signs Once (Oct 14): a new HR contact / signatory has not signed this
+    packet yet - ask them, once."""
     for s in p.get("signOnce") or []:
         if not s["signed"] and s.get("email"):
             _notify(db, s["email"], f"Sign Once - {EVENT_TITLES.get(ev.kind, 'Packet')} for {ev.subject_name}",

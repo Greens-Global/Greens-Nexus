@@ -3723,7 +3723,8 @@ export default function HR({ activeSub, onSubChange }) {
   // And Hiring in full (Pranshu, 12/08/2026) - auth.team_people_gate opens its routes.
   // Incidents (Corrective Action, 12/07/2026): a manager reports on their own
   // reporting line; HR sees every case in its companies (the server decides).
-  const SUBS = hrTeam ? ['hr-people', 'hr-hiring', 'hr-time', 'hr-exits', 'hr-incidents'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-incidents', 'hr-performance'];
+  // A manager's tabs in this order (Neil, 12/09/2026: "hiring, incidents ... exits should go at the end").
+  const SUBS = hrTeam ? ['hr-people', 'hr-hiring', 'hr-incidents', 'hr-time', 'hr-exits'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-incidents', 'hr-performance'];
   const sub = TIME_DEEP_LINKS[activeSub] ? 'hr-time'
     : SUBS.includes(activeSub) ? activeSub : 'hr-people';
   const isMobile = useIsMobile();
@@ -4081,7 +4082,7 @@ export default function HR({ activeSub, onSubChange }) {
     // actions sit on their profile card.
     // Roles & Access moved to the Admin module in full (Pranshu, Sep 9) - no
     // longer a People tab.
-  ].filter(t => SUBS.includes(t.key));
+  ].filter(t => SUBS.includes(t.key)).sort((x, y) => (hrTeam ? SUBS.indexOf(x.key) - SUBS.indexOf(y.key) : 0));
   const IN_PEOPLE = new Set(PEOPLE_ITEMS.map(t => t.key));
   const TABS = PEOPLE_ITEMS.length > 1
     ? [{ key: 'hr-people-menu', label: 'People', Icon: Users, landing: 'hr-people', items: PEOPLE_ITEMS },
