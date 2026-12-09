@@ -76,6 +76,17 @@ update. Close it with a signature:
       desktop agent docs (signing TODO).
 - [ ] Rotate `NEXUS_AGENT_PUBLISH_KEY` and `NEXUS_AGENT_ENROLL_KEY` after the new
       agent version is rolled out.
+- [ ] Build the Windows service in `desktop-agent/service` (its token handoff, which
+      passes `NEXUS_AGENT_TOKEN` to the agent, was written but never compiled here)
+      and test on a real PC: a fresh install, a reinstall over an existing one (it
+      must send the PC's current token - a reinstall without it is now refused with
+      a 403), and an update. Only then publish the bundle and upload the new
+      `install.ps1`.
+- [ ] Confirm `SUPABASE_URL` is set on the dev and prod API apps: `/agent/release`
+      now accepts only a bundle in the `agent-dist` bucket on that host, so a
+      missing value refuses every agent release.
+- [ ] The `production` environment's deployment rule must allow the `agent-v*`
+      tags as well as `main` (the agent release runs from those tags).
 
 ## 5. Cloudflare
 
@@ -88,7 +99,35 @@ update. Close it with a signature:
       and `/api/health` and confirm `X-Content-Type-Options`, `Referrer-Policy` and,
       for HTML, `Content-Security-Policy` are present.
 
-## 6. After everything ships
+- [ ] Before ANY change to the API or Supabase host names (a new `VITE_API_BASE`,
+      a new Supabase project), add the host to `frontend/public/_headers` and the
+      careers CSP (`functions/careers`) FIRST - the CSP now names exact hosts, so
+      an unlisted one is blocked on the live site.
+
+## 6. The release itself (12/09/2026 security branch)
+
+- [ ] Take a database backup of prod right before the deploy. On first boot the
+      release encrypts bank / ID / PAN fields, Nexus Sign link tokens and access
+      codes, and re-keys every sign-in session to a hash (each pass is marked
+      done once, skips a row it cannot convert and logs only the row id). Nobody
+      has to sign in again.
+- [ ] Do not change `NEXUS_VAULT_KEY` during the release. To rotate it later, put
+      the new key first in `NEXUS_VAULT_KEYS` (comma-separated, newest first) and
+      keep the old one there until every row has been re-saved.
+- [ ] New columns (added on boot, no new tables, so no RLS step):
+      `hr_sign_parties.token_hash`, `hr_sign_requests.verify_token_hash`,
+      `vault_otp_sessions.session_key`.
+- [ ] `/docs` and `/openapi.json` are now off on Azure. Set `NEXUS_API_DOCS=true`
+      on dev only if someone needs them.
+- [ ] Deploy to dev first and check, in a real browser: sign in and out (sign-out
+      is now a POST); an upload in Tasks, Tickets and Asset Management (signed
+      uploads); a Daily Briefing Approve link (it now opens Approvals after
+      sign-in); Act As someone with a module you lack (a lock and a clear
+      message); the Build Mode preview sign-in (a confirm page, then the preview).
+- [ ] Only after uploads are confirmed on dev, then prod, run section 3's storage
+      SQL. Running it earlier breaks every upload.
+
+## 7. After everything ships
 
 - [ ] Run `get_advisors` on dev and prod.
 - [ ] Book the external penetration test against dev with production-like settings,
