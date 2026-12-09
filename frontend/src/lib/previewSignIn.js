@@ -8,10 +8,13 @@
 //   1. startPreviewSignIn keeps a random verifier in this tab and sends the
 //      browser to the dev site's /api/auth/preview-handoff with its hash;
 //   2. the dev site (signing the person in first when needed) checks they have
-//      Build Mode and comes back with a single-use code in the address's
-//      fragment (#nx_preview=...);
+//      Build Mode and that this preview is the one recorded on a live pin,
+//      ASKS "Sign In to This Preview?" (12/09/2026), and only after the click
+//      comes back with a single-use code in the address's fragment
+//      (#nx_preview=...);
 //   3. finishPreviewSignIn POSTs the code and the verifier to this preview's
-//      own /api/auth/preview-claim, which sets this preview's session cookie.
+//      own /api/auth/preview-claim (the browser's Origin must be this preview),
+//      which sets this preview's session cookie.
 // A code read off the address bar is useless without the verifier.
 
 export const DEV_SITE = 'https://dev.nexus.greensglobal.com';

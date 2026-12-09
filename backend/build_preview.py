@@ -14,14 +14,21 @@ with PKCE:
    `https://dev.nexus.greensglobal.com/api/auth/preview-handoff?to=<preview
    origin>&next=<path>&challenge=<sha256(verifier)>`.
 2. The dev site (signed in by its own session cookie, signing in first when it
-   is not) checks the person may use Build Mode and that `to` is one of OUR
-   preview addresses, keeps a single-use code for 60 seconds and sends the
-   browser back to `<to><next>#nx_preview=<code>` - in the fragment, so the
-   code never reaches a server log.
+   is not) checks the person may use Build Mode and that `to` is a preview
+   Nexus RECORDED on a live pin (`recorded_pins`: a pin whose PR is open
+   carries that hosted preview address) - never just any address under our
+   suffix, because every pushed branch gets one. It then ASKS: a page naming
+   the preview, its pin / PR / branch and who will be signed in, with Sign In
+   to Preview and Cancel (12/09/2026, Neil approved the click). Only the
+   button's POST (the session's CSRF value in a hidden field) keeps a
+   single-use code for 60 seconds and sends the browser back to
+   `<to><next>#nx_preview=<code>` - in the fragment, so the code never
+   reaches a server log. A link alone never hands out a code.
 3. The preview POSTs the code with its verifier to its own
-   `/api/auth/preview-claim`; the backend checks both, spends the code and
-   sets an ordinary session cookie on the preview's address (first-party
-   through the proxy).
+   `/api/auth/preview-claim`; the backend checks both and that the request's
+   Origin IS the preview the code was kept for (no Origin = refused), spends
+   the code and sets an ordinary session cookie on the preview's address
+   (first-party through the proxy).
 
 A code taken from the address bar is useless without the verifier, which
 never left the preview's tab. The session behaves like any session of that
@@ -120,6 +127,39 @@ def safe_next(value: str) -> str:
     return value
 
 
+def origin_of(url: str) -> str:
+    """The preview origin of a full preview link, or ''."""
+    url = str(url or "").strip()
+    if not preview_url_ok(url):
+        return ""
+    p = urlparse(url)
+    return preview_origin(f"{p.scheme}://{p.netloc}")
+
+
+def recorded_pins(db, origin: str) -> list:
+    """The live pins (PR open) whose recorded hosted preview is at `origin`:
+    [{id, number, pr, branch, comment}]. Every Build Mode holder sees every
+    pin (the team sees each other's pins), so this is the list for anyone the
+    handoff lets in. One statement, the small columns only."""
+    from models import DevNote
+    if not origin:
+        return []
+    rows = (db.query(DevNote.id, DevNote.number, DevNote.pr_number, DevNote.branch,
+                     DevNote.comment, DevNote.preview)
+            .filter(DevNote.status == "pr_open").all())
+    out = []
+    for r in rows:
+        prev = r.preview if isinstance(r.preview, dict) else {}
+        if origin_of(prev.get("url") or "") != origin:
+            continue
+        out.append({"id": r.id, "number": r.number or 0,
+                    "pr": int(prev.get("prNumber") or r.pr_number or 0),
+                    "branch": str(prev.get("branch") or r.branch or ""),
+                    "comment": " ".join(str(r.comment or "").split())})
+    out.sort(key=lambda x: x["number"])
+    return out
+
+
 def challenge_ok(value: str) -> bool:
     return bool(_B64URL.fullmatch(str(value or "")))
 
@@ -154,12 +194,16 @@ def issue(db, email: str, origin: str, challenge: str, ip: str = "") -> str:
 def claim(db, code: str, verifier: str, origin: str = "") -> str:
     """Spend a code: the email it was issued for, or '' when the code is
     unknown, spent, expired, for another preview, or the verifier does not
-    match. The row is locked and spent in one transaction, so two claims of
-    the same code cannot both win."""
+    match, or `origin` (the request's Origin header) is missing or is not the
+    preview the code was kept for. The row is locked and spent in one
+    transaction, so two claims of the same code cannot both win."""
     from models import ExternalLoginCode
     code = str(code or "")
     verifier = str(verifier or "")
-    if not _CODE.fullmatch(code) or not (43 <= len(verifier) <= 128):
+    origin = str(origin or "").strip().rstrip("/").lower()
+    # A browser always names the page behind a fetch POST; a claim that names
+    # none did not come from the preview's own page.
+    if not origin or not _CODE.fullmatch(code) or not (43 <= len(verifier) <= 128):
         return ""
     row = (db.query(ExternalLoginCode)
            .filter(ExternalLoginCode.code_hash == _hash(code, challenge_of(verifier)),
@@ -172,8 +216,7 @@ def claim(db, code: str, verifier: str, origin: str = "") -> str:
     db.commit()
     if row.expires_at and row.expires_at < _iso():
         return ""
-    # The browser names the page that sent the claim; when it does, it must
-    # be the preview the code was issued for.
-    if origin and origin.rstrip("/").lower() != (row.channel or "").lower():
+    # The page that sent the claim must be the preview the code was kept for.
+    if origin != (row.channel or "").lower():
         return ""
     return row.email or ""
