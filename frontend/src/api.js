@@ -4251,3 +4251,7 @@ api.uwRestorePackage = (id) => _uwSend('POST', `/packages/${encodeURIComponent(i
 api.uwAddReading = (packageId, source, data) => _uwSend('POST', `/packages/${encodeURIComponent(packageId)}/readings`, { source, data });
 api.uwDecideReading = (id, status, kept = {}) => _uwSend('POST', `/readings/${encodeURIComponent(id)}/decide`, { status, kept });
 api.uwAiReading = (text, files) => _uwAi('reading', { text, files });
+// One of our own facilities (12/09/2026, routers/underwriting_own.py): Operations' unit mix and rents as a draft reading.
+api.uwOwnFacilities = () => req(_uw('/ops/own'));
+api.uwOwnFacility = (facilityId) => req(_uw(`/ops/own/${encodeURIComponent(facilityId)}`));
+api.uwOwnReading = (facilityId, dealId) => _uwSend('POST', `/ops/own/${encodeURIComponent(facilityId)}/reading`, { dealId });

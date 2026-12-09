@@ -3,7 +3,7 @@
 // Excel file carry, for the scenario that is open.
 import { useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, FileText } from 'lucide-react';
-import { saveBlob } from '../../api';
+import { api, saveBlob } from '../../api';
 import { PACKAGE_SECTIONS } from '../engine/defaults';
 import { buildPackage, packageExtras } from '../package/build';
 import { DataTable, Lines } from '../ui';
@@ -53,7 +53,14 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
     const t = setTimeout(() => { const e = packageExtras(model); if (live) setExtras(e); }, 250);
     return () => { live = false; clearTimeout(t); };
   }, [model]);
-  const pkg = useMemo(() => buildPackage({ deal, scenario, model, result, extras, today: new Date().toISOString() }), [deal, scenario, model, result, extras]);
+  // What was received on the deal, for the Packages Received section. A read that fails leaves the section out.
+  const [received, setReceived] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.uwPackages(deal.id).then((d) => { if (live) setReceived(d.packages || []); }).catch(() => { /* the section is simply left out */ });
+    return () => { live = false; };
+  }, [deal.id]);
+  const pkg = useMemo(() => buildPackage({ deal, scenario, model, result, extras, received, today: new Date().toISOString() }), [deal, scenario, model, result, extras, received]);
   const hidden = model.package.hidden;
   const toggle = (key) => update((m) => { m.package.hidden = m.package.hidden.includes(key) ? m.package.hidden.filter((k) => k !== key) : [...m.package.hidden, key]; });
 
@@ -62,7 +69,7 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
     try {
       const { packageFileName, packagePdf } = await import('../package/pdf');
       if (kind === 'pdf') {
-        const full = buildPackage({ deal, scenario, model, result, extras: extras || packageExtras(model), today: new Date().toISOString() });
+        const full = buildPackage({ deal, scenario, model, result, extras: extras || packageExtras(model), received, today: new Date().toISOString() });
         const bytes = await packagePdf(full);
         saveBlob(new Blob([bytes], { type: 'application/pdf' }), packageFileName(deal.name, 'pdf'));
       } else {

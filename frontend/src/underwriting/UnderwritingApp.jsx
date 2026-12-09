@@ -75,7 +75,7 @@ export default function UnderwritingApp({ activeSub, onSubChange }) {
       ) : (
         <>
           <ModuleTabs tabs={TABS} active={at.page} onChange={go} />
-          {at.page === 'uw-deals' && <DealsPage me={me} onOpen={openDeal} toastOk={toastOk} toastErr={toastErr} />}
+          {at.page === 'uw-deals' && <DealsPage me={me} onOpen={openDeal} toastOk={toastOk} toastErr={toastErr} startNew={!!at.fresh} onStarted={() => go('uw-deals')} />}
           {at.page === 'uw-compare' && <ComparePage onOpen={openDeal} />}
           {at.page === 'uw-library' && <LibraryPage me={me} toastOk={toastOk} toastErr={toastErr} />}
         </>

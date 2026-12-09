@@ -31,11 +31,11 @@ const Tick = ({ checked, onChange, disabled, label }) => (
   <input type="checkbox" checked={!!checked} disabled={disabled} aria-label={label} onChange={(e) => onChange(e.target.checked)} style={{ margin: '3px 0 0' }} />
 );
 
-function FactRows({ rows, picks, setPick, locked }) {
+function FactRows({ rows, picks, setPick, locked, ours }) {
   return (
     <div role="table" aria-label="Figures">
       <div className="uw-read-row uw-read-head" role="row">
-        <span /><span>Figure</span><span className="r">In the Package</span><span className="r">In the Deal Now</span><span>Where It Says So</span>
+        <span /><span>Figure</span><span className="r">{ours ? 'In Operations' : 'In the Package'}</span><span className="r">In the Deal Now</span><span>Where It Says So</span>
       </div>
       {rows.map((f) => (
         <label key={f.id} className="uw-read-row" role="row" style={{ cursor: f.placed && !locked ? 'pointer' : 'default' }} data-testid={`uw-read-${f.key}`}>
@@ -99,7 +99,7 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
         kept = keptOf(data, picks);
         const patch = dealPatchOf(data, picks);
         if (patch) await patchDeal(patch);
-        const next = applyReading(model, data, picks);
+        const next = applyReading(model, data, picks, { from: who.ours ? 'Operations' : 'the package' });
         if (JSON.stringify(next) !== JSON.stringify(model)) replace(next);
         const incoming = competitorsOf(data, picks, todayIso(), pkg.name);
         if (incoming.length) updateMarket((mk) => mergeCompetitors(mk, incoming).market);
@@ -131,7 +131,7 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
       <div data-testid="uw-reading-review">
         <div style={{ fontSize: FS.section, fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.01em' }}>{pkg.name}</div>
         <div style={{ ...HINT, marginTop: 2 }}>
-          {who.label}{reading.source !== 'rules' && reading.readerName ? ` for ${reading.readerName}` : ''} on {when(reading.createdAt)}. {who.words}
+          {who.label}{reading.source !== 'rules' && reading.readerName ? ` ${who.ours ? 'by' : 'for'} ${reading.readerName}` : ''} on {when(reading.createdAt)}. {who.words}
         </div>
         {review.reading.summary && <p style={{ ...BODY, fontSize: FS.read, lineHeight: 1.6, margin: '10px 0 0', maxWidth: 820 }}>{review.reading.summary}</p>}
         {decided && (
@@ -149,9 +149,10 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
 
         {facts.length > 0 && (
           <>
-            <h3 style={H3}>The Property and What the Seller Presents</h3>
-            <div style={HINT}>The seller's figures go where the model keeps what was presented. They sit beside our underwriting; they never replace it.</div>
-            <FactRows rows={facts} picks={picks} setPick={setPick} locked={locked} />
+            <h3 style={H3}>{who.ours ? 'The Property as Operations Holds It' : 'The Property and What the Seller Presents'}</h3>
+            <div style={HINT}>{who.ours ? 'Our own figures, as they stand today. They go where the model keeps what is in place now; what we underwrite from here is still ours to set.'
+              : "The seller's figures go where the model keeps what was presented. They sit beside our underwriting; they never replace it."}</div>
+            <FactRows ours={who.ours} rows={facts} picks={picks} setPick={setPick} locked={locked} />
           </>
         )}
 
@@ -219,7 +220,7 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
 
         {review.notes.length > 0 && (
           <>
-            <h3 style={H3}>Things to Ask About</h3>
+            <h3 style={H3}>{who.ours ? 'Things to Know' : 'Things to Ask About'}</h3>
             <div style={HINT}>A ticked one is added to the deal's Open Questions.</div>
             {review.notes.map((x) => (
               <label key={x.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', borderTop: '1px solid var(--line)', padding: '8px 0', cursor: locked ? 'default' : 'pointer', ...BODY }}>

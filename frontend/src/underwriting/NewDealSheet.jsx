@@ -27,10 +27,14 @@ function Choice({ name, value, checked, onPick, title, hint }) {
   );
 }
 
-/** `start`: what a package received already says (name, place, asking price) - filled in for the person to check. */
+/**
+ * `start`: what a package received already says (name, place, asking price), or one of our own
+ * facilities (its name, place, `facilityId` and - when the person may open it - `propertyAssetId`,
+ * with `kind` an expansion) - filled in for the person to check.
+ */
 export default function NewDealSheet({ me, onClose, onCreated, toastErr, start = null, startWords = '' }) {
   const [name, setName] = useState(start?.name || '');
-  const [kind, setKind] = useState('acquisition');
+  const [kind, setKind] = useState(DEAL_KINDS.some((k) => k.key === start?.kind) ? start.kind : 'acquisition');
   const [state, setState] = useState(US_STATES.includes(start?.state) ? start.state : '');
   const [city, setCity] = useState(start?.city || '');
   const [address, setAddress] = useState(start?.address || '');
@@ -89,7 +93,8 @@ export default function NewDealSheet({ me, onClose, onCreated, toastErr, start =
       if (offer) model = normalizeModel(applyOffering(model, offer));
       let results = {};
       try { results = headline(analyze(model)); } catch { /* opens without a headline */ }
-      const out = await api.uwCreateDeal({ name: name.trim(), kind, state, city: city.trim(), address: address.trim(), source: source.trim(), model, results });
+      const out = await api.uwCreateDeal({ name: name.trim(), kind, state, city: city.trim(), address: address.trim(), source: source.trim(), model, results,
+        facilityId: start?.facilityId || '', propertyAssetId: start?.propertyAssetId || '' });
       onCreated(out.deal);
     } catch (e) {
       const msg = problemOf(e, 'Could not start the deal.');

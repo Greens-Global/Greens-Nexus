@@ -7,7 +7,7 @@ import { analyze } from '../engine/analyze';
 import { buildStarter } from '../engine/starters';
 import { normalizeMarket, mergeCompetitors } from '../engine/market';
 import {
-  applyReading, combineReadings, competitorsOf, dealPatchOf, defaultPicks, isEmptyReading, keptOf, keptWords, normalizeReading, readingWords,
+  READERS, applyReading, combineReadings, competitorsOf, dealPatchOf, defaultPicks, isEmptyReading, keptOf, keptWords, normalizeReading, readingWords,
   reviewOf, startOf, unitsComponent,
 } from '../engine/reading';
 import { cellNumber, colName, readSheets, sizeOf } from './sheetReader';
@@ -256,6 +256,14 @@ describe('what the deal does with a reading', () => {
     expect(incoming[0].surveys[0]).toMatchObject({ date: '2026-12-09', source: 'Package: Maple - Offering', promo: 'First month free' });
     const out = mergeCompetitors(market, incoming);
     expect([out.added, out.updated, out.surveys]).toEqual([0, 1, 1]);                   // the one on file, never a second
+  });
+
+  it('words a facility brought in from Operations as ours, never as a package somebody sent', () => {
+    expect(READERS.operations).toMatchObject({ ours: true, label: 'Brought In From Operations' });
+    for (const k of ['rules', 'assistant', 'nexus_ai']) expect(READERS[k].ours).toBeFalsy();
+    const own = { notes: [{ text: '3 units are off the market.', source: 'Operations, as of 12/08/2026' }] };
+    const next = applyReading(model, own, { 'n:0': true }, { from: 'Operations' });
+    expect(next.checklist.at(-1).text).toBe('From Operations: 3 units are off the market.');
   });
 
   it('fills New Deal from a package', () => {

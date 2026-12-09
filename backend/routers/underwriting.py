@@ -57,6 +57,8 @@ from sqlalchemy.orm import Session
 
 import models
 import ops_access
+import place_view
+import property_links
 import underwriting_ai
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, get_current_user
 from database import get_db
@@ -134,7 +136,7 @@ def _log(db: Session, deal_id: str, user: dict, action: str, detail: str = "") -
 def _deal_out(d: models.UwDeal, names: dict, headline: Optional[dict] = None, scenario_count: int = 0) -> dict:
     return {
         "id": d.id, "name": d.name, "kind": d.kind, "status": d.status, "address": d.address, "city": d.city,
-        "state": d.state, "propertyAssetId": d.property_asset_id, "source": d.source,
+        "state": d.state, "propertyAssetId": d.property_asset_id, "facilityId": d.facility_id or "", "source": d.source,
         "baseScenarioId": d.base_scenario_id, "rev": d.rev,
         "createdBy": d.created_by, "createdByName": _who(names, d.created_by), "createdAt": d.created_at,
         "updatedBy": d.updated_by, "updatedByName": _who(names, d.updated_by), "updatedAt": d.updated_at,
@@ -216,6 +218,7 @@ class DealIn(BaseModel):
     city: str = Field(default="", max_length=120)
     state: str = Field(default="", max_length=2)
     propertyAssetId: str = Field(default="", max_length=80)
+    facilityId: str = Field(default="", max_length=80)
     source: str = Field(default="", max_length=200)
     scenarioName: str = Field(default="Base Case", max_length=120)
     model: dict = Field(default_factory=dict)
@@ -226,11 +229,12 @@ class DealIn(BaseModel):
 def create_deal(body: DealIn, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
     if body.kind not in KINDS or body.status not in STATUSES:
         raise HTTPException(422, "Unknown deal kind or status")
+    _check_places(db, user, body.propertyAssetId.strip(), body.facilityId.strip())
     now = _now()
     deal = models.UwDeal(
         id=str(uuid.uuid4()), name=body.name.strip(), kind=body.kind, status=body.status, address=body.address.strip(),
         city=body.city.strip(), state=body.state.strip().upper(), property_asset_id=body.propertyAssetId.strip(),
-        source=body.source.strip(), rev=1, created_by=user["email"], created_at=now, updated_by=user["email"],
+        facility_id=body.facilityId.strip(), source=body.source.strip(), rev=1, created_by=user["email"], created_at=now, updated_by=user["email"],
         updated_at=now, deleted_at="", deleted_by="")
     sc = models.UwScenario(
         id=str(uuid.uuid4()), deal_id=deal.id, name=body.scenarioName.strip() or "Base Case", note="",
@@ -243,6 +247,22 @@ def create_deal(body: DealIn, user: dict = Depends(can_edit), db: Session = Depe
     db.commit()
     names = _names(db, [user["email"]])
     return {"deal": _deal_out(deal, names, sc.results, 1), "scenarios": [_scenario_out(sc, names)]}
+
+
+def _check_places(db: Session, user: dict, property_id: str, facility_id: str) -> None:
+    """A deal is tied to one of our places only by someone who could open that place: a
+    property by Asset Management's own rule, a facility by Operations' (`_ops_reach`).
+    Refused with the same words whether the place is missing or not theirs."""
+    if property_id:
+        prop = db.get(models.PropertyAsset, property_id)
+        if (prop is None or not place_view.may_open_assets(db, user)
+                or not property_links.is_listed(prop, user, db)):
+            raise HTTPException(400, "That property is not one you can open in Asset Management")
+    if facility_id:
+        reached = _ops_reach(user, db)
+        if (reached is None or not ops_access.sees(reached, facility_id)
+                or db.get(models.CubbyFacility, facility_id) is None):
+            raise HTTPException(400, "That facility is not one you can open in Operations")
 
 
 def received_counts(db: Session, deal_id: str) -> dict:
@@ -282,6 +302,7 @@ class DealPatch(BaseModel):
     city: Optional[str] = Field(default=None, max_length=120)
     state: Optional[str] = Field(default=None, max_length=2)
     propertyAssetId: Optional[str] = Field(default=None, max_length=80)
+    facilityId: Optional[str] = Field(default=None, max_length=80)
     source: Optional[str] = Field(default=None, max_length=200)
 
 
@@ -303,7 +324,13 @@ def patch_deal(deal_id: str, body: DealPatch, user: dict = Depends(can_edit), db
             raise HTTPException(422, "Unknown status")
         _log(db, d.id, user, "status", f"{d.status} -> {body.status}")
         d.status = body.status
-    for field, col in (("address", "address"), ("city", "city"), ("source", "source"), ("propertyAssetId", "property_asset_id")):
+    # A place is checked only when it CHANGES: someone with no way into Operations or Asset
+    # Management still renames a deal that is tied to one.
+    pid = body.propertyAssetId.strip() if body.propertyAssetId is not None else d.property_asset_id
+    fid = body.facilityId.strip() if body.facilityId is not None else (d.facility_id or "")
+    _check_places(db, user, pid if pid != d.property_asset_id else "", fid if fid != (d.facility_id or "") else "")
+    for field, col in (("address", "address"), ("city", "city"), ("source", "source"),
+                       ("propertyAssetId", "property_asset_id"), ("facilityId", "facility_id")):
         v = getattr(body, field)
         if v is not None:
             setattr(d, col, v.strip())

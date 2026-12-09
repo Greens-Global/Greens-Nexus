@@ -221,8 +221,98 @@ describe('the package', () => {
   });
 });
 
+describe('the package says what was received', () => {
+  const model = acquisition();
+  const result = analyze(model);
+  const build = (received) => buildPackage({ deal: DEAL, scenario: SCENARIO, model, result, extras: null, received, today: '2026-12-09T12:00:00Z' });
+  const section = (received) => build(received).sections.find((s) => s.key === 'received');
+  const SELLER = {
+    id: 'p1', name: 'Maple - Offering Memorandum', sender: 'Avery Brokerage', createdAt: '2026-12-08T17:00:00', removedAt: '',
+    files: [{ name: 'OM.pdf' }, { name: 'T12.xlsx' }],
+    readings: [{
+      id: 'r1', source: 'rules', status: 'kept', decidedByName: 'Jordan Avery', kept: { facts: ['price', 'physicalOccPct'], units: true },
+      data: {
+        facts: [
+          { key: 'price', value: 7900000, source: 'OM.pdf, page 2' },
+          { key: 'physicalOccPct', value: 91.5, source: 'T12.xlsx, Summary B4' },
+          { key: 'yearBuilt', value: 2004, source: 'OM.pdf, page 3' },
+        ],
+        income: [{ label: 'Rental Income', amount: 900000, source: 'T12.xlsx, T12 B6' }, { label: 'Fees', amount: 40000, source: 'T12.xlsx, T12 B7' }],
+        expenses: [{ label: 'Property Tax', amount: 84000, source: 'T12.xlsx, T12 B14' }, { label: 'Payroll', amount: 96000, source: 'T12.xlsx, T12 B15' }],
+      },
+    }],
+  };
+  const OURS = {
+    id: 'p2', name: 'Desert Sky Storage - Operations, 12/08/2026', sender: 'Operations', createdAt: '2026-12-09T09:00:00', removedAt: '', files: [],
+    readings: [{ id: 'r2', source: 'operations', status: 'draft', kept: {}, data: { facts: [{ key: 'unitCount', value: 412, source: 'Operations, as of 12/08/2026' }], units: [{ label: '10x10', count: 40 }] } }],
+  };
+
+  it('is left out until something is received, and when the read of them failed', () => {
+    for (const none of [null, undefined, [], [{ ...SELLER, removedAt: '2026-12-09T10:00:00' }]]) expect(section(none)).toBeUndefined();
+    expect(build([SELLER]).sections.map((s) => s.key)).toContain('received');
+    const hidden = { ...model, package: { ...model.package, hidden: ['received'] } };
+    expect(buildPackage({ deal: DEAL, scenario: SCENARIO, model: hidden, result, extras: null, received: [SELLER] }).sections.map((s) => s.key)).not.toContain('received');
+  });
+
+  it('lists each package with what was done with it', () => {
+    const [first] = section([OURS, SELLER, { ...SELLER, id: 'p3', name: 'Rent Roll', files: [{ name: 'RR.pdf' }], readings: [] },
+      { ...SELLER, id: 'p4', name: 'Old Flyer', sender: '', files: [], readings: [{ ...SELLER.readings[0], status: 'set_aside', kept: {} }] }]).blocks;
+    // A sentence each: a long name wraps on the page where a table row would be cut short.
+    expect(first.type).toBe('list');
+    expect(first.items.map((i) => i.text)).toEqual([
+      'Desert Sky Storage - Operations, 12/08/2026, brought in on 12/09/2026 with no file - it is what Operations held. Read, not gone through yet.',
+      'Maple - Offering Memorandum, from Avery Brokerage on 12/08/2026, 2 files. Kept 2 figures and the unit mix - Jordan Avery.',
+      'Rent Roll, from Avery Brokerage on 12/08/2026, 1 file. Not read.',
+      'Old Flyer, received on 12/08/2026, no file stored. Set aside.',
+    ]);
+  });
+
+  it("prints the seller's lines as printed, with totals that add up, and never ours as the seller's", () => {
+    const blocks = section([OURS, SELLER]).blocks;
+    const at = blocks.findIndex((b) => b.type === 'h' && b.text === "The Seller's Trailing Twelve Months, as Printed");
+    const t = blocks[at + 1];
+    expect(t.rows.map((r) => [r.cells[0], r.cells[1], r.total])).toEqual([
+      ['Rental Income', '$900,000', false], ['Fees', '$40,000', false], ['Income', '$940,000', true],
+      ['Property Tax', '$84,000', false], ['Payroll', '$96,000', false], ['Expenses', '$180,000', true],
+      ['Net Operating Income', '$760,000', true],
+    ]);
+    expect(t.rows[0].cells[2]).toBe('T12.xlsx, T12 B6');
+    expect(t.note).toContain('Maple - Offering Memorandum');
+    // What Operations holds is ours, and a reading set aside is nobody's: neither is printed as the seller's.
+    const mine = { ...OURS, readings: [{ ...OURS.readings[0], data: { ...OURS.readings[0].data, income: [{ label: 'Rent', amount: 5 }] } }] };
+    const aside = { ...SELLER, readings: [{ ...SELLER.readings[0], status: 'set_aside', kept: {} }] };
+    expect(section([mine, aside]).blocks.filter((b) => b.type === 'h')).toEqual([]);
+  });
+
+  it('says where each figure a person kept came from, and only those', () => {
+    const blocks = section([OURS, SELLER]).blocks;
+    const at = blocks.findIndex((b) => b.type === 'h' && b.text === 'Where the Kept Figures Came From');
+    // One package behind them all is named once, under the table.
+    expect(blocks[at + 1].head).toEqual(['Figure', 'As Read', 'Where It Says So']);
+    expect(blocks[at + 1].rows.map((r) => r.cells)).toEqual([
+      ['Asking Price', '$7,900,000', 'OM.pdf, page 2'],
+      ['Physical Occupancy', '91.5%', 'T12.xlsx, Summary B4'],
+    ]);
+    expect(blocks[at + 1].note).toContain('All from Maple - Offering Memorandum.');
+    // A draft keeps nothing yet: the Operations figures are not listed until someone ticks them.
+    expect(JSON.stringify(blocks[at + 1].rows)).not.toContain('412');
+    // Kept from two packages: each row says which.
+    const both = section([{ ...OURS, readings: [{ ...OURS.readings[0], status: 'kept', kept: { facts: ['unitCount'] } }] }, SELLER]).blocks;
+    const t2 = both[both.findIndex((b) => b.type === 'h' && b.text === 'Where the Kept Figures Came From') + 1];
+    expect(t2.head).toEqual(['Figure', 'As Read', 'Where It Says So', 'Package']);
+    expect(t2.rows.map((r) => r.cells.at(-1))).toEqual(['Maple - Offering Memorandum', 'Maple - Offering Memorandum', 'Desert Sky Storage - Operations, 12/08/2026']);
+    expect(t2.note).not.toContain('All from');
+  });
+
+  it('goes into the PDF like any other section', async () => {
+    const doc = await PDFDocument.load(await packagePdf(build([OURS, SELLER])));
+    expect(doc.getPageCount()).toBeGreaterThan(3);
+  }, 20000);
+});
+
 describe('the address of a deal', () => {
   it('round-trips, and anything else lands on Deals', () => {
+    expect(parseSub('uw-deals:new')).toMatchObject({ page: 'uw-deals', fresh: true });
     expect(parseSub(dealSub('abc', 'returns'))).toMatchObject({ dealId: 'abc', tab: 'returns' });
     expect(parseSub('uw-library')).toMatchObject({ page: 'uw-library' });
     expect(parseSub('')).toMatchObject({ page: 'uw-deals' });

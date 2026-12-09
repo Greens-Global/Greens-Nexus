@@ -15,7 +15,7 @@ function ReadingLine({ r, onOpen }) {
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap', padding: '5px 0' }} data-testid="uw-reading-line">
       <div style={{ flex: 1, minWidth: 260, ...BODY }}>
-        <span style={{ fontWeight: 600 }}>{who.label}</span>{r.source !== 'rules' && r.readerName ? ` for ${r.readerName}` : ''} on {when(r.createdAt)}: {readingWords(r.data)}.{' '}
+        <span style={{ fontWeight: 600 }}>{who.label}</span>{r.source !== 'rules' && r.readerName ? ` ${who.ours ? 'by' : 'for'} ${r.readerName}` : ''} on {when(r.createdAt)}: {readingWords(r.data)}.{' '}
         <span style={{ color: r.status === 'draft' ? 'var(--ink)' : r.status === 'kept' ? TONE.good : 'var(--muted)', fontWeight: r.status === 'draft' ? 600 : 400 }}>{state}.</span>
       </div>
       <button type="button" className="uw-link" style={{ fontSize: FS.body }} onClick={() => onOpen(r)}>{r.status === 'draft' ? 'Review' : 'See What Was Read'}</button>
@@ -58,7 +58,12 @@ export default function PackageRow({ pkg, canEdit, busy = '', said = null, acts 
             </a>
           ))}
         </div>
-      ) : <div style={{ ...HINT, margin: '8px 0 4px' }}>No files are stored with this package - it was read by an assistant from files that were not added here.</div>}
+      ) : (
+        <div style={{ ...HINT, margin: '8px 0 4px' }}>
+          {pkg.readings.some((r) => r.source === 'operations') ? 'No file was uploaded: this is what Operations held for the facility when it was brought in.'
+            : 'No files are stored with this package - it was read by an assistant from files that were not added here.'}
+        </div>
+      )}
       {said && said.map((s) => (
         <div key={s.name} style={HINT}>{s.name}: {s.said}.{s.scan ? ' Your own assistant can read it - see below.' : ''}</div>
       ))}

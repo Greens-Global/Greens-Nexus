@@ -41,6 +41,18 @@ export default function usePackages(dealId, { canEdit, toastOk, toastErr, onRead
     } catch (e) { fail(e, 'The package could not be added.'); } finally { working('new', ''); }
   };
 
+  /** One of our own facilities: what Operations holds for it, filed on this deal as a draft reading. */
+  const fromOperations = async (facility) => {
+    working('new', 'Reading Operations');
+    try {
+      const out = await api.uwOwnReading(facility.id, dealId);
+      swap(out.package);
+      if (out.again) toastOk?.(`Operations holds the same for ${facility.name} as the last time it was brought in - nothing new.`);
+      else hear.current?.(out.package, out.reading);
+      return true;
+    } catch (e) { fail(e, 'Operations could not be read.'); return false; } finally { working('new', ''); }
+  };
+
   const readAgain = async (pkg, added = false) => {
     working(pkg.id, 'Reading by rules');
     try {
@@ -98,7 +110,7 @@ export default function usePackages(dealId, { canEdit, toastOk, toastErr, onRead
   const decided = useCallback((pkgId, r) => setPackages((prev) => (prev || []).map((p) => (p.id === pkgId
     ? { ...p, readings: p.readings.map((x) => (x.id === r.id ? { ...x, ...r } : x)) } : p))), []);
 
-  return { packages, err, busy, said, load, receive, readAgain, addFiles, aiRead, rename, sender, remove, move, decided };
+  return { packages, err, busy, said, load, receive, fromOperations, readAgain, addFiles, aiRead, rename, sender, remove, move, decided };
 }
 
 /**

@@ -47,6 +47,10 @@ export const READERS = {
   rules: { label: 'Read by Rules', words: 'Read by rules in this browser - no AI. Check each figure against the file.' },
   assistant: { label: 'Read by an Assistant', words: 'Read by an AI assistant and filed through the Nexus MCP. Check each figure against the file.' },
   nexus_ai: { label: 'Read by Nexus AI', words: 'Read by Nexus AI. Check each figure against the file.' },
+  // One of OUR OWN facilities (backend/underwriting_own.py): nobody read a file - the server
+  // added up what Operations holds. `ours` changes the words a seller's package would carry.
+  operations: { label: 'Brought In From Operations', ours: true,
+    words: 'The units and rents Operations held for this facility then - by size and type, never a tenant. Tick what the deal should start from.' },
 };
 
 export function normalizeReading(raw) {
@@ -158,7 +162,7 @@ export function defaultPicks(review) {
 export const pickCount = (picks) => Object.values(picks || {}).filter(Boolean).length;
 
 /** The model with the ticked figures in it. A new object; the one handed in is not touched. */
-export function applyReading(model, raw, picks) {
+export function applyReading(model, raw, picks, { from = 'the package' } = {}) {
   const r = normalizeReading(raw);
   const m = JSON.parse(JSON.stringify(model));
   for (const f of r.facts) {
@@ -180,7 +184,7 @@ export function applyReading(model, raw, picks) {
     ];
   }
   const notes = r.notes.filter((_, i) => picks[`n:${i}`]);
-  if (notes.length) m.checklist = [...arr(m.checklist), ...notes.map((n) => ({ id: uid('q'), text: `From the package: ${str(n.text).trim()}`, done: false }))];
+  if (notes.length) m.checklist = [...arr(m.checklist), ...notes.map((n) => ({ id: uid('q'), text: `From ${from}: ${str(n.text).trim()}`, done: false }))];
   return m;
 }
 

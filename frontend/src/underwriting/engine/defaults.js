@@ -166,6 +166,7 @@ export const PACKAGE_SECTIONS = [
   { key: 'property', label: 'Property and Unit Mix' },
   { key: 'market', label: 'Market and Competitors' },
   { key: 'year1', label: 'Year 1: Broker vs. Ours' },
+  { key: 'received', label: 'Packages Received' },
   { key: 'sources_uses', label: 'Sources and Uses' },
   { key: 'build', label: 'Construction and Phases' },
   { key: 'proforma', label: 'Annual Cash Flow' },

@@ -18,6 +18,7 @@ import { VERDICTS, count, day, fmtBy, money, monthWords, mult, pct, pts, verdict
 import { cashFlowRows, cellText } from './cashflow';
 import { dealRead, marketRead, readText } from '../read';
 import { compStatus, latestRate } from '../engine/market';
+import { FACT_DEFS, READERS, keptWords, normalizeReading } from '../engine/reading';
 
 const row = (cells, o = {}) => ({ cells, total: !!o.total, quiet: !!o.quiet });
 const step = (d, s) => (s === 0 ? 'As Is' : `${s > 0 ? '+' : ''}${s}${d.unit === '%' ? '%' : d.unit === 'pts' ? ' pts' : d.unit === 'mo' ? ' mo' : ' yr'}`);
@@ -217,6 +218,80 @@ function year1({ model, result }) {
   return blocks;
 }
 
+const factText = (fmt, v) => (fmt === 'money' ? money(Number(v)) : fmt === 'pct' ? pts(Number(v)) : fmt === 'int' ? count(Number(v))
+  : fmt === 'year' ? String(Math.round(Number(v))) : fmt === 'num' ? count(Number(v), 2) : String(v));
+
+/**
+ * What was received on the deal (its Received tab): each package and what was done with it,
+ * the seller's own income and expense lines as printed, and where every figure that was kept
+ * says so in the files. `received` is the deal's packages; with none the section is left out.
+ */
+function received({ received: packages }) {
+  const list = (Array.isArray(packages) ? packages : []).filter((p) => p && !p.removedAt);
+  if (!list.length) return [];
+  const readings = list.flatMap((p) => (p.readings || []).map((r) => ({ ...r, pkg: p })));
+  const done = (p) => {
+    const rs = p.readings || [];
+    const kept = rs.find((r) => r.status === 'kept');
+    if (kept) return `Kept ${keptWords(kept.kept)}${kept.decidedByName ? ` - ${kept.decidedByName}` : ''}`;
+    if (rs.some((r) => r.status === 'draft')) return 'Read, not gone through yet';
+    return rs.length ? 'Set aside' : 'Not read';
+  };
+  const ours = (p) => (p.readings || []).some((r) => READERS[r.source]?.ours);
+  // One sentence a package: a name can be long, and a sentence wraps where a table row cannot.
+  const came = (p) => {
+    const n = (p.files || []).length;
+    if (ours(p)) return `brought in on ${day(p.createdAt)} with no file - it is what Operations held`;
+    return `${p.sender ? `from ${p.sender}` : 'received'} on ${day(p.createdAt)}, ${n ? `${n} ${n === 1 ? 'file' : 'files'}` : 'no file stored'}`;
+  };
+  const blocks = [{ type: 'list', items: list.map((p) => ({ text: `${p.name}, ${came(p)}. ${done(p)}.` })) }];
+
+  // The seller's lines, from the newest reading of a seller's package that has them and was not set aside.
+  const lined = readings.filter((r) => r.status !== 'set_aside' && !READERS[r.source]?.ours)
+    .map((r) => ({ r, data: normalizeReading(r.data) })).find((x) => x.data.income.length || x.data.expenses.length);
+  if (lined) {
+    const { income, expenses } = lined.data;
+    const sum = (rows) => rows.reduce((s, x) => s + x.amount, 0);
+    const lines = (rows) => rows.map((x) => row([x.label, money(x.amount), x.source || '']));
+    blocks.push({ type: 'h', text: "The Seller's Trailing Twelve Months, as Printed" });
+    blocks.push({
+      type: 'table', head: ['Line', 'A Year', 'Where It Says So'], align: ['left', 'right', 'left'],
+      rows: [
+        ...lines(income), ...(income.length ? [row(['Income', money(sum(income)), ''], { total: true })] : []),
+        ...lines(expenses), ...(expenses.length ? [row(['Expenses', money(sum(expenses)), ''], { total: true })] : []),
+        ...(income.length && expenses.length ? [row(['Net Operating Income', money(sum(income) - sum(expenses)), ''], { total: true })] : []),
+      ],
+      note: `As printed in ${lined.r.pkg.name}. These are the seller's lines and are never put into our expenses; ours are under Year 1.`,
+    });
+  }
+
+  // Every figure a person kept, with the place in the files that says so (the newest reading wins).
+  const seen = new Set();
+  const kept = [];
+  for (const r of readings.filter((x) => x.status === 'kept')) {
+    const data = normalizeReading(r.data);
+    for (const key of (Array.isArray(r.kept?.facts) ? r.kept.facts : [])) {
+      const f = data.facts.find((x) => x.key === key);
+      const def = FACT_DEFS.find((d) => d.key === key);
+      if (!f || !def || seen.has(key)) continue;
+      seen.add(key);
+      kept.push({ def, f, pkg: r.pkg });
+    }
+  }
+  if (kept.length) {
+    blocks.push({ type: 'h', text: 'Where the Kept Figures Came From' });
+    // One package behind them all is said once, under the table; several get a column.
+    const one = kept.every((x) => x.pkg.id === kept[0].pkg.id);
+    blocks.push({
+      type: 'table', head: ['Figure', 'As Read', 'Where It Says So', ...(one ? [] : ['Package'])], align: ['left', 'right', 'left', 'left'],
+      rows: FACT_DEFS.map((d) => kept.find((x) => x.def.key === d.key)).filter(Boolean)
+        .map(({ def, f, pkg }) => row([def.label, factText(def.fmt, f.value), f.source || '', ...(one ? [] : [pkg.name])])),
+      note: `${one ? `All from ${kept[0].pkg.name}. ` : ''}Each was ticked by a person on the Received tab. A figure changed in the model since then is the model's, not the package's.`,
+    });
+  }
+  return blocks;
+}
+
 function sourcesUses({ result }) {
   const su = result.su; const n = Math.max(su.sources.length, su.uses.length);
   const total = (list) => list.reduce((s, r) => s + r.amount, 0);
@@ -406,15 +481,15 @@ function assumptions({ model }) {
   return blocks;
 }
 
-const BUILDERS = { summary, thesis, property, market, year1, sources_uses: sourcesUses, build, proforma, debt, returns, sensitivity, assumptions };
+const BUILDERS = { summary, thesis, property, market, year1, received, sources_uses: sourcesUses, build, proforma, debt, returns, sensitivity, assumptions };
 
 /**
  * { title, subtitle, stamp, sections: [{ key, title, wide, blocks }], disclaimer }
  * Sections the deal hides (model.package.hidden) or that have nothing to say
  * are left out.
  */
-export function buildPackage({ deal, scenario, model, result, extras, today }) {
-  const ctx = { deal, scenario, model, result, extras };
+export function buildPackage({ deal, scenario, model, result, extras, today, received: packages = null }) {
+  const ctx = { deal, scenario, model, result, extras, received: packages };
   const kind = DEAL_KINDS.find((k) => k.key === deal.kind)?.label || '';
   const sections = PACKAGE_SECTIONS
     .filter((s) => !model.package.hidden.includes(s.key))

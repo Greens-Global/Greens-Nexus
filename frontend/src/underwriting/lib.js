@@ -119,5 +119,7 @@ export const dealSub = (id, tab = 'summary') => `d:${id}:${tab}`;
 export function parseSub(sub) {
   const m = /^d:([^:]+)(?::([a-z-]+))?$/.exec(sub || '');
   if (m) return { dealId: m[1], tab: m[2] || 'summary' };
+  // `uw-deals:new` = Deals with New Deal open (the header's Quick Actions; lib/quickCreate.js).
+  if (sub === 'uw-deals:new') return { page: 'uw-deals', fresh: true };
   return { page: PAGES.includes(sub) ? sub : 'uw-deals' };
 }

@@ -127,3 +127,8 @@ select.uw-text { appearance: none; padding-right: 20px; cursor: pointer; backgro
   .uw-read-row > :nth-child(4), .uw-read-row > :nth-child(5) { grid-column: 2 / -1; text-align: left; }
   .uw-read-head > :nth-child(4), .uw-read-head > :nth-child(5) { display: none; }
 }
+
+/* A list a person picks one row from (one of our facilities): two lines, a hairline above. */
+.uw-pick-row { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 11px 4px; cursor: pointer; font: inherit; color: inherit; }
+.uw-pick-row:hover:not(:disabled), .uw-pick-row:focus-visible { background: var(--wk-hover, var(--mist)); outline: none; }
+.uw-pick-row:disabled { cursor: default; opacity: 0.6; }

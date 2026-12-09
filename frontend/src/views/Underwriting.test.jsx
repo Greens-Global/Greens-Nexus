@@ -19,6 +19,10 @@ const uwPackages = vi.fn();
 const uwDecideReading = vi.fn();
 const uwAddPackage = vi.fn();
 const nexusMcpTokens = vi.fn();
+const uwOwnFacilities = vi.fn();
+const uwOwnFacility = vi.fn();
+const uwOwnReading = vi.fn();
+const uwCreateDeal = vi.fn();
 vi.mock('../api', () => ({ api: {
   uwMe: (...a) => uwMe(...a), uwDeals: (...a) => uwDeals(...a), uwDeal: (...a) => uwDeal(...a),
   uwLibrary: (...a) => uwLibrary(...a), uwSaveScenario: (...a) => uwSaveScenario(...a),
@@ -27,6 +31,8 @@ vi.mock('../api', () => ({ api: {
   uwOpsFacilities: () => Promise.resolve({ facilities: [] }),
   uwPackages: (...a) => uwPackages(...a), uwDecideReading: (...a) => uwDecideReading(...a), uwAddPackage: (...a) => uwAddPackage(...a),
   nexusMcpTokens: (...a) => nexusMcpTokens(...a),
+  uwOwnFacilities: (...a) => uwOwnFacilities(...a), uwOwnFacility: (...a) => uwOwnFacility(...a), uwOwnReading: (...a) => uwOwnReading(...a),
+  uwCreateDeal: (...a) => uwCreateDeal(...a),
 } }));
 vi.mock('../components/ModuleTabs', () => ({
   default: ({ tabs, active, onChange }) => (
@@ -85,6 +91,21 @@ const PACKAGE = {
   readings: [READING],
 };
 
+// One of our own facilities, as Operations gives it: the unit mix by size and type, never a tenant.
+const FACILITY = { id: 'fac1', name: 'Cedar Ridge Storage', units: 412, rented: 371, state: 'ID', asOf: '2026-12-08T18:30:00+00:00' };
+const OWN_READING = {
+  id: 'r9', packageId: 'p9', source: 'operations', reader: 'jordan@example.com', readerName: 'Jordan Avery', status: 'draft', kept: {}, createdAt: '2026-12-09T18:00:00Z',
+  data: {
+    summary: 'Cedar Ridge Storage as Operations held it on 12/08/2026: 412 units in 2 types, 371 rented.', files: [],
+    facts: [{ key: 'name', value: 'Cedar Ridge Storage', source: 'Operations, as of 12/08/2026' }, { key: 'unitCount', value: 412, source: 'Operations, as of 12/08/2026' },
+      { key: 'physicalOccPct', value: 90, source: 'Operations, as of 12/08/2026', quote: '371 of 412 units rented' }],
+    units: [{ label: '10x10 Climate Controlled', count: 300, sf: 100, occupied: 280, rate: 155, streetRate: 175, source: 'Operations, as of 12/08/2026' },
+      { label: '10x20 Drive-Up', count: 112, sf: 200, occupied: 91, rate: 210, streetRate: 220, source: 'Operations, as of 12/08/2026' }],
+    income: [], expenses: [], competitors: [], notes: [{ text: '3 units are off the market in Operations (repairs, cleaning or held back). They are counted in the mix as not rented.', source: 'Operations, as of 12/08/2026' }],
+  },
+};
+const OWN_PACKAGE = { id: 'p9', dealId: 'd1', name: 'Cedar Ridge Storage - Operations, 12/09/2026', sender: 'Operations', note: '', createdAt: '2026-12-09T18:00:00Z', createdByName: 'Jordan Avery', files: [], readings: [OWN_READING] };
+
 const uwNexusCalls = () => nexusMcpTokens.mock.calls.length;
 
 function Shell({ start = 'uw-deals' }) {
@@ -103,6 +124,7 @@ beforeEach(() => {
   uwSaveMarket.mockResolvedValue({ marketRev: 3 });
   uwPackages.mockResolvedValue({ packages: [] });
   nexusMcpTokens.mockResolvedValue({ enabled: false, tokens: [] });
+  uwOwnFacilities.mockResolvedValue({ facilities: [] });
 });
 
 describe('Underwriting', () => {
@@ -183,12 +205,58 @@ describe('Underwriting', () => {
     expect(kept.units).toBe(true);
   });
 
+  it('Received: one of our own facilities comes in from Operations as a draft to go through', async () => {
+    uwOwnFacilities.mockResolvedValue({ facilities: [FACILITY] });
+    uwOwnReading.mockResolvedValue({ package: OWN_PACKAGE, reading: OWN_READING, again: false });
+    const { container } = render(<Shell start="d:d1:received" />);
+    fireEvent.click(await screen.findByTestId('uw-from-operations'));
+    const pick = await screen.findByTestId('uw-own-sheet');
+    expect(pick.textContent).toContain('Cedar Ridge Storage');
+    expect(pick.textContent).toContain('412 units, 371 rented (90%) - ID - Operations as of 12/08/2026');
+    fireEvent.click(screen.getByTestId('uw-own-row'));
+    await waitFor(() => expect(uwOwnReading).toHaveBeenCalledWith('fac1', 'd1'));
+    // It opens to be gone through, worded as ours - not as a seller's package - and nothing is kept yet.
+    const sheet = await screen.findByTestId('uw-reading-review');
+    for (const word of ['Brought In From Operations by Jordan Avery', 'The Property as Operations Holds It', '10x10 Climate Controlled', '$155.00', 'Things to Know', 'never a tenant']) expect(sheet.textContent, word).toContain(word);
+    expect(sheet.textContent).not.toMatch(/seller|\u2014/i);
+    expect(uwDecideReading).not.toHaveBeenCalled();
+    expect(uwSaveScenario).not.toHaveBeenCalled();
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-package"]')).toBeTruthy());
+    expect(container.querySelector('[data-testid="uw-package"]').textContent).toContain('No file was uploaded: this is what Operations held');
+  });
+
+  it('Deals: a deal starts from one of our facilities, and its units wait on Received', async () => {
+    uwOwnFacilities.mockResolvedValue({ facilities: [FACILITY] });
+    uwOwnFacility.mockResolvedValue({ facility: { id: 'fac1', name: 'Cedar Ridge Storage', asOf: FACILITY.asOf }, place: { propertyAssetId: 'cedar-ridge', address: '4410 Cedar Ridge Road', city: 'Boise', state: 'ID' },
+      summary: OWN_READING.data.summary, unitTypes: 2 });
+    uwCreateDeal.mockResolvedValue({ deal: { ...DEAL, id: 'd9', name: 'Cedar Ridge Storage', facilityId: 'fac1' } });
+    uwOwnReading.mockResolvedValue({ package: { ...OWN_PACKAGE, dealId: 'd9' }, reading: OWN_READING, again: false });
+    uwPackages.mockImplementation((dealId) => Promise.resolve({ packages: dealId === 'd9' ? [{ ...OWN_PACKAGE, dealId: 'd9' }] : [] }));
+    render(<Shell />);
+    await screen.findAllByTestId('uw-deal-row');
+    await waitFor(() => expect(uwOwnFacilities).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('uw-new'));
+    fireEvent.click(await screen.findByText('From One of Our Facilities...'));
+    fireEvent.click(await screen.findByTestId('uw-own-row'));
+    const words = await screen.findByTestId('uw-new-from-package');
+    expect(words.textContent).toContain('412 units in 2 types, 371 rented');
+    expect(screen.getByDisplayValue('Cedar Ridge Storage')).toBeTruthy();
+    expect(screen.getByDisplayValue('Boise')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('uw-create'));
+    await waitFor(() => expect(uwOwnReading).toHaveBeenCalledWith('fac1', 'd9'));
+    const sent = uwCreateDeal.mock.calls[0][0];
+    expect([sent.kind, sent.facilityId, sent.propertyAssetId, sent.state]).toEqual(['expansion', 'fac1', 'cedar-ridge', 'ID']);
+    await screen.findByTestId('uw-received');
+  });
+
   it('Received for a viewer: everything can be read, nothing can be added or kept', async () => {
     uwMe.mockResolvedValue({ level: 'viewer', canEdit: false, canFull: false, name: 'Sam Lee', email: 'sam@example.com' });
     uwPackages.mockResolvedValue({ packages: [PACKAGE] });
     const { container } = render(<Shell start="d:d1:received" />);
     await waitFor(() => expect(container.querySelector('[data-testid="uw-package"]')).toBeTruthy());
     expect(container.querySelector('[data-testid="uw-add-package"]')).toBeNull();
+    expect(container.querySelector('[data-testid="uw-from-operations"]')).toBeNull();
+    expect(uwOwnFacilities).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="uw-assistant-help"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Review' }));
     await screen.findByTestId('uw-reading-review');

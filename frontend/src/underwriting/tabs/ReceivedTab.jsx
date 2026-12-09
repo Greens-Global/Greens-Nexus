@@ -7,12 +7,14 @@
 // once it is on. A reading waits as a draft until someone goes through it
 // (intake/ReadingReview.jsx) and keeps what they tick.
 import { useEffect, useMemo, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { Upload, Warehouse } from 'lucide-react';
 import { LoadingState } from '../../components/AsyncState';
 import { FS } from '../../lib/typeScale';
 import { AiOff } from '../ai';
 import { normalizeReading } from '../engine/reading';
+import { api } from '../../api';
 import AssistantHelp from '../intake/AssistantHelp';
+import OwnFacilitySheet from '../intake/OwnFacilitySheet';
 import PackageRow from '../intake/PackageRow';
 import ReadingReview from '../intake/ReadingReview';
 import { PACKAGE_ACCEPT, receivedWords } from '../intake/packages';
@@ -49,6 +51,21 @@ export default function ReceivedTab({ deal, model, result, market, canEdit, me, 
     if (packages) onReceived?.({ packages: packages.length, drafts: packages.reduce((s, x) => s + x.readings.filter((r) => r.status === 'draft').length, 0) });
   }, [packages, onReceived]);
 
+  // Our own facilities, as Operations gives them to this person ([] = the button is not drawn).
+  const [own, setOwn] = useState([]);
+  const [picking, setPicking] = useState(false);   // false | true | the facility id being read
+  useEffect(() => {
+    if (!canEdit) return undefined;
+    let on = true;
+    api.uwOwnFacilities().then((d) => { if (on) setOwn(d.facilities || []); }).catch(() => { /* the button is simply not drawn */ });
+    return () => { on = false; };
+  }, [canEdit]);
+  const bringIn = async (f) => {
+    setPicking(f.id);
+    const ok = await p.fromOperations(f);
+    setPicking(!ok);
+  };
+
   const offDeal = async (pkg) => {
     if (await p.move(pkg, '')) toastOk?.(`${pkg.name} is off this deal. It waits on the Deals page, under the packages not on a deal yet.`);
   };
@@ -62,9 +79,16 @@ export default function ReceivedTab({ deal, model, result, market, canEdit, me, 
       <Section first title="Packages Received"
         hint="What a seller or broker sent - an offering memorandum, a rent roll, a trailing twelve months. Nexus reads what it can into figures, each with the page or cell it came from, and nothing goes into the deal until you tick it."
         actions={canEdit && (
-          <button type="button" className="primary-btn" onClick={() => door.choose(null)} disabled={!!busy.new} data-testid="uw-add-package">
-            <Upload size={15} aria-hidden="true" />{busy.new ? `${busy.new}...` : 'Add a Package'}
-          </button>
+          <>
+            {own.length > 0 && (
+              <button type="button" className="secondary-btn" onClick={() => setPicking(true)} disabled={!!busy.new} data-testid="uw-from-operations">
+                <Warehouse size={15} aria-hidden="true" />From Operations...
+              </button>
+            )}
+            <button type="button" className="primary-btn" onClick={() => door.choose(null)} disabled={!!busy.new} data-testid="uw-add-package">
+              <Upload size={15} aria-hidden="true" />{busy.new ? `${busy.new}...` : 'Add a Package'}
+            </button>
+          </>
         )}>
         {p.err ? <div style={{ ...ERR, marginTop: 10 }}>{p.err}</div> : !packages ? <LoadingState label="Loading what was received" /> : (
           <>
@@ -90,6 +114,11 @@ export default function ReceivedTab({ deal, model, result, market, canEdit, me, 
       <AssistantHelp deal={deal} packages={packages || []} canEdit={canEdit} />
       {canEdit && !me?.ai && <AiOff style={{ marginTop: 18 }}>Reading a package with Nexus AI</AiOff>}
 
+      {picking && (
+        <OwnFacilitySheet title="From Operations" facilities={own} mineId={deal.facilityId || ''} busyId={picking === true ? '' : picking}
+          onPick={bringIn} onClose={() => setPicking(false)}
+          lead="Pick one of our facilities. Its unit mix and rents come in as they stand in Operations today - by size and type, never a tenant - for you to go through. Nothing goes into the model until you tick it." />
+      )}
       {open && (
         <ReadingReview pkg={open.pkg} reading={open.reading} deal={deal} model={model} market={market} canEdit={canEdit}
           replace={replace} updateMarket={updateMarket} patchDeal={patchDeal} toastOk={toastOk} toastErr={toastErr}

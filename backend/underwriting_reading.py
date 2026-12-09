@@ -33,7 +33,8 @@ import json
 import math
 import re
 
-SOURCES = ("rules", "assistant", "nexus_ai")
+# "operations": one of our own facilities, read from Operations by the server (underwriting_own.py).
+SOURCES = ("rules", "assistant", "nexus_ai", "operations")
 STATUSES = ("draft", "kept", "set_aside")
 MAX_READING_BYTES = 300_000
 

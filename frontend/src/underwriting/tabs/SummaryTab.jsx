@@ -1,13 +1,14 @@
 // Summary: the read of the deal first - a few plain sentences and the hold
 // year by year - then what we are paying, when, what the seller says it earns
 // beside what we think it earns, and why we like it.
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { DEAL_KINDS, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Notes, Num, Pick, Section } from '../ui';
 import { CashChart, PhaseTimeline } from '../charts';
 import { dealRead } from '../read';
 import { AiAction, MemoSheet } from '../ai';
-import { HINT, MONTH_NAMES, TONE, US_STATES, activityWords, money, pct, problemOf, when } from '../lib';
+import DealPlaces from '../DealPlaces';
+import { H2, HINT, MONTH_NAMES, TONE, US_STATES, activityWords, money, pct, problemOf, when } from '../lib';
 
 function DealFacts({ deal, canEdit, patchDeal, update, toastOk, toastErr }) {
   const [f, setF] = useState(deal);     // remounted (key) whenever the saved deal changes
@@ -45,6 +46,11 @@ function DealFacts({ deal, canEdit, patchDeal, update, toastOk, toastErr }) {
   );
 }
 
+// One Record Reference: the notes, tasks and tickets that link to this deal with [[ - only the
+// ones this person may open, nothing at all when none do. Loaded apart: it shares the Notes
+// editor's link code, which a deal that nobody linked never needs.
+const MentionedIn = lazy(() => import('../../components/MentionedIn'));
+
 /** The deal in a few sentences, the figures in weight. Written by rules from the results on the right. */
 function Read({ deal, model, result }) {
   const lines = useMemo(() => dealRead({ deal, model, result }), [deal, model, result]);
@@ -77,6 +83,7 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
   return (
     <div>
       <Read deal={deal} model={model} result={result} />
+      <DealPlaces deal={deal} />
       {result.holdYears?.length > 0 && k.noi_y1 !== 0 && (
         <div style={{ margin: '18px 0 4px' }}>
           <CashChart result={result} height={190} />
@@ -153,6 +160,11 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
       </Section>
 
       {memo && <MemoSheet deal={deal} model={model} result={result} update={update} toastOk={toastOk} onClose={() => setMemo(false)} />}
+
+      <Suspense fallback={null}>
+        <MentionedIn refKey={`deal:${deal.id}`}
+          frame={(title, body) => (<section aria-label="Mentioned In" data-testid="uw-mentions"><h2 style={H2}>{title}</h2>{body}</section>)} />
+      </Suspense>
 
       {activity?.length > 0 && (
         <Section title="Activity">

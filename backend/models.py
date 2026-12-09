@@ -11262,6 +11262,10 @@ class UwDeal(Base):
     # and is saved by itself with its own rev (PUT /underwriting/deals/{id}/market).
     market            = Column(JSON, default=dict)
     market_rev        = Column(Integer, default=0)
+    # One of OUR facilities, when the deal is about a place we already run
+    # (12/09/2026, routers/underwriting_own.py): a Cubby facility id. Set only by
+    # someone who has that facility in Operations.
+    facility_id       = Column(String, default="")
 
 
 class UwScenario(Base):

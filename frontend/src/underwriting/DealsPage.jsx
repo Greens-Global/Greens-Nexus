@@ -4,7 +4,7 @@
 // hairlines, no tiles, no pills). "+ New" starts a deal from a starter or a
 // playbook. The figures are the base scenario's, kept at its last save.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Briefcase, Inbox, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Briefcase, Inbox, RotateCcw, Search, Trash2, Warehouse } from 'lucide-react';
 import { api } from '../api';
 import { ModuleActions } from '../components/ModuleTabs';
 import NewButton from '../components/NewButton';
@@ -15,6 +15,7 @@ import { FS } from '../lib/typeScale';
 import { DEAL_KINDS, DEAL_STATUSES, statusLabel } from './engine/defaults';
 import NewDealSheet from './NewDealSheet';
 import InboxSheet from './intake/InboxSheet';
+import OwnFacilitySheet from './intake/OwnFacilitySheet';
 import { MenuButton } from './ui';
 import { BODY, ERR, HINT, NUMS, count, day, money, mult, pct, plural, problemOf, verdictTone, verdictWords } from './lib';
 
@@ -100,12 +101,35 @@ function TrashSheet({ me, onClose, onChanged, toastErr }) {
   );
 }
 
-export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
+export default function DealsPage({ me, onOpen, toastOk, toastErr, startNew = false, onStarted }) {
   const [deals, setDeals] = useState(null);
   const [err, setErr] = useState('');
   const [queue, setQueue] = useState('open');
   const [q, setQ] = useState('');
-  const [adding, setAdding] = useState(false);       // false | true | { pkg, start } (a deal started from a package received)
+  const [adding, setAddingState] = useState(() => !!startNew && !!me.canEdit);       // false | true | { pkg, start } (from a package received) | { own, start } (one of our facilities)
+  // Arriving at `uw-deals:new` (the header's Quick Actions) opens New Deal, also when this page is
+  // already on screen; closing it puts the address back so a reload does not open it again.
+  const [fresh, setFresh] = useState(startNew);
+  if (startNew !== fresh) { setFresh(startNew); if (startNew && me.canEdit) setAddingState(true); }
+  const setAdding = (v) => { setAddingState(v); if (!v && startNew) onStarted?.(); };
+  // Our own facilities, as Operations gives them to this person ([] for someone outside Operations: the choice is not drawn).
+  const [own, setOwn] = useState([]);
+  const [picking, setPicking] = useState(false);     // false | true | the facility id being read
+  useEffect(() => {
+    if (!me.canEdit) return undefined;
+    let on = true;
+    api.uwOwnFacilities().then((d) => { if (on) setOwn(d.facilities || []); }).catch(() => { /* the choice is simply not drawn */ });
+    return () => { on = false; };
+  }, [me.canEdit]);
+  const startFromOwn = async (f) => {
+    setPicking(f.id);
+    try {
+      const d = await api.uwOwnFacility(f.id);
+      setPicking(false);
+      setAdding({ own: d, start: { name: d.facility.name, kind: 'expansion', state: d.place.state, city: d.place.city, address: d.place.address,
+        facilityId: d.facility.id, propertyAssetId: d.place.propertyAssetId } });
+    } catch (e) { setPicking(true); toastErr?.(problemOf(e, 'Operations could not be read.')); }
+  };
   const [trash, setTrash] = useState(false);
   const [inbox, setInbox] = useState(false);
   const [waiting, setWaiting] = useState(0);         // packages received that are on no deal yet
@@ -134,8 +158,9 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
             items={[
               { key: 'deal', label: 'Deal', hint: 'An acquisition, a build or a change to a property', Icon: Briefcase },
               { key: 'package', label: 'From a Package Received...', hint: 'Add what a broker sent and start the deal from it', Icon: Inbox },
-            ]}
-            onPick={(key) => (key === 'package' ? setInbox(true) : setAdding(true))} />
+              own.length > 0 && { key: 'own', label: 'From One of Our Facilities...', hint: 'An expansion or a change, starting from its units and rents in Operations', Icon: Warehouse },
+            ].filter(Boolean)}
+            onPick={(key) => (key === 'package' ? setInbox(true) : key === 'own' ? setPicking(true) : setAdding(true))} />
         )}
       </ModuleActions>
 
@@ -184,10 +209,18 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
 
       {adding && (
         <NewDealSheet me={me} onClose={() => setAdding(false)} toastErr={toastErr}
-          start={adding.start || null} startWords={adding.pkg ? `Starting from the package "${adding.pkg.name}". Check what it filled in below; its figures wait on the deal's Received tab for you to go through.` : ''}
+          start={adding.start || null}
+          startWords={adding.pkg ? `Starting from the package "${adding.pkg.name}". Check what it filled in below; its figures wait on the deal's Received tab for you to go through.`
+            : adding.own ? `${adding.own.summary || `Starting from ${adding.own.facility.name} in Operations.`} Its unit mix and rents wait on the deal's Received tab for you to go through - nothing goes into the model until you tick it.` : ''}
           onCreated={async (deal) => {
-            const pkg = adding.pkg;
+            const { pkg, own: from } = adding;
             setAdding(false);
+            if (from) {
+              try { await api.uwOwnReading(from.facility.id, deal.id); toastOk?.(`${deal.name} started. Go through what Operations holds for it.`); }
+              catch (e) { toastErr?.(problemOf(e, 'The deal started, but Operations could not be read. Bring it in from the Received tab.')); }
+              onOpen(deal.id, 'received');
+              return;
+            }
             if (!pkg) { toastOk?.(`${deal.name} started`); onOpen(deal.id); return; }
             try { await api.uwPatchPackage(pkg.id, { dealId: deal.id }); toastOk?.(`${deal.name} started. Go through what was read from the package.`); }
             catch (e) { toastErr?.(problemOf(e, 'The deal started, but the package could not be moved to it.')); }
@@ -198,6 +231,10 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
         <InboxSheet me={me} deals={rows.filter((d) => OPEN.includes(d.status))} toastOk={toastOk} toastErr={toastErr}
           onClose={() => { setInbox(false); loadWaiting(); }} onChanged={loadWaiting} onOpenDeal={onOpen}
           onStartDeal={(pkg, start) => { setInbox(false); setAdding({ pkg, start }); }} />
+      )}
+      {picking && (
+        <OwnFacilitySheet facilities={own} busyId={picking === true ? '' : picking} onPick={startFromOwn} onClose={() => setPicking(false)}
+          lead="Pick the facility the deal is about. The deal starts with its name and place, and the units that exist today - by size and type, with what tenants pay and what we ask - wait on the Received tab for you to go through." />
       )}
       {trash && <TrashSheet me={me} onClose={() => setTrash(false)} onChanged={load} toastErr={toastErr} />}
     </div>
