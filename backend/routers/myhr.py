@@ -259,7 +259,9 @@ def _format_signature_phone(raw: str, country_code: str) -> str:
         return raw
     # An extension is kept apart, never folded into the number (Nov 2026:
     # "949-201-9160 x12" printed as +1 (920) 191-6012).
-    m = re.match(r"^(.*?)\s*(?:x|ext\.?|extension|#)\s*(\d+)\s*$", raw, re.IGNORECASE)
+    # Only on a phone-length value: the pattern backtracks on a long run of
+    # spaces (5,000 took most of a second; security review, 12/2026).
+    m = re.match(r"^(.*?)\s*(?:x|ext\.?|extension|#)\s*(\d+)\s*$", raw, re.IGNORECASE) if len(raw) <= 80 else None
     main, ext = (m.group(1), m.group(2)) if m else (raw, "")
     tail = f" ext. {ext}" if ext else ""
     digits = re.sub(r"\D", "", main)

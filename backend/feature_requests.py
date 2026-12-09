@@ -60,7 +60,7 @@ def _env_posters() -> list:
 def html_to_text(s: str) -> str:
     """A ticket description or comment (rich-editor HTML) as plain text."""
     s = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>", "\n", s or "")
-    s = re.sub(r"<[^>]*>", "", s)
+    s = re.sub(r"<[^<>]*>", "", s)
     s = html_lib.unescape(s).replace("\xa0", " ")
     return re.sub(r"\n{3,}", "\n\n", s).strip()
 

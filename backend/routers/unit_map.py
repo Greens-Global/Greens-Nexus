@@ -18,7 +18,14 @@ The customer link is `/find/<token>`. The token is `<payload><hmac>` (urlsafe
 base64) over {model id, unit} with the server's signing secret
 (secret_box.signing_secret, same as the iCal feed and the task links) under its
 own context, so editing the unit or the facility in the URL breaks the
-signature. No expiry: a customer keeps their unit for months.
+signature. A link minted from 12/2026 carries its own end (`e`, inside the
+signature): TOKEN_TTL_DAYS, a year - a customer keeps their unit for months,
+and a link forwarded on or left in an old inbox stops pointing at their unit
+once the tenancy is likely over. Links minted before that have no end; they
+keep working until LEGACY_UNTIL (also a year), then stop. An expired link
+asks the office for a new one, and the Cubby template link below mints a
+fresh token every time it is opened, so a customer who uses the email again
+is never stuck.
 
 Cubby's message templates can only fill in variables (`${...}`), so Cubby
 cannot sign a token. For the rental confirmation email there is a template
@@ -39,6 +46,7 @@ import hashlib
 import hmac
 import json
 import math
+import time
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -60,6 +68,9 @@ _KEY_CONTEXT = b"unit-map-facility:v1:"
 _SIG_LEN = 16
 _KEY_LEN = 9          # bytes -> 12 url-safe characters
 _UNIT_MAX = 12
+TOKEN_TTL_DAYS = 365
+# Tokens minted before expiry existed carry no `e`; accepted until this day.
+LEGACY_UNTIL = datetime(2027, 12, 31, tzinfo=timezone.utc).timestamp()
 SETTING_PREFIX = "unit_map:entrance:"
 MARKET_BAND = 0.05    # within 5% of the market median counts as "at market"
 
@@ -94,14 +105,15 @@ def clean_unit(unit: str) -> str:
     return s
 
 
-def make_token(pid: str, unit: str) -> str:
-    payload = json.dumps({"p": pid, "u": unit}, separators=(",", ":")).encode()
+def make_token(pid: str, unit: str, now: Optional[float] = None) -> str:
+    expires = int((time.time() if now is None else now) + TOKEN_TTL_DAYS * 86400)
+    payload = json.dumps({"p": pid, "u": unit, "e": expires}, separators=(",", ":")).encode()
     sig = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN]
     return _b64(payload + sig)
 
 
-def parse_token(token: str) -> Optional[Dict[str, str]]:
-    """{"pid", "unit"} for a well-signed token, else None."""
+def parse_token(token: str, now: Optional[float] = None) -> Optional[Dict[str, str]]:
+    """{"pid", "unit"} for a well-signed token that has not run out, else None."""
     try:
         raw = _unb64(token or "")
         if len(raw) <= _SIG_LEN:
@@ -113,6 +125,13 @@ def parse_token(token: str) -> Optional[Dict[str, str]]:
         data = json.loads(payload)
         pid, unit = str(data.get("p") or ""), str(data.get("u") or "")
         if not pid or not unit:
+            return None
+        now = time.time() if now is None else now
+        ends = data.get("e")
+        if ends is None:
+            if now > LEGACY_UNTIL:     # an old link with no end of its own
+                return None
+        elif not isinstance(ends, int) or now > ends:
             return None
         return {"pid": pid, "unit": unit}
     except Exception:

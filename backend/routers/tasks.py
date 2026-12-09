@@ -45,6 +45,7 @@ import task_automation
 import task_schedule
 import task_history
 import code_sequence
+import spreadsheet_safe
 import task_card_preview
 from json_response import rendered_in_thread
 from task_files import data_url_to_storage
@@ -2491,7 +2492,7 @@ def export_tasks_excel(
         extra = [projects.get(p, "") for p in (t.project_ids or []) if p and p != t.project_id]
         project_cell = ", ".join(x for x in [projects.get(t.project_id or "", "")] + extra if x)
         collaborators = [e for e in (t.follower_emails or []) if e]
-        ws.append([
+        spreadsheet_safe.append(ws, [
             t.code or t.id,
             t.title or "",
             titles.get(t.parent_task_id or "", ""),
@@ -6656,7 +6657,7 @@ _UPDATE_BURST = timedelta(minutes=60)
 # activity table rather than a walk over all of it.
 _UPDATE_SCAN = 3000
 _BLOCK_END_RE = re.compile(r"<(?:br|/p|/div|/li|/h\d|/blockquote)\b[^>]*>", re.I)
-_TAG_RE = re.compile(r"<[^>]+>")
+_TAG_RE = re.compile(r"<[^<>]+>")
 
 
 def _when(at: str):

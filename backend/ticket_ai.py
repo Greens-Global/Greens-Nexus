@@ -161,7 +161,7 @@ def reset_rate_limits() -> None:
 # ── Text hygiene ────────────────────────────────────────────────────────────
 
 _BLOCK_RE = re.compile(r"<\s*(br|/p|/div|/li|/h[1-6]|/tr)\b[^>]*>", re.I)
-_TAG_RE = re.compile(r"<[^>]*>")
+_TAG_RE = re.compile(r"<[^<>]*>")
 _DATA_TAG_RE = re.compile(r"<\s*/?\s*ticket_data[^>]*>", re.I)
 
 

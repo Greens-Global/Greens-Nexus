@@ -9,13 +9,13 @@ requires manager+ globally OR an Access Group grant of "external-links" at
 editor+ (full+ to delete), mirroring items.py's require_items_admin pattern.
 """
 import asyncio
-import html as html_lib
 import io
 import json
 import os
 import re
 import uuid
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -28,6 +28,8 @@ from typing import Optional
 import models
 from database import get_db
 from auth import get_current_user, require_level_or_module, _MODULE_LEVEL_RANK
+import safe_fetch
+import spreadsheet_safe
 from safe_fetch import resolves_to_public_ip as _resolves_to_public_ip  # the SSRF guard, shared
 
 router = APIRouter(prefix="/external-links", tags=["External Links"], dependencies=[Depends(get_current_user)])
@@ -312,13 +314,60 @@ def _normalize_url(url: str) -> str:
         return url.strip().lower()
 
 
-_META_DESC_RE = re.compile(
-    r'<meta[^>]+(?:name|property)=["\'](?:description|og:description)["\'][^>]+content=["\']([^"\']*)["\']', re.I
-)
-_META_DESC_RE_REV = re.compile(
-    r'<meta[^>]+content=["\']([^"\']*)["\'][^>]+(?:name|property)=["\'](?:description|og:description)["\']', re.I
-)
-_TITLE_RE = re.compile(r"<title[^>]*>([^<]*)</title>", re.I)
+# The preview reads only the top of a page: the first 64 KB, cut at </head>.
+# Read with the standard library's HTML parser, never a regex over the page
+# (security review, 12/2026: the old `<meta[^>]+...[^>]+content=` pattern
+# backtracked for 24 s on 24 KB of a hostile page, and Python's re holds the
+# GIL, so the whole worker froze with it).
+_PREVIEW_MAX_BYTES = 64 * 1024
+_PREVIEW_DESC_KEYS = ("description", "og:description")
+
+
+class _HeadReader(HTMLParser):
+    """The page's <title> and its first description / og:description meta."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title_parts, self.in_title, self.title_done = [], False, False
+        self.description, self.done = "", False
+
+    def handle_starttag(self, tag, attrs):
+        if self.done:
+            return
+        if tag == "title" and not self.title_done:
+            self.in_title = True
+        elif tag == "meta" and not self.description:
+            a = {(k or "").lower(): (v or "") for k, v in attrs}
+            key = (a.get("name") or a.get("property") or "").strip().lower()
+            if key in _PREVIEW_DESC_KEYS:
+                self.description = a.get("content", "")
+        elif tag == "body":
+            self.done = True
+
+    def handle_endtag(self, tag):
+        if tag == "title" and self.in_title:
+            self.in_title, self.title_done = False, True
+        elif tag == "head":
+            self.done = True
+
+    def handle_data(self, data):
+        if self.in_title and not self.done:
+            self.title_parts.append(data)
+
+
+def _read_head(page: str) -> tuple:
+    """(title, meta description) from the top of an HTML page."""
+    page = page[:_PREVIEW_MAX_BYTES]
+    end = page.lower().find("</head>")
+    if end >= 0:
+        page = page[:end + len("</head>")]
+    reader = _HeadReader()
+    try:
+        reader.feed(page)
+        reader.close()
+    except Exception:   # noqa: BLE001 - a page that will not parse is simply no preview
+        pass
+    return "".join(reader.title_parts).strip(), reader.description.strip()
 
 
 _CATEGORY_MODEL = "claude-haiku-4-5-20251001"  # cheap: one tiny classification call per Add Link
@@ -386,36 +435,27 @@ def _fetch_link_preview(url: str) -> dict:
     event loop. Best-effort only: any failure (bad scheme, private IP, DNS
     failure, timeout, non-2xx, no meta description) returns {} rather than
     raising, since this is a convenience prefill for the Add Link modal, not
-    something that should ever block or error out the save."""
+    something that should ever block or error out the save.
+
+    The fetch is safe_fetch's (security review, 12/2026): every redirect hop
+    is checked and the connection is pinned to the address that was checked,
+    so a name that re-resolves to a private address (DNS rebinding) or a
+    302 into the private range never reaches an internal service."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return {}
     if not _resolves_to_public_ip(parsed.hostname):
         return {}
     try:
-        with httpx.Client(
-            follow_redirects=True, timeout=6.0,
+        got = safe_fetch.fetch(
+            url, timeout=5.0, max_bytes=_PREVIEW_MAX_BYTES, truncate=True,
             headers={"User-Agent": "Mozilla/5.0 (compatible; NexusLinkPreview/1.0)"},
-        ) as client:
-            with client.stream("GET", url) as resp:
-                final_host = urlparse(str(resp.url)).hostname
-                if not final_host or not _resolves_to_public_ip(final_host):
-                    return {}  # redirected off to a private host mid-request
-                if resp.status_code >= 400:
-                    return {}
-                chunks, total = [], 0
-                for chunk in resp.iter_text():
-                    chunks.append(chunk)
-                    total += len(chunk)
-                    if total > 300_000:  # cap - only the <head> is needed
-                        break
-                page = "".join(chunks)
-    except httpx.HTTPError:
+        )
+    except (safe_fetch.FetchRefused, httpx.HTTPError, ValueError):
         return {}
-    desc_match = _META_DESC_RE.search(page) or _META_DESC_RE_REV.search(page)
-    title_match = _TITLE_RE.search(page)
-    meta_description = html_lib.unescape(desc_match.group(1)).strip() if desc_match else ""
-    title = html_lib.unescape(title_match.group(1)).strip() if title_match else ""
+    if got.status_code >= 400:
+        return {}
+    title, meta_description = _read_head(got.text)
     # No fallback to the raw meta description - a multi-sentence marketing
     # blurb is exactly what the 1-3 word category exists to replace (Aug 13:
     # "i said i want max 3 word description"). If classification is
@@ -938,10 +978,11 @@ def import_template(user: dict = Depends(require_links_admin), db: Session = Dep
     lists.sheet_state = "hidden"
     lists["A1"] = "Department"
     lists["B1"] = "Category"
+    # Taxonomy names are typed by people: text, never a formula (spreadsheet_safe).
     for i, d in enumerate(departments, start=2):
-        lists.cell(row=i, column=1, value=d)
+        spreadsheet_safe.xlsx_text(lists.cell(row=i, column=1, value=d))
     for i, c in enumerate(categories, start=2):
-        lists.cell(row=i, column=2, value=c)
+        spreadsheet_safe.xlsx_text(lists.cell(row=i, column=2, value=c))
 
     max_rows = 500
     dept_dv = DataValidation(type="list", formula1=f"=Lists!$A$2:$A${1 + len(departments)}", allow_blank=True)

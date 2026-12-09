@@ -363,7 +363,10 @@ def _graph_meeting_ids(h: dict, iv: HrInterview, db: Optional[Session] = None) -
 
     def _find(join_url: str):
         rr = httpx.get(f"{_GRAPH}/users/{oid}/onlineMeetings",
-                       params={"$filter": f"JoinWebUrl eq '{join_url}'"}, headers=h, timeout=30)
+                       # An OData string literal: a ' inside it is written '' (else the
+                       # link could close the literal and add its own clauses).
+                       params={"$filter": "JoinWebUrl eq '%s'" % (join_url or "").replace("'", "''")},
+                       headers=h, timeout=30)
         if rr.status_code == 403:
             raise HTTPException(502, "Graph denied reading the meeting - this needs "
                                      "'OnlineMeetings.ReadWrite.All' (+ 'OnlineMeetingTranscript.Read.All' and "

@@ -10,6 +10,7 @@ the Graph sendMail app permission (notifications.py) + a targeted bell row; the
 Teams DM is posted client-side by the assigner via their delegated token.
 """
 import hmac
+import html as html_lib
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 import safe_fetch
+import spreadsheet_safe
 from database import get_db
 from task_due import us_date
 from notify_company import notification_company
@@ -604,11 +606,12 @@ def create_assignment(body: AssignIn, user: dict = Depends(require_qa_write), db
             token = _graph_token()
             assigner_name = (db.query(NexusRole).filter(NexusRole.email == user["email"]).first() or
                              type("x", (), {"display_name": ""})).display_name or user["email"].split("@")[0].title()
+            # People's words are escaped: a run name or note is text, never markup.
             html = (f"<div style='font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2a44'>"
                     f"<h2 style='margin:0 0 8px'>{title}</h2>"
-                    f"<p>{assigner_name} assigned you {n} test case{'s' if n != 1 else ''} in "
-                    f"<b>{run.name}</b>{due_txt}.</p>"
-                    + (f"<p><i>{row.note}</i></p>" if row.note else "")
+                    f"<p>{html_lib.escape(assigner_name)} assigned you {n} test case{'s' if n != 1 else ''} in "
+                    f"<b>{html_lib.escape(run.name or '')}</b>{html_lib.escape(due_txt)}.</p>"
+                    + (f"<p><i>{html_lib.escape(row.note)}</i></p>" if row.note else "")
                     + "<p>Open <b>Nexus → Testing → Run Tests</b> to complete them.</p></div>")
             resp = httpx.post(
                 f"https://graph.microsoft.com/v1.0/users/{from_email}/sendMail",
@@ -794,7 +797,7 @@ def _build_workbook(db: Session, run) -> bytes:
         vals = [m, total, cnt["pass"], cnt["fail"], cnt["blocked"], cnt["skipped"], cnt["notrun"],
                 f"{round(done / total * 100) if total else 0}%"]
         for j, v in enumerate(vals, 1):
-            cell = ws.cell(rix, j, v); cell.border = border
+            cell = spreadsheet_safe.xlsx_text(ws.cell(rix, j, v)); cell.border = border
         tot["total"] += total
         for k in ("pass", "fail", "blocked", "skipped", "notrun"):
             tot[k] += cnt[k]
@@ -834,7 +837,7 @@ def _build_workbook(db: Session, run) -> bytes:
                     (res.failed_step + 1) if (res and res.failed_step is not None and res.failed_step >= 0) else "",
                     (res.notes if res else "") or "", _evidence_text(res)]
             for j, v in enumerate(vals, 1):
-                cell = ws.cell(r, j, v); cell.border = border; cell.alignment = wrap_top
+                cell = spreadsheet_safe.xlsx_text(ws.cell(r, j, v)); cell.border = border; cell.alignment = wrap_top
             ws.cell(r, 9).fill = PatternFill("solid", fgColor=_STATUS_FILL.get(code, "FFFFFF"))
             # embed screenshot thumbnails to the right, one per column
             urls = _image_urls(res)
@@ -868,7 +871,7 @@ def _build_workbook(db: Session, run) -> bytes:
         vals = [b.id, (b.created_at or "")[:10], b.created_by or "", b.module_hint or "",
                 (b.status or "new").title(), b.description or "", len(b.steps_log or [])]
         for j, v in enumerate(vals, 1):
-            cell = ws.cell(r, j, v); cell.border = border; cell.alignment = wrap_top
+            cell = spreadsheet_safe.xlsx_text(ws.cell(r, j, v)); cell.border = border; cell.alignment = wrap_top
         if b.recording_url:
             cell = ws.cell(r, 8, "▶ recording"); cell.hyperlink = b.recording_url
             cell.font = Font(color="1D4ED8", underline="single")

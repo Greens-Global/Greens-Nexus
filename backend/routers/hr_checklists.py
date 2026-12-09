@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 import hr_checklist_seed
 import hr_checklists as hc
+import spreadsheet_safe
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, get_current_user, hr_scope, is_team_scope, require_module_grant
 from database import get_db
 from models import (
@@ -551,7 +552,7 @@ def _csv(rows: list) -> str:
     import csv
     import io
     buf = io.StringIO()
-    csv.writer(buf).writerows(rows)
+    csv.writer(buf).writerows(spreadsheet_safe.row(r) for r in rows)   # text, never a formula
     return buf.getvalue()
 
 

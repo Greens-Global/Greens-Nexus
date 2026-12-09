@@ -52,6 +52,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 import models
+import spreadsheet_safe
 from auth import company_of, require_module_grant
 from database import get_db
 from routers import accounting as acct
@@ -747,9 +748,9 @@ def _export_csv(db: Session, status: str, kind: str, visible: set[tuple[str, str
             fx = (r.changes or {}).get(field)
             if not isinstance(fx, dict):
                 continue
-            w.writerow([r.kind, r.partner_id, r.partner_name, field, fx.get("from", ""), fx.get("to", ""),
+            w.writerow(spreadsheet_safe.row([r.kind, r.partner_id, r.partner_name, field, fx.get("from", ""), fx.get("to", ""),
                         _display_name(r.requested_by, db), _mdy(r.requested_at), _display_name(r.decided_by, db) if r.decided_by else "",
-                        _mdy(r.decided_at), r.status, (r.note or "").replace("\n", " ")])
+                        _mdy(r.decided_at), r.status, (r.note or "").replace("\n", " ")]))
     fname = f"partner-changes-{status}{('-' + kind) if kind else ''}-{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={fname}"})
 

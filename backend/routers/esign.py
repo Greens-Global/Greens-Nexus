@@ -904,7 +904,7 @@ def _html_to_text(html: str) -> str:
     from html import unescape
     txt = re.sub(r"(?is)<(script|style).*?</\1>", " ", html or "")
     txt = re.sub(r"(?i)<br\s*/?>|</p>|</tr>|</div>", "\n", txt)
-    txt = re.sub(r"<[^>]+>", " ", txt)
+    txt = re.sub(r"<[^<>]+>", " ", txt)
     txt = unescape(txt)
     txt = re.sub(r"[ \t ]+", " ", txt)
     return re.sub(r"\n\s*\n\s*\n+", "\n\n", txt).strip()

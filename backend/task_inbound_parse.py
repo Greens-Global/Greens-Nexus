@@ -40,11 +40,18 @@ import secret_box
 _SECRET = secret_box.signing_secret("nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 
 _HEX32 = re.compile(r"^[0-9a-f]{32}$")
-_TOKEN = re.compile(r"^([0-9a-f]{32})\.([0-9a-f]{8})$")
+# The signature is 16 hex digits (64 bits) from 12/2026. Before that it was 8
+# (32 bits - a guess in four billion, short enough to grind against the
+# mailbox). Addresses already sent out keep working: a reply to an older
+# notification still carries the 8-digit form, checked against the first 8
+# digits of the same HMAC. TRANSITION: once no 8-digit address is in use
+# (task emails older than a few months), drop `|[0-9a-f]{8}` below.
+SIG_LEN = 16
+_TOKEN = re.compile(r"^([0-9a-f]{32})\.([0-9a-f]{16}|[0-9a-f]{8})$")
 
 
 def _sign(hexid: str) -> str:
-    return hmac.new(_SECRET, hexid.encode(), hashlib.sha256).hexdigest()[:8]
+    return hmac.new(_SECRET, hexid.encode(), hashlib.sha256).hexdigest()[:SIG_LEN]
 
 
 def reply_mailbox(cfg: dict) -> str:
@@ -100,7 +107,7 @@ def task_id_from_recipients(mailbox: str, addresses) -> str:
         if not m:
             continue
         hexid, sig = m.group(1), m.group(2)
-        if not hmac.compare_digest(sig, _sign(hexid)):
+        if not hmac.compare_digest(sig, _sign(hexid)[:len(sig)]):
             continue
         return str(uuid.UUID(hexid))
     return ""
@@ -152,9 +159,12 @@ _HTML_CUTS = (
     'class="moz-cite-prefix"',
     "-----original message-----",
 )
+# `^[ \t]*`, never `^\s*`: in multiline mode \s also eats newlines, so every
+# line start of a run of blank lines rescanned the rest of the run - 20,000
+# blank lines took 9 s (security review, 12/2026).
 _TEXT_CUTS = re.compile(
-    r"(?im)^\s*(?:--\s*$"
-    r"|_{10,}\s*$"
+    r"(?im)^[ \t]*(?:--[ \t]*$"
+    r"|_{10,}[ \t]*$"
     r"|-{5,}\s*original message\s*-{5,}"
     r"|from:\s.+\bsent:\s"
     r"|on\s.{0,80}\bwrote:\s*$"
@@ -180,8 +190,9 @@ def strip_quoted_html(html: str) -> str:
 
 
 def strip_quoted_text(text: str) -> str:
-    m = _TEXT_CUTS.search(text or "")
-    return (text or "")[:m.start()] if m else (text or "")
+    text = (text or "")[:MAX_INPUT_CHARS]
+    m = _TEXT_CUTS.search(text)
+    return text[:m.start()] if m else text
 
 
 def inline_is_referenced(html: str, content_id: str) -> bool:
@@ -217,6 +228,10 @@ _BREAK_ON_CLOSE = {"div", "tr"}
 _SAFE_URL = re.compile(r"^(https?:|mailto:)", re.I)
 
 MAX_BODY_CHARS = 20000
+# What is read of a message at all. A comment keeps MAX_BODY_CHARS; a body ten
+# times that is plenty to find them in, and caps the parser's work on a
+# message built to be slow (security review, 12/2026).
+MAX_INPUT_CHARS = 200_000
 
 
 class _Sanitizer(HTMLParser):
@@ -284,19 +299,38 @@ class _Sanitizer(HTMLParser):
         return "".join(self.out)
 
 
+def trim_trailing_blank(s: str) -> str:
+    """`s` without the whitespace, &nbsp; and <br> at its end - walked from the
+    end, once. It was `re.sub(r"(?:\\s|&nbsp;|<br>)+$", ...)`, which retries
+    from every position of a long blank run that is NOT at the end: 20,000
+    spaces before one letter took 5 s (security review, 12/2026)."""
+    i = len(s)
+    while i:
+        if s[i - 1].isspace():
+            i -= 1
+        elif s.endswith("<br>", 0, i):
+            i -= 4
+        elif s.endswith("&nbsp;", 0, i):
+            i -= 6
+        else:
+            break
+    return s[:i]
+
+
 def sanitize_html(html: str) -> str:
     p = _Sanitizer()
-    p.feed(html or "")
+    p.feed((html or "")[:MAX_INPUT_CHARS])
     p.close()
-    out = p.result()
-    out = re.sub(r"(?:\s|&nbsp;|<br>)+$", "", out)          # trailing blank lines
+    out = trim_trailing_blank(p.result())                    # trailing blank lines
     out = re.sub(r"(?:<br>\s*){3,}", "<br><br>", out)       # runs of empty lines
     return out.strip()
 
 
 def has_text(html: str) -> bool:
-    """Whether anything but markup and whitespace survived."""
-    return bool(re.sub(r"<[^>]*>|&nbsp;|\s", "", html or ""))
+    """Whether anything but markup and whitespace survived. `<[^<>]*>`, not
+    `<[^>]*>`: a run of "<" with no ">" made the old one rescan to the end
+    from every "<"."""
+    return bool(re.sub(r"<[^<>]*>|&nbsp;|\s", "", html or ""))
 
 
 def plain_to_html(text: str) -> str:

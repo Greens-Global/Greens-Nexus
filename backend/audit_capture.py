@@ -230,7 +230,7 @@ _TOUCH_RE = re.compile(r"^(last_[a-z_]*|[a-z_]*_seen(_at)?|seen_at|viewed_at|ope
                        r"modified_at|updated_at|heartbeat[a-z_]*|ping_at|checked_at)$")
 
 _B64_RE = re.compile(r"^(data:[^;,]{1,80};base64,)?[A-Za-z0-9+/=\r\n]{400,}$")
-_TAG_RE = re.compile(r"<[^>]+>")
+_TAG_RE = re.compile(r"<[^<>]+>")
 _WS_RE = re.compile(r"[ \t\r\f\v]+")
 
 

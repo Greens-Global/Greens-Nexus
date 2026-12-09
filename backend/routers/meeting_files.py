@@ -37,6 +37,10 @@ router = APIRouter(prefix="/meeting-files", tags=["meeting-files"])
 
 _GRAPH = "https://graph.microsoft.com/v1.0"
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+# What `organizer` may be: an email address (a UPN) or a directory object id.
+# It goes into a Graph URL PATH, so anything else ("x/../../groups", "?$...")
+# is refused before a request is made (security review, 12/2026).
+_UPN = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 _POLICY_HINT = ("Microsoft refused - the GreensNexus app needs the meeting read permissions with admin consent "
                 "and must be in the Teams application access policy (it can take 30 minutes after a change).")
 
@@ -66,14 +70,20 @@ def _organizer_oid(join_url: str, organizer: str, h: dict) -> str:
             return oid
     except (ValueError, TypeError):
         pass
+    organizer = (organizer or "").strip()
     if not organizer:
         raise HTTPException(400, "This join link does not name its organizer - pass organizer=<their email> too")
+    if len(organizer) > 254 or not (_UPN.match(organizer) or _GUID.match(organizer)):
+        raise HTTPException(400, "organizer must be the organizer's email address")
     r = httpx.get(f"{_GRAPH}/users/{organizer}", params={"$select": "id"}, headers=h, timeout=20)
     if r.status_code == 404:
         raise HTTPException(404, "That organizer is not in the Greens directory")
     if not r.is_success:
         raise HTTPException(502, f"Could not look up the organizer ({r.status_code})")
-    return r.json().get("id", "")
+    oid = r.json().get("id", "")
+    if not _GUID.match(oid or ""):
+        raise HTTPException(502, "Could not look up the organizer")
+    return oid
 
 
 def _meeting(join_url: str, organizer: str, user: dict) -> tuple[dict, str, dict]:

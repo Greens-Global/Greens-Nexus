@@ -35,7 +35,7 @@ COMMENT_MAX = 4000
 # Where: <label> (<path>) - <what> [<file>:<line>]      (the bracket is optional)
 WHERE_RE = re.compile(r"Where:\s*(?P<label>[^\n(]*?)\s*\((?P<path>/[^\s)]*)\)"
                       r"(?:\s*-\s*(?P<what>[^\n\[]*?))?\s*(?:\[(?P<file>[\w./@-]+):(?P<line>\d+)\])?\s*(?:\n|$)")
-_TAG = re.compile(r"<[^>]+>")
+_TAG = re.compile(r"<[^<>]+>")
 _BLOCK_END = re.compile(r"</(p|div|li|h[1-6]|tr|blockquote)>|<br\s*/?>", re.I)
 
 

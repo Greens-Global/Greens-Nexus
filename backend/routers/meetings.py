@@ -289,7 +289,7 @@ class OpenIn(BaseModel):
 def _agenda(body_text: str) -> str:
     """The invite's own words, without the Teams join block Outlook adds."""
     t = (body_text or "").replace("\r\n", "\n")
-    cut = re.search(r"^_{10,}\s*$|^\s*Microsoft Teams (meeting|Need help)", t, re.M | re.I)
+    cut = re.search(r"^_{10,}[ \t]*$|^[ \t]*Microsoft Teams (meeting|Need help)", t, re.M | re.I)
     if cut:
         t = t[:cut.start()]
     t = re.sub(r"\n\s*\n+", "\n\n", t).strip()
@@ -581,7 +581,7 @@ async def meeting_ready_loop():
 # ── the transcript (read from Teams, never kept) ───────────────────────────
 _TS = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$")
 _VOICE = re.compile(r"<v(?:\.[^\s>]*)?\s+([^>]*)>", re.I)
-_TAG = re.compile(r"<[^>]+>")
+_TAG = re.compile(r"<[^<>]+>")
 
 
 def _seconds(ts: str) -> Optional[float]:

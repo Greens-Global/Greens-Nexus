@@ -245,7 +245,7 @@ _STOP = {"greens", "green", "storage", "self", "the", "of", "and", "at", "a", "a
          "llc", "inc", "lp", "site", "facility", "lot", "rd", "road", "st", "street", "ave", "avenue",
          "blvd", "dr", "drive", "ln", "lane", "way", "pkwy", "hwy", "suite", "ste", "unit", "north",
          "south", "east", "west", "n", "s", "e", "w", "ca", "tx", "usa", "us"}
-_TAG_RE = re.compile(r"<[^>]+>")
+_TAG_RE = re.compile(r"<[^<>]+>")
 
 
 def _words(text: str) -> set:

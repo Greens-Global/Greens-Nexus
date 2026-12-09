@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+import spreadsheet_safe
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from unifi_client import fetch_all, build_site_payload
@@ -67,7 +68,7 @@ async def unifi_export_csv(siteId: str):
     writer = csv.writer(output)
     writer.writerow(["Site", "Name", "Model", "MAC Address", "IP Address", "Status", "Firmware Version", "Firmware Status", "Product Line", "Is Console", "Startup Time", "Adoption Time"])
     for d in devices:
-        writer.writerow([site_name, d.get("name", ""), d.get("model", ""), d.get("mac", ""), d.get("ip", ""), d.get("status", ""), d.get("version", ""), d.get("firmwareStatus", ""), d.get("productLine", ""), "Yes" if d.get("isConsole") else "No", d.get("startupTime", ""), d.get("adoptionTime", "")])
+        writer.writerow(spreadsheet_safe.row([site_name, d.get("name", ""), d.get("model", ""), d.get("mac", ""), d.get("ip", ""), d.get("status", ""), d.get("version", ""), d.get("firmwareStatus", ""), d.get("productLine", ""), "Yes" if d.get("isConsole") else "No", d.get("startupTime", ""), d.get("adoptionTime", "")]))
     safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", site_name)
     output.seek(0)
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={safe_name}_inventory.csv"})

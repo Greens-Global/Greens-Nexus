@@ -29,11 +29,16 @@ from ticket_code import normalize
 _SECRET = secret_box.signing_secret("nexus-ticket-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 
 _HEX32 = re.compile(r"^[0-9a-f]{32}$")
-_TOKEN = re.compile(r"^t([0-9a-f]{32})\.([0-9a-f]{8})$")
+# 16 hex digits (64 bits) from 12/2026; 8 (32 bits) before. A reply to an
+# older ticket email still carries the 8-digit form and is checked against
+# the first 8 digits of the same HMAC. TRANSITION: once no 8-digit address is
+# in use, drop `|[0-9a-f]{8}` below (task_inbound_parse.py does the same).
+SIG_LEN = 16
+_TOKEN = re.compile(r"^t([0-9a-f]{32})\.([0-9a-f]{16}|[0-9a-f]{8})$")
 
 
 def _sign(hexid: str) -> str:
-    return hmac.new(_SECRET, f"ticket:{hexid}".encode(), hashlib.sha256).hexdigest()[:8]
+    return hmac.new(_SECRET, f"ticket:{hexid}".encode(), hashlib.sha256).hexdigest()[:SIG_LEN]
 
 
 def reply_address(mailbox: str, ticket_id: str) -> str:
@@ -54,7 +59,7 @@ def ticket_id_from_recipients(mailbox: str, addresses) -> str:
     so a hand-typed or tampered sub-address resolves to nothing."""
     for sub in mail_inbound.plus_tokens(mailbox, addresses):
         m = _TOKEN.match(sub)
-        if m and hmac.compare_digest(m.group(2), _sign(m.group(1))):
+        if m and hmac.compare_digest(m.group(2), _sign(m.group(1))[:len(m.group(2))]):
             return str(uuid.UUID(m.group(1)))
     return ""
 
@@ -75,7 +80,9 @@ def outbound_reply_to(cfg: dict, ticket_id: str) -> str:
 # ticket_mail_templates._ticket_subject), so a reply's subject carries it too.
 _TAG = re.compile(r"\bticket\s*#\s*(\d{1,9})\b", re.I)
 # Reply / forward noise in the languages Outlook writes it in, repeated.
-_NOISE = re.compile(r"^\s*(?:(?:re|fw|fwd|aw|wg|sv|vs|tr|rv|r)\s*(?:\[\d+\])?\s*:\s*)+", re.I)
+# `(?:\s*\[\d+\])?\s*:`, never `\s*(?:\[\d+\])?\s*:` - two \s* side by side
+# split a run of spaces every possible way ("re" + 20,000 spaces took 1 s).
+_NOISE = re.compile(r"^\s*(?:(?:re|fw|fwd|aw|wg|sv|vs|tr|rv|r)(?:\s*\[\d+\])?\s*:\s*)+", re.I)
 
 
 def subject_ticket_code(subject: str) -> str:
@@ -88,6 +95,6 @@ def clean_subject(subject: str) -> str:
     """A new ticket's title from an email subject: Re:/Fwd: noise and
     surrounding whitespace removed, never longer than a ticket title should
     be. "" when nothing is left."""
-    s = _NOISE.sub("", subject or "")
+    s = _NOISE.sub("", (subject or "")[:2000])
     s = re.sub(r"\s+", " ", s).strip()
     return s[:200]

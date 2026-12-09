@@ -177,7 +177,7 @@ def ser_ticket(t, reply: dict | None, attachments: list) -> dict:
     message / status / response), plus what the ticket adds."""
     status = t.status if (t.status and t.status != "new") else "open"
     import re
-    plain = re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", t.description or ""))).strip()
+    plain = re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^<>]+>", " ", t.description or ""))).strip()
     return {"id": t.id, "source": "ticket", "ticketId": t.id, "code": t.code or "",
             "subject": t.subject or "", "type": kind_of(t),
             "message": plain, "status": status, "assigneeId": (t.assignee_email or "") or None,

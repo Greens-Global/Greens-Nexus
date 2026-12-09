@@ -85,7 +85,7 @@ def check_args(name: str, args: dict) -> str:
 
 def _plain(value: str, cap: int = 4000) -> str:
     text = re.sub(r"(?i)<br\s*/?>|</(p|div|li|h[1-6]|tr)>", "\n", value or "")
-    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    text = html.unescape(re.sub(r"<[^<>]+>", "", text))
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return text if len(text) <= cap else text[:cap] + " ... (cut)"
 

@@ -384,7 +384,7 @@ def unwrap_mailtos(db, t, html: str) -> str:
 
     def keep(m):
         email = html_lib.unescape(m.group(1)).split("?", 1)[0].strip().lower()
-        text = re.sub(r"<[^>]*>", "", m.group(2))
+        text = re.sub(r"<[^<>]*>", "", m.group(2))
         if text.strip().startswith("@") and T._internal_person(db, email):
             emp = _employee(db, email)
             company = (t.company_id or "").strip()

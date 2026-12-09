@@ -49,6 +49,7 @@ import auth
 import form_audience
 import form_entry_pdf
 import form_rules
+import spreadsheet_safe
 import workflows
 from auth import get_current_user
 from database import get_db
@@ -572,16 +573,11 @@ META_COLUMNS = ("entryId", "form", "templateVersion", "submittedBy", "submittedB
                 "reviewNote", "linkedTicketId", "linkedTaskId", "linkedAssetId")
 
 
-_CSV_FORMULA_LEADS = ("=", "+", "-", "@", "\t", "\r")
-
-
-def csv_safe(cell):
-    """A text cell a spreadsheet would run as a formula ("=HYPERLINK(..)",
-    "+1", "@SUM") gets a leading apostrophe, so it opens as text. Numbers
-    are left as they are."""
-    if isinstance(cell, str) and cell.startswith(_CSV_FORMULA_LEADS):
-        return "'" + cell
-    return cell
+# A text cell a spreadsheet would run as a formula ("=HYPERLINK(..)", "+1",
+# "@SUM") gets a leading apostrophe, so it opens as text; numbers are left as
+# they are. The one rule is spreadsheet_safe.cell - this name stays for its
+# importers.
+csv_safe = spreadsheet_safe.cell
 
 
 def _csv_value(d: dict, v):

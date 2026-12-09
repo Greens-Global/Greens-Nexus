@@ -18,6 +18,8 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
+import spreadsheet_safe
+
 HEADERS = ["Name", "Company", "Department", "Username", "Password", "Link", "Type", "Tier", "Notes"]
 ROWS = 500   # rows that carry the dropdowns
 
@@ -39,13 +41,14 @@ def build(companies: list, departments: list, types, tiers) -> bytes:
     lists["A1"], lists["B1"] = "Company", "Range"
     for n, co in enumerate(companies, start=1):
         rng = f"co_{n}"
-        lists.cell(row=n + 1, column=1, value=co["name"])
+        # Company and department names are typed by people: text, never a formula.
+        spreadsheet_safe.xlsx_text(lists.cell(row=n + 1, column=1, value=co["name"]))
         lists.cell(row=n + 1, column=2, value=rng)
         col = get_column_letter(n + 3)                       # D, E, F ... one column per company
         names = sorted({d["name"] for d in departments if d.get("companyId") == co["id"] and d.get("name")})
-        lists[f"{col}1"] = co["name"]
+        spreadsheet_safe.xlsx_text(lists.cell(row=1, column=n + 3, value=co["name"]))
         for r, dept in enumerate(names or ["(no departments set up)"], start=2):
-            lists[f"{col}{r}"] = dept
+            spreadsheet_safe.xlsx_text(lists.cell(row=r, column=n + 3, value=dept))
         wb.defined_names[rng] = DefinedName(rng, attr_text=f"Lists!${col}$2:${col}${len(names or [0]) + 1}")
     last = max(len(companies), 1) + 1
     wb.defined_names["Companies"] = DefinedName("Companies", attr_text=f"Lists!$A$2:$B${last}")
