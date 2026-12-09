@@ -44,6 +44,7 @@ import auth
 from auth import get_current_user, require_level_or_module, _role_for, _LEVELS, tier_of
 from models import ActAsSession, NexusRole, NexusEmployee, HrEntity
 import security_config as _sec
+import client_ip
 
 router = APIRouter(prefix="/act-as", tags=["Act As"])
 
@@ -69,8 +70,9 @@ def _iso(dt: datetime) -> str:
 
 
 def _client_meta(request: Request) -> tuple[str, str]:
-    ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-          or (request.client.host if request.client else ""))
+    # The address we can vouch for (client_ip.py, the rate limiter's and the
+    # audit log's), never the first X-Forwarded-For hop the caller wrote.
+    ip = client_ip.client_ip(request) or ""
     return ip[:60], (request.headers.get("user-agent", "") or "")[:300]
 
 

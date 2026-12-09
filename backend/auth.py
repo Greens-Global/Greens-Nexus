@@ -1,6 +1,7 @@
 import os
 import time
 import json
+import threading
 import httpx
 import jwt as pyjwt
 from jwt.algorithms import RSAAlgorithm
@@ -30,18 +31,46 @@ INTERNAL_DOMAINS = tuple(
     if d.strip()
 )
 
-_jwks_cache: dict = {"keys": None, "at": 0.0}
+_jwks_cache: dict = {"keys": None, "at": 0.0, "tried": 0.0}
+_JWKS_TTL = 3600.0
+# An unknown `kid` asks Microsoft again at most once a minute (12/09/2026): a
+# made-up kid on every request used to bust the cache and fetch per request,
+# a blocking call anyone could trigger without signing in. Between refreshes
+# an unknown kid is refused from the keys in hand, and a failed refresh keeps
+# them.
+_JWKS_MIN_REFRESH = 60.0
+_jwks_lock = threading.Lock()
 
 
-def _fetch_jwks() -> dict:
-    """Fetch Azure AD public keys, cached for 1 hour."""
-    now = time.time()
-    if _jwks_cache["keys"] and now - _jwks_cache["at"] < 3600:
-        return _jwks_cache["keys"]
-    r = httpx.get(JWKS_URI, timeout=10, verify=True)
-    r.raise_for_status()
-    _jwks_cache.update({"keys": r.json(), "at": now})
-    return _jwks_cache["keys"]
+def _fetch_jwks(force: bool = False) -> dict:
+    """Azure AD's public keys, cached for an hour. `force` (an unknown kid)
+    refreshes early, but never more than once per _JWKS_MIN_REFRESH."""
+    keys = _jwks_cache["keys"]
+    if keys and not force and time.time() - _jwks_cache["at"] < _JWKS_TTL:
+        return keys
+    with _jwks_lock:
+        now = time.time()
+        keys = _jwks_cache["keys"]
+        if keys and not force and now - _jwks_cache["at"] < _JWKS_TTL:
+            return keys          # another request refreshed while this one waited
+        # With no keys at all (a failed first fetch) try again sooner.
+        if now - _jwks_cache["tried"] < (_JWKS_MIN_REFRESH if keys else 5.0):
+            if keys:
+                return keys
+            raise HTTPException(status_code=503, detail="Sign-in keys are unavailable, retry shortly")
+        _jwks_cache["tried"] = now
+        try:
+            r = httpx.get(JWKS_URI, timeout=10, verify=True)
+            r.raise_for_status()
+            data = r.json()
+            if not isinstance(data, dict) or not data.get("keys"):
+                raise ValueError("no keys in the JWKS answer")
+        except Exception:
+            if keys:
+                return keys      # keep the keys in hand on a failed refresh
+            raise HTTPException(status_code=503, detail="Sign-in keys are unavailable, retry shortly")
+        _jwks_cache.update({"keys": data, "at": now})
+        return data
 
 
 def _get_public_key(token: str):
@@ -50,10 +79,10 @@ def _get_public_key(token: str):
     kid = header.get("kid")
     jwks = _fetch_jwks()
     key_data = next((k for k in jwks["keys"] if k.get("kid") == kid), None)
-    if not key_data:
-        # Bust cache and retry once (handles key rotation)
-        _jwks_cache["keys"] = None
-        jwks = _fetch_jwks()
+    if not key_data and kid:
+        # Key rotation: refresh once - throttled, so an unknown kid cannot
+        # make every request fetch.
+        jwks = _fetch_jwks(force=True)
         key_data = next((k for k in jwks["keys"] if k.get("kid") == kid), None)
     if not key_data:
         raise HTTPException(status_code=401, detail="Token signing key not found")
@@ -219,11 +248,28 @@ def _email_from_bearer(authorization: str) -> str:
         )
     except pyjwt.PyJWTError as exc:
         raise HTTPException(status_code=401, detail=f"Invalid token: {exc}")
+    if not bearer_client_ok(claims):
+        raise HTTPException(status_code=401, detail="Token was not issued to the Nexus app")
 
     email = email_from_claims(claims)
     if not email:
         raise HTTPException(status_code=401, detail="Token contains no identifiable email claim")
     return email
+
+
+def bearer_client_ok(claims: dict) -> bool:
+    """Was this token issued TO the Nexus app itself (12/09/2026)? The main
+    path takes the SPA's ID token (aud = our client id, no azp / appid). An
+    ACCESS token with our client id as its audience can be minted by any
+    client preauthorized on the app - Office's add-in SSO, the Actionable
+    Messages service - and names that client in `azp` (v2) or `appid` (v1).
+    Those have their own routes (get_addin_user, mail_actions) and are never
+    a sign-in here; the only client allowed on this path is Nexus's own."""
+    for claim in ("azp", "appid"):
+        who = claims.get(claim)
+        if who not in (None, "") and who != CLIENT_ID:
+            return False
+    return True
 
 
 # ── Outlook Add-in (Sep 16, Pranshu) - the compose-time signature auto-insert
@@ -470,7 +516,7 @@ def apply_external_policy(request: Request, user: dict) -> dict:
         return user
     db = SessionLocal()
     try:
-        grants = _grants_for(email, db)
+        grants = grants_of(user, db)
     finally:
         db.close()
     allowed = any(
@@ -544,6 +590,13 @@ def get_current_user(
         finally:
             db2.close()
         if target:
+            # The person at the keyboard must still work here (12/09/2026):
+            # the leaver gate below only ever sees the target's identity.
+            rec = _external_record(email)
+            if rec is not None and not rec["external"] and rec.get("left"):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Your Nexus access ended when you left. Contact HR if this is a mistake.")
             _note_audit_identity(email, target.get("email", ""))
             return team_people_gate(request, apply_external_policy(request, target))
 
@@ -595,11 +648,12 @@ def grant_level(level: str) -> str:
     return level if level in MODULE_LEVELS else "viewer"
 
 
-def _grants_for(email: str, db: Session) -> dict:
+def _raw_grants(email: str, db: Session) -> dict:
     """All module grants for `email` as {module_id: best rank}, cached (see
     cache.py). One request usually checks one module, but the query cost is the
     same either way, and caching the whole map means every grant-gated
-    dependency in the same TTL window is a dict lookup instead of a JOIN."""
+    dependency in the same TTL window is a dict lookup instead of a JOIN.
+    The person's OWN groups - never capped by Act As (see _grants_for)."""
     from models import NexusGroup, NexusGroupMember
     import cache
 
@@ -625,6 +679,166 @@ def _grants_for(email: str, db: Session) -> dict:
     return grants
 
 
+# ── Act As never shows more than the actor's own access (12/09/2026) ─────────
+# While someone acts as another person every grant read for the TARGET is the
+# intersection of the target's grants and the real actor's own: per module the
+# lower of the two, and a module the actor cannot open is absent. The actor's
+# own reach counts their tier the way the gates do - a Super Administrator
+# opens every module, an Administrator every one but the Super-only grants
+# (OWNER_ONLY_GRANTS) - except the modules no tier opens (Build Mode, Act As).
+# Neil, 12/09/2026: "It should not allow screens that the actor can't open but
+# it should be very clear that they can't open it because they don't have
+# permission and not just because the actor doesn't have access."
+GRANT_ONLY_MODULES = frozenset({"build-mode", "act-as"})
+ACT_AS_REASON = "act-as-own-access"
+
+# The module names people read (frontend RoleContext.jsx MODULES), for the
+# Act As refusal's words.
+MODULE_NAMES = {
+    "dashboard": "Dashboard", "bi": "Insights", "timeclock": "Time Clock",
+    "employee-tracking": "Workforce Analytics", "myhr": "Workday",
+    "manager-dashboard": "Manager Dashboard", "tasks": "Tasks", "tickets": "Tickets",
+    "sop": "Knowledge Base", "it": "IT", "ops": "Construction", "operations": "Operations",
+    "property-asset": "Asset Management", "accounting": "Accounting",
+    "accounting-app": "Nexus Accounting App", "pfs": "Personal Financial Statements",
+    "investor-relations": "Investor Relations", "hr": "People", "hr_comp": "Compensation",
+    "documents": "Files", "marketing": "Marketing", "external-links": "Links",
+    "inventory": "Item Management", "admin": "Nexus Access Manager", "admin-console": "Settings",
+    "support": "Help Center", "testing": "Testing", "credvault": "Passwords",
+    "egnyte": "Browse Files", "workforce-scorecard": "Workforce Scorecard",
+    "build-mode": "Build Mode", "workflows": "Workflows", "shifts": "Team", "act-as": "Act As",
+}
+
+
+def module_name(module_id: str) -> str:
+    return MODULE_NAMES.get(module_id) or (module_id or "").replace("-", " ").replace("_", " ").title()
+
+
+def _actor_rank(real_email: str, real_level: int, module_id: str, db: Session) -> int:
+    """How far the REAL actor's own access reaches in `module_id`."""
+    own = _raw_grants(real_email, db).get(module_id, 0)
+    if module_id in GRANT_ONLY_MODULES:
+        return own
+    if real_level >= _LEVELS["owner"]:
+        return _MODULE_LEVEL_RANK["full"]
+    if real_level >= _LEVELS["administrator"]:
+        floor = OWNER_ONLY_GRANTS.get(module_id)
+        tier = _MODULE_LEVEL_RANK["full"] if floor is None else floor - 1
+        return max(tier, own)
+    return own
+
+
+def _cap_grants(grants, real_email: str, real_level: int, db: Session) -> dict:
+    out = {}
+    for mid in grants:
+        rank = grants[mid] if isinstance(grants, dict) else _MODULE_LEVEL_RANK["viewer"]
+        rank = min(rank, _actor_rank(real_email, real_level, mid, db))
+        if rank > 0:
+            out[mid] = rank
+    return out
+
+
+def _context_actor(email: str, db: Session):
+    """(real email, real level) when THIS request is an Act As session on
+    `email` - read from the request context auth.get_current_user fills in
+    (audit_capture), so the module checks that only pass an email are capped
+    too. None otherwise."""
+    try:
+        import audit_capture
+        c = audit_capture.current()
+    except Exception:   # noqa: BLE001
+        return None
+    if c is None or not c.acting_as or not c.actor or c.acting_as != (email or "").lower():
+        return None
+    return c.actor, level_for(c.actor, db)
+
+
+def _user_actor(user: dict):
+    if user.get("acting_as") and user.get("real_email"):
+        return user["real_email"].lower(), int(user.get("real_level", 0) or 0)
+    return None
+
+
+def _grants_for(email: str, db: Session) -> dict:
+    """The module grants that count for `email` in this request: their own
+    groups' (_raw_grants), capped at the real actor's own access while this
+    request acts as them (see above)."""
+    grants = _raw_grants(email, db)
+    actor = _context_actor(email, db)
+    if actor is None:
+        return grants
+    return _cap_grants(grants, actor[0], actor[1], db)
+
+
+def grants_of(user: dict, db: Session) -> dict:
+    """_grants_for for the request's own `user` - capped by the Act As actor
+    the identity carries, whether or not a request context is open."""
+    grants = _grants_for(user["email"], db)
+    actor = _user_actor(user)
+    if actor is None:
+        return grants
+    return _cap_grants(grants, actor[0], actor[1], db)
+
+
+def _user_module_level(user: dict, module_id: str, db: Session) -> int:
+    if _user_actor(user) is None:
+        return _module_level(user["email"], module_id, db)
+    return grants_of(user, db).get(module_id, 0)
+
+
+def act_as_withheld(user: dict, db: Session) -> list:
+    """The modules the target can open that the actor cannot - [] when not
+    acting. The screen shows them locked and says why."""
+    actor = _user_actor(user)
+    if actor is None:
+        return []
+    raw = _raw_grants(user["email"], db)
+    return sorted(m for m in raw if raw[m] > 0 and _actor_rank(actor[0], actor[1], m, db) <= 0)
+
+
+def _act_as_first_name(email: str, db: Session) -> str:
+    from sqlalchemy import func
+    from models import NexusEmployee
+    try:
+        row = (db.query(NexusEmployee.first_name, NexusEmployee.display_name)
+               .filter(func.lower(NexusEmployee.work_email) == (email or "").lower()).first())
+    except Exception:   # noqa: BLE001 - the words fall back to the address
+        row = None
+    name = ((row.first_name or "").strip() or (row.display_name or "").strip().split(" ")[0]) if row else ""
+    return name or (email or "").split("@")[0].split(".")[0].capitalize() or "this person"
+
+
+def act_as_refusal(user: dict, module_id: str, db: Session) -> HTTPException:
+    """The 403 for a check that failed ONLY because Act As caps the target's
+    grants at the actor's own. A 403, never a 401 (lib/session401.js); the
+    detail's `reason` and the X-Nexus-Reason header let the app show its
+    Act As panel instead of a plain refusal."""
+    actor = _user_actor(user)
+    who = _act_as_first_name(user["email"], db)
+    name = module_name(module_id)
+    has_some = bool(actor) and _actor_rank(actor[0], actor[1], module_id, db) > 0
+    if has_some:
+        message = (f"You are acting as {who}. {who} can do this in {name}, but your own {name} access "
+                   "does not reach it - Act As never shows more than your own access.")
+    else:
+        message = (f"You are acting as {who}. {who} can open {name}, but you do not have {name} "
+                   "access yourself - Act As never shows more than your own access.")
+    return HTTPException(
+        status_code=403,
+        detail={"message": message, "reason": ACT_AS_REASON, "module": module_id,
+                "moduleName": name, "actingAs": who},
+        headers={"X-Nexus-Reason": ACT_AS_REASON})
+
+
+def _withheld_module(user: dict, module_ids, threshold: int, db: Session):
+    """The first of `module_ids` the TARGET's own grants pass at `threshold`
+    - i.e. the check failed only because of the Act As cap. None otherwise."""
+    if _user_actor(user) is None:
+        return None
+    raw = _raw_grants(user["email"], db)
+    return next((m for m in module_ids if raw.get(m, 0) >= threshold), None)
+
+
 def _module_level(email: str, module_id: str, db: Session) -> int:
     """Highest permission-level rank any Access Group grants this user for
     `module_id` (0 if none) - mirrors the frontend's myGrantedModules
@@ -641,8 +855,13 @@ def require_level_or_module(min_level: int, module_id: str, min_module_level: st
     threshold = _MODULE_LEVEL_RANK[min_module_level]
 
     def _check(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-        if user["level"] >= min_level or _module_level(user["email"], module_id, db) >= threshold:
+        if user["level"] >= min_level or _user_module_level(user, module_id, db) >= threshold:
             return user
+        if _withheld_module(user, (module_id,), threshold, db):
+            # The actor's own tier would pass this gate: nothing is widened.
+            if int(user.get("real_level", 0) or 0) >= min_level:
+                return user
+            raise act_as_refusal(user, module_id, db)
         raise HTTPException(status_code=401, detail="Insufficient permissions")
     return _check
 
@@ -658,10 +877,11 @@ def module_owner_acts_as(module_id: str, as_level: int):
     other get_current_user in the request, so require_manager and the
     module's level checks all see it. List it AFTER get_current_user in the
     router's `dependencies` so it runs before any endpoint check. Externals
-    stay hard-capped at employee level."""
+    stay hard-capped at employee level. Under Act As the grant is the capped
+    one (grants_of): the lift needs the actor's own Full too."""
     def _lift(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
         if (user["level"] < as_level and not user.get("external")
-                and _module_level(user["email"], module_id, db) >= _MODULE_LEVEL_RANK["full"]):
+                and _user_module_level(user, module_id, db) >= _MODULE_LEVEL_RANK["full"]):
             user["level"] = as_level
         return user
     return _lift
@@ -689,9 +909,14 @@ def require_level_or_modules(min_level: int, module_grants):
     def _check(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
         if user["level"] >= min_level:
             return user
-        g = _grants_for(user["email"], db)
+        g = grants_of(user, db)
         if any(g.get(mid, 0) >= th for mid, th in checks):
             return user
+        withheld = next((m for m, th in checks if _withheld_module(user, (m,), th, db)), None)
+        if withheld:
+            if int(user.get("real_level", 0) or 0) >= min_level:
+                return user
+            raise act_as_refusal(user, withheld, db)
         raise HTTPException(status_code=401, detail="Insufficient permissions")
     return _check
 
@@ -748,8 +973,10 @@ def require_module_grant(module_id: str, min_module_level: str = "viewer", bypas
     _note_owner_only((module_id,), min_module_level, bypass_level)
 
     def _check(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-        if user["level"] >= blevel or _module_level(user["email"], module_id, db) >= threshold:
+        if user["level"] >= blevel or _user_module_level(user, module_id, db) >= threshold:
             return user
+        if _withheld_module(user, (module_id,), threshold, db):
+            raise act_as_refusal(user, module_id, db)
         raise HTTPException(status_code=403, detail="You don't have access to this screen")
     return _check
 
@@ -770,9 +997,12 @@ def require_any_module_grant(*module_ids: str, min_module_level: str = "viewer",
     def _check(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
         if user["level"] >= blevel:
             return user
-        grants = _grants_for(user["email"], db)
+        grants = grants_of(user, db)
         if any(grants.get(mid, 0) >= threshold for mid in module_ids):
             return user
+        withheld = _withheld_module(user, module_ids, threshold, db)
+        if withheld:
+            raise act_as_refusal(user, withheld, db)
         raise HTTPException(status_code=403, detail="You don't have access to this screen")
     return _check
 

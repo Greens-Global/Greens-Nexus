@@ -1508,6 +1508,10 @@ def owner_of(path: str = "", user: dict = Depends(require_build_mode)):
 # ── Build Tokens (before the /{note_id} routes: "/tokens" is one segment too) ──
 @router.post("/tokens", status_code=201)
 def mint_token(body: Optional[dict] = None, user: dict = Depends(require_build_mode_edit), db: Session = Depends(get_db)):
+    # A Build Token is the person's own credential (12/09/2026): under Act As
+    # it would be minted in the TARGET's name for the actor to carry away.
+    if user.get("acting_as"):
+        raise HTTPException(403, "Build Tokens are not available while acting as someone - a person's tokens are their own")
     body = body or {}
     label = str(_get(body, "label") or "").strip()[:120]
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)

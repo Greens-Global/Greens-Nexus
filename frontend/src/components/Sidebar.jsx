@@ -20,6 +20,7 @@ import {
   Map as MapIcon,
   Inbox,
   Workflow,
+  Lock,
 } from "lucide-react";
 import TicketToken from "./icons/TicketToken";
 import InsightsChart from "./icons/InsightsChart";
@@ -263,7 +264,7 @@ function cascadeCount(visible) {
 }
 
 const Sidebar = forwardRef(function Sidebar({ activeView, activeSub, onNavigate, isOpen, onClose, collapsed, onToggleCollapse, pinned = false, onTogglePin }, ref) {
-  const { can, myGrantedModules, isExternal } = useRole();
+  const { can, myGrantedModules, isExternal, actAsWithheld } = useRole();
   const counts = useActionCounts();
   // The time clock (components/SidebarClock.jsx, Oct 14 2026) replaces the
   // user footer, which repeated the top-right block (the role badge lives in
@@ -372,7 +373,12 @@ const Sidebar = forwardRef(function Sidebar({ activeView, activeSub, onNavigate,
   // list below. `cascadeRows` is how many labels get an `--i` (the "Nexus"
   // name at 0, then every kicker and module label): the beat lasts as long
   // as the last one's delay plus its 260ms slide, capped at 1.2s.
-  const shownNav = orderNav(NAV).filter(item => onRail(item, isExternal) && isNavItemVisible(item, { isExternal, can, myGrantedModules }));
+  // Act As (Neil, 12/09/2026): a module the person being acted as has and the
+  // actor does not stays on the rail with a lock; opening it says why.
+  const lockedOf = (item) => !!actAsWithheld?.size && !isNavItemVisible(item, { isExternal, can, myGrantedModules })
+    && (item.grants || [item.grant || item.view]).some(g => actAsWithheld.has(g));
+  const shownNav = orderNav(NAV).filter(item => onRail(item, isExternal)
+    && (isNavItemVisible(item, { isExternal, can, myGrantedModules }) || lockedOf(item)));
   // Modules split into Operations / Finance / Company (11/05/2026,
   // navOrder.js railSections); the phone drawer draws the same groups.
   const visibleNav = railSections(shownNav, KICKERS);
@@ -409,7 +415,8 @@ const Sidebar = forwardRef(function Sidebar({ activeView, activeSub, onNavigate,
       role: 'link',
       tabIndex: 0,
       'aria-current': active ? 'page' : undefined,
-      'aria-label': n ? `${item.label}, ${countText(n)} waiting on you${detail ? `: ${detail}` : ''}` : item.label,
+      'aria-label': (n ? `${item.label}, ${countText(n)} waiting on you${detail ? `: ${detail}` : ''}` : item.label)
+        + (lockedOf(item) ? ', locked while acting as someone' : ''),
       onClick: (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open(href, '_blank', 'noopener'); return; }
         onNavigate(item.view);
@@ -433,7 +440,7 @@ const Sidebar = forwardRef(function Sidebar({ activeView, activeSub, onNavigate,
     if (collapsed) {
       const detail = countDetail(counts, item.view);
       return (
-        <NavTip key={item.view || i} label={item.label} side="right"
+        <NavTip key={item.view || i} label={lockedOf(item) ? `${item.label} - Locked` : item.label} side="right"
           detail={n ? `${countText(n)} waiting on you${detail ? ` - ${detail}` : ''}` : undefined}>
           <li className={`nav-item nav-item--icon${activeView === item.view ? " active" : ""}${n ? " has-count" : ""}`} data-count={n || undefined} {...rowProps(item, n)}>
             <span className={`nav-ico${popView === item.view ? " is-pop" : ""}`}>
@@ -455,6 +462,7 @@ const Sidebar = forwardRef(function Sidebar({ activeView, activeSub, onNavigate,
       <li key={item.view} className={`nav-item${activeView === item.view ? " active" : ""}${n ? " has-count" : ""}`} data-count={n || undefined} {...rowProps(item, n)}>
         <span className={`nav-ico${popView === item.view ? " is-pop" : ""}`}>{renderIcon(item)}</span>
         <span className="nav-label" style={{ '--i': ord }}>{item.label}</span>
+        {lockedOf(item) && <Lock size={12} aria-hidden="true" data-testid="nav-act-as-lock" style={{ color: 'var(--muted)', flexShrink: 0 }} />}
         {item.badge && <em className="nav-badge">{item.badge}</em>}
         <NavCount n={n} detail={countDetail(counts, item.view)} order={ord} />
         {item.code && <span className="nav-code">{item.code}</span>}
