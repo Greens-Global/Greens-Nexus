@@ -33,20 +33,20 @@ If a vendor's worker is hurt or its truck hits a rig, the question is whose insu
 |---|---|
 | **License** for the trade | Unlicensed work can be illegal, uninsurable and uninspectable |
 | **Certificate of insurance (COI)** naming Greens as **additional insured** | When the vendor damages property or a tenant's goods, its policy pays, and Greens can claim on it directly |
-| **Workers compensation** | Otherwise an injured worker on Greens' property can become Greens' claim |
-| **W-9** | Accounting cannot pay a vendor it cannot report |
+| **Workers compensation** certificate | Otherwise an injured worker on Greens' property can become Greens' claim |
+| **W-9** | The vendor's tax ID, which Accounting needs to report what it pays on a 1099 |
 
-Add two references from sites like ours, and a written scope and price (see the lesson Getting the Work Done: From Ticket to Invoice).
+A certificate only summarizes a policy; the additional insured status itself is an endorsement on the policy, so ask for the endorsement page with the certificate. A one-person company with no employees may carry no workers comp; it gives a written exemption instead; ask Accounting before the visit whether that will do. Add two references from sites like ours, and a written scope and price (see the lesson Getting the Work Done: From Ticket to Invoice).
 
 ## Two Vendor Lists, Two Jobs
 
 | | Asset Management, Records > Vendors | Accounting > Records > Vendors |
 |---|---|---|
 | **What it is** | The property's own list of who services it | The Intacct vendor record Greens pays |
-| **What it holds** | Category, company, contact, contract dates, COI Expiration, monthly cost | Details, Ledger Lines, Change History, Compliance |
-| **Use it to** | Find who to call for this property | Check the papers, see what was paid |
+| **What it holds** | Category, company, contact, contract dates, COI Expiration, monthly cost, notes | Details, Ledger Lines, Change History, Compliance, Work |
+| **Use it to** | Find who to call for this property | Check the papers, see what was paid, see its tickets, jobs and properties |
 
-The papers that decide whether a vendor may work are on the Accounting record's **Compliance** tab.
+The two connect: if you may pick from the books, the property row's **Company** box offers Intacct's vendors, with their papers in words ("Papers current.", or which paper is expiring or expired). Pick from it, so the row points at the vendor Greens pays; a name you only type stays a typed name. The papers that decide whether a vendor may work are on the Accounting record's **Compliance** tab.
 
 ## The Compliance Tab
 
@@ -57,7 +57,7 @@ The papers that decide whether a vendor may work are on the Accounting record's 
   "device": "computer",
   "module": "Accounting",
   "sub": "Vendors",
-  "tabs": ["Details", "Ledger Lines", "Change History", "Compliance"],
+  "tabs": ["Details", "Ledger Lines", "Change History", "Compliance", "Work"],
   "tab": "Compliance",
   "parts": [
     { "kind": "text", "title": "Precision Gate Co.", "text": "Gate and access control" },
@@ -78,7 +78,9 @@ The tab gives the vendor one state:
 | **Expired** | A date has passed. No work on site until the new paper is filed, however small the job |
 | **No Insurance On File** | No certificate was ever filed. Collect the papers before the first visit |
 
-Managers are belled at 30, 7 and 0 days before each date. The same papers show on a Construction job's Subs tab: one set per vendor.
+The same papers show on a Construction job's Subs tab: one set per vendor. For a sub on a live Construction job, the job's managers are belled 30 days and 7 days before a date and on the day it lapses. For a site vendor the tab rings no bell: the COI Expiration you keep on the property's Records > Vendors row warns Needs Attention, and the tab, or the papers line in the vendor picker, is your check.
+
+Nexus **warns; it never blocks**. A vendor with expired papers can still be picked on a ticket or a record, so the stop is yours to make.
 
 > [!WARNING]
 > Never let a vendor start because "the certificate is in the mail." A certificate is a one-page PDF an insurer can send in an hour.

@@ -18,7 +18,7 @@ Monday in August, Escondido's climate building feels warm. The thermostat is set
 | **Plumbing and drainage** | A slow drain, standing water after rain | Shut a fixture's valve, mark a flooded aisle | Plumber; grading vendor for drainage |
 | **Cameras** | A black tile on the monitor, footage missing | Note it the day you see it; preserve footage after any incident | Camera vendor |
 | **Fence** | A gap, a lean, a pile outside that makes a ladder | Photograph; a cut fence is a security event | Fencing vendor |
-| **Elevators** | Stops out of level, a door that reopens, a dead phone | Take it out of service and post a sign | Elevator contractor |
+| **Elevators**, where a site has one | Stops out of level, a door that reopens, a dead phone | Take it out of service and post a sign | Elevator contractor |
 
 ## The Three That Hurt Most
 

@@ -28,7 +28,7 @@ Temecula's gate grinds on every cycle. The approved gate vendor can come Thursda
 
 ## The Ticket Is the File
 
-Everything attaches to one ticket. A good vendor ticket says **where** (property, row, unit or space, equipment), **what is wrong** in the trade's words, **since when**, **what has been tried**, photos or video, and an honest **priority**. When the job leaves the building, set the status to **Waiting for Vendor** and write the vendor's name and promised date in the ticket, so the desk and your manager can see where it stands without a call.
+Everything attaches to one ticket. A good vendor ticket says **where** (property, row, unit or space, equipment), **what is wrong** in the trade's words, **since when**, **what has been tried**, photos or video, and an honest **priority**. When the job leaves the building, set the status to **Waiting for Vendor** and write the vendor's name and promised date in the ticket, so the desk and your manager can see where it stands without a call. A waiting ticket **comes back** as Your Move on its follow-up day, two business days out unless someone picks another. Whoever works the ticket sets **Comes Back** to the day after the vendor's promised visit, so a vendor who does not show is noticed the next morning.
 
 ## The Scope
 
@@ -55,7 +55,7 @@ The job is done when you have checked the work, not when the vendor drives off.
 2. **Test it.** Cycle the gate ten times; open and close the door; check the light at dusk.
 3. **Photograph the finished work** with the place in the frame and attach it. A preventive ticket will not resolve without one.
 4. **Write what the vendor found.** "Chain has about a year left" is next year's schedule.
-5. **Mark Resolved.** Closing the ticket writes the maintenance record.
+5. **Resolve it** from the ticket's reply box. A preventive ticket writes its maintenance record as it closes. Any other resolved ticket on a property waits on its Maintenance tab under **Needs Action** until it is added with **Add to Maintenance Record**: the vendor, the cost and the invoice, and adding it closes the ticket.
 
 If the work does not meet the scope, the ticket stays open, the vendor comes back, and the invoice waits.
 
@@ -86,7 +86,7 @@ An emergency skips the quotes, never the record:
 
 ## At Greens
 
-The Temecula ticket gets a scope, the $640 quote and the written approval. On Thursday the vendor replaces the sprocket; staff cycle the gate ten times, photograph it and mark it Resolved. The invoice arrives with "#4830" on it and is matched in one look.
+The Temecula ticket gets a scope, the $640 quote and the written approval. On Thursday the vendor replaces the sprocket; staff cycle the gate ten times, photograph it and resolve the ticket. The invoice arrives with "#4830" on it and is matched in one look.
 
 ## Common Mistakes
 

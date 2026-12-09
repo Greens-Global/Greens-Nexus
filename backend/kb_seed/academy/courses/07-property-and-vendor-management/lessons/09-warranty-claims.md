@@ -26,17 +26,17 @@ Most property warranties arrive in a closeout package after a Construction job o
   "device": "computer",
   "module": "Asset Management",
   "sub": "Portfolio",
-  "tabs": ["Overview", "Maintenance", "Records", "Timeline"],
+  "tabs": ["Overview", "Maintenance", "Records", "Activity"],
   "tab": "Records",
   "parts": [
     { "kind": "table", "title": "Warranties", "columns": ["Scope", "Party", "Expires", "Status"], "rows": [
       ["Gate operator, main gate", "Precision Gate Co.", "04/15/2027", "Active"],
-      ["Roof, Building C", "Summit Roofing", "01/31/2027", "Expiring in 90d"],
+      ["Roof, Building C", "Summit Roofing", "01/31/2027", "Expires in 53 days"],
       ["HVAC condenser, Building A", "Manufacturer", "", "Incomplete"]
     ], "n": 1 }
   ],
   "callouts": [
-    { "n": 1, "text": "Incomplete means the scope or the expiration is missing, so the warranty cannot be tracked." }
+    { "n": 1, "text": "Incomplete means the expiration is missing, so the warranty cannot warn anyone." }
   ]
 }
 ```
@@ -47,12 +47,12 @@ Each warranty carries:
 |---|---|
 | **Type** | Contractor, Subcontractor, Manufacturer or Other: who stands behind it |
 | **Scope / Item Covered** | Exactly what is covered |
-| **Name** and contact | Who you call to claim |
+| **Name** and contact | Who you call to claim; if you may pick from the books, Name offers Intacct's vendors |
 | **Start Date** and **Expiration** | The term; Nexus works out the months |
 | **Coverage Summary** | What is and is not covered: parts, labor, both, exclusions |
 | **Warranty Document** | The paper itself, which the claim needs |
 
-The status is worked out from the expiration: **Active**, **Expiring in 90d**, **Expired**, or **Incomplete** when the scope or expiration is missing. An Incomplete warranty is a claim you will lose; fill in the missing field from the paper.
+The status is worked out from the expiration: **Active**; **Expires in** so many days, inside the last 90; **Expired**; or **Incomplete** when there is no expiration. A missing scope shows as "Incomplete warranty" in the Scope column. An incomplete warranty is a claim you are likely to lose; fill in the missing field from the paper.
 
 ## Making a Claim
 
@@ -64,7 +64,7 @@ The status is worked out from the expiration: **Active**, **Expiring in 90d**, *
 6. **If the claim is refused**, write the reason in the ticket and only then follow the normal path for a paid repair (see the lesson Getting the Work Done: From Ticket to Invoice).
 
 > [!TIP]
-> An expiring warranty is a reason to look before it lapses. When Records shows Expiring in 90d on a roof, have it walked while the warranty can still pay for what the walk finds.
+> An expiring warranty is a reason to look before it lapses. When Records shows a roof warranty that expires within 90 days, have it walked while the warranty can still pay for what the walk finds.
 
 ## At Greens
 
@@ -81,6 +81,6 @@ The Murrieta manager opens Records > Warranties: the main gate operator is Activ
 ## Key Points
 
 - Property warranties are in Records > Warranties; equipment warranties are on its record in Item Management. Never a second list.
-- Status is Active, Expiring in 90d, Expired or Incomplete; fix Incomplete from the paper.
+- Status is Active, Expires in so many days (the last 90), Expired or Incomplete; fix Incomplete from the paper.
 - Check for a warranty before approving any repair, and claim through the party named on it.
 - Record the claim in the ticket; the preventive tickets prove the maintenance.

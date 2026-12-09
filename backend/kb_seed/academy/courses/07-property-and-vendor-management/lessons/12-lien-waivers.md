@@ -8,7 +8,7 @@ The steel sub on the Temecula canopy job sends its second invoice, $44,000, with
 
 ## Why Waivers Exist
 
-A contractor or supplier who improves a property and is not paid can, in most states, put a **mechanics lien** on the property: a claim against the property itself, not just against whoever hired them. A lien can follow the property into a sale or refinance. It can even come from a sub-supplier Greens never hired, if the contractor above them did not pay.
+A contractor or supplier who improves a property and is not paid can, under state law, put a **mechanics lien** on the property: a claim against the property itself, not just against whoever hired them. A lien can follow the property into a sale or refinance. It can even come from a sub-supplier Greens never hired, if the contractor above them did not pay.
 
 A **lien waiver** is the vendor's signed statement giving up its lien rights for the payment it names. Collected with every payment, waivers are how an owner proves that each dollar paid actually cleared the vendor's right to a lien.
 
@@ -21,7 +21,7 @@ A **lien waiver** is the vendor's signed statement giving up its lien rights for
 | **Conditional Final** | With the last invoice | All lien rights on the job, once the final payment clears |
 | **Unconditional Final** | After the final payment cleared | All lien rights on the job, no condition left |
 
-The rhythm: **conditional with the invoice, unconditional once paid.** A conditional waiver protects the vendor if the check bounces; the unconditional one is what protects the property. A job is not closed out until the Unconditional Final for every commitment is on file.
+The rhythm: **conditional with the invoice, unconditional once paid.** A conditional waiver protects the vendor if the check bounces; the unconditional one is what protects the property. In California these are the four statutory forms of Civil Code sections 8132 to 8138, and the unconditional ones carry their own warning to the vendor not to sign before the money is actually received. Before a job is closed out, the Unconditional Final for every commitment should be on file; Nexus does not check that for you.
 
 ## Where Waivers Are Kept
 
@@ -48,7 +48,7 @@ On a Construction job, open the **Money** tab, then the commitment in **Commitme
 }
 ```
 
-Each waiver records its **kind**, the day it runs **through**, the **amount**, the day it was received, and the **signed copy** (a PDF or a photo of the page, or paste it with Ctrl+V). The latest waiver shows in the Commitments table's **Lien Waiver** column, so a missing one is visible at a glance. A waiver removed by mistake stays on the record as removed.
+Each waiver records its **kind**, the day it runs **through**, the **amount**, the day it was received, and the **signed copy** (a PDF or a photo of the page, or paste it with Ctrl+V). The latest waiver shows in the Commitments table's **Lien Waiver** column ("Unconditional Progress through 10/31/2026"), and a vendor that has billed with no waiver on file reads **No Waiver**, so a missing one is visible at a glance. A waiver removed by mistake stays on the record as removed.
 
 ## Why Nexus Never Writes the Wording
 
@@ -68,14 +68,14 @@ Anything wrong goes back to the vendor before Accounting pays. A question about 
 
 ## At Greens
 
-The Temecula manager opens SC-002 on the Money tab, checks the steel sub's Conditional Progress waiver (right vendor, $44,000, through 10/31/2026, signed), and adds it with the signed PDF. Accounting pays. Two weeks later the sub sends the Unconditional Progress for the same $44,000, and she adds that too. At close-out, the Lien Waiver column shows Unconditional Final on both commitments before the job is closed.
+The Temecula manager opens SC-002 on the Money tab, checks the steel sub's Conditional Progress waiver (right vendor, $44,000, through 10/31/2026, signed), and adds it with the signed PDF. Accounting pays. Two weeks later the sub sends the Unconditional Progress for the same $44,000, and she adds that too. Before close-out she reads the Lien Waiver column and waits until it shows Unconditional Final on both commitments.
 
 ## Common Mistakes
 
 - **Paying with no conditional waiver** on file.
 - **Never collecting the unconditional** once the payment cleared.
 - **Writing or editing the waiver** instead of attaching the vendor's own form.
-- **Closing a job** before every commitment has its Unconditional Final.
+- **Closing a job** before every commitment has its Unconditional Final, trusting Nexus to catch it.
 
 ## Key Points
 

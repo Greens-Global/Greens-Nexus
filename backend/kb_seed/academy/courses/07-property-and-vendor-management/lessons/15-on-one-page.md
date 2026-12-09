@@ -10,10 +10,12 @@ Print this page or keep it open. It is the course on one screen, for the moment 
 | You need | Go to |
 |---|---|
 | The property, its Needs Attention card | Asset Management > the property > Overview |
-| Preventive schedules | Maintenance > Preventive Maintenance > New Schedule |
+| Preventive schedules | The property's Maintenance > Preventive > New Schedule |
+| A resolved repair into the maintenance record | Maintenance > Needs Action > Add to Maintenance Record |
 | Warranties, inspections, permits, AHJ, utilities, plans | Records (seven collections) |
+| Who changed what on the property | Activity |
 | Who services this property | Records > Vendors |
-| A vendor's papers, and what Greens paid them | Accounting > Records > Vendors > Compliance / Ledger Lines |
+| A vendor's papers, what Greens paid them, their work | Accounting > Records > Vendors > Compliance / Ledger Lines / Work |
 | A job's money, commitments, lien waivers | Construction > the job > Money |
 | Equipment warranties | The item in Item Management |
 | The vendor-visit checklist, the incident report | Fill a Form |
@@ -25,7 +27,7 @@ Print this page or keep it open. It is the course on one screen, for the moment 
 3. **Scope** in writing: where, what, standard, when, excluded.
 4. **Quote and approval**, in writing on the ticket, by the level the amount needs. Never split a job.
 5. **Visit**: papers checked that morning, signed in, no gate code, escorted, the Form filled.
-6. **Inspect** against the scope, test it, photograph it, **Mark Resolved**.
+6. **Inspect** against the scope, test it, photograph it, **Resolve** the ticket and add it to the maintenance record.
 7. **Invoice** matched three ways: ordered (scope and quote, or PO), received (inspection and photo), billed (invoice with the ticket number). Accounting pays; the site never does.
 
 Emergency: safety, approved vendor, ticket from your phone, the manager above you the same day. Skip the quotes, never the record.
@@ -38,11 +40,11 @@ Emergency: safety, approved vendor, ticket from your phone, the manager above yo
 
 ## Vendor Papers
 
-License, certificate of insurance naming Greens as additional insured, workers comp, W-9. **Expiring Soon** may work; **Expired** and **No Insurance On File** may not.
+License, certificate of insurance naming Greens as additional insured, workers comp, W-9. **Expiring Soon** may work; **Expired** and **No Insurance On File** may not. Nexus warns and never blocks: the stop is yours.
 
 ## Lien Waivers
 
-Conditional with the invoice, unconditional once paid; Unconditional Final on every commitment before close-out. Attach the vendor's own signed form; never write one.
+Conditional with the invoice, unconditional once paid; check the Unconditional Final on every commitment before close-out, since Nexus does not check it for you. Attach the vendor's own signed form; never write one.
 
 ## Staff Never
 

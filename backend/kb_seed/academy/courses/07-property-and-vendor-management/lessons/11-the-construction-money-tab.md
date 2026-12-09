@@ -8,11 +8,11 @@ The Temecula canopy job is halfway done, and the regional manager asks one quest
 
 ## Who Sees It
 
-Money on a Construction job is shown only to the job's own managers and to Manager-tier people in the job's company. Crews never see it, and change order and contract dollars follow the same rule everywhere, including the weekly report and its PDFs. If you cannot see the Money tab on a job, that is the rule working, not a fault.
+Money on a Construction job opens for a person of Manager tier or above who is one of the job's own managers, or a manager in the job's company, **and** who has Accounting access that takes in the entity the job books to. Crews never see it, and change order and contract dollars follow the job's cost rule everywhere, including the weekly report and its PDFs. When the tab is closed to you it says why ("Money needs Accounting access", "This job books to an entity outside your accounting access"); that is the rule working, not a fault. Ask the manager above you whether you should have that access.
 
 ## Where the Figures Come From
 
-Nobody types money into Nexus. Each job carries an Intacct **Entity** (where it books) and a **Project-Job** code. Actual cost is what Intacct has posted to that Project-Job; Billed to Date on a commitment is read from the same books. A figure that is posted opens its ledger lines when you click it; a figure that is worked out (Remaining, a variance, a share) does not.
+Nobody types money into Nexus. Each job carries an Intacct **Entity** (where it books) and a **Project-Job** code, mapped on Edit Job; until it is mapped, the tab shows only what is kept in Nexus. Actual cost is what Intacct has posted to that Project-Job; Billed to Date on a commitment is read from the same books. A figure that is posted opens its ledger lines when you click it; a figure that is worked out (Remaining, a variance, a share) does not.
 
 ## The Figures
 
@@ -30,11 +30,11 @@ Nobody types money into Nexus. Each job carries an Intacct **Entity** (where it 
       { "label": "Actual to Date", "value": "$96,250", "n": 1 },
       { "label": "Pending Changes", "value": "$6,800" },
       { "label": "Forecast at Completion", "value": "$186,800", "n": 2 },
-      { "label": "Variance", "value": "-$6,800" }
+      { "label": "Variance", "value": "-$6,800", "tone": "bad" }
     ] },
     { "kind": "table", "title": "Commitments", "columns": ["Vendor", "Amount", "Billed to Date", "Lien Waiver"], "rows": [
-      ["Summit Steel", "$118,000", "$74,000", "Unconditional Progress"],
-      ["Valley Electric", "$34,400", "$12,000", "None received yet"]
+      ["Summit Steel", "$118,000", "$74,000", "Unconditional Progress through 10/31/2026"],
+      ["Valley Electric", "$34,400", "$12,000", "No Waiver"]
     ], "n": 3 }
   ],
   "callouts": [
@@ -47,7 +47,7 @@ Nobody types money into Nexus. Each job carries an Intacct **Entity** (where it 
 
 | Figure | What it means |
 |---|---|
-| **Budget** | The job's contract value plus approved changes, set on Edit Job |
+| **Budget** | The job's contract value set on Edit Job, or its budget lines, plus approved changes |
 | **Requested, Not Yet Billed** | Reimbursements on the job that were approved but have not reached the books yet |
 | **Committed** | The live subcontracts and purchase orders |
 | **Actual to Date** | What Intacct has posted to the job |
@@ -58,7 +58,7 @@ Nobody types money into Nexus. Each job carries an Intacct **Entity** (where it 
 
 ## Commitments
 
-A **commitment** is a subcontract or purchase order with one Intacct vendor on the job. The Commitments table shows each one's **Number**, **Vendor**, **Scope**, **Amount**, **Billed to Date** (read from the books, never typed), **Remaining**, **Retainage Held** and **Lien Waiver** (see the lesson Lien Waivers). Three rules:
+A **commitment** is a subcontract or purchase order with one Intacct vendor on the job. The Commitments table shows each one's **Number**, **Vendor**, **Cost Code**, **Scope**, **Amount**, **Billed to Date** (read from the books, never typed), **Remaining**, **Retainage Held** and **Lien Waiver** (see the lesson Lien Waivers). Three rules:
 
 - **A new amount needs a reason**, kept with the before and after.
 - **Nothing is deleted.** A commitment that ends is **Void**, and stays on the record.
@@ -84,7 +84,7 @@ The Money tab shows Actual to Date $96,250, with $66,400 of the commitments not 
 
 ## Key Points
 
-- Money shows only to the job's managers and Manager-tier people in its company; crews never see it.
+- Money opens for the job's managers and managers in its company who also have Accounting access to its entity; crews never see it.
 - Every figure is read from Intacct by the job's Project-Job code; posted figures drill to their lines.
 - Forecast at Completion against Budget is the headline; Pending Changes are the early warning.
 - Commitments are one per vendor, changed with a reason, voided, never deleted.

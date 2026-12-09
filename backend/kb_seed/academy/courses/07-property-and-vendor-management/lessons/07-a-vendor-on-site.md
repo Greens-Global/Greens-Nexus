@@ -8,7 +8,7 @@ Thursday, 7:55 AM. The gate vendor's truck is at the keypad, and the driver asks
 
 ## The Morning of the Visit
 
-Open the vendor's record in Accounting > Records > Vendors and read the **Compliance** tab the morning of the visit, not the week before. **Expiring Soon** may work. **Expired** or **No Insurance On File** does not unload, however small the job (see the lesson Vendors: Who Does What and How to Qualify Them). Then clear what the vendor needs: the row emptied (the tenant moves a vehicle, never staff), the escort named, the lane to close.
+Open the vendor's record in Accounting > Records > Vendors and read the **Compliance** tab the morning of the visit, not the week before. **Expiring Soon** may work. **Expired** or **No Insurance On File** does not unload, however small the job (see the lesson Vendors: Who Does What and How to Qualify Them). No Accounting access? The same state shows as a papers line wherever you pick the vendor, such as the property's Records > Vendors row; if you cannot see it at all, ask the manager above you before the truck unloads. Then clear what the vendor needs: the row emptied (the tenant moves a vehicle, never staff), the escort named, the lane to close.
 
 ## The Rules on the Property
 

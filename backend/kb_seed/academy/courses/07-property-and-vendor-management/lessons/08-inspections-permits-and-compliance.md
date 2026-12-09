@@ -4,7 +4,7 @@ summary: The authorities that inspect a storage site, the fire protection cycle,
 teaches: Asset Management
 ---
 
-County Fire's inspector is at Escondido's gate at 9:00 AM with last year's list. If every tag, test report and permit is in Records with its date, the next hour is a walk. If they are in an email thread, it is a scramble, and an inspector who sees a scramble starts looking harder.
+The fire inspector is at Escondido's gate at 9:00 AM with last year's list. If every tag, test report and permit is in Records with its date, the next hour is a walk. If they are in an email thread, it is a scramble, and an inspector who sees a scramble starts looking harder.
 
 ## Who Inspects a Storage Site
 
@@ -14,7 +14,7 @@ An **AHJ** (authority having jurisdiction) is any agency with the right to inspe
 |---|---|
 | **Fire authority** | Extinguishers tagged, sprinklers and alarms tested, fire lanes and hydrants clear, address visible, Knox box current, no hazardous storage |
 | **Building and planning** (city or county) | Permits for structural, electrical, plumbing and mechanical work; signs and fences to code |
-| **State and county programs** | Elevator certificate, backflow test, stormwater |
+| **Other agencies** (state, county, the water supplier) | An elevator's permit to operate, the yearly backflow test, stormwater |
 | **The insurer** | Roofs, electrical, fire protection, housekeeping; recommendations with deadlines |
 
 Each one is a record in Records > **AHJ**: who they are, their contact, the last visit and the next.
@@ -27,11 +27,13 @@ Each one is a record in Records > **AHJ**: who they are, their contact, the last
   "title": "A Year of Fire Protection",
   "items": [
     { "at": "Monthly", "label": "Extinguisher visual check", "note": "in place, charged, tag initialed, nothing in front of it" },
-    { "at": "Quarterly", "label": "Sprinkler and alarm visual", "note": "gauges, valves open, panel clear" },
+    { "at": "Weekly to quarterly", "label": "Sprinkler and alarm checks", "note": "gauges, valves open, panel clear; the vendor's checklist sets each interval" },
     { "at": "Yearly", "label": "Extinguisher service, sprinkler, alarm and backflow tests", "note": "by the vendor; reports filed" },
-    { "at": "Yearly", "label": "The fire authority's inspection", "note": "fix every item by its date" },
+    { "at": "Every five years", "label": "The sprinkler five-year service", "note": "inside the pipes; extinguishers have their own longer tests" },
+    { "at": "When it comes", "label": "The fire authority's inspection", "note": "often yearly; fix every item by its date" },
     { "at": "Always", "label": "Lanes, hydrants, address, Knox box", "note": "clear, visible, current" }
-  ]
+  ],
+  "caption": "The intervals follow the fire codes (NFPA 10, 25 and 72) as your fire authority adopts them. The vendor's report lists exactly what was due; file it."
 }
 ```
 
@@ -67,14 +69,14 @@ Three rules:
   "device": "computer",
   "module": "Asset Management",
   "sub": "Portfolio",
-  "tabs": ["Overview", "Maintenance", "Records", "Timeline"],
+  "tabs": ["Overview", "Maintenance", "Records", "Activity"],
   "tab": "Records",
   "parts": [
-    { "kind": "text", "text": "Warranties · Inspections · Plans & Docs · Utilities · AHJ · Vendors · Permits", "n": 1 },
-    { "kind": "table", "title": "Inspections", "columns": ["Inspection", "Last", "Next", "Result"], "rows": [
-      ["Extinguisher service", "11/20/2025", "11/30/2026", "Pass"],
-      ["Sprinkler and alarm test", "09/14/2026", "09/14/2027", "Pass"],
-      ["Fire authority annual", "10/07/2026", "10/07/2027", "3 items, closed"]
+    { "kind": "text", "text": "Plans & Docs · Warranties · Inspections · Utilities · AHJ · Vendors · Permits", "n": 1 },
+    { "kind": "table", "title": "Inspections", "columns": ["Inspection", "Vendor", "Last Done", "Next Due", "Status"], "rows": [
+      ["Extinguisher service", "Coast Fire Protection", "11/20/2025", "12/20/2026", "Due in 11 days"],
+      ["Sprinkler and alarm test", "Coast Fire Protection", "09/14/2026", "09/14/2027", "Current"],
+      ["Fire authority annual", "The fire authority", "10/07/2026", "10/07/2027", "Current"]
     ], "n": 2 }
   ],
   "callouts": [
@@ -84,7 +86,7 @@ Three rules:
 }
 ```
 
-Records holds seven collections: **Warranties**, **Inspections**, **Plans & Docs**, **Utilities**, **AHJ**, **Vendors** and **Permits**. A record with a next date warns the property's Needs Attention card 90 days ahead, so nothing lapses because nobody remembered. Warranties have a lesson of their own (Warranty Claims).
+Records holds seven collections: **Plans & Docs**, **Warranties**, **Inspections**, **Utilities**, **AHJ**, **Vendors** and **Permits**; a collection with nothing in it yet is offered as "Add ..." in the Records menu. A record with a next date warns the property's Needs Attention card 90 days ahead, so nothing lapses because nobody remembered. Warranties have a lesson of their own (Warranty Claims).
 
 ## Preparing for an Inspection
 
@@ -100,7 +102,7 @@ The day of: walk with the inspector, write every item, ask for the written notic
 
 ## At Greens
 
-Escondido's notice lists an extinguisher past its tag, a tenant's trailer in the fire lane, and weeds at a hydrant. The manager raises three tickets that afternoon. The vendor's yearly count was one short, so the schedule note now says 31 units. The tenant moves the trailer; the weeds are cut. All three close with photos within a week, and the notice and closure go in Records.
+Escondido's notice lists an extinguisher past its tag, a tenant's trailer in the fire lane, and weeds at a hydrant. The manager raises three tickets that afternoon. The vendor's yearly service had missed one extinguisher, so the schedule note now lists all 31 by location. The tenant moves the trailer; the weeds are cut. All three close with photos within a week, and the notice and closure go in Records.
 
 ## Common Mistakes
 

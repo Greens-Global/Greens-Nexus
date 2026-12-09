@@ -19,7 +19,7 @@ Why it matters: a manager who patches a failing roof again and again is spending
 
 ## The Maintenance Budget
 
-Each property is an **entity** in Intacct, so its actual costs are read from the books by that entity, by vendor and account. A budget is built once a year from three sources:
+Each property's books are kept in an Intacct **entity** (its entity code is on the property in Asset Management; where two properties share one entity, ask Accounting how their costs are split), so its actual costs are read from the books by that entity, by vendor and account. A budget is built once a year from three sources:
 
 | Source | What it gives |
 |---|---|
@@ -47,7 +47,7 @@ Every system has a life, and the money to replace it is set aside over that life
 | Gate operator | Years; cycles count more than years | Dirt, a dry chain, no service |
 | HVAC | A decade or two | Dirty filters, blocked condensate |
 
-"The Building C roof is in its third decade and had four leak tickets this year" gets funded. "The roof is old" waits. The age is in the warranty record and the history is in the Timeline.
+"The Building C roof is in its third decade and had four leak tickets this year" gets funded. "The roof is old" waits. The age is in the warranty and the Plans & Docs records, and the history is on the Maintenance tab.
 
 ## A Capital Project at Greens
 
@@ -72,7 +72,7 @@ The site manager builds the case, keeps the site running around the work, inspec
 
 ## At Greens
 
-The Murrieta manager pulls the property's costs from Accounting by vendor and account, reads the gate tickets in the Timeline (three summer emergencies, one operator), prices four quarterly services at the rate on file plus one corrective visit, and writes the operator itself into the capital case with its age, the emergencies and a replacement quote. The operating line goes down, the capital line goes up with a reason, and leadership funds the operator for spring.
+The Murrieta manager pulls the property's costs from Accounting by vendor and account, reads the gate tickets on the property's Maintenance tab (three summer emergencies, one operator), prices four quarterly services at the rate on file plus one corrective visit, and writes the operator itself into the capital case with its age, the emergencies and a replacement quote. The operating line goes down, the capital line goes up with a reason, and leadership funds the operator for spring.
 
 ## Common Mistakes
 

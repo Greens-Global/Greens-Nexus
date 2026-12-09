@@ -59,30 +59,31 @@ When in doubt, ask up. A manager who asks about a large repair is doing the job;
   "device": "computer",
   "module": "Asset Management",
   "sub": "Portfolio",
-  "tabs": ["Overview", "Maintenance", "Records", "Timeline"],
+  "tabs": ["Overview", "Maintenance", "Records", "Activity"],
   "tab": "Overview",
   "parts": [
     { "kind": "text", "title": "Greens Storage Temecula", "text": "Property · Company: Greens Global" },
-    { "kind": "card", "title": "Needs Attention", "rows": [{ "label": "Gate operator service", "value": "Overdue", "tone": "bad" }, { "label": "Fire extinguisher inspection", "value": "due 11/30/2026", "tone": "warn" }, { "label": "Gate vendor COI", "value": "expires 12/14/2026", "tone": "warn" }], "n": 1 }
+    { "kind": "card", "title": "Needs Attention", "rows": [{ "label": "Gate operator, next service due", "value": "12 days overdue", "tone": "bad" }, { "label": "Fire extinguisher inspection", "value": "due 11/30/2026", "tone": "warn" }, { "label": "Gate vendor COI", "value": "expires 12/14/2026", "tone": "warn" }], "n": 1 }
   ],
   "callouts": [
-    { "n": 1, "text": "Overdue preventive tickets and records expiring within 90 days land here." }
+    { "n": 1, "text": "Every dated record that is overdue or due within 90 days lands here: services, inspections, warranties, vendor certificates, permits." }
   ]
 }
 ```
 
-**Asset Management** holds the property on four tabs:
+**Asset Management** holds the property on these tabs:
 
 | Tab | What it holds |
 |---|---|
-| **Overview** | Details, company, Egnyte folder, the map point, and the **Needs Attention** card |
-| **Maintenance** | Preventive Maintenance schedules, the maintenance records, the open tickets on the property |
-| **Records** | Seven collections: Warranties, Inspections, Plans & Docs, Utilities, AHJ, Vendors, Permits |
-| **Timeline** | Everything that happened, in order, with who did it |
+| **Overview** | **Needs Attention** first, then the details, company, Egnyte folder, the map point and what the property is connected to |
+| **Maintenance** | The maintenance log, the open and closed tickets on the property, and **Preventive**, where the schedules live |
+| **Records** | Seven collections: Plans & Docs, Warranties, Inspections, Utilities, AHJ, Vendors, Permits |
+| **Timeline** | A development timeline, by phase; it shows only on a property that has one |
+| **Activity** | Every change to the property, in order, with who made it |
 
 Two rules make the rest of this course work:
 
-- **Tickets are the work orders.** There is no second maintenance queue. A problem becomes a ticket (from Help Center, from a site tag's **Report a Problem**, or filed by a preventive schedule), the ticket is worked, and closing it writes the maintenance record.
+- **Tickets are the work orders.** There is no second maintenance queue. A problem becomes a ticket (from Help Center, from a site tag's **Report a Problem**, or filed by a preventive schedule), the ticket is worked and resolved, and it becomes the maintenance record: a preventive ticket writes its own as it closes, and any other waits under Maintenance, **Needs Action**, until someone adds it with **Add to Maintenance Record**.
 - **Two vendor lists, two jobs.** The property's Records > Vendors is its own list of who services it, with contacts and insurance dates. The vendor Accounting PAYS is the Intacct vendor record under Accounting > Records > Vendors (see the lesson Vendors: Who Does What and How to Qualify Them). Nobody keys money into Nexus; what a vendor was paid is read from the books.
 
 > [!NOTE]
@@ -90,7 +91,7 @@ Two rules make the rest of this course work:
 
 ## At Greens
 
-On her first week at Temecula, Priya reads the Overview. Two open tickets about the same gate, an overdue gate service on Needs Attention, and the gate vendor's insurance certificate expiring in five weeks. She does not touch the gate. She calls the approved gate vendor, asks for the renewed certificate, books the overdue service and both gate tickets into one visit, and writes the plan in the ticket. Four jobs, one morning.
+On her first week at Temecula, Priya reads the property. Needs Attention shows an overdue gate service and the gate vendor's insurance certificate expiring in five weeks; Maintenance shows two open tickets about the same gate. She does not touch the gate. She calls the approved gate vendor, asks for the renewed certificate, books the overdue service and both gate tickets into one visit, and writes the plan in the ticket. Four jobs, one morning.
 
 ## Common Mistakes
 
@@ -104,4 +105,4 @@ On her first week at Temecula, Priya reads the Overview. Two open tickets about 
 - A storage site sells dry, secure, reachable space; the building is the product.
 - Four jobs: protect the asset, keep it rentable, control the cost, keep the record.
 - The owner sets the capital plan, budget, approved vendors and claims; the manager runs the site inside them and asks up.
-- Asset Management holds the property (Overview, Maintenance, Records, Timeline); tickets are the work orders.
+- Asset Management holds the property (Overview, Maintenance, Records, Activity); tickets are the work orders.

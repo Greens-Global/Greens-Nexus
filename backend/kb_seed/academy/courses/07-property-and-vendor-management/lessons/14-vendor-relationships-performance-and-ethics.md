@@ -20,7 +20,7 @@ Read every contract once a year against what it delivered: the visits that happe
 
 ## A Four-Part Scorecard
 
-Twice a year, for each vendor the site uses more than a few times, read their tickets in the property's Timeline and answer four questions:
+Twice a year, for each vendor the site uses more than a few times, read their tickets (the property's Maintenance tab, or the vendor's **Work** tab in Accounting > Records > Vendors, which lists its tickets, jobs and properties) and answer four questions:
 
 | Score | The question | Where the answer is |
 |---|---|---|
@@ -29,7 +29,7 @@ Twice a year, for each vendor the site uses more than a few times, read their ti
 | **Price** | Was the invoice the quote? | Changes explained before, not after |
 | **Papers** | Were they current every visit? | The Compliance tab |
 
-Write the answers in a note on the vendor's record. A weak score on one thing gets written feedback and a chance; a weak score on papers or price twice means replacement.
+Write the answers in the Notes of the vendor's row in the property's Records > Vendors. A weak score on one thing gets written feedback and a chance; a weak score on papers or price twice means replacement.
 
 ## Sharing Vendors Across Sites
 

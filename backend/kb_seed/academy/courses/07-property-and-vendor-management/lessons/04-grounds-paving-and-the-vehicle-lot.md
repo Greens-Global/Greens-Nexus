@@ -3,7 +3,7 @@ title: Grounds, Paving and the Vehicle Lot
 summary: The outdoor property - the asphalt cycle, gravel and grading, drainage, canopies, bollards and signs, landscaping and pest control - and what a vehicle lot adds to the maintenance list.
 ---
 
-At Murrieta a tenant backs a fifth wheel into the end post of the angled row. Nobody is hurt, but he came in from the wrong end because the lane arrow had faded to nothing. The post is a ticket today; the arrow is the lesson. On a vehicle site the lot is most of the product, and it wears out like a building lying down.
+At Murrieta a tenant backs a fifth wheel into the sign post at the end of a pull-through row. Nobody is hurt, but he came in from the wrong end because the lane arrow had faded to nothing. The post is a ticket today; the arrow is the lesson. On a vehicle site the lot is most of the product, and it wears out like a building lying down.
 
 ## Asphalt and Its Cycle
 
@@ -58,7 +58,7 @@ Where a site has covered rows (Temecula does), every row has three wear points:
 
 **Bollards** stand at row ends, building corners and keypads. A bent bollard did its job; it is **replaced, not straightened**, because a straightened post has lost its strength. A loose wheel stop is a trip hazard and a ticket.
 
-**Signs** are the lot's rules in the open: hours, space numbers, row letters, lane arrows, fire lane curbs, clear heights, speed. A faded arrow on an angled row is the most expensive sign on the lot, because the next rig comes in the wrong way.
+**Signs** are the lot's rules in the open: hours, space numbers, row letters, lane arrows, fire lane curbs, clear heights, speed. A faded arrow on a pull-through row is the most expensive sign on the lot, because the next rig comes in the wrong way.
 
 ## Landscaping, Weeds and Pests
 
@@ -69,7 +69,7 @@ Where a site has covered rows (Temecula does), every row has three wear points:
 
 ## At Greens
 
-After the Murrieta incident is reported, the manager does the property work: a ticket for the bent post, a ticket for the lane arrows on every angled row, and a look at the striping history, which shows the lot was last striped three years ago. She asks for a striping quote to go with the sealcoat the budget already planned for spring.
+After the Murrieta incident is reported, the manager does the property work: a ticket for the bent post, a ticket for the lane arrows on every pull-through row, and a look at the striping history, which shows the lot was last striped three years ago. She asks for a striping quote to go with the sealcoat the budget already planned for spring.
 
 ## Common Mistakes
 

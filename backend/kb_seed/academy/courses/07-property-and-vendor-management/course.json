@@ -57,17 +57,17 @@
         },
         {
           "type": "single",
-          "q": "The Overview of your property shows the gate service as Overdue. Which card are you reading?",
+          "q": "The gate vendor's insurance certificate on the property's Records > Vendors expires in 20 days. Where does it show up on its own, before anyone goes looking?",
           "options": [
-            "Critical Items",
-            "Open Tickets",
-            "Needs Attention",
-            "Records Expiring in 90 Days"
+            "On the Needs Attention card at the top of the property's Overview",
+            "Nowhere; someone must open Records every month",
+            "As a ticket filed by a preventive schedule",
+            "In the Activity tab, once it has expired"
           ],
           "answer": [
-            2
+            0
           ],
-          "explanation": "The asset Overview card is Needs Attention: overdue preventive tickets and records coming due. Critical Items is the older name; the other two are not cards on the Overview.",
+          "explanation": "Every dated record warns Needs Attention when it is overdue or due within 90 days, so a certificate, warranty or inspection does not lapse because nobody remembered. Preventive schedules file tickets for work, not for papers.",
           "lesson": "01-property-management-at-a-storage-site.md"
         },
         {
@@ -217,12 +217,12 @@
             "Lets Greens claim on the roofer's policy directly",
             "Proves the roofer's license is current",
             "Covers the roofer's crew if one is hurt",
-            "Proves the roofer's crew is covered if one of them is hurt"
+            "Gives Accounting the tax ID to report the roofer's pay"
           ],
           "answer": [
             0
           ],
-          "explanation": "Additional insured status lets Greens claim on the vendor's policy directly. The license, workers comp and W-9 are the other three papers, each with its own job.",
+          "explanation": "Additional insured status, shown on the certificate and granted by an endorsement on the policy, lets Greens claim on the vendor's policy directly. The license, workers comp and W-9 are the other three papers, each with its own job.",
           "lesson": "05-vendors-who-does-what-and-how-to-qualify-them.md"
         },
         {
@@ -262,12 +262,12 @@
             "Give it, since this vendor is trusted",
             "Staff open the gate; no code given",
             "Give it, then change the code tomorrow",
-            "Give it, then change the code after the vendor has left"
+            "Let the vendor follow the next tenant in"
           ],
           "answer": [
             1
           ],
-          "explanation": "A vendor never gets a gate code. Staff open the gate. A standing code lets a vendor come at 2:00 AM.",
+          "explanation": "A vendor never gets a gate code, and never follows a tenant in. Staff open the gate. A standing code lets a vendor come at 2:00 AM.",
           "lesson": "07-a-vendor-on-site.md"
         },
         {
@@ -277,7 +277,7 @@
             "Silence it before the walk starts",
             "Tell the inspector and call the vendor",
             "Close the sprinkler valve to stop it",
-            "Silence it and call the vendor later"
+            "Ask the inspector to come back tomorrow"
           ],
           "answer": [
             1
@@ -333,15 +333,15 @@
           "type": "single",
           "q": "Where are a property's actual maintenance costs read from for its budget?",
           "options": [
-            "The property's Project-Job code",
-            "Its Intacct entity, by vendor and account",
-            "The property's Project-Job code in Intacct",
-            "The ticket totals in Nexus"
+            "The ticket totals in Nexus",
+            "The Intacct entity that keeps the property's books, by vendor and account",
+            "The Monthly Cost column on the property's Records > Vendors",
+            "The quotes attached to the property's tickets"
           ],
           "answer": [
             1
           ],
-          "explanation": "A property is an entity in Intacct, so its costs are read by entity. Project-Job codes belong to Construction jobs, not properties.",
+          "explanation": "A property's books are kept in an Intacct entity, so its costs are read from the books by entity. Project-Job codes belong to Construction jobs; quotes and monthly costs are what was agreed, not what posted.",
           "lesson": "10-budgets-and-capital-planning.md"
         },
         {
@@ -349,14 +349,14 @@
           "q": "A crew lead on a Construction job asks why he cannot see the Money tab. What is the answer?",
           "options": [
             "A fault to report to IT",
-            "Money shows only to the job's managers",
+            "Money is for the job's managers with Accounting access; crews never see it",
             "The job is not mapped to Intacct yet",
-            "It shows only after IT grants access"
+            "Crew leads see it once the job's first invoice posts"
           ],
           "answer": [
             1
           ],
-          "explanation": "Money is shown to the job's own managers and Manager-tier people in the job's company. Crews never see it; that is the rule working.",
+          "explanation": "Money opens for Manager tier and above who manage the job or manage in its company, and who have Accounting access to the job's entity. Crews never see it; that is the rule working.",
           "lesson": "11-the-construction-money-tab.md"
         },
         {
@@ -536,13 +536,13 @@
         "options": [
           "Tighten it with the right tool",
           "Report it; the spring is the door vendor's",
-          "Tighten it carefully if you have the right tool for it",
+          "Wedge a board under it until the vendor comes",
           "Ask the tenant to hold it"
         ],
         "answer": [
           1
         ],
-        "explanation": "A spring under tension can break a wrist or worse. It is the door vendor's alone; report it and mark the unit if it cannot be secured.",
+        "explanation": "A spring under tension can break a wrist or worse. It is the door vendor's alone; report it and mark the unit if it cannot be secured. A wedged door is still a door with a failing spring.",
         "lesson": "03-building-systems-and-what-fails.md"
       },
       {
@@ -582,7 +582,7 @@
           "A ladder and a phone camera",
           "Ask the roofing vendor to photograph it",
           "Climb the roof from the inside stairs",
-          "Use a ladder, a harness from the shop and a phone camera"
+          "Stand on the roof of a parked RV to look"
         ],
         "answer": [
           1
@@ -660,7 +660,7 @@
         "answer": [
           0
         ],
-        "explanation": "No W-9, no payment: Accounting cannot pay a vendor it cannot report. The other papers matter for working on site.",
+        "explanation": "The W-9 gives Accounting the tax ID it needs to report what it pays on a 1099, so payment waits for it. The other papers matter for working on site.",
         "lesson": "05-vendors-who-does-what-and-how-to-qualify-them.md"
       },
       {
@@ -733,7 +733,7 @@
         "answer": [
           1
         ],
-        "explanation": "Walk the work with the scope in hand, test it, photograph it, then Mark Resolved. If it does not meet the scope, the ticket stays open.",
+        "explanation": "Walk the work with the scope in hand, test it, photograph it, then resolve the ticket. If it does not meet the scope, the ticket stays open.",
         "lesson": "06-getting-the-work-done-from-ticket-to-invoice.md"
       },
       {
@@ -778,7 +778,7 @@
         "answer": [
           1
         ],
-        "explanation": "Waiting for Vendor, with the vendor's name and promised date written in, lets the desk and your manager see where it stands without a call.",
+        "explanation": "Waiting for Vendor, with the vendor's name and promised date written in, lets the desk and your manager see where it stands without a call. Set Comes Back to the day after the visit, so a no-show is noticed.",
         "lesson": "06-getting-the-work-done-from-ticket-to-invoice.md"
       },
       {
@@ -1107,7 +1107,7 @@
       },
       {
         "type": "tf",
-        "q": "A Construction job can be closed out while one commitment still lacks its Unconditional Final waiver.",
+        "q": "Nexus refuses to close out a Construction job while a commitment still lacks its Unconditional Final waiver, so the Lien Waiver column needs no check of your own.",
         "options": [
           "True",
           "False"
@@ -1115,7 +1115,7 @@
         "answer": [
           1
         ],
-        "explanation": "A job is not closed out until every commitment has its Unconditional Final on file.",
+        "explanation": "Nexus does not check it for you. Read the Lien Waiver column before close-out: every commitment should show its Unconditional Final.",
         "lesson": "12-lien-waivers.md"
       },
       {
@@ -1155,7 +1155,7 @@
           "Accept; it saves a claim",
           "Photograph, ticket, tell your manager",
           "Accept, if it is done this week",
-          "Accept, as long as the work is done this week"
+          "Accept, and note it in the ticket afterward"
         ],
         "answer": [
           1
@@ -1230,7 +1230,7 @@
           "The contract has expired",
           "A second gate vendor is qualified",
           "Accounting has deleted the record",
-          "The vendor's contract has run out at the end of the year"
+          "The vendor has agreed to step aside"
         ],
         "answer": [
           1
@@ -1274,13 +1274,13 @@
         "options": [
           "Records > Vendors on the property",
           "Accounting > Records > Vendors > Compliance",
-          "The property's Records > Vendors list, under the vendor's name",
+          "The vendor's last invoice",
           "Item Management"
         ],
         "answer": [
           1
         ],
-        "explanation": "The papers that decide whether a vendor may work are on the Intacct vendor's Compliance tab.",
+        "explanation": "The papers that decide whether a vendor may work are on the Intacct vendor's Compliance tab; the same state shows as a papers line in the vendor picker. The property's Records > Vendors list is who services it.",
         "lesson": "15-on-one-page.md"
       },
       {

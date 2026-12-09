@@ -4,7 +4,7 @@ summary: The four risks a storage property carries and the insurance behind each
 teaches: Forms, Tickets
 ---
 
-7:00 AM after a winter storm at Fairfield. Panels are off Building A's roof, one is lying on a tenant's travel trailer, and rain is still coming. The roofer can be there by nine and offers to replace the panels today. The order you do things in this morning decides whether the claim is paid.
+7:00 AM after a winter storm at Escondido. Panels are off the roof of a storage building, one is lying on a tenant's travel trailer in the vehicle lot, and rain is still coming. The roofer can be there by nine and offers to replace the panels today. The order you do things in this morning decides whether the claim is paid.
 
 ## The Risks and the Insurance
 

@@ -32,16 +32,17 @@ The daily walk is the building's sensor. What matters is that nothing you see st
   "device": "computer",
   "module": "Asset Management",
   "sub": "Portfolio",
-  "tabs": ["Overview", "Maintenance", "Records", "Timeline"],
+  "tabs": ["Overview", "Maintenance", "Records", "Activity"],
   "tab": "Maintenance",
-  "actions": [{ "label": "New Schedule", "primary": true }],
   "parts": [
-    { "kind": "table", "title": "Preventive Maintenance", "columns": ["Schedule", "Kind", "Next Due"], "rows": [
+    { "kind": "text", "text": "Log · Open Tickets · Closed Tickets · Needs Action · Preventive" },
+    { "kind": "card", "title": "Preventive", "note": "1 preventive ticket open · 1 overdue", "buttons": ["Print Tags", { "label": "New Schedule", "primary": true }] },
+    { "kind": "table", "title": "Schedules", "columns": ["Schedule", "Kind", "Next Due"], "rows": [
       ["Gate operator service", "Fixed Dates", "10/26/2026"],
       ["Door lubrication, rows A to D", "After Each Completion", "01/12/2027"],
       ["Skid steer service", "By Meter", "at 1,250 h"]
     ], "n": 1 },
-    { "kind": "list", "items": [{ "label": "Gate operator service (preventive)", "note": "due 10/26/2026", "badge": "Overdue", "tone": "bad", "n": 2 }] }
+    { "kind": "list", "items": [{ "label": "Gate operator service (preventive ticket)", "note": "due 10/26/2026, overdue", "n": 2 }] }
   ],
   "callouts": [
     { "n": 1, "text": "The kind decides what next due means." },
@@ -50,7 +51,7 @@ The daily walk is the building's sensor. What matters is that nothing you see st
 }
 ```
 
-A schedule is set on the property under **Maintenance**, **Preventive Maintenance**, with **New Schedule**. You pick one of three kinds:
+A schedule is set on the property under **Maintenance**, **Preventive**, with **New Schedule**. **Print Tags** on the same line prints the site tags people scan to Report a Problem. You pick one of three kinds:
 
 | Kind | Next due is | Use it for |
 |---|---|---|
@@ -65,7 +66,7 @@ How it runs:
 3. The team works it like any ticket. A preventive ticket needs a **photo** to resolve; a resolve without one is refused.
 4. Closing the ticket writes the **maintenance record** and moves the schedule to its next date or reading.
 
-An unworked preventive ticket goes **Overdue** and shows on the property's Needs Attention card. It is the first thing a visiting regional manager looks at.
+An unworked preventive ticket goes **Overdue**: the count shows in red beside **Preventive** on the property's Maintenance tab, and beside the property on the portfolio's own **Maintenance** tab. It is the first thing a visiting regional manager looks at.
 
 ## Building the Preventive Year
 
@@ -90,7 +91,7 @@ Build your site's own year from three sources: the **manufacturer's interval** f
 
 ## At Greens
 
-Fairfield's gate failed three times in a year, twice after hours. The manager reads the three tickets in the Timeline (chain tension, a worn sprocket, a dirty sensor) and sets a Fixed Dates schedule: gate service every three months, assigned to Facilities, with the vendor's checklist in the notes. The next year the gate has one corrective ticket, during office hours, for a keypad.
+Fairfield's gate failed three times in a year, twice after hours. The manager reads the three tickets under Maintenance, **Closed Tickets** (chain tension, a worn sprocket, a dirty sensor) and sets a Fixed Dates schedule: gate service every three months, assigned to Facilities, with the vendor's checklist in the notes. The next year the gate has one corrective ticket, during office hours, for a keypad.
 
 ## Common Mistakes
 
