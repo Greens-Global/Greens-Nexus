@@ -73,6 +73,7 @@ const BusinessIntelligence = lazy(() => import("./views/BusinessIntelligence"));
 const HR                  = lazy(() => import("./views/HR"));
 const Documents           = lazy(() => import("./views/Documents"));
 const InvestorRelations   = lazy(() => import("./views/InvestorRelations"));
+const Underwriting        = lazy(() => import("./views/Underwriting"));
 const Marketing           = lazy(() => import("./views/Marketing"));
 const AdminConsole         = lazy(() => import("./views/AdminConsole"));
 // External Links folded into Dashboard as a tab (Sep 3) - Dashboard.jsx lazy-
@@ -87,6 +88,7 @@ const PublicVerify        = lazy(() => import("./views/PublicVerify"));
 const PublicUnitFinder    = lazy(() => import("./views/PublicUnitFinder"));
 const PublicFindUnit      = lazy(() => import("./views/PublicFindUnit"));   // /find/<token>: one customer's unit + route (Oct 20)
 const PublicOutside       = lazy(() => import("./views/PublicOutside"));    // /outside/<token>: a construction outside link (11/11/2026)
+const ConnectAi           = lazy(() => import("./views/ConnectAi"));        // /connect-ai: Allow an AI app (Claude) to sign in to Nexus (12/07/2026)
 const ExternalActivate    = lazy(() => import("./views/ExternalActivate"));
 const PrivacyPolicy       = lazy(() => import("./views/PrivacyPolicy"));
 const TermsConditions     = lazy(() => import("./views/TermsConditions"));
@@ -148,6 +150,7 @@ const VIEW_MIN_ROLES = {
   'bi':                 'supervisor',
   'accounting':         'supervisor',
   'investor-relations': 'supervisor',
+  'underwriting':       'supervisor',
   'hr':                 'supervisor',
   'documents':          'supervisor',
   'marketing':          'supervisor',
@@ -413,6 +416,7 @@ function ProtectedView({ activeView, activeSub, onSubChange, onNavigate, onBounc
     case "bi":                 return <BusinessIntelligence />;
     case "accounting":         return <Accounting activeSub={activeSub} onSubChange={onSubChange} />;
     case "investor-relations": return <InvestorRelations activeSub={activeSub} onSubChange={onSubChange} />;
+    case "underwriting": return <Underwriting activeSub={activeSub} onSubChange={onSubChange} />;
     case "hr":                 return <HR activeSub={activeSub} onSubChange={onSubChange} />;
     case "documents":          return <Documents activeSub={activeSub} onSubChange={onSubChange} />;
     case "marketing":          return <Marketing activeSub={activeSub} onSubChange={onSubChange} />;
@@ -538,6 +542,7 @@ const DEFAULT_SUBS = {
   hr:                "hr-ms",
   documents:         "documents-files",   // Files opens on Browse Files (Neil, 11/10/2026); a documents-only grant gets its first tab
   "investor-relations": "investor-dashboard",
+  underwriting:      "uw-deals",
   marketing:         "marketing-ads",
   accounting:        "overview",
   shifts:            "shifts",    // Team opens on the group's Shifts; Contact is last (Oct 15 2026)
@@ -673,6 +678,24 @@ export default function App() {
       <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
         <TermsConditions />
       </Suspense>
+    );
+  }
+  // Allow an AI app to sign in to Nexus (/connect-ai?req=..., 12/07/2026,
+  // routers/nexus_mcp_oauth.py). Signed in, but on its own - not the app
+  // shell: the person came from Claude's Connect button and goes back there.
+  if (parsePath().view === 'connect-ai') {
+    return (
+      <>
+        <AuthedGate>
+          <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
+            <ConnectAi />
+          </Suspense>
+        </AuthedGate>
+        <UnauthedGate>
+          <LoginPage />
+        </UnauthedGate>
+        {!_SKIP_MSAL_GATE && <AuthBusyFallback />}
+      </>
     );
   }
   return <MainApp />;

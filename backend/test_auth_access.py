@@ -52,6 +52,16 @@ KNOWN_PUBLIC = {
     # definition - a single-use 60 s code bound to a PKCE verifier and the
     # preview's origin, the grant checked again.
     "/auth/preview-handoff", "/auth/preview-claim",
+    # Nexus MCP sign-in (12/07/2026, routers/nexus_mcp_oauth.py): OAuth
+    # discovery and registration are public by the MCP spec and store
+    # nothing (the client id is signed); authorize only checks a request and
+    # sends the browser to the app's signed-in Allow page; token takes a
+    # one-use signed code + PKCE verifier, or a rotated refresh token. All off
+    # (404) until NEXUS_MCP=true; register / token / well-known in
+    # SHARED_SOURCE_PREFIXES.
+    "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/nexus-mcp/mcp",
+    "/.well-known/oauth-authorization-server",
+    "/nexus-mcp/oauth/register", "/nexus-mcp/oauth/authorize", "/nexus-mcp/oauth/token",
     "/site-models/public/{pid}",           # customer unit finder (/map/<id>): geometry + unit numbers, never occupancy (routers/site_models.public_view)
     "/unit-map/t/{token}",                 # customer unit map (/find/<token>): HMAC-signed {model, unit}; one unit + geometry, never occupancy (routers/unit_map.py)
     "/unit-map/u",                         # Cubby template link: per-facility HMAC key -> the signed token; same customer view

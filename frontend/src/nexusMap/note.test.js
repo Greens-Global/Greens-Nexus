@@ -91,7 +91,7 @@ describe('the note', () => {
     expect(body).toContain('This pull request touches **Tickets** and **Across Nexus** (3 files).');
     expect(body).toContain('Nothing changes on the map: the same modules, connections and outside systems.');
     expect(body).toContain('(https://feat-tickets-follow-up.greens-nexus-dev.pages.dev/whats-new?tab=map&at=tickets)');
-    expect(body).toMatch(/With this merged: 19 modules, [\d,]+ routes, \d+ kinds of records, \d+ jobs that run by themselves\./);
+    expect(body).toMatch(/With this merged: 20 modules, [\d,]+ routes, \d+ kinds of records, \d+ jobs that run by themselves\./);
   });
   it('lists the changes, one line each', () => {
     const after = copy(real);

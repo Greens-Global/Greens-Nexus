@@ -17,6 +17,12 @@
 # opinionated rules and fails the whole codebase (2200+ findings on ruff 0.16),
 # even though nothing changed. Pinning select keeps the meaningful pyflakes +
 # core-pycodestyle checks and nothing else. (Jul 28)
+# The API runs on Python 3.11 (CI and both Azure deploys). Naming it here makes
+# the lint gate fail syntax that only a newer Python reads - a quote reused
+# inside an f-string compiled on a 3.13 laptop and stopped `import main` in CI
+# (12/09/2026).
+target-version = "py311"
+
 [lint]
 select = ["E4", "E7", "E9", "F"]
 ignore = [

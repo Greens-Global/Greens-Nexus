@@ -27,6 +27,7 @@ export const ABOUT = {
   'property-asset': 'Every property, vehicle and machine the company owns, with its records, maintenance and dates.',
   accounting: 'The books, read live from Sage Intacct: reports, ledgers, budgets, loans, leases and the month-end close.',
   'investor-relations': 'Deals, investors, capital calls, distributions and each investor\'s capital account.',
+  underwriting: 'Deals looked at before we buy or build: the model, the market, the phases, the verdict and the package to review.',
   hr: 'Everyone who works here: hiring, onboarding, pay, time off, performance, reviews and exits.',
   marketing: 'How the facilities are found: Google listings, ads, leads and findings.',
   support: 'Help and learning: the Knowledge Base, training courses, guides and known issues.',

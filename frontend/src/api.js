@@ -4125,8 +4125,12 @@ api.getIrFundLegal = (fundId) => req(`/investor-relations/funds/${encodeURICompo
 api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/investors/${encodeURIComponent(investorId)}/entity`, { method: 'PUT', body: JSON.stringify({ code }) });
 // Nexus MCP: the person's own tokens (Profile > Security, docs/Nexus-MCP.md).
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
-api.nexusMcpTokenCreate = (label) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label }) });
+api.nexusMcpTokenCreate = (label, canWrite = false) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label, can_write: canWrite }) });
 api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+// Nexus MCP sign-in (12/07/2026): the Allow page (/connect-ai) and the apps a person connected.
+api.nexusMcpOauthRequest = (reqToken) => req(`/nexus-mcp/oauth/request?req=${encodeURIComponent(reqToken)}`);
+api.nexusMcpOauthApprove = (reqToken, allow, canWrite = false) => req('/nexus-mcp/oauth/approve', { method: 'POST', body: JSON.stringify({ req: reqToken, allow, can_write: canWrite }) });
+api.nexusMcpGrantRevoke = (id) => req(`/nexus-mcp/grants/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
@@ -4270,3 +4274,53 @@ api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURICompon
 // on GitHub with the modules each touches, and Under the Hood for IT.
 api.nexusMapPulls = () => req('/nexus-map/pulls');
 api.nexusMapDetail = () => req('/nexus-map/detail');
+
+// Underwriting (Neil, 12/08/2026 - backend/routers/underwriting.py): deals,
+// their scenarios and the Library. The engine runs in the browser; a scenario
+// save carries the model, the headline it worked out and the rev it was read
+// with (a 409 hands back the server's copy in err.detail.current).
+const _uw = (path = '') => `/underwriting${path}`;
+const _uwSend = (method, path, body) => req(_uw(path), { method, body: JSON.stringify(body || {}) });
+api.uwMe = () => req(_uw('/me'));
+api.uwDeals = () => req(_uw('/deals'));
+api.uwTrash = () => req(_uw('/trash'));
+api.uwDeal = (id) => req(_uw(`/deals/${encodeURIComponent(id)}`));
+api.uwCreateDeal = (data) => _uwSend('POST', '/deals', data);
+api.uwPatchDeal = (id, data) => _uwSend('PATCH', `/deals/${encodeURIComponent(id)}`, data);
+api.uwTrashDeal = (id) => _uwSend('POST', `/deals/${encodeURIComponent(id)}/trash`);
+api.uwRestoreDeal = (id) => _uwSend('POST', `/deals/${encodeURIComponent(id)}/restore`);
+api.uwDeleteDeal = (id) => req(_uw(`/deals/${encodeURIComponent(id)}`), { method: 'DELETE' });
+api.uwAddScenario = (dealId, data) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/scenarios`, data);
+api.uwSaveScenario = (sid, data) => _uwSend('PUT', `/scenarios/${encodeURIComponent(sid)}`, data);
+api.uwMakeBase = (sid) => _uwSend('POST', `/scenarios/${encodeURIComponent(sid)}/base`);
+api.uwDeleteScenario = (sid) => req(_uw(`/scenarios/${encodeURIComponent(sid)}`), { method: 'DELETE' });
+api.uwLibrary = (kind = '') => req(_uw(`/library${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`));
+api.uwAddLibraryItem = (data) => _uwSend('POST', '/library', data);
+api.uwSaveLibraryItem = (id, data) => _uwSend('PUT', `/library/${encodeURIComponent(id)}`, data);
+api.uwDeleteLibraryItem = (id) => req(_uw(`/library/${encodeURIComponent(id)}`), { method: 'DELETE' });
+// The market study (its own rev), competitors Operations already tracks, and the AI helpers (424 until Nexus AI is on).
+api.uwSaveMarket = (dealId, data) => _uwSend('PUT', `/deals/${encodeURIComponent(dealId)}/market`, data);
+api.uwOpsFacilities = () => req(_uw('/ops/facilities'));
+api.uwOpsCompetitors = (facilityId) => req(_uw(`/ops/competitors?facility_id=${encodeURIComponent(facilityId)}`));
+const _uwAi = (path, body) => req(_uw(`/ai/${path}`), { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
+api.uwAiMemo = (facts) => _uwAi('memo', { facts });
+api.uwAiCompetitors = (text) => _uwAi('competitors', { text });
+api.uwAiOffering = (text) => _uwAi('offering', { text });
+// Packages received and what was read out of them (12/09/2026, routers/underwriting_packages.py).
+// A reading is a draft: filing one changes nothing in a deal.
+api.uwPackages = (dealId = '') => req(_uw(`/packages${dealId ? `?deal_id=${encodeURIComponent(dealId)}` : ''}`));
+api.uwAddPackage = (data) => _uwSend('POST', '/packages', data);
+api.uwPatchPackage = (id, data) => _uwSend('PATCH', `/packages/${encodeURIComponent(id)}`, data);
+api.uwAddPackageFiles = (id, files) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/files`, { files });
+api.uwRemovePackage = (id) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/remove`);
+api.uwRestorePackage = (id) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/restore`);
+api.uwAddReading = (packageId, source, data) => _uwSend('POST', `/packages/${encodeURIComponent(packageId)}/readings`, { source, data });
+api.uwDecideReading = (id, status, kept = {}) => _uwSend('POST', `/readings/${encodeURIComponent(id)}/decide`, { status, kept });
+api.uwAiReading = (text, files) => _uwAi('reading', { text, files });
+// One of our own facilities (12/09/2026, routers/underwriting_own.py): Operations' unit mix and rents as a draft reading.
+api.uwOwnFacilities = () => req(_uw('/ops/own'));
+api.uwOwnFacility = (facilityId) => req(_uw(`/ops/own/${encodeURIComponent(facilityId)}`));
+api.uwOwnReading = (facilityId, dealId) => _uwSend('POST', `/ops/own/${encodeURIComponent(facilityId)}/reading`, { dealId });
+// Twelve months from our own books (12/09/2026, routers/underwriting_books.py): Accounting grant and entity access; a draft reading.
+api.uwDealBooks = (dealId) => req(_uw(`/deals/${encodeURIComponent(dealId)}/books`));
+api.uwBooksReading = (dealId) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/books/reading`);

@@ -2056,6 +2056,144 @@ export const DOCS = [
     tips: [],
   },
   {
+    id: 'underwriting', name: 'Underwriting', group: 'Modules', icon: 'Calculator', view: 'underwriting',
+    tagline: 'Deal analysis for storage and everything a storage property can earn, with phase planning and a package to review.',
+    where: 'Left menu > Underwriting',
+    access: 'Supervisors and above with the Underwriting grant. Administrators need no grant.',
+    purpose: 'Underwriting is where a purchase, a new build or a change to a property is planned first. Start a deal and it opens as a working model: income, expenses, the market, construction phases, loans and the exit. Every change shows what it does to the return as you type, the deal is checked against our own rules, and the whole analysis downloads as a package.',
+    gains: [
+      'One model for self storage, RV and boat storage, houses, offices, retail, cell towers, billboards and land leases on the same property.',
+      'Phases that start on a month, after another phase, or when the property fills to a level.',
+      'A verdict against our own rules, and the highest price at which the deal still passes.',
+      'Competitors and their rates tracked survey by survey, compared with the rates in the model.',
+      'Charts on every tab - rent to net operating income, who pays and where the money goes, debt coverage, what moves the answer most - and the same charts in the package.',
+      'A Library of playbooks, unit mixes, budgets, capital stacks, rules and competitor sets to start the next deal from.',
+    ],
+    walkthroughs: [
+      {
+        title: 'Start a Deal',
+        steps: [
+          'Open Underwriting and click New.',
+          'Name the deal, type the price and pick the state, the kind of deal and what to start from.',
+          'Click Start Deal. It opens on Summary as a working model with placeholder numbers.',
+          'Replace the numbers on Income, Expenses, Build and Capital with the real ones. The results on the right follow as you type.',
+        ],
+      },
+      {
+        title: 'Start From One of Our Own Facilities',
+        steps: [
+          'Open Underwriting, click New and pick From One of Our Facilities. It is offered when you have facilities in Operations.',
+          'Pick the facility. New Deal opens with its name and place filled in. Click Start Deal.',
+          'Open the Received tab. The facility\'s unit types, counts and rents from Operations wait there as a draft - never a tenant\'s name or a unit number.',
+          'Tick what to keep and click Keep the Ticked Ones. Nothing is ever written back to Operations.',
+          'For a deal that already exists, click the three dots at the top of the deal and pick This Is One of Ours to tie it to its facility or property.',
+        ],
+      },
+      {
+        title: 'Read Twelve Months From the Books',
+        steps: [
+          'Open a deal that is tied to one of our properties and click the Received tab.',
+          'Click Read Twelve Months From the Books. The button shows only when you have Accounting access to that property\'s entity.',
+          'The last twelve whole months come in as a draft: income and operating expenses, one line an account. Depreciation, amortization, interest and income tax are left out and named in a note.',
+          'Tick what to keep and click Keep the Ticked Ones. Nothing is written to Intacct.',
+        ],
+      },
+      {
+        title: 'Read a Package Received',
+        steps: [
+          'Open the deal and click the Received tab. With no deal yet, click New on Deals and pick From a Package Received.',
+          'Click Add a Package and choose what the broker or seller sent - the memorandum, the rent roll, the trailing twelve months. You can also drop the files on the page or press Ctrl+V.',
+          'What Was Read opens: each figure beside what the deal holds now, with the page or cell it came from.',
+          'Tick what to keep and click Keep the Ticked Ones. Undo brings the model back as it was.',
+          'For a scan or a long memorandum, copy the words under Read With Your Own Assistant and give them to your own Claude. What it reads arrives here as a draft for you to go through.',
+        ],
+      },
+      {
+        title: 'Track the Competitors',
+        steps: [
+          'Open the deal and click the Market tab.',
+          'Click Add a Competitor, or Bring In to take them from Operations or a saved set.',
+          'Open a competitor and click Record Today\'s Rates each time you survey it. Earlier surveys are kept.',
+          'Read Rates Against the Market. Set Our Street Rates puts the competitors\' average on the matching unit types.',
+        ],
+      },
+      {
+        title: 'Check the Price Against Comparable Sales',
+        steps: [
+          'Open the deal and click the Market tab.',
+          'Under Comparable Sales, click Add a Sale and enter the property, the day it sold, the price and the rentable square feet. Add the cap rate when you know it.',
+          'Click More About It on a row for miles away, units, occupancy when sold, year built, buyer, seller and notes.',
+          'Read the sentence above the table: what the sales average a sq ft and as a cap rate, and where our price sits beside them.',
+          'A price well above the sales, or an exit cap rate well under theirs, is listed under To Check beside the results.',
+        ],
+      },
+      {
+        title: 'Keep the Deal\'s Key Dates',
+        steps: [
+          'Open the deal. Key Dates is on the Summary tab.',
+          'Click Add a Date and pick what it is - LOI Sent, Contract Signed, Due Diligence Ends, Deposit Goes Hard, Financing Deadline, Closing - then its day.',
+          'Tick Done when it is behind you. The deal\'s header and its row on Deals say what is next, and a date that passed without being ticked shows in red.',
+          'Dates are a record for the team. Nexus sends no reminder for them.',
+        ],
+      },
+      {
+        title: 'Turn Open Questions Into Tasks',
+        steps: [
+          'Open the deal. Open Questions is on the Summary tab.',
+          'Click Make Tasks. Every question you do not have yet opens as one line in Add Several Tasks, with the deal\'s name on it.',
+          'Pick the project, who it is for and the due date, then add them. The questions are marked Task Made.',
+        ],
+      },
+      {
+        title: 'See When to Sell',
+        steps: [
+          'Open the deal and click the Returns tab.',
+          'When to Sell runs the whole model again for every year we could sell in: the sale price, the yearly return, the multiple and the profit.',
+          'The plan\'s row is in bold. When another year earns more a year, Plan on Year sets the hold to it.',
+        ],
+      },
+      {
+        title: 'Try a Different Strategy',
+        steps: [
+          'Open the deal and click the Scenarios tab.',
+          'Under Try a Strategy, pick one - Build as It Fills, Start a Year Later, No Debt, Downside Case and others.',
+          'It opens as a new scenario. The one you were on is left as it was, and the two are compared side by side.',
+        ],
+      },
+      {
+        title: 'Download the Package',
+        steps: [
+          'Open the deal and click the Package tab.',
+          'Untick any section you do not want.',
+          'Click Download PDF, or Download Excel for the cash flow month by month.',
+        ],
+      },
+    ],
+    features: [
+      { name: 'Deals', desc: 'Every deal with its stage, price and where it stands against the rules. Compare puts deals side by side.' },
+      { name: 'Summary', desc: 'The deal in a few sentences, the purchase, the key dates, what the seller presented beside our own Year 1, the thesis and the open questions, which can be made into tasks.' },
+      { name: 'Received', desc: 'The packages a seller or broker sent, the files kept with the deal, and what was read out of each. Nothing read goes into the deal until you tick it, and the seller\'s figures stay beside ours.' },
+      { name: 'Income and Expenses', desc: 'Unit mixes and leases with lease-up and rent growth; operating lines, the management fee and property tax with reassessment on sale.' },
+      { name: 'Market', desc: 'Competitors, their rate surveys over time, what is planned or being built nearby, comparable sales and the trade area. It compares the market with the rates in the model, counts the storage the area has a person and sets our price a sq ft beside what nearby properties sold for.' },
+      { name: 'Build', desc: 'Phases with their budgets, when each starts and how long it takes.' },
+      { name: 'Capital', desc: 'Acquisition, construction and refinance loans, the exit, and the equity split with its waterfall.' },
+      { name: 'Returns', desc: 'Cash flow by year, what every year of holding earns, the price that reaches a target, sensitivity tables and what moves the result most.' },
+      { name: 'Logic', desc: 'The rules a deal must pass, our own named numbers, and our own figures written as formulas.' },
+      { name: 'Scenarios', desc: 'Several versions of the same deal, and ready-made strategies to try.' },
+      { name: 'Package', desc: 'The whole analysis as a PDF and an Excel file. Packages Received says what came in, prints the seller\'s lines as printed and shows where every kept figure came from.' },
+      { name: 'One of Ours', desc: 'A deal about a property we already run links to it in Asset Management and Operations, and the property\'s own page lists the deals about it. Deals are found from the search at the top of any screen.' },
+      { name: 'Library', desc: 'Saved playbooks, unit mixes, other income, expenses, build budgets, capital stacks, rules, logic and competitor sets. One playbook can be the default new deals start from.' },
+      { name: 'AI Helpers', desc: 'Drafting the thesis, reading competitors from pasted text and filling a new deal from an offering memorandum are built and switched off. They turn on with Nexus AI, and each one only ever hands back a draft for a person to check.' },
+    ],
+    tips: [
+      'A Viewer can change any number to see what it does. Nothing a Viewer changes is saved.',
+      'The market study belongs to the deal, so every scenario reads the same competitors.',
+      'Spreadsheets and PDFs with real text are read by rules, with no AI. A scan is read by your own assistant.',
+      'A rule can test the market too: Our Rents vs. Competitors, Storage Sq Ft per Person, Competitor Occupancy and New Supply Coming are on Logic.',
+      'It is a screening model for our own decisions, not an appraisal or investment advice.',
+    ],
+  },
+  {
     id: 'people', name: 'People', group: 'Modules', icon: 'Users', view: 'hr',
     tagline: 'HR for the company: employee records, hiring, org chart, time and time off, checklists, analytics, exits and performance.',
     where: 'Left menu > People',
