@@ -44,7 +44,7 @@ Fairfield's lot is gravel, as are parts of others. Gravel drains well and needs 
 
 ## Drainage
 
-On the lot, water is the loud enemy. Swales, catch basins, drains and culverts all fill with silt, leaves and trash. Clean them before the rains and after any storm, check culverts at both ends, and watch the low corners of drive-up rows. Standing water the day after rain means a slope or a drain has failed, and that is a ticket. Never let a tenant store anything over a drain or in a swale. A flooded lot is a lot of damaged vehicles with the site's drainage in the middle of the claim.
+On the lot, water is the loud enemy. Swales, catch basins, drains and culverts all fill with silt, leaves and trash. Clean them before the rains and after any storm, check culverts at both ends, and watch the low corners of drive-up rows. Standing water the day after rain means a slope or a drain has failed, and that is a ticket. Never let a tenant store anything over a drain or in a swale. A flooded lot is a lot of damaged vehicles with the site's drainage in the middle of the claim. Slopes, erosion and sandbags have a lesson of their own, next: Water, Erosion and Sandbags.
 
 ## Canopies, Bollards and Signs
 

@@ -18,6 +18,8 @@ const CARD = 'var(--kb-card)';
 const S = { fill: BODY, stroke: INK, strokeWidth: 2.25, strokeLinejoin: 'round', strokeLinecap: 'round' };
 const G = { fill: GLASS, stroke: INK, strokeWidth: 1.75, strokeLinejoin: 'round' };
 const L = { fill: 'none', stroke: INK, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' };
+// a filled bag: sand, soft green
+const B = { fill: GLASS, stroke: INK, strokeWidth: 1.75, strokeLinejoin: 'round' };
 const T = { fill: 'none', stroke: DIM, strokeWidth: 1.5, strokeLinecap: 'round' };
 
 const Ground = ({ y = 96 }) => <line x1="4" y1={y} x2="196" y2={y} stroke={LINE} strokeWidth="2" strokeLinecap="round" />;
@@ -565,6 +567,72 @@ const DRAW = {
       <rect x="104" y="26" width="92" height="5" fill={INK} />
       <rect x="92" y="10" width="16" height="9" rx="2" fill={ACCENT} stroke={INK} strokeWidth="1.5" /><line x1="98" y1="19" x2="98" y2="22" {...L} />
       <Ground />
+    </g>
+  ),
+  // ── water and ground ──────────────────────────────────────────────────
+  // a sandbag wall in section: a pyramid three bags wide at the base for each bag of height, plastic sheeting (accent) on the water side
+  'sandbag-wall': () => (
+    <g>
+      {[62, 72, 82].map((y, i) => <path key={y} d={`M ${8 + i * 4} ${y} q 6 -4 12 0 t 12 0 t 12 0 t 12 0`} fill="none" stroke={DIM} strokeWidth="1.5" strokeLinecap="round" />)}
+      {[[64, 84], [88, 84], [112, 84], [76, 72], [100, 72], [88, 60]].map(([x, y]) => (
+        <g key={`${x}${y}`}>
+          <rect x={x} y={y} width="24" height="12" rx="5" {...B} />
+          <line x1={x + 19} y1={y + 3} x2={x + 19} y2={y + 9} stroke={DIM} strokeWidth="1.25" />
+        </g>
+      ))}
+      <path d="M 44 96 L 64 96 L 64 84 L 76 84 L 76 72 L 88 72 L 88 60 L 104 58" fill="none" stroke={ACCENT} strokeWidth="2.5" strokeLinejoin="round" />
+      <rect x="38" y="88" width="14" height="8" rx="3" {...B} />
+      <Ground />
+    </g>
+  ),
+  // sandbags across a drive-up door: two rows, the joints staggered like brickwork, water (accent) held off the threshold
+  'sandbags-doorway': () => (
+    <g>
+      <path d="M 20 14 L 180 14 L 180 96 L 20 96 Z" {...S} />
+      <rect x="58" y="24" width="84" height="72" fill={CARD} stroke={INK} strokeWidth="1.75" />
+      {[34, 44, 54, 64, 74].map((y) => <line key={y} x1="60" y1={y} x2="140" y2={y} stroke={DIM} strokeWidth="1" />)}
+      {[48, 72, 96, 120, 144].map((x) => <rect key={x} x={x} y="85" width="24" height="11" rx="5" {...B} />)}
+      {[60, 84, 108, 132].map((x) => <rect key={x} x={x} y="75" width="24" height="10" rx="5" {...B} />)}
+      <Ground />
+      {[102, 107].map((y, i) => <path key={y} d={`M ${30 + i * 6} ${y} q 8 -4 16 0 t 16 0 t 16 0 t 16 0 t 16 0 t 16 0 t 16 0 t 16 0`} fill="none" stroke={ACCENT} strokeWidth="1.75" strokeLinecap="round" />)}
+    </g>
+  ),
+  // erosion control on a slope: mulch, fiber rolls staked across the slope (accent), a silt fence at the toe holding back the sediment
+  'erosion-control': () => (
+    <g>
+      <path d="M 4 34 L 40 34 L 150 92 L 196 92" fill="none" stroke={INK} strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" />
+      {[0.12, 0.2, 0.42, 0.5, 0.72, 0.8, 0.9].map((t) => {
+        const x = 40 + 110 * t; const y = 34 + 58 * t;
+        return <line key={t} x1={x - 3} y1={y - 4} x2={x + 3} y2={y - 2} stroke={DIM} strokeWidth="1.5" strokeLinecap="round" />;
+      })}
+      {[0.3, 0.62].map((t) => {
+        const x = 40 + 110 * t; const y = 34 + 58 * t;
+        return (
+          <g key={t}>
+            <line x1={x} y1={y - 12} x2={x} y2={y + 6} {...L} />
+            <circle cx={x - 2} cy={y - 5} r="6" fill={ACCENT} stroke={INK} strokeWidth="1.75" />
+          </g>
+        );
+      })}
+      <path d="M 144 89 Q 154 78 164 76 L 164 92 L 150 92 Z" fill={BODY} stroke={DIM} strokeWidth="1.25" />
+      <path d="M 164 62 L 164 92 L 170 92 L 170 62 Z" fill={DIM} fillOpacity=".35" stroke={INK} strokeWidth="1.25" />
+      <line x1="172" y1="58" x2="172" y2="100" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+      {[[60, 30], [96, 50]].map(([x, y]) => <path key={x} d={`M ${x} ${y} l 8 4 M ${x + 8} ${y + 4} l -4 -1 M ${x + 8} ${y + 4} l -2 -4`} fill="none" stroke={DIM} strokeWidth="1.5" strokeLinecap="round" />)}
+    </g>
+  ),
+  // a storm drain inlet from above: the curb, the grate in the gutter, gravel bags around it to catch silt (a gap left at the curb so a big storm still drains), the water running to it (accent)
+  'storm-inlet': () => (
+    <g>
+      <line x1="4" y1="40" x2="196" y2="40" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+      <line x1="4" y1="50" x2="196" y2="50" stroke={DIM} strokeWidth="1.25" strokeDasharray="6 5" />
+      <rect x="76" y="56" width="48" height="22" rx="2" fill={CARD} stroke={INK} strokeWidth="2" />
+      {[84, 92, 100, 108, 116].map((x) => <line key={x} x1={x} y1="59" x2={x} y2="75" stroke={INK} strokeWidth="2" />)}
+      {[[50, 54], [50, 68], [126, 54], [126, 68], [54, 84], [78, 84], [102, 84], [126, 84]].map(([x, y]) => (
+        <rect key={`${x}${y}`} x={x} y={y} width="24" height="12" rx="5" {...B} />
+      ))}
+      {[[8, 62], [20, 76], [164, 62], [170, 76]].map(([x, y]) => <path key={`${x}${y}`} d={`M ${x} ${y} q 4 -3 8 0 t 8 0`} fill="none" stroke={ACCENT} strokeWidth="1.75" strokeLinecap="round" />)}
+      <path d="M 14 46 L 70 46 M 64 43 L 70 46 L 64 49" fill="none" stroke={ACCENT} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M 186 46 L 130 46 M 136 43 L 130 46 L 136 49" fill="none" stroke={ACCENT} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </g>
   ),
 };

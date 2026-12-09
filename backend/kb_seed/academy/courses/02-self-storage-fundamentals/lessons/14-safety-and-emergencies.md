@@ -1,6 +1,6 @@
 ---
 title: Safety and Emergencies
-summary: Working alone safely, never entering a unit with a stranger, everyday hazards, when to call 911, California wildfire, earthquake, heat and power loss, Texas storms and floods, injuries, and how to document an incident with Nexus Forms.
+summary: Working alone safely, never entering a unit with a stranger, everyday hazards, when to call 911, California wildfire, earthquake, heat and power loss, winter storms and sandbags, Texas storms and floods, injuries, and how to document an incident with Nexus Forms.
 teaches: Forms
 ---
 
@@ -43,6 +43,8 @@ For a medical emergency, a fire or smoke from a unit, a gas or strong chemical s
 **Earthquake.** Drop, cover and hold on, away from shelving and windows. Afterward check people, leave and call 911 if you smell gas, do not use elevators, and keep tenants out of a damaged building.
 
 **Heat and power shutoffs.** The utility may cut power to lower fire risk. Gates, keypads, elevators and cameras can stop. Follow the site plan for the gate and tell tenants. Protect yourself from heat first.
+
+**Winter storms and flooding.** Most of the year's rain comes in a few winter storms. Before one, your manager may ask you to place sandbags across the doors that have taken water before: fill each half to two-thirds, fold the top under rather than tying it, and lay them tight with the joints staggered. A filled bag weighs about 35 to 40 pounds, so lift with your legs and wear gloves. During the storm, never wade or drive through moving water, keep away from anything electrical that is wet, and report water at a door, mud running off a slope or a blocked drain the same day with Report a Problem and a photo. Never sweep or hose mud into a storm drain.
 
 **Texas** stores are run by CubeSmart, but if you visit one: severe storms, hail and tornadoes (interior room at a warning), flash floods around Austin and Georgetown (never drive through water on a road), and freezes.
 

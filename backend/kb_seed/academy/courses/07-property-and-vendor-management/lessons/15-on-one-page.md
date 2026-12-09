@@ -18,7 +18,7 @@ Print this page or keep it open. It is the course on one screen, for the moment 
 | A vendor's papers, what Greens paid them, their work | Accounting > Records > Vendors > Compliance / Ledger Lines / Work |
 | A job's money, commitments, lien waivers | Construction > the job > Money |
 | Equipment warranties | The item in Item Management |
-| The vendor-visit checklist, the incident report | Fill a Form |
+| The vendor-visit checklist, the incident report, the Property Walk | Fill a Form |
 
 ## The One Path for a Repair
 
@@ -37,6 +37,16 @@ Emergency: safety, approved vendor, ticket from your phone, the manager above yo
 | Fixed Dates | After Each Completion | By Meter |
 |---|---|---|
 | Due on set dates, done or not | Due a set time after the last ticket was done | Due when a reading passes the next mark |
+
+## The Property Walk
+
+Monthly, Before the Rains and After a Storm, on the Property Walk form, gate to back fence. Each area is **Good**, **Watch** (a photo and a note; worse next time, or three walks in a row, becomes Needs Work or a schedule) or **Needs Work** (a ticket today). Call it up the same day: a moving slope or wall, a hole over a pipe, a possible claim, a capital repair.
+
+## Water and Sandbags
+
+- Bare soil is the problem: cover it, slow the water across the slope, catch the soil at the bottom.
+- Only rain goes down a storm drain: no wash water, no hosed silt.
+- Sandbag the day before, on a Flood Watch or a forecast on soaked ground, at the doors on the sandbag list. Half to two-thirds full, untied, staggered, pressed flat; a pyramid above two bags. Never across a drain, a fire lane or the gate. Take them up after.
 
 ## Vendor Papers
 

@@ -57,6 +57,7 @@ DRAWING_NAMES = (
     "door-roll-up", "hasp", "hasp-overlock", "lock-cylinder-core",
     "plan-drive-in", "plan-pull-through", "plan-angled",
     "facility-gate", "building-drive-up", "building-multi-story", "unit-mesh-ceiling", "facility-fence",
+    "sandbag-wall", "sandbags-doorway", "erosion-control", "storm-inlet",
 )
 
 

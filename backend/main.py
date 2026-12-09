@@ -4728,6 +4728,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] safety forms seed skipped: {e}")
         try:
+            import property_walk_form   # the Property Walk form, a DRAFT seeded once (12/09/2026)
+            res = property_walk_form.apply_once(db)
+            if res is not None:
+                print(f"[startup] property walk form: {'created as a draft' if res else 'already there'}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] property walk form seed skipped: {e}")
+        try:
             import kb_academy_seed   # Storage Academy, imported once as drafts (11/04/2026)
             res = kb_academy_seed.apply_once(db)
             if res:

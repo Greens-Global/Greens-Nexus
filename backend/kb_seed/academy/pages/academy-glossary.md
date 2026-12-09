@@ -254,14 +254,20 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Emergency maintenance**: Work needed now because the site cannot operate or damage is spreading; skips quotes, never the record.
 - **Endorsement**: The page of a policy that adds Greens as additional insured; ask for it with the certificate.
 - **Entity**: How Intacct separates each property's books; a property's costs are read by its entity.
+- **Erosion control**: Keeping soil in place: cover first (plants, mulch, blankets, hydroseed), then fiber rolls across the slope and a silt fence at the bottom.
 - **Expiring Soon, Expired, No Insurance On File**: The one state of a vendor's papers on its Compliance tab; Expired does no work on site.
 - **Fall protection**: The harness and anchor anyone on a roof or in a lift must use.
+- **Fiber roll (wattle)**: A straw or fiber tube staked across a slope, on the level, to slow water; laid downhill it becomes a gutter.
 - **Finaled**: A permit whose work passed its last inspection.
 - **Fixed Dates**: A preventive schedule due on set dates whether or not the last one is done.
+- **Flood Watch, Flood Warning, Flash Flood Warning**: The National Weather Service's alerts: flooding is possible, it is happening or about to, it is happening now. Sandbags go down on a Watch.
 - **Forecast at Completion**: Where a job's cost is heading: the larger of budget plus pending changes, or spent plus still owed.
 - **General contractor**: A company that coordinates several trades on one job.
+- **Good, Watch, Needs Work**: The three answers on the Property Walk: nothing to report; a photo and a note, look again next walk; a ticket today.
 - **Grading**: Shaping a gravel lot so water runs off it.
+- **Gravel bag (inlet protection)**: A bag of gravel ringing a storm drain inlet to catch silt while water still passes; a sandbag blocks water instead.
 - **Hot work**: Welding, torching or grinding; needs a permit and a fire watch, never near stored vehicles.
+- **Hydroseed**: Seed, mulch and a binder sprayed onto bare soil; put down ahead of the rains so they grow it.
 - **Incident report**: The Nexus Form recording what happened, with photos and location, filed the same day.
 - **Knox box**: The fire department's key box at the gate; current keys and codes, never shared.
 - **Liability insurance**: Greens' coverage for injury to people on site.
@@ -284,6 +290,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Progress waiver / final waiver**: Covers one payment through a date / covers the whole job.
 - **Project-Job**: The Intacct code a Construction job's costs post to.
 - **Property insurance**: Greens' coverage for damage to the buildings and lot.
+- **Property Walk**: The manager's monthly, Before the Rains and After a Storm walk of the site, area by area, recorded on the Property Walk form.
 - **Purchase order (PO)**: A written order for goods or work at an agreed price.
 - **Purlin**: A roof beam that carries a canopy's panels.
 - **Quote**: A written price against a written scope.
@@ -291,12 +298,17 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Reserve**: Capital set aside over a system's life to pay for its replacement.
 - **Response time**: How fast a vendor comes for each kind of problem.
 - **Retainage**: Part of each payment held back until the work is finished.
+- **Rill, gully**: A thin channel rain cuts in bare soil; a deeper one that grows with each storm.
+- **Sandbag list**: The doors and spots at a site that have taken water, kept in the notes of the Before the Rains schedule.
 - **Scope of work**: What is to be done, where, to what standard, by when, and what is excluded.
 - **Scorecard**: Response, quality, price and papers, scored from the tickets twice a year.
 - **Service contract**: A fixed price for scheduled visits and a defined emergency response.
 - **Service life**: How long a system lasts with its maintenance kept.
+- **Silt fence**: Fabric on posts, its foot buried on the uphill side, that catches soil at the bottom of a slope.
 - **Statutory waiver (California)**: The lien waiver forms California law sets word for word: conditional or unconditional, progress or final.
+- **Storm drain**: An inlet that runs untreated to creeks; only rain goes into one.
 - **Swale, catch basin, culvert**: A drainage ditch, a drain inlet, a pipe under an aisle.
+- **SWPPP**: A stormwater pollution prevention plan, required with the state's stormwater permit for construction disturbing an acre or more.
 - **Three-way match**: Paying an invoice only when what was ordered, what was received and what was billed agree.
 - **Trade**: A licensed line of work such as electrical, plumbing, roofing, gate or door.
 - **Variance**: The gap between a budget line and the actual.

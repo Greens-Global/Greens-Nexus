@@ -1,12 +1,14 @@
 {
   "slug": "property-vendor-management",
   "title": "Property & Vendor Management for Storage Sites",
-  "description": "For the people who run a Greens site: the building is the product, and this course teaches how to keep it. Preventive maintenance, every system and what fails, the lot, the trades and their papers, the path from ticket to matched invoice, a vendor on site, inspections and permits, warranty claims, budgets and capital, the Construction Money tab and lien waivers, risk and incidents, and the vendor relationship kept clean.",
+  "description": "For the people who run a Greens site: the building is the product, and this course teaches how to keep it. Preventive maintenance, every system and what fails, the lot, water, erosion and sandbags, the property walk, the trades and their papers, the path from ticket to matched invoice, a vendor on site, inspections and permits, warranty claims, budgets and capital, the Construction Money tab and lien waivers, risk and incidents, and the vendor relationship kept clean.",
   "overview": [
     "The four jobs of property management and where the property lives in Nexus",
     "Preventive, corrective and emergency maintenance; Fixed Dates, After Each Completion and By Meter schedules",
     "Every building system, its early signs, the first response and the trade that fixes it",
     "Asphalt, gravel, drainage, canopies, bollards and signs on a vehicle lot",
+    "Water, erosion and sandbags: the signs, erosion control that works, the stormwater rules, and when to sandbag",
+    "The Property Walk: four ways work finds you, Good, Watch or Needs Work, and the form that keeps the record",
     "The trades, the four vendor papers, the Compliance tab and the two vendor lists",
     "The one path from ticket to scope, approval, inspection and an invoice matched three ways",
     "A vendor on site: no gate codes, escorted, the visit as a Form",
@@ -18,12 +20,12 @@
     "Risk, insurance, storms and incidents",
     "Vendor performance, contracts, the written trail and the ethics"
   ],
-  "est_minutes": 120,
+  "est_minutes": 140,
   "delivery": "online",
   "level": "core",
-  "tags": "property management, vendors, maintenance, managers",
-  "teaches": "Asset Management, Tickets, Accounting, Construction",
-  "min_reading_minutes": 60,
+  "tags": "property management, vendors, maintenance, erosion control, storms, managers",
+  "teaches": "Asset Management, Tickets, Forms, Accounting, Construction",
+  "min_reading_minutes": 70,
   "lessons": [
     {
       "file": "01-property-management-at-a-storage-site.md"
@@ -36,6 +38,12 @@
     },
     {
       "file": "04-grounds-paving-and-the-vehicle-lot.md"
+    },
+    {
+      "file": "04a-water-erosion-and-sandbags.md"
+    },
+    {
+      "file": "04b-the-property-walk.md"
     },
     {
       "checkpoint": "Checkpoint: The Property",
@@ -159,6 +167,36 @@
           ],
           "explanation": "Where water stood after the first rain is where the grading goes next, and standing water a day later is a ticket. Sand in a rut does not restore the crown.",
           "lesson": "04-grounds-paving-and-the-vehicle-lot.md"
+        },
+        {
+          "type": "single",
+          "q": "Heavy rain is forecast for tomorrow and the National Weather Service has a Flood Watch out. Two doors at the low end of the lot took water last winter. When do you sandbag them?",
+          "options": [
+            "Today, while it is dry and there is time",
+            "Tomorrow morning, once you can see whether water is coming",
+            "Only once a Flash Flood Warning is issued",
+            "Never; sandbags are for Construction"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Bags go down the day before, on a Flood Watch or a forecast on soaked ground, at the doors on the sandbag list. By the time a Flash Flood Warning is out it is too late to fill bags.",
+          "lesson": "04a-water-erosion-and-sandbags.md"
+        },
+        {
+          "type": "single",
+          "q": "On the monthly walk a hairline crack across the drive aisle looks the same as last month's photo. What is the right answer for Asphalt and Gravel?",
+          "options": [
+            "Watch, with a photo and a note",
+            "Needs Work, with a ticket today",
+            "Good, since nothing changed",
+            "Call it up to the manager above you"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Not a problem yet but it will be: Watch, with a photo and a note. A Watch that is worse next time, or on three walks in a row, becomes Needs Work or a schedule.",
+          "lesson": "04b-the-property-walk.md"
         }
       ]
     },
@@ -1310,6 +1348,186 @@
         ],
         "explanation": "Budget is the job's contract value plus approved changes. Pending Changes are the ones not decided yet, and they push the forecast.",
         "lesson": "11-the-construction-money-tab.md"
+      },
+      {
+        "type": "single",
+        "q": "A bare slope above the drive aisle has thin channels after the first rain. What comes first?",
+        "options": [
+          "Cover the soil: mulch, a blanket or hydroseed, with fiber rolls across the slope",
+          "A silt fence at the bottom and nothing else",
+          "Sandbags along the top of the slope",
+          "Regrade the whole slope as a capital project now"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Bare soil is the problem and cover is the cure. Fiber rolls slow the water and a silt fence catches what still moves; those are backups to cover.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "single",
+        "q": "Which of these is an engineer's call, not a maintenance ticket alone?",
+        "options": [
+          "A retaining wall that has started to lean",
+          "Silt in a drain inlet",
+          "Thin rills on a bare slope",
+          "A fiber roll that has come loose"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "A leaning or bulging retaining wall, a slope that is cracking or moving, or a hole opening over a pipe goes to the manager above you the same day; an engineer looks. File the ticket too.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "single",
+        "q": "How full should a sandbag be filled?",
+        "options": [
+          "Half to two-thirds, top folded under, not tied",
+          "To the top and tied tight",
+          "A quarter, so it is easy to carry",
+          "Full, with the top taped"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Half to two-thirds full lets the bag lie flat and fill the gaps when pressed down; the top is folded under rather than tied.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "single",
+        "q": "Water needs holding back three bags high. How wide is the base?",
+        "options": [
+          "Nine bags: three wide for each bag of height",
+          "Three bags, one per row",
+          "Six bags",
+          "One bag; stack them straight up"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Higher than two bags, build a pyramid: three bags wide at the base for every bag of height.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "tf",
+        "q": "Gravel bags around a storm drain inlet are there to stop water from reaching the drain.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A gravel bag lets water through and catches silt. Inlet protection leaves the curb side open so a big storm still drains; a sandbag is what blocks water.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "single",
+        "q": "A vendor is about to pressure wash a building and the water will run to the lot's drain inlet. What do you do?",
+        "options": [
+          "Stop it until the wash water is captured; only rain goes down a storm drain",
+          "Let it run; it is only water",
+          "Let it run after the vendor adds more soap",
+          "Ask the vendor to hose the silt in first"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Storm drains run untreated to creeks, and cities prohibit putting anything but rain into them: wash water, soap, oil, paint or sediment.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "multi",
+        "q": "Where do sandbags never go? Pick all that apply.",
+        "options": [
+          "Across a drain that keeps the site dry",
+          "Across a fire lane or the gate's path",
+          "Where they push water toward a neighbor's property",
+          "Across the threshold of a door on the sandbag list"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "Sandbags steer water; they never seal it out. Doors on the sandbag list are exactly where they go; a drain, a fire lane, the gate and a neighbor are never in their path.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "single",
+        "q": "A storm has passed and the water is gone. What happens to the bags across the doors?",
+        "options": [
+          "Take them up within days; sand that sat in floodwater goes out the way the city or county says",
+          "Leave them until spring in case it rains again",
+          "Empty the sand into the nearest storm drain",
+          "Leave them; they break down on their own"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Bags left out trap water, block doors and break down in the sun. Floodwater sand can carry sewage and fuel and never goes into a drain or a creek.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
+      },
+      {
+        "type": "single",
+        "q": "Which of the four ways work finds you depends on you alone?",
+        "options": [
+          "The Property Walk",
+          "Preventive schedules",
+          "Report a Problem",
+          "Needs Attention on the property's Overview"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Schedules file tickets and dated records warn by themselves, and Report a Problem comes from other people. The walk only happens if you do it, which is why it gets a monthly schedule of its own.",
+        "lesson": "04b-the-property-walk.md"
+      },
+      {
+        "type": "single",
+        "q": "On the Property Walk form you mark Drains Needs Work. What else must happen?",
+        "options": [
+          "A ticket on the property with the photo, its number listed under Tickets Filed",
+          "Nothing; the form sends a ticket by itself",
+          "Mark it Watch next month to see if it gets worse",
+          "Text the photo to the vendor"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The walk is the dated record of what you saw; only a ticket gets the work done. Nothing files a ticket from the form by itself.",
+        "lesson": "04b-the-property-walk.md"
+      },
+      {
+        "type": "single",
+        "q": "A canopy post has been marked Watch on three walks in a row and looks the same each time. What now?",
+        "options": [
+          "Make it Needs Work or put it on a schedule or the capital list",
+          "Keep marking it Watch",
+          "Mark it Good, since it never changes",
+          "Remove the area from your walk"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "A Watch on three walks in a row is either Needs Work or something for the calendar or the capital plan; Watch is not a place to keep things forever.",
+        "lesson": "04b-the-property-walk.md"
+      },
+      {
+        "type": "single",
+        "q": "Construction on a Greens site will disturb about two acres of soil. What does the stormwater law require?",
+        "options": [
+          "A state stormwater permit and a written pollution prevention plan, a SWPPP",
+          "Nothing for a private site",
+          "Only a city building permit",
+          "Sandbags around the whole site"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Construction disturbing one acre or more needs coverage under the state's construction stormwater permit and a SWPPP. Construction holds it; the site leaves the silt fence and rolls alone and reports one that is down.",
+        "lesson": "04a-water-erosion-and-sandbags.md"
       }
     ]
   }

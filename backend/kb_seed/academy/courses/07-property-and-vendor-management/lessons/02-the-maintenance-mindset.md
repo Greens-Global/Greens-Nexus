@@ -76,12 +76,14 @@ An unworked preventive ticket goes **Overdue**: the count shows in red beside **
   "title": "A Storage and RV Site's Preventive Year, Inland California",
   "items": [
     { "at": "January", "label": "Roofs and gutters after the first storms" },
+    { "at": "Monthly", "label": "The Property Walk", "note": "every area, Good, Watch or Needs Work" },
     { "at": "March", "label": "Asphalt crack seal and striping", "note": "before the heat" },
+    { "at": "April", "label": "After the rains", "note": "repair erosion, clean silt from inlets, take up and dry sandbags" },
     { "at": "Quarterly", "label": "Gate operator service", "note": "test the safety loops and hold-open time with a long rig" },
     { "at": "May", "label": "HVAC on the climate buildings", "note": "before summer" },
     { "at": "June", "label": "Canopy posts, beams and clear height signs" },
     { "at": "September", "label": "Fire protection", "note": "tags, sprinkler and backflow tests, fire lanes" },
-    { "at": "October", "label": "Gutters, drains and low spots", "note": "before the rains; grade the gravel" },
+    { "at": "October", "label": "Before the rains", "note": "gutters, drains and low spots; slopes covered; sandbag stock and list; grade the gravel" },
     { "at": "December", "label": "Review the year", "note": "which repeat tickets become schedules" }
   ]
 }

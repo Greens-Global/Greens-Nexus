@@ -19,7 +19,7 @@ The manager's job is not to decide claims. It is to make sure each one lands on 
 
 ## Before the Weather
 
-Prepare on the preventive schedule (see the lesson The Maintenance Mindset: Preventive, Corrective, Emergency) for rain (drains cleared in October), wind (loose panels fastened), heat (HVAC serviced in spring) and fire season (weeds cut, evacuation plan known). After each, walk the site.
+Prepare on the preventive schedule (see the lesson The Maintenance Mindset: Preventive, Corrective, Emergency) for rain (drains cleared, slopes covered and the sandbag stock counted in October, with the Before the Rains walk), wind (loose panels fastened), heat (HVAC serviced in spring) and fire season (weeds cut, evacuation plan known). When a Flood Watch is out, the bags go down the day before (see the lesson Water, Erosion and Sandbags). After each storm, walk the site and record it on the Property Walk form as After a Storm.
 
 ## After a Storm
 
