@@ -584,7 +584,8 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-scr-tile { position: relative; background: var(--s-card); border: 1px solid var(--s-line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 1px; }
 .kb .kb-scr-tile b { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 .kb .kb-scr-tile span { color: var(--s-dim); font-size: 12px; }
-.kb .kb-scr-card { position: relative; background: var(--s-card); border: 1px solid var(--s-line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* A drawn screen follows the app's own 11/17 look (12/09/2026): a section is a title over a hairline, never a box; a state is words in its color, never a pill. */
+.kb .kb-scr-card { position: relative; border-top: 1px solid var(--s-line); padding: 8px 2px 4px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .kb .kb-scr-card-t { font-weight: 700; font-size: 12px; margin-bottom: 2px; }
 .kb .kb-scr-muted { color: var(--s-dim); font-size: 12px; }
 .kb .kb-scr-p { font-size: 12px; line-height: 1.4; color: var(--s-ink); }
@@ -608,8 +609,8 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-scr-field small { color: var(--s-dim); font-size: 12px; }
 .kb .kb-scr-item { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--s-line); } .kb .kb-scr-item:first-of-type { border-top: 0; }
 .kb .kb-scr-item-t { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; } .kb .kb-scr-item-t b { font-weight: 600; } .kb .kb-scr-item-t span { color: var(--s-dim); font-size: 12px; }
-.kb .kb-scr-badge { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--s-paper); color: var(--s-dim); white-space: nowrap; }
-.kb .kb-scr-badge.ok { background: var(--kb-green-soft); color: var(--s-green); } .kb .kb-scr-badge.warn { background: #fef3c7; color: #92400e; } .kb .kb-scr-badge.bad { background: #fee2e2; color: #991b1b; } .kb .kb-scr-badge.live { background: var(--wk-live-tint, #fdebdd); color: var(--wk-live-ink, #b4410e); }
+.kb .kb-scr-badge { font-style: normal; font-size: 12px; font-weight: 600; color: var(--s-dim); white-space: nowrap; }
+.kb .kb-scr-badge.ok { color: var(--s-green); } .kb .kb-scr-badge.warn { color: #92400e; } .kb .kb-scr-badge.bad { color: #b91c1c; } .kb .kb-scr-badge.live { color: var(--wk-live-ink, #b4410e); }
 .kb .kb-scr-dot { width: 7px; height: 7px; border-radius: 50%; background: #2563eb; flex: 0 0 auto; }
 .kb .kb-scr-banner { position: relative; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--s-line); background: var(--s-card); font-weight: 500; }
 .kb .kb-scr-banner .kb-scr-btns { margin: 0 0 0 auto; } .kb .kb-scr-banner span:first-child { flex: 1 1 auto; }
@@ -652,11 +653,12 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
    the filled green button keeps --kb-green. */
 .kb { --kb-green-ink: var(--kb-green); }
 [data-theme="dark"] .kb { --kb-green-ink: #5fcf8f; }
+[data-theme="dark"] .kb .kb-scr-badge.warn { color: #fcd34d; } [data-theme="dark"] .kb .kb-scr-badge.bad { color: #fca5a5; }
 [data-theme="dark"] .kb .kb-banner.amber, [data-theme="dark"] .kb .kb-step-flag.warn,
-[data-theme="dark"] .kb .kb-callout.warning, [data-theme="dark"] .kb .kb-scr-badge.warn,
+[data-theme="dark"] .kb .kb-callout.warning,
 [data-theme="dark"] .kb .kb-scr-banner.warn { background: rgba(251,191,36,.12); border-color: rgba(251,191,36,.35); color: #fcd34d; }
 [data-theme="dark"] .kb .kb-banner.red, [data-theme="dark"] .kb .kb-callout.safety,
-[data-theme="dark"] .kb .kb-scr-badge.bad, [data-theme="dark"] .kb .kb-scr-banner.bad,
+[data-theme="dark"] .kb .kb-scr-banner.bad,
 [data-theme="dark"] .kb .kb-diff-del { background: rgba(248,113,113,.13); border-color: rgba(248,113,113,.38); color: #fca5a5; }
 [data-theme="dark"] .kb .kb-banner.green, [data-theme="dark"] .kb .kb-step-flag.tip,
 [data-theme="dark"] .kb .kb-callout.tip { background: rgba(74,222,128,.11); border-color: rgba(74,222,128,.32); color: #86efac; }

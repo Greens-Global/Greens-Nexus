@@ -48,7 +48,13 @@ A person who has left, or who has not signed an approved card within the waiting
 
 ## The Deadline
 
-Payroll runs from signed, final Time Sheets. The standard: **review the day after the period ends**, send back what needs fixing the same day, and approve the fixes as they come in. The yellow bar will not let you forget; the point is not to need it.
+Payroll runs from signed, final Time Sheets. Every Time Sheet carries an **approve-by** line directly under the approval buttons, shown only to approvers: by default 2 days after the period's last day at 5:00 PM on the employee's company clock, moved to Monday when it lands on a weekend. Your company sets it under Settings > Time & Pay > Time Sheet Approval Due. You get one bell before it and one once it is overdue, and the words turn red; a late approval still goes through, but payroll waited for it.
+
+The standard is ahead of the line: **review the day after the period ends**, send back what needs fixing the same day, and approve the fixes as they come in.
+
+## Approved, Not Signed Yet
+
+Your approval is not the end. Until the employee signs, the period is not final and the signed copy is not filed. The employee gets a "Sign Your Time Sheet" bell once a day and a question right after their next clock-in; your Daily Briefing names each of your people still unsigned. A word from you usually settles it. If they still have not signed after the waiting period, HR finalizes it with a reason.
 
 ## At Greens
 
@@ -67,4 +73,5 @@ Dana opens Marco's flagged card. The Thursday clock-out request is already in, w
 - Decide change requests first, then **Review & Approve** or **Send Back** with a note.
 - Only the employee signs; your approval is recorded on the PDF.
 - A missed-break report comes to you for premium pay. A punch fix, your own edit or a decline reopens the period.
-- Review the day after the period ends.
+- Review the day after the period ends; the approve-by line under the buttons is the company's deadline.
+- Approved is not final until the employee signs; chase the unsigned ones named in your Daily Briefing.

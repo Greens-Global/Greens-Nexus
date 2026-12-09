@@ -19,12 +19,14 @@ Keep this page open for your first months leading a team. Every line is taught i
 
 ## Every Pay Period
 
-- [ ] Review Time Sheets the day after the period ends. Decide change requests first, then Review & Approve or Send Back with a note.
+- [ ] Review Time Sheets the day after the period ends, ahead of the approve-by line. Decide change requests first, then Review & Approve or Send Back with a note.
+- [ ] Chase the approved Time Sheets your Daily Briefing names as not signed yet.
 
 ## Whenever It Comes Up
 
 - [ ] Decide in Nexus, not in the hallway or by text. Talk on Teams; record the decision in Nexus.
 - [ ] Send pay and record questions to Ask HR. Never answer them yourself.
 - [ ] Recommend on probation; HR finalizes. An exit runs only through HR's Offboard flow.
+- [ ] Write and issue corrective action in People > Incidents. A final warning, a suspension, a termination and the listed exceptions go to HR first.
 - [ ] Ask for access through an Access Group. Never share a sign-in.
 - [ ] Set Delegate My Approvals before you are away.

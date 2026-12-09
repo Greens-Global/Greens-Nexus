@@ -27,15 +27,15 @@ Two managers at the same site can have different menus because one holds the Tic
 
 ## Settings
 
-**Settings** is one screen: a rail of subjects (Companies, Locations, People & Access, Security, Branding & Email, Emails & Reminders, Tickets, Time & Pay, Time Off & Leave, Workforce Analytics, Shifts & Scheduling, Hiring & Onboarding, Items & Equipment) and a **Scope** picker for every company or one. Every setting has one scope: the organization, one company, or a default a company may override.
+**Settings** is one screen: a rail of subjects (among them Companies, Locations, People & Access, Tickets, Time & Pay, Time Off & Leave, Workforce Analytics, Shifts & Scheduling, Hiring & Onboarding, Performance and Workflows) and a **Scope** picker for every company or one. Every setting has one scope: the organization, one company, or a default a company may override.
 
-It holds what shapes a company or a module and changes rarely: departments and holidays, roles and Access Groups, checklists and probation length, the shift switches, pay rules, the ticket desks, the Workforce Analytics policy. An **administrator** changes them; a **leader asks**, with the reason. What managers maintain daily stays in the module: the planner, the desk's saved views, a property's schedules.
+It holds what shapes a company or a module and changes rarely: departments and holidays, roles and Access Groups, checklists and probation length, the shift switches, pay rules and the Time Sheet approval deadline, the ticket desks, the Workforce Analytics policy. An **administrator** changes them; a **leader asks**, with the reason. What managers maintain daily stays in the module: the planner, the desk's saved views, a property's schedules.
 
 Who may open a group is written on the group itself. If you cannot see a group, you are not meant to change it.
 
 ## The Record You Leave
 
-Everything a leader does in Nexus is recorded with their name and the time: every approval and its note, every schedule change and the reason past a warning, every ticket reply, every unlock, every record changed. Sensitive changes, such as access and tiers, are also kept in the audit log. The record is not surveillance. It is what lets a decision stand a year later when the person, an auditor or a lawyer asks why.
+Everything a leader does in Nexus is recorded with their name and the time: every approval and its note, every schedule change and the reason past a warning, every ticket reply, every unlock, every record changed. Sensitive changes, such as access and tiers, are also kept in the audit log. What cannot be taken back (a void, an offboarding, a delete forever) is confirmed by pressing and holding the button, never by one click. The record is not surveillance. It is what lets a decision stand a year later when the person, an auditor or a lawyer asks why.
 
 ## Leading on a System That Remembers
 

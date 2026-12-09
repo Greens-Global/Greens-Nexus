@@ -10,22 +10,22 @@ Sunday evening. Dana builds next week for Temecula and wants Sam on Saturday to 
 
 **Team** > **Shifts** is your group's week: you pinned at the top, a green dot on whoever is on shift now, and under each person their shared shifts, usual hours, time off and, on past days, how their punches matched (On Time, Late, Left Early, No-Show, Excused). Everyone sees it; nobody but a manager changes it.
 
-**Team** > **Shift Planner** (managers and above) is where a week is built.
+**Team** > **Shift Planner** is where a week is built: by managers and above, and by a scheduler below Manager who holds the Shift Planner grant (the Team grant in an Access Group) for the teams they are named Scheduler on.
 
 ## Building the Week
 
 ```figure
-{"kind": "screen", "title": "The Shift Planner", "device": "computer", "module": "Team", "tabs": ["Shifts", "Shift Planner", "Directory"], "tab": "Shift Planner", "actions": ["Copy Week", "Fill Automatically", {"label": "Save & Share", "primary": true, "n": 3}], "parts": [{"kind": "table", "columns": ["Person", "Thu", "Fri", "Sat"], "rows": [["Priya N.", "9:00 AM - 5:30 PM", "9:00 AM - 5:30 PM", "Off"], ["Sam O.", "7:30 AM - 4:00 PM", "7:30 AM - 4:00 PM", "7:30 AM - 4:00 PM"], ["Open shift", "", "", "11:00 AM - 7:30 PM"]], "n": 1}, {"kind": "banner", "tone": "warn", "text": "Sam O.: 6 days in a row.", "n": 2}], "callouts": [{"n": 1, "text": "Place shifts by person and day."}, {"n": 2, "text": "A rule warns; it never blocks."}, {"n": 3, "text": "Nothing reaches the team until shared."}]}
+{"kind": "screen", "title": "The Shift Planner", "device": "computer", "module": "Team", "tabs": ["Shifts", "Shift Planner", "Directory"], "tab": "Shift Planner", "actions": ["Fill Automatically", "Add", {"label": "Save & Share", "primary": true, "n": 3}], "parts": [{"kind": "table", "columns": ["Person", "Thu", "Fri", "Sat"], "rows": [["Priya N.", "9:00 AM - 5:30 PM", "9:00 AM - 5:30 PM", "Off"], ["Sam O.", "7:30 AM - 4:00 PM", "7:30 AM - 4:00 PM", "7:30 AM - 4:00 PM"], ["Open shift", "", "", "11:00 AM - 7:30 PM"]], "n": 1}, {"kind": "text", "text": "1 To Review - Sam O.: 6 days in a row.", "n": 2}], "callouts": [{"n": 1, "text": "Place shifts by person and day."}, {"n": 2, "text": "A rule warns; it never blocks."}, {"n": 3, "text": "Nothing reaches the team until shared."}]}
 ```
 
 Place a shift on a person and a day and pick its **shift type**, which carries its hours, unpaid break and grace minutes; place an **open shift** where your company allows them. Two tools do the heavy lifting:
 
 - **Fill Automatically** lays each person's usual hours across a date range.
-- **Copy Week** lays a past week down again.
+- **Copy Week**, under the "..." menu, lays a past week down again.
 
 Both skip each person's company holidays and approved time off, and say how many days they skipped. A request still waiting does not take the day away.
 
-A dashed border is a draft the team cannot see. **Conflicts To Review** under the grid lists shifts that may be mistakes in plain words: outside someone's availability, overlapping another shift, on approved time off.
+A dashed border is a draft the team cannot see. The **To Review** line on the planner (for example 3 To Review, with **Review List**) names shifts that may be mistakes in plain words: outside someone's availability, overlapping another shift, on approved time off.
 
 ## The Rules Warn, Never Block
 
@@ -35,7 +35,7 @@ Before anything is shared, Nexus checks the week against the company's rules: re
 
 ## Confirm and the Nudge
 
-A share sends each person a bell and an email and asks them to **Confirm** in Workday > My Schedule. The grid shows a check beside everyone who has, and a chip such as 5 Of 8 Confirmed lists the rest with **Nudge** and **Nudge Everyone**. Someone who confirms and then has a problem talks to you, or uses a shift request where your company has them on.
+A share sends each person a bell and an email and asks them to **Confirm** in Workday > My Schedule. The grid shows a check beside everyone who has, and the team line's **5 of 8 Confirmed** opens the list of the rest with **Nudge** and **Nudge Everyone**. Someone who confirms and then has a problem talks to you, or uses a shift request where your company has them on.
 
 ## How the Day Reaches You
 
@@ -60,7 +60,7 @@ The planner shows hours, never wages. The scheduled labor cost and the labor bud
 
 ## At Greens
 
-Dana runs **Fill Automatically**; it skips Marco's approved Saturday off. Sam on Saturday trips the six-days warning, so she asks Priya instead and the warning clears. She shares. By Monday the chip reads 7 Of 9 Confirmed and she clicks **Nudge Everyone**. Tuesday the No-Show bell says Sam has not punched in for 7:30 AM; she calls, he is at the gate with a dead phone, and the bell resolves itself when he punches at 7:52 AM.
+Dana runs **Fill Automatically**; it skips Marco's approved Saturday off. Sam on Saturday trips the six-days warning, so she asks Priya instead and the warning clears. She shares. By Monday the team line reads 7 of 9 Confirmed and she clicks **Nudge Everyone**. Tuesday the No-Show bell says Sam has not punched in for 7:30 AM; she calls, he is at the gate with a dead phone, and the bell resolves itself when he punches at 7:52 AM.
 
 ## Common Mistakes
 

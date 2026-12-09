@@ -1,15 +1,15 @@
 {
   "slug": "leading-with-nexus",
   "title": "Leading With Nexus",
-  "description": "For managers and above: how to run a team on Nexus. The leader's day, approvals, shifts and the planner, Time Sheet review, the scorecard, the ticket desk, people from hiring to exits, training the team, communicating, the money and property views, and access, settings and the record.",
+  "description": "For leaders of any team, from a storage site to Accounting, HR or Construction: how to run a team on Nexus. The leader's day, approvals, shifts and the planner, Time Sheet review, the scorecard, the ticket desk, people from hiring to corrective action and exits, training the team, communicating, the money and property views, and access, settings and the record.",
   "overview": [
-    "The leader's day: decisions, the team's view, the Team widgets",
+    "The leader's day: decisions, the team's view, the Team widgets, My Work and Approvals",
     "Approvals: the recommendation, punch fixes, phones and delegates",
     "Shifts and the planner: rules that warn, Save & Share, Confirm and the day's notices",
-    "Time Sheet review in People > Time: approve or send back; only the employee signs",
+    "Time Sheet review in People > Time: approve or send back by the deadline; only the employee signs",
     "Workforce Analytics and the scorecard",
-    "The ticket desk: queues, the Next Clock, Preventive, what stays private",
-    "People: hiring, onboarding, probation, performance, exits",
+    "The ticket desk: whose move it is, the Next Clock, assigning, follow-up days, what stays private",
+    "People: hiring, onboarding, probation, performance, corrective action, exits",
     "Training your team and keeping courses current",
     "Communicating: announcements, Teams, Notes and Boards",
     "Money and property views; access, settings and the record"
@@ -44,12 +44,12 @@
             "Workday, then the My Team tab at the top",
             "Settings > People & Access > Roles",
             "Ask HR, then a Profile Change request",
-            "Customize, Add Widget, Team"
+            "Customize, Edit Layout, Add Widget, Team"
           ],
           "answer": [
             3
           ],
-          "explanation": "Click Customize, then Add Widget; the Team category holds the leader's widgets, such as Team Clocked-In and Time Exceptions.",
+          "explanation": "Click Customize, then Edit Layout, then Add Widget; the Team category holds the leader's widgets, such as Team Clocked-In and Time Exceptions.",
           "lesson": "01-the-leaders-day-in-nexus.md"
         },
         {
@@ -114,7 +114,7 @@
           "type": "single",
           "q": "Two people on your team have not confirmed next week's shared schedule. What is the fastest step?",
           "options": [
-            "Nudge them from the chip",
+            "Nudge them from the Confirmed line",
             "Share the whole week again from the planner",
             "Text each of them the schedule",
             "Ask HR to send a reminder"
@@ -122,7 +122,7 @@
           "answer": [
             0
           ],
-          "explanation": "The confirmed chip lists who has not confirmed, with Nudge and Nudge Everyone.",
+          "explanation": "The team line's 5 of 8 Confirmed opens the list of who has not confirmed, with Nudge and Nudge Everyone.",
           "lesson": "03-your-teams-time-shifts-and-the-planner.md"
         },
         {
@@ -305,6 +305,21 @@
           ],
           "explanation": "Administrators post announcements. A leader asks, often with the wording drafted.",
           "lesson": "09-communicating-announcements-teams-notes-and-boards.md"
+        },
+        {
+          "type": "single",
+          "q": "Sam is late again after a Documented Coaching for lateness, and Nexus suggests a Verbal Warning. What do you do?",
+          "options": [
+            "Send it to HR and wait for their decision",
+            "Issue the Verbal Warning yourself from People > Incidents; HR gets a copy",
+            "Tell him on Teams and skip the record",
+            "Ask a Super Administrator to approve it"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Managers write and issue corrective action; HR gets a copy. Only a Final Written Warning, a suspension, a termination and the listed exceptions go to HR first.",
+          "lesson": "07-people-hiring-onboarding-probation-and-exits.md"
         }
       ]
     },
@@ -827,12 +842,12 @@
       },
       {
         "type": "single",
-        "q": "Which part of a direct report's record can a manager change?",
+        "q": "A direct report's job title is wrong on their People record. What do you do?",
         "options": [
-          "Their bank details for direct deposit",
-          "Neither title nor pay",
-          "Their job title, if HR agrees",
-          "Their pay rate"
+          "Edit it on their Job tab yourself",
+          "Ask HR to correct it; the record is HR's",
+          "Change it under Settings > People & Access",
+          "Leave it; titles do not matter in Nexus"
         ],
         "answer": [
           1
@@ -1061,17 +1076,17 @@
       },
       {
         "type": "single",
-        "q": "Which Asset Management card shows what the property's record is missing?",
+        "q": "On a property's Overview, where do you see what its record is still missing?",
         "options": [
           "The Timeline",
-          "Data Gaps",
+          "Key Details",
           "Needs Attention",
-          "Recent Activity"
+          "Recent Changes"
         ],
         "answer": [
           1
         ],
-        "explanation": "Data Gaps shows what the record lacks; Needs Attention shows what is due or warning.",
+        "explanation": "Key Details says how complete the record is, names what is missing and offers Fill In the Gaps; Needs Attention shows what is due or warning.",
         "lesson": "10-money-and-property-views-for-leaders.md"
       },
       {
@@ -1099,7 +1114,7 @@
         "answer": [
           1
         ],
-        "explanation": "False. Pay stays with HR; a site leader reads the entity's statements, not payroll.",
+        "explanation": "False. Accounting shows the entity's statements, not payroll. A manager reads a direct report's pay only on their People record, read-only.",
         "lesson": "10-money-and-property-views-for-leaders.md"
       },
       {
@@ -1189,6 +1204,124 @@
         ],
         "explanation": "Each week: share the schedule, read the scorecard with the schedule beside it, and check Compliance.",
         "lesson": "13-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "A Time Sheet you have not approved yet shows its approve-by time in red. What happens if you approve it now?",
+        "options": [
+          "It is refused; HR must approve it",
+          "It goes through as usual; the deadline only warns",
+          "It is approved, but the employee cannot sign it",
+          "It reopens the whole pay period"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The approve-by line never blocks a late approval. It words the time left and sends one bell before and one once overdue.",
+        "lesson": "04-reviewing-and-approving-time-sheets.md"
+      },
+      {
+        "type": "single",
+        "q": "You approved Marco's Time Sheet on Monday and he has not signed it. What is true?",
+        "options": [
+          "It is final once you approve it",
+          "The period is not final until he signs; he gets a daily bell and your Daily Briefing names him",
+          "You sign it for him after three days",
+          "Payroll finalizes it by itself on Friday"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Approved is not final. Only the employee signs; if they never do, HR finalizes it with a reason after the waiting period.",
+        "lesson": "04-reviewing-and-approving-time-sheets.md"
+      },
+      {
+        "type": "tf",
+        "q": "A manager may decline a California employee's protected Bereavement request if the site is short that week.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "False. A request the law protects is acknowledged; no manager may decline or cancel it. Only HR for the person can decline one, with a note.",
+        "lesson": "02-approvals-deciding-well.md"
+      },
+      {
+        "type": "single",
+        "q": "A ticket waiting for the vendor reaches its follow-up day. What does Nexus do?",
+        "options": [
+          "Closes it",
+          "Resolves it and emails the requester",
+          "Moves it back to Your Move and bells its assignee once",
+          "Nothing until someone opens it"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A waiting ticket comes back to Your Move on its follow-up day with one bell. Nothing is ever closed, resolved or reopened by code.",
+        "lesson": "06-running-the-desk-tickets-as-a-leader.md"
+      },
+      {
+        "type": "single",
+        "q": "You assign a ticket with a hand-off note about the tenant's history. Who reads that note?",
+        "options": [
+          "The requester, by email",
+          "The desk side only, never the requester",
+          "Everyone watching the ticket",
+          "Nobody; hand-off notes are not saved"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A hand-off note is desk-side, like an internal note, and never shown to the requester.",
+        "lesson": "06-running-the-desk-tickets-as-a-leader.md"
+      },
+      {
+        "type": "single",
+        "q": "Which of these goes to HR first before you may issue it?",
+        "options": [
+          "A Documented Coaching for lateness",
+          "A Verbal Warning for a missed checklist step",
+          "A Final Written Warning",
+          "A Written Warning after a Verbal Warning for lateness"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A Final Written Warning, a suspension and a termination always go to HR first, as do the listed exceptions such as harassment or falsified time.",
+        "lesson": "07-people-hiring-onboarding-probation-and-exits.md"
+      },
+      {
+        "type": "single",
+        "q": "Your direct report is leaving and nobody is named on the Offboard form for their open work. Where does it go?",
+        "options": [
+          "It is deleted",
+          "To their supervisor, usually you",
+          "To every manager in the company",
+          "It stays with the person who left"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Open work goes to the person named on the Offboard form, else the supervisor, else the company's backstop setting.",
+        "lesson": "07-people-hiring-onboarding-probation-and-exits.md"
+      },
+      {
+        "type": "single",
+        "q": "A ticket needs a quick conversation with the requester and the assignee. What do you use?",
+        "options": [
+          "A Nexus chat window",
+          "Discuss in Teams from the ticket's ... menu",
+          "A shared Note",
+          "A new ticket"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Discuss in Teams opens one Teams chat with the people on the record, its link typed in. The outcome is written back in the ticket.",
+        "lesson": "06-running-the-desk-tickets-as-a-leader.md"
       }
     ]
   }

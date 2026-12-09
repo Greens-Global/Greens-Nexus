@@ -8,7 +8,7 @@ Two punch fixes arrive on Wednesday. Marco asks for a 5:00 PM clock-out: "Forgot
 
 ## What Comes to You
 
-**Approvals** (on the Dashboard) gathers every decision waiting on you, oldest first, counted in one place so the badge and the list always agree. Chips filter by kind: Time Off, Time Sheets, Shifts, Money, Hiring, Signatures, People.
+**Approvals** (on the Dashboard) gathers every decision waiting on you, oldest first, counted in one place so the badge and the list always agree. Filters narrow it by kind: Time Off, Time Sheets, Shifts, Money, Hiring, Signatures, People and more.
 
 | Kind | What you are deciding | Read first |
 |---|---|---|
@@ -25,12 +25,14 @@ Click **Review** on a row to read the whole request and decide there, or **Open 
 ## Time Off and the Recommendation
 
 ```figure
-{"kind": "screen", "title": "Two Requests, Two Recommendations", "device": "computer", "module": "Dashboard", "tabs": ["Dashboard", "Approvals", "Notes", "Links"], "tab": "Approvals", "parts": [{"kind": "card", "title": "Priya N. · Vacation · 12/21 to 12/23", "rows": [{"label": "Recommendation", "value": "Recommended: Approve", "tone": "ok", "n": 1}, {"label": "Coverage", "value": "2 others on each day"}], "buttons": ["Send Back", {"label": "Approve", "primary": true}]}, {"kind": "card", "title": "Sam O. · Vacation · 12/22 to 12/24", "rows": [{"label": "Recommendation", "value": "Check First", "tone": "warn", "n": 2}, {"label": "Coverage", "value": "Priya already out; one on site"}]}], "callouts": [{"n": 1, "text": "All checks hold. Still your call."}, {"n": 2, "text": "A flag to look, not a no."}]}
+{"kind": "screen", "title": "Two Requests, Two Recommendations", "device": "computer", "module": "Dashboard", "tabs": ["Home", "Approvals", "Notes", "Links"], "tab": "Approvals", "parts": [{"kind": "card", "title": "Priya N. · Vacation · 12/21 to 12/23", "rows": [{"label": "Recommendation", "value": "Recommended: Approve", "tone": "ok", "n": 1}, {"label": "Coverage", "value": "2 others on each day"}], "buttons": ["Send Back", {"label": "Approve", "primary": true}]}, {"kind": "card", "title": "Sam O. · Vacation · 12/22 to 12/24", "rows": [{"label": "Recommendation", "value": "Check First", "tone": "warn", "n": 2}, {"label": "Coverage", "value": "Priya already out; one on site"}]}], "callouts": [{"n": 1, "text": "All checks hold. Still your call."}, {"n": 2, "text": "A flag to look, not a no."}]}
 ```
 
 Every time off request carries a **recommendation**: **Recommended: Approve** when coverage, notice, the balance and the calendar all hold, or **Check First** with the reasons in plain words. It is advice. Nothing in Nexus approves or rejects a request by itself. Read the reasons, look at the calendar, decide. Where your company requires HR's second approval, your yes reads Awaiting HR Approval until HR decides.
 
 Answer **within a day**: a request that waits a week is a plan the person cannot make. When it is a no, **say why** in the note, so they can ask for different days.
+
+Two kinds of time off are not yours to refuse. For a California employee, **Bereavement** and **Reproductive Loss** requests the law protects are **acknowledged**: no manager may decline or cancel one, and their details stay confidential. Only HR for the person can decline one, always with a note. Where your company has turned on **Time Off in Outlook**, an approved request also becomes an all-day Out of Office event on the person's own calendar that never says why they are out.
 
 ## Punch Fixes Are Decided on Evidence
 
@@ -66,6 +68,6 @@ Marco's End of Day message posted at 5:02 PM and his shift ended at 5:00 PM: Dan
 ## Key Points
 
 - Approvals gathers every decision; **Review** opens the record, **Undo** catches a slip.
-- The recommendation is advice. Decide within a day and say why when it is a no.
+- The recommendation is advice. Decide within a day and say why when it is a no. A protected California Bereavement or Reproductive Loss request is acknowledged, never declined by a manager.
 - Decide punch fixes on evidence; send back what the record does not support.
 - One card at a time on a phone; set **Delegate My Approvals** before you are away.
