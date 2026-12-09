@@ -527,6 +527,26 @@ def _company_role(db: Session, company: str, role_id: str):
     return r
 
 
+def check_role_pick(db: Session, user: dict, role_id: str) -> None:
+    """The role an offer or hiring packet hires someone into becomes their
+    access once they have a work email (hr.adopt_pending_role), so picking
+    it is assigning it: the job-role rules apply to whoever sends
+    (jobroles._guard_role_grants, 12/09/2026) - a role that sees every
+    company or carries a Super-only grant is a Super Administrator's, and
+    below Administrator only grants the sender holds."""
+    from models import NexusGroup
+    from fastapi import HTTPException
+    from routers.jobroles import _guard_role_grants
+    jr = (db.query(NexusGroup).filter(NexusGroup.id == role_id, NexusGroup.is_job_role == 1).first()
+          if (role_id or "").strip() else None)
+    if jr is None:
+        return
+    try:
+        _guard_role_grants(db, user, jr, hr_path=True)
+    except HTTPException as e:
+        raise PacketError(str(e.detail), e.status_code)
+
+
 def _role_named(db: Session, company: str, name: str):
     """An existing role of this company (or a shared one) with that name -
     "Other" never creates a duplicate of a role that already exists."""
@@ -803,6 +823,7 @@ def plan_hire(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[dic
     if not (cand.company or "").strip():
         raise PacketError("Pick the hiring company on the candidate first.")
     details = _hire_details(db, cand, inputs or {})
+    check_role_pick(db, user, details.get("role_id") or "")
     try:
         clean = clean_pay(pay)
     except ValueError as e:
@@ -1269,6 +1290,7 @@ def plan_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[di
     if not (cand.company or "").strip():
         raise PacketError("Pick the hiring company on the candidate first.")
     d = offer_details(db, cand, inputs or {})
+    check_role_pick(db, user, d.get("role_id") or "")
     try:
         clean = clean_pay(pay)
     except ValueError as e:

@@ -281,7 +281,12 @@ def _request_ticket(db: Session, request_id: str, user: dict, lock: bool = False
         raise HTTPException(403, "This is someone else's request")
     if not r.ticket_id:
         raise HTTPException(404, "This request has no ticket - it was raised before requests became tickets.")
-    return r, tickets._conversation_ticket_or_404(db, r.ticket_id, lock=lock)
+    t = tickets._conversation_ticket_or_404(db, r.ticket_id, lock=lock)
+    # Someone else's request: the ticket's own read rule (12/09/2026) - its
+    # company wall, and the desk grant or a place on the ticket.
+    if r.email != me:
+        tickets._require_ticket_participant(db, user, t)
+    return r, t
 
 
 def _comment_dict(c) -> dict:

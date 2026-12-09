@@ -5550,7 +5550,19 @@ def adopt_pending_role(db: Session, emp: NexusEmployee, by: str, ev=None) -> Non
     role_id = ((ev.inputs or {}).get("role_id") if ev else "") or ""
     jr = db.query(NexusGroup).filter(NexusGroup.id == role_id, NexusGroup.is_job_role == 1).first() if role_id else None
     if jr:
-        from routers.jobroles import apply_job_role
+        # Re-checked against whoever picked it - the offer's sender (12/09/2026).
+        # With no sender on record, a role that sees every company or carries a
+        # Super-only grant is not applied (an administrator assigns it).
+        from fastapi import HTTPException
+        from routers.jobroles import apply_job_role, _guard_role_grants
+        import auth
+        picker = ((ev.created_by if ev else "") or "").strip().lower()
+        role, level = auth._role_for(picker, db) if picker else ("", 0)
+        try:
+            _guard_role_grants(db, {"email": picker, "role": role, "level": level}, jr, hr_path=bool(picker))
+        except HTTPException as e:
+            print(f"[hr] hired role not applied for {emp.id}: {e.detail}")
+            return
         apply_job_role(db, jr, email, by)
 
 
@@ -6340,6 +6352,16 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             m365["nexusSessions"] = dropped
         except Exception as e:
             print(f"[hr] Nexus session revoke failed for {row.id}: {e}")
+        # And every token of theirs (12/09/2026): Build Tokens, Nexus MCP
+        # tokens, agent enrollments and Act As sessions they started.
+        try:
+            import leaver_tokens
+            if m365 is None:
+                m365 = {}
+            m365["nexusTokens"] = leaver_tokens.revoke_all(db, row.work_email)
+        except Exception as e:
+            db.rollback()
+            print(f"[hr] Nexus token revoke failed for {row.id}: {e}")
     # Leaving shuts the door at the next request, coming back opens it - not
     # a minute later (auth._external_record keeps its answer for 60 seconds).
     if did_change and row.work_email and "offboarded" in (body.status, prev_status):

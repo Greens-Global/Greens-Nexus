@@ -1416,11 +1416,20 @@ def start_task(doc_id: str, body: StartTaskIn, background_tasks: BackgroundTasks
 @router.get("/pages/{doc_id}/tasks")
 def page_tasks(doc_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     d = kb_access.get_page(db, doc_id, user)
+    from routers import tasks as tasks_router
     links = db.query(models.KbTaskLink).filter(models.KbTaskLink.doc_id == d.id).order_by(models.KbTaskLink.created_at.desc()).limit(50).all()
     out = []
     for L in links:
         t = db.query(models.Task).filter(models.Task.id == L.task_id).first()
         if not t or t.deleted_at:
+            continue
+        # A task started from a page keeps its own walls (12/09/2026): only
+        # the ones the caller could open in Tasks are listed.
+        try:
+            tasks_router.assert_task_wall(db, user, t)
+        except HTTPException:
+            continue
+        if not tasks_router.task_visible_to(db, user, t):
             continue
         out.append({"task_id": t.id, "code": t.code, "title": t.title, "status": t.status, "completed": bool(t.completed), "assignee_email": t.assignee_email,
                     "assignee_name": _name(db, t.assignee_email), "due_on": t.due_on, "created_at": L.created_at, "version": L.version,
