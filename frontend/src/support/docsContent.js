@@ -1385,10 +1385,10 @@ export const DOCS = [
       {
         title: 'Edit Several at Once',
         steps: [
-          'Tick the box at the start of each login you may edit - it shows when you point at the row. The box in the heading ticks every login shown. On a phone, use "..." > Select Several first.',
+          'Tick the box at the start of each login you may edit. The box in the heading ticks every login shown, and the box on a department\'s line ticks every login in that department, open or folded. On a phone, use "..." > Select Several first.',
           'A bar at the bottom of the window says how many are ticked. Click Edit.',
           'Set only what should change: Tier, Type, Location, Rotate Every, Owner or Backup Owner. Everything left on "Leave As It Is" stays as it is on each login.',
-          'To file them under other companies or departments, click Change, then pick one or more companies and departments. These replace the companies and departments on each login; its people and Access Groups stay.',
+          'To file them under other companies or departments, pick one or more in Company and Department at the top. "Add to What Each Login Has" (the start) gives each login these as well and takes nothing away; "Replace What Each Login Has" puts these in place of the ones it has and moves the login to the first one picked. Its people and Access Groups stay either way.',
           'Click Update. Each login\'s own activity shows what changed.',
         ],
       },

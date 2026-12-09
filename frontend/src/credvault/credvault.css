@@ -516,7 +516,12 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-group-row { --cv-sec-wash: color-mix(in srgb, var(--wk-green) 9%, transparent); display: flex; align-items: center; gap: 12px; min-height: 52px; margin-top: 6px; padding-right: 12px;
   border-radius: 10px; background: var(--cv-sec-wash); transition: background var(--transition-fast); }
 .cv-group-row:hover { background: color-mix(in srgb, var(--wk-green) 15%, transparent); }
-.cv-one.is-folding .cv-sec { display: flex; align-items: center; min-height: 44px; margin: 6px 0 0; padding: 0 12px 0 39px; border-radius: 10px; background: color-mix(in srgb, var(--wk-green) 9%, transparent); font-size: 15px; }
+/* The department's own tick box stands where its rows' boxes do. */
+.cv-group-row.has-check { padding-left: 12px; }
+.cv-group-row.has-check .cv-group { padding-left: 0; }
+.cv-bulk-mode { grid-template-columns: 1fr 1fr; }
+.cv-one.is-folding:not(:has(.cv-group-row.has-check)) .cv-sec { padding-left: 39px; }
+.cv-one.is-folding .cv-sec { display: flex; align-items: center; min-height: 44px; margin: 6px 0 0; padding: 0 12px 0 69px; border-radius: 10px; background: color-mix(in srgb, var(--wk-green) 9%, transparent); font-size: 15px; }
 .cv-one.is-folding .cv-head { padding-top: 12px; }
 .cv-group-h { flex: 1; min-width: 0; margin: 0; font: inherit; align-self: stretch; display: flex; }
 .cv-group { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0 12px; border: none; background: none;

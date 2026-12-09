@@ -88,9 +88,21 @@ describe('Edit Several', () => {
     expect(document.querySelector('[data-scope="groups"]')).toBeNull();             // Access Groups are not part of a bulk edit
     fireEvent.click(depts().getByRole('button', { name: 'IT · Greens' }));
     fireEvent.click(depts().getByRole('button', { name: 'IT · Oversite' }));
+    // Adding is the start: each login keeps what it has, so no home company or department is sent
+    expect(screen.getByRole('button', { name: 'Add to What Each Login Has' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Update 3 Logins' }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith({
-      scope: [{ kind: 'department', value: 'co-a:IT', level: 'open' }, { kind: 'department', value: 'co-b:IT', level: 'open' }], companyId: 'co-a', dept: 'IT' }));
+    const scope = [{ kind: 'department', value: 'co-a:IT', level: 'open' }, { kind: 'department', value: 'co-b:IT', level: 'open' }];
+    await waitFor(() => expect(onSave).toHaveBeenLastCalledWith({ scope, scopeMode: 'add' }));
+  });
+  it('Replace moves each login to the first company and department picked', async () => {
+    const onSave = vi.fn().mockResolvedValue({});
+    render(<BulkEditModal creds={CREDS.slice(0, 3)} people={PEOPLE} onClose={() => {}} onSave={onSave} />);
+    await waitFor(() => expect(companies().getByRole('button', { name: 'Greens' })).toBeTruthy());
+    fireEvent.click(companies().getByRole('button', { name: 'Greens' }));
+    fireEvent.click(depts().getByRole('button', { name: 'IT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace What Each Login Has' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update 3 Logins' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ scope: [{ kind: 'department', value: 'co-a:IT', level: 'open' }], companyId: 'co-a', dept: 'IT' }));
   });
   it('a refusal stays on the sheet with the reason', async () => {
     const onSave = vi.fn().mockRejectedValue({ detail: { message: 'You can file a login under your own department only.' } });

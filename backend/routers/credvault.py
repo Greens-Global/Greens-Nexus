@@ -884,12 +884,16 @@ def _in_reach(reach, company: str, dept: str) -> bool:
     return reach is None or any(n == name and (not co or not company or co == company) for co, n in reach)
 
 
-def _reach_ok(reach, company: str, dept: str, rows=()) -> bool:
+def _reach_ok(reach, company: str, dept: str, rows=(), need_dept: bool = False) -> bool:
     """`dept` (the login's home) and every company / department row in `rows`
     are the caller's to file under. A company row is everyone at a company,
-    so it is never a restricted person's to add."""
+    so it is never a restricted person's to add. `need_dept` (a NEW login):
+    a restricted person files it under a department - a blank one would be a
+    login outside every department, which is not theirs to make (12/09/2026)."""
     if reach is None:
         return True
+    if need_dept and not (dept or "").strip():
+        return False
     if (dept or "").strip() and not _in_reach(reach, company, dept):
         return False
     for r in rows:
@@ -902,9 +906,9 @@ def _reach_ok(reach, company: str, dept: str, rows=()) -> bool:
     return True
 
 
-def _require_reach(db: Session, user: dict, company: str, dept: str, rows=()) -> None:
+def _require_reach(db: Session, user: dict, company: str, dept: str, rows=(), need_dept: bool = False) -> None:
     reach = _dept_reach(db, user)
-    if not _reach_ok(reach, company, dept, rows):
+    if not _reach_ok(reach, company, dept, rows, need_dept):
         raise HTTPException(403, {"code": "dept_not_yours", "field": "depts", "message": NOT_YOUR_DEPT if reach else NO_DEPT_YET})
 
 
@@ -939,6 +943,9 @@ def _require_reach_change(db: Session, user: dict, c: models.VaultCredential, bo
                 new_rows.append(r)
     if dept or new_rows:
         _require_reach(db, user, company, dept, new_rows)
+    # Nor may an edit take a login OUT of its department: blank is outside everyone's reach but an administrator's.
+    if (c.dept or "").strip() and not (body.dept or "").strip() and _dept_reach(db, user) is not None:
+        raise HTTPException(403, {"code": "dept_not_yours", "field": "depts", "message": NOT_YOUR_DEPT})
 
 
 def _alert_now(db: Session, c: models.VaultCredential) -> None:
@@ -1038,7 +1045,7 @@ def create_credential(body: CredentialIn, user: dict = Depends(get_current_user)
     strength, breached = _check_password(body.secret)
     company = _clean_company(db, user, body.companyId) or company_of(user["email"], db)
     backup = _clean_backup(db, body.backupOwner, user["email"])
-    _require_reach(db, user, company, body.dept, VA.clean(body.audiences))
+    _require_reach(db, user, company, body.dept, VA.clean(body.audiences), need_dept=True)
     _head(db, user, [VH.scope(company, body.dept)])
     row = models.VaultCredential(
         id=str(uuid.uuid4()),
@@ -1278,12 +1285,24 @@ class BulkUpdateIn(BaseModel):
     backupOwner: str | None = None          # "" = nobody
     rotationMax: int | None = None
     owner: str | None = None
-    # Companies and departments: REPLACES each login's company / department
-    # rows (its people and Access Groups stay). `companyId` / `dept` = the home
-    # the form works out from the first row picked.
+    # Companies and departments (its people and Access Groups always stay).
+    # scopeMode "replace" (the default): these rows take the place of each
+    # login's company / department rows, and `companyId` / `dept` - the home
+    # the form works out from the first row picked - move the login there.
+    # "add" (12/09/2026): these rows are ADDED to what each login has, nobody
+    # loses it, and its home company and department stay where they are.
     scope: list[dict] | None = None
+    scopeMode: str | None = None
     companyId: str | None = None
     dept: str | None = None
+
+
+def _scope_key(row: dict, home: str) -> tuple:
+    """One company / department row, so "IT" and "<home company>:IT" are the same row."""
+    if row["kind"] == "department":
+        co, name = VA.split_dept(row["value"])
+        return ("department", co or home, name.strip().lower())
+    return (row["kind"], (row["value"] or "").strip().lower(), "")
 
 
 @router.post("/credentials/bulk-update")
@@ -1303,7 +1322,8 @@ def bulk_update(body: BulkUpdateIn, user: dict = Depends(get_current_user), db: 
     scope = [r for r in VA.clean(body.scope) if r["kind"] in VA.SCOPE_KINDS] if body.scope is not None else None
     # The home company and department move only together with the rows that say
     # who opens it - never by themselves, which would leave the old department's row behind.
-    home_co, home_dept = (body.companyId or "", body.dept or "") if scope is not None else ("", "")
+    adding = scope is not None and body.scopeMode == "add"
+    home_co, home_dept = (body.companyId or "", body.dept or "") if scope is not None and not adding else ("", "")
     if home_co:
         _clean_company(db, user, home_co)
     kept = VA.rows_for(db, [c.id for c in rows])
@@ -1311,8 +1331,16 @@ def bulk_update(body: BulkUpdateIn, user: dict = Depends(get_current_user), db: 
     for c in rows:
         auds = None
         if scope is not None:
-            auds = [{"kind": r.kind, "value": r.value, "level": r.level or "open"}
-                    for r in kept.get(c.id, []) if r.kind not in VA.SCOPE_KINDS] + scope
+            had = [{"kind": r.kind, "value": r.value, "level": r.level or "open"} for r in kept.get(c.id, [])]
+            if adding:
+                # A login from before the rows is opened by its own department: say so as a row first, or adding
+                # a company would quietly take it away from the people who open it today.
+                if not had and (c.dept or "").strip() and c.tier != "Critical":
+                    had = [{"kind": "department", "value": c.dept.strip(), "level": "open"}]
+                seen = {_scope_key(r, c.company_id or "") for r in had}
+                auds = had + [r for r in scope if _scope_key(r, c.company_id or "") not in seen]
+            else:
+                auds = [r for r in had if r["kind"] not in VA.SCOPE_KINDS] + scope
         edits.append((c, CredentialIn(
             name=c.name, dept=home_dept or c.dept or "", type=body.type or c.type or "Password",
             username=c.username or "", tier=body.tier or c.tier or "Standard", url=c.url or "",
@@ -1575,8 +1603,8 @@ def import_credentials(body: ImportIn, user: dict = Depends(get_current_user), d
         if dept and depts_of.get(co) and dept.lower() not in depts_of[co]:
             refused.append({"name": name, "reason": f"{_company_name(db, co) or 'that company'} has no {dept} department"})
             continue
-        if not _reach_ok(reach, co, dept, VA.clean(r.get("audiences"))):
-            refused.append({"name": name, "reason": "not your department"})
+        if not _reach_ok(reach, co, dept, VA.clean(r.get("audiences")), need_dept=True):
+            refused.append({"name": name, "reason": "not your department" if dept else "no department - file it under yours"})
             continue
         rows_in.append(r)
     _head(db, user, [VH.scope((r.get("companyId") or "").strip() or my_co, r.get("department") or "") for r in rows_in])

@@ -179,9 +179,10 @@ function writeOpenDepts(map) { try { localStorage.setItem(OPEN_KEY, JSON.stringi
  *  it holds and how many need attention, in words; folded, the first few
  *  sites' icons say what is inside. A click opens or folds it. */
 const ICONS_SHOWN = 6;
-function GroupLine({ s, open, onToggle, onOpen, depts }) {
+function GroupLine({ s, open, onToggle, onOpen, depts, check = null }) {
   return (
-    <div className={`cv-group-row${open ? " is-open" : ""}`}>
+    <div className={`cv-group-row${open ? " is-open" : ""}${check ? " has-check" : ""}`}>
+      {check}
       <h3 className="cv-group-h">
         <button type="button" className="cv-group" aria-expanded={open} onClick={onToggle} data-group={s.dept}>
           {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
@@ -308,6 +309,18 @@ export default function LoginList({
       else if (first) { e.preventDefault(); onOpen(first.id); }
     } else if (e.key === "Escape" && query) { e.stopPropagation(); onQuery(""); }
   }
+  // A department's own box ticks every login in it you may edit - open or folded - so forty can be picked in one go.
+  const deptCheck = (s) => {
+    if (!selectable) return null;
+    const mine = s.rows.filter((c) => c.canEdit && !c.deletedAt);
+    const all = mine.length > 0 && mine.every((c) => checked.has(c.id));
+    return (
+      <span className="cv-l-check">
+        {mine.length > 0 && <input type="checkbox" className="cv-check" aria-label={all ? `Clear the selection in ${s.title}` : `Select all ${mine.length} in ${s.title}`} checked={all}
+          onChange={() => onCheckAll(mine.map((c) => c.id), !all)} />}
+      </span>
+    );
+  };
   const check = selectable && (
     <span className="cv-l-check">
       {editable.length > 0 && <input type="checkbox" className="cv-check" aria-label={allChecked ? "Clear the selection" : "Select every login shown"} checked={allChecked}
@@ -382,7 +395,7 @@ export default function LoginList({
 
       {g.sections.map((s) => (
         <section key={s.key} data-section={s.key}>
-          {folding(s) ? <GroupLine s={s} open={isOpen(s)} onToggle={() => toggleDept(s)} onOpen={onOpen} depts={depts} /> : s.title && (
+          {folding(s) ? <GroupLine s={s} open={isOpen(s)} onToggle={() => toggleDept(s)} onOpen={onOpen} depts={depts} check={deptCheck(s)} /> : s.title && (
             // A department's heading narrows the list to it - the same as picking it under the search box.
             <h3 className="cv-sec">
               {s.dept ? <button type="button" className="cv-sec-btn" title={`Show only ${s.dept}`} onClick={() => onFacet({ kind: "dept", value: s.dept, label: s.dept })}>{s.title}</button> : s.title}

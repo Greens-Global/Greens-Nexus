@@ -17,7 +17,7 @@ const NO_SITE = "-";       // Location > Not Site Specific ("" is Leave As It Is
 const SHOWN = 4;           // names listed before "and 12 more"
 
 /** What the sheet sends: only the fields that were set. */
-export function bulkPatch(f, scopeOn, scope, cos) {
+export function bulkPatch(f, scopeOn, scope, cos, mode = "replace") {
   const patch = {};
   if (f.tier) patch.tier = f.tier;
   if (f.type) patch.type = f.type;
@@ -26,12 +26,17 @@ export function bulkPatch(f, scopeOn, scope, cos) {
   if (f.owner) patch.owner = f.owner;
   if (f.backupOwner) patch.backupOwner = f.backupOwner;
   if (scopeOn) {
-    // The home department and company are the first ones picked, as on the add form.
-    const first = scope.find((a) => a.kind === "department");
-    const [co, dept] = first ? splitDept(first.value) : ["", ""];
     patch.scope = scope.map(({ kind, value, level }) => ({ kind, value, level }));
-    patch.companyId = co || cos[0] || "";
-    if (dept) patch.dept = dept;
+    if (mode === "add") {
+      // Added to what each login has: nobody loses it, and its home company and department stay.
+      patch.scopeMode = "add";
+    } else {
+      // The home department and company are the first ones picked, as on the add form.
+      const first = scope.find((a) => a.kind === "department");
+      const [co, dept] = first ? splitDept(first.value) : ["", ""];
+      patch.companyId = co || cos[0] || "";
+      if (dept) patch.dept = dept;
+    }
   }
   return patch;
 }
@@ -40,6 +45,8 @@ export default function BulkEditModal({ creds, people = [], sites = [], onClose,
   const optsState = useAudienceOptions();
   const n = creds.length;
   const [cos, setCos] = useState([]);
+  // Add (the start: it never takes a login away from anyone) or Replace.
+  const [mode, setMode] = useState("add");
   const [rows, setRows] = useState([]);
   const [f, setF] = useState({ tier: "", type: "", siteId: "", rotationMax: "", owner: "", backupOwner: "" });
   const [busy, setBusy] = useState(false);
@@ -55,7 +62,7 @@ export default function BulkEditModal({ creds, people = [], sites = [], onClose,
   async function save() {
     if (Object.keys(errors).length) { setShowErrors(true); setError("Fix the fields marked in red."); return; }
     setBusy(true); setError("");
-    try { await onSave(bulkPatch(f, scopeOn, scope, cos)); }
+    try { await onSave(bulkPatch(f, scopeOn, scope, cos, mode)); }
     catch (e) { setError(e?.detail?.message || e?.message || "Could not update."); setBusy(false); }
   }
 
@@ -73,11 +80,19 @@ export default function BulkEditModal({ creds, people = [], sites = [], onClose,
           <div className="cv-form-grid" data-bulk-scope="">
             <ScopePicker show="scope" blank="Leave As It Is" value={rows} onChange={setRows} cos={cos} onCos={setCos} errors={showErrors ? errors : {}} optsState={optsState} />
           </div>
-          {scopeOn && (
+          {scopeOn && (<>
+            {/* Ankush, 12/08/2026: imported under one company each, now needed under several - so adding is the start. */}
+            <div className="cv-segment cv-bulk-mode" role="group" aria-label="What to do with these companies and departments">
+              <button type="button" className={`cv-btn${mode === "add" ? " is-on" : ""}`} aria-pressed={mode === "add"} onClick={() => setMode("add")}>Add to What Each Login Has</button>
+              <button type="button" className={`cv-btn${mode === "replace" ? " is-on" : ""}`} aria-pressed={mode === "replace"} onClick={() => setMode("replace")}>Replace What Each Login Has</button>
+            </div>
             <p className="cv-hint">
-              These replace the companies and departments on each login. Its people and Access Groups stay. <button type="button" className="cv-link" onClick={() => { setRows([]); setCos([]); setShowErrors(false); setError(""); }}>Leave Them as They Are</button>
+              {mode === "add"
+                ? "Each login keeps the companies and departments it has and gets these as well. Nobody loses access."
+                : "These take the place of the companies and departments on each login, and it moves to the first one picked."}
+              {" "}Its people and Access Groups stay either way. <button type="button" className="cv-link" onClick={() => { setRows([]); setCos([]); setShowErrors(false); setError(""); }}>Leave Them as They Are</button>
             </p>
-          )}
+          </>)}
           <div className="cv-form-grid">
             <Field label="Tier">
               <select value={f.tier} onChange={(e) => set("tier", e.target.value)} className="cv-ipt" aria-label="Tier">

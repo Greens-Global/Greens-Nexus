@@ -218,6 +218,20 @@ class DepartmentReachTests(_Base):
     def test_a_person_with_no_department_is_told_to_ask_for_one(self):
         self._refused(self._post(NODEPT), message=CV.NO_DEPT_YET)
 
+    def test_a_restricted_person_never_files_a_login_under_no_department(self):
+        # Act + Assert: a new login with a blank department (the form never sends one; the API could)
+        self._refused(self._post(ED, dept=""))
+        self.assertEqual(self._db().query(models.VaultCredential).count(), 0)
+        # ...nor an import row with none
+        r = self._as(ED).post("/credvault/import", json={"rows": [{"name": "Loose", "username": "l", "secret": SECRET, "department": ""}]})
+        self.assertEqual((r.json()["imported"], r.json()["refused"]), (0, [{"name": "Loose", "reason": "no department - file it under yours"}]))
+        # ...nor an edit that takes their login out of its department
+        cid = self._create(ED)
+        self._refused(self._as(ED).patch(f"/credvault/credentials/{cid}", json=self._body(dept="", audiences=[])))
+        self.assertEqual(self._cred(cid).dept, "Accounting")
+        # An administrator still may
+        self.assertEqual(self._post(ADMIN, name="No Home", dept="").status_code, 200)
+
     def test_a_head_files_under_the_department_they_head(self):
         # Arrange: Hank works in Accounting and heads Operations; Pia is IT's backup head
         db = self._db()
@@ -359,6 +373,22 @@ class BulkUpdateTests(_Base):
         self.assertEqual(self._cred(cid).dept, "Operations")
         fields = [d["field"] for log in self._logs("Edited") for d in log.detail]
         self.assertEqual(sorted(fields), ["Department", "Who Can Open"])
+
+    def test_adding_a_company_keeps_everything_the_login_already_had(self):
+        # Arrange: one filed under Accounting with a person, and one from before the rows (its department opens it)
+        cid = self._create(ADMIN, name="Portal", companyId=CO_A, audiences=[_dept_row(CO_A, "Accounting"), {"kind": "person", "value": PEER}])
+        self._seed_cred("old-1", "Legacy", ADMIN, dept="Accounting", company=CO_A)
+        # Act: add company B and Operations; Accounting sent again is not a second row
+        r = self._bulk(ADMIN, ids=[cid, "old-1"], scopeMode="add", companyId=CO_B, dept="Operations",
+                       scope=[{"kind": "company", "value": CO_B}, _dept_row(CO_A, "Operations"), _dept_row(CO_A, "Accounting")])
+        # Assert: nothing taken away, the new rows added, and the home company and department where they were
+        self.assertEqual(r.json(), {"updated": 2, "selected": 2})
+        self.assertEqual(self._rows(cid), {("department", f"{CO_A}:Accounting", "open"), ("person", PEER, "open"),
+                                           ("company", CO_B, "open"), ("department", f"{CO_A}:Operations", "open")})
+        self.assertEqual(self._rows("old-1"), {("department", "Accounting", "open"), ("company", CO_B, "open"),
+                                               ("department", f"{CO_A}:Operations", "open")})
+        for i in (cid, "old-1"):
+            self.assertEqual((self._cred(i).dept, self._cred(i).company_id), ("Accounting", CO_A))
 
     def test_it_skips_what_the_caller_cannot_modify_and_the_trash(self):
         # Arrange

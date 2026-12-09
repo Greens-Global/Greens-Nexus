@@ -85,6 +85,8 @@ describe('LoginList', () => {
     expect(document.querySelectorAll('[data-head]')).toHaveLength(1);             // one heading row, over the first rows in sight
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select every login shown' }));
     expect(p.onCheckAll.mock.calls[0][0]).toHaveLength(12);                       // the heading's box ticks only what is in sight
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all 12 in IT' })); // a department's own box ticks all of it, folded or not
+    expect(p.onCheckAll.mock.calls[1]).toEqual([many.filter((c) => c.dept === 'IT').map((c) => c.id).sort((a, b) => many.find((c) => c.id === a).name.localeCompare(many.find((c) => c.id === b).name)), true]);
     fireEvent.click(screen.getByRole('button', { name: 'Login 1 details' }));     // a folded department's icon opens that login
     expect(p.onOpen).toHaveBeenCalledWith('m1');
     fireEvent.click(line('IT'));
