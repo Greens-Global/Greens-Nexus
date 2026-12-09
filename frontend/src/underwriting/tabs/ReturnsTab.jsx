@@ -7,7 +7,7 @@ import { whenToSell, whenToSellRead } from '../engine/whenToSell';
 import { DataTable, Field, Fields, Lines, Num, Pick, Section } from '../ui';
 import { HINT, TONE, count, fmtBy, money, monthWords, mult, pct } from '../lib';
 import { CashChart, Figure, FigureRow, Tornado } from '../charts';
-import { equityFlowSpec, profitBridgeSpec } from '../viz/specs';
+import { equityFlowSpec, profitBridgeSpec, whenToSellSpec } from '../viz/specs';
 import { cashFlowRows, cellText } from '../package/cashflow';
 
 /** Run something heavy a beat after the model settles, so typing never waits on it. */
@@ -153,6 +153,7 @@ function WhenToSell({ model, market, update }) {
           tones: [undefined, undefined, undefined, undefined, r.profit < 0 ? TONE.bad : undefined, undefined, ...(judged ? [r.passes ? undefined : TONE.bad] : [])],
         }))} />
       <div style={HINT}>Each row is the whole model run again with the sale moved to that year; nothing else changes.</div>
+      <Figure title="What the Equity Earns a Year, by the Year We Sell" spec={whenToSellSpec(out)} style={{ marginTop: 22 }} />
     </div>
   );
 }

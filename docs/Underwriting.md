@@ -197,6 +197,11 @@ Annual Cash Flow, Debt, Returns and Waterfall, Sensitivity, Assumptions. Any
 section can be left out. The sections carry the same charts as the screens
 (see Graphics), drawn as vectors. The Excel file adds the cash flow month by month, the
 rate surveys as rows and a Received sheet; it holds values, not live formulas.
+Summary ends with the deal's Key Dates when any are on file (the same
+sentences the screen reads, then every dated row), and Returns carries When
+to Sell (the read, its picture and a row a year) once the heavy part
+(`packageExtras`) is worked out. The workbook has the dates on Summary and a
+When to Sell sheet.
 
 **Packages Received** (`package/received.js receivedView` - the ONE place it
 is worked out, read by the preview, the PDF and the workbook) is left out
@@ -593,7 +598,9 @@ is the run on screen. `whenToSellRead` writes the sentences. When a later
 or earlier year earns more a year, Plan on Year N sets the hold (one
 undoable change). When the return is simply highest for the shortest hold
 and falls from there (a deal bought under its value always reads that way)
-it is said as a trade against profit and NO year is offered.
+it is said as a trade against profit and NO year is offered. The picture
+(`viz/specs.js whenToSellSpec`) is a column a year from one baseline, the
+plan's year green and every other year the neutral.
 
 ## Not built yet
 

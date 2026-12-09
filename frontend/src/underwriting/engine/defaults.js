@@ -326,7 +326,8 @@ export function normalizeModel(raw = {}) {
     metrics: arr(raw.metrics).map((r) => ({ id: str(r.id) || uid('m'), label: str(r.label), formula: str(r.formula), fmt: oneOf(r.fmt, ['pct', 'money', 'x', 'num'], 'num') })),
     criteria: (raw.criteria === undefined ? DEFAULT_CRITERIA() : arr(raw.criteria)).map((r) => ({ id: str(r.id) || uid('c'), metric: str(r.metric), op: oneOf(r.op, ['>=', '<='], '>='), value: num(r.value), must: bool(r.must, true) })),
     thesis: str(raw.thesis),
-    checklist: arr(raw.checklist).map((r) => ({ id: str(r.id) || uid('q'), text: str(r.text), done: bool(r.done) })),
+    // `task` = it was sent to Tasks from Open Questions (Make Tasks), so it is not offered twice.
+    checklist: arr(raw.checklist).map((r) => ({ id: str(r.id) || uid('q'), text: str(r.text), done: bool(r.done), ...(r.task ? { task: true } : {}) })),
     package: { hidden: arr(raw.package?.hidden).filter((k) => PACKAGE_SECTIONS.some((s) => s.key === k)) },
   };
 }

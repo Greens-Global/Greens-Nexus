@@ -49,12 +49,14 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
   const [extras, setExtras] = useState(null);
   const [busy, setBusy] = useState('');
   const scenario = scenarios.find((s) => s.isOpen);
+  // The study the run read, so a market rule is judged in every year of When to Sell as it is on screen.
+  const study = result.market?.market || null;
   // The sensitivity pages are the model run again many times: a beat after the numbers settle.
   useEffect(() => {
     let live = true;
-    const t = setTimeout(() => { const e = packageExtras(model); if (live) setExtras(e); }, 250);
+    const t = setTimeout(() => { const e = packageExtras(model, study); if (live) setExtras(e); }, 250);
     return () => { live = false; clearTimeout(t); };
-  }, [model]);
+  }, [model, study]);
   // What was received on the deal, for the Packages Received section. A read that fails leaves the section out.
   const [received, setReceived] = useState(null);
   useEffect(() => {
@@ -71,7 +73,7 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
     try {
       const { packageFileName, packagePdf } = await import('../package/pdf');
       if (kind === 'pdf') {
-        const full = buildPackage({ deal, scenario, model, result, extras: extras || packageExtras(model), received, today: new Date().toISOString() });
+        const full = buildPackage({ deal, scenario, model, result, extras: extras || packageExtras(model, study), received, today: new Date().toISOString() });
         const bytes = await packagePdf(full);
         saveBlob(new Blob([bytes], { type: 'application/pdf' }), packageFileName(deal.name, 'pdf'));
       } else {

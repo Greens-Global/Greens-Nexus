@@ -220,6 +220,61 @@ describe('the package', () => {
     expect(wb2.SheetNames).not.toContain('Build');
   });
 
+  it('When to Sell and the key dates ride the package and the workbook', async () => {
+    // When to Sell: the read, the picture and a row a year, in Returns, with the plan's row the run itself.
+    const ret = pkg.sections.find((s) => s.key === 'returns').blocks;
+    const at = ret.findIndex((b) => b.type === 'h' && b.text === 'When to Sell');
+    expect(at).toBeGreaterThan(-1);
+    expect(ret[at + 1].type).toBe('p');
+    const table = ret.slice(at).find((b) => b.type === 'table');
+    expect(table.head[0]).toBe('Sell at the End Of');
+    const plan = table.rows.find((r) => r.total);
+    expect(plan.cells[0]).toBe(`Year ${model.general.holdYears} - the plan`);
+    expect(table.rows.filter((r) => r.total)).toHaveLength(1);
+    expect(ret.slice(at).some((b) => b.type === 'chart' && b.spec.kind === 'columns')).toBe(true);
+    // Not worked out yet (the screen's first beat): the section is simply without it.
+    const bare = buildPackage({ deal: DEAL, scenario: SCENARIO, model, result, extras: null, today: '2026-12-09T12:00:00Z' });
+    expect(JSON.stringify(bare.sections.find((s) => s.key === 'returns'))).not.toContain('When to Sell');
+
+    // Key dates: nothing with none on file; with some, the sentences and every dated row, in US dates.
+    expect(JSON.stringify(pkg.sections.find((s) => s.key === 'summary'))).not.toContain('Key Dates');
+    const dated = { ...DEAL, status: 'contract', dates: [
+      { id: 'a', kind: 'psa', label: '', on: '2026-11-20', note: '', done: true },
+      { id: 'b', kind: 'dd_end', label: '', on: '2026-12-01', note: 'Phase I still out', done: false },
+      { id: 'c', kind: 'closing', label: '', on: '2027-01-15', note: '', done: false },
+      { id: 'd', kind: 'other', label: 'Survey Due', on: '', note: '', done: false },
+    ] };
+    const p = buildPackage({ deal: dated, scenario: SCENARIO, model, result, extras: null, today: '2026-12-09T12:00:00' });
+    const sum = p.sections.find((s) => s.key === 'summary').blocks;
+    const k = sum.findIndex((b) => b.type === 'h' && b.text === 'Key Dates');
+    expect(sum[k + 1].text).toMatch(/^Due Diligence Ends was 8 days ago \(12\/01\/2026\) and is not marked done\. Next: Closing in 37 days, on 01\/15\/2027\./);
+    expect(sum[k + 2].rows.map((r) => r.cells)).toEqual([
+      ['Contract Signed', '11/20/2026', 'Done', ''],
+      ['Due Diligence Ends', '12/01/2026', 'Past, not marked done', 'Phase I still out'],
+      ['Closing', '01/15/2027', 'Ahead', ''],
+    ]);
+    expect(JSON.stringify(sum)).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
+    // A deal that is over keeps the dates as a record and says nothing is late.
+    const over = buildPackage({ deal: { ...dated, status: 'passed' }, scenario: SCENARIO, model, result, extras: null, today: '2026-12-09T12:00:00' }).sections.find((s) => s.key === 'summary').blocks;
+    const ko = over.findIndex((b) => b.type === 'h' && b.text === 'Key Dates');
+    expect(over[ko + 1].type).toBe('table');
+    expect(await packagePdf(p)).toBeInstanceOf(Uint8Array);
+
+    const wb = XLSX.read(await packageXlsx({ deal: dated, scenario: SCENARIO, model, result }), { type: 'array' });
+    const sell = XLSX.utils.sheet_to_json(wb.Sheets['When to Sell'], { header: 1 });
+    expect(sell[0][0]).toBe('Sell at the End of Year');
+    const planRow = sell.find((r) => r[1] === 'Yes');
+    expect(planRow[0]).toBe(model.general.holdYears);
+    expect(planRow[4]).toBeCloseTo(result.metrics.levered_irr, 9);
+    expect(planRow[6]).toBeCloseTo(result.metrics.profit, 2);
+    const summary = XLSX.utils.sheet_to_json(wb.Sheets.Summary, { header: 1 });
+    const kd = summary.findIndex((r) => r[0] === 'Key Dates');
+    expect(summary[kd + 2].slice(0, 3)).toEqual(['Contract Signed', '11/20/2026', 'Yes']);
+    expect(summary[kd + 3]).toEqual(['Due Diligence Ends', '12/01/2026', 'No', 'Phase I still out']);
+    const none = XLSX.utils.sheet_to_json(XLSX.read(await packageXlsx({ deal: DEAL, scenario: SCENARIO, model, result }), { type: 'array' }).Sheets.Summary, { header: 1 });
+    expect(none.some((r) => r[0] === 'Key Dates')).toBe(false);
+  }, 30000);
+
   it('comparable sales ride the Market section and a Sales sheet, and only when the study has some', async () => {
     const sales = [
       { id: 'x1', name: 'Cedar Point Storage', place: 'Sparks, NV', soldOn: '2025-03-14', price: 7600000, nrsf: 20000, capRatePct: 6.6, source: 'Broker' },
@@ -403,5 +458,15 @@ describe('the address of a deal', () => {
     expect(parseSub('uw-library')).toMatchObject({ page: 'uw-library' });
     expect(parseSub('')).toMatchObject({ page: 'uw-deals' });
     expect(parseSub('nonsense')).toMatchObject({ page: 'uw-deals' });
+  });
+});
+
+describe('open questions sent to Tasks', () => {
+  it('keep their mark through a save, and a question never sent carries none', async () => {
+    const { normalizeModel } = await import('./engine/defaults');
+    const m = normalizeModel({ checklist: [{ id: 'q1', text: 'Phase I report', done: false, task: true }, { id: 'q2', text: 'Loss runs', done: false }] });
+    expect(m.checklist[0].task).toBe(true);
+    expect('task' in m.checklist[1]).toBe(false);
+    expect(normalizeModel(JSON.parse(JSON.stringify(m))).checklist).toEqual(m.checklist);
   });
 });

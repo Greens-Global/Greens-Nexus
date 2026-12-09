@@ -7,6 +7,7 @@ import { render, screen } from '@testing-library/react';
 import { analyze, tornado } from '../engine/analyze';
 import { marketFigures } from '../engine/market';
 import { STARTERS, buildStarter } from '../engine/starters';
+import { whenToSell } from '../engine/whenToSell';
 import { buildPackage } from '../package/build';
 import { packagePdf } from '../package/pdf';
 import { chartOnPaper, CHART_SCALE } from '../package/pdfCharts';
@@ -163,6 +164,26 @@ describe('what the specs say', () => {
     expect(S.salesSpec(marketFigures({ sales: [] }, model, { today: '2026-12-09' }))).toBeNull();
     expect(S.salesSpec(marketFigures({ sales: [sales[3]] }, model, { today: '2026-12-09' }))).toBeNull();
     expect(S.salesSpec(marketFigures({ sales: [sales[0]] }, bare, { today: '2026-12-09' }))).toBeNull();
+  });
+
+  it('When to Sell: a column a year that is the table\'s own figure, the plan the one green column', () => {
+    const out = whenToSell(model);
+    const spec = S.whenToSellSpec(out);
+    expect(spec.kind).toBe('columns');
+    expect(spec.bars.values).toEqual(out.rows.map((r) => r.irr));          // nothing worked out in the picture
+    expect(spec.x).toEqual(out.rows.map((r) => `Yr ${r.y}`));
+    expect(spec.bars.colors.filter((c) => c === 's1')).toHaveLength(1);
+    expect(spec.bars.colors[out.rows.findIndex((r) => r.plan)]).toBe('s1');
+    expect(spec.bars.colors.filter((c) => c === 's0')).toHaveLength(out.rows.length - 1);
+    expect(spec.legend).toEqual([{ label: 'The Plan', color: 's1' }, { label: 'Other Years', color: 's0' }]);
+    expect(spec.title && spec.alt).toBeTruthy();
+    for (const width of [320, 560, 900]) {
+      const list = layoutChart(spec, width);
+      expect(list.height).toBeGreaterThan(20);
+      for (const it of list.items) for (const v of Object.values(it)) if (typeof v === 'number') expect(Number.isFinite(v), `sell at ${width}`).toBe(true);
+    }
+    expect(S.whenToSellSpec(null)).toBeNull();
+    expect(S.whenToSellSpec(whenToSell(buildStarter('blank')))).toBeNull();
   });
 
   it('one figure across scenarios or deals: one bar each, and a loss keeps its words with no bar', () => {

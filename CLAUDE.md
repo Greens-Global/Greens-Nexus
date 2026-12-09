@@ -2637,9 +2637,14 @@ carry, with construction and phase planning.
   its own `market_rev`, `PUT /underwriting/deals/{id}/market`, not on the
   Undo trail). `engine/market.js marketFigures` is the ONE place its figures
   are worked out - the tab, the read, the rules, the package and the Excel
-  file read it. It moves no dollar by itself: it adds four figures a rule or
+  file read it. It moves no dollar by itself: it adds six figures a rule or
   formula can read (no study = no figure, and the rule says so) and warnings.
-  Surveys are kept, never overwritten. Bringing competitors in
+  Surveys are kept, never overwritten. COMPARABLE SALES (12/09/2026) are in
+  the same study (`sales`, 60 at most): what each sold for, its size, cap
+  rate and day; `marketFigures().sales` holds our price a sq ft
+  (`ourPricePerSf`, the engine's own Price per Sq Ft) and our exit cap rate
+  against them. Averages count each sale once. Sales stay with the deal - a
+  saved Competitor Set leaves them out. Bringing competitors in
   (`mergeCompetitors`) never doubles one up. From Operations reads
   Operations' own competitor tables read-only under Operations' own rule
   (`ops_access.reach`) - never a second competitor store there, never a
@@ -2745,6 +2750,19 @@ carry, with construction and phase planning.
   run only on a connection that may make changes (`NEXUS_MCP_WRITE`, the
   person on `NEXUS_MCP_WRITE_USERS`, Can Make Changes on the token or the
   grant) - never by the Underwriting grant alone.
+- **Key dates, When to Sell, Make Tasks (12/09/2026, guide "Key dates,
+  tasks from open questions, when to sell").** A deal's key dates are the
+  DEAL's (`uw_deals.dates`, saved through the deal's PATCH with its rev,
+  cleaned by `_clean_dates`; the kinds' words live in `dealDates.js` AND
+  `routers/underwriting.py DATE_LABELS`, kept equal by `test_underwriting.py`).
+  `dealDates.js` is the one place their sentences are written; a date that
+  slipped is red WORDS on the row's own line. They move no number and send
+  NO reminder - no bell, email or task by itself; a reminder is Neil's call.
+  When to Sell (`engine/whenToSell.js`) is `runModel` with the hold set to
+  each year - never new math; a return that is simply highest for the
+  shortest hold is said as a trade against profit and no year is offered.
+  Open Questions become tasks ONLY through `tasks/AddSeveralModal.jsx` (the
+  import engine) - never a loop of task creates, never by themselves.
 - Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
   `uw_packages`, `uw_readings`): made on dev and prod with RLS on
   (12/09/2026, ahead of the first deploy). A NEW `uw_` table still needs RLS

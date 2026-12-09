@@ -7,6 +7,8 @@ import { BUDGET_CATEGORIES, EXPENSE_BASES, INCOME_BASES, LOAN_FUNDINGS, componen
 import { day, monthWords, verdictWords } from '../lib';
 import { cashFlowRows } from './cashflow';
 import { receivedView } from './received';
+import { whenToSell } from '../engine/whenToSell';
+import { dateLabel, datedRows } from '../dealDates';
 
 const MONEY = '#,##0;[Red]-#,##0';
 const MONEY2 = '#,##0.00';
@@ -31,6 +33,7 @@ export async function packageXlsx({ deal, scenario, model, result, received = nu
   const wb = XLSX.utils.book_new();
   const k = result.metrics; const wf = result.waterfall; const v = result.verdict;
   const add = (name, aoa, widths) => XLSX.utils.book_append_sheet(wb, sheet(XLSX, aoa, widths), name);
+  const dates = datedRows(deal.dates);
 
   add('Summary', [
     [deal.name],
@@ -53,6 +56,7 @@ export async function packageXlsx({ deal, scenario, model, result, received = nu
     [],
     ...(result.warnings.length ? [['To Check'], ...result.warnings.map((w) => [w.text])] : []),
     [],
+    ...(dates.length ? [['Key Dates'], ['What', 'Date', 'Done', 'Note'], ...dates.map((r) => [dateLabel(r), day(r.on), r.done ? 'Yes' : 'No', r.note || '']), []] : []),
     ['A screening model built from the assumptions shown. Not an appraisal, an offer or investment advice.'],
   ], [34, 26, 16, 14, 12]);
 
@@ -62,6 +66,19 @@ export async function packageXlsx({ deal, scenario, model, result, received = nu
     ['', ...cf.cols.map((c) => c.label)],
     ...cf.rows.map((r) => (r.gap ? [] : [`${r.indent ? '   ' : ''}${r.label}`, ...r.cells.map((c) => n(c, z(r.kind)))])),
   ], [34, ...cf.cols.map(() => 14)]);
+
+  // When to Sell: the model run again with the sale in each year. Left out if it cannot be worked out.
+  let sell = null;
+  try { sell = whenToSell(model, { market: result.market?.market || null }); } catch { /* the workbook still builds */ }
+  if (sell?.best) {
+    const judged = sell.rows.some((r) => r.passes !== null);
+    add('When to Sell', [
+      ['Sell at the End of Year', 'The Plan', 'Sale Price', 'Cash to Equity at the Sale', 'Levered IRR', 'Equity Multiple', 'Profit', 'Investor IRR', ...(judged ? ['Must-Have Rules'] : [])],
+      ...sell.rows.map((r) => [r.y, r.plan ? 'Yes' : '', n(r.value), n(r.net), n(r.irr, PCT), n(r.multiple, X), n(r.profit), n(r.lpIrr, PCT), ...(judged ? [r.passes ? 'Pass' : 'Miss'] : [])]),
+      [],
+      ['Each row is the whole model run again with the sale moved to that year; nothing else changes.'],
+    ], [22, 10, 16, 22, 14, 16, 16, 14, 16]);
+  }
 
   const M = result.months; const H = result.H;
   const series = [

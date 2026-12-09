@@ -407,6 +407,25 @@ export function salesSpec(mkt) {
   };
 }
 
+/**
+ * What the equity earns a year for every year we could sell in (`whenToSell`): one column a
+ * year from one baseline, the plan's year green and every other year the neutral.
+ */
+export function whenToSellSpec(out) {
+  const rows = (out?.rows || []).filter((r) => isNum(r.irr));
+  if (rows.length < 2) return null;
+  const planned = rows.some((r) => r.plan);
+  return {
+    kind: 'columns', title: 'What the equity earns a year, by the year we sell', tick: 'pct', height: 170,
+    alt: rows.map((r) => `Year ${r.y}${r.plan ? ' (the plan)' : ''} ${pct(r.irr)}`).join('; '),
+    x: rows.map((r) => `Yr ${r.y}`),
+    bars: { label: 'Levered IRR', color: 's0', colors: rows.map((r) => (r.plan ? 's1' : 's0')), values: rows.map((r) => r.irr), texts: rows.map((r) => pct(r.irr)) },
+    legend: planned ? [{ label: 'The Plan', color: 's1' }, { label: 'Other Years', color: 's0' }] : null,
+    capLabels: true,
+    tips: rows.map((r) => [['Sale Price', money(r.value)], ['Levered IRR', pct(r.irr)], ['Equity Multiple', mult(r.multiple)], ['Profit', money(r.profit)]]),
+  };
+}
+
 /** One size's competitor average on each survey day, with our rate today as the line to clear. */
 export function rateHistorySpec(rows, ours, label) {
   if (!rows || rows.length < 2) return null;
