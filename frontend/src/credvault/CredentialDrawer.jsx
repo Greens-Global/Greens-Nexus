@@ -19,6 +19,7 @@ import PersonActions from "../components/PersonActions";
 import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, siteOf, timeLeft } from "./vaultModel";
 import { Initials, SiteIcon } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
+import ProgressTrack from "../ui/ProgressTrack";
 import { useAutoHide } from "./useAutoHide";
 
 // `clip` (the screen's): a secret copied here is wiped from the clipboard
@@ -222,13 +223,23 @@ export function CredentialDetail({
           {/* Details */}
           <section className="cv-section">
             <div className="cv-section-title">Details</div>
-            <dl className="cv-kv">
-              <dt>Last Rotated</dt>
-              <dd>{cred.rotatedAt ? formatDate(cred.rotatedAt) : "-"} {cred.rotatedDays === 0 ? "(today)" : cred.rotatedAt ? `(${cred.rotatedDays}d ago)` : ""}</dd>
-              <dt>Rotate Every</dt>
-              <dd>{cred.rotationMax || 90} days · {left < 0 ? <span style={{ color: "var(--cv-bad)", fontWeight: 500 }}>overdue since {rotationDueDate(cred)}</span> : left <= 10 ? <span style={{ color: "var(--cv-warn)", fontWeight: 500 }}>due {rotationDueDate(cred)}</span> : `due ${rotationDueDate(cred)}`}</dd>
-              {cred.expiresAt && <><dt>Expires</dt><dd>{formatDate(cred.expiresAt)}{cred.expiresInDays != null && cred.expiresInDays < 0 ? " (expired)" : ""}</dd></>}
-              <dt>Added</dt><dd>{cred.createdAt ? formatDate(cred.createdAt) : "-"}</dd>
+            {/* Where the password stands in its rotation, at a glance (12/09/2026): changed on the left, due on the right. */}
+            {cred.rotatedAt && !inTrash && (
+              <ProgressTrack className="cv-rotation" label="Password rotation" marker size="sm"
+                value={(cred.rotatedDays || 0) / (cred.rotationMax || 90)} state={left < 0 ? "overdue" : undefined}
+                start={`Changed ${formatDate(cred.rotatedAt)}`} end={`Due ${rotationDueDate(cred)}`}
+                note={left < 0 ? <><b>{-left} {left === -1 ? "day" : "days"} overdue</b> - change it on the site, then save the new one here</>
+                  : left === 0 ? <><b>Due today</b></> : <><b>{left} {left === 1 ? "day" : "days"} left</b> of {cred.rotationMax || 90}</>} />
+            )}
+            <dl className="cv-kv cv-facts">
+              <div><dt>Last Rotated</dt>
+                <dd>{cred.rotatedAt ? formatDate(cred.rotatedAt) : "-"} {cred.rotatedDays === 0 ? "(today)" : cred.rotatedAt ? `(${cred.rotatedDays}d ago)` : ""}</dd></div>
+              <div><dt>Rotate Every</dt>
+                <dd>{cred.rotationMax || 90} days · {left < 0 ? <span style={{ color: "var(--cv-bad)", fontWeight: 500 }}>overdue since {rotationDueDate(cred)}</span> : left <= 10 ? <span style={{ color: "var(--cv-warn)", fontWeight: 500 }}>due {rotationDueDate(cred)}</span> : `due ${rotationDueDate(cred)}`}</dd></div>
+              {cred.expiresAt && <div><dt>Expires</dt><dd>{formatDate(cred.expiresAt)}{cred.expiresInDays != null && cred.expiresInDays < 0 ? " (expired)" : ""}</dd></div>}
+              <div><dt>Added</dt><dd>{cred.createdAt ? formatDate(cred.createdAt) : "-"}</dd></div>
+              {cred.type && <div><dt>Type</dt><dd>{typeLabel(cred.type)}</dd></div>}
+              {(cred.dept || siteName) && <div><dt>Department</dt><dd>{[cred.dept, siteName].filter(Boolean).join(" - ")}</dd></div>}
             </dl>
             {cred.note && <div className="cv-note" style={{ marginTop: 10 }}>{cred.note}</div>}
           </section>

@@ -170,22 +170,58 @@ function Row({ cred, depts, active, favorite, now, nameOf, myEmail, done, onOpen
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 
+// Which departments the person left open, in this browser.
+const OPEN_KEY = "nexus:vault-open-depts";
+function readOpenDepts() { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}") || {}; } catch { return {}; } }
+function writeOpenDepts(map) { try { localStorage.setItem(OPEN_KEY, JSON.stringify(map)); } catch { /* private mode: it lasts this visit */ } }
+
+/** A department's line in a long list (12/09/2026): its name, how many logins
+ *  it holds and how many need attention, in words; folded, the first few
+ *  sites' icons say what is inside. A click opens or folds it. */
+const ICONS_SHOWN = 6;
+function GroupLine({ s, open, onToggle, onOpen, depts }) {
+  return (
+    <div className={`cv-group-row${open ? " is-open" : ""}`}>
+      <h3 className="cv-group-h">
+        <button type="button" className="cv-group" aria-expanded={open} onClick={onToggle} data-group={s.dept}>
+          {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+          <span className="cv-group-name">{s.title}</span>
+          <span className="cv-group-n">{s.rows.length} {plural(s.rows.length, "login", "logins")}</span>
+          {s.attention > 0 && <span className="cv-group-n tone-bad">{s.attention} {plural(s.attention, "needs", "need")} attention</span>}
+        </button>
+      </h3>
+      {/* Each icon is its login: a click opens that login's details without unfolding the department. */}
+      {!open && (
+        <span className="cv-group-icons">
+          {s.rows.slice(0, ICONS_SHOWN).map((c) => (
+            <button key={c.id} type="button" className="cv-group-icon" title={c.name} aria-label={`${c.name} details`} onClick={() => onOpen(c.id)}>
+              <SiteIcon cred={c} depts={depts} size={26} />
+            </button>
+          ))}
+          {s.rows.length > ICONS_SHOWN && <button type="button" className="cv-group-more" title={`Show all ${s.rows.length}`} aria-label={`Show all ${s.rows.length} in ${s.title}`} onClick={onToggle}>+{s.rows.length - ICONS_SHOWN}</button>}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** The sentence: each phrase filters the list; the one in force is pressed. */
 function Sentence({ counts, view, onView, everyone, waiting, onWaiting, personal }) {
+  // Each phrase is its number and its words; the number carries the weight (and the color, when it is a problem).
   const phrases = [
-    ["all", `${counts.open} you can open`, ""],
-    counts.mine > 0 && ["mine", `${counts.mine} yours`, ""],
-    counts.shared > 0 && ["shared", `${counts.shared} shared with you`, ""],
-    counts.attention > 0 && ["attention", `${counts.attention} ${plural(counts.attention, "needs", "need")} attention`, "tone-bad"],
-    counts.nobackup > 0 && ["nobackup", `${counts.nobackup} ${plural(counts.nobackup, "has", "have")} no backup owner`, "tone-warn"],
+    ["all", counts.open, "you can open", ""],
+    counts.mine > 0 && ["mine", counts.mine, "yours", ""],
+    counts.shared > 0 && ["shared", counts.shared, "shared with you", ""],
+    counts.attention > 0 && ["attention", counts.attention, `${plural(counts.attention, "needs", "need")} attention`, "tone-bad"],
+    counts.nobackup > 0 && ["nobackup", counts.nobackup, `${plural(counts.nobackup, "has", "have")} no backup owner`, "tone-warn"],
   ].filter(Boolean);
-  if (everyone) phrases[0][1] = `${counts.open} ${plural(counts.open, "login", "logins")}`;
+  if (everyone) phrases[0][2] = plural(counts.open, "login", "logins");
   return (
     <span className="cv-sum-phrases" data-sentence="">
-      {phrases.map(([key, words, tone], i) => (
+      {phrases.map(([key, n, words, tone], i) => (
         <span key={key}>
-          {i > 0 && <span aria-hidden="true"> - </span>}
-          <button type="button" className={`cv-sum-btn ${tone}`} aria-pressed={view === key} onClick={() => onView(view === key ? "all" : key)}>{words}</button>
+          {i > 0 && <span className="cv-sum-sep" aria-hidden="true"> - </span>}
+          <button type="button" className={`cv-sum-btn cv-sum-phrase ${tone}`} aria-pressed={view === key} onClick={() => onView(view === key ? "all" : key)}><b>{n}</b> {words}</button>
         </span>
       ))}
       {waiting > 0 && (
@@ -227,7 +263,16 @@ export default function LoginList({
   const sortName = SORTS.find(([k]) => k === sort)?.[1] || "";
   // More than one company in sight: the register says which (a one-company office never sees the column).
   const showCo = useMemo(() => new Set(rows.flatMap(companiesOn)).size > 1, [rows]);
-  const editable = g.sections.flatMap((s) => s.rows).filter((c) => c.canEdit && !c.deletedAt);
+  // A long list is one folded line per department (vaultModel FOLD_FROM). A department starts open when it is
+  // the person's own; after that it is as they left it (kept in this browser).
+  const [openDepts, setOpenDepts] = useState(readOpenDepts);
+  const folding = (s) => !!g.folds && s.dept !== undefined;
+  const isOpen = (s) => !folding(s) || (openDepts[s.dept] ?? s.rows.some((c) => c.homeDept));
+  const toggleDept = (s) => setOpenDepts((m) => { const next = { ...m, [s.dept]: !isOpen(s) }; writeOpenDepts(next); return next; });
+  // The register's heading stands over the first rows in sight (a folded list may start with closed departments).
+  const headAt = g.folds ? g.sections.find((s) => isOpen(s) && s.rows.length)?.key : undefined;
+  // Only what is in sight is ticked by the heading's box; a login in Favorites and in its department counts once.
+  const editable = [...new Map(g.sections.filter(isOpen).flatMap((s) => s.rows).filter((c) => c.canEdit && !c.deletedAt).map((c) => [c.id, c])).values()];
   const selectable = !personal && view !== "trash" && (selecting || rows.some((c) => c.canEdit && !c.deletedAt));
   const selectMode = selecting || checked.size > 0;
   const allChecked = editable.length > 0 && editable.every((c) => checked.has(c.id));
@@ -333,18 +378,19 @@ export default function LoginList({
         </div>
       )}
 
-      {(shown > 0 || (g.locked.length > 0 && view === "all")) && <Head sort={sort} onSort={onSort} showCo={showCo} check={check} />}
+      {!g.folds && (shown > 0 || (g.locked.length > 0 && view === "all")) && <Head sort={sort} onSort={onSort} showCo={showCo} check={check} />}
 
       {g.sections.map((s) => (
         <section key={s.key} data-section={s.key}>
-          {/* A department's heading narrows the list to it - the same as picking it under the search box. */}
-          {s.title && (
+          {folding(s) ? <GroupLine s={s} open={isOpen(s)} onToggle={() => toggleDept(s)} onOpen={onOpen} depts={depts} /> : s.title && (
+            // A department's heading narrows the list to it - the same as picking it under the search box.
             <h3 className="cv-sec">
               {s.dept ? <button type="button" className="cv-sec-btn" title={`Show only ${s.dept}`} onClick={() => onFacet({ kind: "dept", value: s.dept, label: s.dept })}>{s.title}</button> : s.title}
               {s.key.startsWith("dept:") && <span className="cv-sec-n">{s.rows.length}</span>}
             </h3>
           )}
-          {s.rows.map((c) => <Row key={c.id} {...rowProps(c)} />)}
+          {s.key === headAt && <Head sort={sort} onSort={onSort} showCo={showCo} check={check} />}
+          {isOpen(s) && s.rows.map((c) => <Row key={c.id} {...rowProps(c)} />)}
         </section>
       ))}
 

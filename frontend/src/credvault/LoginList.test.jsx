@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import LoginList from './LoginList';
-import { healthByDept, auditRows, siteOf, noteRecent } from './vaultModel';
+import { healthByDept, auditRows, listLogins, siteOf, noteRecent } from './vaultModel';
 
 const row = (over) => ({ id: 'c1', name: 'Wi-Fi', dept: 'IT', type: 'Password', tier: 'Standard', username: 'staff', url: '', owner: 'o@x.com', backupOwner: '',
   access: 'department', canReveal: true, canEdit: false, strength: 'strong', reused: false, rotatedDays: 10, rotationMax: 90, expiresInDays: null, sharedWith: 1, audiences: [], ...over });
@@ -63,6 +63,39 @@ describe('LoginList', () => {
     expect(p.onSort).toHaveBeenCalledWith('owner');
     fireEvent.click(head.getByRole('button', { name: 'Login' }));                 // the sort in force, pressed again, stays by name
     expect(p.onSort).toHaveBeenLastCalledWith('name');
+  });
+
+  // Folding departments (Pranshu, 12/09/2026): hundreds of logins must stay tidy.
+  it('a long list is one folded line per department; a click opens it, and a search shows matches from all', () => {
+    try { localStorage.removeItem('nexus:vault-open-depts'); } catch { /* none */ }
+    const many = Array.from({ length: 24 }, (_, i) => row({ id: `m${i}`, name: `Login ${i}`, dept: i % 2 ? 'IT' : 'Ops', canEdit: true, rotatedDays: i === 1 ? 200 : 1, homeDept: i % 2 === 0 }));
+    const g = listLogins(many, { favorites: new Set(['m1']) });
+    expect(g.folds).toBe(true);
+    expect(g.sections.map((s) => [s.key, s.rows.length, s.attention])).toEqual([['favorites', 1, undefined], ['dept:IT', 12, 1], ['dept:Ops', 12, 0]]);
+    expect(listLogins(many.slice(0, 20)).folds).toBeFalsy();                      // a short list reads as it always did
+    expect(listLogins(many.slice(0, 20)).sections.map((s) => s.key)).toEqual(['all']);
+    const p = { ...props(), rows: many, favorites: new Set(), recents: [], onCheck: vi.fn(), onCheckAll: vi.fn() };
+    const { rerender } = render(<LoginList {...p} />);
+    const line = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+    expect(line('IT').textContent).toContain('12 logins');
+    expect(line('IT').textContent).toContain('1 needs attention');
+    expect(line('IT').getAttribute('aria-expanded')).toBe('false');
+    expect(line('Ops').getAttribute('aria-expanded')).toBe('true');               // my own department starts open
+    expect(document.querySelectorAll('[data-login]')).toHaveLength(12);
+    expect(document.querySelectorAll('[data-head]')).toHaveLength(1);             // one heading row, over the first rows in sight
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select every login shown' }));
+    expect(p.onCheckAll.mock.calls[0][0]).toHaveLength(12);                       // the heading's box ticks only what is in sight
+    fireEvent.click(screen.getByRole('button', { name: 'Login 1 details' }));     // a folded department's icon opens that login
+    expect(p.onOpen).toHaveBeenCalledWith('m1');
+    fireEvent.click(line('IT'));
+    expect(line('IT').getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelectorAll('[data-login]')).toHaveLength(24);
+    fireEvent.click(line('Ops'));
+    expect(document.querySelectorAll('[data-login]')).toHaveLength(12);
+    rerender(<LoginList {...p} query="Login 23" />);                              // typed words: one flat list, nothing folded
+    expect(screen.queryByRole('button', { name: /^IT/ })).toBeNull();
+    expect([...document.querySelectorAll('[data-login]')].map((r) => r.dataset.login)).toEqual(['m23']);
+    try { localStorage.removeItem('nexus:vault-open-depts'); } catch { /* none */ }
   });
 
   // Neil, 11/18/2026 (kept 12/01/2026): the sentence is the menu on every width; no
