@@ -84,3 +84,6 @@ backend/.venv
 
 # Playwright CLI session snapshots (local browser automation)
 .playwright-cli/
+
+# The Nexus Map's server side: written by the server's deploy (frontend/scripts/nexus-map/detail.mjs), never committed
+backend/nexus_map_detail.json

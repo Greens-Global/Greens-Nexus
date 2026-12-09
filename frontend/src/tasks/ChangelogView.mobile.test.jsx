@@ -42,7 +42,7 @@ describe("What's New on a phone", () => {
     expect(screen.getByRole('button', { name: 'Add New Update' }).textContent).toBe('Add');
     const tabs = screen.getAllByRole('tab');
     // Version History is part of the Timeline, Manage a header button (Oct 16 2026).
-    expect(tabs.map((t) => t.textContent)).toEqual(['Latest', 'Timeline']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Latest', 'Timeline', 'Map']);
     expect(screen.getByRole('button', { name: 'Manage' }).textContent).toBe('Manage1');
     expect(tabs[0].querySelector('svg')).toBeNull();
   });

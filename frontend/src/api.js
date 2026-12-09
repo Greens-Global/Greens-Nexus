@@ -4265,3 +4265,8 @@ api.incidentVoid = (id, reason) => _incPost(`${_inc(id)}/void`, { reason });
 api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(`/hr-incidents/suggest?employeeId=${encodeURIComponent(employeeId)}&category=${encodeURIComponent(category)}&incidentDate=${encodeURIComponent(incidentDate || '')}&exclude=${encodeURIComponent(exclude)}`);
 api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
 api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);
+
+// The Nexus Map (What's New > Map; Neil, 12/09/2026): the pull requests open
+// on GitHub with the modules each touches, and Under the Hood for IT.
+api.nexusMapPulls = () => req('/nexus-map/pulls');
+api.nexusMapDetail = () => req('/nexus-map/detail');
