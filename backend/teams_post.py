@@ -312,6 +312,10 @@ def deliver_ticket_row(db, row) -> bool:
         # inline (build_mode_chat.py).
         import build_mode_chat
         return build_mode_chat.deliver(db, row)
+    if (getattr(row, "kind", "") or "") == "merge_chat":
+        # A merged pull request for the team chat (merge_chat.py).
+        import merge_chat
+        return merge_chat.deliver(db, row)
     try:
         tok = bff_session.graph_token_for_email(db, row.agent_email)
         if not tok:
