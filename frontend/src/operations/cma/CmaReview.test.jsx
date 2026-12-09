@@ -98,6 +98,27 @@ describe('Review & Push states', () => {
     expect(screen.queryByRole('button', { name: /Push Again/ })).toBeNull();
   });
 
+  it('offers Mark Entered only to someone who may propose (the server asks for an editor)', async () => {
+    api.getOpsCmaReview.mockResolvedValue(view({ canPropose: false }));
+    render(<CmaReview facility={{ id: 'fac_f' }} onSection={() => {}} />);
+    await screen.findByTestId('decided-table');
+    expect(within(screen.getByTestId('decided-table')).queryByRole('button', { name: /Entered in Cubby/ })).toBeNull();
+    expect(within(row('Group held')).getByRole('button', { name: /Withdraw/ })).toBeTruthy();
+  });
+
+  it('an approved promotion can be withdrawn as well as marked entered', async () => {
+    const promo = change('promo', 'approved', 'Enter it in Cubby by hand', {
+      kind: 'promo_add', unitType: '', promo: { name: 'Fall Special', unitTypes: ["10' x 10'"] }, promoText: '10% off',
+    });
+    api.getOpsCmaReview.mockResolvedValue(view({ decided: [promo] }));
+    render(<CmaReview facility={{ id: 'fac_f' }} onSection={() => {}} />);
+    await screen.findByTestId('decided-table');
+    const r = screen.getByText('Fall Special').closest('tr');
+    expect(within(r).getByRole('button', { name: /Mark Fall Special Entered in Cubby/ })).toBeTruthy();
+    expect(within(r).getByRole('button', { name: /Withdraw the promotion Fall Special/ })).toBeTruthy();
+    expect(within(r).queryByRole('button', { name: /Push|Check/ })).toBeNull();
+  });
+
   it('a copy that is not production says so in one quiet line and offers no push', async () => {
     api.getOpsCmaReview.mockResolvedValue(view({ pushHere: false, pushReady: false }));
     render(<CmaReview facility={{ id: 'fac_f' }} onSection={() => {}} />);

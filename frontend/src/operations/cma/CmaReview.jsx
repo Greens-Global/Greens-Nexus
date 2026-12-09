@@ -406,6 +406,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                 {d.decided.map((c) => {
                   const isRate = c.kind === 'rate';
                   const settleable = isRate ? SETTLEABLE.includes(c.status) : c.status === 'approved';
+                  const label = isRate ? c.unitType : `the promotion ${c.promo.name || ''}`.trim();
                   return (
                     <tr key={c.id}>
                       <td><strong>{c.kind === 'rate' ? c.unitType : (c.promo.unitTypes || []).join(', ')}</strong>{c.revertOf ? <div className="cma-type-sub">Revert</div> : null}</td>
@@ -416,7 +417,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                       <td data-th="Approved">{c.approvedBy ? <>{who(c.approvedBy)}<div className="cma-type-sub">{d.roleLabels[c.approverRole] || ''} {formatDateTime(c.approvedAt)}</div></> : dash}{c.note ? <div className="cma-why">{c.note}</div> : null}</td>
                       <td data-th="Done">{c.doneAt ? <>{c.doneBy ? who(c.doneBy) : dash}<div className="cma-type-sub">{formatDateTime(c.doneAt)}</div></> : dash}</td>
                       <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                        {settleable && (
+                        {settleable && d.canPropose && (
                           <button type="button" className="secondary-btn cma-btn" disabled={!!busy} onClick={() => act(() => api.markOpsCmaEntered(c.id), 'entered')}
                             aria-label={`Mark ${c.unitType || c.promo.name} Entered in Cubby`}><Check size={13} aria-hidden="true" /> Mark Entered</button>
                         )}
@@ -428,11 +429,12 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                           <button type="button" className="secondary-btn cma-btn" disabled={!!busy} onClick={() => act(() => api.opsCmaCheck(c.id), 'check')} style={{ marginLeft: 6 }}
                             aria-label={`Check ${c.unitType} Again in Cubby`}><RefreshCw size={13} aria-hidden="true" /> Check Again</button>
                         )}
-                        {isRate && SETTLEABLE.includes(c.status) && d.roles.ops_manager && (
+                        {settleable && d.roles.ops_manager && (
                           <span style={{ marginLeft: 6, display: 'inline-block' }}>
                             <HoldButton label="Withdraw" doneLabel="Withdrawn" icon={X} size="sm" disabled={!!busy}
-                              ariaLabel={`Withdraw the change to ${c.unitType}`}
-                              fallbackMessage={`Withdraw the approved change to ${c.unitType}? Nothing more goes to Cubby for it.`}
+                              ariaLabel={isRate ? `Withdraw the change to ${label}` : `Withdraw ${label}`}
+                              fallbackMessage={isRate ? `Withdraw the approved change to ${label}? Nothing more goes to Cubby for it.`
+                                : `Withdraw ${label}? It is not to be entered in Cubby.`}
                               onConfirm={async () => setView(await api.opsCmaWithdraw(c.id))} />
                           </span>
                         )}
