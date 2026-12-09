@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { orderNav, railSections, KICKERS } from '../components/navOrder';
 import { SHELL } from './about';
-import { MAP, NAV, SITE, ENTRIES, NOW, PULLS, DETAIL, placeOf, whenOf } from './mapFixture';
+import { MAP, NAV, SITE, ENTRIES, NOW, PULLS, TESTING, DETAIL, placeOf, whenOf } from './mapFixture';
 import {
   buildModel, tiesOf, systemsOf, backbone, linesFor, recentOf, recentWords, recentSentence, find, sizeSentence,
   howWords, moduleOfPlace, metaLine, behindSentence, latestOf, weightOf,
   builtOf, builtWords, builtSentence, pullLine, hoodOf, hoodSentence, hoodStamp,
+  flowsOf, flowWords, flowSentence, leansOn, leansSentence, codeSentence,
+  changesOf, changesWords, stripCounts, changesSentence, testedOf, liveOf, historyOf, rippleOf, touchedKeys, followKey,
 } from './model';
 
 // The Nexus Map's model (What's New > Map): the map file, the left menu and
@@ -77,17 +79,51 @@ describe('ties', () => {
     expect(tiesOf(model, 'tasks', 1)).toHaveLength(1);
   });
 
-  it('draws one line per pair when nothing is picked, and every tie of the picked one', () => {
-    const rest = backbone(model);
-    const ids = rest.map((l) => [l.a, l.b].sort().join('|'));
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toContain('tasks|tickets');
+  it('draws nothing at rest, and the picked one\'s flows with the way they go', () => {
+    expect(backbone(model)).toEqual([]);
     const picked = linesFor(model, 'tasks');
-    expect(picked.filter((l) => l.kind === 'module').map((l) => l.b)).toEqual(['tickets', 'dashboard', 'hr']);
+    const mods = picked.filter((l) => l.kind === 'module');
+    expect(mods.map((l) => l.b)).toEqual(['tickets', 'hr', 'dashboard']);
+    // Tasks gets from and gives to Tickets; gets from People; gives to Dashboard.
+    expect(mods.map((l) => [l.b, l.into, l.out])).toEqual([['tickets', true, true], ['hr', true, false], ['dashboard', false, true]]);
     expect(picked.filter((l) => l.kind === 'system').map((l) => l.b)).toEqual(['sys:teams']);
     expect(linesFor(model, 'sys:teams').map((l) => l.a)).toEqual(['tasks', 'tickets']);
     expect(linesFor(model, 'server')).toEqual([]);
     expect(linesFor(model, 'gone')).toEqual([]);
+  });
+});
+
+// Round 2 (Neil, 12/09/2026): "Tickets gets people from People".
+describe('gets from and gives to', () => {
+  it('splits a module\'s ties by the way things flow, strongest first, weak ones left out', () => {
+    const tasks = flowsOf(model, 'tasks');
+    expect(tasks.gets.map((f) => f.key)).toEqual(['tickets', 'hr']);
+    expect(tasks.gives.map((f) => f.key)).toEqual(['tickets', 'dashboard']);
+    // People gets one shared helper from Tasks: too weak to be a flow.
+    expect(flowsOf(model, 'hr').gets.map((f) => f.key)).toEqual([]);
+    expect(flowsOf(model, 'hr').gives.map((f) => f.key)).toEqual(['tasks']);
+  });
+
+  it('says what flows in the words of what the giver keeps', () => {
+    const tasks = flowsOf(model, 'tasks');
+    const from = (k) => tasks.gets.find((f) => f.key === k);
+    expect(flowWords(model, 'hr', from('hr').parts)).toBe('people');
+    expect(flowWords(model, 'tickets', from('tickets').parts)).toBe('tickets, and parts of its screens');
+    expect(flowSentence(model, 'tasks', 'hr', from('hr').parts)).toBe('Tasks gets people from People.');
+    expect(flowSentence(model, 'tasks', 'tickets', [4, 0, 0, 0])).toBe("Tasks uses parts of Tickets' screens.");
+    expect(flowSentence(model, 'dashboard', 'tasks', [0, 9, 0, 0])).toBe('Dashboard gets tasks and projects from Tasks.');
+  });
+
+  it('names what most of Nexus leans on', () => {
+    // Weighed: Tasks gives 20, Tickets 16, People 6.
+    expect(leansOn(model).map((r) => r.key)).toEqual(['tasks', 'tickets', 'hr']);
+    expect(leansSentence(model)).toBe('Most of Nexus leans on Tasks, Tickets and People. Pick any module to see what it gets from the others and what it gives them.');
+  });
+
+  it('treats a map file from before directions as flowing both ways', () => {
+    const old = buildModel({ map: { ...MAP, links: MAP.links.map(({ ab, ba, ...l }) => l) }, nav: NAV, rail, firstGroup: KICKERS[0], site: SITE, placeOf, entries: ENTRIES, whenOf });   // eslint-disable-line no-unused-vars
+    expect(flowsOf(old, 'tasks').gets.map((f) => f.key)).toEqual(['tickets', 'dashboard', 'hr']);
+    expect(flowsOf(old, 'tasks').gives.map((f) => f.key)).toEqual(['tickets', 'dashboard', 'hr']);
   });
 });
 
@@ -139,8 +175,10 @@ describe('find', () => {
 
 describe('the words on the map', () => {
   it('says how big Nexus is in a sentence, shorter on a phone', () => {
-    expect(sizeSentence(model)).toBe('Nexus is 5 modules and 8 pages, on one server with 420 routes that keeps 90 kinds of records, runs 3 jobs by itself and talks to 5 outside systems. That is about 100,000 lines of code, checked by 40 test files.');
-    expect(sizeSentence(model, { short: true })).toBe('Nexus is 5 modules and 8 pages, about 100,000 lines of code.');
+    // Words anyone can read (Round 2); the engineering size is its own line.
+    expect(sizeSentence(model)).toBe('Nexus is 5 modules with 8 pages, on one server and one database. It connects to 2 outside systems, such as Microsoft Teams and Sage Intacct.');
+    expect(sizeSentence(model, { short: true })).toBe('Nexus is 5 modules with 8 pages, connected to 2 outside systems.');
+    expect(codeSentence(model)).toBe('Behind it: about 100,000 lines of code, checked by 40 test files.');
   });
 
   it('says what is behind a module', () => {
@@ -216,5 +254,65 @@ describe('under the hood', () => {
   it('says where it was read from', () => {
     expect(hoodStamp(DETAIL)).toBe('Read from server build fedcba9 on 12/09/2026.');
     expect(hoodStamp({ buildId: 'dev' })).toBe('Read from the code on this computer.');
+  });
+});
+
+// Round 2 (Neil, 12/09/2026): Changes, from being built to live; updates
+// placed by every module they touched; how the map changed; See on the Map.
+describe('changes, from being built to live', () => {
+  const stageOf = (e) => (e.dev ? { key: 'Staging' } : { key: 'Production' });
+  const entries = [
+    ...ENTRIES,
+    { id: 'm1', title: 'Mine Leads', at: 'nexus', releasedAt: new Date(NOW - 43200000).toISOString(),
+      mapModules: [{ key: 'tickets', files: 4 }, { key: 'tasks', files: 1 }, { key: 'nexus', files: 2 }],
+      mapChanges: ['Tickets now works with Tasks.'] },
+    { id: 'd1', title: 'On the Dev Site', at: 'hr', dev: true, releasedAt: new Date(NOW - 2 * 86400000).toISOString() },
+  ];
+  const base = { map: MAP, nav: NAV, rail, firstGroup: KICKERS[0], site: SITE, placeOf, entries, whenOf, stageOf };
+
+  it('files an update under every module it touched, the shared parts only when nothing else', () => {
+    const m = buildModel(base);
+    expect(recentOf(m, 'tickets', 0, NOW).map((u) => u.id)).toEqual(['m1', 'e1']);
+    expect(recentOf(m, 'tasks', 0, NOW).map((u) => u.id)).toContain('m1');
+    expect(recentOf(m, SHELL, 0, NOW).map((u) => u.id)).not.toContain('m1');
+    const onMap = new Set(['tasks', 'tickets']);
+    expect(touchedKeys({ mapModules: [{ key: 'nexus', files: 3 }] }, onMap)).toEqual([SHELL]);
+    expect(touchedKeys({ mapModules: [{ key: 'gone', files: 1 }, { key: 'tasks', files: 1 }] }, onMap)).toEqual(['tasks']);
+    expect(touchedKeys({}, onMap)).toEqual([]);
+    // One update, counted once over the whole map.
+    expect(recentSentence(m, 30, NOW)).toMatch(/^7 updates in the last 30 days/);
+  });
+
+  it('counts being built, testing and live under each module, from the server when it says', () => {
+    const m = buildModel({ ...base, pulls: PULLS, testing: TESTING });
+    expect(changesOf(m, 'tickets', 30, NOW)).toEqual({ built: 2, testing: 1, live: 2 });
+    expect(changesWords(changesOf(m, 'tickets', 30, NOW))).toBe('2 being built, 1 testing, 2 live');
+    expect(testedOf(m, 'hr').map((r) => r.number)).toEqual([38]);
+    // An update still on the dev site is not live, and the server's list wins.
+    expect(liveOf(m, 'hr', 30, NOW)).toEqual([]);
+    expect(stripCounts(m, 30, NOW)).toEqual({ built: 4, testing: 2, live: 6 });
+    expect(changesSentence(m, 30, NOW)).toBe('Most of the work is in Tasks, Tickets and Across Nexus.');
+  });
+
+  it('counts what is still on the dev site as testing when the server does not say', () => {
+    const m = buildModel(base);
+    expect(m.testingKnown).toBe(false);
+    expect(testedOf(m, 'hr').map((r) => r.id)).toEqual(['d1']);
+    expect(stripCounts(m, 30, NOW).testing).toBe(1);
+  });
+
+  it('keeps what each update changed in how Nexus fits together, newest first', () => {
+    const m = buildModel(base);
+    expect(historyOf(m).map((u) => [u.id, u.changes])).toEqual([['m1', ['Tickets now works with Tasks.']]]);
+  });
+
+  it('lights an update\'s modules and outlines those that get something from them', () => {
+    const m = buildModel(base);
+    const r = rippleOf(m, 'm1');
+    expect(r.title).toBe('Mine Leads');
+    expect([...r.touched].sort()).toEqual(['tasks', 'tickets']);
+    expect([...r.near]).toEqual(['dashboard']);
+    expect(rippleOf(m, 'nope')).toBeNull();
+    expect(followKey('tickets')).toBe('map:tickets');
   });
 });

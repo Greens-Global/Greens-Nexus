@@ -3,14 +3,18 @@
 // Plain sentences and rows parted by hairlines - no boxes, no pills. The same
 // body is docked beside the map on a computer and rides a sheet on a phone.
 import { useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Bell, BellOff } from 'lucide-react';
 import { NX, btn } from '../tasks/theme';
 import { FS } from '../lib/typeScale';
 import { formatDate } from '../lib/datetime';
 import { SHELL } from './about';
 import { NodeDot } from './MapCanvas';
-import { behindSentence, builtOf, builtSentence, latestOf, plural, pullLine, recentOf, recentSentence, systemsOf, tiesOf } from './model';
+import {
+  behindSentence, builtOf, builtSentence, codeSentence, flowsOf, flowWords, historyOf, latestOf, leansSentence, plural, pullLine,
+  recentOf, recentSentence, systemsOf, testedOf,
+} from './model';
 import UnderTheHood from './UnderTheHood';
+import Term from './Term';
 
 const TIES_SHOWN = 6;
 const UPDATES_SHOWN = 5;
@@ -46,7 +50,7 @@ function UpdateRows({ updates, onOpenEntry, where = false }) {
       {updates.map((u) => (
         <button key={u.id} type="button" className="nxmap-row" onClick={() => onOpenEntry?.(u.id)}>
           <span style={{ fontSize: FS.body, minWidth: 0, flex: 1 }}>{u.title}</span>
-          <span style={{ ...quiet, flexShrink: 0 }}>{where && u.where ? `${u.where} - ` : ''}{formatDate(u.at)}</span>
+          <span style={{ ...quiet, flexShrink: 0 }}>{where && u.where ? `${u.where} - ` : ''}{u.live === false ? 'Testing - ' : ''}{formatDate(u.at)}</span>
         </button>
       ))}
     </div>
@@ -106,6 +110,57 @@ function BeingBuilt({ model, node }) {
   );
 }
 
+// Merged to the dev site, not in production yet. A row opens the pull
+// request on GitHub, or the update in What's New.
+function TestingRows({ rows, onOpenEntry, where = false }) {
+  return (
+    <div>
+      {rows.map((r) => (r.url ? (
+        <a key={`p${r.number}`} className="nxmap-row" data-stack href={r.url} target="_blank" rel="noopener noreferrer">
+          <span style={{ fontSize: FS.body }}>{r.title}</span>
+          <span style={quiet}>{[`#${r.number}`, r.at ? `merged ${formatDate(r.at)}` : '', where && r.where.length ? r.where.slice(0, 3).join(', ') : ''].filter(Boolean).join(' - ')}</span>
+        </a>
+      ) : (
+        <button key={`u${r.id}`} type="button" className="nxmap-row" data-stack onClick={() => onOpenEntry?.(r.id)}>
+          <span style={{ fontSize: FS.body }}>{r.title}</span>
+          <span style={quiet}>{[r.at ? formatDate(r.at) : '', where && r.where.length ? r.where.slice(0, 3).join(', ') : ''].filter(Boolean).join(' - ')}</span>
+        </button>
+      )))}
+    </div>
+  );
+}
+
+function Testing({ model, node, onOpenEntry }) {
+  const rows = testedOf(model, node.key);
+  if (!rows.length) return null;
+  return (
+    <Section title="Testing on the Dev Site">
+      <p style={{ ...para, color: NX.dim }}>
+        {plural(rows.length, 'finished change touches', 'finished changes touch')} {node.label} and {rows.length === 1 ? 'is' : 'are'} on the <Term word="dev site">dev site</Term>, not in <Term word="production">production</Term> yet.
+      </p>
+      <TestingRows rows={rows.slice(0, PULLS_SHOWN)} onOpenEntry={onOpenEntry} />
+    </Section>
+  );
+}
+
+// Gets From / Gives To: what flows between this module and the others, in
+// the words of what each keeps (Round 2).
+function FlowList({ model, rows, words, onPick, limit = TIES_SHOWN }) {
+  const [all, setAll] = useState(false);
+  const few = rows.length <= limit + 2;
+  const shown = all || few ? rows : rows.slice(0, limit);
+  return (
+    <>
+      <div>{shown.map((f) => <NodeRow key={f.key} model={model} nodeKey={f.key} words={words(f)} onPick={onPick} />)}</div>
+      {!few && (
+        <button type="button" className="nxmap-text-btn" style={{ marginTop: 6 }} onClick={() => setAll((v) => !v)}>
+          {all ? 'Show Fewer' : `Show All ${rows.length}`}
+        </button>
+      )}
+    </>
+  );
+}
+
 function Head({ node }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
@@ -118,38 +173,55 @@ function Head({ node }) {
   );
 }
 
-function ModuleBody({ model, node, now, onPick, onOpenEntry, onSeeAll, onOpenModule }) {
-  const [allTies, setAllTies] = useState(false);
-  const ties = tiesOf(model, node.key);
-  // Two rows more is not worth a button.
-  const few = ties.length <= TIES_SHOWN + 2;
-  const shown = allTies || few ? ties : ties.slice(0, TIES_SHOWN);
+function ModuleBody({ model, node, now, onPick, onOpenEntry, onSeeAll, onOpenModule, onOpenPage, mayOpenPage, following, onFollow }) {
+  const { gets, gives } = flowsOf(model, node.key);
   const systems = systemsOf(model, node.key).filter((s) => !s.off);
   return (
     <>
       <p style={para}>{node.about}</p>
-      {onOpenModule && (
-        <button type="button" style={{ ...btn('outline'), marginTop: 4 }} onClick={() => onOpenModule(node)}>
-          Open {node.label}<ArrowUpRight size={15} aria-hidden="true" />
-        </button>
+      {(onOpenModule || onFollow) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+          {onOpenModule && (
+            <button type="button" style={btn('outline')} onClick={() => onOpenModule(node)}>
+              Open {node.label}<ArrowUpRight size={15} aria-hidden="true" />
+            </button>
+          )}
+          {onFollow && (
+            <button type="button" style={btn('ghost')} aria-pressed={!!following} onClick={() => onFollow(node, !following)}
+              title={following ? `Stop following ${node.label}` : `Hear in the bell when an update touches ${node.label}`}>
+              {following ? <BellOff size={15} aria-hidden="true" /> : <Bell size={15} aria-hidden="true" />}
+              {following ? `Following ${node.label}` : `Follow ${node.label}`}
+            </button>
+          )}
+        </div>
       )}
       {node.pages.length > 0 && (
         <Section title="Pages">
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, columns: node.pages.length > 5 ? 2 : 1, columnGap: 18 }}>
-            {node.pages.map((p) => (
-              <li key={p} style={{ fontSize: FS.body, lineHeight: 1.9, color: NX.ink, breakInside: 'avoid' }}>{p}</li>
-            ))}
+            {node.pages.map((p) => {
+              const tab = node.subs?.[p];
+              const opens = tab && onOpenPage && mayOpenPage?.(tab);
+              return (
+                <li key={p} style={{ fontSize: FS.body, lineHeight: 1.9, color: NX.ink, breakInside: 'avoid' }}>
+                  {opens
+                    ? <button type="button" className="nxmap-text-btn" style={{ padding: 0, fontWeight: 500 }} onClick={() => onOpenPage(node, tab)}>{p}</button>
+                    : p}
+                </li>
+              );
+            })}
           </ul>
         </Section>
       )}
-      {ties.length > 0 && (
-        <Section title="Works With">
-          <div>{shown.map((t) => <NodeRow key={t.key} model={model} nodeKey={t.key} words={t.how} onPick={onPick} />)}</div>
-          {!few && (
-            <button type="button" className="nxmap-text-btn" style={{ marginTop: 6 }} onClick={() => setAllTies((v) => !v)}>
-              {allTies ? 'Show Fewer' : `Show All ${ties.length}`}
-            </button>
-          )}
+      {gets.length > 0 && (
+        <Section title="Gets From">
+          <p style={{ ...para, color: NX.dim }}>What {node.label} gets from other modules.</p>
+          <FlowList model={model} rows={gets} words={(f) => flowWords(model, f.key, f.parts)} onPick={onPick} />
+        </Section>
+      )}
+      {gives.length > 0 && (
+        <Section title="Gives To">
+          <p style={{ ...para, color: NX.dim }}>The modules that get something from {node.label}.</p>
+          <FlowList model={model} rows={gives} words={(f) => flowWords(model, node.key, f.parts)} onPick={onPick} />
         </Section>
       )}
       {systems.length > 0 && (
@@ -158,6 +230,7 @@ function ModuleBody({ model, node, now, onPick, onOpenEntry, onSeeAll, onOpenMod
         </Section>
       )}
       <BeingBuilt model={model} node={node} />
+      <Testing model={model} node={node} onOpenEntry={onOpenEntry} />
       <ChangedLately model={model} node={node} now={now} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} />
       <Section title="Behind It">
         <p style={{ ...para, color: NX.dim }}>{behindSentence(model, node)}</p>
@@ -207,19 +280,25 @@ function FoundationBody({ model, node, now, onPick, onOpenEntry, onSeeAll }) {
         </Section>
       ))}
       {node.key === SHELL && <BeingBuilt model={model} node={node} />}
+      {node.key === SHELL && <Testing model={model} node={node} onOpenEntry={onOpenEntry} />}
       {node.key === SHELL && <ChangedLately model={model} node={node} now={now} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} />}
     </>
   );
 }
 
 // One thing on the map, in words.
-export function NodeDetails({ model, nodeKey, now, onPick, onOpenEntry, onSeeAll, onOpenModule, head = true, detail = null }) {
+export function NodeDetails({
+  model, nodeKey, now, onPick, onOpenEntry, onSeeAll, onOpenModule, onOpenPage, mayOpenPage, following, onFollow, head = true, detail = null,
+}) {
   const node = model.nodes.get(nodeKey);
   if (!node) return null;
   return (
     <div data-nxmap-details={nodeKey}>
       {head && <Head node={node} />}
-      {node.kind === 'module' && <ModuleBody model={model} node={node} now={now} onPick={onPick} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} onOpenModule={onOpenModule} />}
+      {node.kind === 'module' && (
+        <ModuleBody model={model} node={node} now={now} onPick={onPick} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} onOpenModule={onOpenModule}
+          onOpenPage={onOpenPage} mayOpenPage={mayOpenPage} following={following} onFollow={onFollow} />
+      )}
       {node.kind === 'system' && <SystemBody model={model} node={node} onPick={onPick} />}
       {node.kind === 'foundation' && <FoundationBody model={model} node={node} now={now} onPick={onPick} onOpenEntry={onOpenEntry} onSeeAll={onSeeAll} />}
       {detail && <UnderTheHood detail={detail} model={model} node={node} />}
@@ -227,21 +306,53 @@ export function NodeDetails({ model, nodeKey, now, onPick, onOpenEntry, onSeeAll
   );
 }
 
-// Nothing picked: how to read the map, and what changed lately everywhere.
-// `building`: the server reads GitHub here, so the map can show open work.
-export function Overview({ model, now, onOpenEntry, building = false }) {
+// Nothing picked: how to read the map, in plain words with each term
+// explained where it appears, then what is on its way, what changed in how
+// Nexus fits together, and what changed lately.
+export function Overview({ model, now, onOpenEntry, building = false, onTour }) {
   const latest = latestOf(model, 6);
+  const history = historyOf(model, 6);
   return (
-    <div data-nxmap-overview>
+    <div data-nxmap-overview data-tour="nxmap-overview">
       <h2 style={{ margin: '0 0 10px', fontSize: FS.section, fontWeight: 700, color: NX.ink }}>How to Read This Map</h2>
-      <p style={para}>Each circle is a module from the left menu, under the same headings. A bigger circle is a bigger module.</p>
-      <p style={para}>A line joins two modules that share screens, data or records. Pick a module to see every line it has, the pages in it and what changed in it.</p>
-      <p style={para}>Under Every Module is what they all stand on. Outside Systems are the other products Nexus talks to, drawn with a dashed circle.</p>
-      {building && <p style={para}>Being Built shows, in orange, the modules with work open on GitHub right now. It follows each pull request as it opens, changes and merges.</p>}
+      <p style={para}>
+        Each circle is a <Term word="module">module</Term> from the left menu, under the same headings. A bigger circle is a bigger module.
+      </p>
+      <p style={para}>
+        Pick a module to see its <Term word="connection">connections</Term>: what it gets from other modules, and what it gives them. The arrows show which way things flow.
+      </p>
+      <p style={para}>
+        <Term word="under every module">Under Every Module</Term> is what they all stand on. <Term word="outside system">Outside Systems</Term> are the other products Nexus talks to, drawn with a dashed circle.
+      </p>
+      <p style={para}>
+        Changes follows every change on its way: <Term word="being built">being built</Term> (orange), <Term word="testing">testing</Term> on the dev site (a dashed ring) and <Term word="live">live</Term> (green).
+      </p>
+      {onTour && <button type="button" className="nxmap-text-btn" onClick={onTour}>Take the Tour</button>}
+      <p style={{ ...para, color: NX.dim, marginTop: 10 }}>{leansSentence(model)}</p>
       {building && model.open.length > 0 && (
         <Section title="Being Built Now">
           <p style={{ ...para, color: NX.dim }}>{builtSentence(model)}</p>
           <PullRows pulls={model.open.slice(0, PULLS_SHOWN)} where />
+        </Section>
+      )}
+      {model.testing.length > 0 && (
+        <Section title="Testing on the Dev Site">
+          <p style={{ ...para, color: NX.dim }}>
+            {plural(model.testing.length, 'finished change is', 'finished changes are')} on the dev site, not in production yet.
+          </p>
+          <TestingRows rows={model.testing.slice(0, PULLS_SHOWN)} onOpenEntry={onOpenEntry} where />
+        </Section>
+      )}
+      {history.length > 0 && (
+        <Section title="How the Map Changed">
+          <div>
+            {history.map((u) => (
+              <button key={u.id} type="button" className="nxmap-row" data-stack onClick={() => onOpenEntry?.(u.id)}>
+                {u.changes.slice(0, 3).map((c) => <span key={c} style={{ fontSize: FS.body }}>{c}</span>)}
+                <span style={quiet}>{u.title} - {formatDate(u.at)}</span>
+              </button>
+            ))}
+          </div>
         </Section>
       )}
       {latest.length > 0 && (
@@ -250,6 +361,7 @@ export function Overview({ model, now, onOpenEntry, building = false }) {
           <UpdateRows updates={latest} onOpenEntry={onOpenEntry} where />
         </Section>
       )}
+      <p style={{ ...para, color: NX.dim, marginTop: 22 }}>{codeSentence(model)}</p>
     </div>
   );
 }

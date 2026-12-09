@@ -47,7 +47,8 @@ export function useMapServer() {
       // From inside a promise: whatever goes wrong here is quiet.
       Promise.resolve().then(() => api.nexusMapPulls()).then((answer) => {
         if (!live || !answer) return;
-        setPulls(answer.enabled ? { list: answer.pulls || [], asOf: answer.asOf || '' } : null);
+        // `testing`: merged to the dev site, not in production yet (null = not said).
+        setPulls(answer.enabled ? { list: answer.pulls || [], asOf: answer.asOf || '', testing: Array.isArray(answer.testing) ? answer.testing : null } : null);
         if (answer.detail && !askedDetail.current) {
           askedDetail.current = true;
           Promise.resolve().then(() => api.nexusMapDetail()).then((d) => { if (live && d && d.modules) setDetail(d); }).catch(() => {});

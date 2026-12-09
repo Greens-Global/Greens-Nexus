@@ -12,9 +12,11 @@ export const MAP = {
     nexus: { files: 40, lines: 7400, routes: 0, records: 0, jobs: [] },
   },
   links: [
-    { a: 'tasks', b: 'tickets', screens: 6, asks: 4, server: 2, records: 1 },
-    { a: 'dashboard', b: 'tasks', screens: 0, asks: 9, server: 0, records: 0 },
-    { a: 'hr', b: 'tasks', screens: 0, asks: 0, server: 3, records: 2 },
+    // `ab` = what a gets from b, `ba` = what b gets from a ([screens, asks,
+    // server, records]); the last link is from before directions were kept.
+    { a: 'tasks', b: 'tickets', screens: 6, asks: 4, server: 2, records: 1, ab: [4, 2, 1, 0], ba: [2, 2, 1, 1] },
+    { a: 'dashboard', b: 'tasks', screens: 0, asks: 9, server: 0, records: 0, ab: [0, 9, 0, 0], ba: [0, 0, 0, 0] },
+    { a: 'hr', b: 'tasks', screens: 0, asks: 0, server: 3, records: 2, ab: [0, 0, 1, 0], ba: [0, 0, 2, 2] },
     { a: 'hr', b: 'tickets', screens: 0, asks: 1, server: 0, records: 0 },
   ],
   systems: [
@@ -101,3 +103,9 @@ export const DETAIL = {
   systems: { teams: ['backend/teams_post.py', 'frontend/src/lib/teamsLinks.js'] },
   homes: {},
 };
+
+// Merged to the dev site, not in production yet (GET /nexus-map/pulls `testing`).
+export const TESTING = [
+  { number: 39, title: 'Tickets: Mine leads', mergedAt: ago(1), url: 'https://github.com/x/y/pull/39', modules: [{ key: 'tickets', files: 3 }] },
+  { number: 38, title: 'People: probation dates', mergedAt: ago(2), url: 'https://github.com/x/y/pull/38', modules: [{ key: 'hr', files: 2 }, { key: 'tasks', files: 1 }] },
+];
