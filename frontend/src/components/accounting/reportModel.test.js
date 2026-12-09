@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   MAX_DIM_COLUMNS, activeColumns, balanceAsOf, columnModes, columnsForPicks, csvRows, defaultConfig, fluxRows, isHistorical, presetRange, iso, reportFileName, resolveConfig, runReport, stepAsOf, stepRange, withAdjustments, withFluxNotes,
-  cashPositionSummary, compareNames, hideZeroCash, inStatementOrder, periodName, reportNote, trialBalanceSummary,
+  cashPositionSummary, compareNames, hideZeroCash, inStatementOrder, isYearToDate, periodName, priorRange, reportNote, trialBalanceSummary,
 } from './reportModel';
 
 // The logic behind Accounting -> Reports (Neil and Charmi, Sep 25): what a
@@ -677,8 +677,8 @@ describe('the readability pass', () => {
     expect(names({ from: '2026-11-01', to: '2026-11-30' }, { from: '2026-10-01', to: '2026-10-31' }, 'prior_period')).toEqual(['Nov 2026', 'Oct 2026']);
     expect(names({ from: '2026-01-01', to: '2026-12-08' }, { from: '2025-01-01', to: '2025-12-08' }, 'prior_year')).toEqual(['2026 Year to Date', '2025 Same Days']);
     expect(names({ from: '2026-01-01', to: '2026-12-31' }, { from: '2025-01-01', to: '2025-12-31' }, 'prior_year')).toEqual(['2026 Year to Date', '2025, Full Year']);
-    // Year to Date against the period before is the 342 days before - the heading says that, not a year.
-    expect(names({ from: '2026-01-01', to: '2026-12-08' }, { from: '2025-01-24', to: '2025-12-31' }, 'prior_period')).toEqual(['2026 Year to Date', 'Prior 342 Days']);
+    // A run of days against the run before it says how many days that is.
+    expect(names({ from: '2026-10-20', to: '2026-12-08' }, { from: '2026-08-31', to: '2026-10-19' }, 'prior_period')).toEqual(['10/20/2026 - 12/08/2026', 'Prior 50 Days']);
     expect(names({ from: '2026-12-01', to: '2026-12-08' }, { from: '2026-11-23', to: '2026-11-30' }, 'prior_period')).toEqual(['Dec 2026, 8 of 31 Days', 'Prior 8 Days']);
     expect(names({ from: '2026-12-01', to: '2026-12-08' }, { from: '2025-12-01', to: '2025-12-08' }, 'prior_year')).toEqual(['Dec 2026, 8 of 31 Days', 'Dec 2025, 8 of 31 Days']);
   });
@@ -692,6 +692,58 @@ describe('the readability pass', () => {
       expect(r.columns.map((c) => c.label)).toEqual(['2026 Year to Date', '2025 Same Days', '$ Variance', '% Variance']);
       expect(r.otherLabel).toBe('01/01/2025 - 09/28/2025');
       expect(r.columns[1].drill).toEqual({ from: '2025-01-01', to: '2025-09-28', book: 'accrual' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  // Neil, 12/09/2026: "Should compare with the last equivalent period so
+  // previous year YTD" - it was the 342 days before (01/24 to 12/31).
+  it('sets a year to date beside the same days of the year before', () => {
+    const ytd = { from: '2026-01-01', to: '2026-12-08' };
+    expect(priorRange({ ...ytd, preset: 'ytd' })).toEqual({ from: '2025-01-01', to: '2025-12-08', mode: 'prior_year' });
+    // Typed dates that are a year to date read the same as the named period.
+    expect(priorRange({ ...ytd, preset: 'custom' })).toEqual({ from: '2025-01-01', to: '2025-12-08', mode: 'prior_year' });
+    expect(priorRange({ from: '2026-01-01', to: '2026-11-30', preset: 'custom' })).toEqual({ from: '2025-01-01', to: '2025-11-30', mode: 'prior_year' });
+    // Year-to-Date in January and on 03/31 is still the year to date.
+    expect(priorRange({ from: '2026-01-01', to: '2026-01-15', preset: 'ytd' })).toEqual({ from: '2025-01-01', to: '2025-01-15', mode: 'prior_year' });
+    expect(isYearToDate('2026-01-01', '2026-03-31', 'ytd')).toBe(true);
+    // A leap day falls back to the last day of February.
+    expect(priorRange({ from: '2028-01-01', to: '2028-02-29', preset: 'ytd' })).toEqual({ from: '2027-01-01', to: '2027-02-28', mode: 'prior_year' });
+    // A month, a quarter and a run of days keep the period just before them.
+    expect(priorRange({ from: '2026-09-01', to: '2026-09-30', preset: 'this-month' })).toEqual({ from: '2026-08-01', to: '2026-08-31', mode: 'prior_period' });
+    expect(priorRange({ from: '2026-01-01', to: '2026-01-31', preset: 'custom' })).toEqual({ from: '2025-12-01', to: '2025-12-31', mode: 'prior_period' });
+    expect(priorRange({ from: '2026-01-01', to: '2026-03-31', preset: 'custom' })).toEqual({ from: '2025-10-01', to: '2025-12-31', mode: 'prior_period' });
+    expect(priorRange({ from: '2026-01-01', to: '2026-03-31', preset: 'this-quarter' })).toEqual({ from: '2025-10-01', to: '2025-12-31', mode: 'prior_period' });
+    // Quarter-to-Date in February is a quarter to date, not a year to date.
+    expect(priorRange({ from: '2026-01-01', to: '2026-02-15', preset: 'qtd' })).toEqual({ from: '2025-11-16', to: '2025-12-31', mode: 'prior_period' });
+    expect(priorRange({ from: '2026-12-01', to: '2026-12-08', preset: 'mtd' })).toEqual({ from: '2026-11-23', to: '2026-11-30', mode: 'prior_period' });
+    // A whole year is the year before either way; vs Prior Year is always a year back.
+    expect(priorRange({ from: '2026-01-01', to: '2026-12-31', preset: 'this-year' })).toEqual({ from: '2025-01-01', to: '2025-12-31', mode: 'prior_period' });
+    expect(priorRange({ from: '2026-09-01', to: '2026-09-30', preset: 'this-month' }, 'prior_year')).toEqual({ from: '2025-09-01', to: '2025-09-30', mode: 'prior_year' });
+    // Dates that cross a year, or start after January 1, are not a year to date.
+    expect(isYearToDate('2025-12-01', '2026-06-30', 'custom')).toBe(false);
+    expect(isYearToDate('2026-02-01', '2026-06-30', 'custom')).toBe(false);
+  });
+
+  it('runs Flux and the Income Statement year to date against last year to date, and names the column', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    try {
+      const answers = { '2026-01-01': stmt([{ account_no: '41000', title: 'Rent', amount: 90000 }]), '2025-01-01': stmt([{ account_no: '41000', title: 'Rent', amount: 60000 }]) };
+      const run = async (over) => {
+        const api = fakeApi({ pnl: ({ from }) => answers[from] || stmt([]) });
+        const r = await runReport(api, resolveConfig({ ...defaultConfig(NOW), ...over }, NOW));
+        return { r, calls: api.getAccountingPnl.mock.calls.map((x) => x.slice(0, 2)) };
+      };
+      const flux = await run({ report: 'flux' });
+      expect(flux.calls).toEqual([['2026-01-01', '2026-09-28'], ['2025-01-01', '2025-09-28']]);
+      expect(flux.r.columns.slice(0, 2).map((c) => c.label)).toEqual(['2026 Year to Date', '2025 Same Days']);
+      expect(flux.r.columns[1].drill).toEqual({ from: '2025-01-01', to: '2025-09-28', book: 'accrual' });
+      expect(flux.r.otherLabel).toBe('01/01/2025 - 09/28/2025');
+      expect(flux.r.rows.find((x) => x.code === '41000').values.slice(0, 4)).toEqual([90000, 60000, 30000, '50.0%']);
+      const pnl = await run({ cols: 'prior_period' });
+      expect(pnl.calls).toEqual([['2026-01-01', '2026-09-28'], ['2025-01-01', '2025-09-28']]);
+      expect(pnl.r.columns.map((c) => c.label)).toEqual(['2026 Year to Date', '2025 Same Days', '$ Variance', '% Variance']);
+      expect(pnl.r.otherLabel).toBe('01/01/2025 - 09/28/2025');
     } finally { vi.useRealTimers(); }
   });
 
