@@ -35,7 +35,7 @@ export const TOUR = {
     {
       title: 'Changes',
       selector: '[data-tour="nxmap-changes"]',
-      body: 'Changes follows every change on its way: being built (orange), testing on the dev site (a dashed ring) and live (green). Every update in What\'s New also has See on the Map, which lights the modules it changed.',
+      body: 'Changes follows every change on its way: being built (orange), testing on the dev site (a dashed ring) and live (a filled ring). Every update in What\'s New also has See on the Map, which lights the modules it changed.',
     },
   ],
 };

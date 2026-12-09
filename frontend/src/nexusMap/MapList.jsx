@@ -7,7 +7,7 @@ import { NodeDot } from './MapCanvas';
 import { FOUNDATION_TITLE, SYSTEMS_TITLE } from './layout';
 import { changesOf, changesWords, flowsOf, metaLine } from './model';
 
-const names = (model, list, limit = 3) => {
+const names = (model, list, limit = 2) => {
   const labels = list.map((f) => model.nodes.get(f.key)?.label).filter(Boolean);
   const head = labels.slice(0, limit);
   const more = labels.length - head.length;

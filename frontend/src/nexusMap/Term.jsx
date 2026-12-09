@@ -19,17 +19,32 @@ export default function Term({ word, children }) {
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
   }, [pinned]);
+  const [at, setAt] = useState(null);
+  // Placed on the page itself (fixed), kept inside the window: the panel it
+  // sits in scrolls and would cut it off at its edge.
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect?.();
+    if (!r) return;
+    const room = document.documentElement?.clientWidth || window.innerWidth || 320;
+    const width = Math.min(280, room - 24);
+    setAt({ left: Math.max(12, Math.min(r.left, room - width - 12)), top: r.bottom + 6, width });
+  };
   if (!text) return children;
   const shown = open || pinned;
   return (
     <span ref={ref} style={{ position: 'relative', display: 'inline' }}>
       <button type="button" className="nxmap-term" aria-describedby={shown ? id : undefined} aria-expanded={shown}
-        onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)} onBlur={() => { if (!pinned) setOpen(false); }}
-        onClick={() => { setPinned((v) => !v); setOpen(true); }}>
+        onMouseEnter={() => { place(); setOpen(true); }} onMouseLeave={() => setOpen(false)}
+        onFocus={() => { place(); setOpen(true); }} onBlur={() => { if (!pinned) setOpen(false); }}
+        onClick={() => { place(); setPinned((v) => !v); setOpen(true); }}>
         {children}
       </button>
-      {shown && <span role="tooltip" id={id} className="nxmap-term-pop" style={{ left: 0, top: '100%' }}>{text}</span>}
+      {shown && (
+        <span role="tooltip" id={id} className="nxmap-term-pop"
+          style={at ? { position: 'fixed', left: at.left, top: at.top, maxWidth: at.width, marginTop: 0 } : { left: 0, top: '100%' }}>
+          {text}
+        </span>
+      )}
     </span>
   );
 }

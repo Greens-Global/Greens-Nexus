@@ -10,7 +10,7 @@ import { formatDate } from '../lib/datetime';
 import { SHELL } from './about';
 import { NodeDot } from './MapCanvas';
 import {
-  behindSentence, builtOf, builtSentence, codeSentence, flowsOf, flowWords, historyOf, latestOf, leansSentence, plural, pullLine,
+  behindSentence, builtOf, builtSentence, codeSentence, flowsOf, flowWords, historyOf, latestOf, plural, pullLine,
   recentOf, recentSentence, systemsOf, testedOf,
 } from './model';
 import UnderTheHood from './UnderTheHood';
@@ -325,10 +325,9 @@ export function Overview({ model, now, onOpenEntry, building = false, onTour }) 
         <Term word="under every module">Under Every Module</Term> is what they all stand on. <Term word="outside system">Outside Systems</Term> are the other products Nexus talks to, drawn with a dashed circle.
       </p>
       <p style={para}>
-        Changes follows every change on its way: <Term word="being built">being built</Term> (orange), <Term word="testing">testing</Term> on the dev site (a dashed ring) and <Term word="live">live</Term> (green).
+        Changes follows every change on its way: <Term word="being built">being built</Term> (orange), <Term word="testing">testing</Term> on the dev site (a dashed ring) and <Term word="live">live</Term> (a filled ring).
       </p>
       {onTour && <button type="button" className="nxmap-text-btn" onClick={onTour}>Take the Tour</button>}
-      <p style={{ ...para, color: NX.dim, marginTop: 10 }}>{leansSentence(model)}</p>
       {building && model.open.length > 0 && (
         <Section title="Being Built Now">
           <p style={{ ...para, color: NX.dim }}>{builtSentence(model)}</p>

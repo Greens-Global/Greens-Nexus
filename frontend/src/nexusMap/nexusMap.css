@@ -120,7 +120,7 @@ a.nxmap-row { text-decoration: none; }
 }
 .nxmap-term:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: 2px; border-radius: 3px; }
 .nxmap-term-pop {
-  position: absolute; z-index: 6; width: max-content; max-width: 280px; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
+  position: absolute; z-index: 50; box-sizing: border-box; width: max-content; max-width: 280px; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
   background: var(--nx-surface); border: 1px solid var(--nx-border); box-shadow: 0 8px 24px rgba(0,0,0,0.12);
   font-size: var(--fs-label); font-weight: 400; line-height: 1.5; color: var(--nx-ink); text-align: left; white-space: normal;
 }

@@ -362,6 +362,10 @@ export function backbone() {
 // shared helper beside a module it is built on) is left out, as is one under
 // the floor. (A tenth hid People from Tickets: Tasks is twenty times more.)
 const FLOW_FLOOR = 3;
+// How many lines a picked module draws each way, and how many modules See on
+// the Map outlines for each it touched: the strongest, so the picture reads.
+export const LINES_EACH_WAY = 6;
+const NEAR_SHOWN = 4;
 function kept(list) {
   const mods = (list || []).filter((f) => f.w >= FLOW_FLOOR);
   if (!mods.length) return [];
@@ -413,7 +417,9 @@ export function linesFor(model, key) {
   const node = model.nodes.get(key);
   if (!node) return [];
   if (node.kind === 'module') {
-    const { gets, gives } = flowsOf(model, key);
+    const all = flowsOf(model, key);
+    const gets = all.gets.slice(0, LINES_EACH_WAY);
+    const gives = all.gives.slice(0, LINES_EACH_WAY);
     const by = new Map();
     for (const f of gets) by.set(f.key, { a: key, b: f.key, w: f.w, kind: 'module', into: true, out: false });
     for (const f of gives) {
@@ -704,8 +710,14 @@ export function rippleOf(model, entryId) {
     if (u) { touched.add(key); title = u.title; }
   }
   if (!touched.size) return null;
+  // Only the modules that lean on it most: a fifth of its strongest flow and
+  // up, NEAR_SHOWN at most each - not every module with one shared helper.
   const near = new Set();
-  for (const key of touched) for (const f of flowsOf(model, key).gives) if (!touched.has(f.key)) near.add(f.key);
+  for (const key of touched) {
+    const gives = flowsOf(model, key).gives;
+    const floor = gives.length ? gives[0].w / 5 : 0;
+    gives.filter((f) => f.w >= floor && !touched.has(f.key)).slice(0, NEAR_SHOWN).forEach((f) => near.add(f.key));
+  }
   return { title, touched, near };
 }
 
