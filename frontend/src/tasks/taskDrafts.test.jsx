@@ -151,7 +151,8 @@ describe('a comment started in the drawer', () => {
     fireEvent.click(post);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Your comment did not post. Can't reach Nexus right now."));
     expect(getDraft(draftKey('t', 'comment')).text).toBe('<p>Half a thought</p>');
-    expect(screen.getByRole('button', { name: 'Comment' })).not.toBeDisabled();
+    // The button's own word comes back a beat after the refusal is said.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Comment' })).not.toBeDisabled());
   });
 
   it('a comment that did not post says so and comes back into the box (Comments tab)', async () => {
