@@ -122,6 +122,12 @@ export const MODULE_CAPABILITIES = {
     full:   'Also delete funds, investors, commitments, documents and updates.',
     tiers:  { manager: 'edits without a grant', administrator: 'deletes' },
   },
+  underwriting: {
+    viewer: 'Open every deal, its scenarios and the Library, try changes on screen (nothing is saved) and download the package.',
+    editor: 'Also start deals, change and save them, add scenarios, move a deal to the Trash and keep their own Library items.',
+    full:   'Also delete a deal forever from the Trash and change or delete Library items other people shared.',
+    tiers:  { administrator: 'everything, with no grant' },
+  },
   documents: {
     viewer: 'Open Documents, read what they may see and sign what is sent to them.',
     editor: 'Also keep Nexus Sign templates, send documents for signature, copy signing links, send reminders and follow the envelopes they sent.',

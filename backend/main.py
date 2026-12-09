@@ -4195,6 +4195,11 @@ def _run_migrations():
         "ALTER TABLE app_rating_companies ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS mode VARCHAR DEFAULT ''",
         "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
+        # Underwriting (Neil, 12/08/2026, routers/underwriting.py): four new tables.
+        "ALTER TABLE uw_deals ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_scenarios ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_library ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_activity ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6466,3 +6471,5 @@ from routers import hr_handover as hr_handover_router  # noqa: E402 - no new tab
 app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)
 from routers import hr_incidents as hr_incidents_router  # noqa: E402
 app.include_router(hr_incidents_router.router)  # /hr-incidents: Corrective Action - incident reports, HR review, the notice (Neil, 12/07/2026)
+from routers import underwriting as underwriting_router  # noqa: E402
+app.include_router(underwriting_router.router)  # /underwriting: deal analysis, phase planning, the Library (Neil, 12/08/2026)

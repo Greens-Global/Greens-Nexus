@@ -4208,3 +4208,27 @@ api.incidentVoid = (id, reason) => _incPost(`${_inc(id)}/void`, { reason });
 api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(`/hr-incidents/suggest?employeeId=${encodeURIComponent(employeeId)}&category=${encodeURIComponent(category)}&incidentDate=${encodeURIComponent(incidentDate || '')}&exclude=${encodeURIComponent(exclude)}`);
 api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
 api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);
+
+// Underwriting (Neil, 12/08/2026 - backend/routers/underwriting.py): deals,
+// their scenarios and the Library. The engine runs in the browser; a scenario
+// save carries the model, the headline it worked out and the rev it was read
+// with (a 409 hands back the server's copy in err.detail.current).
+const _uw = (path = '') => `/underwriting${path}`;
+const _uwSend = (method, path, body) => req(_uw(path), { method, body: JSON.stringify(body || {}) });
+api.uwMe = () => req(_uw('/me'));
+api.uwDeals = () => req(_uw('/deals'));
+api.uwTrash = () => req(_uw('/trash'));
+api.uwDeal = (id) => req(_uw(`/deals/${encodeURIComponent(id)}`));
+api.uwCreateDeal = (data) => _uwSend('POST', '/deals', data);
+api.uwPatchDeal = (id, data) => _uwSend('PATCH', `/deals/${encodeURIComponent(id)}`, data);
+api.uwTrashDeal = (id) => _uwSend('POST', `/deals/${encodeURIComponent(id)}/trash`);
+api.uwRestoreDeal = (id) => _uwSend('POST', `/deals/${encodeURIComponent(id)}/restore`);
+api.uwDeleteDeal = (id) => req(_uw(`/deals/${encodeURIComponent(id)}`), { method: 'DELETE' });
+api.uwAddScenario = (dealId, data) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/scenarios`, data);
+api.uwSaveScenario = (sid, data) => _uwSend('PUT', `/scenarios/${encodeURIComponent(sid)}`, data);
+api.uwMakeBase = (sid) => _uwSend('POST', `/scenarios/${encodeURIComponent(sid)}/base`);
+api.uwDeleteScenario = (sid) => req(_uw(`/scenarios/${encodeURIComponent(sid)}`), { method: 'DELETE' });
+api.uwLibrary = (kind = '') => req(_uw(`/library${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`));
+api.uwAddLibraryItem = (data) => _uwSend('POST', '/library', data);
+api.uwSaveLibraryItem = (id, data) => _uwSend('PUT', `/library/${encodeURIComponent(id)}`, data);
+api.uwDeleteLibraryItem = (id) => req(_uw(`/library/${encodeURIComponent(id)}`), { method: 'DELETE' });

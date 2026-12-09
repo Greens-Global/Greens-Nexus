@@ -36,7 +36,7 @@ const _SLUG_LABELS = {
   itemmanagement: 'Item Management', inventory: 'Item Management',
   hr: 'People', myhr: 'Workday', timeclock: 'Workday', tasks: 'Tasks',
   sop: 'Knowledge Base', documents: 'Files', 'property-asset': 'Asset Management',
-  accounting: 'Accounting', 'investor-relations': 'Investor Relations',
+  accounting: 'Accounting', 'investor-relations': 'Investor Relations', underwriting: 'Underwriting',
   marketing: 'Marketing', testing: 'Testing', purchase: 'Purchase', admin: 'Access Manager',
   it: 'IT', ops: 'Construction', operations: 'Operations', development: 'Development',
   'external-links': 'External Links', support: 'Help Center', 'help-center': 'Help Center', shifts: 'Team', team: 'Team',

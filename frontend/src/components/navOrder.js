@@ -29,7 +29,7 @@ export const KICKERS = ['My Desk', 'Work', 'Modules', 'System'];
 // Returns the items with each divider carrying its `kicker` (label).
 export const MODULE_SECTIONS = [
   ['Operations', ['property-asset', 'ops', 'it', 'inventory', 'operations']],
-  ['Finance', ['accounting', 'investor-relations']],
+  ['Finance', ['accounting', 'investor-relations', 'underwriting']],
   ['Company', ['marketing', 'hr']],
 ];
 export function railSections(items, kickers) {

@@ -1,0 +1,177 @@
+// Underwriting > Deals: one sentence of where the pipeline stands, the
+// stages as words, and a row per deal - what it is, what it costs, what it
+// returns and what the rules say, each in the row's own line (the 11/17 look:
+// hairlines, no tiles, no pills). "+ New" starts a deal from a starter or a
+// playbook. The figures are the base scenario's, kept at its last save.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Briefcase, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { api } from '../api';
+import { ModuleActions } from '../components/ModuleTabs';
+import NewButton from '../components/NewButton';
+import { LoadingState } from '../components/AsyncState';
+import { Modal } from '../tasks/components';
+import HoldButton from '../ui/HoldButton';
+import { FS } from '../lib/typeScale';
+import { DEAL_KINDS, DEAL_STATUSES, statusLabel } from './engine/defaults';
+import NewDealSheet from './NewDealSheet';
+import { MenuButton } from './ui';
+import { BODY, ERR, HINT, NUMS, count, day, money, mult, pct, plural, problemOf, verdictTone, verdictWords } from './lib';
+
+const kindLabel = (k) => DEAL_KINDS.find((x) => x.key === k)?.label || 'Acquisition';
+const OPEN = DEAL_STATUSES.filter((s) => s.open).map((s) => s.key);
+
+const QUEUES = [{ key: 'open', label: 'All Open' }, ...DEAL_STATUSES];
+const inQueue = (d, q) => (q === 'open' ? OPEN.includes(d.status) : d.status === q);
+
+/** "7 open deals. 2 pass the rules, 3 work at a lower price, 1 does not work." */
+function sentence(deals) {
+  const open = deals.filter((d) => OPEN.includes(d.status));
+  if (!deals.length) return '';
+  if (!open.length) return 'No open deals.';
+  const n = (v) => open.filter((d) => (d.headline?.verdict || 'none') === v).length;
+  const parts = [];
+  if (n('pursue')) parts.push(`${n('pursue')} ${n('pursue') === 1 ? 'passes' : 'pass'} the rules`);
+  if (n('lower')) parts.push(`${n('lower')} ${n('lower') === 1 ? 'works' : 'work'} at a lower price`);
+  if (n('pass')) parts.push(`${n('pass')} ${n('pass') === 1 ? 'does' : 'do'} not work`);
+  if (n('none')) parts.push(`${n('none')} not judged yet`);
+  return `${plural(open.length, 'open deal')}. ${parts.join(', ')}.`.replace(/\. ([a-z0-9])/, (_, c) => `. ${c.toUpperCase()}`);
+}
+
+function Row({ d, onOpen }) {
+  const h = d.headline || {};
+  const where = [d.city, d.state].filter(Boolean).join(', ');
+  const size = [h.nrsf ? `${count(h.nrsf)} sq ft` : '', h.units ? plural(h.units, 'unit') : ''].filter(Boolean).join(' - ');
+  return (
+    <button type="button" className="uw-row" onClick={() => onOpen(d.id)} data-testid="uw-deal-row">
+      <span style={{ minWidth: 0 }}>
+        <span style={{ ...BODY, fontWeight: 600, display: 'block' }}>{d.name}</span>
+        <span style={{ ...HINT, display: 'block' }}>{[kindLabel(d.kind), where].filter(Boolean).join(' - ')}</span>
+      </span>
+      <span style={{ minWidth: 0 }}>
+        <span style={{ ...BODY, ...NUMS, display: 'block' }}>{h.price ? money(h.price) : h.totalCost ? money(h.totalCost) : 'No price yet'}</span>
+        <span style={{ ...HINT, display: 'block' }}>{[h.totalCost && h.totalCost !== h.price ? `${money(h.totalCost)} all in` : '', size].filter(Boolean).join(' - ')}</span>
+      </span>
+      <span style={{ minWidth: 0 }}>
+        <span style={{ ...BODY, ...NUMS, display: 'block' }}>
+          {h.leveredIrr !== null && h.leveredIrr !== undefined ? `${pct(h.leveredIrr)} IRR - ${mult(h.equityMultiple)} - ${pct(h.yoc)} yield on cost` : 'No returns yet'}
+        </span>
+        <span style={{ ...HINT, display: 'block' }}>{[h.capIn ? `${pct(h.capIn)} going-in cap` : '', h.dscrMin ? `${mult(h.dscrMin)} lowest DSCR` : ''].filter(Boolean).join(' - ')}</span>
+      </span>
+      <span style={{ minWidth: 0 }}>
+        <span style={{ ...BODY, fontWeight: 600, display: 'block', color: verdictTone(h.verdict) }}>{verdictWords(h.verdict, h.targetPrice)}</span>
+        <span style={{ ...HINT, display: 'block' }}>{[statusLabel(d.status), `${d.updatedByName} ${day(d.updatedAt)}`, d.scenarioCount > 1 ? plural(d.scenarioCount, 'scenario') : ''].filter(Boolean).join(' - ')}</span>
+      </span>
+    </button>
+  );
+}
+
+function TrashSheet({ me, onClose, onChanged, toastErr }) {
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState('');
+  const load = useCallback(() => api.uwTrash().then((d) => setRows(d.deals)).catch((e) => setErr(problemOf(e, 'Could not load the Trash.'))), []);
+  useEffect(() => { load(); }, [load]);
+  const restore = async (id) => {
+    try { await api.uwRestoreDeal(id); await load(); onChanged(); } catch (e) { toastErr(problemOf(e)); }
+  };
+  return (
+    <Modal title="Trash" onClose={onClose} footer={(close) => <button type="button" className="secondary-btn" onClick={() => close()}>Close</button>}>
+      {err ? <div style={ERR}>{err}</div> : !rows ? <LoadingState label="Loading the Trash" /> : rows.length === 0 ? (
+        <div style={{ ...HINT, fontSize: FS.body }}>The Trash is empty. A deal moved here keeps its scenarios until someone with Full access deletes it forever.</div>
+      ) : (
+        <div className="nx-fill">
+          <div style={{ ...HINT, marginBottom: 8 }}>A deal here keeps everything. Restore brings it back as it was.</div>
+          {rows.map((d) => (
+            <div key={d.id} style={{ display: 'flex', gap: 12, alignItems: 'center', borderTop: '1px solid var(--line)', padding: '10px 0', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ ...BODY, fontWeight: 600 }}>{d.name}</div>
+                <div style={HINT}>Moved here {day(d.deletedAt)}{d.deletedByName ? ` by ${d.deletedByName}` : ''} - {plural(d.scenarioCount, 'scenario')}</div>
+              </div>
+              {me.canEdit && <button type="button" className="secondary-btn" onClick={() => restore(d.id)}><RotateCcw size={14} aria-hidden="true" />Restore</button>}
+              {me.canFull && (
+                <HoldButton label="Delete Forever" size="sm" fallbackMessage={`Delete "${d.name}" and its scenarios forever?`}
+                  onConfirm={async () => { await api.uwDeleteDeal(d.id); }} onDone={load} />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
+  const [deals, setDeals] = useState(null);
+  const [err, setErr] = useState('');
+  const [queue, setQueue] = useState('open');
+  const [q, setQ] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [trash, setTrash] = useState(false);
+
+  const load = useCallback(() => api.uwDeals()
+    .then((d) => { setDeals(d.deals); setErr(''); })
+    .catch((e) => setErr(problemOf(e, 'Could not load the deals.'))), []);
+  useEffect(() => { load(); }, [load]);
+
+  const rows = useMemo(() => deals || [], [deals]);
+  const shown = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return rows.filter((d) => inQueue(d, queue)).filter((d) => words.every((w) =>
+      `${d.name} ${d.city} ${d.state} ${d.address} ${kindLabel(d.kind)} ${statusLabel(d.status)} ${d.source} ${verdictWords(d.headline?.verdict)}`.toLowerCase().includes(w)));
+  }, [rows, queue, q]);
+  const queues = QUEUES.filter((x) => x.key === 'open' || rows.some((d) => inQueue(d, x.key)));
+
+  return (
+    <div>
+      <ModuleActions>
+        <MenuButton iconOnly ariaLabel="More" items={[{ key: 'trash', label: 'Trash', hint: 'Deals moved out of the list', Icon: Trash2, onPick: () => setTrash(true) }]} />
+        {me.canEdit && (
+          <NewButton testId="uw-new" title="Start a deal"
+            items={[{ key: 'deal', label: 'Deal', hint: 'An acquisition, a build or a change to a property', Icon: Briefcase }]}
+            onPick={() => setAdding(true)} />
+        )}
+      </ModuleActions>
+
+      {err ? <div style={ERR}>{err}</div> : !deals ? <LoadingState label="Loading deals" /> : (
+        <>
+          <div style={{ ...BODY, fontSize: FS.read, margin: '4px 0 12px' }}>{sentence(rows)}</div>
+          {rows.length > 0 && (
+            <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 260 }}>
+                <div role="tablist" aria-label="Stages" className="uw-queue scroll-tabs">
+                  {queues.map((x) => {
+                    const n = rows.filter((d) => inQueue(d, x.key)).length;
+                    return (
+                      <button key={x.key} type="button" role="tab" aria-selected={queue === x.key} onClick={() => setQueue(x.key)}>
+                        {x.label}{n && x.key !== 'closed' && x.key !== 'passed' ? <span>{n}</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div style={{ position: 'relative', width: 260, marginBottom: 6 }}>
+                <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 10, top: 10, color: 'var(--muted)' }} />
+                <input className="form-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, place or stage"
+                  aria-label="Search deals" style={{ paddingLeft: 30 }} />
+              </div>
+            </div>
+          )}
+          {shown.length ? (
+            <div role="list" aria-label="Deals">{shown.map((d) => <Row key={d.id} d={d} onOpen={onOpen} />)}</div>
+          ) : (
+            <div style={{ ...HINT, fontSize: FS.body, padding: '28px 4px', maxWidth: 640 }}>
+              {rows.length ? 'Nothing here.' : me.canEdit
+                ? 'No deals yet. Use + New to start one: pick the kind of deal, type the price, and Underwriting opens a working model you can change - income, expenses, construction phases, the loan and the returns - with a package to review at the end.'
+                : 'No deals yet.'}
+            </div>
+          )}
+        </>
+      )}
+
+      {adding && (
+        <NewDealSheet onClose={() => setAdding(false)} toastErr={toastErr}
+          onCreated={(deal) => { setAdding(false); toastOk?.(`${deal.name} started`); onOpen(deal.id); }} />
+      )}
+      {trash && <TrashSheet me={me} onClose={() => setTrash(false)} onChanged={load} toastErr={toastErr} />}
+    </div>
+  );
+}
