@@ -361,7 +361,10 @@ def set_status(bid: str, body: StatusBody, user: dict = Depends(get_current_user
 def _get_change(db: Session, b, cid: str, lock: bool = False):
     q = db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.id == cid,
                                                  models.OpsRevenueChange.batch_id == b.id)
-    c = (q.with_for_update() if lock else q).first()
+    # populate_existing: a locked re-read must see what another request just
+    # committed, not the copy this session loaded earlier - without it a row
+    # pushed a moment ago still reads "pending" and would be pushed twice.
+    c = (q.with_for_update().populate_existing() if lock else q).first()
     if not c:
         raise HTTPException(status_code=404, detail="Change not found")
     return c
