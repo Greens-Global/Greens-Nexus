@@ -14,6 +14,11 @@
 // trailing figures, the broker's NOI, occupancy) and into the unit mix that
 // exists today. The seller's income and expense LINES are never put into our
 // own expenses: they stay with the package, to be read beside ours.
+//
+// A reading of OUR OWN (`READERS[source].ours`: Operations' units, twelve
+// months from our books) goes to the same places under the same rules - the
+// books' lines are never put into our expenses either - and is never worded
+// as the seller's: `readerOf` has the words for each.
 import { uid } from './defaults';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -50,8 +55,42 @@ export const READERS = {
   // One of OUR OWN facilities (backend/underwriting_own.py): nobody read a file - the server
   // added up what Operations holds. `ours` changes the words a seller's package would carry.
   operations: { label: 'Brought In From Operations', ours: true,
-    words: 'The units and rents Operations held for this facility then - by size and type, never a tenant. Tick what the deal should start from.' },
+    words: 'The units and rents Operations held for this facility then - by size and type, never a tenant. Tick what the deal should start from.',
+    from: 'Operations', sender: 'Operations', column: 'In Operations', came: 'it is what Operations held',
+    noFile: 'No file was uploaded: this is what Operations held for the facility when it was brought in.',
+    factsTitle: 'The Property as Operations Holds It',
+    factsHint: 'Our own figures, as they stand today. They go where the model keeps what is in place now; what we underwrite from here is still ours to set.',
+    linesTitle: 'Income and Expense Lines From Operations',
+    linesHint: 'Kept with this reading to read beside our underwriting. They are what Operations held, not what we assume, so they are never put into our expenses.' },
+  // The deal's last twelve whole months from OUR OWN ledger (backend/underwriting_books.py):
+  // nobody read a file - the server added up the entity's Intacct accounts. Ours, like Operations'.
+  books: { label: 'Read From the Books', ours: true,
+    words: 'Twelve months from our own books in Intacct, as they stood then - one line an account, nothing estimated. Tick what the deal should start from.',
+    from: 'our books', sender: 'Our Books', column: 'In Our Books', came: 'it is twelve months from our own books',
+    noFile: 'No file was uploaded: this is twelve months from our own books as they stood when it was brought in.',
+    factsTitle: 'The Property as Our Books Show It',
+    factsHint: 'Our own figures, from our books as they stood then. They go where the model keeps the trailing twelve months; what we underwrite from here is still ours to set.',
+    linesTitle: 'Income and Expenses From Our Books',
+    linesHint: 'One line an account, kept with this reading to read beside our underwriting. They are what posted over those twelve months, not what we assume, so they are never put into our expenses.' },
 };
+
+// What a package somebody SENT says where a reading of ours (`ours`) says something else.
+const SENT_WORDS = {
+  from: 'the package', column: 'In the Package',
+  factsTitle: 'The Property and What the Seller Presents',
+  factsHint: "The seller's figures go where the model keeps what was presented. They sit beside our underwriting; they never replace it.",
+  linesTitle: "The Seller's Income and Expense Lines",
+  linesHint: "Kept with the package to read beside ours. They are the seller's, so they are never put into our expenses.",
+};
+
+/** The reader of a reading with every word its source changes: a package somebody sent, Operations, or our own books. */
+export const readerOf = (source) => ({ ...SENT_WORDS, ...(READERS[source] || READERS.rules) });
+
+/** The one of OUR OWN sources behind a package (Operations, the books), or null for a package somebody sent. */
+export function ourReaderOf(pkg) {
+  const r = arr(pkg?.readings).find((x) => READERS[x.source]?.ours);
+  return r ? READERS[r.source] : null;
+}
 
 export function normalizeReading(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};

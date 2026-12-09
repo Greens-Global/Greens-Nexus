@@ -6496,3 +6496,5 @@ from routers import underwriting_packages as underwriting_packages_router  # noq
 app.include_router(underwriting_packages_router.router)  # /underwriting/packages: packages received and what was read out of them (Neil, 12/09/2026)
 from routers import underwriting_own as underwriting_own_router  # noqa: E402
 app.include_router(underwriting_own_router.router)  # /underwriting/ops/own: start a deal from one of our own facilities - Operations' unit mix as a draft reading (12/09/2026)
+from routers import underwriting_books as underwriting_books_router  # noqa: E402
+app.include_router(underwriting_books_router.router)  # /underwriting/deals/{id}/books: twelve months from our own books as a draft reading - Accounting grant and entity access (Neil, 12/09/2026)

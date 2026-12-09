@@ -6,14 +6,16 @@
 //
 // The seller's numbers go to what the model keeps As Presented. The seller's
 // income and expense lines are shown and stay with the package: they are
-// never put into our own expenses.
+// never put into our own expenses. A reading of our own (Operations, twelve
+// months from our books) follows the same rules and is never worded as the
+// seller's - engine/reading.js `readerOf` has the words.
 import { useMemo, useState } from 'react';
 import { api } from '../../api';
 import { Modal } from '../../tasks/components';
 import { FS } from '../../lib/typeScale';
 import { mergeCompetitors, todayIso } from '../engine/market';
 import {
-  READERS, applyReading, competitorsOf, dealPatchOf, defaultPicks, keptOf, keptWords, pickCount, reviewOf,
+  applyReading, competitorsOf, dealPatchOf, defaultPicks, keptOf, keptWords, pickCount, readerOf, reviewOf,
 } from '../engine/reading';
 import { BODY, ERR, H3, HINT, NUMS, TONE, count, money, plural, problemOf, pts, when } from '../lib';
 
@@ -31,11 +33,11 @@ const Tick = ({ checked, onChange, disabled, label }) => (
   <input type="checkbox" checked={!!checked} disabled={disabled} aria-label={label} onChange={(e) => onChange(e.target.checked)} style={{ margin: '3px 0 0' }} />
 );
 
-function FactRows({ rows, picks, setPick, locked, ours }) {
+function FactRows({ rows, picks, setPick, locked, column }) {
   return (
     <div role="table" aria-label="Figures">
       <div className="uw-read-row uw-read-head" role="row">
-        <span /><span>Figure</span><span className="r">{ours ? 'In Operations' : 'In the Package'}</span><span className="r">In the Deal Now</span><span>Where It Says So</span>
+        <span /><span>Figure</span><span className="r">{column}</span><span className="r">In the Deal Now</span><span>Where It Says So</span>
       </div>
       {rows.map((f) => (
         <label key={f.id} className="uw-read-row" role="row" style={{ cursor: f.placed && !locked ? 'pointer' : 'default' }} data-testid={`uw-read-${f.key}`}>
@@ -85,7 +87,7 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
   const locked = decided || !canEdit || busy;
   const setPick = (id, v) => setPicks((p) => ({ ...p, [id]: v }));
   const n = pickCount(picks);
-  const who = READERS[reading.source] || READERS.rules;
+  const who = readerOf(reading.source);
   const u = review.units;
   const anything = review.property.length + review.presented.length + u.rows.length + review.competitors.length + review.notes.length + review.lines.income.length + review.lines.expenses.length > 0;
   const facts = useMemo(() => [...review.property, ...review.presented], [review]);
@@ -99,7 +101,7 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
         kept = keptOf(data, picks);
         const patch = dealPatchOf(data, picks);
         if (patch) await patchDeal(patch);
-        const next = applyReading(model, data, picks, { from: who.ours ? 'Operations' : 'the package' });
+        const next = applyReading(model, data, picks, { from: who.from });
         if (JSON.stringify(next) !== JSON.stringify(model)) replace(next);
         const incoming = competitorsOf(data, picks, todayIso(), pkg.name);
         if (incoming.length) updateMarket((mk) => mergeCompetitors(mk, incoming).market);
@@ -149,10 +151,9 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
 
         {facts.length > 0 && (
           <>
-            <h3 style={H3}>{who.ours ? 'The Property as Operations Holds It' : 'The Property and What the Seller Presents'}</h3>
-            <div style={HINT}>{who.ours ? 'Our own figures, as they stand today. They go where the model keeps what is in place now; what we underwrite from here is still ours to set.'
-              : "The seller's figures go where the model keeps what was presented. They sit beside our underwriting; they never replace it."}</div>
-            <FactRows ours={who.ours} rows={facts} picks={picks} setPick={setPick} locked={locked} />
+            <h3 style={H3}>{who.factsTitle}</h3>
+            <div style={HINT}>{who.factsHint}</div>
+            <FactRows column={who.column} rows={facts} picks={picks} setPick={setPick} locked={locked} />
           </>
         )}
 
@@ -189,8 +190,8 @@ export default function ReadingReview({ pkg, reading, deal, model, market, canEd
 
         {(review.lines.income.length > 0 || review.lines.expenses.length > 0) && (
           <>
-            <h3 style={H3}>The Seller's Income and Expense Lines</h3>
-            <div style={HINT}>Kept with the package to read beside ours. They are the seller's, so they are never put into our expenses.</div>
+            <h3 style={H3}>{who.linesTitle}</h3>
+            <div style={HINT}>{who.linesHint}</div>
             <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
               <Lines title="Income" rows={review.lines.income} total={review.lines.incomeTotal} />
               <Lines title="Expenses" rows={review.lines.expenses} total={review.lines.expenseTotal} />

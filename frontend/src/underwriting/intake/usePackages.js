@@ -1,6 +1,7 @@
 // The packages of one place - a deal, or the ones waiting on no deal yet
-// (dealId '') - and everything a person does with one: add it, read it again
-// by rules, add files, read it with Nexus AI, rename it, move it, remove it.
+// (dealId '') - and everything a person does with one: add it, bring one in
+// from Operations or from our own books, read it again by rules, add files,
+// read it with Nexus AI, rename it, move it, remove it.
 // The Received tab and the Deals page's list are the same list of actions.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
@@ -51,6 +52,19 @@ export default function usePackages(dealId, { canEdit, toastOk, toastErr, onRead
       else hear.current?.(out.package, out.reading);
       return true;
     } catch (e) { fail(e, 'Operations could not be read.'); return false; } finally { working('new', ''); }
+  };
+
+  /**
+   * Twelve months from our own books (routers/underwriting_books.py), filed on this deal as a draft
+   * reading. -> the server's answer ({ package, reading, again }), or null when it refused - said in
+   * its own words. The button that asks shows the work, so nothing else on the page reads busy.
+   */
+  const fromBooks = async () => {
+    try {
+      const out = await api.uwBooksReading(dealId);
+      swap(out.package);
+      return out;
+    } catch (e) { fail(e, 'The books could not be read.'); return null; }
   };
 
   const readAgain = async (pkg, added = false) => {
@@ -110,7 +124,7 @@ export default function usePackages(dealId, { canEdit, toastOk, toastErr, onRead
   const decided = useCallback((pkgId, r) => setPackages((prev) => (prev || []).map((p) => (p.id === pkgId
     ? { ...p, readings: p.readings.map((x) => (x.id === r.id ? { ...x, ...r } : x)) } : p))), []);
 
-  return { packages, err, busy, said, load, receive, fromOperations, readAgain, addFiles, aiRead, rename, sender, remove, move, decided };
+  return { packages, err, busy, said, load, receive, fromOperations, fromBooks, readAgain, addFiles, aiRead, rename, sender, remove, move, decided };
 }
 
 /**

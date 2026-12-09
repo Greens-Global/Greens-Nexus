@@ -11,7 +11,7 @@ Build Mode only.
   `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`, and for holders of
   the Underwriting grant `underwriting_deals`, `underwriting_deal`,
   `underwriting_packages`, `underwriting_package_file`,
-  `underwriting_reading_format`, `underwriting_books`.
+  `underwriting_reading_format`.
 - **Underwriting's one writing tool** (Neil, 12/09/2026: "Token route is
   good"): `underwriting_file_reading` files what an assistant read out of a
   package received as a DRAFT reading - on a package, or as a new package on a
@@ -22,6 +22,9 @@ Build Mode only.
   widen it.
 - A package's file is handed over as its TEXT, in parts, or - for a scan - as
   one page's picture. A file link never leaves through this server.
+- The ledger stays in: there is no tool for a deal's twelve months from the
+  books, and a reading leaves as counts, never its lines. A figure a person
+  kept into a deal's model is the deal's from then on.
 - A person sees what their own Nexus access shows them, decided by each
   module's own rule. Never: confidential (Ask HR) tickets, internal ticket
   notes, unpublished pages, HR, pay, Time Sheets, Passwords, personal
@@ -84,8 +87,6 @@ claude mcp add --transport http greens-nexus <Nexus API>/nexus-mcp/mcp --header 
 A token is shown once, dies 30 days after its last use, and is revoked on the
 same screen. Never paste one into a chat or a repo file.
 
-claude.ai's own connector list signs in with OAuth, which this server does not
-offer yet: it works with clients that can send a header.
 
 ## Making Changes (12/07/2026)
 
@@ -104,6 +105,10 @@ wall, bells and emails apply.
 | 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `undo_last` | Runs at once |
 | 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket` | Preview first, then a confirm code |
 | 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
+
+Underwriting's `underwriting_file_reading` (in `nexus_mcp_tools.py`, not a row
+above) needs the same three and runs at once: it files a draft a person
+reviews in Nexus, so there is nothing to preview and nothing to undo.
 
 - **Confirm code:** signed with the server key, names the person, the tool
   and a hash of the arguments, dies in 10 minutes, used once (its claim is a

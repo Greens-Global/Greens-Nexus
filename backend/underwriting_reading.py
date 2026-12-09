@@ -34,7 +34,9 @@ import math
 import re
 
 # "operations": one of our own facilities, read from Operations by the server (underwriting_own.py).
-SOURCES = ("rules", "assistant", "nexus_ai", "operations")
+# "books": twelve months of one of our own properties, read from the Intacct ledger by the
+# server for someone with the Accounting grant and the entity (underwriting_books.py).
+SOURCES = ("rules", "assistant", "nexus_ai", "operations", "books")
 STATUSES = ("draft", "kept", "set_aside")
 MAX_READING_BYTES = 300_000
 

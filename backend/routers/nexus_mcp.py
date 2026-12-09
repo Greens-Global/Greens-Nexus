@@ -61,6 +61,8 @@ WRITE_INSTRUCTIONS = (" This connection may also make changes. Make one only whe
                       "answers first with a preview and a confirm code: show the preview to the person and send the "
                       "code only after they agree. undo_last takes back the latest change for 15 minutes. Filing an "
                       "Underwriting reading only makes a draft: a person reviews it in Nexus before any of it is kept.")
+READ_ONLY = ("This connection is read only. To file a reading, the person connects again with Can Make Changes "
+             "(Nexus > Profile > Security > Connect an AI Assistant), where changes are turned on for them.")
 
 
 def _now() -> datetime:
@@ -246,6 +248,9 @@ def _call(mid, params: Any, user: dict, db: Session, bg: BackgroundTasks | None 
         return _write(mid, name, args, user, db, bg if bg is not None else BackgroundTasks())
     if not isinstance(name, str) or name not in T.BY_NAME or not isinstance(args, dict):
         return _err(mid, -32602, "Unknown tool or bad arguments")
+    if not writes and not T.BY_NAME[name]["annotations"]["readOnlyHint"]:
+        # Underwriting's draft filing is a change like any other: the same three gates.
+        return _ok(mid, {"content": [{"type": "text", "text": READ_ONLY}], "isError": True})
     text, failed = T.check_args(name, args), True
     if not text:
         rid = args.get("id") or args.get("package_id") or args.get("deal_id") or ""
@@ -282,7 +287,9 @@ def handle(msg: dict, user: dict, db: Session, bg: BackgroundTasks | None = None
     if method == "ping":
         return _ok(mid, {})
     if method == "tools/list":
-        return _ok(mid, {"tools": T.TOOLS + (W.public_tools() if user.get("_mcp_write") else [])})
+        if user.get("_mcp_write"):
+            return _ok(mid, {"tools": T.TOOLS + W.public_tools()})
+        return _ok(mid, {"tools": [t for t in T.TOOLS if t["annotations"]["readOnlyHint"]]})
     if method == "tools/call":
         return _call(mid, msg.get("params"), user, db, bg)
     return _err(mid, -32601, "Method not found")

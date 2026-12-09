@@ -121,7 +121,9 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         </Fields>
       </Section>
 
-      <Section title="As Presented" hint="What the seller or broker says it earns. It is only compared with our numbers - it never feeds them.">
+      <Section title="As Presented" hint={deal.propertyAssetId || deal.facilityId
+        ? 'What the seller or broker says it earns - or, for a place of ours, the trailing twelve months our own books show. It is only compared with our numbers - it never feeds them.'
+        : 'What the seller or broker says it earns. It is only compared with our numbers - it never feeds them.'}>
         <Fields>
           <Field label="Broker's NOI">{(id) => <Num id={id} kind="money" value={IP.brokerNoi} onChange={setIP('brokerNoi')} />}</Field>
           <Field label="Trailing 12-Month Revenue">{(id) => <Num id={id} kind="money" value={IP.t12Revenue} onChange={setIP('t12Revenue')} />}</Field>

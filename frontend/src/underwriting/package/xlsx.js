@@ -183,7 +183,7 @@ export async function packageXlsx({ deal, scenario, model, result, received = nu
     const sl = rc.seller;
     add('Received', [
       ['Package', 'From', 'Received On', 'Files', 'What Was Done'],
-      ...rc.packages.map((p) => [p.name, p.ours ? 'Operations' : p.sender, day(p.createdAt), p.ours ? '' : p.files, p.done]),
+      ...rc.packages.map((p) => [p.name, p.ours ? p.oursFrom : p.sender, day(p.createdAt), p.ours ? '' : p.files, p.done]),
       ...(sl ? [
         [],
         ["The Seller's Trailing Twelve Months, as Printed", 'A Year', 'Where It Says So'],

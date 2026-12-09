@@ -304,6 +304,29 @@ describe('the package says what was received', () => {
     expect(t2.note).not.toContain('All from');
   });
 
+  it('never prints twelve months from our own books as the seller\'s', async () => {
+    const BOOKS = {
+      id: 'p5', name: 'Greens Austin, LLC - Books, 12/01/2025 to 11/30/2026', sender: 'Intacct', createdAt: '2026-12-09T10:00:00', removedAt: '', files: [],
+      readings: [{
+        id: 'r5', source: 'books', status: 'kept', decidedByName: 'Jordan Avery', kept: { facts: ['t12Revenue'] },
+        data: {
+          facts: [{ key: 't12Revenue', value: 912000, source: 'Intacct 67000, 12/01/2025 to 11/30/2026' }],
+          income: [{ label: '40000 Rental Income', amount: 912000, source: 'Intacct 67000, 12/01/2025 to 11/30/2026, account 40000' }],
+          expenses: [{ label: '60000 Payroll', amount: 318000, source: 'Intacct 67000, 12/01/2025 to 11/30/2026, account 60000' }],
+        },
+      }],
+    };
+    const blocks = section([BOOKS]).blocks;
+    expect(blocks[0].items[0].text).toBe('Greens Austin, LLC - Books, 12/01/2025 to 11/30/2026, brought in on 12/09/2026 with no file - it is twelve months from our own books. Kept 1 figure - Jordan Avery.');
+    // Its ledger lines are ours: no "Seller's Trailing Twelve Months" table, in the PDF's sections or the workbook.
+    expect(blocks.filter((b) => b.type === 'h').map((b) => b.text)).toEqual(['Where the Kept Figures Came From']);
+    expect(JSON.stringify(blocks)).not.toMatch(/seller|60000 Payroll/i);
+    const wb = XLSX.read(await packageXlsx({ deal: DEAL, scenario: SCENARIO, model, result, received: [BOOKS] }), { type: 'array' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets.Received, { header: 1 });
+    expect(rows[1].slice(0, 3)).toEqual(['Greens Austin, LLC - Books, 12/01/2025 to 11/30/2026', 'Our Books', '12/09/2026']);
+    expect(JSON.stringify(rows)).not.toMatch(/seller|60000 Payroll/i);
+  });
+
   it('goes into the PDF like any other section', async () => {
     const doc = await PDFDocument.load(await packagePdf(build([OURS, SELLER])));
     expect(doc.getPageCount()).toBeGreaterThan(3);

@@ -289,15 +289,22 @@ is Neil's call, not a code change someone makes on their own.
 
 - Six tables: `uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
   `uw_packages`, `uw_readings`.
-  `create_all` makes them with RLS off - enable row level security on each on
-  dev AND prod, then run `get_advisors`.
+  They were made on dev AND prod on 12/09/2026 with row level security on
+  from the start (Supabase migration `underwriting_tables_with_rls`, the
+  models' own DDL), ahead of the first deploy; `create_all` finds them there.
+  `main.py` still enables RLS on each at every boot. Run `get_advisors` after
+  the release as always.
 - `uw_deals.market`, `uw_deals.market_rev` and `uw_deals.facility_id` are in
   both migration lists in `main.py`.
 - The bundle budget's total (`frontend/scripts/check-bundle-size.mjs`
   `TOTAL_KB`) went from 22,400 to 23,400 KB on 12/09/2026: the module's lazy
   chunks took the total to about 22,390 (the chart kit included). First paint (about 2,240 KB against
   its own 3,000 cap) carries none of the module.
-- Give the `underwriting` grant to the people who should have it.
+- The `underwriting` grant (Neil, 12/09/2026) is on these production job
+  roles: Managing Principal, Principal and Controller at Full; CPA,
+  Accounting Manager and Accounting Manager II at Editor - the same split
+  those roles have in Investor Relations. Change it in Settings > People &
+  Access, never in code. Dev has none of these job roles.
 
 ## Tests
 
@@ -307,8 +314,12 @@ is Neil's call, not a code change someone makes on their own.
 - `backend/test_ai_switch.py` - `underwriting_ai` is behind the switch.
 - `backend/test_underwriting_packages.py` - packages, readings, the cleaner,
   a draft changes nothing, reading a file's text and a scan's picture.
-- `backend/test_nexus_mcp.py` - the Underwriting tools: the grant, a Viewer
-  cannot file, an Editor files only a draft, no file link ever leaves.
+- `backend/test_nexus_mcp.py` - the Underwriting tools: the grant, a
+  read-only connection never files, a Viewer cannot file, an Editor files
+  only a draft, no file link ever leaves.
+- `backend/test_underwriting_books.py` - twelve months from our books: the
+  window, what counts as operating, each gate, a draft filed once, never a
+  401.
 - `frontend/src/underwriting/intake/intake.test.js` - the rules readers and
   what keeping a reading does.
 - `frontend/src/underwriting/engine/engine.test.js` - the engine.
@@ -391,18 +402,23 @@ The rules that hold it together:
 grant: `underwriting_deals`, `underwriting_deal`, `underwriting_packages`,
 `underwriting_package_file` (a file's text in parts; a scan's page as a JPEG;
 never a file link), `underwriting_reading_format`, and
-`underwriting_file_reading` - **the server's one tool that writes, and all it
-writes is a draft reading** (Editor; onto a package, or a new package on a
-deal or on none). The Received tab hands over the words to give the assistant
+`underwriting_file_reading` - **Underwriting's one tool that writes, and all
+it writes is a draft reading** (Editor; onto a package, or a new package on a
+deal or on none). Filing is a change like any other the server makes: it is
+listed and runs only on a connection that may make changes (the server's
+`NEXUS_MCP_WRITE`, the person on `NEXUS_MCP_WRITE_USERS`, and Can Make
+Changes ticked when they connected). The Received tab hands over the words to give the assistant
 ("Read With Your Own Assistant" - Copy These Words).
 
 What an assistant reads leaves Nexus to its provider under that person's own
 plan - the same sentence as the rest of the connector. Start with Neil alone
 in `NEXUS_MCP_USERS`.
 
-Not built: **sign-in for the Claude app's own connector list (OAuth)**. The
-server takes a token in a header, which Claude Code and other header clients
-send. OAuth is its own security-reviewed piece of work.
+**Sign-in from Claude (OAuth)** is there (12/07/2026,
+`routers/nexus_mcp_oauth.py`): add the address as a custom connector in
+Claude, sign in to Nexus, Allow. The Underwriting tools ride the same
+connection - nothing separate to set up. A token in a header still works for
+Claude Code and other header clients.
 
 ## One of our own places (12/09/2026)
 
@@ -472,12 +488,38 @@ its facility under Underwriting (`place_view.underwriting`, a section of the
 ONE place read): name, kind and stage, eight at most, never a figure - by
 Underwriting's own gate, so null and not drawn for anyone without the grant.
 
+## Twelve months from our own books (Neil, 12/09/2026)
+
+"Trailing twelve months read is OK also." A deal about one of our own
+properties can bring in what its Intacct entity actually earned and spent
+over the last twelve WHOLE months (`backend/underwriting_books.py`,
+`routers/underwriting_books.py`) - Read Twelve Months From the Books on the
+Received tab. It is a reading with source `books`, so it is a DRAFT like any
+other: a person goes through it and keeps what they tick.
+
+- **Who may pull it** - all of: the Underwriting grant (Editor to file); the
+  deal tied to a property (or a facility that is one) the caller could open
+  in Asset Management; that property's Intacct entity (One Place,
+  `place_links.entity_code`); the Accounting grant; and the entity inside
+  the caller's entity access. Anyone short of one sees no button, and the
+  route answers with one reason that names no entity.
+- **Once filed it is the deal's**: everyone with Underwriting reads it on
+  the Received tab (Neil's call). Its own notes say these are our books and
+  not a seller's, and no screen or package words them as the seller's
+  (`engine/reading.js readerOf`).
+- **What it reads**: `/reports/buckets?by=month` for the entity, through the
+  accounting proxy. Income is the revenue accounts. Operating expenses are
+  the cost and expense accounts WITHOUT depreciation, amortization, interest
+  and income tax and without the "other expense" section - those are named
+  in a note with their total. One line an account, each with the entity, the
+  dates and the account number as its source. A month with no revenue is
+  called out; nothing is annualized or estimated; no NOI fact is filed.
+- A browser cannot file a `books` reading by the packages route - only the
+  server reads the books. Nothing is written to Intacct.
+- The ledger never leaves through the Nexus MCP: there is no books tool, and
+  the tools hand a reading over as counts, never its lines. A figure a person
+  KEPT into the deal's model is the deal's from then on.
+
 ## Not built yet
 
-- A trailing twelve months from the Intacct books for one of our own
-  properties. It is Neil's call, not a missing piece: a reading is kept on the
-  deal, where everyone with Underwriting reads it, while a ledger figure needs
-  the Accounting grant AND the entity in the reader's entity access and is
-  never stored outside the books.
-- OAuth sign-in for the Nexus MCP (the Claude app's connector list).
 - Rules for a scanned PDF or a photo: those are an assistant's to read.

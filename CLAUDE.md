@@ -2650,12 +2650,35 @@ carry, with construction and phase planning.
   stage live in `engine/defaults.js` AND `routers/underwriting.py`
   (`KIND_LABELS`, `STATUS_LABELS`; `test_underwriting.py` keeps them equal).
   Packages Received in the package, the PDF and the workbook read ONE view,
-  `package/received.js receivedView`. Not built on purpose: a trailing
-  twelve months from the Intacct books - a reading is kept on the deal for
-  everyone with Underwriting, a ledger figure needs the Accounting grant and
-  entity access. Ask Neil.
+  `package/received.js receivedView`.
+- **Twelve months from our own books (Neil, 12/09/2026: "Trailing twelve
+  months read is OK also"; `underwriting_books.py`,
+  `routers/underwriting_books.py`).** A deal tied to one of our properties
+  may bring in its Intacct entity's last twelve WHOLE months as a reading
+  with source `books` - a DRAFT like any other. PULLING it takes all of: the
+  Underwriting grant (Editor to file), a property the caller could open in
+  Asset Management, that property's entity (`place_links.entity_code`), the
+  Accounting grant AND the entity in the caller's entity access - anyone
+  short of one sees no button and gets one reason that names no entity. Once
+  filed it is kept on the deal for everyone with Underwriting (Neil's call),
+  so it says in its own notes that these are our books, and it is never
+  worded as the seller's (`engine/reading.js readerOf`). Operating expenses
+  leave out depreciation, amortization, interest, income tax and the "other
+  expense" section (named in a note); one line an account with its source;
+  nothing annualized or estimated; no NOI fact. Only the server files a
+  `books` reading - never the browser's packages route, never the Nexus MCP
+  (no books tool, and a reading leaves there as counts only). Nothing is
+  written to Intacct. `test_underwriting_books.py` pins it.
+- **The Nexus MCP and Underwriting**: the Underwriting tools ride the one
+  server and its sign-in (`routers/nexus_mcp_oauth.py`).
+  `underwriting_file_reading` is a change like any other there: listed and
+  run only on a connection that may make changes (`NEXUS_MCP_WRITE`, the
+  person on `NEXUS_MCP_WRITE_USERS`, Can Make Changes on the token or the
+  grant) - never by the Underwriting grant alone.
 - Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
-  `uw_packages`, `uw_readings`) need RLS on dev and prod at release.
+  `uw_packages`, `uw_readings`): made on dev and prod with RLS on
+  (12/09/2026, ahead of the first deploy). A NEW `uw_` table still needs RLS
+  on both at its release.
 
 ## Gotchas
 

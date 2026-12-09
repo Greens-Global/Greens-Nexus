@@ -244,7 +244,7 @@ function received({ received: packages }) {
   const view = receivedView(packages);
   if (!view) return [];
   // One sentence a package: a name can be long, and a sentence wraps where a table row cannot.
-  const came = (p) => (p.ours ? `brought in on ${day(p.createdAt)} with no file - it is what Operations held`
+  const came = (p) => (p.ours ? `brought in on ${day(p.createdAt)} with no file - ${p.oursCame}`
     : `${p.sender ? `from ${p.sender}` : 'received'} on ${day(p.createdAt)}, ${p.files ? `${p.files} ${p.files === 1 ? 'file' : 'files'}` : 'no file stored'}`);
   const blocks = [{ type: 'list', items: view.packages.map((p) => ({ text: `${p.name}, ${came(p)}. ${p.done}.` })) }];
 

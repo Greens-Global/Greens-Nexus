@@ -3,7 +3,7 @@
 // deal's Received tab and in the list of packages that are on no deal yet.
 import { FileText, FolderInput, Pencil, RefreshCw, Sparkles, Trash2, Upload, UserRound } from 'lucide-react';
 import { FS } from '../../lib/typeScale';
-import { READERS, keptWords, readingWords } from '../engine/reading';
+import { READERS, keptWords, ourReaderOf, readingWords } from '../engine/reading';
 import { MenuButton } from '../ui';
 import { BODY, HINT, TONE, day, when } from '../lib';
 import { sizeWords } from './packages';
@@ -60,8 +60,7 @@ export default function PackageRow({ pkg, canEdit, busy = '', said = null, acts 
         </div>
       ) : (
         <div style={{ ...HINT, margin: '8px 0 4px' }}>
-          {pkg.readings.some((r) => r.source === 'operations') ? 'No file was uploaded: this is what Operations held for the facility when it was brought in.'
-            : 'No files are stored with this package - it was read by an assistant from files that were not added here.'}
+          {ourReaderOf(pkg)?.noFile || 'No files are stored with this package - it was read by an assistant from files that were not added here.'}
         </div>
       )}
       {said && said.map((s) => (

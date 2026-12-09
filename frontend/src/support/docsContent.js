@@ -2090,6 +2090,15 @@ export const DOCS = [
         ],
       },
       {
+        title: 'Read Twelve Months From the Books',
+        steps: [
+          'Open a deal that is tied to one of our properties and click the Received tab.',
+          'Click Read Twelve Months From the Books. The button shows only when you have Accounting access to that property\'s entity.',
+          'The last twelve whole months come in as a draft: income and operating expenses, one line an account. Depreciation, amortization, interest and income tax are left out and named in a note.',
+          'Tick what to keep and click Keep the Ticked Ones. Nothing is written to Intacct.',
+        ],
+      },
+      {
         title: 'Read a Package Received',
         steps: [
           'Open the deal and click the Received tab. With no deal yet, click New on Deals and pick From a Package Received.',

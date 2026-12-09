@@ -62,6 +62,16 @@ def _hdr(email=ANA):
     return {"Authorization": "Bearer " + _token(email)["token"]}
 
 
+def _whdr(monkeypatch, email=ANA):
+    """A connection that may make changes: the server switch, the person on its list, the token ticked."""
+    monkeypatch.setenv("NEXUS_MCP_WRITE", "true")
+    monkeypatch.setenv("NEXUS_MCP_WRITE_USERS", f"{ANA}, {BO}")
+    CURRENT["user"] = {"email": email, "role": "employee", "level": 1}
+    r = client.post("/nexus-mcp/tokens", json={"label": "Laptop", "can_write": True})
+    assert r.status_code == 201, r.text
+    return {"Authorization": "Bearer " + r.json()["token"]}
+
+
 def _rpc(hdr, method, params=None):
     return client.post("/nexus-mcp/mcp", headers=hdr, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
 
@@ -227,9 +237,9 @@ def _uw_deal(name="Maple Street Storage"):
          m.UwDeal(id="d2", name="In the Trash", kind="acquisition", status="passed", deleted_at="2026-12-02T00:00:00"))
 
 
-def test_underwriting_is_behind_its_own_grant():
+def test_underwriting_is_behind_its_own_grant(monkeypatch):
     _uw_deal()
-    hdr = _hdr()                                   # Ana: a Tasks grant, no Underwriting
+    hdr = _whdr(monkeypatch)                       # Ana: a Tasks grant, no Underwriting
     for name, args in (("underwriting_deals", {}), ("underwriting_deal", {"id": "d1"}), ("underwriting_packages", {}),
                        ("underwriting_reading_format", {}), ("underwriting_file_reading", {"reading": UW_READING}),
                        ("underwriting_package_file", {"package_id": "x", "file_id": "y"})):
@@ -255,12 +265,30 @@ def test_underwriting_reads_what_the_deal_holds():
     assert "price" in fmt["facts"]["keys"] and "never a guess" in fmt["about"]
 
 
-def test_a_viewer_cannot_file_and_an_editor_files_only_a_draft():
+def test_filing_a_reading_is_a_change_and_needs_the_same_three_gates(monkeypatch):
+    """Read only by default, for a token and for an app that signed in alike: the
+    filing tool is not listed and does not run, whatever the Underwriting grant."""
+    _uw_deal()
+    GRANTS[BO] = {"underwriting": 3}
+    reader = _hdr(BO)
+    names = [t["name"] for t in _rpc(reader, "tools/list").json()["result"]["tools"]]
+    assert "underwriting_file_reading" not in names and "underwriting_deals" in names
+    failed, text = _tool(reader, "underwriting_file_reading", reading=UW_READING, deal_id="d1")
+    assert failed and "read only" in text and "Can Make Changes" in text
+    writer = _whdr(monkeypatch, BO)
+    assert "underwriting_file_reading" in [t["name"] for t in _rpc(writer, "tools/list").json()["result"]["tools"]]
+    monkeypatch.setenv("NEXUS_MCP_WRITE_USERS", ANA)             # taken off the list: gone at the next call
+    assert _tool(writer, "underwriting_file_reading", reading=UW_READING, deal_id="d1")[0]
+    with database.SessionLocal() as db:
+        assert db.query(m.UwPackage).count() == 0 and db.query(m.UwReading).count() == 0
+
+
+def test_a_viewer_cannot_file_and_an_editor_files_only_a_draft(monkeypatch):
     _uw_deal()
     GRANTS[ANA], GRANTS[BO] = {"underwriting": 1}, {"underwriting": 2}
-    failed, text = _tool(_hdr(ANA), "underwriting_file_reading", reading=UW_READING, deal_id="d1")
+    failed, text = _tool(_whdr(monkeypatch, ANA), "underwriting_file_reading", reading=UW_READING, deal_id="d1")
     assert failed and "takes Editor" in text
-    hdr = _hdr(BO)
+    hdr = _whdr(monkeypatch, BO)
     failed, got = _tool(hdr, "underwriting_file_reading", reading=UW_READING, deal_id="d1", sender="Avery Brokerage")
     assert not failed and got["filed"] and got["state"] == "draft" and not got["already_filed"]
     assert got["where"] == "Finance > Underwriting > Maple Street Storage > Received"

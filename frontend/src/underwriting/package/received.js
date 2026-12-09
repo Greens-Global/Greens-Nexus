@@ -3,9 +3,7 @@
 // income and expense lines as printed, and every figure a person kept with
 // the place in the files that says so. Values stay numbers here; the words
 // and the number formats are the reader's.
-import { FACT_DEFS, READERS, keptWords, normalizeReading } from '../engine/reading';
-
-const isOurs = (p) => (p.readings || []).some((r) => READERS[r.source]?.ours);
+import { FACT_DEFS, READERS, keptWords, normalizeReading, ourReaderOf } from '../engine/reading';
 
 /** What was done with a package, in words. */
 function doneWords(p) {
@@ -19,7 +17,7 @@ function doneWords(p) {
 /**
  * `packages` is the deal's packages (newest first, readings with their data).
  *   -> null when there is none, else
- *   { packages: [{ id, name, sender, createdAt, files, ours, done }],
+ *   { packages: [{ id, name, sender, createdAt, files, ours, oursFrom, oursCame, done }],   (ours: Operations or our own books - never a seller's)
  *     seller: null | { pkgName, income: [{ label, amount, source }], expenses: [...] },
  *     kept: [{ key, label, fmt, value, source, pkgId, pkgName }], onePackage }
  */
@@ -29,7 +27,8 @@ export function receivedView(packages) {
   const readings = list.flatMap((p) => (p.readings || []).map((r) => ({ ...r, pkg: p })));
 
   // The seller's lines: the newest reading of a seller's package that has them and was not set
-  // aside. What Operations held about a facility of ours is never the seller's.
+  // aside. What Operations held about a facility of ours, and twelve months from our own books,
+  // are never the seller's.
   const lined = readings.filter((r) => r.status !== 'set_aside' && !READERS[r.source]?.ours)
     .map((r) => ({ r, data: normalizeReading(r.data) })).find((x) => x.data.income.length || x.data.expenses.length);
 
@@ -49,9 +48,13 @@ export function receivedView(packages) {
   });
 
   return {
-    packages: list.map((p) => ({
-      id: p.id, name: p.name, sender: p.sender || '', createdAt: p.createdAt, files: (p.files || []).length, ours: isOurs(p), done: doneWords(p),
-    })),
+    packages: list.map((p) => {
+      const mine = ourReaderOf(p);
+      return {
+        id: p.id, name: p.name, sender: p.sender || '', createdAt: p.createdAt, files: (p.files || []).length,
+        ours: !!mine, oursFrom: mine?.sender || '', oursCame: mine?.came || '', done: doneWords(p),
+      };
+    }),
     seller: lined ? { pkgName: lined.r.pkg.name, income: lined.data.income, expenses: lined.data.expenses } : null,
     kept,
     onePackage: kept.length > 0 && kept.every((x) => x.pkgId === kept[0].pkgId),

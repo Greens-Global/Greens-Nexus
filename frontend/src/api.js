@@ -4259,3 +4259,6 @@ api.uwAiReading = (text, files) => _uwAi('reading', { text, files });
 api.uwOwnFacilities = () => req(_uw('/ops/own'));
 api.uwOwnFacility = (facilityId) => req(_uw(`/ops/own/${encodeURIComponent(facilityId)}`));
 api.uwOwnReading = (facilityId, dealId) => _uwSend('POST', `/ops/own/${encodeURIComponent(facilityId)}/reading`, { dealId });
+// Twelve months from our own books (12/09/2026, routers/underwriting_books.py): Accounting grant and entity access; a draft reading.
+api.uwDealBooks = (dealId) => req(_uw(`/deals/${encodeURIComponent(dealId)}/books`));
+api.uwBooksReading = (dealId) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/books/reading`);

@@ -7,7 +7,7 @@ import { analyze } from '../engine/analyze';
 import { buildStarter } from '../engine/starters';
 import { normalizeMarket, mergeCompetitors } from '../engine/market';
 import {
-  READERS, applyReading, combineReadings, competitorsOf, dealPatchOf, defaultPicks, isEmptyReading, keptOf, keptWords, normalizeReading, readingWords,
+  READERS, applyReading, combineReadings, competitorsOf, dealPatchOf, defaultPicks, isEmptyReading, keptOf, keptWords, normalizeReading, ourReaderOf, readerOf, readingWords,
   reviewOf, startOf, unitsComponent,
 } from '../engine/reading';
 import { cellNumber, colName, readSheets, sizeOf } from './sheetReader';
@@ -264,6 +264,37 @@ describe('what the deal does with a reading', () => {
     const own = { notes: [{ text: '3 units are off the market.', source: 'Operations, as of 12/08/2026' }] };
     const next = applyReading(model, own, { 'n:0': true }, { from: 'Operations' });
     expect(next.checklist.at(-1).text).toBe('From Operations: 3 units are off the market.');
+  });
+
+  it('words twelve months from our own books as ours, never as the seller\'s', () => {
+    expect(READERS.books).toMatchObject({ ours: true, label: 'Read From the Books' });
+    expect(READERS.books.noFile).toBe('No file was uploaded: this is twelve months from our own books as they stood when it was brought in.');
+    // Every word the review and the package draw for a books reading: our books, no seller, no broker, no long dash.
+    const who = readerOf('books');
+    const words = Object.values(who).filter((v) => typeof v === 'string').join(' | ');
+    expect(words).toContain('our own books');
+    expect(words).not.toMatch(/seller|broker|package|\u2014/i);
+    expect([who.column, who.factsTitle, who.linesTitle]).toEqual(['In Our Books', 'The Property as Our Books Show It', 'Income and Expenses From Our Books']);
+    // Operations keeps its own words, and a package somebody sent keeps the seller's.
+    expect(readerOf('operations')).toMatchObject({ column: 'In Operations', factsTitle: 'The Property as Operations Holds It', from: 'Operations' });
+    expect(readerOf('rules')).toMatchObject({ column: 'In the Package', linesTitle: "The Seller's Income and Expense Lines", from: 'the package' });
+    expect(readerOf('no such source').label).toBe('Read by Rules');
+    // A note kept from the books says where it came from; the figures go where the model keeps the trailing twelve months.
+    const books = {
+      facts: [{ key: 't12Revenue', value: 912000, source: 'Intacct 67000, 12/01/2025 to 11/30/2026' }, { key: 't12Expenses', value: 318000, source: 'Intacct 67000, 12/01/2025 to 11/30/2026' }],
+      income: [{ label: '40000 Rental Income', amount: 912000, source: 'Intacct 67000, 12/01/2025 to 11/30/2026, account 40000' }],
+      expenses: [{ label: '60000 Payroll', amount: 318000, source: 'Intacct 67000, 12/01/2025 to 11/30/2026, account 60000' }],
+      notes: [{ text: 'No revenue is posted for November 2026.', source: 'Intacct 67000' }],
+    };
+    const next = applyReading(model, books, { 'f:t12Revenue': true, 'f:t12Expenses': true, 'n:0': true }, { from: who.from });
+    expect(next.inPlace).toMatchObject({ t12Revenue: 912000, t12Expenses: 318000 });
+    expect(next.checklist.at(-1).text).toBe('From our books: No revenue is posted for November 2026.');
+    // The books' lines are never put into our own expenses, ticked or not.
+    expect(next.expenses).toEqual(model.expenses);
+    // Which of our own sources is behind a package, for the row and the package's list.
+    expect(ourReaderOf({ readings: [{ source: 'books' }] })).toBe(READERS.books);
+    expect(ourReaderOf({ readings: [{ source: 'rules' }, { source: 'assistant' }] })).toBeNull();
+    expect(ourReaderOf(null)).toBeNull();
   });
 
   it('fills New Deal from a package', () => {
