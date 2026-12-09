@@ -103,6 +103,17 @@ describe('PacketReview', () => {
     } finally { setDateFormat('MM/DD/YYYY'); }
   });
 
+  // Neil, 12/09/2026: the job description - and only it - may be reworded for this candidate.
+  it('offers Edit on the job description only, and says when it was reworded', async () => {
+    review = { ...base, canVerify: true, isVerifier: true, documents: [
+      { ...base.documents[0], canReword: false },
+      { ...base.documents[0], documentId: 'd2', title: 'Job Description - Jane Doe', templateName: 'Job Description', canReword: true, reworded: true }] };
+    render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} toastOk={noop} toastErr={noop} />);
+    await waitFor(() => expect(screen.getByText('Job Description - Jane Doe')).toBeTruthy());
+    expect(screen.getAllByRole('button', { name: /Edit For Jane/ })).toHaveLength(1);
+    expect(screen.getByText(/Reworded for Jane only/)).toBeTruthy();
+  });
+
   it('names what the new hire fills while signing, without calling it unfilled', async () => {
     review = { ...base, canVerify: true, isVerifier: true,
                documents: [{ ...base.documents[0], atSigning: ['Nationality', 'WhatsApp Number'] }] };

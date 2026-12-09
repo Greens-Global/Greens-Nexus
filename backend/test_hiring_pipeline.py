@@ -1206,5 +1206,40 @@ class ExpectedAnswerTests(PipelineCase):
         self.assertEqual([a["guide"] for a in out["answers"]], ["Knows what we do", ""])
 
 
+
+class Dec09Tests(PipelineCase):
+    """Neil and Charmi, 12/09/2026."""
+
+    def test_work_locations_are_the_companys_from_the_library_else_the_whole_library(self):
+        self.db.query(models.HrWorkSite).delete()
+        self.db.query(models.HrCompanyWorkSite).delete()
+        for sid, name in (("s1", "Temecula"), ("s2", "Poway"), ("s3", "Rainbow")):
+            self.db.add(models.HrWorkSite(id=sid, name=name, address=f"{name} Rd"))
+        self.db.add(models.HrCompanyWorkSite(id=f"{ENT}:s1", company_id=ENT, site_id="s1"))
+        self.db.add(models.HrCompanyWorkSite(id=f"{ENT}:s2", company_id=ENT, site_id="s2"))
+        self.db.commit()
+        mine = hr.hiring_options(company_id=ENT, user=HR_USER, db=self.db)["locations"]
+        self.assertEqual([l["name"] for l in mine], ["Poway", "Temecula"])
+        # A company that picked none is offered the whole library.
+        other = hr.hiring_options(company_id=OTHER_ENT, user=HR_USER, db=self.db)["locations"]
+        self.assertEqual([l["name"] for l in other], ["Poway", "Rainbow", "Temecula"])
+
+    def test_the_hr_contact_hears_when_a_candidate_moves_to_offer(self):
+        contact = "hr.contact@greensglobal.com"
+        self.db.query(models.HrEntity).filter_by(id=ENT).update({"hr_contact_email": contact})
+        self.db.commit()
+        cid = self._cand("decision")
+        hr.update_candidate(cid, hr.CandidateUpdate(stage="offer", stage_note="No letter set up yet"), user=HR_USER, db=self.db)
+        bells = [n for n in self.db.query(models.NexusNotification).filter_by(recipient=contact).all()]
+        self.assertEqual([n.title for n in bells], ["Moved To Offer - Jane Doe"])
+        self.assertIn(f"hr-hiring-{cid}", bells[0].action)
+        # Not when HR made the move themselves.
+        self.db.query(models.HrEntity).filter_by(id=ENT).update({"hr_contact_email": HR_USER["email"]})
+        self.db.commit()
+        cid2 = self._cand("decision")
+        hr.update_candidate(cid2, hr.CandidateUpdate(stage="offer"), user=HR_USER, db=self.db)
+        self.assertFalse(self.db.query(models.NexusNotification).filter_by(recipient=HR_USER["email"]).all())
+
+
 if __name__ == "__main__":
     unittest.main()

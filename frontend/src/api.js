@@ -2707,6 +2707,9 @@ export const api = {
   startHiringPacket:   (cid, data) => req(`/hr/candidates/${cid}/hiring-packet/start`, { method: 'POST', body: JSON.stringify(data) }),
   getPacketReview:     (eid) => req(`/hr/life-events/${eid}/review`),
   patchPacketValues:   (eid, data) => req(`/hr/life-events/${eid}/values`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // The job description of one offer, reworded for that candidate only (12/09/2026). content null = the role's own again.
+  getOwnWording:       (eid, did) => req(`/hr/life-events/${eid}/documents/${did}/wording`),
+  saveOwnWording:      (eid, did, content) => req(`/hr/life-events/${eid}/documents/${did}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),
   packetDocumentPdf:   (eid, did) => reqBlob(`/hr/life-events/${eid}/documents/${did}/pdf`),
   // Print And Send (11/04/2026): signed in person - print it, then upload the signed copy.

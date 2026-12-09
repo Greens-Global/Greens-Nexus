@@ -1078,6 +1078,37 @@ def patch_packet_values(eid: str, body: PacketValuesIn, user: dict = Depends(req
     return hpd.review_out(db, ev, user, can_see_pay=_has_comp(user, db))
 
 
+class OwnWordingIn(BaseModel):
+    content: Optional[dict] = None       # None = back to the role's own wording
+
+
+@router.get("/life-events/{eid}/documents/{did}/wording")
+def read_own_wording(eid: str, did: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """The job description of one offer, to change for this candidate alone."""
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
+    if not ev:
+        raise HTTPException(404, "Not found")
+    _event_in_scope(db, ev, hr_scope(user, db))
+    try:
+        return hle.own_wording_read(db, ev, did)
+    except hle.PacketError as e:
+        _raise(e)
+
+
+@router.put("/life-events/{eid}/documents/{did}/wording")
+def save_own_wording(eid: str, did: str, body: OwnWordingIn, user: dict = Depends(require_hr_write),
+                     db: Session = Depends(get_db)):
+    """Keep the wording for this candidate only - the template in Documents is
+    never changed. `content` null puts the role's own wording back."""
+    ev = _locked_event(db, eid, user)
+    try:
+        hle.own_wording_save(db, ev, user, did, body.content)
+    except hle.PacketError as e:
+        db.rollback()
+        _raise(e)
+    return hpd.review_out(db, ev, user, can_see_pay=_has_comp(user, db))
+
+
 @router.post("/life-events/{eid}/regenerate")
 def regenerate_packet(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     """Bring the documents up to date (a template was published, a value or a

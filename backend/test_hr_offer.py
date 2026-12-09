@@ -656,5 +656,83 @@ class RoleJdFromDocumentsTests(OfferCase):
         self.assertIn("t-jd-admin", [d["templateId"] for d in ev.documents])
 
 
+
+class HrHearsAndOwnWordingTests(OfferCase):
+    """Neil and Charmi, 12/09/2026: the manager makes the offer and HR takes
+    it from there - so HR is told, and gets the signed copy; and a job
+    description may be reworded for one candidate without touching the role's."""
+    CONTACT = "hr.contact@greensglobal.com"
+
+    def setUp(self):
+        super().setUp()
+        db = database.SessionLocal()
+        db.query(models.HrEntity).filter_by(id=CO).update({"hr_contact_email": self.CONTACT})
+        db.add(models.NexusEmployee(id="e-contact", work_email=self.CONTACT, first_name="Hema", last_name="Contact",
+                                    company=CO, status="active"))
+        # The HR contact checks the offer, so they hold Pay & Benefits like any HR contact.
+        db.add(models.NexusGroupMember(group_id="g-comp", email=self.CONTACT))
+        db.commit()
+        db.close()
+        import cache
+        cache.module_grants.invalidate()
+
+    def _bells(self, to):
+        db = database.SessionLocal()
+        try:
+            return [(n.title, __import__("json").loads(n.action or "{}").get("sub", ""))
+                    for n in db.query(models.NexusNotification).filter_by(recipient=to).all()]
+        finally:
+            db.close()
+
+    def test_hr_hears_of_the_offer_then_of_the_signature_and_gets_the_signed_copy(self):
+        import routers.esign as esign
+        copies = []
+        esign._send_sealed_email = lambda *a, **k: copies.append(a[1]) or (True, "")
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn(("Moved To Offer - Jen Doe", "hr-hiring-cand-1"), self._bells(self.CONTACT))
+        # The packet's Verified By is HR: the HR contact checks and sends it.
+        import os
+        was = os.environ.get("NEXUS_DEV_EMAIL")
+        os.environ["NEXUS_DEV_EMAIL"] = self.CONTACT
+        try:
+            self._send_and_sign(r.json()["id"])
+        finally:
+            os.environ["NEXUS_DEV_EMAIL"] = was
+        # The bell opens the candidate's own card, where the hiring packet is.
+        self.assertIn(("Jen Doe Accepted the Offer", "hr-hiring-cand-1"), self._bells(self.CONTACT))
+        self.assertIn(self.CONTACT, copies)
+
+    def test_the_job_description_is_reworded_for_this_candidate_only(self):
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        docs = {d["templateId"]: d for d in self._review(eid)["documents"]}
+        self.assertEqual((docs["t-jd"]["canReword"], docs["t-letter"]["canReword"]), (True, False))
+        jd, letter = docs["t-jd"]["documentId"], docs["t-letter"]["documentId"]
+        mine = _doc(_p("Duties: ", "{{role_description}}"), _p("Your hours are 7:00 AM - 3:00 PM."))
+        r = self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": mine})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue({d["templateId"]: d for d in r.json()["documents"]}["t-jd"]["reworded"])
+        got = self.client.get(f"/hr/life-events/{eid}/documents/{jd}/wording").json()
+        self.assertIn("7:00 AM - 3:00 PM", str(got["content"]))
+        # A regenerate keeps it, and the template in Documents is as it was.
+        self.client.post(f"/hr/life-events/{eid}/regenerate")
+        self.assertIn("7:00 AM - 3:00 PM", str(self.client.get(f"/hr/life-events/{eid}/documents/{jd}/wording").json()["content"]))
+        db = database.SessionLocal()
+        try:
+            self.assertNotIn("7:00 AM", str(db.get(models.DocTemplate, "t-jd").content))
+        finally:
+            db.close()
+        # Only the job description, and never a new signature spot.
+        self.assertEqual(self.client.put(f"/hr/life-events/{eid}/documents/{letter}/wording", json={"content": mine}).status_code, 409)
+        signed = _doc(_p("Duties."), _sig("company"))
+        self.assertEqual(self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": signed}).status_code, 400)
+        # Back to the role's own wording.
+        r = self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": None})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotIn("7:00 AM", str(self.client.get(f"/hr/life-events/{eid}/documents/{jd}/wording").json()["content"]))
+
+
 if __name__ == "__main__":
     unittest.main()

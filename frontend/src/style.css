@@ -12127,3 +12127,10 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-qs-guide:placeholder-shown:not(:focus) { border-style: dashed; background: transparent; }
 .nx-qs-save-note { margin-right: auto; font-size: 12px; color: var(--muted); }
 @media (max-width: 640px) { .nx-qs-save-note { flex-basis: 100%; } }
+
+/* One offer's job description, reworded for one candidate (12/09/2026,
+   hiring/OwnWordingSheet.jsx): the Documents editor's own type, on a plain
+   page with a hairline between pages - no card, no shadow. */
+.nx-own-wording-page { padding: 4px 2px 18px; }
+.nx-own-wording-page + .nx-own-wording-page { border-top: 1px solid var(--line); padding-top: 18px; }
+.nx-own-wording-page .ProseMirror { min-height: 120px; }

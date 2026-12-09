@@ -26,7 +26,9 @@ const previewOffer = vi.fn(() => Promise.resolve({ pdf: btoa('%PDF-1.4'), unfill
 URL.createObjectURL = vi.fn(() => 'blob:preview');
 URL.revokeObjectURL = vi.fn();
 const getDocTemplates = vi.fn(() => Promise.resolve([{ id: 'jd-1', name: 'Job Description', category: 'job_description', publishedVersion: 1 }]));
-const plainOptions = { roles: [{ id: 'jr-an', name: 'Analyst', department: 'Accounting', defaultManagerEmail: '', hasDuties: true, jdFile: '' }], departments: ['Accounting'] };
+const plainOptions = { roles: [{ id: 'jr-an', name: 'Analyst', department: 'Accounting', defaultManagerEmail: '', hasDuties: true, jdFile: '' }], departments: ['Accounting'],
+  // The company's location library (12/09/2026): one location is ticked by itself.
+  locations: [{ id: 'l1', name: 'Irvine Office', address: '1 Main St, Irvine, CA' }] };
 const hiringOptions = vi.fn(() => Promise.resolve(plainOptions));
 const people = { current: [] };
 vi.mock('../api', () => ({ api: {
@@ -52,6 +54,7 @@ const previewThenCreate = async () => {
 describe('OfferModal', () => {
   it('asks employee or contractor first, then only what the chosen letter needs, step by step', async () => {
     const onStarted = vi.fn();
+    hiringOptions.mockResolvedValueOnce({ ...plainOptions, locations: [...plainOptions.locations, { id: 'l2', name: 'Poway Yard', address: '' }] });
     render(<OfferModal candidate={cand} canSeePay onClose={() => {}} onStarted={onStarted} toastErr={() => {}} />);
     await waitFor(() => expect(offerOptions).toHaveBeenCalled());
     expect(screen.queryByText(/Offer letter:/)).toBeNull();          // nothing guessed
@@ -69,12 +72,14 @@ describe('OfferModal', () => {
     await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
     next();
     expect(screen.getByText('The offer')).toBeTruthy();
-    // Work Location (11/05/2026): the company's by default, or Remote / Hybrid / typed under Other.
-    expect(screen.getByText('1 Main St, Irvine, CA')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Work Location'), { target: { value: 'other' } });
+    // Work Location (Neil, 12/09/2026): Remote, Hybrid, or the company's own
+    // locations - one or several. With more than one, nothing is ticked for you.
+    expect([...screen.getByLabelText('Work Location').options].map(o => o.textContent)).toEqual(['At A Location', 'Remote', 'Hybrid']);
     next();
-    expect(screen.getByText('Type the work location.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Work location'), { target: { value: 'Irvine, CA' } });
+    expect(screen.getByText(/Tick where they will work - one location or several/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Irvine Office/));
+    fireEvent.click(screen.getByLabelText(/Poway Yard/));
+    expect(screen.getByText('Printed as: Irvine Office, Poway Yard')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Pay'), { target: { value: '85000' } });
     // Timings are always asked (Neil, 11/04/2026), whatever the letter prints.
     fireEvent.change(screen.getByLabelText('Or Describe The Timings'), { target: { value: 'Rotating shifts' } });
@@ -97,7 +102,7 @@ describe('OfferModal', () => {
     expect(previewOffer.mock.calls.at(-1)).toEqual([cid, body]);          // the preview is the letter Create makes
     expect(cid).toBe('c1');
     expect(body.inputs).toMatchObject({ worker_type: 'employee', employment_type: 'full_time', country: 'US', role_id: 'jr-an',
-      work_location: 'Irvine, CA', merge: { probation_period: '90 days' }, jd_template_id: 'jd-1',
+      work_location: 'Irvine Office, Poway Yard', merge: { probation_period: '90 days' }, jd_template_id: 'jd-1',
       work_start: '09:00', work_end: '17:00', timings_text: 'Rotating shifts' });
     expect(body.pay_values).toEqual({ joining_bonus: '$2,000' });            // pay never goes in merge
     expect(body.pay).toMatchObject({ base: 85000, payBasis: 'salary' });
