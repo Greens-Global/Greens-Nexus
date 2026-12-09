@@ -2589,6 +2589,21 @@ carry, with construction and phase planning.
 - **The package is built in the browser** (`package/build.js` sections ->
   `pdf.js` pdf-lib, `xlsx.js`); a new section is one builder and one
   `PACKAGE_SECTIONS` row. The Excel file holds values, not formulas.
+- **One chart kit (Neil, 12/09/2026: "more visuals that are relevant and
+  clear ... very professional"; `underwriting/viz/`, guide "Graphics").** A
+  picture is a spec (`viz/specs.js`, plain data, nothing when there is
+  nothing to draw) -> `viz/layout.js layoutChart` -> two painters of the
+  same list: `viz/Chart.jsx` on screen and `package/pdfCharts.js` in the PDF
+  (vectors), so the picture reviewed is the picture sent. A new picture is a
+  spec builder; a new kind goes in `layout.js` only when none fits. Never a
+  second chart library here (no recharts under `src/underwriting`), never an
+  image of a chart in the PDF, never a stat tile. A picture sits beside its
+  table and never replaces the figures. One axis. Ours is green; the hues
+  (`--uw-s1`..`--uw-s5`, `uw.css`) go out in their fixed order, never cycled;
+  the neutral (`--uw-s0`: loans, what comes out, the lower side) only
+  touches green; red and orange are never a series. The palette passed the
+  color check in order, light and dark - re-run it before changing a step.
+  Words never wear a series color. `viz/viz.test.jsx` holds the rules.
 - **The Library** (`library.js LIBRARY_KINDS`, the server's `LIBRARY_KINDS`
   - keep the two in step): pieces of a MODEL are extracted and applied by
   `extract` / `applyItem`; a kind marked `market` (Competitor Sets) is the

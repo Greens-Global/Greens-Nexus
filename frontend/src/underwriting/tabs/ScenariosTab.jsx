@@ -1,10 +1,12 @@
 // Scenarios: the same deal run more than one way, side by side. The base
 // case is the one the deals list and Compare read; any scenario can be
 // opened, renamed, noted, made the base case or removed.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { dialog } from '../../ui/dialog';
 import { STRATEGIES, applyStrategy, strategiesFor } from '../engine/strategies';
-import { MenuButton, Section } from '../ui';
+import { Figure } from '../charts';
+import { MenuButton, Pick, Section } from '../ui';
+import { compareSpec } from '../viz/specs';
 import { HINT, TONE, count, money, mult, pct, problemOf, verdictTone, verdictWords, when } from '../lib';
 
 const ROWS = [
@@ -23,6 +25,16 @@ const ROWS = [
   ['Rentable Sq Ft', (h) => count(h.nrsf), 'nrsf'],
   ['Hold', (h) => (h.holdYears ? `${h.holdYears} years` : '-'), 'holdYears'],
 ];
+// The figures worth seeing as a picture, one at a time.
+const PICTURED = [
+  { key: 'leveredIrr', label: 'Levered IRR', fmt: 'pct' },
+  { key: 'equityMultiple', label: 'Equity Multiple', fmt: 'x' },
+  { key: 'profit', label: 'Profit', fmt: 'money' },
+  { key: 'equity', label: 'Equity Needed', fmt: 'money' },
+  { key: 'stabilizedNoi', label: 'Stabilized NOI', fmt: 'money' },
+  { key: 'yoc', label: 'Yield on Cost', fmt: 'pct' },
+  { key: 'totalCost', label: 'Total Cost', fmt: 'money' },
+];
 // How a figure differs from the base case, in words.
 function versus(key, h, base) {
   const a = h?.[key]; const b = base?.[key];
@@ -37,7 +49,12 @@ function versus(key, h, base) {
 
 export default function ScenariosTab({ model, scenarios, canEdit, addScenario, switchTo, saveScenarioMeta, makeBase, removeScenario, replace, onTab, toastOk, toastErr }) {
   const [busy, setBusy] = useState('');
+  const [pictured, setPictured] = useState('leveredIrr');
   const base = scenarios.find((s) => s.isBase) || scenarios[0];
+  const picture = useMemo(() => {
+    const def = PICTURED.find((d) => d.key === pictured) || PICTURED[0];
+    return compareSpec(scenarios.map((s) => ({ label: s.name, value: s.results?.[def.key] })), { title: `${def.label} by scenario`, fmt: def.fmt, color: 's1' });
+  }, [scenarios, pictured]);
   const guard = (key, fn) => async () => {
     setBusy(key);
     try { await fn(); } catch (e) { toastErr?.(problemOf(e)); } finally { setBusy(''); }
@@ -124,6 +141,15 @@ export default function ScenariosTab({ model, scenarios, canEdit, addScenario, s
             </tbody>
           </table>
         </div>
+        {scenarios.length > 1 && (
+          <div style={{ marginTop: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+              <span style={{ fontSize: 'var(--fs-body)', fontWeight: 600 }}>One Figure, Every Scenario</span>
+              <Pick value={pictured} options={PICTURED} ariaLabel="Figure to compare" onChange={setPictured} style={{ width: 180 }} />
+            </div>
+            <Figure spec={picture} maxWidth={640} empty="No scenario has this figure yet." />
+          </div>
+        )}
         {scenarios.some((s) => s.note) && (
           <div style={{ marginTop: 12 }}>
             {scenarios.filter((s) => s.note).map((s) => (

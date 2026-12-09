@@ -1,13 +1,14 @@
 // Build: what gets built and when. Each phase has its own budget, its own
 // clock (a set month, or "when what is open is 85% full") and its own spend
 // curve; the units it adds are on Income, marked "Opens With" the phase.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Plus, Shuffle } from 'lucide-react';
 import { BUDGET_BASES, BUDGET_CATEGORIES, BUDGET_TIMINGS, SPEND_CURVES, budgetLine, phase, uid } from '../engine/defaults';
 import { applyStrategy, strategiesFor } from '../engine/strategies';
 import { EditTable, Field, Fields, Lines, MenuButton, Notes, Num, Pick, Section } from '../ui';
 import { H3, HINT, TONE, count, money, monthWords, problemOf } from '../lib';
-import { FundingChart, PhaseTimeline } from '../charts';
+import { Figure, FundingChart, PhaseTimeline } from '../charts';
+import { budgetSpec } from '../viz/specs';
 import LibraryMenu from '../LibraryMenu';
 
 const basisOf = (key) => BUDGET_BASES.find((b) => b.key === key) || BUDGET_BASES[0];
@@ -119,6 +120,7 @@ export default function BuildTab({ deal, model, result, update, replace, canEdit
     m.phases.push(phase({ name: `Phase ${m.phases.length + 1}`, start: { type: 'month', month: startMonth }, budget: STARTER_BUDGET() }));
   });
   const k = result.metrics;
+  const budget = useMemo(() => budgetSpec(result), [result]);
   return (
     <div>
       <Section first title="Phases"
@@ -141,6 +143,7 @@ export default function BuildTab({ deal, model, result, update, replace, canEdit
         <Section title="When It Happens">
           <PhaseTimeline result={result} model={model} />
           <FundingChart result={result} model={model} />
+          <Figure title="The Budget by Kind of Cost" spec={budget} maxWidth={820} style={{ margin: '26px 0 18px' }} />
           <Lines rows={[
             ['Construction, All Phases', money(result.acq.consTotal)],
             ['Total Cost, Purchase and Construction', money(k.total_cost)],

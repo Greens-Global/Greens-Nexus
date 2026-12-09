@@ -1,8 +1,9 @@
 // The deal package as a PDF, made in the browser from the same sections the
-// screen previews (./build.js). Letter paper, type and hairlines only - no
-// boxes, no colored bars. The annual cash flow gets landscape pages.
+// screen previews (./build.js). Letter paper, type, hairlines and the same
+// graphics the tabs draw (./pdfCharts.js) - no boxes, no colored bars. The annual cash flow gets landscape pages.
 // pdf-lib is loaded only when a PDF is made.
 // type-ok-file: paper has its own point sizes; the screen scale is not for print.
+import { chartOnPaper, drawChart } from './pdfCharts';
 
 const PAPER = { portrait: [612, 792], landscape: [792, 612] };
 const MARGIN = 54;
@@ -77,8 +78,10 @@ export async function packagePdf(pkg) {
     for (const [label, value] of rows) {
       room(h);
       y -= h;
-      text(fit(label, size, W * 0.55), MARGIN, y + 5, { size, c: MUTED });
-      const v = fit(value, size, W * 0.42, bold);
+      const name = fit(label, size, W * 0.55);
+      text(name, MARGIN, y + 5, { size, c: MUTED });
+      // A short label leaves its room to a long answer.
+      const v = fit(value, size, Math.max(W * 0.42, W - widthOf(name, size) - 14), bold);
       text(v, MARGIN + W - widthOf(v, size, bold), y + 5, { size, font: bold });
       hair(y);
     }
@@ -104,17 +107,23 @@ export async function packagePdf(pkg) {
     }
     const total = widths.reduce((s, w) => s + w, 0);
     if (total > W) { const f = W / total; widths = widths.map((w) => w * f); } else widths[0] += W - total;   // the first column takes the slack
-    const h = size * 1.95;
+    let h = size * 1.95;
+    // A wide table a few rows too long for its page is set a little tighter, so the last rows do not go to a page of their own.
+    if (b.compact) {
+      const units = (b.head ? 1 : 0) + b.rows.reduce((s, r) => s + (r.gap ? 0.45 : 1), 0);
+      const avail = y - (MARGIN + FOOT) - 2;
+      if (units * h > avail && units * size * 1.5 <= avail) h = avail / units;
+    }
     const xs = []; let acc = MARGIN;
     for (const w of widths) { xs.push(acc); acc += w; }
     const cell = (s, i, yy, font, c) => {
-      const t = fit(s, size, widths[i] - (i === 0 ? pad : pad * 2), font);
+      const t = fit(s, size, widths[i] - (i === 0 ? pad : pad * 2) + 0.5, font);   // the widest cell IS its column: never cut by a rounding hair
       const x = align(i) === 'right' ? xs[i] + widths[i] - pad - widthOf(t, size, font) : xs[i] + (i === 0 ? 0 : pad);
       text(t, x, yy, { size, font, c });
     };
     const head = () => {
       if (!b.head) return;
-      room(h * 2);
+      if (y - h * 2 < MARGIN + FOOT) newPage();
       y -= h;
       b.head.forEach((s, i) => { if (s) cell(s, i, y + size * 0.55, bold, MUTED); });
       hair(y, MARGIN, MARGIN + W, MUTED, 0.6);
@@ -147,6 +156,18 @@ export async function packagePdf(pkg) {
     y -= 8;
   };
 
+  // A graphic: its small title, the chart as vectors, one quiet line under it. Kept whole on a page.
+  const chart = (b) => {
+    const { list, height } = chartOnPaper(b.spec, W);
+    if (!height) return;
+    const noteLines = b.note ? wrap(b.note, 8.5, W).length : 0;
+    room(height + (b.title ? 22 : 8) + noteLines * 12.75 + 10);
+    if (b.title) { y -= 18; text(b.title, MARGIN, y + 4, { size: 10, font: bold }); y -= 4; } else y -= 8;
+    drawChart(page, list, { x: MARGIN, top: y, rgb, regular, bold, clean: (s) => cleanText(s).replace(/\n/g, ' ') });
+    y -= height + 6;
+    if (b.note) para(b.note, { size: 8.5, c: MUTED, gap: 8 }); else y -= 6;
+  };
+
   // The front of the package: the name, where and what, then straight into it.
   newPage('portrait');
   y -= 14;
@@ -174,6 +195,7 @@ export async function packagePdf(pkg) {
       else if (b.type === 'lines') lines(b.rows);
       else if (b.type === 'list') list(b.items);
       else if (b.type === 'table') table(b);
+      else if (b.type === 'chart') chart(b);
     }
   }
   y -= 18;

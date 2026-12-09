@@ -1,9 +1,12 @@
 // Capital: the loans, the sale, and how the equity and its profit are split.
+import { useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import { LOAN_FUNDINGS, LOAN_SIZINGS, loan, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, MenuButton, Num, Pick, Section } from '../ui';
 import { H3, HINT, TONE, money, monthWords, mult, pct } from '../lib';
 import LibraryMenu from '../LibraryMenu';
+import { Figure, FigureRow } from '../charts';
+import { capitalStackSpec, coverageSpec, usesSpec } from '../viz/specs';
 import { StrategyMenu } from './BuildTab';
 
 const fundingOf = (key) => LOAN_FUNDINGS.find((f) => f.key === key) || LOAN_FUNDINGS[0];
@@ -94,6 +97,9 @@ export default function CapitalTab({ deal, model, result, update, replace, canEd
   const su = result.su;
   const n = Math.max(su.sources.length, su.uses.length);
   const sum = (rows) => rows.reduce((s, r) => s + r.amount, 0);
+  const stack = useMemo(() => capitalStackSpec(result), [result]);
+  const uses = useMemo(() => usesSpec(result), [result]);
+  const coverage = useMemo(() => (model.loans.length ? coverageSpec(result, model) : null), [result, model]);
   const sorted = [...E.tiers].sort((a, b) => (a.hurdlePct === null ? 1 : b.hurdlePct === null ? -1 : a.hurdlePct - b.hurdlePct));
   const tierWords = (t, idx) => {
     const prev = idx > 0 ? sorted[idx - 1].hurdlePct : null;
@@ -122,9 +128,16 @@ export default function CapitalTab({ deal, model, result, update, replace, canEd
             ['Breakeven Occupancy', pct(k.breakeven_occ), k.breakeven_occ !== null && k.breakeven_occ > 0.85 ? TONE.bad : undefined, 'The share of potential income needed to cover expenses and debt service.'],
           ]} />
         )}
+        <Figure title="Debt Coverage by Year" spec={coverage} maxWidth={820} style={{ marginTop: 26 }}
+          note="Net operating income over that year's debt service. Under 1.00x the property does not cover its loan." />
       </Section>
 
       <Section title="Sources and Uses" hint="Everything the deal costs, and who pays for it.">
+        <FigureRow min={380}>
+          <Figure spec={stack} />
+          <Figure title="Where the Money Goes" spec={uses} />
+        </FigureRow>
+        <div style={{ height: 14 }} />
         <DataTable head={['Sources', '', 'Uses', '']} align={['left', 'right', 'left', 'right']} rows={[
           ...Array.from({ length: n }, (_, i) => [su.sources[i]?.label || '', su.sources[i] ? money(su.sources[i].amount) : '', su.uses[i]?.label || '', su.uses[i] ? money(su.uses[i].amount) : '']),
           { cells: ['Total', money(sum(su.sources)), 'Total', money(sum(su.uses))], total: true },

@@ -8,6 +8,7 @@
 //        | { type: 'lines', rows: [[label, value]] }
 //        | { type: 'list', items: [{ text, done }] }
 //        | { type: 'table', head, rows: [{ cells, total, quiet }], align, note }
+//        | { type: 'chart', spec, title, note }   a graphic (../viz/specs.js); the screen and the PDF paint the same one
 //
 // A section marked `wide` (the annual cash flow) gets a landscape page.
 import {
@@ -19,8 +20,14 @@ import { cashFlowRows, cellText } from './cashflow';
 import { dealRead, marketRead, readText } from '../read';
 import { compStatus, latestRate } from '../engine/market';
 import { receivedView } from './received';
+import {
+  budgetSpec, capitalStackSpec, cashSpec, coverageSpec, equityFlowSpec, expensesSpec, fundingSpec, occupancySpec, phasesSpec,
+  profitBridgeSpec, ratesSpec, rentBridgeSpec, supplySpec, tornadoSpec, unitMixSpec, usesSpec,
+} from '../viz/specs';
 
 const row = (cells, o = {}) => ({ cells, total: !!o.total, quiet: !!o.quiet });
+/** A chart block, or nothing when the spec has nothing to draw. */
+const chart = (spec, title, note = '') => (spec ? [{ type: 'chart', spec, title, note }] : []);
 const step = (d, s) => (s === 0 ? 'As Is' : `${s > 0 ? '+' : ''}${s}${d.unit === '%' ? '%' : d.unit === 'pts' ? ' pts' : d.unit === 'mo' ? ' mo' : ' yr'}`);
 const catLabel = (k) => BUDGET_CATEGORIES.find((c) => c.key === k)?.label || 'Other';
 const place = (deal) => [deal.address, [deal.city, deal.state].filter(Boolean).join(', ')].filter(Boolean).join(', ');
@@ -59,6 +66,7 @@ function summary({ deal, model, result }) {
         ['Hold', `${model.general.holdYears} years`],
       ].filter(Boolean),
     },
+    ...chart(cashSpec(result, { height: 150 }), 'Net Operating Income and Cash Flow After Debt'),
   ];
   if (v.checks.length) {
     blocks.push({ type: 'h', text: 'Against Our Rules' });
@@ -128,6 +136,8 @@ function property({ deal, model, result }) {
       });
     }
   }
+  blocks.push(...chart(unitMixSpec(model), 'What Each Size Can Earn a Month', 'At street rate, with every unit rented.'));
+  blocks.push(...chart(occupancySpec(result, model), 'How It Fills', result.phases.some((p) => p.resolved) ? 'The shaded months are construction.' : ''));
   return blocks;
 }
 
@@ -161,6 +171,7 @@ function market({ result }) {
   const compared = f.lines.filter((l) => l.avg || l.ours);
   if (compared.length) {
     blocks.push({ type: 'h', text: 'Rates Against the Market' });
+    blocks.push(...chart(ratesSpec(f), '', "Each size is measured against the competitors' own average for it. A dot to the right of the line is a rate above theirs."));
     blocks.push({
       type: 'table', head: ['Size', 'Ours', 'Their Average', 'Low', 'High', 'Surveyed', 'We Are', 'Since the Survey Before'],
       align: ['left', 'right', 'right', 'right', 'right', 'right', 'left', 'right'],
@@ -188,6 +199,7 @@ function market({ result }) {
     s.all > s.now ? ['With All of It', `${count(s.all)} sq ft${per(s.perPersonAll)}`] : null,
     a.source ? ['Source', a.source] : null,
   ].filter(Boolean);
+  blocks.push(...chart(supplySpec(f), ''));
   if (lines.length) { blocks.push({ type: 'h', text: 'The Trade Area' }); blocks.push({ type: 'lines', rows: lines }); }
   if (f.market.notes.trim()) blocks.push({ type: 'p', text: f.market.notes.trim() });
   return blocks;
@@ -205,9 +217,11 @@ function year1({ model, result }) {
     row(['Ours, Stabilized', '', '', money(k.stabilized_noi), cap(k.stabilized_noi)]),
   ].filter(Boolean);
   const blocks = [{ type: 'table', head: ['', 'Income', 'Expenses', 'NOI', 'Cap Rate at This Price'], rows }];
+  blocks.push(...chart(rentBridgeSpec(result, 1), 'From Rent to Net Operating Income, Year 1'));
   const lines = result.lines.expense.filter((l) => !l.belowNoi && Math.abs(y1?.expense?.[l.id] || 0) > 0.5);
   if (lines.length) {
     blocks.push({ type: 'h', text: 'Our Year 1 Expenses' });
+    blocks.push(...chart(expensesSpec(result, 1), ''));
     blocks.push({
       type: 'table', head: ['Line', 'A Year', 'Of Income'],
       rows: [...lines.map((l) => row([l.label || 'Expense', money(y1.expense[l.id]), y1.egi ? pct(y1.expense[l.id] / y1.egi) : '-'])),
@@ -267,7 +281,7 @@ function sourcesUses({ result }) {
   const su = result.su; const n = Math.max(su.sources.length, su.uses.length);
   const total = (list) => list.reduce((s, r) => s + r.amount, 0);
   const share = (r, list) => (total(list) ? pct(r.amount / total(list), 0) : '');
-  return [{
+  return [...chart(capitalStackSpec(result), ''), ...chart(usesSpec(result), 'Where the Money Goes'), {
     type: 'table', head: ['Sources', '', '', 'Uses', '', ''], align: ['left', 'right', 'right', 'left', 'right', 'right'],
     rows: [
       ...Array.from({ length: n }, (_, i) => row([
@@ -293,6 +307,9 @@ function build({ model, result }) {
         result.phases.length > 1 ? row(['All Phases', '', '', money(result.acq.consTotal), '', ''], { total: true }) : null,
       ].filter(Boolean),
     });
+    blocks.push(...chart(phasesSpec(result, model), 'When It Happens'));
+    blocks.push(...chart(fundingSpec(result, model), 'Spent So Far and the Loan Balance', 'The gap between the two lines is the equity in the deal.'));
+    blocks.push(...chart(budgetSpec(result), 'The Budget by Kind of Cost'));
     for (const p of result.phases) {
       const def = model.phases.find((x) => x.id === p.id);
       blocks.push({ type: 'h', text: `${p.name} Budget` });
@@ -352,6 +369,7 @@ function debt({ model, result }) {
         ['Stabilized Debt Yield', pct(k.debt_yield)], ['Breakeven Occupancy', pct(k.breakeven_occ)],
       ],
     },
+    ...chart(coverageSpec(result, model), 'Debt Coverage by Year', "Net operating income over that year's debt service."),
   ];
 }
 
@@ -366,6 +384,8 @@ function returns({ model, result }) {
         ...result.custom.filter((c) => c.label && !c.error).map((c) => [c.label, fmtBy(c.fmt, c.value)]),
       ],
     },
+    ...chart(profitBridgeSpec(result), 'What Goes In and What Comes Back'),
+    ...chart(equityFlowSpec(result), "The Equity's Cash, Year by Year", 'The sale is in the last year.'),
     { type: 'h', text: 'The Sale' },
     {
       type: 'lines', rows: [
@@ -405,6 +425,7 @@ function sensitivity({ extras }) {
   if (moved.length) {
     const f = (v) => (v === null ? '-' : fmtBy(t.fmt, v, { asRule: true }));
     blocks.push({ type: 'h', text: 'What Moves the Levered IRR Most' });
+    blocks.push(...chart(tornadoSpec(t), ''));
     blocks.push({
       type: 'table', head: ['Input', 'Moved Down', 'Gives', 'Moved Up', 'Gives'], align: ['left', 'right', 'right', 'right', 'right'],
       rows: moved.map((r) => row([r.label, r.lo === null ? '-' : step(r, r.lo), f(r.low), r.hi === null ? '-' : step(r, r.hi), f(r.high)])),

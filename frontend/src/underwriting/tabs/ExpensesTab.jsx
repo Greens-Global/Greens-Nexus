@@ -1,10 +1,12 @@
 // Expenses: the operating lines, and the property tax rule - the one line
 // most broker packages get wrong, because the tax follows the price we pay.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { EXPENSE_BASES, EXPENSE_CATEGORIES, expenseLine, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Num, Pick, Section, Txt } from '../ui';
 import { HINT, TONE, money, monthWords, pct } from '../lib';
 import LibraryMenu from '../LibraryMenu';
+import { Figure } from '../charts';
+import { expensesSpec } from '../viz/specs';
 
 const basisOf = (key) => EXPENSE_BASES.find((b) => b.key === key) || EXPENSE_BASES[0];
 
@@ -39,6 +41,7 @@ export default function ExpensesTab({ deal, model, result, update, replace, canE
     byCat.set(e.category, (byCat.get(e.category) || 0) + (y1?.expense?.[e.id] || 0));
   }
   const catRows = [...byCat.entries()].filter(([, v]) => Math.abs(v) > 0.5).sort((a, b) => b[1] - a[1]);
+  const ranked = useMemo(() => expensesSpec(result, 1), [result]);
 
   return (
     <div>
@@ -139,6 +142,7 @@ export default function ExpensesTab({ deal, model, result, update, replace, canE
       </Section>
 
       <Section title="Year 1 at a Glance">
+        <Figure title="Where the Money Goes, Line by Line" spec={ranked} maxWidth={820} style={{ marginBottom: 22 }} />
         <DataTable head={['Category', 'A Year', 'A Sq Ft', 'Of Income']} rows={[
           ...catRows.map(([cat, v]) => [cat, money(v), sf ? money(v / sf, { cents: true }) : '-', y1?.egi ? pct(v / y1.egi) : '-']),
           { cells: ['Operating Expenses', money(y1?.opex), sf ? money((y1?.opex || 0) / sf, { cents: true }) : '-', y1?.egi ? pct(y1.opex / y1.egi) : '-'], total: true },

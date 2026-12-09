@@ -172,7 +172,8 @@ Built in the browser, from the scenario on screen: Summary and Verdict, Thesis
 and Open Questions, Property and Unit Mix, Market and Competitors, Year 1:
 Broker vs. Ours, Packages Received, Sources and Uses, Construction and Phases,
 Annual Cash Flow, Debt, Returns and Waterfall, Sensitivity, Assumptions. Any
-section can be left out. The Excel file adds the cash flow month by month, the
+section can be left out. The sections carry the same charts as the screens
+(see Graphics), drawn as vectors. The Excel file adds the cash flow month by month, the
 rate surveys as rows and a Received sheet; it holds values, not live formulas.
 
 **Packages Received** (`package/received.js receivedView` - the ONE place it
@@ -184,6 +185,70 @@ never what Operations held about a facility of ours); and lists every figure a
 person kept with where the files say so. One package behind every kept figure
 is named once under the table; several get a column. A long package name goes
 in a sentence because a table row does not wrap.
+
+## Graphics (Neil, 12/09/2026)
+
+"More visuals that are relevant and clear ... very professional." Every
+picture in Underwriting comes from ONE kit, `frontend/src/underwriting/viz/`:
+
+1. A **spec** - plain data that says what the picture is (`viz/specs.js`, one
+   pure builder per picture; it returns nothing when there is nothing to
+   draw, so a blank deal shows no empty chart).
+2. A **layout** - `viz/layout.js layoutChart(spec, width)` works out every
+   position and returns a list of boxes, lines, dots and words.
+3. Two **painters** of that list: `viz/Chart.jsx` on screen (SVG, the
+   theme's colors, a hover line with the figures) and `package/pdfCharts.js`
+   in the PDF (vectors, never a picture of a chart). The picture reviewed on
+   screen is the picture sent.
+
+The kinds: `segments` (one bar split into its parts - who pays, income by
+source, supply in the area), `hbars` (ranked bars from one baseline - where
+the money goes, expenses, the budget, the unit mix, a figure across
+scenarios), `meters` (how full each size is), `bridge` (rent to net operating
+income), `columns` (debt coverage against its rule, the equity's cash by
+year, cash flow with the NOI line), `lines` (how it fills, spent so far and
+the loan, a competitor's rates over time), `ranges` (each size's rate against
+the competitors' low, high and average), `gantt` (the phases) and `tornado`
+(what moves the answer most). A new picture is a new builder in `specs.js`; a
+new KIND goes in `layout.js` only when none of these fits, and both painters
+get it for free.
+
+Where they are: Summary (cash flow and NOI), Income (How It Fills, From Rent
+to Net Operating Income with a year picker, Income by Source, The Unit Mix at
+a Glance), Expenses (Where the Money Goes, Line by Line), Market (Rates
+Against the Market, How It Has Moved, Storage in the Trade Area), Build (the
+phases, Spent So Far and the Loan Balance, The Budget by Kind of Cost),
+Capital (Debt Coverage by Year, Who Pays for It, Where the Money Goes),
+Returns (What Goes In and What Comes Back, The Equity's Cash, What Matters
+Most), Scenarios (One Figure, Every Scenario), Compare (One Figure, Every
+Deal) and the package - a `chart`
+block in `package/build.js` beside the table it explains.
+
+The rules the kit keeps (the tests in `viz/viz.test.jsx` hold them):
+
+- **Sentences and tables stay.** A picture goes where it says something
+  faster than the table under it; it never replaces the figures and it is
+  never a tile or a boxed number (the 11/17 rule).
+- **One axis.** Two measures of different size are two pictures.
+- **Colors mean one thing.** Ours is always green. The five hues
+  (`--uw-s1` .. `--uw-s5` in `uw.css`: green, blue, magenta, violet, teal,
+  with their own dark-mode steps) are handed out in that fixed order and
+  never cycled; a sixth part folds into the last. The neutral (`--uw-s0`)
+  is for what is not ours or comes out - the loans, a deduction, the lower
+  side - and only ever touches green in one fill. Red stays a rule that is
+  missed; orange stays the Live accent; neither is a series color.
+- **The palette is checked, not judged by eye.** Each step was run through
+  the color check (lightness band, colorblind separation between neighbors,
+  contrast on the light and dark surfaces). Re-run it before changing a
+  step, and keep neighbors beside neighbors - the set passes in order, not
+  for every pair.
+- **Words are never a series color.** A legend names two or more things;
+  figures sit at the end of the bar or line they belong to, and only where
+  they fit.
+- Bars are thin (24 at most) with the data end rounded; fills that touch
+  keep a 2px gap; a rule to pass is a dashed line named in the legend.
+- No chart library in Underwriting - `recharts` is no longer imported
+  anywhere under `src/underwriting`.
 
 ## AI helpers - dormant until Nexus AI is on
 
@@ -225,7 +290,7 @@ is Neil's call, not a code change someone makes on their own.
   both migration lists in `main.py`.
 - The bundle budget's total (`frontend/scripts/check-bundle-size.mjs`
   `TOTAL_KB`) went from 22,400 to 23,400 KB on 12/09/2026: the module's lazy
-  chunks took the total to about 22,360. First paint (about 2,240 KB against
+  chunks took the total to about 22,390 (the chart kit included). First paint (about 2,240 KB against
   its own 3,000 cap) carries none of the module.
 - Give the `underwriting` grant to the people who should have it.
 
@@ -243,6 +308,9 @@ is Neil's call, not a code change someone makes on their own.
   what keeping a reading does.
 - `frontend/src/underwriting/engine/engine.test.js` - the engine.
 - `frontend/src/underwriting/engine/market.test.js` - the market study.
+- `frontend/src/underwriting/viz/viz.test.jsx` - the chart kit: the pictures
+  add up to the engine's figures, the color order, the layout rules, a blank
+  deal draws nothing, the package carries its charts and the PDF builds.
 - `frontend/src/underwriting/underwriting.test.js` - strategies, the Library,
   the package, the PDF and the workbook, Packages Received in each.
 - `frontend/src/views/Underwriting.test.jsx` - every screen draws; a deal from

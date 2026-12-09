@@ -4,7 +4,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { LoadingState } from '../components/AsyncState';
+import { Figure } from './charts';
 import { DEAL_STATUSES, statusLabel } from './engine/defaults';
+import { Pick } from './ui';
+import { compareSpec } from './viz/specs';
 import { ERR, HINT, count, money, mult, pct, plural, problemOf, verdictTone, verdictWords } from './lib';
 
 const OPEN = DEAL_STATUSES.filter((s) => s.open).map((s) => s.key);
@@ -24,12 +27,23 @@ const COLS = [
   { key: 'dscrMin', label: 'Lowest DSCR', get: (d) => d.headline?.dscrMin, show: (v) => mult(v) },
   { key: 'nrsf', label: 'Sq Ft', get: (d) => d.headline?.nrsf, show: (v) => count(v) },
 ];
+// The figures worth seeing as a picture, one at a time (the Scenarios tab's list).
+const PICTURED = [
+  { key: 'leveredIrr', label: 'Levered IRR', fmt: 'pct' },
+  { key: 'equityMultiple', label: 'Equity Multiple', fmt: 'x' },
+  { key: 'profit', label: 'Profit', fmt: 'money' },
+  { key: 'equity', label: 'Equity Needed', fmt: 'money' },
+  { key: 'stabilizedNoi', label: 'Stabilized NOI', fmt: 'money' },
+  { key: 'yoc', label: 'Yield on Cost', fmt: 'pct' },
+  { key: 'totalCost', label: 'Total Cost', fmt: 'money' },
+];
 
 export default function ComparePage({ onOpen }) {
   const [deals, setDeals] = useState(null);
   const [error, setError] = useState('');
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState({ key: 'leveredIrr', dir: -1 });
+  const [pictured, setPictured] = useState('leveredIrr');
   useEffect(() => {
     let live = true;
     api.uwDeals().then((r) => { if (live) setDeals(r.deals || []); }).catch((e) => { if (live) setError(problemOf(e, "Couldn't load the deals.")); });
@@ -47,6 +61,11 @@ export default function ComparePage({ onOpen }) {
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
     });
   }, [deals, all, sort]);
+  // One bar a deal, the deals on screen in the table's own order.
+  const picture = useMemo(() => {
+    const def = PICTURED.find((d) => d.key === pictured) || PICTURED[0];
+    return compareSpec(rows.map((d) => ({ label: d.name, value: d.headline?.[def.key] })), { title: `${def.label} by deal`, fmt: def.fmt, color: 's1' });
+  }, [rows, pictured]);
 
   if (error) return <div style={ERR} role="alert">{error}</div>;
   if (!deals) return <LoadingState label="Loading deals" />;
@@ -91,6 +110,15 @@ export default function ComparePage({ onOpen }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {rows.length > 1 && (
+        <div style={{ marginTop: 20 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+            <span style={{ fontSize: 'var(--fs-body)', fontWeight: 600 }}>One Figure, Every Deal</span>
+            <Pick value={pictured} options={PICTURED} ariaLabel="Figure to compare" onChange={setPictured} style={{ width: 180 }} />
+          </div>
+          <Figure spec={picture} maxWidth={640} empty="No deal has this figure yet." />
         </div>
       )}
       <div style={{ ...HINT, marginTop: 10 }}>To compare two ways of doing the same deal, open it and go to Scenarios.</div>

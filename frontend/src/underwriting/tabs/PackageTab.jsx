@@ -8,6 +8,7 @@ import { PACKAGE_SECTIONS } from '../engine/defaults';
 import { buildPackage, packageExtras } from '../package/build';
 import { DataTable, Lines } from '../ui';
 import { HINT, TONE, problemOf } from '../lib';
+import { Figure } from '../charts';
 
 function Block({ b }) {
   if (b.type === 'p') return <p>{b.text}</p>;
@@ -32,6 +33,7 @@ function Block({ b }) {
       </ul>
     );
   }
+  if (b.type === 'chart') return <Figure title={b.title} spec={b.spec} note={b.note} maxWidth={760} style={{ margin: '16px 0 12px' }} />;
   if (b.type === 'table') {
     return (
       <>

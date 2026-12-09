@@ -14,7 +14,8 @@ import {
   latestRate, linesFromUnitMix, marketFigures, mergeCompetitors, ourUnits, rateHistory, rateLine, survey, toCompSet, todayIso,
 } from '../engine/market';
 import { DataTable, EditTable, Field, Fields, Lines, MenuButton, Notes, Num, Pick, Section, Txt } from '../ui';
-import { RateHistoryChart } from '../charts';
+import { Figure, RateHistoryChart } from '../charts';
+import { ratesSpec, supplySpec } from '../viz/specs';
 import { SaveSheet } from '../LibraryMenu';
 import { AiOff } from '../ai';
 import { marketRead } from '../read';
@@ -318,6 +319,8 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
   const charted = history.find((x) => x.l.id === chartLine) || history.slice().sort((a, z) => z.l.ourCount - a.l.ourCount)[0];
   const warnPct = area.rentGapWarnPct;
   const s = figs?.supply;
+  const ratesFig = ratesSpec(figs);
+  const supplyFig = supplySpec(figs);
 
   return (
     <div data-testid="uw-market">
@@ -357,6 +360,8 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
             ...[3, 5, 10].map((a) => ({ key: `o${a}`, label: `${a}% Over It`, onPick: () => setRates(a) })),
           ]} />
         )}>
+        <Figure spec={ratesFig} maxWidth={860} style={{ margin: '6px 0 22px' }}
+          note="Each size is measured against the competitors' own average for it, so a small unit and a large one read on one scale. A dot to the right of the line is a rate above theirs." />
         <EditTable rows={market.lines} disabled={!canEdit} onChange={(rows) => updateMarket((m) => { m.lines = rows; })}
           columns={[
             { key: 'label', label: 'Size', type: 'text', placeholder: '10 x 10 Climate' },
@@ -393,6 +398,7 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
           <DataTable head={['Project', 'Status', 'Sq Ft', 'Miles', 'Expected to Open']} align={['left', 'left']}
             rows={coming.map((c) => [name(c), compStatus(c.status).label, c.nrsf ? count(c.nrsf) : '-', c.distanceMiles !== null ? count(c.distanceMiles, 1) : '-', c.opensOn ? day(c.opensOn) : '-'])} />
         ) : <div style={{ ...HINT, fontSize: FS.body, padding: '10px 0' }}>Nothing planned or being built is on file. Add a competitor and set its status to Planned or Under Construction.</div>}
+        <Figure spec={supplyFig} maxWidth={860} style={{ margin: '18px 0 14px' }} />
         {s && (
           <Lines style={{ marginTop: 8, maxWidth: 560 }} rows={[
             ['Open Competitors', s.openSf ? `${count(s.openSf)} sq ft` : '-'],

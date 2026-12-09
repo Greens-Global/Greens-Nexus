@@ -99,8 +99,6 @@ select.uw-text { appearance: none; padding-right: 20px; cursor: pointer; backgro
 
 .uw-tip { background: var(--card); border-radius: 8px; box-shadow: var(--shadow-menu); padding: 8px 12px; font-size: var(--fs-label); color: var(--ink); }
 .uw-tip b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.uw-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--fs-label); color: var(--muted); margin: 2px 0 6px; }
-.uw-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 
 /* The package, read on screen the way it prints. */
 .uw-paper { max-width: 820px; }
@@ -109,8 +107,24 @@ select.uw-text { appearance: none; padding-right: 20px; cursor: pointer; backgro
 .uw-paper p { font-size: var(--fs-read); line-height: 1.6; color: var(--ink); margin: 6px 0; white-space: pre-wrap; }
 .uw-paper ul { margin: 6px 0 6px 18px; padding: 0; font-size: var(--fs-read); line-height: 1.6; }
 
-:root { --uw-s1: #1f7a4d; --uw-s2: #2a78d6; --uw-s3: #0e8f9c; --uw-s4: #7c5cc4; --uw-grid: rgba(15, 23, 42, 0.08); }
-[data-theme="dark"] { --uw-s1: #48b07c; --uw-s2: #5a9ded; --uw-s3: #3fb8c4; --uw-s4: #a58ae0; --uw-grid: rgba(255, 255, 255, 0.09); }
+/* The chart colors. Five series in a fixed order (ours is always s1, green),
+   checked for color-blind separation and contrast on the page and the card in
+   each theme - dark is its own steps, not a flip. s0 is the neutral mark (what
+   comes out, the other side); it is never a series of its own. Change a step
+   only with the palette check re-run (docs/Underwriting.md, "Graphics"). */
+:root {
+  --uw-s1: #1f7a4d; --uw-s2: #2a78d6; --uw-s3: #c2478a; --uw-s4: #7c5cc4; --uw-s5: #0e9aa7;
+  --uw-s0: #7d8696; --uw-grid: rgba(15, 23, 42, 0.08); --uw-track: rgba(15, 23, 42, 0.13);
+  --uw-onfill: #fff; --uw-surface: var(--paper);
+}
+[data-theme="dark"] {
+  --uw-s1: #3fa873; --uw-s2: #5a9ded; --uw-s3: #e2588f; --uw-s4: #8a75e8; --uw-s5: #1fa3ae;
+  --uw-s0: #6a7280; --uw-grid: rgba(255, 255, 255, 0.09); --uw-track: rgba(255, 255, 255, 0.16);
+  --uw-onfill: #0b0c0e;
+}
+.uw-viz { position: relative; width: 100%; }
+.uw-viz svg text { font-variant-numeric: tabular-nums; }
+.uw-viz-tip { position: absolute; pointer-events: none; z-index: 5; min-width: 150px; max-width: 280px; white-space: nowrap; }
 
 /* The package: the document, and beside it what goes in and the downloads. */
 @media (max-width: 1180px) {

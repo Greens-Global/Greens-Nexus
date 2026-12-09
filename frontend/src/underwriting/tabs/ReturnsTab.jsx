@@ -5,7 +5,8 @@ import { METRICS, metricDef } from '../engine/defaults';
 import { driverDef, priceFor, sensitivityGrid, tornado, usefulDrivers } from '../engine/analyze';
 import { Field, Fields, Lines, Num, Pick, Section } from '../ui';
 import { HINT, TONE, count, fmtBy, money, monthWords, mult, pct } from '../lib';
-import { CashChart, Tornado } from '../charts';
+import { CashChart, Figure, FigureRow, Tornado } from '../charts';
+import { equityFlowSpec, profitBridgeSpec } from '../viz/specs';
 import { cashFlowRows, cellText } from '../package/cashflow';
 
 /** Run something heavy a beat after the model settles, so typing never waits on it. */
@@ -130,6 +131,8 @@ export default function ReturnsTab({ model, result, update, market }) {
   const [tMetric, setTMetric] = useState('levered_irr');
   const tor = useSettled(() => tornado(model, tMetric), [model, tMetric]);
   const tOptions = METRICS.filter((d) => ['levered_irr', 'unlevered_irr', 'equity_multiple', 'yoc', 'dscr_min', 'profit'].includes(d.key));
+  const flows = useMemo(() => equityFlowSpec(result), [result]);
+  const back = useMemo(() => profitBridgeSpec(result), [result]);
   return (
     <div>
       <Section first title="The Answer">
@@ -162,6 +165,10 @@ export default function ReturnsTab({ model, result, update, market }) {
         {result.custom.filter((c) => c.label).length > 0 && (
           <Lines style={{ maxWidth: 420, marginTop: 10 }} rows={result.custom.filter((c) => c.label).map((c) => [c.label, c.error ? 'Check the formula' : fmtBy(c.fmt, c.value), c.error ? TONE.bad : undefined, c.error || undefined])} />
         )}
+        <FigureRow min={380}>
+          <Figure title="What Goes In and What Comes Back" spec={back} style={{ marginTop: 26 }} />
+          <Figure title="The Equity's Cash, Year by Year" spec={flows} style={{ marginTop: 26 }} note="The sale is in the last year." />
+        </FigureRow>
       </Section>
 
       <Section title="Cash Flow by Year" hint="The first column is the day we close; the sale is in the last year we own it. The last column is the year after - the income the buyer is paying for.">

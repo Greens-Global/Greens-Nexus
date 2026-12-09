@@ -2066,6 +2066,7 @@ export const DOCS = [
       'Phases that start on a month, after another phase, or when the property fills to a level.',
       'A verdict against our own rules, and the highest price at which the deal still passes.',
       'Competitors and their rates tracked survey by survey, compared with the rates in the model.',
+      'Charts on every tab - rent to net operating income, who pays and where the money goes, debt coverage, what moves the answer most - and the same charts in the package.',
       'A Library of playbooks, unit mixes, budgets, capital stacks, rules and competitor sets to start the next deal from.',
     ],
     walkthroughs: [

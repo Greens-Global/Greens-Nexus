@@ -1,11 +1,13 @@
 // Income: every piece of the property that earns - a unit mix that fills up
 // (storage, parking) or a rent roll of named leases (a house, an office, a
 // tower) - and the other income that rides on it.
+import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { COMPONENT_TYPES, INCOME_BASES, LEASEUP_CURVES, component, componentType, incomeLine, leaseRow, uid, unitRow } from '../engine/defaults';
-import { EditTable, Field, Fields, Lines, MenuButton, Num, Pick, Section, Txt } from '../ui';
+import { EditTable, Field, Fields, MenuButton, Num, Pick, Section, Txt } from '../ui';
 import { H3, HINT, TONE, count, money, pct } from '../lib';
-import { OccupancyChart } from '../charts';
+import { Figure, FigureRow, OccupancyChart } from '../charts';
+import { incomeMixSpec, occupancyBySizeSpec, rentBridgeSpec, unitMixSpec } from '../viz/specs';
 import LibraryMenu from '../LibraryMenu';
 
 const basisOf = (key) => INCOME_BASES.find((b) => b.key === key) || INCOME_BASES[0];
@@ -148,6 +150,14 @@ function Component({ c, i, n, model, result, update, canEdit, replace, dealKind,
 export default function IncomeTab({ deal, model, result, update, replace, canEdit, toastOk }) {
   const y1 = result.years[0];
   const compOptions = [{ key: '', label: 'The Whole Property' }, ...model.components.map((c) => ({ key: c.id, label: c.name }))];
+  // The year the pictures read: the first with rent in it unless one is picked.
+  const [pickedYear, setPickedYear] = useState(null);
+  const firstYear = (result.holdYears.find((y) => y.gpr > 0) || result.holdYears[0])?.y || 1;
+  const year = result.holdYears.some((y) => y.y === pickedYear) ? pickedYear : firstYear;
+  const bridge = useMemo(() => rentBridgeSpec(result, year), [result, year]);
+  const mix = useMemo(() => incomeMixSpec(result, year), [result, year]);
+  const unitMix = useMemo(() => unitMixSpec(model), [model]);
+  const bySize = useMemo(() => occupancyBySizeSpec(model), [model]);
   const add = (type) => update((m) => { m.components.push(component({ type })); });
   return (
     <div>
@@ -184,17 +194,25 @@ export default function IncomeTab({ deal, model, result, update, replace, canEdi
 
       <Section title="How It Fills" hint="Occupancy across everything that fills up, and the rent it brings in.">
         <OccupancyChart result={result} model={model} />
-        <Lines rows={[
-          ['Potential Rent, Year 1', money(y1?.gpr)],
-          ['Empty Units', money(-(y1?.vacancy || 0))],
-          y1?.ltl ? ['In-Place Rents Against Street', money(-y1.ltl)] : null,
-          y1?.concessions ? ['Concessions', money(-y1.concessions)] : null,
-          y1?.badDebt ? ['Bad Debt', money(-y1.badDebt)] : null,
-          ['Rent Collected, Year 1', money(y1?.netRent)],
-          ['Other Income, Year 1', money(y1?.otherIncome)],
-          ['Income, Year 1', money(y1?.egi)],
-        ]} />
       </Section>
+
+      {(bridge || mix) && (
+        <Section title="From Rent to Net Operating Income" hint="What the spaces could earn, what comes out on the way, and what is left."
+          actions={result.holdYears.length > 1 && <Pick field value={year} ariaLabel="Year to show" style={{ width: 130 }} onChange={(v) => setPickedYear(Number(v))}
+            options={result.holdYears.map((y) => ({ key: y.y, label: `Year ${y.y}` }))} />}>
+          <Figure spec={bridge} maxWidth={820} />
+          <Figure spec={mix} maxWidth={820} style={{ marginTop: 26 }} />
+        </Section>
+      )}
+
+      {(unitMix || bySize) && (
+        <Section title="The Unit Mix at a Glance" hint="Which sizes carry the rent, and how full each one is.">
+          <FigureRow>
+            <Figure title="What Each Size Can Earn a Month" spec={unitMix} note="At street rate, with every unit rented." />
+            <Figure title="How Full Each Size Is Today" spec={bySize} note="Units occupied of the units there are." />
+          </FigureRow>
+        </Section>
+      )}
     </div>
   );
 }
