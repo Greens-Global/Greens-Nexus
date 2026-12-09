@@ -29,10 +29,21 @@ Nexus task, linked by Cubby's task id (cubby_task_links; the task carries
     showed the owner as a collaborator and "date changed by" him).
   * WHERE it lands. A task assigned to people in Cubby goes to those people,
     in the facility's project; one assigned to a group (every automated task
-    is assigned to the "Operations" group) or to nobody goes to the facility's
-    project unassigned, for the facility manager to pick up. The facility ->
-    project map is Settings > Operations > Cubby Tasks; a facility with no
-    project is skipped and counted, never guessed.
+    is assigned to the "Operations" group), to nobody, or to someone with no
+    Nexus account goes to the facility's STORE MANAGER (Neil, 12/09/2026:
+    "It should be assigned to a person by default also or it cannot be in
+    nexus. I am ok with it selecting the SM by default"). The facility ->
+    project and facility -> store manager maps are Settings > Operations >
+    Cubby Tasks; a facility with no project, or a task with nobody to
+    assign and no store manager picked, is skipped and counted, never
+    guessed. Someone Cubby assigns later takes over from the store manager.
+  * WHO MADE IT (Neil, 12/09/2026: "If a task is made from cubby from
+    Miranda to Neil it should say created by Miranda ... If a task is made
+    from cubby by the system it should say created by Cubby"). The task's
+    creator is the Cubby staff member who made it (Cubby's
+    manager_created_by, matched to a Nexus person by work email), else Cubby
+    itself (cubby@nexus) - never the person the module runs as. Tasks
+    linked before this are re-stamped on the next sync.
   * WHO. Cubby's API has no assignee. Cubby's reporting warehouse does
     (cubby_warehouse.task_rows: `assigned_managers` are staff NAMES, and the
     `managers` table maps a name to a work email) - read once per sync and
@@ -74,7 +85,7 @@ SETTINGS_KEY = "cubby_tasks"
 LAST_RUN_KEY = "cubby_tasks.last_run"
 JOB_KEY = "cubby_tasks"
 AUDIT_ACTION = "cubby_tasks_settings_changed"
-DEFAULTS = {"on": False, "closeInCubby": False, "projects": {}}
+DEFAULTS = {"on": False, "closeInCubby": False, "projects": {}, "managers": {}}
 TAG = "Cubby"
 AUTO_TAG = "Automated"
 CUBBY_ACTOR = "cubby@nexus"            # the history actor for what Cubby did
@@ -95,8 +106,15 @@ def _now() -> str:
 
 class _Now:
     """BackgroundTasks' add_task for code running on a worker thread: run it
-    now, and never let a mail or bell failure stop the sync."""
+    now, and never let a mail or bell failure stop the sync. With `actor`,
+    the task emails name THAT actor (Cubby) rather than the person the module
+    runs as - "Rajesh Kadakia assigned you" was never true (12/09/2026)."""
+    def __init__(self, actor: str = ""):
+        self.actor = actor
+
     def add_task(self, fn, *args, **kwargs):
+        if self.actor and getattr(fn, "__name__", "") == "notify_task_event" and len(args) >= 3:
+            args = (args[0], args[1], self.actor, *args[3:])
         try:
             fn(*args, **kwargs)
         except Exception as e:  # noqa: BLE001
@@ -121,12 +139,15 @@ def _load(db) -> dict:
                     cfg[k] = saved[k]
             if isinstance(saved.get("projects"), dict):
                 cfg["projects"] = {str(k): str(v) for k, v in saved["projects"].items() if v}
+            if isinstance(saved.get("managers"), dict):
+                cfg["managers"] = {str(k): str(v).strip().lower() for k, v in saved["managers"].items() if v}
         meta = {"updatedBy": row.updated_by or "", "updatedAt": row.updated_at or ""}
     return {**cfg, **meta}
 
 
 def settings(db) -> dict:
-    """{on, closeInCubby, projects: {facilityId: projectId}, updatedBy, updatedAt}.
+    """{on, closeInCubby, projects: {facilityId: projectId},
+    managers: {facilityId: store manager email}, updatedBy, updatedAt}.
     Read fresh every time: a write decision must never come from a cache."""
     return _load(db)
 
@@ -147,12 +168,13 @@ def close_in_cubby_on(db) -> bool:
 
 
 def save(db, patch: dict, user: dict) -> dict:
-    """Apply {on?, closeInCubby?, projects?} and commit, with an audit row
-    (who, when, what changed). A project id that is not a live project is
+    """Apply {on?, closeInCubby?, projects?, managers?} and commit, with an
+    audit row (who, when, what changed). A project id that is not a live
+    project, or a store manager who is not a current Nexus person, is
     refused."""
     import models
     before = _load(db)
-    nxt = {k: before[k] for k in ("on", "closeInCubby", "projects")}
+    nxt = {k: before[k] for k in ("on", "closeInCubby", "projects", "managers")}
     for k in ("on", "closeInCubby"):
         if k in patch:
             if not isinstance(patch[k], bool):
@@ -172,6 +194,19 @@ def save(db, patch: dict, user: dict) -> dict:
                 raise ValueError("That project is not available")
             clean[fid] = pid
         nxt["projects"] = clean
+    if "managers" in patch:
+        managers = patch["managers"]
+        if not isinstance(managers, dict):
+            raise ValueError("managers must be a map of facility id to email")
+        clean, cache = {}, {}
+        for fid, email in managers.items():
+            fid, email = str(fid or "").strip(), str(email or "").strip().lower()
+            if not fid or not email:
+                continue
+            if not _nexus_person(db, email, cache):
+                raise ValueError("Pick someone from the People list who works here")
+            clean[fid] = email
+        nxt["managers"] = clean
     now = _now()
     row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).with_for_update().first()
     if not row:
@@ -255,6 +290,29 @@ def resolve_assignees(db, names: list[str], staff: dict, cache: dict) -> tuple[l
         elif not who:
             missing.append(str(n).strip())
     return emails, missing
+
+
+def creator_of(db, wh: dict | None, staff: dict, cache: dict) -> str:
+    """Who made the task in Cubby, as Nexus names a creator: the staff member
+    (by manager ID, matched to a current Nexus person by work email), else
+    Cubby itself. '' when the warehouse was not read - then nobody knows, and
+    a task already linked keeps the creator it has."""
+    if wh is None:
+        return ""
+    if not wh.get("is_workflow_generated"):
+        mid = str(wh.get("created_by_id") or "").strip().lower()
+        email = staff.get(mid, "") if mid else ""
+        who = _nexus_person(db, email, cache) if email else ""
+        if who:
+            return who
+    return CUBBY_ACTOR
+
+
+def store_manager(db, cfg: dict, facility_id: str, cache: dict) -> str:
+    """The facility's store manager from Settings, while they still work
+    here; else ''."""
+    email = (cfg.get("managers") or {}).get(facility_id, "")
+    return _nexus_person(db, email, cache) if email else ""
 
 
 def _run_as(db, cfg: dict, project) -> dict | None:
@@ -443,6 +501,7 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
     s = {"at": at, "status": "ok", "facilities": len(facility_ids), "open": len(open_rows),
          "created": 0, "updated": 0, "reassigned": 0, "completedFromCubby": 0, "reopenedFromCubby": 0,
          "notes": 0, "unmapped": {}, "noCreator": [], "unmatchedPeople": {}, "errors": [],
+         "toStoreManager": 0, "noStoreManager": {}, "creatorsFixed": 0,
          "warehouse": wh_note or "ok", "notesWarehouse": notes_note or "ok",
          # Columns the reads wanted that BigQuery's tables lack - read anyway,
          # said here so a gap is seen, not guessed at (11/05/2026).
@@ -466,6 +525,14 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
         missing = [dict(zip(keys, names)).get(m, m) for m in missing]
         for m in missing:
             s["unmatchedPeople"][m] = s["unmatchedPeople"].get(m, 0) + 1
+        # Nobody Cubby assigned is a Nexus person: the store manager takes it
+        # (a task in Nexus always has a person - Neil, 12/09/2026).
+        by_default = ""
+        if not emails:
+            by_default = store_manager(db, cfg, fid, people_cache)
+            if by_default:
+                emails = [by_default]
+        creator = creator_of(db, wh, staff, people_cache)
         uid = str(data.get("unitId") or (wh or {}).get("unit_id") or "")
         cid = str(data.get("customerId") or (wh or {}).get("contact_id") or "")
         fields = {
@@ -488,14 +555,19 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                 if project is None:
                     s["unmapped"][fid] = s["unmapped"].get(fid, 0) + 1
                     continue
+                if not emails:
+                    s["noStoreManager"][fid] = s["noStoreManager"].get(fid, 0) + 1
+                    continue
                 user = _run_as(db, cfg, project)
                 if user is None:
                     if fid not in s["noCreator"]:
                         s["noCreator"].append(fid)
                     continue
-                link = _create(db, user, project, tid, data, fields, emails, missing, fac_names.get(fid, fid), wh)
+                link = _create(db, user, project, tid, data, fields, emails, missing, fac_names.get(fid, fid), wh,
+                               creator=creator or CUBBY_ACTOR, by_default=by_default)
                 links[tid] = link
                 s["created"] += 1
+                s["toStoreManager"] += 1 if by_default else 0
                 t = db.query(models.Task).filter(models.Task.id == link.nexus_task_id).first()
                 if t is not None:
                     s["notes"] += _post_notes(db, user, link, t, wh_notes.get(tid) or [])
@@ -520,7 +592,9 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                 s["reopenedFromCubby"] += 1
             if cubby_changed and _refresh_fields(db, user, t, data):
                 s["updated"] += 1
-            if wh is not None and _reassign(db, user, link, t, emails, missing):
+            if creator and _restamp_creator(db, t, creator, user["email"]):
+                s["creatorsFixed"] += 1
+            if wh is not None and _reassign(db, user, link, t, emails, missing, by_default):
                 s["reassigned"] += 1
             s["notes"] += _post_notes(db, user, link, t, wh_notes.get(tid) or [])
             link.status = "OPEN"
@@ -625,6 +699,17 @@ def _post_notes(db, user: dict, link, t, notes: list[dict]) -> int:
     return posted
 
 
+def _lines_as_cubby(db, t, before_ids: list, run_as: str) -> None:
+    """The history lines the Tasks module just wrote in the run-as person's
+    name ("Rajesh Kadakia assigned ...") were Cubby's doing: say so."""
+    import models
+    new = [i for i in (t.activity_ids or []) if i not in set(before_ids or [])]
+    if new and run_as:
+        (db.query(models.TaskActivity)
+         .filter(models.TaskActivity.id.in_(new), func.lower(models.TaskActivity.actor_email) == run_as.lower())
+         .update({models.TaskActivity.actor_email: CUBBY_ACTOR}, synchronize_session=False))
+
+
 def _cubby_note(db, t, detail: str) -> None:
     """A history line for what Cubby did, in Cubby's name."""
     from routers.task_util import log_activity
@@ -633,8 +718,29 @@ def _cubby_note(db, t, detail: str) -> None:
         entity_title=t.title, detail=detail)]
 
 
+def _restamp_creator(db, t, creator: str, run_as: str) -> bool:
+    """A task linked before 12/09/2026 was created in the run-as person's
+    name (every Cubby task said "Rajesh Kadakia"). Name the real creator on
+    the row and on its "created" history line, and take the run-as person
+    off the followers they were put on only for that. Only this module ever
+    sets a Cubby task's creator, so whatever is there is ours to correct."""
+    import models
+    if (t.created_by or "").lower() == creator:
+        return False
+    old = (t.created_by or "").lower()
+    t.created_by = creator
+    (db.query(models.TaskActivity)
+     .filter(models.TaskActivity.entity_id == t.id, models.TaskActivity.type == "created",
+             func.lower(models.TaskActivity.actor_email) == old)
+     .update({models.TaskActivity.actor_email: creator}, synchronize_session=False))
+    if old and old == (run_as or "").lower():
+        _not_a_collaborator(t, old)
+    db.commit()
+    return True
+
+
 def _create(db, user: dict, project, tid: str, data: dict, fields: dict, emails: list[str],
-            missing: list[str], facility_name: str, wh):
+            missing: list[str], facility_name: str, wh, creator: str = CUBBY_ACTOR, by_default: str = ""):
     import models
     from routers import tasks as tasks_router
     tags = [TAG] + ([AUTO_TAG] if fields["workflow_generated"] else [])
@@ -653,17 +759,20 @@ def _create(db, user: dict, project, tid: str, data: dict, fields: dict, emails:
         extra += f"; assigned in Cubby to {', '.join(missing)}, who {'has' if len(missing) == 1 else 'have'} no Nexus account"
     if wh is None:
         extra += "; assignees unknown (warehouse not read)"
+    if by_default:
+        extra += "; given to the facility's store manager"
 
     def before_commit(t):
         t.cubby_task_id = tid
         link.nexus_task_id = t.id
         db.add(link)
-        _not_a_collaborator(t, user["email"])
+        if user["email"].lower() != creator:
+            _not_a_collaborator(t, user["email"])
         _date_is_cubbys(t)
         _cubby_note(db, t, f"Imported from Cubby ({where}) - {who}{extra}")
 
     tasks_router._create_task(body, _Now(), user, db, before_commit=before_commit, check_people=True,
-                              quiet=not emails)
+                              quiet=not emails, created_by=creator)
     return link
 
 
@@ -686,7 +795,9 @@ def _refresh_fields(db, user: dict, t, data: dict) -> bool:
         return False
     setattr(t, FROM_CUBBY, True)
     try:
-        tasks_router.update_task(t.id, tasks_router.TaskUpdate(**upd), _Now(), user, db)
+        lines_before = list(t.activity_ids or [])
+        tasks_router.update_task(t.id, tasks_router.TaskUpdate(**upd), _Now(CUBBY_ACTOR), user, db)
+        _lines_as_cubby(db, t, lines_before, user["email"])
         if "due_on" in upd:
             _date_is_cubbys(t)
         _cubby_note(db, t, "Updated from Cubby: " + ", ".join(
@@ -697,7 +808,7 @@ def _refresh_fields(db, user: dict, t, data: dict) -> bool:
     return True
 
 
-def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str]) -> bool:
+def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str], by_default: str = "") -> bool:
     """Follow Cubby's assignment: people Cubby added join, people Cubby took
     off leave - and people added in Nexus stay."""
     from routers import tasks as tasks_router
@@ -715,9 +826,11 @@ def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str]) ->
     setattr(t, FROM_CUBBY, True)
     followers_before = list(t.follower_emails or [])
     try:
-        tasks_router.update_task(t.id, tasks_router.TaskUpdate(assignee_emails=nxt), _Now(), user, db)
+        lines_before = list(t.activity_ids or [])
+        tasks_router.update_task(t.id, tasks_router.TaskUpdate(assignee_emails=nxt), _Now(CUBBY_ACTOR), user, db)
+        _lines_as_cubby(db, t, lines_before, user["email"])
         _not_a_collaborator(t, user["email"], followers_before)
-        note = "Assignment changed in Cubby"
+        note = "Given to the facility's store manager" if by_default else "Assignment changed in Cubby"
         if missing:
             note += f" - assigned there to {', '.join(missing)}, who {'has' if len(missing) == 1 else 'have'} no Nexus account"
         _cubby_note(db, t, note)
@@ -734,7 +847,9 @@ def _set_completed(db, user: dict, t, done: bool, why: str) -> None:
     from routers import tasks as tasks_router
     setattr(t, FROM_CUBBY, True)
     try:
-        tasks_router.update_task(t.id, tasks_router.TaskUpdate(completed=done), _Now(), user, db)
+        lines_before = list(t.activity_ids or [])
+        tasks_router.update_task(t.id, tasks_router.TaskUpdate(completed=done), _Now(CUBBY_ACTOR), user, db)
+        _lines_as_cubby(db, t, lines_before, user["email"])
         _cubby_note(db, t, ("Completed" if done else "Reopened") + f" - {why}")
         db.commit()
     finally:
@@ -888,6 +1003,7 @@ def overview(db) -> dict:
     import cubby_warehouse
     return {
         "on": cfg["on"], "closeInCubby": cfg["closeInCubby"], "projects": cfg["projects"],
+        "managers": cfg["managers"],
         "updatedBy": cfg["updatedBy"], "updatedAt": cfg["updatedAt"],
         "facilities": facilities, "projectOptions": projects,
         "warehouseConfigured": cubby_warehouse.configured(),
