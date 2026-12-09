@@ -13,7 +13,10 @@
 // export. Push to Cubby is locked behind the Operations switch (Settings >
 // Global Settings > Operations, OFF by default - Visesh, Oct 21 2026): while it
 // is off staff enter each new rent in Cubby by hand and mark the row Entered in
-// Cubby; with it on (and a Manager-role key) a row can be pushed, one at a time.
+// Cubby; with it on (and a Manager-role key) a Manager and above pushes a row, or
+// the whole batch in groups of 25 (12/09/2026). Each row then says what Cubby
+// holds (Confirmed, Held, Not Sure It Landed...), read back by the server. Cubby's
+// "Tenant rates" import file works with the switch off and on any server.
 // Street rates for new renters are Market Rates' job, not this tab's.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X } from 'lucide-react';
@@ -25,6 +28,11 @@ import { money } from './model';
 import SectionPicker from './SectionPicker';
 import { csvName, downloadCsv } from './csv';
 import { dialog } from '../ui/dialog';
+import { HOLD_MAJOR_MS } from '../ui/HoldButton';
+import LoadingButton from '../ui/LoadingButton';
+import { FS } from '../lib/typeScale';
+import ChangeState from './revenue/ChangeState';
+import { CHECKABLE, ENTERABLE, PUSHABLE, batchSentence, inGroups, mayPushHere } from './revenue/cubbyPush';
 import OpsGrid from './OpsGrid';
 import TenantHistory from './TenantHistory';
 
@@ -47,11 +55,6 @@ const SECTIONS = [
 const STATUS = {
   draft: ['pill-muted', 'Draft'], approved: ['pill-info', 'Approved'], notified: ['status-pending', 'Notified'],
   applied: ['status-approved', 'Applied'], canceled: ['pill-muted', 'Canceled'],
-};
-const ROW_STATUS = {
-  // "pushed" / "failed" come from Push to Cubby (only with the Operations switch on).
-  pending: ['pill-muted', 'Not Yet in Cubby'], pushed: ['status-approved', 'Pushed to Cubby'],
-  entered: ['status-approved', 'Entered in Cubby'], failed: ['status-rejected', 'Push Failed'], removed: ['pill-muted', 'Removed'],
 };
 const CAP_LABEL = { street: 'Capped at standard rate', street_plus: 'Capped at standard rate +', none: 'No cap' };
 
@@ -379,6 +382,9 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const [b, setB] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
+  const [progress, setProgress] = useState('');   // "Pushing 50 of 140…" while the whole batch goes
+  const [fileNote, setFileNote] = useState('');   // what the last import file held
+  const [pushedAll, setPushedAll] = useState(false);   // the button's check once a run went through
   const load = useCallback(async () => {
     try { setB(await api.opsRevenueBatch(batchId)); } catch (e) { setErr(e?.message || "Couldn't load the batch."); }
   }, [batchId]);
@@ -392,19 +398,75 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
     if (ask && !(await dialog.confirm(ask, { cancelText: 'Go Back' }))) return null;
     return api.opsRevenueSetStatus(batchId, s);
   });
+  // A row's outcome (held, failed, doesn't match, not sure) is an answer, not
+  // an error: the row says it. Only the gates (403 / 503) throw.
   const push = (c) => act(c.id, async () => {
     if (!(await dialog.confirm(`Schedule ${c.tenant}'s new rent in Cubby: ${cash(c.rent)} -> ${cash(c.newRent)}?`, { title: 'Push to Cubby', confirmText: 'Schedule' }))) return null;
-    try {
-      return await api.opsRevenuePush(batchId, c.id);
-    } catch (e) {
-      if (e?.status === 409 && e?.detail?.cubbyDate && await dialog.confirm(`${e.message}
-
-Use Cubby's date?`, { title: 'Use Cubby\'s Date?', confirmText: 'Use Cubby\'s Date' })) {
-        return api.opsRevenuePush(batchId, c.id, true);
-      }
-      throw e;
-    }
+    const out = await api.opsRevenuePush(batchId, c.id);
+    return out?.batch || out;
   });
+  const check = (c) => act(c.id, async () => {
+    const out = await api.opsRevenueCheck(batchId, c.id);
+    return out?.batch || out;
+  });
+  // Push the Whole Batch: the pending rows in groups of 25, one group after
+  // another, the rows redrawn after each. A gate refusal stops the run with
+  // the server's words; a row Cubby held or refused does not. The button
+  // follows `busy` (not the click's promise) so no ring turns while the
+  // hold-to-confirm question is up.
+  const pushAll = async () => {
+    const ids = (b.changes || []).filter((c) => c.status === 'pending' && c.leaseId).map((c) => c.id);
+    if (!ids.length) return;
+    const many = ids.length === 1 ? "1 tenant's rent" : `${ids.length} tenants' rents`;
+    const ok = await dialog.confirm(
+      `${many} will change in Cubby. Each is scheduled for ${formatDate(b.effectiveDate)}, or Cubby's own rent change date, and a tenant Cubby would change too early is held. A change that went out is undone in Cubby, not here.`,
+      { title: 'Push the Whole Batch?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Push to Cubby', doneText: 'Started', holdIcon: Send },
+    );
+    if (!ok) return;
+    setErr(''); setFileNote(''); setPushedAll(false); setBusy('all');
+    let sent = 0;
+    try {
+      for (const group of inGroups(ids)) {
+        setProgress(`Pushing ${sent + group.length} of ${ids.length}…`);
+        const out = await api.opsRevenuePushMany(batchId, group);
+        if (out?.batch) setB(out.batch);
+        sent += group.length;
+      }
+      setProgress('');
+      setPushedAll(true);
+    } catch (e) {
+      setErr(e?.message || 'That did not work.');
+      setProgress(sent ? `Stopped after ${sent} of ${ids.length}.` : '');
+    } finally {
+      setBusy('');
+      onChanged();
+    }
+  };
+  // Cubby's "Tenant rates" import file for the rows waiting for Cubby (Pending,
+  // or In Import File again when downloaded again); the server marks them In
+  // Import File (or Held) and the row says so.
+  const importFile = async () => {
+    setErr(''); setBusy('file');
+    try {
+      const ids = fileRows.map((c) => c.id);
+      const { blob, filename, inFile, held } = await api.opsRevenueImportFile(batchId, ids);
+      download(blob, filename);
+      let fresh = null;
+      try { fresh = await api.opsRevenueBatch(batchId); setB(fresh); } catch { /* the file is out; the rows refresh on the next open */ }
+      // The server's headers say it; without them (an API that does not expose
+      // them), the rows that went in say it.
+      const sent = ((fresh || b).changes || []).filter((c) => ids.includes(c.id));
+      const n = inFile ?? sent.filter((c) => c.status === 'in_file').length;
+      const h = held ?? sent.filter((c) => c.status === 'held').length;
+      setFileNote(`${n} ${n === 1 ? 'tenant' : 'tenants'} in the file${h ? ` - ${h} held (see each row)` : ''}`);
+      onChanged();
+    } catch (e) {
+      setErr(e?.message || "Couldn't build the import file.");
+      throw e;
+    } finally {
+      setBusy('');
+    }
+  };
   const letters = () => act('letters', async () => {
     const { blob, filename } = await api.opsRevenueLetters(batchId);
     download(blob, filename);
@@ -424,6 +486,12 @@ Use Cubby's date?`, { title: 'Use Cubby\'s Date?', confirmText: 'Use Cubby\'s Da
     );
   }
   const open = b.status === 'approved' || b.status === 'notified';
+  const canPush = open && mayPushHere(b);
+  const mayManage = b.mayPush !== false;   // Managers and above: Check Again and the import file
+  const pending = (b.changes || []).filter((c) => c.status === 'pending');
+  const pushIds = pending.filter((c) => c.leaseId);
+  const fileRows = (b.changes || []).filter((c) => c.status === 'pending' || c.status === 'in_file');
+  const quiet = { margin: 0, fontSize: FS.body, color: 'var(--muted)' };
   return (
     <Modal title={`${b.scopeLabel} - ${b.strategyName}`} onClose={onClose} minHeight="60vh"
       footer={<>
@@ -432,7 +500,7 @@ Use Cubby's date?`, { title: 'Use Cubby\'s Date?', confirmText: 'Use Cubby\'s Da
         )}
         {b.status === 'draft' && <button type="button" className="primary-btn" disabled={!!busy} onClick={() => status('approved')}>Approve</button>}
         {b.status === 'approved' && <button type="button" className="primary-btn" disabled={!!busy} onClick={() => status('notified', 'Mark notified? Confirm every tenant was sent their written notice.')}>Mark Notified</button>}
-        {b.status === 'notified' && <button type="button" className="primary-btn" disabled={!!busy || b.inCubby < b.count} onClick={() => status('applied')}>Mark Applied</button>}
+        {b.status === 'notified' && <button type="button" className="primary-btn" disabled={!!busy || (b.done ?? b.inCubby) < b.count} onClick={() => status('applied')}>Mark Applied</button>}
       </>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {err && <ErrorBanner message={err} />}
@@ -441,8 +509,9 @@ Use Cubby's date?`, { title: 'Use Cubby\'s Date?', confirmText: 'Use Cubby\'s Da
           <span>{b.facility}</span>
           <span>Effective {formatDate(b.effectiveDate)}</span>
           <span>Notice by {formatDate(b.noticeDate)}</span>
-          <span>{b.count} tenants, {signed(b.monthlyIncrease)} a month, {signed(b.annualIncrease)} a year</span>
+          <span>{signed(b.monthlyIncrease)} a month, {signed(b.annualIncrease)} a year</span>
         </div>
+        <p style={{ margin: 0, fontSize: FS.body }} data-testid="ecri-summary">{batchSentence(b)}</p>
         {b.status !== 'draft' && b.status !== 'canceled' && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="secondary-btn" disabled={!!busy} onClick={letters} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><FileText size={14} aria-hidden="true" /> Print Notices</button>
@@ -451,12 +520,34 @@ Use Cubby's date?`, { title: 'Use Cubby\'s Date?', confirmText: 'Use Cubby\'s Da
         )}
         <p className="ops-note" style={{ margin: 0 }}>
           Nexus never emails tenants. Print the notices (address them from Cubby) or use the mail-merge file.
-          {open && (b.pushReady
-            ? ' Push each change to Cubby, or mark it Entered in Cubby if staff typed it there. The batch is Applied once every row is in Cubby.'
-            : b.pushOn
-              ? " Push to Cubby is on, but this server has no Cubby key with the Manager role yet, so enter each change in Cubby and mark it entered here."
-              : " Nexus doesn't change rents in Cubby. Enter each change in Cubby, then mark it entered here. The batch is Applied once every row is marked.")}
+          {open && (canPush
+            ? ' Push each change to Cubby, or the whole batch, or mark it Entered in Cubby if staff typed it there. The batch is Applied once every row is in Cubby.'
+            : !b.pushOn
+              ? " Nexus doesn't change rents in Cubby. Enter each change in Cubby, then mark it entered here. The batch is Applied once every row is marked."
+              : b.pushHere === false
+                ? ' Enter each change in Cubby, or use the import file, then mark it entered here.'
+                : !b.pushReady
+                  ? ' Push to Cubby is on, but this server has no Cubby key with the Manager role yet, so enter each change in Cubby and mark it entered here.'
+                  : ' Push to Cubby is for Managers and above. Enter each change in Cubby, then mark it entered here.')}
         </p>
+        {open && b.pushOn && b.pushHere === false && (
+          <p style={quiet}>This copy of Nexus does not push to Cubby - push from nexus.greensglobal.com.</p>
+        )}
+        {open && mayManage && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {canPush && (
+                <LoadingButton className="primary-btn" icon={<Send size={14} aria-hidden="true" />} busyLabel="Pushing…" doneLabel="Pushed"
+                  busy={busy === 'all'} done={pushedAll} onClick={pushAll} disabled={(!!busy && busy !== 'all') || !pushIds.length}>Push the Whole Batch</LoadingButton>
+              )}
+              <LoadingButton className="secondary-btn" icon={<Download size={14} aria-hidden="true" />} busyLabel="Building…" doneLabel="Downloaded"
+                onClick={importFile} disabled={(!!busy && busy !== 'file') || !fileRows.length}>Download Cubby Import File</LoadingButton>
+              {progress && <span role="status" style={quiet}>{progress}</span>}
+            </div>
+            {fileNote && <p role="status" style={{ margin: 0, fontSize: FS.body }}>{fileNote}</p>}
+            <p style={quiet}>In Cubby: Tenant rates &gt; Import, choose this file. Nexus marks each tenant Confirmed when Cubby shows the change.</p>
+          </div>
+        )}
         <div className="req-table-wrapper">
           <table className="req-table stack-table">
             <thead><tr>
@@ -472,21 +563,21 @@ Use Cubby's date?`, { title: 'Use Cubby\'s Date?', confirmText: 'Use Cubby\'s Da
                   <td data-th="Current Rate" className="num">{cash(c.rent)}</td>
                   <td data-th="New Rate" className="num">{cash(c.newRent)}</td>
                   <td data-th="Change" className="num">{signed(c.increase)}</td>
-                  <td data-th="Cubby">
-                    <Badge map={ROW_STATUS} value={c.status} />
-                    {c.cubbyChangeDate && <div style={{ fontSize: 12, color: 'var(--muted)' }}>Takes effect {formatDate(c.cubbyChangeDate)}</div>}
-                    {c.status === 'failed' && c.pushDetail && <div style={{ fontSize: 12, color: 'var(--bad-fg)' }}>{c.pushDetail}</div>}
-                  </td>
+                  <td data-th="Cubby"><ChangeState change={c} /></td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                     {b.status === 'draft' && c.status !== 'removed' && (
                       <button type="button" className="icon-btn" title="Remove from batch" aria-label={`Remove ${c.tenant}`} disabled={!!busy}
                         onClick={() => act(c.id, () => api.opsRevenueRemoveChange(batchId, c.id))}><X size={14} /></button>
                     )}
-                    {open && ['pending', 'failed'].includes(c.status) && b.pushReady && c.leaseId && (
+                    {mayManage && b.status !== 'draft' && CHECKABLE.includes(c.status) && (
+                      <button type="button" className="ops-link" disabled={!!busy} onClick={() => check(c)} aria-label={`Check ${c.tenant} Again in Cubby`}
+                        style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', marginRight: 10 }}>Check Again</button>
+                    )}
+                    {canPush && PUSHABLE.includes(c.status) && c.leaseId && (
                       <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => push(c)} aria-label={`Push ${c.tenant} to Cubby`}
                         style={{ display: 'inline-flex', gap: 4, alignItems: 'center', marginRight: 6 }}><Send size={13} aria-hidden="true" /> Push to Cubby</button>
                     )}
-                    {open && ['pending', 'failed'].includes(c.status) && (
+                    {open && ENTERABLE.includes(c.status) && (
                       <button type="button" className="secondary-btn" disabled={!!busy}
                         onClick={() => act(c.id, () => api.opsRevenueEntered(batchId, c.id))} aria-label={`Mark ${c.tenant} Entered in Cubby`}
                         style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Check size={13} aria-hidden="true" /> Entered in Cubby</button>
