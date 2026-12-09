@@ -24,6 +24,7 @@ import BreakAttestModal, { BreakStatement } from './BreakAttestModal';
 import { PersonSelect, Modal, DateField } from '../tasks/components';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
+import LoadingButton from '../ui/LoadingButton';
 import SignTextField from './esign/SignTextField';
 import { PdfDoc } from './esign/PdfDoc';
 import { rcolor } from './esign/signerColors';
@@ -3108,9 +3109,12 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     onClose();
   }
 
+  // One envelope: for the Send button (ui/LoadingButton) - what it gets back
+  // runs once its check has been seen. Send To Many keeps its own button,
+  // which counts the envelopes as they go.
   async function send() {
     if (many) return sendToMany();
-    if (busy) return; setBusy(true);
+    if (busy) return false; setBusy(true);
     const subject = subjectId.startsWith('e:') ? { employee_id: subjectId.slice(2) }
       : subjectId.startsWith('c:') ? { candidate_id: subjectId.slice(2) } : {};
     try {
@@ -3139,8 +3143,8 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
       const nSign = (sent.parties || []).filter(p => p.partyRole !== 'cc').length;
       const nCC = (sent.parties || []).length - nSign;
       toastOk(`Sent "${sent.title}" to ${nSign} signer${nSign === 1 ? '' : 's'}${nCC ? ` + ${nCC} CC` : ''}.`);
-      onSent(sent); onClose();
-    } catch (e) { toastErr(e?.message || 'Could not send.'); setBusy(false); }
+      return () => { onSent(sent); onClose(); };
+    } catch (e) { toastErr(e?.message || 'Could not send.'); setBusy(false); throw e; }
   }
 
   const previewPara = (para, pi) => {
@@ -3205,11 +3209,14 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, opacity: stepOk() ? 1 : 0.55 }}>
               Next <ChevronRight size={13} />
             </button>
-          ) : (
+          ) : many ? (
             <button className="primary-btn" onClick={send} disabled={sendBlocked} title={sendTitle}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, opacity: sendBlocked ? 0.6 : 1 }}>
               {busy ? <Spinner size={14} /> : <Send size={13} />} {sendLabel}
             </button>
+          ) : (
+            <LoadingButton onClick={send} disabled={sendBlocked} title={sendTitle} icon={<Send size={13} />} busyLabel="Sending…" doneLabel="Sent"
+              style={{ fontSize: 13, opacity: sendBlocked ? 0.6 : 1 }}>{sendLabel}</LoadingButton>
           )}
         </div>
       </div>
@@ -3821,11 +3828,14 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, flexShrink: 0, opacity: stepOk() ? 1 : 0.55 }}>
               Next <ChevronRight size={13} />
             </button>
-          ) : (
+          ) : many ? (
             <button className="primary-btn" onClick={send} disabled={sendBlocked} title={sendTitle}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, flexShrink: 0, opacity: sendBlocked ? 0.6 : 1 }}>
               {busy ? <Spinner size={14} /> : <Send size={13} />} {sendLabel}
             </button>
+          ) : (
+            <LoadingButton onClick={send} disabled={sendBlocked} title={sendTitle} icon={<Send size={13} />} busyLabel="Sending…" doneLabel="Sent"
+              style={{ fontSize: 13, flexShrink: 0, opacity: sendBlocked ? 0.6 : 1 }}>{sendLabel}</LoadingButton>
           )}
         </div>
       )}

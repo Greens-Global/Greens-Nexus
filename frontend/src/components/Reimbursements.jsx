@@ -16,6 +16,7 @@ import JobTagSelect from './JobTagSelect';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { currencyOptions } from '../asset/lib/currency';
 import { DateField, PersonSelect, AvatarName } from '../tasks/components';
+import LoadingButton from '../ui/LoadingButton';
 
 export const OPEN_REIMBURSEMENTS = 'nexus:open-reimbursements';
 const CATEGORIES = [
@@ -134,8 +135,9 @@ function ClaimForm({ people, editing = null, onDone, flash }) {
   const amount = parseFloat(f.amount);
   const future = f.purchaseDate && f.purchaseDate > todayIso();
   const ok = kind && f.item.trim() && f.details.trim() && amount > 0 && !future;
+  // For the Send button: what it gets back runs once its check has been seen.
   const send = async () => {
-    if (!ok) return;
+    if (!ok) return false;
     setBusy(true);
     try {
       const receipts = files.length ? await uploadAll(files) : [];
@@ -148,8 +150,8 @@ function ClaimForm({ people, editing = null, onDone, flash }) {
       };
       const row = editing ? await api.resubmitReimbursement(editing.id, body) : await api.createReimbursement(body);
       flash(`Sent to ${row.approverName || 'your approver'} for approval`);
-      onDone(row);
-    } catch (e) { flash(e?.message || 'Could not send it', false); }
+      return () => onDone(row);
+    } catch (e) { flash(e?.message || 'Could not send it', false); throw e; }
     finally { setBusy(false); }
   };
   return (
@@ -213,9 +215,9 @@ function ClaimForm({ people, editing = null, onDone, flash }) {
       </>)}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
         <button type="button" className="secondary-btn" onClick={() => onDone(null)} disabled={busy}>Cancel</button>
-        <button type="button" className="primary-btn" onClick={send} disabled={busy || !ok}>
-          {busy ? <><Spinner size={13} /> Sending…</> : editing ? 'Resubmit' : 'Send for Approval'}
-        </button>
+        <LoadingButton onClick={send} disabled={busy || !ok} busyLabel="Sending…" doneLabel="Sent">
+          {editing ? 'Resubmit' : 'Send for Approval'}
+        </LoadingButton>
       </div>
     </div>
   );

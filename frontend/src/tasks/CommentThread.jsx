@@ -10,6 +10,7 @@ import { Avatar, AttachmentViewer, PersonDot, useImageZoom } from './components'
 import { fmtDateTime, parseImportedAuthor, richBodyHtml, COMMENT_REACTIONS, isAudioAttachment } from './lib';
 import RichDescription, { isEmptyDoc } from './RichDescription';
 import AnchoredMenu from '../components/AnchoredMenu';
+import LoadingButton from '../ui/LoadingButton';
 import { draftKey, getDraft, hasWords, useTaskDraft } from './taskDrafts';
 
 /** The words of a rendered comment, one line: tags gone, entities decoded. */
@@ -231,14 +232,20 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
   const [busy, setBusy] = useState(false);
   // A reply that did not post stays in the box, with the reason under it.
   const [error, setError] = useState('');
-  const post = async () => {
-    if (isEmptyDoc(body) || busy) return;
+  // Posted, and the box about to close: nothing posts a second time meanwhile.
+  const posted = useRef(false);
+  // True once the reply posted; throws when it did not (the reason is under the box).
+  const send = async () => {
+    if (isEmptyDoc(body) || busy || posted.current) return false;
     setBusy(true);
     setError('');
-    try { await onPost(body); clearDraft(); onCancel(); }
-    catch (e) { setError(`Your reply did not post. ${e?.message || 'Try again.'}`); }
+    try { await onPost(body); posted.current = true; return true; }
+    catch (e) { setError(`Your reply did not post. ${e?.message || 'Try again.'}`); throw e; }
     finally { setBusy(false); }
   };
+  const close = () => { clearDraft(); onCancel(); };
+  // The keys close the box at once; the button shows its check first.
+  const post = () => send().then((ok) => { if (ok) close(); }, () => {});
   return (
     <div style={{ marginLeft: 28, marginTop: 4, paddingLeft: 10, borderLeft: `2px solid ${NX.border}` }} data-testid="reply-composer">
       <RichDescription value={body} onChange={setBody} onSubmit={post} mentionPeople={people} minHeight={48} autoFocus recordLinks={recordLinks} />
@@ -246,9 +253,9 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
         <span style={{ fontSize: 11, color: NX.faint }}>Everyone in this thread is told. ⌘/Ctrl+Enter to post.</span>
         <button onClick={() => { clearDraft(); onCancel(); }} style={{ ...btn('ghost'), marginLeft: 'auto', padding: '5px 10px', fontSize: 12 }}>Cancel</button>
-        <button onClick={post} disabled={isEmptyDoc(body) || busy} style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12, opacity: isEmptyDoc(body) || busy ? 0.5 : 1 }}>
-          {busy ? 'Posting…' : 'Reply'}
-        </button>
+        <LoadingButton className="" onClick={() => send().then((ok) => (ok ? close : false))} disabled={isEmptyDoc(body) || busy}
+          busyLabel="Posting…" doneLabel="Posted"
+          style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12, opacity: isEmptyDoc(body) || busy ? 0.5 : 1 }}>Reply</LoadingButton>
       </div>
     </div>
   );
