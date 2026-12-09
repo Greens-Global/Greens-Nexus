@@ -13,10 +13,14 @@ const uwDeals = vi.fn();
 const uwDeal = vi.fn();
 const uwLibrary = vi.fn();
 const uwSaveScenario = vi.fn();
+const uwSaveMarket = vi.fn();
+const uwAiMemo = vi.fn();
 vi.mock('../api', () => ({ api: {
   uwMe: (...a) => uwMe(...a), uwDeals: (...a) => uwDeals(...a), uwDeal: (...a) => uwDeal(...a),
   uwLibrary: (...a) => uwLibrary(...a), uwSaveScenario: (...a) => uwSaveScenario(...a),
   uwTrash: () => Promise.resolve({ deals: [] }),
+  uwSaveMarket: (...a) => uwSaveMarket(...a), uwAiMemo: (...a) => uwAiMemo(...a),
+  uwOpsFacilities: () => Promise.resolve({ facilities: [] }),
 } }));
 vi.mock('../components/ModuleTabs', () => ({
   default: ({ tabs, active, onChange }) => (
@@ -39,6 +43,16 @@ const SCENARIOS = [
   { id: 's1', name: 'Base Case', rev: 5, isBase: true, model: MODEL, results: HEAD, updatedAt: '2026-12-08T18:30:00Z' },
   { id: 's2', name: 'Construction a Year Later', rev: 1, isBase: false, model: MODEL, results: HEAD, updatedAt: '2026-12-08T18:40:00Z' },
 ];
+// The deal's market study: two competitors surveyed, one being built.
+const MARKET = {
+  area: { radiusMiles: 3, population: 42000 },
+  lines: [{ id: 'a', label: '10x10 Climate', sf: 100 }],
+  competitors: [
+    { id: 'c1', name: 'Lock Box Storage', distanceMiles: 1.2, nrsf: 60000, status: 'open', surveys: [{ date: '2026-12-01', rates: { a: 130 }, occupancyPct: 92 }, { date: '2026-09-01', rates: { a: 120 } }] },
+    { id: 'c2', name: 'Birchside Mini', distanceMiles: 2.4, nrsf: 40000, status: 'open', surveys: [{ date: '2026-11-15', rates: { a: 140 }, occupancyPct: 88 }] },
+    { id: 'c3', name: 'Summit Self Storage', nrsf: 50000, status: 'construction', opensOn: '2027-06-01', surveys: [] },
+  ],
+};
 const ITEMS = [
   { id: 'l1', kind: 'playbook', name: 'Greens Storage Standard', description: 'How we look at a stabilized store.', shared: true, isDefault: true, defaultFor: 'acquisition', mine: true, data: { model: MODEL }, createdByName: 'Jordan Avery', updatedAt: '2026-12-08T18:30:00Z' },
   { id: 'l2', kind: 'unit_mix', name: 'Sun Belt Drive-Up Mix', description: '', shared: false, isDefault: false, mine: true, data: { component: MODEL.components[0] }, createdByName: 'Jordan Avery', updatedAt: '2026-12-08T18:30:00Z' },
@@ -54,9 +68,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   uwMe.mockResolvedValue({ level: 'editor', canEdit: true, canFull: false, name: 'Jordan Avery', email: 'jordan@example.com' });
   uwDeals.mockResolvedValue({ deals: [DEAL, OTHER] });
-  uwDeal.mockResolvedValue({ deal: DEAL, scenarios: SCENARIOS, activity: [] });
+  uwDeal.mockResolvedValue({ deal: DEAL, scenarios: SCENARIOS, activity: [], market: MARKET, marketRev: 2 });
   uwLibrary.mockResolvedValue({ items: ITEMS });
   uwSaveScenario.mockResolvedValue({ scenario: { id: 's1', rev: 6 } });
+  uwSaveMarket.mockResolvedValue({ marketRev: 3 });
 });
 
 describe('Underwriting', () => {
@@ -82,7 +97,7 @@ describe('Underwriting', () => {
   it('draws every tab of an open deal', async () => {
     const { container } = render(<Shell start="d:d1:summary" />);
     await waitFor(() => expect(container.querySelector('.uw-work')).toBeTruthy());
-    for (const name of ['Summary', 'Income', 'Expenses', 'Build', 'Capital', 'Returns', 'Logic', 'Scenarios', 'Package']) {
+    for (const name of ['Summary', 'Income', 'Expenses', 'Market', 'Build', 'Capital', 'Returns', 'Logic', 'Scenarios', 'Package']) {
       fireEvent.click(screen.getByRole('tab', { name }));
       await waitFor(() => expect(screen.getByRole('tab', { name }).getAttribute('aria-selected')).toBe('true'));
       // Returns, Scenarios and Package take the whole width; the rest sit beside the results.
@@ -91,12 +106,49 @@ describe('Underwriting', () => {
     expect(uwDeal).toHaveBeenCalledWith('d1');
   }, 30000);
 
+  it('shows the market study: the competitors, their rates and what is coming', async () => {
+    const { container } = render(<Shell start="d:d1:market" />);
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-market"]')).toBeTruthy());
+    const text = container.querySelector('[data-testid="uw-market"]').textContent;
+    expect(container.querySelector('[data-testid="uw-market-read"]').textContent).toMatch(/Two competitors are on file within 3 miles/);
+    for (const word of ['Lock Box Storage', 'Birchside Mini', 'Summit Self Storage', 'Competitor Average', '$135', 'Rates Against the Market', 'New Supply', 'The Trade Area']) expect(text, word).toContain(word);
+    expect(text).not.toMatch(/\u2014/);
+    // Opening it is not a change: nothing is saved until something is.
+    await new Promise((r) => { setTimeout(r, 50); });
+    expect(uwSaveMarket).not.toHaveBeenCalled();
+  });
+
+  it('a deal with no study says how to start one', async () => {
+    uwDeal.mockResolvedValue({ deal: DEAL, scenarios: SCENARIOS, activity: [], market: {}, marketRev: 0 });
+    const { container } = render(<Shell start="d:d1:market" />);
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-market"]')).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Add a Competitor' })).toBeTruthy();
+  });
+
+  it('AI stays dormant until Nexus AI is on: a quiet line, never a button, never a call', async () => {
+    const { container, unmount } = render(<Shell start="d:d1:summary" />);
+    await waitFor(() => expect(container.querySelector('.uw-work')).toBeTruthy());
+    await waitFor(() => expect(container.querySelector('[data-testid="uw-ai-off"]')).toBeTruthy());
+    expect(container.querySelector('[data-testid="uw-ai-off"]').textContent).toMatch(/is not connected yet\. It turns on with Nexus AI\./);
+    expect(screen.queryByRole('button', { name: 'Draft With AI' })).toBeNull();
+    expect(uwAiMemo).not.toHaveBeenCalled();
+    unmount();
+
+    uwMe.mockResolvedValue({ level: 'editor', canEdit: true, canFull: false, ai: true, name: 'Jordan Avery', email: 'jordan@example.com' });
+    const on = render(<Shell start="d:d1:summary" />);
+    await waitFor(() => expect(on.container.querySelector('.uw-work')).toBeTruthy());
+    expect(await screen.findByRole('button', { name: 'Draft With AI' })).toBeTruthy();
+    expect(on.container.querySelector('[data-testid="uw-ai-off"]')).toBeNull();
+    expect(uwAiMemo).not.toHaveBeenCalled();            // connected is not asked: only a press sends anything
+  });
+
   it('opens a deal for a viewer without ever saving', async () => {
     uwMe.mockResolvedValue({ level: 'viewer', canEdit: false, canFull: false, name: 'Sam Lee', email: 'sam@example.com' });
     render(<Shell start="d:d1:income" />);
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Income' }).getAttribute('aria-selected')).toBe('true'));
     await new Promise((r) => { setTimeout(r, 50); });
     expect(uwSaveScenario).not.toHaveBeenCalled();
+    expect(uwSaveMarket).not.toHaveBeenCalled();
   });
 
   it('says what went wrong instead of drawing nothing', async () => {

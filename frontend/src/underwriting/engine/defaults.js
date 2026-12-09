@@ -145,6 +145,11 @@ export const METRICS = [
   { key: 'lp_irr', label: 'Investor IRR', fmt: 'pct', better: 'high' },
   { key: 'lp_multiple', label: 'Investor Multiple', fmt: 'x', better: 'high' },
   { key: 'stab_month', label: 'Months to Stabilize', fmt: 'num', better: 'low' },
+  // From the deal's market study (engine/market.js). No study = no figure, and a rule on one then says so.
+  { key: 'rent_vs_market', label: 'Our Rents vs. Competitors', fmt: 'pct', better: 'low', market: true },
+  { key: 'sf_per_person', label: 'Storage Sq Ft per Person', fmt: 'num', better: 'low', market: true },
+  { key: 'comp_occ', label: 'Competitor Occupancy', fmt: 'pct', better: 'high', market: true },
+  { key: 'new_supply', label: 'New Supply Coming', fmt: 'pct', better: 'low', market: true },
 ];
 export const metricDef = (key) => METRICS.find((m) => m.key === key);
 
@@ -159,6 +164,7 @@ export const PACKAGE_SECTIONS = [
   { key: 'summary', label: 'Summary and Verdict' },
   { key: 'thesis', label: 'Thesis and Open Questions' },
   { key: 'property', label: 'Property and Unit Mix' },
+  { key: 'market', label: 'Market and Competitors' },
   { key: 'year1', label: 'Year 1: Broker vs. Ours' },
   { key: 'sources_uses', label: 'Sources and Uses' },
   { key: 'build', label: 'Construction and Phases' },

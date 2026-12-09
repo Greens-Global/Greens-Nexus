@@ -3,7 +3,7 @@
 // values (the model lives in Nexus), written as numbers so they can be added
 // up, charted and pulled into a lender's or partner's own sheet.
 import { BUDGET_CATEGORIES, EXPENSE_BASES, INCOME_BASES, LOAN_FUNDINGS, componentType, statusLabel } from '../engine/defaults';
-import { monthWords, verdictWords } from '../lib';
+import { day, monthWords, verdictWords } from '../lib';
 import { cashFlowRows } from './cashflow';
 
 const MONEY = '#,##0;[Red]-#,##0';
@@ -144,6 +144,32 @@ export async function packageXlsx({ deal, scenario, model, result }) {
     ['Our Own Figures', 'Formula', 'Comes To'],
     ...result.custom.filter((c) => c.label).map((c) => [c.label, model.metrics.find((m) => m.id === c.id)?.formula || '', c.value ?? '']),
   ], [34, 24, 18, 16, 14, 18]);
+
+  // The market study, as rows that can be sorted and charted: every rate of every survey.
+  const mk = result.market;
+  if (mk && mk.market.competitors.length) {
+    const lineName = new Map(mk.market.lines.map((l) => [l.id, l]));
+    add('Market', [
+      ['Size', 'Sq Ft', 'Ours', 'Competitor Average', 'Low', 'High', 'Surveyed', 'Ours vs. Average', 'Change Since the Survey Before'],
+      ...mk.lines.map((l) => [l.label, l.sf || '', n(l.ours, MONEY2), n(l.avg, MONEY2), n(l.low, MONEY2), n(l.high, MONEY2), l.n, n(l.gap, PCT), n(l.change, PCT)]),
+      [],
+      ['Storage in the Area Today, Sq Ft', n(mk.supply.now, '#,##0')], ['Coming Nearby, Sq Ft', n(mk.supply.comingSf, '#,##0')], ['This Deal Adds, Sq Ft', n(mk.supply.ourNew, '#,##0')],
+      ['Population', n(mk.market.area.population, '#,##0')], ['Sq Ft a Person Today', n(mk.supply.perPersonNow, '0.0')], ['Sq Ft a Person With All of It', n(mk.supply.perPersonAll, '0.0')],
+      ['Competitor Occupancy', n(mk.occ, PCT)],
+      [],
+      ['Competitor', 'Status', 'Operator', 'Address', 'Miles', 'Sq Ft', 'Units', 'Year Built', 'Website'],
+      ...mk.market.competitors.map((c) => [c.name, c.status, c.operator, c.address, c.distanceMiles ?? '', c.nrsf ?? '', c.units ?? '', c.yearBuilt ?? '', c.website]),
+    ], [30, 16, 18, 26, 12, 12, 12, 16, 28]);
+    add('Rate Surveys', [
+      ['Competitor', 'Surveyed On', 'Source', 'Size', 'Sq Ft', 'Rate a Month', 'Occupied, %', 'Special Offered'],
+      ...mk.market.competitors.flatMap((c) => c.surveys.flatMap((s) => {
+        const rates = Object.entries(s.rates).filter(([id]) => lineName.has(id));
+        const base = [c.name, day(s.date), s.source];
+        return rates.length ? rates.map(([id, rate]) => [...base, lineName.get(id).label, lineName.get(id).sf || '', n(rate, MONEY2), s.occupancyPct ?? '', s.promo])
+          : [[...base, '', '', '', s.occupancyPct ?? '', s.promo]];
+      })),
+    ], [30, 14, 14, 22, 10, 14, 12, 30]);
+  }
 
   return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
 }

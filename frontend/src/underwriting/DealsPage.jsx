@@ -168,7 +168,7 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr }) {
       )}
 
       {adding && (
-        <NewDealSheet onClose={() => setAdding(false)} toastErr={toastErr}
+        <NewDealSheet me={me} onClose={() => setAdding(false)} toastErr={toastErr}
           onCreated={(deal) => { setAdding(false); toastOk?.(`${deal.name} started`); onOpen(deal.id); }} />
       )}
       {trash && <TrashSheet me={me} onClose={() => setTrash(false)} onChanged={load} toastErr={toastErr} />}

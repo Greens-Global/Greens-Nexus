@@ -7,11 +7,13 @@ import { api } from '../api';
 import { Modal } from '../tasks/components';
 import { FS } from '../lib/typeScale';
 import { analyze, headline } from './engine/analyze';
-import { DEAL_KINDS, blankModel } from './engine/defaults';
+import { DEAL_KINDS, blankModel, normalizeModel } from './engine/defaults';
 import { STARTERS, buildStarter, starterFor } from './engine/starters';
+import { applyOffering, offeringWords } from './engine/market';
+import { AiOff } from './ai';
 import { applyItem, defaultPlaybook, describe } from './library';
 import { Field, Fields, Num, Pick } from './ui';
-import { BODY, ERR, H3, HINT, US_STATES, problemOf } from './lib';
+import { BODY, ERR, H3, HINT, US_STATES, money, problemOf } from './lib';
 
 function Choice({ name, value, checked, onPick, title, hint }) {
   return (
@@ -25,7 +27,7 @@ function Choice({ name, value, checked, onPick, title, hint }) {
   );
 }
 
-export default function NewDealSheet({ onClose, onCreated, toastErr }) {
+export default function NewDealSheet({ me, onClose, onCreated, toastErr }) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState('acquisition');
   const [state, setState] = useState('');
@@ -38,6 +40,23 @@ export default function NewDealSheet({ onClose, onCreated, toastErr }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [tried, setTried] = useState(false);
+  // An offering memorandum read by AI (dormant until Nexus AI is on): it fills
+  // the boxes above for the person to check, and its figures go into the model.
+  const [paste, setPaste] = useState(null);       // null = closed, else the text
+  const [reading, setReading] = useState(false);
+  const [offer, setOffer] = useState(null);
+  const readOffering = async () => {
+    setReading(true); setErr('');
+    try {
+      const x = await api.uwAiOffering(paste);
+      setOffer(x); setPaste(null);
+      if (x.name && !name.trim()) setName(x.name);
+      if (x.city && !city.trim()) setCity(x.city);
+      if (x.address && !address.trim()) setAddress(x.address);
+      if (x.state && !state) setState(x.state);
+      if (x.price && !price) setPrice(x.price);
+    } catch (e) { setErr(problemOf(e, 'Could not read that text.')); } finally { setReading(false); }
+  };
 
   useEffect(() => {
     let on = true;
@@ -66,6 +85,7 @@ export default function NewDealSheet({ onClose, onCreated, toastErr }) {
       } else {
         model = buildStarter(picked.slice(2), price ? { state, price } : { state });
       }
+      if (offer) model = normalizeModel(applyOffering(model, offer));
       let results = {};
       try { results = headline(analyze(model)); } catch { /* opens without a headline */ }
       const out = await api.uwCreateDeal({ name: name.trim(), kind, state, city: city.trim(), address: address.trim(), source: source.trim(), model, results });
@@ -106,6 +126,28 @@ export default function NewDealSheet({ onClose, onCreated, toastErr }) {
             {(id) => <input id={id} className="form-input" value={source} onChange={(e) => setSource(e.target.value)} />}
           </Field>
         </Fields>
+
+        {me?.canEdit && !me.ai && <AiOff style={{ marginTop: 10 }}>Filling this in from an offering memorandum with AI</AiOff>}
+        {me?.ai && offer && (
+          <div style={{ ...HINT, marginTop: 10, color: 'var(--ink)' }} data-testid="uw-offer-read">
+            Read from the offering memorandum: {offeringWords(offer, money) || 'nothing it could use'}. It goes into the model when the deal starts - check every figure against the document.{' '}
+            <button type="button" className="uw-link" onClick={() => setOffer(null)}>Leave It Out</button>
+          </div>
+        )}
+        {me?.ai && !offer && paste === null && (
+          <div style={{ marginTop: 10 }}><button type="button" className="uw-link" onClick={() => setPaste('')}>Fill this in from an offering memorandum...</button></div>
+        )}
+        {me?.ai && paste !== null && (
+          <div style={{ marginTop: 10 }}>
+            <div style={HINT}>Paste the memorandum's text. AI pulls out the asking price, the trailing figures and the unit mix for you to check. The text is sent to the AI model to be read.</div>
+            <textarea className="form-input" value={paste} onChange={(e) => setPaste(e.target.value)} aria-label="Offering memorandum text" placeholder="Paste the text here"
+              style={{ width: '100%', minHeight: 150, resize: 'vertical', lineHeight: 1.5, fontSize: FS.body, marginTop: 6 }} />
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button type="button" className="secondary-btn" onClick={readOffering} disabled={reading || paste.trim().length < 40}>{reading ? 'Reading...' : 'Read It'}</button>
+              <button type="button" className="secondary-btn" onClick={() => setPaste(null)} disabled={reading}>Cancel</button>
+            </div>
+          </div>
+        )}
 
         <h3 style={H3}>Kind of Deal</h3>
         <div role="radiogroup" aria-label="Kind of deal">

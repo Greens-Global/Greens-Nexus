@@ -42,10 +42,10 @@ function withPrice(model, price) {
  * must-have rule passes - or null when none in that range does. A lower
  * price only ever helps, so a bisection finds it.
  */
-export function maxPassingPrice(model, { lo = 0.4, hi = 1.5 } = {}) {
+export function maxPassingPrice(model, { lo = 0.4, hi = 1.5, market = null, today } = {}) {
   const base = model.purchase.price;
   if (!(base > 0)) return null;
-  const ok = (p) => mustsPass(runModel(withPrice(model, p), { normalized: true }));
+  const ok = (p) => mustsPass(runModel(withPrice(model, p), { normalized: true, market, today }));
   if (!ok(base * lo)) return null;
   if (ok(base * hi)) return base * hi;
   let a = base * lo; let b = base * hi;
@@ -61,14 +61,14 @@ export function maxPassingPrice(model, { lo = 0.4, hi = 1.5 } = {}) {
  * Pursue / Pursue at a Lower Price / Pass, by the deal's own rules.
  * `none` when there is nothing to judge it by.
  */
-export function verdictFor(res) {
+export function verdictFor(res, opts = {}) {
   const checks = evaluateCriteria(res);
   const musts = checks.filter((c) => c.must);
   const failing = musts.filter((c) => !c.pass);
   const price = res.model.purchase.price;
   if (!musts.length) return { verdict: 'none', checks, failing, targetPrice: null, line: 'No must-have rules are set, so there is nothing to judge this deal against.' };
   if (musts.every((c) => c.value === null)) return { verdict: 'none', checks, failing: [], targetPrice: null, line: 'Not enough is filled in to judge this deal yet.' };
-  const target = maxPassingPrice(res.model);
+  const target = maxPassingPrice(res.model, { market: opts.market, today: opts.today });
   if (!failing.length) {
     return { verdict: 'pursue', checks, failing, targetPrice: target, line: `Passes all ${musts.length} must-have ${musts.length === 1 ? 'rule' : 'rules'}.` };
   }
@@ -79,10 +79,11 @@ export function verdictFor(res) {
   return { verdict: 'pass', checks, failing, targetPrice: null, line: `Misses ${names}, and a lower price alone does not fix it.` };
 }
 
-export function analyze(raw) {
+/** One run and its verdict. `opts.market` is the deal's market study, when it has one. */
+export function analyze(raw, opts = {}) {
   const model = normalizeModel(raw);
-  const res = runModel(model, { normalized: true });
-  return { ...res, verdict: verdictFor(res) };
+  const res = runModel(model, { normalized: true, market: opts.market || null, today: opts.today });
+  return { ...res, verdict: verdictFor(res, opts) };
 }
 
 // ── What can be moved ────────────────────────────────────────────────────

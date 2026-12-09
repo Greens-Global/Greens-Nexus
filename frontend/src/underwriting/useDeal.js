@@ -4,10 +4,15 @@
 // because someone else got there first is offered as Keep Mine / Use Theirs,
 // never written over. Undo and Redo walk the changes made since the scenario
 // was opened.
+//
+// The market study (engine/market.js) is the DEAL's, not a scenario's: it is
+// held and saved here by itself, with its own rev and the same Keep Mine /
+// Use Theirs. It is not on the Undo trail - a survey typed in stays typed.
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { analyze, headline } from './engine/analyze';
 import { normalizeModel } from './engine/defaults';
+import { normalizeMarket } from './engine/market';
 import { clone, problemOf } from './lib';
 
 const SAVE_AFTER_MS = 1200;
@@ -23,6 +28,8 @@ export default function useDeal(dealId, { canEdit }) {
   const [error, setError] = useState('');
   const [save, setSave] = useState({ state: 'saved', message: '', theirs: null });
   const [stamp, setStamp] = useState(0);            // bumps on every undo-able change, for the buttons
+  const [market, setMarketState] = useState(null);
+  const [marketSave, setMarketSave] = useState({ state: 'saved', message: '', theirs: null });
 
   const modelRef = useRef(null);
   const revRef = useRef(0);
@@ -36,6 +43,13 @@ export default function useDeal(dealId, { canEdit }) {
   const alive = useRef(true);
   const scenariosRef = useRef([]);
   const saveRef = useRef(save);
+  const marketRef = useRef(null);
+  const marketRev = useRef(0);
+  const marketDirty = useRef(false);
+  const marketSaving = useRef(false);
+  const marketTimer = useRef(null);
+  const marketSaveRef = useRef(marketSave);
+  useEffect(() => { marketSaveRef.current = marketSave; }, [marketSave]);
   useEffect(() => { scenariosRef.current = scenarios; }, [scenarios]);
   useEffect(() => { saveRef.current = save; }, [save]);
 
@@ -51,6 +65,11 @@ export default function useDeal(dealId, { canEdit }) {
       const d = await api.uwDeal(dealId);
       if (!alive.current) return;
       setDeal(d.deal); setScenarios(d.scenarios); setActivity(d.activity || []); setError('');
+      if (!marketDirty.current) {
+        const mk = normalizeMarket(d.market || {});
+        marketRef.current = mk; marketRev.current = d.marketRev || 0;
+        setMarketState(mk); setMarketSave({ state: 'saved', message: '', theirs: null });
+      }
       const want = d.scenarios.find((s) => s.id === keepScenario) || d.scenarios.find((s) => s.id === d.deal.baseScenarioId) || d.scenarios[0];
       if (want) open(want);
     } catch (e) { if (alive.current) setError(problemOf(e, 'Could not open this deal.')); }
@@ -58,10 +77,11 @@ export default function useDeal(dealId, { canEdit }) {
 
   // What the engine makes of the model. Deferred, so typing never waits on it.
   const deferred = useDeferredValue(model);
+  const deferredMarket = useDeferredValue(market);
   const result = useMemo(() => {
     if (!deferred) return null;
-    try { return analyze(deferred); } catch (e) { return { failed: e?.message || 'The model could not be worked out.' }; }
-  }, [deferred]);
+    try { return analyze(deferred, { market: deferredMarket }); } catch (e) { return { failed: e?.message || 'The model could not be worked out.' }; }
+  }, [deferred, deferredMarket]);
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
@@ -69,7 +89,7 @@ export default function useDeal(dealId, { canEdit }) {
     const sid = activeRef.current;
     const m = modelRef.current;
     let results = {};
-    try { results = headline(analyze(m)); } catch { /* a model that cannot run still saves */ }
+    try { results = headline(analyze(m, { market: marketRef.current })); } catch { /* a model that cannot run still saves */ }
     savingRef.current = true; dirtyRef.current = false;
     if (alive.current) setSave((s) => ({ ...s, state: 'saving' }));
     try {
@@ -89,6 +109,57 @@ export default function useDeal(dealId, { canEdit }) {
     if (dirtyRef.current && alive.current) timer.current = setTimeout(flush, 300);
   }, [canEdit]);
 
+  const flushMarket = useCallback(async () => {
+    clearTimeout(marketTimer.current);
+    if (!canEdit || !marketDirty.current || marketSaving.current) return;
+    const mk = marketRef.current;
+    marketSaving.current = true; marketDirty.current = false;
+    if (alive.current) setMarketSave((s) => ({ ...s, state: 'saving' }));
+    try {
+      const out = await api.uwSaveMarket(dealId, { rev: marketRev.current, market: mk });
+      marketRev.current = out.marketRev;
+      if (alive.current) setMarketSave({ state: marketDirty.current ? 'unsaved' : 'saved', message: '', theirs: null });
+    } catch (e) {
+      marketDirty.current = true;
+      if (!alive.current) return;
+      if (e?.status === 409 && e.detail?.current) setMarketSave({ state: 'conflict', message: problemOf(e), theirs: e.detail.current });
+      else setMarketSave({ state: 'error', message: problemOf(e, 'Could not save the market study. Your changes are still here.'), theirs: null });
+      return;
+    } finally { marketSaving.current = false; }
+    if (marketDirty.current && alive.current) marketTimer.current = setTimeout(flushMarket, 300);
+  }, [canEdit, dealId]);
+
+  /** Change the market study: `fn` is handed a copy to alter, or returns a whole new one. */
+  const updateMarket = useCallback((fn) => {
+    const prev = marketRef.current;
+    if (!prev) return;
+    const draft = clone(prev);
+    const next = normalizeMarket(fn(draft) || draft);
+    marketRef.current = next; marketDirty.current = true;
+    setMarketState(next);
+    if (!canEdit) { setMarketSave({ state: 'local', message: '', theirs: null }); return; }
+    setMarketSave((s) => (s.state === 'conflict' ? s : { ...s, state: 'unsaved' }));
+    clearTimeout(marketTimer.current);
+    marketTimer.current = setTimeout(flushMarket, SAVE_AFTER_MS);
+  }, [canEdit, flushMarket]);
+
+  const keepMyMarket = useCallback(() => {
+    const theirs = marketSaveRef.current.theirs;
+    if (theirs) marketRev.current = theirs.marketRev;
+    marketDirty.current = true;
+    setMarketSave({ state: 'unsaved', message: '', theirs: null });
+    setTimeout(flushMarket, 0);
+  }, [flushMarket]);
+  const takeTheirMarket = useCallback(() => {
+    const theirs = marketSaveRef.current.theirs;
+    if (theirs) {
+      const mk = normalizeMarket(theirs.market || {});
+      marketRef.current = mk; marketRev.current = theirs.marketRev || 0; marketDirty.current = false;
+      setMarketState(mk);
+    }
+    setMarketSave({ state: 'saved', message: '', theirs: null });
+  }, []);
+
   useEffect(() => {
     alive.current = true;
     load();
@@ -96,6 +167,7 @@ export default function useDeal(dealId, { canEdit }) {
   }, [load]);
   // Leaving the deal sends what is unsaved.
   useEffect(() => () => { flush(); clearTimeout(timer.current); }, [flush]);
+  useEffect(() => () => { flushMarket(); clearTimeout(marketTimer.current); }, [flushMarket]);
 
   const commit = useCallback((next) => {
     modelRef.current = next; dirtyRef.current = true;
@@ -173,7 +245,7 @@ export default function useDeal(dealId, { canEdit }) {
     await flush();
     const m = normalizeModel(fromModel || modelRef.current);
     let results = {};
-    try { results = headline(analyze(m)); } catch { /* saved without a headline */ }
+    try { results = headline(analyze(m, { market: marketRef.current })); } catch { /* saved without a headline */ }
     const out = await api.uwAddScenario(dealId, { name, model: m, results });
     const sc = { ...out.scenario, model: m };
     setScenarios((list) => [...list, sc]);
@@ -222,6 +294,7 @@ export default function useDeal(dealId, { canEdit }) {
 
   return {
     deal, scenarios: scenarioRows, activity, activeId, model, result, error, save, stamp,
+    market, marketSave, updateMarket, flushMarket, keepMyMarket, takeTheirMarket,
     canUndo: past.current.length > 0, canRedo: future.current.length > 0,
     reload: () => load(activeRef.current), update, replace, undo, redo, flush, keepMine, takeTheirs,
     switchTo, addScenario, saveScenarioMeta, makeBase, removeScenario, patchDeal,

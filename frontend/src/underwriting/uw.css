@@ -7,9 +7,10 @@
 .uw-work { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; }
 /* .viewport is overflow-y: auto but never scrolls itself (the page does), and
    body's overflow-x: hidden makes it a non-scrolling scroll container - either
-   stops position: sticky. The same fix as Settings, only while a deal is open. */
-.viewport:has(.uw-work, .uw-package) { overflow: visible; }
-body:has(.uw-work, .uw-package) { overflow-x: clip; }
+   stops position: sticky, the top header's included once a long page (Returns,
+   Scenarios) has scrolled a screen. The same fix as Settings, only in Underwriting. */
+.viewport:has(.uw-page) { overflow: visible; }
+body:has(.uw-page) { overflow-x: clip; }
 .uw-work, .uw-package { --uw-top: calc(var(--nx-announce-h, 0px) + 64px + 16px); }
 
 /* Two things side by side that fall under one another when there is no room (Scenarios). */

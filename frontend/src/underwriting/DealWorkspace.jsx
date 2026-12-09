@@ -1,10 +1,10 @@
 // One open deal. Its tabs take the module's header (Summary, Income,
-// Expenses, Build, Capital, Returns, Logic, Scenarios, Package); the page is
+// Expenses, Market, Build, Capital, Returns, Logic, Scenarios, Package); the page is
 // the deal's name, the scenario on screen, and two columns - what you change
 // on the left, what it comes to on the right. Every change saves by itself.
 import { useEffect, useMemo } from 'react';
 import {
-  ClipboardList, Copy, FileText, GitBranch, Hammer, Landmark, LineChart, Receipt, Redo2, SlidersHorizontal, Trash2, TrendingUp, Undo2, Layers,
+  ClipboardList, Copy, FileText, GitBranch, Hammer, Landmark, LineChart, MapPin, Receipt, Redo2, SlidersHorizontal, Trash2, TrendingUp, Undo2, Layers,
 } from 'lucide-react';
 import { api } from '../api';
 import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
@@ -19,6 +19,7 @@ import LibraryMenu from './LibraryMenu';
 import SummaryTab from './tabs/SummaryTab';
 import IncomeTab from './tabs/IncomeTab';
 import ExpensesTab from './tabs/ExpensesTab';
+import MarketTab from './tabs/MarketTab';
 import BuildTab from './tabs/BuildTab';
 import CapitalTab from './tabs/CapitalTab';
 import ReturnsTab from './tabs/ReturnsTab';
@@ -32,6 +33,7 @@ const TABS = [
   { key: 'summary', label: 'Summary', Icon: ClipboardList },
   { key: 'income', label: 'Income', Icon: TrendingUp },
   { key: 'expenses', label: 'Expenses', Icon: Receipt },
+  { key: 'market', label: 'Market', Icon: MapPin },
   { key: 'build', label: 'Build', Icon: Hammer },
   { key: 'capital', label: 'Capital', Icon: Landmark },
   { key: 'returns', label: 'Returns', Icon: LineChart },
@@ -39,8 +41,8 @@ const TABS = [
   { key: 'scenarios', label: 'Scenarios', Icon: GitBranch },
   { key: 'package', label: 'Package', Icon: FileText },
 ];
-const WIDE = new Set(['returns', 'scenarios', 'package']);     // tabs that take the whole width
-const VIEWS = { summary: SummaryTab, income: IncomeTab, expenses: ExpensesTab, build: BuildTab, capital: CapitalTab, returns: ReturnsTab, logic: LogicTab, scenarios: ScenariosTab, package: PackageTab };
+const WIDE = new Set(['market', 'returns', 'scenarios', 'package']);     // tabs that take the whole width (Market: a column a size tracked)
+const VIEWS = { summary: SummaryTab, income: IncomeTab, expenses: ExpensesTab, market: MarketTab, build: BuildTab, capital: CapitalTab, returns: ReturnsTab, logic: LogicTab, scenarios: ScenariosTab, package: PackageTab };
 
 function SaveWords({ save, canEdit, onRetry, onKeepMine, onTakeTheirs }) {
   const base = { fontSize: FS.label, color: 'var(--muted)', whiteSpace: 'nowrap' };
@@ -54,14 +56,33 @@ function SaveWords({ save, canEdit, onRetry, onKeepMine, onTakeTheirs }) {
       </span>
     );
   }
+  if (save.state === 'conflict-market') {
+    return (
+      <span style={{ ...base, color: TONE.bad, whiteSpace: 'normal' }} role="alert">
+        The market study was changed somewhere else while you were working.{' '}
+        <button type="button" className="uw-link" onClick={onKeepMine}>Keep Mine</button>{' - '}
+        <button type="button" className="uw-link" onClick={onTakeTheirs}>Use Theirs</button>
+      </span>
+    );
+  }
   if (save.state === 'error') return <span style={{ ...base, color: TONE.bad, whiteSpace: 'normal' }} role="alert">{save.message} <button type="button" className="uw-link" onClick={onRetry}>Try Again</button></span>;
   return <span style={base} aria-live="polite">{{ saved: 'Saved', saving: 'Saving...', unsaved: 'Not saved yet' }[save.state] || ''}</span>;
+}
+
+// The scenario and the market study save apart; the header says one thing for both.
+// A problem with either leads, then whichever is still on its way.
+const RANK = { conflict: 5, error: 4, saving: 3, unsaved: 2, local: 1, saved: 0 };
+function bothSaves(d) {
+  const m = d.marketSave;
+  if ((RANK[m.state] || 0) <= (RANK[d.save.state] || 0)) return { save: d.save, onRetry: d.flush, onKeepMine: d.keepMine, onTakeTheirs: d.takeTheirs };
+  const save = m.state === 'conflict' ? { ...m, theirs: null, state: 'conflict-market' } : m;
+  return { save, onRetry: d.flushMarket, onKeepMine: d.keepMyMarket, onTakeTheirs: d.takeTheirMarket };
 }
 
 export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTab, onClose }) {
   const canEdit = !!me.canEdit;
   const d = useDeal(dealId, { canEdit });
-  const { deal, model, result, save } = d;
+  const { deal, model, result } = d;
   const active = TABS.some((t) => t.key === tab) ? tab : 'summary';
   useTrailCrumbs([{ label: 'Deals', onClick: onClose }]);
 
@@ -74,11 +95,11 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
       e.preventDefault();
       if (e.shiftKey) d.redo(); else d.undo();
     };
-    const onHide = () => { if (document.visibilityState === 'hidden') d.flush(); };
+    const onHide = () => { if (document.visibilityState === 'hidden') { d.flush(); d.flushMarket(); } };
     window.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', onHide);
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onHide); };
-  }, [d.undo, d.redo, d.flush]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d.undo, d.redo, d.flush, d.flushMarket]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = d.scenarios.find((s) => s.isOpen);
   const newScenario = async () => {
@@ -101,9 +122,10 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
 
   const ctx = useMemo(() => ({
     deal, model, result, update: d.update, replace: d.replace, canEdit, me, toastOk, toastErr, onTab,
+    market: d.market, updateMarket: d.updateMarket,
     scenarios: d.scenarios, activity: d.activity, patchDeal: d.patchDeal, addScenario: d.addScenario, switchTo: d.switchTo,
     saveScenarioMeta: d.saveScenarioMeta, makeBase: d.makeBase, removeScenario: d.removeScenario, reload: d.reload,
-  }), [deal, model, result, d.update, d.replace, canEdit, me, toastOk, toastErr, onTab, d.scenarios, d.activity, d.patchDeal, d.addScenario, d.switchTo, d.saveScenarioMeta, d.makeBase, d.removeScenario, d.reload]);
+  }), [deal, model, result, d.update, d.replace, canEdit, me, toastOk, toastErr, onTab, d.market, d.updateMarket, d.scenarios, d.activity, d.patchDeal, d.addScenario, d.switchTo, d.saveScenarioMeta, d.makeBase, d.removeScenario, d.reload]);
 
   if (d.error) {
     return (
@@ -142,7 +164,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
 
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', margin: '2px 0 2px' }}>
         <h1 style={{ fontSize: FS.page, fontWeight: 700, margin: 0, letterSpacing: '-0.02em', color: 'var(--ink)' }}>{deal.name}</h1>
-        <SaveWords save={save} canEdit={canEdit} onRetry={d.flush} onKeepMine={d.keepMine} onTakeTheirs={d.takeTheirs} />
+        <SaveWords {...bothSaves(d)} canEdit={canEdit} />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...HINT, fontSize: FS.body, marginBottom: 14 }}>
         {(kind || where) && <span>{[kind, where].filter(Boolean).join(' - ')} -</span>}

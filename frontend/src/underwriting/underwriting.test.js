@@ -71,13 +71,23 @@ describe('the Library', () => {
   it('keeps each kind of thing and puts it back into another deal', () => {
     const from = expansion();
     const to = acquisition();
-    for (const k of LIBRARY_KINDS) {
+    for (const k of LIBRARY_KINDS.filter((x) => !x.market)) {
       const data = extract(k.key, from, {});
       expect(data, k.key).toBeTruthy();
       expect(describeItem(k.key, data), k.key).toBeTruthy();
       const out = applyItem(k.key, to, JSON.parse(JSON.stringify(data)), 'replace');
       expect(Number.isFinite(analyze(out).metrics.total_cost), k.key).toBe(true);
     }
+  });
+
+  it('a competitor set is the market\'s, never a piece of the model', () => {
+    const kinds = LIBRARY_KINDS.filter((k) => k.market).map((k) => k.key);
+    expect(kinds).toEqual(['comp_set']);
+    expect(extract('comp_set', expansion(), {})).toBeNull();
+    const set = { lines: [{ label: '10x10', sf: 100 }], competitors: [{ name: 'Lock Box Storage', surveys: [{ date: '2026-12-01', rates: { '10x10': 130 } }] }] };
+    expect(describeItem('comp_set', set)).toMatch(/1 competitor/i);
+    const to = acquisition();
+    expect(analyze(applyItem('comp_set', to, set, 'replace')).metrics.total_cost).toBe(analyze(to).metrics.total_cost);
   });
 
   it('a playbook brings the assumptions and leaves what belongs to this deal', () => {

@@ -5,6 +5,7 @@
 // (backend/routers/underwriting.py, uw_library).
 import { normalizeModel, uid, componentType } from './engine/defaults';
 import { clone, plural } from './lib';
+import { describeCompSet } from './engine/market';
 
 export const LIBRARY_KINDS = [
   { key: 'playbook', label: 'Playbooks', one: 'Playbook', hint: 'A whole model to start a deal from - every assumption, rule and formula.' },
@@ -15,6 +16,8 @@ export const LIBRARY_KINDS = [
   { key: 'capital', label: 'Capital Stacks', one: 'Capital Stack', hint: 'The loans, the exit and the split with investors.' },
   { key: 'rules', label: 'Rule Sets', one: 'Rule Set', hint: 'The buy box: what a deal has to clear.' },
   { key: 'logic', label: 'Variables and Metrics', one: 'Logic Set', hint: 'Your own variables and the metrics built from them.' },
+  // A market's piece, not a model's: saved from and brought in on a deal's Market tab (engine/market.js toCompSet / mergeCompetitors).
+  { key: 'comp_set', market: true, label: 'Competitor Sets', one: 'Competitor Set', hint: 'The competitors of a market and their rate surveys, to bring into the next deal there.' },
 ];
 export const libraryKind = (key) => LIBRARY_KINDS.find((k) => k.key === key) || LIBRARY_KINDS[0];
 
@@ -114,6 +117,7 @@ export function describe(kind, data) {
         parts.push(plural((m.criteria || []).length, 'rule'));
         return parts.filter(Boolean).join(' - ');
       }
+      case 'comp_set': return describeCompSet(d);
       case 'unit_mix': {
         const c = d.component || {};
         const units = (c.units || []).reduce((s, u) => s + (Number(u.count) || 0), 0);

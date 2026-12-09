@@ -18,6 +18,7 @@
 // server or a model. Index 0 of every monthly array is the day of closing.
 import { compile } from './expr.js';
 import { normalizeModel, METRICS } from './defaults.js';
+import { marketFigures, NO_MARKET_METRICS } from './market.js';
 import { pmt, irrAnnual, npv, monthlyOf, curveAt, spreadWeights, maxLoanForDscr, sum } from './finance.js';
 import { runWaterfall } from './waterfall.js';
 
@@ -59,9 +60,17 @@ export function runModel(raw, opts = {}) {
   }
 
   // ── Variables a person defined, worked out once in order ──────────────
+  // The deal's market study, when there is one (engine/market.js). It moves
+  // no dollar by itself: it is figures a rule or a formula may read, and
+  // things to check. With no study every market figure is "no figure".
+  const mkt = opts.market ? marketFigures(opts.market, m, { today: opts.today }) : null;
+  const mktMetrics = mkt ? mkt.metrics : NO_MARKET_METRICS;
+
   const scope0 = {
     price: P.price, nrsf_planned: plannedSf, units_planned: plannedUnits, nrsf_existing: existingSf, units_existing: existingUnits,
     hold_years: m.general.holdYears, exit_cap: pc(m.exit.capRatePct),
+    rent_vs_market: mktMetrics.rent_vs_market ?? 0, sf_per_person: mktMetrics.sf_per_person ?? 0, comp_occ: mktMetrics.comp_occ ?? 0,
+    new_supply: mktMetrics.new_supply ?? 0, comp_count: mktMetrics.comp_count ?? 0,
   };
   const varErrors = {};
   for (const v of m.variables) {
@@ -518,7 +527,10 @@ export function runModel(raw, opts = {}) {
     stabilized_value: pc(m.exit.capRatePct) > 0 ? stabilizedNoi / pc(m.exit.capRatePct) : null,
     exit_value: exitValue, debt: peakDebt, nrsf: plannedSf, units: plannedUnits, price: P.price,
     expense_ratio: years[0]?.egi > 0 ? years[0].opex / years[0].egi : null,
+    rent_vs_market: mktMetrics.rent_vs_market, sf_per_person: mktMetrics.sf_per_person, comp_occ: mktMetrics.comp_occ,
+    new_supply: mktMetrics.new_supply,
   };
+  if (mkt) for (const w of mkt.warnings) warn(w.text, w.where);
 
   // Custom metrics read everything above, year figures and the variables.
   const mscope = { ...scope0 };
@@ -548,5 +560,6 @@ export function runModel(raw, opts = {}) {
     exit: { noi: exitNoi, value: exitValue, sellingCosts, payoff: payoff[H], net: saleNet - payoff[H] },
     equity: { contributed, distributed }, waterfall: wf, metrics, custom, lineErrors, varErrors, scope: mscope,
     sizes: { plannedSf, plannedUnits, existingSf, existingUnits },
+    market: mkt,
   };
 }

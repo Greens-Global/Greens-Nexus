@@ -5,7 +5,9 @@ import {
   ResponsiveContainer, ComposedChart, LineChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ReferenceArea,
 } from 'recharts';
 import { FS } from '../lib/typeScale';
-import { HINT, money, monthWords, pct, fmtBy } from './lib';
+import { HINT, day, money, monthWords, pct, fmtBy } from './lib';
+
+const dayOf = (ms) => day(new Date(ms).toISOString());
 
 const AXIS = { fontSize: FS.label, fill: 'var(--muted)' };
 const GRID = 'var(--uw-grid)';
@@ -181,5 +183,31 @@ export function Tornado({ data }) {
       })}
       <div style={{ ...HINT, marginTop: 6 }}>The line in the middle is today's answer, {f(base)}. Each row moves one thing a notch each way and leaves the rest alone.</div>
     </div>
+  );
+}
+
+/** One size's competitor average on each survey day, and our rate as a line across. */
+export function RateHistoryChart({ rows, ours, label }) {
+  const data = rows.map((r) => ({ ...r, t: Date.parse(`${r.date}T12:00:00Z`) }));
+  const values = [...data.flatMap((d) => [d.low, d.high]), ours].filter((v) => v > 0);
+  const lo = Math.min(...values); const hi = Math.max(...values);
+  const pad = Math.max(5, (hi - lo) * 0.15);
+  return (
+    <>
+      <Legend items={[["Competitors' average", SERIES[0]], ours > 0 && ['Ours', SERIES[2]]].filter(Boolean)} />
+      <Frame height={220} empty={data.length > 1 ? null : 'Two surveys on different days are needed to see how it moved.'}>
+        <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} stroke={GRID} />
+          <XAxis dataKey="t" type="number" scale="time" domain={['dataMin', 'dataMax']} tick={AXIS} axisLine={false} tickLine={false} ticks={data.map((d) => d.t)} tickFormatter={(v) => dayOf(v)} minTickGap={36} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} domain={[Math.max(0, Math.floor((lo - pad) / 5) * 5), Math.ceil((hi + pad) / 5) * 5]} tickFormatter={(v) => `$${Math.round(v)}`} />
+          <Tooltip cursor={{ stroke: 'var(--muted)', strokeDasharray: '3 3' }} content={<Tip title={(d) => `${label} - ${dayOf(d.t)}`} rows={(d) => [
+            ['Average', money(d.avg, { cents: true })], d.n > 1 && ['Low to high', `${money(d.low)} - ${money(d.high)}`], ['Competitors', String(d.n)],
+            ours > 0 && ['Ours today', money(ours, { cents: true })],
+          ]} />} />
+          {ours > 0 && <ReferenceLine y={ours} stroke={SERIES[2]} strokeDasharray="5 4" strokeWidth={1.5} />}
+          <Line type="monotone" dataKey="avg" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 3, fill: SERIES[0], strokeWidth: 0 }} isAnimationActive={false} />
+        </ComposedChart>
+      </Frame>
+    </>
   );
 }

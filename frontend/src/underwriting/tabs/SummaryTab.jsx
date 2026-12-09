@@ -6,6 +6,7 @@ import { DEAL_KINDS, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Notes, Num, Pick, Section } from '../ui';
 import { CashChart, PhaseTimeline } from '../charts';
 import { dealRead } from '../read';
+import { AiAction, MemoSheet } from '../ai';
 import { HINT, MONTH_NAMES, TONE, US_STATES, activityWords, money, pct, problemOf, when } from '../lib';
 
 function DealFacts({ deal, canEdit, patchDeal, update, toastOk, toastErr }) {
@@ -57,7 +58,8 @@ function Read({ deal, model, result }) {
   );
 }
 
-export default function SummaryTab({ deal, model, result, update, canEdit, patchDeal, activity, toastOk, toastErr }) {
+export default function SummaryTab({ deal, model, result, update, canEdit, patchDeal, activity, me, toastOk, toastErr }) {
+  const [memo, setMemo] = useState(false);
   const P = model.purchase; const G = model.general; const IP = model.inPlace;
   const k = result.metrics;
   const setP = (key) => (v) => update((m) => { m.purchase[key] = v; });
@@ -135,7 +137,8 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         </div>
       </Section>
 
-      <Section title="Thesis" hint="Why this deal, in a few sentences. It leads the package.">
+      <Section title="Thesis" hint="Why this deal, in a few sentences. It leads the package."
+        actions={<AiAction me={me} label="Draft With AI" off="Drafting the thesis and the questions with AI" onRun={() => setMemo(true)} />}>
         <div style={{ marginTop: 8 }}><Notes value={model.thesis} onChange={(v) => update((m) => { m.thesis = v; })} ariaLabel="Thesis" placeholder="What is the opportunity, what has to go right, and what would make us walk away?" /></div>
       </Section>
 
@@ -148,6 +151,8 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
       <Section title="Deal Details" hint="The name, the place and where it came from. The state sets the property tax starting point.">
         <DealFacts key={`${deal.id}:${deal.rev}`} deal={deal} canEdit={canEdit} patchDeal={patchDeal} update={update} toastOk={toastOk} toastErr={toastErr} />
       </Section>
+
+      {memo && <MemoSheet deal={deal} model={model} result={result} update={update} toastOk={toastOk} onClose={() => setMemo(false)} />}
 
       {activity?.length > 0 && (
         <Section title="Activity">

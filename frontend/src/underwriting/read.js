@@ -4,7 +4,7 @@
 //
 // A sentence is a list of parts: a string, or { b: 'figure' } for a number the
 // eye should land on. `readText` flattens it for the PDF.
-import { count, fmtBy, money, monthWords, mult, pct } from './lib';
+import { count, day, fmtBy, money, monthWords, mult, pct } from './lib';
 
 const NOUNS = { acquisition: 'An acquisition', development: 'A ground-up development', expansion: 'An expansion', conversion: 'A conversion', refinance: 'A hold review' };
 const b = (text) => ({ b: text });
@@ -92,6 +92,53 @@ export function dealRead({ deal, model, result }) {
   if (broker && k.noi_y1 > 0 && Math.abs(broker / k.noi_y1 - 1) >= 0.03) {
     out.push([`The broker's NOI of ${money(broker)} is `, b(`${pct(Math.abs(broker / k.noi_y1 - 1), 0)} ${broker > k.noi_y1 ? 'above' : 'below'} ours`), '.']);
   }
+  // The market, in one sentence, when a study is on file.
+  const mk = marketRead(result.market, { brief: true });
+  if (mk.length) out.push(mk[0]);
+  return out;
+}
+
+const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+const howMany = (n) => (n <= 12 ? NUMBER_WORDS[n] : count(n));
+const aboveBelow = (gap) => (Math.abs(gap) < 0.005 ? 'level with' : `${pct(Math.abs(gap), 0)} ${gap > 0 ? 'above' : 'below'}`);
+
+/**
+ * The market study in sentences (engine/market.js `marketFigures`). `brief`
+ * is the one sentence the deal's own read carries.
+ */
+export function marketRead(f, { brief = false } = {}) {
+  if (!f) return [];
+  const out = [];
+  const n = f.open.length;
+  const comps = `${howMany(n).toLowerCase()} ${n === 1 ? 'competitor' : 'competitors'}`;
+  if (brief) {
+    if (f.rentGap !== null) out.push(['Against the market, street rates here are ', b(aboveBelow(f.rentGap)), ` the average of the ${comps} surveyed${f.supply.perPersonAll !== null ? `, in an area with ${f.supply.perPersonAll.toFixed(1)} sq ft of storage a person once everything planned is open` : ''}.`]);
+    else if (n) out.push([`${howMany(n)} ${n === 1 ? 'competitor is' : 'competitors are'} on file, with no rates yet to compare ours with.`]);
+    return out;
+  }
+  const radius = f.market.area.radiusMiles;
+  if (n) {
+    const first = [b(`${howMany(n)} ${n === 1 ? 'competitor' : 'competitors'}`), ` ${n === 1 ? 'is' : 'are'} on file${radius ? ` within ${count(radius, 1)} ${radius === 1 ? 'mile' : 'miles'}` : ''}`];
+    if (f.supply.openSf > 0) first.push(', ', b(`${count(f.supply.openSf)} sq ft`), ` between ${n === 1 ? 'it' : 'them'}`);
+    if (f.occ !== null) first.push(' and ', b(`${pct(f.occ, 0)} occupied`), ' on average');
+    first.push('.');
+    out.push(first);
+  } else out.push(['No open competitors are on file yet.']);
+  if (f.rentGap !== null) {
+    const widest = f.lines.filter((l) => l.gap !== null).sort((a, z) => Math.abs(z.gap) - Math.abs(a.gap))[0];
+    out.push(['On the sizes surveyed, our street rates run ', b(aboveBelow(f.rentGap)), ' their average', widest && f.lines.filter((l) => l.gap !== null).length > 1 && Math.abs(widest.gap) >= 0.03
+      ? `; the widest gap is the ${widest.label}, ${money(widest.ours)} against ${money(widest.avg)}.` : '.']);
+  } else if (n && f.newest) out.push(['None of the sizes surveyed is matched to a unit type on Income yet, so our rates are not compared.']);
+  const s = f.supply;
+  if (s.perPersonNow !== null) {
+    const line = ['The trade area has ', b(`${s.perPersonNow.toFixed(1)} sq ft`), ' of storage a person today'];
+    if (s.perPersonAll !== null && s.all > s.now) line.push(' and ', b(s.perPersonAll.toFixed(1)), ` with ${[s.comingSf > 0 ? `the ${count(s.comingSf)} sq ft coming nearby` : '', s.ourNew > 0 ? `the ${count(s.ourNew)} this deal adds` : ''].filter(Boolean).join(' and ')}`);
+    line.push('.');
+    out.push(line);
+  } else if (f.coming.length) {
+    out.push([b(`${howMany(f.coming.length)} ${f.coming.length === 1 ? 'project' : 'projects'}`), ` ${f.coming.length === 1 ? 'is' : 'are'} planned or being built nearby${s.comingSf > 0 ? `, ${count(s.comingSf)} sq ft in all` : ''}.`]);
+  }
+  if (f.newest) out.push([`The newest survey is from ${day(f.newest)}${f.age > f.market.area.staleDays ? `, ${count(f.age)} days ago` : ''}.`]);
   return out;
 }
 

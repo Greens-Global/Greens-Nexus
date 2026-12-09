@@ -16,7 +16,8 @@ import {
 import { driverDef, sensitivityGrid, tornado } from '../engine/analyze';
 import { VERDICTS, count, day, fmtBy, money, monthWords, mult, pct, pts, verdictWords } from '../lib';
 import { cashFlowRows, cellText } from './cashflow';
-import { dealRead, readText } from '../read';
+import { dealRead, marketRead, readText } from '../read';
+import { compStatus, latestRate } from '../engine/market';
 
 const row = (cells, o = {}) => ({ cells, total: !!o.total, quiet: !!o.quiet });
 const step = (d, s) => (s === 0 ? 'As Is' : `${s > 0 ? '+' : ''}${s}${d.unit === '%' ? '%' : d.unit === 'pts' ? ' pts' : d.unit === 'mo' ? ' mo' : ' yr'}`);
@@ -126,6 +127,68 @@ function property({ deal, model, result }) {
       });
     }
   }
+  return blocks;
+}
+
+/** The market study: the read, each competitor's newest rates, ours against theirs, and the supply. */
+function market({ result }) {
+  const f = result.market;
+  if (!f || (!f.market.competitors.length && f.market.area.population === null)) return [];
+  const a = f.market.area; const s = f.supply;
+  const blocks = [];
+  const read = readText(marketRead(f));
+  if (read) blocks.push({ type: 'p', text: read });
+  const cols = f.lines.filter((l) => l.n > 0 || l.ours).slice(0, 6);       // what fits across a page
+  const gap = (g) => (g === null ? '-' : Math.abs(g) < 0.005 ? 'Level' : `${pct(Math.abs(g), 0)} ${g > 0 ? 'above' : 'below'}`);
+  if (f.open.length) {
+    blocks.push({ type: 'h', text: 'Competitors' });
+    blocks.push({
+      type: 'table', head: ['Competitor', 'Miles', 'Sq Ft', ...cols.map((l) => l.label), 'Occupied', 'Surveyed'],
+      rows: [
+        ...f.open.slice().sort((x, y) => (x.distanceMiles ?? 1e9) - (y.distanceMiles ?? 1e9)).map((c) => {
+          const occ = c.surveys.find((x) => x.occupancyPct !== null)?.occupancyPct;
+          return row([c.name || '-', c.distanceMiles !== null ? count(c.distanceMiles, 1) : '-', c.nrsf ? count(c.nrsf) : '-',
+            ...cols.map((l) => { const r = latestRate(c, l.id); return r ? money(r.rate) : '-'; }),
+            occ !== undefined && occ !== null ? `${count(occ)}%` : '-', c.surveys[0] ? day(c.surveys[0].date) : '-']);
+        }),
+        row(['Competitor Average', '', s.openSf ? count(s.openSf) : '', ...cols.map((l) => (l.avg ? money(l.avg) : '-')), f.occ !== null ? pct(f.occ, 0) : '-', ''], { total: true }),
+        row(['Ours', '', s.ourExisting ? count(s.ourExisting) : '', ...cols.map((l) => (l.ours ? money(l.ours) : '-')), '', ''], { quiet: true }),
+      ],
+      note: f.lines.length > cols.length ? `${f.lines.length - cols.length} more sizes are tracked on the Market tab.` : '',
+    });
+  }
+  const compared = f.lines.filter((l) => l.avg || l.ours);
+  if (compared.length) {
+    blocks.push({ type: 'h', text: 'Rates Against the Market' });
+    blocks.push({
+      type: 'table', head: ['Size', 'Ours', 'Their Average', 'Low', 'High', 'Surveyed', 'We Are', 'Since the Survey Before'],
+      align: ['left', 'right', 'right', 'right', 'right', 'right', 'left', 'right'],
+      rows: compared.map((l) => row([l.label || '-', l.ours ? money(l.ours) : '-', l.avg ? money(l.avg) : '-', l.low ? money(l.low) : '-', l.high ? money(l.high) : '-',
+        l.n ? `${l.n} of ${f.open.length}` : '-', gap(l.gap), l.change === null ? '-' : `${l.change >= 0 ? '+' : '-'}${pct(Math.abs(l.change), 1)}`])),
+      note: f.rentGap !== null ? `Weighted by our own units, street rates are ${gap(f.rentGap).toLowerCase()}${Math.abs(f.rentGap) < 0.005 ? ' with' : ''} the competitors' average.` : '',
+    });
+  }
+  if (f.coming.length) {
+    blocks.push({ type: 'h', text: 'New Supply' });
+    blocks.push({
+      type: 'table', head: ['Project', 'Status', 'Sq Ft', 'Miles', 'Expected to Open'], align: ['left', 'left', 'right', 'right', 'right'],
+      rows: f.coming.map((c) => row([c.name || '-', compStatus(c.status).label, c.nrsf ? count(c.nrsf) : '-', c.distanceMiles !== null ? count(c.distanceMiles, 1) : '-', c.opensOn ? day(c.opensOn) : '-'])),
+    });
+  }
+  const per = (v) => (v !== null ? ` - ${v.toFixed(1)} a person` : '');
+  const lines = [
+    a.population !== null ? [`Population Within ${count(a.radiusMiles, 1)} Miles`, count(a.population)] : null,
+    a.households !== null ? ['Households', count(a.households)] : null,
+    a.medianIncome !== null ? ['Median Household Income', money(a.medianIncome)] : null,
+    a.growthPct !== null ? ['Population Growth a Year', pts(a.growthPct)] : null,
+    s.now ? ['Storage in the Area Today', `${count(s.now)} sq ft${per(s.perPersonNow)}`] : null,
+    s.comingSf ? ['Coming Nearby', `${count(s.comingSf)} sq ft`] : null,
+    s.ourNew ? ['This Deal Adds', `${count(s.ourNew)} sq ft`] : null,
+    s.all > s.now ? ['With All of It', `${count(s.all)} sq ft${per(s.perPersonAll)}`] : null,
+    a.source ? ['Source', a.source] : null,
+  ].filter(Boolean);
+  if (lines.length) { blocks.push({ type: 'h', text: 'The Trade Area' }); blocks.push({ type: 'lines', rows: lines }); }
+  if (f.market.notes.trim()) blocks.push({ type: 'p', text: f.market.notes.trim() });
   return blocks;
 }
 
@@ -343,7 +406,7 @@ function assumptions({ model }) {
   return blocks;
 }
 
-const BUILDERS = { summary, thesis, property, year1, sources_uses: sourcesUses, build, proforma, debt, returns, sensitivity, assumptions };
+const BUILDERS = { summary, thesis, property, market, year1, sources_uses: sourcesUses, build, proforma, debt, returns, sensitivity, assumptions };
 
 /**
  * { title, subtitle, stamp, sections: [{ key, title, wide, blocks }], disclaimer }

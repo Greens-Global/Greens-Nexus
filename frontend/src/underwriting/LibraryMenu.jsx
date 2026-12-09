@@ -57,7 +57,7 @@ function ItemRow({ it, kind, onUse }) {
   );
 }
 
-function SaveSheet({ kind, data, dealKind, canShare, onClose, toastOk }) {
+export function SaveSheet({ kind, data, dealKind, canShare, onClose, toastOk }) {
   const K = libraryKind(kind);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');

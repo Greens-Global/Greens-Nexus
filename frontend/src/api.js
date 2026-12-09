@@ -4232,3 +4232,11 @@ api.uwLibrary = (kind = '') => req(_uw(`/library${kind ? `?kind=${encodeURICompo
 api.uwAddLibraryItem = (data) => _uwSend('POST', '/library', data);
 api.uwSaveLibraryItem = (id, data) => _uwSend('PUT', `/library/${encodeURIComponent(id)}`, data);
 api.uwDeleteLibraryItem = (id) => req(_uw(`/library/${encodeURIComponent(id)}`), { method: 'DELETE' });
+// The market study (its own rev), competitors Operations already tracks, and the AI helpers (424 until Nexus AI is on).
+api.uwSaveMarket = (dealId, data) => _uwSend('PUT', `/deals/${encodeURIComponent(dealId)}/market`, data);
+api.uwOpsFacilities = () => req(_uw('/ops/facilities'));
+api.uwOpsCompetitors = (facilityId) => req(_uw(`/ops/competitors?facility_id=${encodeURIComponent(facilityId)}`));
+const _uwAi = (path, body) => req(_uw(`/ai/${path}`), { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
+api.uwAiMemo = (facts) => _uwAi('memo', { facts });
+api.uwAiCompetitors = (text) => _uwAi('competitors', { text });
+api.uwAiOffering = (text) => _uwAi('offering', { text });
