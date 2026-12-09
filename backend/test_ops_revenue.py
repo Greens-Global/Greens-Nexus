@@ -145,9 +145,9 @@ def test_letter_rows_and_cubby_sends_notice():
     rows = [C(s) for s in rev.CHANGE_STATUSES]
     # Never a letter for a row Cubby holds differently or that may not have landed.
     assert [c.status for c in rev.letter_rows(rows, False)] == [
-        s for s in rev.CHANGE_STATUSES if s not in ("removed", "mismatch", "unknown")]
+        s for s in rev.CHANGE_STATUSES if s not in ("removed", "withdrawn", "mismatch", "unknown")]
     left = [c.status for c in rev.letter_rows(rows, True)]
-    assert not set(left) & {"removed", "confirmed", "in_file", "pushed", "mismatch", "unknown"}
+    assert not set(left) & {"removed", "withdrawn", "confirmed", "in_file", "pushed", "mismatch", "unknown"}
     assert "pending" in left and "entered" in left
 
 
@@ -1482,42 +1482,132 @@ def test_leave_out_a_row_nothing_was_sent_for(client, monkeypatch, make):
     assert client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "applied"}).status_code == 200
 
 
-def test_leave_out_an_in_file_row_after_a_fresh_read(client, monkeypatch):
+def _filed(client, monkeypatch, ids=None):
     bid, a1, a2 = _ready(client, monkeypatch)
-    assert client.post(f"/facility-ops/revenue/batches/{bid}/import-file", json={}).status_code == 200
-    # Cubby already shows A2's change: recorded as the read says, not left out.
-    client.guard.leases["lease_a2"].update({"rentChangeScheduledDate": "2026-12-01", "rentChangeNewRentAmount": 15000})
+    body = {} if ids is None else {"change_ids": [{"a1": a1, "a2": a2}[i] for i in ids]}
+    assert client.post(f"/facility-ops/revenue/batches/{bid}/import-file", json=body).status_code == 200
+    return bid, a1, a2
+
+
+def _new_batch_for_a1(client):
+    sid = client.post("/facility-ops/revenue/strategies", json={**STRAT, "name": "Ten", "increase_pct": 10}).json()["id"]
+    body = {"facility_id": "fac_t", "strategy_id": sid, "scope": {"type": "tenant", "keys": ["lease_a1"]},
+            "effective_date": "2026-12-01"}
+    return body, client.post("/facility-ops/revenue/preview", json=body).json()
+
+
+def test_leave_out_an_in_file_row_is_withdrawn_and_watched(client, monkeypatch):
+    bid, a1, a2 = _filed(client, monkeypatch, ["a1"])
+    _leftover(client)                                          # a leftover date is not the file's change
     n = len(client.guard.calls)
-    out = _leave(client, bid, a2).json()
-    assert out["result"]["status"] == "confirmed" and client.guard.paths()[n:] == ["leases/search"]
-    # A1: nothing in Cubby (a leftover date counts as none), the rent unchanged - left out.
-    _leftover(client)
-    out = _leave(client, bid, a1).json()
-    assert out["result"]["status"] == "removed"
-    assert out["result"]["message"] == ("Left out - throw away the import file from 10/20/2026 or delete this "
-                                        "tenant's row from it before importing")
-    assert _row(out, a1)["pushDetail"] == out["result"]["message"]
-    # A1 no longer holds the batch; A2 (confirmed, in Cubby) still does.
-    r = client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "canceled"})
-    assert r.status_code == 409 and r.json()["detail"].startswith("1 change is")
+    out = _leave(client, bid, a1, "Tenant is moving out").json()
+    assert client.guard.paths()[n:] == ["leases/search"]       # a FRESH read
+    assert out["result"]["status"] == "withdrawn"
+    assert out["result"]["message"] == (
+        "Left out by ops.manager@greensglobal.com on 10/20/2026 10:00 AM. Cubby showed the rent at $100.00 - not "
+        "the change in the file. Throw away the import file from 10/20/2026 or delete this tenant's row from it - "
+        "Nexus keeps watching this lease until 12/19/2026. Reason: Tenant is moving out")
+    row = _row(out, a1)
+    assert row["statusLabel"] == "Left Out - Watching the File" and row["withdrawnUntil"] == "2026-12-19"
+    au = next(a for a in out["batch"]["audit"] if a["action"] == "left_out")
+    assert au["detail"]["now"] == "withdrawn" and au["detail"]["watchUntil"] == "2026-12-19"
+    assert out["batch"]["count"] == 1                          # out of the batch, like removed
+    # People cannot push, enter, check or leave it out again.
+    for url, code in (("push", 409), ("entered", 409), ("check", 409), ("leave-out", 409), ("not-sent", 409)):
+        assert client.post(f"/facility-ops/revenue/batches/{bid}/changes/{a1}/{url}", json={}).status_code == code, url
+    assert _sends(client) == 0
 
 
-def test_leave_out_an_in_file_row_whose_rent_moved_is_refused(client, monkeypatch):
-    bid, a1, _ = _ready(client, monkeypatch)
-    assert client.post(f"/facility-ops/revenue/batches/{bid}/import-file", json={"change_ids": [a1]}).status_code == 200
+def test_a_withdrawn_row_keeps_its_lease_out_until_the_watch_ends(client, monkeypatch):
+    from routers import ops_revenue as router_mod
+    bid, a1, _ = _filed(client, monkeypatch, ["a1"])
+    assert _leave(client, bid, a1).json()["result"]["status"] == "withdrawn"
+    body, pv = _new_batch_for_a1(client)
+    assert pv["totals"]["eligible"] == 0 and pv["rows"][0]["reasons"] == [
+        "Left out of a Cubby import file on 10/20/2026 - Nexus is watching that file until 12/19/2026"]
+    assert client.post("/facility-ops/revenue/batches", json=body).status_code == 422
+    # Even a race past the preview is refused under the lock.
+    real = router_mod._history
+    monkeypatch.setattr(router_mod, "_history",
+                        lambda db, f, t, fresh=False: real(db, f, t, fresh) if fresh else ({}, {}))
+    r = client.post("/facility-ops/revenue/batches", json=body)
+    assert r.status_code == 409 and "already in another rent change batch" in r.json()["detail"]
+    monkeypatch.setattr(router_mod, "_history", real)
+    # The day after the watch ends, the lease is free.
+    monkeypatch.setattr(router_mod, "_facility_rows", lambda fid: (FAC, {**_raw(), "today": date(2026, 12, 20)}))
+    body["effective_date"] = "2027-01-31"
+    assert client.post("/facility-ops/revenue/preview", json=body).json()["totals"]["eligible"] == 1
+    assert client.post("/facility-ops/revenue/batches", json=body).status_code == 201
+
+
+def test_the_old_file_imported_after_all_is_a_mismatch_with_a_bell(client, monkeypatch):
+    bid, a1, a2 = _filed(client, monkeypatch, ["a1"])
+    assert _leave(client, bid, a1).json()["result"]["status"] == "withdrawn"
+    leases = _cubby_leases()
+    assert _reconcile(leases)["mismatch"] == 0 and _status(a1)[0] == "withdrawn" and _bells(bid) == []
+    leases["lease_a1"].update({"rentChangeScheduledDate": "2026-12-01", "rentChangeNewRentAmount": 10800})
+    assert _reconcile(leases)["mismatch"] == 1
+    st, words, _, seen = _status(a1)
+    assert st == "mismatch" and seen == "2026-12-01" and words == (
+        "The import file was imported after all - Cubby has $108.00 for 12/01/2026, but this tenant was left out.")
+    bells = _bells(bid)
+    assert len(bells) == 1 and "1 rent change at Greens Storage Temecula" in bells[0][2]
+    # A mismatch holds the batch again: no cancel until a person sorts it out.
+    assert client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "canceled"}).status_code == 409
+
+
+def test_the_old_file_in_effect_is_caught_too(client, monkeypatch):
+    bid, a1, _ = _filed(client, monkeypatch, ["a1"])
+    assert _leave(client, bid, a1).json()["result"]["status"] == "withdrawn"
+    leases = _cubby_leases()
+    leases["lease_a1"]["monthlyRentalAmount"] = 10800
+    assert _reconcile(leases, today=date(2026, 12, 2))["mismatch"] == 1
+    assert _status(a1)[1] == ("The import file was imported after all - Cubby has $108.00 now, but this tenant "
+                              "was left out.")
+
+
+def test_the_sync_stops_watching_after_the_watch_end(client, monkeypatch):
+    bid, a1, _ = _filed(client, monkeypatch, ["a1"])
+    assert _leave(client, bid, a1).json()["result"]["status"] == "withdrawn"
+    leases = _cubby_leases()
+    leases["lease_a1"].update({"rentChangeScheduledDate": "2027-01-01", "rentChangeNewRentAmount": 10800})
+    assert _reconcile(leases, today=date(2026, 12, 20))["mismatch"] == 0 and _status(a1)[0] == "withdrawn"
+    assert _reconcile(leases, today=date(2026, 12, 19))["mismatch"] == 1          # the last watched day
+
+
+def test_leave_out_a_file_row_whose_rent_moved_still_works(client, monkeypatch):
+    """Rent changed by hand in Cubby (or the lease is gone): Leave Out never
+    refuses, so the batch can still be canceled or Applied."""
+    bid, a1, a2 = _filed(client, monkeypatch)
     client.guard.leases["lease_a1"]["monthlyRentalAmount"] = 10500
+    del client.guard.leases["lease_a2"]
     out = _leave(client, bid, a1).json()
-    assert out["result"]["status"] == "in_file" and out["result"]["message"].startswith(
-        "Not left out: Cubby shows the rent is $105.00 now, not $100.00 as in the file.")
-    assert _status(a1)[0] == "in_file"
-
-
-def test_leave_out_once_everything_else_is_in_cubby_lets_the_batch_cancel(client, monkeypatch):
-    bid, a1, a2 = _ready(client, monkeypatch)
-    assert client.post(f"/facility-ops/revenue/batches/{bid}/import-file", json={}).status_code == 200
-    assert _leave(client, bid, a1).json()["result"]["status"] == "removed"
-    assert _leave(client, bid, a2).json()["result"]["status"] == "removed"
+    assert out["result"]["status"] == "withdrawn" and "Cubby showed the rent at $105.00" in out["result"]["message"]
+    out = _leave(client, bid, a2).json()
+    assert out["result"]["status"] == "withdrawn"
+    assert "Cubby showed no lease for this tenant at this facility" in out["result"]["message"]
     assert client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "canceled"}).status_code == 200
+
+
+def test_a_batch_with_a_withdrawn_row_can_be_applied(client, monkeypatch):
+    bid, a1, a2 = _filed(client, monkeypatch, ["a1"])
+    client.guard.leases["lease_a1"]["monthlyRentalAmount"] = 10500
+    assert _leave(client, bid, a1).json()["result"]["status"] == "withdrawn"
+    assert _push(client, bid, a2)["result"]["status"] == "confirmed"
+    client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "notified"})
+    done = client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "applied"})
+    assert done.status_code == 200 and done.json()["count"] == 1
+    # No letter and no checklist row for it.
+    exp = client.get(f"/facility-ops/revenue/batches/{bid}/export").json()
+    assert [r[2] for r in exp["rows"]] == ["A2"]
+
+
+def test_leave_out_when_cubby_already_shows_the_file_is_confirmed(client, monkeypatch):
+    bid, a1, a2 = _filed(client, monkeypatch)
+    client.guard.leases["lease_a2"].update({"rentChangeScheduledDate": "2026-12-01", "rentChangeNewRentAmount": 15000})
+    out = _leave(client, bid, a2).json()
+    assert out["result"]["status"] == "confirmed" and _status(a2)[0] == "confirmed"
+    assert "left_out" not in [a["action"] for a in out["batch"]["audit"]]
 
 
 @pytest.mark.parametrize("make, words", [

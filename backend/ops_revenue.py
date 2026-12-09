@@ -45,7 +45,11 @@ STATUSES = ("draft", "approved", "notified", "applied", "canceled")
 # tenant must have had the letter before the new rent can be live.
 # A change row's statuses (ops_revenue_reconcile.py says what each means):
 CHANGE_STATUSES = ("pending", "held", "pushed", "confirmed", "mismatch", "unknown", "in_file", "entered",
-                   "failed", "removed")
+                   "failed", "removed", "withdrawn")
+# Out of the batch: no longer counts toward Applied, a cancel, the letters or
+# the checklist. "withdrawn" = an import-file row left out, whose old file
+# Nexus keeps watching for (ops_revenue_reconcile.WATCH_DAYS).
+OUT = ("removed", "withdrawn")
 # What Nexus counts as in Cubby (the last increase, the checklist's "Entered
 # in Cubby"): typed there by hand, read back from Cubby, or sent and not read
 # back yet (never typed again on top of a push).
@@ -259,7 +263,9 @@ def propose(s: dict, t: dict, asof: date) -> dict:
         reasons.append("Has a balance due")
     if t.get("scheduled"):
         reasons.append("A rent change is already scheduled in Cubby")
-    if t.get("pending"):
+    if t.get("pending") and (t["pending"] or {}).get("reason"):
+        reasons.append(t["pending"]["reason"])
+    elif t.get("pending"):
         reasons.append("A canceled batch still has a change for this tenant in Cubby or in a Cubby import file"
                        if (t["pending"] or {}).get("status") == "canceled" else "Already in an open rent change batch")
     cap = _cap(s, street)
@@ -331,13 +337,14 @@ MERGE_COLUMNS = ["Facility", "Tenant", "Unit", "Unit Type", "Current Rent", "New
 CHANGE_STATUS = {"pending": "Not Yet in Cubby", "held": "Held - Not Sent", "pushed": "Sent to Cubby",
                  "confirmed": "Confirmed in Cubby", "mismatch": "Does Not Match Cubby",
                  "unknown": "Not Sure It Landed", "in_file": "In the Import File",
-                 "entered": "Entered in Cubby", "failed": "Cubby Refused", "removed": "Removed"}
+                 "entered": "Entered in Cubby", "failed": "Cubby Refused", "removed": "Removed",
+                 "withdrawn": "Left Out - Watching the File"}
 
 
 def merge_rows(batch, changes) -> list[list]:
     out = []
     for c in changes:
-        if c.status == "removed":
+        if c.status in OUT:
             continue
         inc = (c.new_cents or 0) - (c.current_cents or 0)
         out.append([
@@ -370,7 +377,7 @@ def letter_rows(changes, cubby_sends_notice: bool | None = None) -> list:
     out) - and, once Cubby mails the notice itself (CUBBY_SENDS_NOTICE), not
     the rows Cubby holds or was handed, so a tenant never gets two notices."""
     sends = CUBBY_SENDS_NOTICE if cubby_sends_notice is None else cubby_sends_notice
-    skip = ("removed", *NO_LETTER, *CUBBY_NOTICE_ROWS) if sends else ("removed", *NO_LETTER)
+    skip = (*OUT, *NO_LETTER, *CUBBY_NOTICE_ROWS) if sends else (*OUT, *NO_LETTER)
     return [c for c in changes if c.status not in skip]
 
 
@@ -390,7 +397,7 @@ def letters_pdf(batch, changes, today: date) -> bytes:
     width, height = letter
     left = inch
     for c in changes:
-        if c.status == "removed" or c.status in NO_LETTER:
+        if c.status in OUT or c.status in NO_LETTER:
             continue
         effective = change_day(c, batch)
         y = height - inch

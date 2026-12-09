@@ -64,19 +64,31 @@ def _history(db: Session, facility_id: str, today: date, fresh: bool = False):
     Applied batch whose day is still ahead, and - whatever the batch's status,
     a canceled one included - a row in Cubby or in an import file
     (rev.IN_CUBBY_OR_FILE) until it is a confirmed change whose day has
-    passed. `fresh`: re-read rows this session already holds (the check
-    under the create lock)."""
+    passed - and a withdrawn row (left out of an import file) until its old
+    file is no longer watched (recon.watch_end). `fresh`: re-read rows this
+    session already holds (the check under the create lock)."""
     C, B = models.OpsRevenueChange, models.OpsRevenueBatch
     last: dict[str, str] = {}
     pending: dict[str, dict] = {}
     q = (db.query(C, B).join(B, B.id == C.batch_id)
          .filter(C.facility_id == facility_id, C.status != "removed",
-                 or_(B.status != "canceled", C.status.in_(rev.IN_CUBBY_OR_FILE))))
+                 or_(B.status != "canceled", C.status.in_((*rev.IN_CUBBY_OR_FILE, "withdrawn")))))
     if fresh:
         q = q.populate_existing()
     today_s = today.isoformat()
+    zone = None
     for c, b in q.all():
         if not c.lease_id:
+            continue
+        if c.status == "withdrawn":
+            zone = zone or recon.facility_zone(db, facility_id)
+            end = recon.watch_end(c, zone)
+            if end is not None and today <= end:
+                made = recon.local_day(c.pushed_at, zone)
+                pending[c.lease_id] = {
+                    "batchId": b.id, "status": b.status, "effective": b.effective_date or "",
+                    "reason": (f"Left out of a Cubby import file on {recon.us(made)} - Nexus is watching that file "
+                               f"until {recon.us(end)}")}
             continue
         eff = rev.change_day(c, b)
         if b.status == "canceled":
@@ -268,7 +280,7 @@ def _audit(db, batch_id, actor, action, change_id="", **detail):
 def _batch_out(db: Session, b, full: bool = False, user: dict | None = None) -> dict:
     changes = (db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id)
                .order_by(models.OpsRevenueChange.unit_name).all())
-    live = [c for c in changes if c.status != "removed"]
+    live = [c for c in changes if c.status not in rev.OUT]
     monthly = sum((c.new_cents or 0) - (c.current_cents or 0) for c in live)
     counts: dict[str, int] = {}
     for c in changes:
@@ -290,12 +302,14 @@ def _batch_out(db: Session, b, full: bool = False, user: dict | None = None) -> 
     out.update(ops_cubby_push.status(db, user))
     out["mayPush"] = ops_cubby_push.may_push(user)
     if full:
+        zone = recon.facility_zone(db, b.facility_id) if any(c.status == "withdrawn" for c in changes) else None
         out["changes"] = [{
             "id": c.id, "leaseId": c.lease_id, "tenant": c.tenant_name, "unit": c.unit_name, "unitType": c.unit_type,
             "moveIn": c.move_in_date, "lastIncrease": c.last_increase_date, "rent": c.current_cents,
             "street": c.street_cents, "newRent": c.new_cents, "increase": (c.new_cents or 0) - (c.current_cents or 0),
             "status": c.status, "cubbyChangeDate": c.cubby_change_date, "cubbyNoticeDate": c.cubby_notice_date,
             "cubbySeenDate": c.cubby_seen_date or "",
+            "withdrawnUntil": _until(c, zone) if c.status == "withdrawn" else "",
             "pushedBy": c.pushed_by, "pushedAt": c.pushed_at, "pushDetail": c.push_detail,
             "checkedAt": c.checked_at or "", "statusLabel": rev.CHANGE_STATUS.get(c.status, c.status),
             "url": cubby._tenant_url(c.customer_id),
@@ -305,6 +319,11 @@ def _batch_out(db: Session, b, full: bool = False, user: dict | None = None) -> 
         out["audit"] = [{"actor": a.actor, "action": a.action, "changeId": a.change_id, "detail": a.detail or {},
                          "at": a.created_at} for a in audit]
     return out
+
+
+def _until(c, zone) -> str:
+    end = recon.watch_end(c, zone)
+    return end.isoformat() if end else ""
 
 
 @router.post("/batches", status_code=201)
@@ -406,7 +425,7 @@ def set_status(bid: str, body: StatusBody, user: dict = Depends(get_current_user
     if b.status not in rev.NEXT[body.status]:
         raise HTTPException(status_code=409, detail=f"A {b.status.title()} batch cannot be marked {body.status.title()}")
     live = [c for c in db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id).all()
-            if c.status != "removed"]
+            if c.status not in rev.OUT]
     if body.status == "approved":
         if not live:
             raise HTTPException(status_code=409, detail="Every tenant was removed from this batch")
@@ -501,6 +520,8 @@ def _why_not_pushable(c) -> str:
         return ""
     if c.status == "removed":
         return "This tenant was removed from the batch"
+    if c.status == "withdrawn":
+        return "This tenant was left out of the batch. Nexus is watching the old import file - it is never sent."
     if c.status == "entered":
         return "This change was entered in Cubby by hand"
     if c.status == "in_file":
@@ -910,6 +931,7 @@ LEAVE_OUT_NEVER = {
     "confirmed": "Cubby holds this change, so it stays in the batch.",
     "entered": "This change was entered in Cubby by hand, so it stays in the batch.",
     "removed": "This tenant is already out of the batch.",
+    "withdrawn": "This tenant is already out of the batch.",
 }
 
 
@@ -920,14 +942,16 @@ def leave_out(bid: str, cid: str, body: LeaveOutBody = LeaveOutBody(), user: dic
     gets stuck (12/09/2026): it can be neither canceled while a row is in
     Cubby or in a file, nor Applied while a row is not in Cubby. A Manager
     and above (may_push); not behind the Push to Cubby switch. A pending,
-    held or failed row (nothing in Cubby from us) goes at once. An in-file
-    row only after a FRESH read of Cubby shows no change to come (a leftover
-    date counts as none) and the rent unchanged - the earlier file must then
-    be thrown away or the row deleted from it; when Cubby already shows a
-    change, the row is recorded as the read says instead. Never a row Nexus
-    sent, Cubby holds or a person entered. The row becomes "removed" (it
-    frees the lease and no longer counts toward Applied), audited
-    "left_out" with who, when and the reason. 200 {"result", "batch"}."""
+    held or failed row (nothing in Cubby from us) becomes "removed" at once
+    (it frees the lease and no longer counts toward Applied). An in-file row
+    is read FRESH from Cubby first: when Cubby already shows the file's
+    amount (scheduled or in effect) it is recorded as the read says;
+    otherwise - whatever else the read shows, so a batch is never stuck - it
+    becomes "withdrawn": out of the batch, but its old file may still be
+    imported, so the sync keeps watching the lease until recon.watch_end and
+    the lease stays out of new batches until then. Never a row Nexus sent,
+    Cubby holds or a person entered. Audited "left_out" with who, when and
+    the reason. 200 {"result", "batch"}."""
     if not ops_cubby_push.may_push(user):
         raise HTTPException(status_code=403, detail=ops_cubby_push.NOT_MANAGER)
     email, reason = user["email"], (body.reason or "").strip()
@@ -940,13 +964,13 @@ def leave_out(bid: str, cid: str, body: LeaveOutBody = LeaveOutBody(), user: dic
         raise HTTPException(status_code=409, detail=LEAVE_OUT_NEVER[c.status])
     zone, today = _zone_today(db, b)
 
-    def _remove(words: str) -> dict:
+    def _remove(words: str, to: str = "removed", **more) -> dict:
         was = c.status
-        c.status, c.push_detail = "removed", words[:500]
-        recon.audit(db, b.id, email, "left_out", change_id=c.id, unit=c.unit_name, was=was, reason=reason,
-                    at=rev.now_iso())
+        c.status, c.push_detail = to, words[:500]
+        recon.audit(db, b.id, email, "left_out", change_id=c.id, unit=c.unit_name, was=was, now=to, reason=reason,
+                    at=rev.now_iso(), **more)
         db.commit()
-        return {"result": _result(c, "removed", words), "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+        return {"result": _result(c, to, words), "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
 
     if c.status in recon.PUSHABLE:
         stamp = rev.now_iso()
@@ -973,22 +997,24 @@ def leave_out(bid: str, cid: str, body: LeaveOutBody = LeaveOutBody(), user: dic
                 "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
     zone, today = _zone_today(db, b)
     lease = live.get(lease_id)
-    if (lease is not None and recon.nothing_scheduled(lease, today)
-            and recon._int(lease.get("monthlyRentalAmount")) == int(c.current_cents or 0)):
-        made = recon.local_day(c.pushed_at, zone)
-        return _remove(f"Left out - throw away the import file from {recon.us(made) if made else 'earlier'} or delete "
-                       f"this tenant's row from it before importing")
-    status, words, seen, notice = recon.read_back(c, lease, recon.row_floor(b, c, today, zone), today, "in_file",
-                                                  zone=zone, letters=recon.letters_date(b))
-    recon.record(c, status, words, seen, notice, rev.now_iso())
-    recon.audit(db, b.id, email, "checked", change_id=c.id, unit=c.unit_name, was="in_file", now=status, detail=words)
-    db.commit()
-    if status == "in_file":
-        rent = recon._int(lease.get("monthlyRentalAmount")) if lease is not None else None
-        words = ("Not left out: " + (
-            f"Cubby shows the rent is {rev.money(rent)} now, not {rev.money(c.current_cents)} as in the file. Check "
-            f"the lease in Cubby." if lease is not None and rent != int(c.current_cents or 0) else words))[:500]
-    return {"result": _result(c, status, words), "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+    stamp = rev.now_iso()
+    if recon.shows_file_amount(c, lease):
+        # The file already landed: what Cubby holds is recorded, nothing left out.
+        status, words, seen, notice = recon.read_back(c, lease, recon.row_floor(b, c, today, zone), today, "in_file",
+                                                      zone=zone, letters=recon.letters_date(b))
+        recon.record(c, status, words, seen, notice, stamp)
+        recon.audit(db, b.id, email, "checked", change_id=c.id, unit=c.unit_name, was="in_file", now=status,
+                    detail=words)
+        db.commit()
+        return {"result": _result(c, status, words), "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+    made, end = recon.local_day(c.pushed_at, zone), recon.watch_end(c, zone)
+    c.checked_at = stamp
+    return _remove(
+        f"Left out by {user.get('name') or email} on {recon.us_time(stamp, zone)}. Cubby showed "
+        f"{recon.what_cubby_showed(lease, today)}. Throw away the import file from "
+        f"{recon.us(made) if made else 'earlier'} or delete this tenant's row from it - Nexus keeps watching this "
+        f"lease until {recon.us(end) if end else 'the file is old'}." + (f" Reason: {reason}" if reason else ""),
+        to="withdrawn", watchUntil=end.isoformat() if end else "")
 
 
 IMPORT_NOT_HERE = "Only the production Nexus makes Cubby import files - a file made here would never be confirmed."

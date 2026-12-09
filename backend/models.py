@@ -7948,7 +7948,8 @@ class OpsRevenueChange(Base):
     # | pushed (sent, read-back not done yet; legacy API rows) | confirmed (Cubby
     # holds what was sent) | mismatch | unknown (no answer: it may have landed)
     # | in_file (in a Tenant rates import file) | entered (typed in Cubby by
-    # hand) | failed (Cubby refused) | removed. ops_revenue_reconcile.py.
+    # hand) | failed (Cubby refused) | removed | withdrawn (an import-file row
+    # left out: the old file is watched for 60 days). ops_revenue_reconcile.py.
     status             = Column(String, default="pending")
     cubby_change_date  = Column(String, default="")           # the dates Cubby scheduled it for
     cubby_notice_date  = Column(String, default="")

@@ -25,7 +25,15 @@ A change row's status (models.OpsRevenueChange.status):
              confirms it once Cubby shows the change.
   entered    a person typed it in Cubby by hand.
   failed     Cubby refused it (a 4xx), in Cubby's words. May be pushed again.
-  removed    taken out of a Draft batch.
+  removed    taken out of a Draft batch, or left out of an Approved or
+             Notified batch before anything reached Cubby (Leave Out).
+  withdrawn  an in_file row left out (Leave Out): out of the batch like
+             removed (no cancel block, not counted for Applied, no letter),
+             but the old file may still be imported - so the sync keeps
+             reading the lease until `watch_end` (the file's day + WATCH_DAYS)
+             and turns it into a mismatch, with the batch's bell, if Cubby
+             ever shows the file's amount. Until then the lease stays out of
+             every new batch.
 
 THE FLOOR: Cubby's date is accepted only when it is never earlier than
 max(the batch's effective date, the facility's today + the strategy's notice
@@ -62,7 +70,7 @@ import ops_revenue as rev
 PUSHABLE = ("pending", "held", "failed")                  # nothing in Cubby from us: may be sent
 SENT = ("pushed", "unknown", "mismatch", "confirmed")     # sent once: never sent again
 CHECKABLE = ("unknown", "mismatch", "pushed", "in_file", "confirmed")
-RECONCILE = ("pushed", "unknown", "in_file", "confirmed")  # what the sync reads back
+RECONCILE = ("pushed", "unknown", "in_file", "confirmed", "withdrawn")  # what the sync reads back
 DONE = ("confirmed", "entered")                           # what an Applied batch needs, every row
 ENTERABLE = ("pending", "held", "failed", "mismatch", "in_file")
 # A canceled batch too: a row of it can still be in Cubby or in a file
@@ -72,6 +80,8 @@ SYNC_BATCHES = ("approved", "notified", "applied", "canceled")
 CONFIRMED_KEEP_DAYS = 7
 # Not Sent waits this long after the send: Cubby may still be finishing it.
 NOT_SENT_WAIT = timedelta(minutes=30)
+# A left-out import-file row (withdrawn): how long its old file is watched.
+WATCH_DAYS = 60
 BELL_TYPE = "ops_revenue_mismatch"
 BELL_ACTION = json.dumps({"view": "operations", "sub": "revenue"})
 # The sync's lease rows were read when its run began. A row sent or read back
@@ -148,6 +158,47 @@ def us_time(stamp: str, zone: str | None) -> str:
         d = d.astimezone(ZoneInfo(cubby.DEFAULT_TZ))
     hour = d.hour % 12 or 12
     return f"{d.month:02d}/{d.day:02d}/{d.year} {hour}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'}"
+
+
+def watch_end(c, zone: str | None) -> date | None:
+    """The last day Nexus watches a withdrawn row's old import file: the day
+    the file was downloaded (pushed_at, on the facility's clock) + WATCH_DAYS."""
+    made = local_day(c.pushed_at, zone) if c.pushed_at else None
+    return made + timedelta(days=WATCH_DAYS) if made else None
+
+
+def shows_file_amount(c, lease: dict | None) -> str:
+    """The date words when Cubby shows this row's file amount scheduled or in
+    effect ("" when it does not): the old import file landed. A leftover date
+    whose amount is not ours does not count."""
+    if lease is None:
+        return ""
+    new = int(c.new_cents or 0)
+    if new == int(c.current_cents or 0):
+        return ""
+    when = ops_cubby_push.day(lease.get("rentChangeScheduledDate"))
+    if when and _int(lease.get("rentChangeNewRentAmount")) == new:
+        return us(when)
+    if _int(lease.get("monthlyRentalAmount")) == new:
+        return "now"
+    return ""
+
+
+def what_cubby_showed(lease: dict | None, today: date) -> str:
+    """What a read of the lease showed, in words, for a withdrawn row's note."""
+    if lease is None:
+        return "no lease for this tenant at this facility"
+    parts = []
+    rent = _int(lease.get("monthlyRentalAmount"))
+    parts.append(f"the rent at {rev.money(rent)}" if rent is not None else "no current rent")
+    when = ops_cubby_push.day(lease.get("rentChangeScheduledDate"))
+    if when and not rev.stale_schedule(lease, today):
+        amt = _int(lease.get("rentChangeNewRentAmount"))
+        parts.append(f"a rent change {f'to {rev.money(amt)} ' if amt is not None else ''}on {us(when)}")
+    out = ops_cubby_push.day(lease.get("moveOutDate"))
+    if out:
+        parts.append(f"a move-out on {us(out)}")
+    return ", ".join(parts) + " - not the change in the file"
 
 
 def letters_date(b) -> date | None:
@@ -412,6 +463,28 @@ def reconcile_facility(db, facility_id: str, leases: dict[str, dict], today: dat
         rows = (db.query(C).filter(C.batch_id == bid, C.facility_id == facility_id, C.status.in_(RECONCILE))
                 .order_by(C.id).with_for_update().populate_existing().all())
         for c in rows:
+            if c.status == "withdrawn":
+                end = watch_end(c, zone)
+                if end is None or today > end:
+                    continue                   # the old file is no longer watched
+                touched = [t for t in (_parse(c.pushed_at), _parse(c.checked_at)) if t is not None]
+                if any(t >= as_of for t in touched):
+                    counts["skipped"] += 1
+                    continue
+                counts["checked"] += 1
+                lease = leases.get(c.lease_id)
+                when = shows_file_amount(c, lease)
+                if not when:
+                    continue
+                words = (f"The import file was imported after all - Cubby has {rev.money(c.new_cents)} "
+                         f"{'now' if when == 'now' else 'for ' + when}, but this tenant was left out.")
+                seen = ops_cubby_push.day((lease or {}).get("rentChangeScheduledDate")) if when != "now" else ""
+                record(c, "mismatch", words, seen, c.cubby_notice_date or "", stamp)
+                audit(db, b.id, "cubby-sync", "mismatch", change_id=c.id, unit=c.unit_name, was="withdrawn",
+                      detail=words)
+                counts["mismatch"] += 1
+                newly.setdefault(b.id, (b, []))[1].append(c)
+                continue
             if c.status == "confirmed":
                 day = rev._d(c.cubby_seen_date or c.cubby_change_date or b.effective_date)
                 if day is not None and day < keep_from:
@@ -443,7 +516,7 @@ def reconcile_facility(db, facility_id: str, leases: dict[str, dict], today: dat
     for b in seen_batches:
         if b.status not in ("approved", "notified"):
             continue
-        live = [x.status for x in db.query(C).filter(C.batch_id == b.id, C.status != "removed").all()]
+        live = [x.status for x in db.query(C).filter(C.batch_id == b.id, C.status.notin_(rev.OUT)).all()]
         if live and all(s in DONE for s in live):
             counts["readyToApply"] += 1
     return counts
