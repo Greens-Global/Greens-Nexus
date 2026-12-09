@@ -135,7 +135,7 @@ export default function NewDealSheet({ me, onClose, onCreated, toastErr }) {
           </div>
         )}
         {me?.ai && !offer && paste === null && (
-          <div style={{ marginTop: 10 }}><button type="button" className="uw-link" onClick={() => setPaste('')}>Fill this in from an offering memorandum...</button></div>
+          <div style={{ marginTop: 10 }}><button type="button" className="uw-link" style={{ fontSize: FS.body }} onClick={() => setPaste('')}>Fill this in from an offering memorandum...</button></div>
         )}
         {me?.ai && paste !== null && (
           <div style={{ marginTop: 10 }}>

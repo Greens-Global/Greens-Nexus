@@ -2499,6 +2499,69 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   attached as received (`waivers` on the row) - Nexus never writes waiver
   wording (several states mandate statutory forms).
 
+## Underwriting module
+
+`frontend/src/underwriting/` (mounted by `views/Underwriting.jsx`) and
+`backend/routers/underwriting.py`; guide `docs/Underwriting.md` (Neil,
+12/08/2026: "the first thing we plan in when we are thinking about
+acquisitions or modifications ... generate an entire package for us to
+review and tinker with"). Finance > Underwriting. Deal analysis for self
+storage, RV and boat storage and every other income a storage property can
+carry, with construction and phase planning.
+
+- **Access is the `underwriting` grant** (Viewer reads and tinkers on screen
+  with nothing saved, Editor saves, Full deletes from the Trash and keeps the
+  shared Library; an Administrator needs no grant; never an outside guest).
+  `lib/moduleCapabilities.js` has the level words.
+- **The engine is the browser's** (`underwriting/engine/`: `run.js` the
+  month-by-month model, `analyze.js` the verdict, `expr.js` the formula
+  parser - never `eval`, `waterfall.js`, `strategies.js`, `starters.js`,
+  `market.js`). The server stores a scenario's `model` and the headline
+  figures worked out at the last save, so Deals and Compare never run a
+  model; it computes nothing. Percents are stored as typed (6.5);
+  `result.metrics.*` percents are ratios. One figure = one row in
+  `defaults.js METRICS`; the rail, the rules, Compare, the package and the
+  formulas all read that list - never a figure worked out in a screen.
+- **Saves carry a rev** (a scenario's, the deal's, the market study's): an
+  older one is a 409 the person settles (Keep Mine / Use Theirs), never an
+  overwrite. A deal goes to the Trash; only Full deletes from there.
+- **The look is the 11/17 rule, hard**: the deal is READ in sentences
+  (`read.js` - the one place the words are written, for the screen and the
+  package), then titled sections over hairlines. No tiles, no pills, no
+  boxed sections, no colored bars. The verdict is a word in its color.
+- **The market study is the DEAL's, not a scenario's** (`uw_deals.market`,
+  its own `market_rev`, `PUT /underwriting/deals/{id}/market`, not on the
+  Undo trail). `engine/market.js marketFigures` is the ONE place its figures
+  are worked out - the tab, the read, the rules, the package and the Excel
+  file read it. It moves no dollar by itself: it adds four figures a rule or
+  formula can read (no study = no figure, and the rule says so) and warnings.
+  Surveys are kept, never overwritten. Bringing competitors in
+  (`mergeCompetitors`) never doubles one up. From Operations reads
+  Operations' own competitor tables read-only under Operations' own rule
+  (`ops_access.reach`) - never a second competitor store there, never a
+  write back.
+- **AI is DORMANT here until Nexus AI is on** (Neil, 12/09/2026: "AI enabled
+  features that are dormant until we connect Claude or other token based AI
+  models"). Three helpers (`underwriting_ai.py`: draft the thesis and
+  questions, read competitors from pasted text, fill a new deal from an
+  offering memorandum) sit behind the ONE switch (`ai_switch.py`): off,
+  `/underwriting/me` says `ai: false`, the screen shows one quiet line
+  (`ai.jsx AiOff`) instead of a button, and each route answers 424. Never an
+  Underwriting switch, key or setting. Every model call goes through
+  `underwriting_ai._complete` - another token-based model is wired there
+  only, and only on Neil's word. A helper returns a DRAFT: the server saves
+  nothing, and nothing reaches the model or the study until a person ticks
+  it. `test_ai_switch.py` and `test_underwriting.py` pin it.
+- **The package is built in the browser** (`package/build.js` sections ->
+  `pdf.js` pdf-lib, `xlsx.js`); a new section is one builder and one
+  `PACKAGE_SECTIONS` row. The Excel file holds values, not formulas.
+- **The Library** (`library.js LIBRARY_KINDS`, the server's `LIBRARY_KINDS`
+  - keep the two in step): pieces of a MODEL are extracted and applied by
+  `extract` / `applyItem`; a kind marked `market` (Competitor Sets) is the
+  study's and goes through `toCompSet` / `mergeCompetitors` instead.
+- Four tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`) need
+  RLS on dev and prod at release.
+
 ## Gotchas
 
 - The shared dev database (Supabase `greens-nexus-dev`) backs the live

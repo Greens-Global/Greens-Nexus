@@ -1,0 +1,258 @@
+# Underwriting
+
+Deal analysis for self storage, RV and boat storage and every other kind of
+income a storage property can carry (a house, an office, retail, a cell tower,
+a billboard, a land lease), with construction and phase planning. It is the
+first place a purchase or a modification is planned: start a deal, and Nexus
+hands back a whole package to review and change.
+
+Neil, 12/08/2026. Finance > Underwriting in the left menu.
+
+It is a screening model for our own decisions. It is not investment advice, an
+appraisal or an offering document, and nothing in it is sent to anyone.
+
+## Who has it
+
+The `underwriting` grant (Settings > People & Access > Roles & Access), from
+Supervisor up. Never an outside guest.
+
+- **Viewer** opens every deal, its scenarios and the Library, changes any
+  number on screen to see what it does (nothing is saved) and downloads the
+  package.
+- **Editor** also starts deals, saves them, adds scenarios, keeps the market
+  study, moves a deal to the Trash and keeps their own Library items.
+- **Full** also deletes a deal forever from the Trash and changes or deletes
+  Library items other people shared.
+- An **Administrator** needs no grant.
+
+## How it is put together
+
+- **A deal** is one property and one decision (Acquisition, Ground-Up
+  Development, Expansion or Modification, Conversion, Refinance or Hold
+  Review) at a stage (Screening, Underwriting, LOI Out, Under Contract,
+  Closed, Passed).
+- **A scenario** is one whole set of inputs for that deal. A deal has a base
+  case and as many others as it needs (40 at most). Each keeps its own model.
+- **The market study** belongs to the deal, not a scenario: the competitors
+  are the same whatever strategy is tried.
+- **The Library** keeps the pieces worth using again.
+
+The engine runs in the browser (`frontend/src/underwriting/engine/`), so a
+change shows its effect as it is typed. The server
+(`backend/routers/underwriting.py`) is the store: it keeps each scenario's
+model and the few headline figures the engine worked out at the last save, so
+the Deals list and Compare never run a model. Every save carries the `rev` it
+was read with; a save against an older one is a conflict the person settles
+(Keep Mine / Use Theirs), never an overwrite. Nothing is deleted by code: a
+deal goes to the Trash, and only a person with Full deletes it from there.
+
+Nothing here calls Intacct, and nothing writes to another module.
+
+## The tabs of a deal
+
+| Tab | What it holds |
+| --- | --- |
+| Summary | The deal in a few sentences, the chart, the purchase, timing, what the seller presented beside our own Year 1, the thesis and the open questions. |
+| Income | The income components (unit mix or leases), lease-up, rent growth, other income. |
+| Expenses | Operating lines (a year, a unit, a square foot or a share of income), the management fee, property tax with reassessment on sale. |
+| Market | Competitors, their rate surveys, new supply and the trade area. See below. |
+| Build | Phases: what each builds, its budget, when it starts (a month, after another phase, or when occupancy reaches a level), how long it takes. |
+| Capital | Loans (acquisition, construction, refinance), the exit, and the equity split with its waterfall. |
+| Returns | Year-by-year cash flow, the price that reaches a target, two-way sensitivity tables, what moves the result most, the waterfall. |
+| Logic | The rules a deal must pass, our own named numbers and our own figures written as formulas. |
+| Scenarios | Scenarios side by side, and ready-made strategies to try in one click. |
+| Package | The whole analysis as a PDF and an Excel file, section by section. |
+
+The results rail beside the input tabs gives the verdict (Pursue / Works at a
+Lower Price / Pass), each rule against its figure, the headline numbers and
+what to check. Market, Returns, Scenarios and Package take the whole width.
+
+### Income components
+
+Self Storage and RV and Boat Storage are unit mixes (count, size, occupied,
+in-place and street rate, the phase that builds them). Residential, Office,
+Retail, Cell Tower, Billboard, Land Lease and Other Income are leases (rent,
+bumps, term, renewal odds, downtime). One deal can carry any mix of them.
+
+### Strategies
+
+Scenarios > Try a Strategy makes a new scenario from the open one: Build
+Everything at Once, Phases Back to Back, Build as It Fills, Start a Year
+Later, Do Not Build, No Debt, Downside Case, Upside Case. Only the ones the
+deal can use are offered.
+
+### Rules, numbers and formulas
+
+A rule is a figure, a comparison and a value ("Levered IRR at least 15%"),
+must-have or nice-to-have. The verdict is every must-have rule passing; when
+one fails, Nexus looks for the highest price at which they all pass. A named
+number ("Rent Bump" = 4) can be used in any formula; a formula
+(`stabilized_noi / total_cost - 0.02`) becomes a figure of its own that a rule
+can test. The formula language is arithmetic, comparisons, `and` / `or` /
+`not`, and `min`, `max`, `abs`, `round`, `floor`, `ceil`, `sqrt`, `pow` and
+`if(test, a, b)` - evaluated by our own parser (`engine/expr.js`), never
+`eval`. A name it does not know is an error shown beside the line, never a
+silent zero.
+
+## The market study and competitor tracking
+
+`engine/market.js` is the ONE place the market figures are worked out
+(`marketFigures`); the tab, the read, the rules, the package and the Excel
+file all read it.
+
+- **Competitors.** Name, operator, address, miles away, rentable square feet,
+  units, year built, website, status (Open, Under Construction, Planned,
+  Closed) and notes.
+- **Rate surveys.** A survey is one competitor's rates on one day, for the
+  sizes the study tracks, with where it came from (Website, Called, Visited,
+  a broker, Operations, pasted text), its occupancy and the special on offer.
+  Surveys are kept, never overwritten: the newest is "the market", the ones
+  before it show how it moved.
+- **Sizes tracked.** Each is compared with the unit type on Income named like
+  it ("10x10 Climate" and "10 X 10 climate" are one size) unless it is tied to
+  one by hand. Sizes From Our Unit Mix adds one for every unit type.
+- **What it works out.** For each size: the competitors' average, low and
+  high, how many were surveyed, ours against the average and the change since
+  the survey before. Overall: our street rates against the market weighted by
+  our own units, the competitors' occupancy, the storage the area has a
+  person today and with everything planned plus what this deal adds, and how
+  old the newest survey is.
+- **Set Our Street Rates** puts the competitors' average (or a percent over or
+  under it) on every matched unit type of the open scenario. It is an ordinary
+  change: Undo brings the old rates back.
+- **The trade area** (radius, population, households, income, growth, the
+  source) is typed from a demographics report. Nexus does not look it up.
+- **What gets flagged** is set per deal: the square feet a person at which the
+  area reads as full (9 unless changed), how far above the market our rates
+  may sit (10%), and when a survey is old (90 days).
+
+The study moves no dollar by itself. It adds four figures a rule or a formula
+can read - Our Rents vs. Competitors (`rent_vs_market`), Storage Sq Ft per
+Person (`sf_per_person`), Competitor Occupancy (`comp_occ`) and New Supply
+Coming (`new_supply`) - and warnings on the rail. With no study a rule on one
+of them says it has no figure.
+
+**Bringing competitors in** never doubles one up: a competitor already on file
+(by name) gets the new surveys.
+
+- **From Operations** reads the competitors Nexus already tracks around our
+  own facilities, with their latest rates, read-only. It follows Operations'
+  own access rule (`ops_access.reach`): someone who could not open a facility
+  in Operations is not offered it here.
+- **From a Saved Set.** Save These to the Library keeps a market's competitors
+  and their surveys as a Competitor Set for the next deal there.
+- **Read From Pasted Text** is an AI helper (below).
+
+The study saves by itself with its own rev (`PUT
+/underwriting/deals/{id}/market`), is not on the Undo trail, and is carried in
+the package (Market and Competitors) and the Excel file (Market, Rate
+Surveys).
+
+## The Library
+
+Playbooks (a whole set of assumptions a new deal starts from; one can be the
+default, for every deal or one kind), unit mixes, other income, expense sets,
+build budgets, capital stacks, rule sets, logic (named numbers and formulas)
+and competitor sets. An item is private until it is shared. Applying one
+either replaces what is there or adds to it, and what belongs to this deal
+(the price, the state, the thesis) is left alone.
+
+## The package
+
+Built in the browser, from the scenario on screen: Summary and Verdict, Thesis
+and Open Questions, Property and Unit Mix, Market and Competitors, Year 1:
+Broker vs. Ours, Sources and Uses, Construction and Phases, Annual Cash Flow,
+Debt, Returns and Waterfall, Sensitivity, Assumptions. Any section can be left
+out. The Excel file adds the cash flow month by month and the rate surveys as
+rows; it holds values, not live formulas.
+
+## AI helpers - dormant until Nexus AI is on
+
+Three helpers are built and switched off:
+
+| Helper | Where | What it does |
+| --- | --- | --- |
+| Draft With AI | Summary > Thesis | Writes a thesis, the risks the figures point at and questions to ask, from the deal's own figures. |
+| Read From Pasted Text | Market > Bring In | Reads competitors and rates out of a pasted rates page or a broker's comp table. |
+| Fill From an Offering Memorandum | New Deal | Reads the name, place, price, unit mix and what the seller presented out of pasted text. |
+
+While AI is off (`/underwriting/me` says `ai: false`) each shows as one quiet
+line - "... is not connected yet. It turns on with Nexus AI." - never a
+button, and each route answers 424. They turn on with the ONE switch every
+Nexus AI feature shares (`ai_switch.py`, the `NEXUS_AI_ENABLED` server setting
+only Neil or Visesh sets). There is no Underwriting switch, key or setting,
+and there must never be one.
+
+When on:
+
+- A helper sends only what the person asked it to read: the deal's figures as
+  plain lines (`facts.js`), or the text they pasted. Text is fenced as data,
+  and what comes back is cleaned and bounded before it is shown.
+- Everything is a DRAFT. Nothing is saved or applied by the server; the person
+  ticks what to keep and it goes in as an ordinary change they can undo.
+- Six requests a minute a person, 60,000 characters of pasted text at most.
+
+Every model call goes through one function, `underwriting_ai._complete`. A
+different token-based model would be wired there and nowhere else - and that
+is Neil's call, not a code change someone makes on their own.
+
+## Releasing it
+
+- Four tables: `uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`.
+  `create_all` makes them with RLS off - enable row level security on each on
+  dev AND prod, then run `get_advisors`.
+- `uw_deals.market` and `uw_deals.market_rev` are in both migration lists in
+  `main.py`.
+- Give the `underwriting` grant to the people who should have it.
+
+## Tests
+
+- `backend/test_underwriting.py` - access, revs, the Trash, the Library, the
+  market save, the Operations bring-in, AI dormant and AI on (the model call
+  faked).
+- `backend/test_ai_switch.py` - `underwriting_ai` is behind the switch.
+- `frontend/src/underwriting/engine/engine.test.js` - the engine.
+- `frontend/src/underwriting/engine/market.test.js` - the market study.
+- `frontend/src/underwriting/underwriting.test.js` - strategies, the Library,
+  the package, the PDF and the workbook.
+- `frontend/src/views/Underwriting.test.jsx` - every screen draws.
+
+## Next major lift: packages received (Neil, 12/09/2026)
+
+Neil: "We should be able to upload packages received and it should strip the
+data and put it into a format that is understandable here. I'd like to use my
+tokens on that and build that into the mcp later." To be designed with Neil
+AFTER this build and gotten right - not started yet.
+
+What it means:
+
+- A package a broker or seller sends (an offering memorandum, a rent roll, a
+  trailing 12-month statement, a unit mix, a comp survey - PDF, Excel, scans)
+  is uploaded to a deal, and what is in it lands in the model in the shape
+  this module already uses: the property and price, the unit mix, in-place
+  and street rates, occupancy, the seller's income and expense lines, taxes,
+  and the competitors with their rates.
+- The reading is paid for with Neil's own Claude tokens, not the Nexus key.
+  Nexus AI stays off (the 10/29/2026 rule is unchanged).
+- Later it is offered through the Nexus MCP connector, so a Claude session
+  can read a package and file it into a deal.
+
+Already in place to build on: `applyOffering` and `mergeCompetitors` in
+`engine/market.js` (they take what was read and put it in the right place,
+and only what was read), the three draft shapes in `underwriting_ai.py`, and
+the rule that everything read is a DRAFT a person checks before it is kept.
+
+To settle with Neil before building: where the tokens come from (a Claude
+session of his own through the connector, as Build Mode's cloud sessions do,
+or a key of his own kept for Underwriting alone), which file types first,
+whether the files themselves are kept (and in which private bucket) or only
+what was read, how a figure is traced back to the page it came from, and who
+may run it.
+
+## Not built yet
+
+- Starting a deal from one of our own facilities (unit mix and rents from
+  Operations).
+- Header search, a record kind and a Quick Actions row for deals.
+- Linking a deal to its property in Asset Management.
+- The market figures in the sensitivity tables.

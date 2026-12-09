@@ -2056,6 +2056,76 @@ export const DOCS = [
     tips: [],
   },
   {
+    id: 'underwriting', name: 'Underwriting', group: 'Modules', icon: 'Calculator', view: 'underwriting',
+    tagline: 'Deal analysis for storage and everything a storage property can earn, with phase planning and a package to review.',
+    where: 'Left menu > Underwriting',
+    access: 'Supervisors and above with the Underwriting grant. Administrators need no grant.',
+    purpose: 'Underwriting is where a purchase, a new build or a change to a property is planned first. Start a deal and it opens as a working model: income, expenses, the market, construction phases, loans and the exit. Every change shows what it does to the return as you type, the deal is checked against our own rules, and the whole analysis downloads as a package.',
+    gains: [
+      'One model for self storage, RV and boat storage, houses, offices, retail, cell towers, billboards and land leases on the same property.',
+      'Phases that start on a month, after another phase, or when the property fills to a level.',
+      'A verdict against our own rules, and the highest price at which the deal still passes.',
+      'Competitors and their rates tracked survey by survey, compared with the rates in the model.',
+      'A Library of playbooks, unit mixes, budgets, capital stacks, rules and competitor sets to start the next deal from.',
+    ],
+    walkthroughs: [
+      {
+        title: 'Start a Deal',
+        steps: [
+          'Open Underwriting and click New.',
+          'Name the deal, type the price and pick the state, the kind of deal and what to start from.',
+          'Click Start Deal. It opens on Summary as a working model with placeholder numbers.',
+          'Replace the numbers on Income, Expenses, Build and Capital with the real ones. The results on the right follow as you type.',
+        ],
+      },
+      {
+        title: 'Track the Competitors',
+        steps: [
+          'Open the deal and click the Market tab.',
+          'Click Add a Competitor, or Bring In to take them from Operations or a saved set.',
+          'Open a competitor and click Record Today\'s Rates each time you survey it. Earlier surveys are kept.',
+          'Read Rates Against the Market. Set Our Street Rates puts the competitors\' average on the matching unit types.',
+        ],
+      },
+      {
+        title: 'Try a Different Strategy',
+        steps: [
+          'Open the deal and click the Scenarios tab.',
+          'Under Try a Strategy, pick one - Build as It Fills, Start a Year Later, No Debt, Downside Case and others.',
+          'It opens as a new scenario. The one you were on is left as it was, and the two are compared side by side.',
+        ],
+      },
+      {
+        title: 'Download the Package',
+        steps: [
+          'Open the deal and click the Package tab.',
+          'Untick any section you do not want.',
+          'Click Download PDF, or Download Excel for the cash flow month by month.',
+        ],
+      },
+    ],
+    features: [
+      { name: 'Deals', desc: 'Every deal with its stage, price and where it stands against the rules. Compare puts deals side by side.' },
+      { name: 'Summary', desc: 'The deal in a few sentences, the purchase, what the seller presented beside our own Year 1, the thesis and the open questions.' },
+      { name: 'Income and Expenses', desc: 'Unit mixes and leases with lease-up and rent growth; operating lines, the management fee and property tax with reassessment on sale.' },
+      { name: 'Market', desc: 'Competitors, their rate surveys over time, what is planned or being built nearby and the trade area. It compares the market with the rates in the model and counts the storage the area has a person.' },
+      { name: 'Build', desc: 'Phases with their budgets, when each starts and how long it takes.' },
+      { name: 'Capital', desc: 'Acquisition, construction and refinance loans, the exit, and the equity split with its waterfall.' },
+      { name: 'Returns', desc: 'Cash flow by year, the price that reaches a target, sensitivity tables and what moves the result most.' },
+      { name: 'Logic', desc: 'The rules a deal must pass, our own named numbers, and our own figures written as formulas.' },
+      { name: 'Scenarios', desc: 'Several versions of the same deal, and ready-made strategies to try.' },
+      { name: 'Package', desc: 'The whole analysis as a PDF and an Excel file.' },
+      { name: 'Library', desc: 'Saved playbooks, unit mixes, other income, expenses, build budgets, capital stacks, rules, logic and competitor sets. One playbook can be the default new deals start from.' },
+      { name: 'AI Helpers', desc: 'Drafting the thesis, reading competitors from pasted text and filling a new deal from an offering memorandum are built and switched off. They turn on with Nexus AI, and each one only ever hands back a draft for a person to check.' },
+    ],
+    tips: [
+      'A Viewer can change any number to see what it does. Nothing a Viewer changes is saved.',
+      'The market study belongs to the deal, so every scenario reads the same competitors.',
+      'A rule can test the market too: Our Rents vs. Competitors, Storage Sq Ft per Person, Competitor Occupancy and New Supply Coming are on Logic.',
+      'It is a screening model for our own decisions, not an appraisal or investment advice.',
+    ],
+  },
+  {
     id: 'people', name: 'People', group: 'Modules', icon: 'Users', view: 'hr',
     tagline: 'HR for the company: employee records, hiring, org chart, time and time off, checklists, analytics, exits and performance.',
     where: 'Left menu > People',
