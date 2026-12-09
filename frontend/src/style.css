@@ -12127,7 +12127,6 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-own-wording-page { padding: 4px 2px 18px; }
 .nx-own-wording-page + .nx-own-wording-page { border-top: 1px solid var(--line); padding-top: 18px; }
 .nx-own-wording-page .ProseMirror { min-height: 120px; }
-
 /* ── Accounting reports: the readability pass (Neil, 12/09/2026: "Build it all
    as one PR together"; plan https://claude.ai/artifact/5mGedf6waD69zV1bdma289) ──
    Looks and layout only - no figure, calculation or permission changes. The
