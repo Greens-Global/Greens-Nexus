@@ -626,6 +626,99 @@ class CardTests(Base):
 
 
 # ── Extra Time claims ─────────────────────────────────────────────────────────
+    def test_the_invoice_accounts_for_every_working_day(self):
+        # Neil, 12/08/2026: "Invoices should mention days off and paid leave etc as applicable and make
+        # it very clear in the accounting of the amount." 21 working days (a holiday on 09/15): 17 worked,
+        # a Vacation day the balance paid, an absence half made up from extra hours, a Personal day, a
+        # 3 h day; Extra Time on the Saturday.
+        VAC, PERS, HOL = "2026-09-09", "2026-09-11", "2026-09-15"
+        for d in WEEKDAYS:
+            if d in (ABSENT, HOL):
+                continue
+            if d in (VAC, PERS):
+                _punch(self.db, CON, d, 8, category="Vacation" if d == VAC else "Personal")
+            else:
+                _punch(self.db, CON, d, 10.5 if d == LONG else 3 if d == SHORT else 9)
+        _punch(self.db, CON, SAT, 5)
+        _claim(self.db, CON, SAT, 300)
+        self.db.add(models.HrCompanyHoliday(id="h1", company_id=CO, date=HOL, name="Founders Day",
+                                            source="manual", type="mandatory"))
+        leave_balances.set_cutover(self.db, "2026-08-01", "test", CO)
+        self.db.commit()
+        leave_balances.set_opening(self.db, CON, 8.0, 0.0, "test")      # one day of Vacation
+        self.db.commit()
+        before = self.card()
+        self.assertEqual(before["totals"]["totalPay"], 54000.0)         # 58,725 - 2.5 x 2,700 + 2,025
+        tc.finalize_timecard(tc.FinalizeIn(email=CON, start=MS, end=ME, allow_exceptions=True), user=HR_USER,
+                             db=self.db)
+        self.db.expire_all()
+        inv = self.db.query(models.ContractorInvoice).filter_by(employee_email=CON).one()
+        self.assertEqual(inv.amount, 54000.0)
+        fee, less, extra = inv.snapshot["lines"]
+        self.assertEqual((fee["description"], fee["amount"]), ("Monthly fee for September 2026", 58725.0))
+        # Each deduction names its days and the rate it was taken at.
+        self.assertEqual((less["description"], less["amount"], less["detail"], less["rate"], less["per"]),
+                         ("Less 2.5 unpaid days", -6750.0, "09/03/2026 (half day), 09/11/2026, 09/17/2026", 2700.0, "day"))
+        self.assertEqual((extra["description"], extra["amount"], extra["detail"], extra["rate"], extra["per"]),
+                         ("Extra Time: 5h 00m approved", 2025.0, "09/05/2026 (5h 00m)", 405.0, "hour"))
+        self.assertEqual(round(sum(ln["amount"] for ln in inv.snapshot["lines"]), 2), inv.amount)
+        # How the month's working days were spent, each with its dates.
+        days = inv.snapshot["days"]
+        self.assertEqual(days["title"], "Days in September 2026")
+        self.assertEqual([(r["label"], r["value"], r["detail"]) for r in days["rows"]], [
+            ("Working days in the month", "21", ""),
+            ("Days worked", "17", ""),
+            ("Paid leave - Vacation", "1", "09/09/2026"),
+            ("Made up from extra hours worked", "0.5", "09/03/2026 (half day)"),
+            ("Days off without pay", "2.5",
+             "09/03/2026 (half day, absent), 09/11/2026 (personal day), 09/17/2026 (under 4 hours worked)"),
+            ("Days paid", "18.5 of 21", ""),
+            ("Company holidays", "1", "09/15/2026 Founders Day - not working days, nothing deducted")])
+        # The counts add up to the working days: worked + paid leave + made up + unpaid.
+        self.assertEqual(17 + 1 + 0.5 + 2.5, 21)
+        from routers import contractor_invoices as ci
+        from pypdf import PdfReader
+        import io
+        text = " ".join(pg.extract_text() for pg in PdfReader(io.BytesIO(ci.render_pdf(inv.snapshot))).pages)
+        for words in ("Days in September 2026", "Paid leave - Vacation", "Made up from extra hours worked",
+                      "Days off without pay", "personal day", "18.5 of 21", "Founders Day", "per day", "per hour",
+                      "09/03/2026 (half day), 09/11/2026, 09/17/2026"):
+            self.assertIn(words, " ".join(text.split()))
+        self.assertNotIn("BILLED", text)                               # no uppercase labels (the 11/17/2026 look)
+        self.assertNotIn("Bank Details", text)                         # no account on file = no empty heading
+        # The words added to the frozen month change nothing the Time Sheet reads back.
+        after = self.card()
+        self.assertEqual(after["totals"]["totalPay"], 54000.0)
+        for b, a in zip(before["fixedDays"], after["fixedDays"]):
+            for k in ("date", "status", "deduct", "credit", "creditHalves", "unpaidHalves", "recoveredHalves", "leaveHalves"):
+                self.assertEqual(a.get(k), b.get(k), (b["date"], k))
+
+    def test_a_month_frozen_before_the_day_kinds_were_kept_gets_no_days_table(self):
+        from routers import contractor_invoices as ci
+        old = {"indiaPolicy": {"reconciliation": {"paidDays": 21, "scheduledDays": 22},
+                               "days": {"2026-09-01": {"credit": "full", "creditHalves": 2}}}}
+        self.assertIsNone(ci.policy_days(old, MS))
+        self.assertIsNone(ci.policy_days({}, MS))
+
+    def test_a_half_day_holiday_is_its_own_row(self):
+        from routers import contractor_invoices as ci
+        frozen = {"indiaPolicy": {"reconciliation": {"paidDays": 2.5}, "days": {
+            "2026-09-01": {"dayKind": "half_holiday", "credit": "full", "creditHalves": 2, "holidayName": "Festival Eve"},
+            "2026-09-02": {"dayKind": "half_holiday", "credit": "half", "creditHalves": 1, "unpaidHalves": 1},
+            "2026-09-03": {"dayKind": "scheduled", "credit": "pending"},
+            "2026-09-04": {"dayKind": "scheduled", "credit": "half", "creditHalves": 1, "unpaidHalves": 1, "workedMin": 300},
+            "2026-09-05": {"dayKind": "weekend", "credit": ""}}}}
+        rows = {r["label"]: (r["value"], r["detail"]) for r in ci.policy_days(frozen, MS)["rows"]}
+        self.assertEqual(rows["Working days in the month"], ("4", ""))
+        self.assertEqual(rows["Days worked"], ("1", ""))                 # the working half of 09/01 and half of 09/04
+        self.assertEqual(rows["Half-day holidays"], ("1", "09/01/2026 Festival Eve, 09/02/2026"))
+        self.assertEqual(rows["Days off without pay"],
+                         ("1", "09/02/2026 (half day, the working half of a half-day holiday), "
+                               "09/04/2026 (half day, under 8 hours worked)"))
+        self.assertEqual(rows["Days not over when the month was finalized"], ("1", "Never deducted"))
+        self.assertEqual(rows["Paid leave"], ("None", ""))
+        self.assertEqual(rows["Days paid"], ("2.5 of 4", ""))
+
 
 class ClaimTests(Base):
     def setUp(self):

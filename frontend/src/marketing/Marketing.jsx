@@ -16,6 +16,8 @@ import { useAdsSummary } from './googleAds/useAds';
 import { useLeadSummary } from './shared/useLeadSummary';
 import { api } from '../api';
 import { PlaceIndexProvider } from '../lib/placeIndex';
+import { MarketingScope, useMyLocationGroups } from './shared/locationScope';
+import { MarketingSync, useMarketingAutoSync } from './shared/marketingSync';
 
 // Ported from the standalone "Marketing Module Nexus" export; inside Nexus
 // this module is one view among many, so tab/date-range/property state lives
@@ -42,6 +44,9 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   const [liveRange, setLiveRange] = useState(() => lastNDays(30, todayISO()));   // real figures
   const [range, setRange] = useState(thisMonth());
   const [property, setProperty] = useState(ALL_PROPERTIES);
+  // A location group picked in the Location filter (Neil, 12/04/2026); '' = none.
+  const [group, setGroup] = useState('');
+  const groups = useMyLocationGroups();
   const [action, setAction] = useState(null);
   const [savedBudgets, setSavedBudgets] = useState(null);   // null = nobody has set one
   // Real Google review figures and Google Ads spend once connected (null
@@ -52,6 +57,10 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
   // Cubby's lead figures for Findings (Sagar's summary, this month so far).
   const leads = useLeadSummary();
   const { canReply: canSaveBudgets } = useGbpPermissions();
+  // Auto sync (12/09/2026): the figures re-read while the module is open, an
+  // overdue Google sync runs on open, and the header's sync icon syncs now.
+  // Syncing Google is the Marketing editor grant's, like Sync Now.
+  const sync = useMarketingAutoSync(canSaveBudgets);
 
   // Budgets saved on the server. Until someone saves one, real figures have
   // no budget; only the sample page falls back to the sample budgets.
@@ -97,6 +106,13 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
 
   const properties = useProperties();
   const isLive = useMemo(() => ({ gbp: !!gbpSummary, ads: !!adsSummary, properties }), [gbpSummary, adsSummary, properties]);
+  // The common filter bar's choices, read by every page and hook
+  // (shared/locationScope.js): the group rides every live request.
+  const scope = useMemo(() => ({
+    shared: true, group, groups, onGroupChange: setGroup,
+    property, properties, onPropertyChange: setProperty,
+    liveRange, onLiveRangeChange: setLiveRange,
+  }), [group, groups, property, properties, liveRange]);
 
   let page;
   if (tab === 'reputation') page = <ReputationPage {...sharedProps} />;
@@ -131,7 +147,7 @@ export default function Marketing({ activeSub, onSubChange } = {}) {
     <>
       <style>{MKTG_STYLES}</style>
       <div className="mktg-root" key={tab}>
-        <PlaceIndexProvider><MarketingLive.Provider value={isLive}>{page}</MarketingLive.Provider></PlaceIndexProvider>
+        <PlaceIndexProvider><MarketingLive.Provider value={isLive}><MarketingScope.Provider value={scope}><MarketingSync.Provider value={sync}>{page}</MarketingSync.Provider></MarketingScope.Provider></MarketingLive.Provider></PlaceIndexProvider>
       </div>
     </>
   );
@@ -191,6 +207,8 @@ const MKTG_STYLES = `
 }
 
 .mktg-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+/* The common filter bar (Neil, 12/04/2026): Location, then the date. */
+.mktg-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 
 /* Phones (Oct 29). The sample pages hold their desktop layout in inline
    styles; these classes only act at phone width, so desktop is untouched.

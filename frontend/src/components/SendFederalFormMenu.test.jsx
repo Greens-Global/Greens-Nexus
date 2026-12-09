@@ -35,10 +35,13 @@ describe('SendFederalFormMenu', () => {
     const toastOk = vi.fn(); const onSent = vi.fn();
     render(<SendFederalFormMenu employee={ANA} toastOk={toastOk} toastErr={vi.fn()} onSent={onSent} />);
     fireEvent.click(screen.getByRole('button', { name: 'Send Federal Form' }));
-    const w4 = await screen.findByRole('menuitem', { name: /Form W-4 \(2026\)/ });
+    // The menu draws the code's own labels first; wait for the status call's
+    // answer (the expired line) before reading which edition is disabled -
+    // on a slow runner the rows were there before it.
+    expect(await screen.findByText(/expired on 05\/31\/2027/)).toBeTruthy();
+    const w4 = screen.getByRole('menuitem', { name: /Form W-4 \(2026\)/ });
     const i9 = screen.getByRole('menuitem', { name: /Form I-9 \(01\/20\/25\)/ });
     expect(i9.disabled).toBe(true);
-    expect(screen.getByText(/expired on 05\/31\/2027/)).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /Direct Deposit Authorization \(v1\)/ }).disabled).toBe(false);
     fireEvent.click(w4);
     await waitFor(() => expect(sendFederalForm).toHaveBeenCalledWith('e1', 'w4'));

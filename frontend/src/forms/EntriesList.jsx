@@ -4,6 +4,7 @@
 // date and person, paged, with one CSV per form. Table key `form-entries`:
 // every column takes a ColumnResizer and keeps each person's widths (house
 // rule). A row opens beside the list (EntryPanel) through `onOpen`.
+// `lead`: what stands first on the filter line (FormsTab's Templates / Entries switch).
 // GET /forms/entries answers {items, total, page, pageSize}; the CSV takes the
 // same date / status / site filters.
 import { useEffect, useMemo, useState } from 'react';
@@ -25,7 +26,7 @@ const EMPTY = { template: '', site: '', status: '', from: '', to: '', person: ''
 
 const linksOf = (e) => [e.linkedTicketId && 'Ticket', e.linkedTaskId && 'Task', e.linkedAssetId && 'Asset'].filter(Boolean).join(', ');
 
-export default function EntriesList({ templates = [], onOpen, selectedId = '', initialTemplate = '', refreshKey = 0 }) {
+export default function EntriesList({ templates = [], onOpen, selectedId = '', initialTemplate = '', refreshKey = 0, lead = null }) {
   const isMobile = useIsMobile();
   const [filters, setFilters] = useState({ ...EMPTY, template: initialTemplate });
   const [page, setPage] = useState(1);
@@ -94,6 +95,7 @@ export default function EntriesList({ templates = [], onOpen, selectedId = '', i
   return (
     <div>
       <div className="nx-dl-tools">
+        {lead}
         <select className="form-input" aria-label="Form" style={{ flex: '1 1 180px' }} value={filters.template} onChange={(e) => setFilter('template', e.target.value)}>
           <option value="">All Forms</option>
           {forms.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

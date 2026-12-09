@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, Pencil, History, Send, MessageSquare } from 'lucide-react'
+import { Search, Pencil, History, Send, MessageSquare, CornerDownRight } from 'lucide-react'
 import { api } from '../../api'
 import AsyncSection, { SkeletonBlocks } from '../../components/AsyncState'
 import { formatDateTime } from '../../lib/datetime'
@@ -9,6 +9,9 @@ import StarRating from '../shared/StarRating'
 import { templateReply, replyVariationCount } from '../reputation/replyTemplates'
 import { C } from '../theme'
 import { announceGbpChange, errorText } from './useGbp'
+import { groupPlaces, useMarketingScope } from '../shared/locationScope'
+import { ALL_PROPERTIES } from '../shared/facilities'
+import { highlightMatches } from '../shared/highlight'
 
 const PAGE = 50
 const REPLY_MAX = 4096   // Google's limit (gbp.REPLY_MAX)
@@ -18,6 +21,14 @@ const btn = {
   border: '1px solid ' + C.gray200, fontSize: 12, fontWeight: 500, color: C.gray600, background: C.white, cursor: 'pointer',
 }
 const primaryBtn = { ...btn, border: 'none', background: C.emerald600, color: C.white }
+// Delete Reply holds to confirm (ui/HoldButton) but stands the size of the
+// buttons beside it; red because it is the one that cannot be undone.
+const holdBtn = {
+  height: 28, padding: '0 10px', borderRadius: 6, fontSize: 12, fontWeight: 500,
+  border: '1px solid ' + C.gray200, color: C.red600, background: C.white,
+}
+// The reply's step in from the review's words (avatar 32 + gap 12 = 44).
+const REPLY_INDENT = 44 + 28
 
 const FILTERS = [
   { key: 'no', label: 'Unreplied', count: 'unreplied' },
@@ -47,9 +58,26 @@ function suggestReply(review, location, variant) {
 
 const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
 
+// The reviewer's Google profile photo (synced as reviewerPhoto), else their
+// initial - also when Google's picture will not load (a removed account).
+// no-referrer: Google's image host may refuse a picture asked for from
+// another site.
+function ReviewerFace({ name, photo }) {
+  const [broken, setBroken] = useState(false)
+  const box = {
+    width: 32, height: 32, borderRadius: '50%', background: C.gray100, color: C.gray600, flexShrink: 0,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600, overflow: 'hidden',
+  }
+  if (photo && !broken) {
+    return <img src={photo} alt="" aria-hidden="true" referrerPolicy="no-referrer" loading="lazy"
+                onError={() => setBroken(true)} style={{ ...box, objectFit: 'cover' }} />
+  }
+  return <div aria-hidden="true" style={box}>{(name || '?').charAt(0).toUpperCase()}</div>
+}
+
 // Keyed on the reply itself (below), so a posted / edited / deleted reply
 // starts the card fresh instead of syncing its form state in an effect.
-function ReviewItem({ review, location, canReply, onChange }) {
+function ReviewItem({ review, location, canReply, onChange, mark = '' }) {
   const [editing, setEditing] = useState(!review.replied)
   const [draft, setDraft] = useState(review.reply || '')
   const [variant, setVariant] = useState(0)
@@ -99,32 +127,32 @@ function ReviewItem({ review, location, canReply, onChange }) {
   return (
     <div style={{ borderTop: '1px solid ' + C.gray100, padding: '14px 0' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        <div aria-hidden="true" style={{
-          width: 32, height: 32, borderRadius: '50%', background: C.gray100, color: C.gray600, flexShrink: 0,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600,
-        }}>
-          {(review.reviewer || '?').charAt(0).toUpperCase()}
-        </div>
+        <ReviewerFace name={review.reviewer} photo={review.reviewerPhoto} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
-            <span style={{ fontWeight: 500, color: C.gray900, fontSize: 13 }}>{review.reviewer || 'Google User'}</span>
+            <span style={{ fontWeight: 500, color: C.gray900, fontSize: 13 }}>{review.reviewer ? highlightMatches(review.reviewer, mark) : 'Google User'}</span>
             <StarRating value={review.rating} size={12} />
             <span style={{ fontSize: 12, fontWeight: 500, color: review.replied ? C.emerald700 : C.amber700 }}>
               {review.replied ? 'Replied' : 'Awaiting Reply'}
             </span>
           </div>
           {review.comment
-            ? <p style={{ fontSize: 13, color: C.gray700, marginBottom: 4, whiteSpace: 'pre-wrap' }}>{review.comment}</p>
+            ? <p style={{ fontSize: 13, color: C.gray700, marginBottom: 4, whiteSpace: 'pre-wrap' }}>{highlightMatches(review.comment, mark)}</p>
             : <p style={{ fontSize: 13, color: C.gray400, fontStyle: 'italic', marginBottom: 4 }}>Rating only - no written review.</p>}
           <p style={{ fontSize: 12, color: C.gray400 }}>{review.location} &middot; {formatDateTime(review.createdAt)}</p>
         </div>
       </div>
 
-      <div style={{ marginTop: 10, marginLeft: 44 }}>
+      {/* The reply sits UNDER the review, indented a step further than the
+          review's words (12/09/2026: "the replies seem to be a part of the
+          review"). Space and the reply arrow only - never a bar beside it. */}
+      <div style={{ marginTop: 14, marginLeft: REPLY_INDENT }}>
         {review.replied && !editing && (
           <>
-            <div style={{ fontSize: 12, fontWeight: 500, color: C.gray500, marginBottom: 4 }}>Response From the Owner</div>
-            <p style={{ fontSize: 13, color: C.gray700, marginBottom: 8, whiteSpace: 'pre-wrap' }}>{review.reply}</p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, color: C.gray500, marginBottom: 4 }}>
+              <CornerDownRight size={13} aria-hidden="true" />Response From the Owner
+            </div>
+            <p style={{ fontSize: 13, color: C.gray700, marginBottom: 8, whiteSpace: 'pre-wrap' }}>{highlightMatches(review.reply, mark)}</p>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: C.gray500 }}>
                 {review.repliedBy
@@ -136,7 +164,7 @@ function ReviewItem({ review, location, canReply, onChange }) {
                 {canReply && (
                   <>
                     <button onClick={() => setEditing(true)} style={btn}><Pencil size={12} />Edit Reply</button>
-                    <HoldButton label="Delete Reply" doneLabel="Deleted" size="sm" holdMs={HOLD_RECORD_MS} disabled={!!busy}
+                    <HoldButton label="Delete Reply" doneLabel="Deleted" size="sm" holdMs={HOLD_RECORD_MS} disabled={!!busy} style={holdBtn}
                                 fallbackMessage="Delete this reply from Google? It cannot be brought back." onConfirm={remove} />
                   </>
                 )}
@@ -201,23 +229,39 @@ function ReviewItem({ review, location, canReply, onChange }) {
   )
 }
 
+const RATINGS = [
+  { key: '', label: 'All Ratings' },
+  ...[5, 4, 3, 2, 1].map((n) => ({ key: String(n), label: `${n} Star${n === 1 ? '' : 's'}` })),
+]
+
+const SORTS = [
+  { key: 'newest', label: 'Newest First' },
+  { key: 'oldest', label: 'Oldest First' },
+  { key: 'highest', label: 'Highest Rating' },
+  { key: 'lowest', label: 'Lowest Rating' },
+]
+
 // Real Google reviews (marketing_reviews, synced from Google) with the
 // Replied / Unreplied split, reply / edit / delete, and the record of who
 // in Nexus did each - Google itself shows every reply as the owner's.
 // The split and the search may be held by the caller (the Reputation word
 // cloud sets them); the search runs on the server, across every review.
-export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats = true, filter: filterProp, onFilterChange, query: queryProp, onQueryChange, locationKey: locationProp, onLocationChange }) {
+export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats = true, filter: filterProp, onFilterChange, query: queryProp, onQueryChange }) {
   const [locations, setLocations] = useState([])
   const [ownFilter, setOwnFilter] = useState('no')
   const [ownQuery, setOwnQuery] = useState('')
-  const [ownLocation, setOwnLocation] = useState('')
   const filter = filterProp ?? ownFilter
   const setFilter = onFilterChange || setOwnFilter
   const query = queryProp ?? ownQuery
   const setQuery = onQueryChange || setOwnQuery
-  const locationKey = locationProp ?? ownLocation
-  const setLocationKey = onLocationChange || setOwnLocation
+  // The Location is the page's common filter bar (a property or a group, Neil 12/04/2026).
+  const { group, groups, property } = useMarketingScope()
+  const facility = property && property !== ALL_PROPERTIES ? property : ''
   const [search, setSearch] = useState(query.trim())
+  // By date or by stars (12/08/2026); the server orders every page.
+  const [sort, setSort] = useState('newest')
+  // Only one number of stars (12/09/2026); '' = every rating. The split's counts follow it.
+  const [rating, setRating] = useState('')
   const [data, setData] = useState({ total: 0, counts: { all: 0, unreplied: 0, replied: 0 }, reviews: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -237,7 +281,7 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     try {
       const [locs, page] = await Promise.all([
         api.getGbpLocations(),
-        api.getGbpReviews({ replied: filter, location: locationKey, q: search, limit: PAGE, offset: 0 }),
+        api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: 0, group, facility, sort, rating }),
       ])
       if (mine !== seq.current) return   // a newer filter or search is on its way
       setLocations(locs || [])
@@ -247,14 +291,14 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
     } finally {
       if (mine === seq.current) setLoading(false)
     }
-  }, [filter, locationKey, search])
+  }, [filter, facility, search, group, sort, rating])
 
   useEffect(() => { load() }, [load, reloadKey])
 
   async function loadMore() {
     setLoadingMore(true)
     try {
-      const page = await api.getGbpReviews({ replied: filter, location: locationKey, q: search, limit: PAGE, offset: data.reviews.length })
+      const page = await api.getGbpReviews({ replied: filter, q: search, limit: PAGE, offset: data.reviews.length, group, facility, sort, rating })
       setData((d) => ({ ...page, reviews: [...d.reviews, ...page.reviews] }))
     } catch (e) {
       setError(errorText(e))
@@ -279,7 +323,11 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
   }
 
   const locationById = useMemo(() => Object.fromEntries(locations.map((l) => [l.id, l])), [locations])
-  const scope = locationKey ? locations.filter((l) => l.key === locationKey) : locations
+  const inGroup = groupPlaces(groups, group)
+  const scope = locations.filter((l) => {
+    const place = l.facility || l.name
+    return (!facility || place === facility) && (!inGroup || inGroup.includes(place))
+  })
   const totalReviews = scope.reduce((a, l) => a + (l.reviewCount || 0), 0)
   const avgRating = totalReviews ? scope.reduce((a, l) => a + (l.avgRating || 0) * (l.reviewCount || 0), 0) / totalReviews : 0
 
@@ -315,10 +363,13 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
             })}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <select value={locationKey} onChange={(e) => setLocationKey(e.target.value)} aria-label="Location"
-                    style={{ ...btn, paddingRight: 28 }}>
-              <option value="">All Locations</option>
-              {locations.map((l) => <option key={l.key} value={l.key}>{l.name || l.title}</option>)}
+            <select value={rating} onChange={(e) => setRating(e.target.value)} aria-label="Filter by rating"
+                    style={{ ...btn, cursor: 'pointer', fontSize: 12, color: C.gray700 }}>
+              {RATINGS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select>
+            <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort reviews"
+                    style={{ ...btn, cursor: 'pointer', fontSize: 12, color: C.gray700 }}>
+              {SORTS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
             <label style={{ ...btn, cursor: 'text' }}>
               <Search size={12} />
@@ -349,7 +400,7 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
         >
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {shown.map((r) => (
-              <ReviewItem key={`${r.id}:${r.replied}:${r.reply}`} review={r} location={locationById[r.locationId]} canReply={canReply} onChange={replaceReview} />
+              <ReviewItem key={`${r.id}:${r.replied}:${r.reply}`} review={r} location={locationById[r.locationId]} canReply={canReply} onChange={replaceReview} mark={search} />
             ))}
           </div>
           {data.reviews.length < data.total && (

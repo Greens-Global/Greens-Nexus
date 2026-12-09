@@ -745,6 +745,12 @@ async def reminders_loop():
             await asyncio.to_thread(hiring_stalled.run_daily)
         except Exception as e:
             print(f"[reminders] hiring steps waiting loop error: {e}")
+        # Open "Decide on" tasks follow whoever makes the final call now (hiring_decision.follow).
+        try:
+            import hiring_decision
+            await asyncio.to_thread(hiring_decision.run_daily)
+        except Exception as e:
+            print(f"[reminders] hiring decider loop error: {e}")
         # Recurring property maintenance: 15-day reminders, and a ticket for
         # any service that came due with none opened (maintenance_services.py).
         try:

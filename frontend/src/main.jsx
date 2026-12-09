@@ -42,6 +42,7 @@ import { installErrorReporter } from './lib/errorReporter'
 import { registerServiceWorker } from './lib/pwa'
 import { BFF_MODE, bffBootstrap } from './bffAuth'
 import { showPreviewMark, autoPreviewSignIn } from './lib/previewSignIn'
+import { warmStart } from './lib/warmStart'
 
 installErrorReporter();   // uncaught errors -> /client-errors -> audit trail
 // Let api.js drive the TanStack Query cache (invalidate after writes, clear on
@@ -184,6 +185,9 @@ if (BFF_MODE && !isPublicPath) {
       // A Build Mode preview opened from a pin goes straight to the dev site's
       // sign-in (once a minute at most - a failed round lands on the sign-in screen).
       if (!authed && autoPreviewSignIn()) return;
+      // Signed in: the role and the groups start now, beside the policy check
+      // the app opens on, instead of after it (lib/warmStart.js).
+      if (authed) warmStart();
       authed ? renderApp() : renderLanding();
       if (authed) showPreviewMark();
     });

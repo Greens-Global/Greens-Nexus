@@ -5,7 +5,7 @@
 // finished ones (one at a time or Share All Ready) and closes it. Reminders
 // go out by themselves.
 import { useCallback, useEffect, useState } from 'react';
-import { ClipboardCheck, Plus, Send, Scale } from 'lucide-react';
+import { Plus, Send, Scale } from 'lucide-react';
 import { api } from '../api';
 import { Modal, DateField } from '../tasks/components';
 import { StatusLabel } from '../components/StatusLabel';
@@ -15,7 +15,7 @@ import { useIsMobile } from '../lib/useIsMobile';
 import { ReviewModal, ReviewStage } from './Reviews';
 import CalibrationModal from './Calibration';
 import { ProgressBar } from './Goals';
-import { RATINGS, card, cardHead, HD, LBL, muted, TAP } from './lib';
+import { RATINGS, cardHead, LBL, muted, TAP, section, sectionHD } from './lib';
 
 const CYCLE_STATUS = { draft: { label: 'Draft', color: '#64748b' }, active: { label: 'Open', color: '#2563eb' }, closed: { label: 'Closed', color: '#16a34a' } };
 const field = { display: 'grid', gap: 5, minWidth: 0 };
@@ -210,22 +210,21 @@ export default function ReviewCycles({ company, companies, toastOk, toastErr }) 
   }, [company]);
   useEffect(() => { load(); }, [load]);
   return (
-    <section style={card} aria-label="Review Cycles">
+    <section style={section} aria-label="Review Cycles">
       <div style={cardHead}>
-        <span className="wkc-chip"><ClipboardCheck size={14} /></span>
-        <span style={HD}>Review Cycles</span>
+        <span style={sectionHD}>Review Cycles</span>
         <button type="button" className="secondary-btn" onClick={() => setForm(true)} disabled={!company}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', minHeight: 36 }}><Plus size={14} /> New Review Cycle</button>
       </div>
       {err ? <ErrorBanner message={err} onRetry={load} /> : cycles === null ? <SkeletonBlocks count={2} height={52} /> : !cycles.length
         ? <div style={muted}>No reviews yet. Start one with a name and a due date - everyone who belongs in it is added.</div> : (
-          <div style={{ display: 'grid', gap: 8 }}>
-            {cycles.map(c => {
+          <div style={{ display: 'grid' }}>
+            {cycles.map((c, i) => {
               const total = c.counts?.total || 0;
               return (
                 <button key={c.id} type="button" onClick={() => setOpen(c.id)}
                   style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '6px 12px', alignItems: 'center', width: '100%', textAlign: 'left',
-                    padding: '11px 12px', minHeight: 44, border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', cursor: 'pointer', fontFamily: 'inherit', color: 'var(--ink)' }}>
+                    padding: '11px 0', minHeight: 44, border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', borderRadius: 0, background: 'none', cursor: 'pointer', fontFamily: 'inherit', color: 'var(--ink)' }}>
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{c.name}</span>
                     <span style={{ display: 'block', ...muted, fontSize: 12 }}>

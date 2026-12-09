@@ -26,6 +26,7 @@ assigning someone from another company is refused, and so is moving a role
 into a company while any member belongs elsewhere.
 """
 import json
+import re
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy import func, or_
@@ -114,13 +115,16 @@ def _ser_hiring_docs(db: Session, rows: list) -> list:
     ids = {x for r in rows if isinstance(r, dict) for x in (r.get("templateId"), r.get("replaces")) if x}
     names = {t.id: t.name for t in db.query(DocTemplate).filter(DocTemplate.id.in_(ids))} if ids else {}
     return [{"templateId": r.get("templateId", ""), "templateName": names.get(r.get("templateId", ""), "A template that no longer exists"),
-             "replaces": r.get("replaces", "") or "", "replacesName": names.get(r.get("replaces", ""), "") if r.get("replaces") else ""}
+             "replaces": r.get("replaces", "") or "", "replacesName": names.get(r.get("replaces", ""), "") if r.get("replaces") else "",
+             "country": r.get("country", "") or "", "region": r.get("region", "") or ""}
             for r in rows if isinstance(r, dict) and r.get("templateId")]
 
 
 def _clean_hiring_docs(db: Session, rows) -> list:
     """A role's own hiring documents (Neil, Oct 22): each a Documents template
-    that exists, once, optionally replacing one of a packet's documents."""
+    that exists, once, optionally replacing one of a packet's documents - and
+    optionally kept for one place (12/08/2026): a country (ISO code), and
+    inside it a state. No country = every hire of the role."""
     from models import DocTemplate
     out, seen = [], set()
     for r in rows or []:
@@ -134,8 +138,14 @@ def _clean_hiring_docs(db: Session, rows) -> list:
                 raise HTTPException(status_code=400, detail="A role document points at a template that no longer exists - pick it again.")
         if rep == tid:
             rep = ""
+        country = str(r.get("country") or "").strip().upper()
+        region = str(r.get("region") or "").strip().upper()
+        if country and not re.fullmatch(r"[A-Z]{2}", country):
+            raise HTTPException(status_code=400, detail="Pick the country a role document is for from the list.")
+        if region and (not country or not re.fullmatch(r"[A-Z]{2,3}", region)):
+            raise HTTPException(status_code=400, detail="A state goes with a country - pick the country first.")
         seen.add(tid)
-        out.append({"templateId": tid, "replaces": rep})
+        out.append({"templateId": tid, "replaces": rep, "country": country, "region": region})
     return out[:20]
 
 
@@ -363,12 +373,15 @@ def _ser_offer_docs(db: Session, rows: list) -> list:
 
 
 def _clean_offer_docs(db: Session, rows) -> list:
-    """An ordered list a screen sent: the job description once, each other
-    document an active Documents template, once - ten at most."""
+    """An ordered list a screen sent: the job description once (or a `no_jd`
+    row when the role took it off - 12/06/2026), each other document an
+    active Documents template, once - ten at most."""
     from models import DocTemplate
     out, seen = [], set()
-    for r in rows or []:
-        if not isinstance(r, dict):
+    rows = [r for r in (rows or []) if isinstance(r, dict)]
+    off = not any(r.get("kind") == "jd" for r in rows) and any(r.get("kind") == "no_jd" for r in rows)
+    for r in rows:
+        if r.get("kind") == "no_jd":
             continue
         if r.get("kind") == "jd":
             if "jd" not in seen:
@@ -383,6 +396,8 @@ def _clean_offer_docs(db: Session, rows) -> list:
             raise HTTPException(400, "A document sent with the offer is archived or gone - pick it again.")
         seen.add(tid)
         out.append({"kind": "doc", "templateId": tid})
+    if off:
+        return [{"kind": "no_jd"}] + out[:10]
     if "jd" not in seen:
         out.insert(0, {"kind": "jd"})
     return out[:11]
@@ -401,14 +416,14 @@ def _ser_jd_template(db: Session, tid: str) -> dict:
 
 
 def _clean_jd_template(db: Session, tid: str) -> str:
-    """A Job Description template from Documents, or '' to unlink."""
+    """A Documents template - any category (Pranshu, 12/06/2026) - or '' to unlink."""
     tid = (tid or "").strip()
     if not tid:
         return ""
     from models import DocTemplate
     t = db.query(DocTemplate).filter(DocTemplate.id == tid).first()
-    if t is None or (t.category or "") != "job_description" or (t.status or "") != "active":
-        raise HTTPException(400, "Pick a Job Description from Documents > Templates (category Job Description).")
+    if t is None or (t.status or "") != "active":
+        raise HTTPException(400, "That template is archived or gone - pick another from Documents > Templates.")
     return t.id
 
 

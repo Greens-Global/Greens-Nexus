@@ -33,6 +33,7 @@ import PersonSearchSelect from './PersonSearchSelect';
 import { Modal, DateField, ChipMultiSelect } from '../tasks/components';
 import { COUNTRIES, countryName } from '../lib/countries';
 import ProgressTrack from '../ui/ProgressTrack';
+import { SummaryLine, plural } from '../people/SummaryLine';
 
 // Work OS tokens (style.css --wk-*), so the light themes and dark mode come
 // for free. Status colors carry meaning only: red = late, orange = due soon,
@@ -737,21 +738,6 @@ export function ChecklistChip({ p, onClick, compact = false }) {
 
 // --- People > Checklists (the board) -----------------------------------------
 
-function BoardTile({ Icon, chip, label, value, sub, active, onClick }) {
-  return (
-    <button type="button" className="nx-stat" onClick={onClick} aria-pressed={active}
-      style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', cursor: 'pointer', textAlign: 'left', fontFamily: FONT,
-        borderColor: active ? 'var(--wk-brand)' : 'var(--wk-line2)', boxShadow: active ? '0 0 0 3px var(--wk-brand-tint)' : 'var(--wk-shadow)' }}>
-      <span className={`dk-chip ${chip} nx-stat-icon`}><Icon /></span>
-      <span className="nx-stat-body" style={{ display: 'grid', gap: 1, minWidth: 0 }}>
-        <span className="nx-stat-value" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.1, color: 'var(--wk-ink)', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-ink)' }}>{label}</span>
-        {sub && <span className="nx-stat-sub" style={{ fontSize: 12, color: 'var(--wk-dim)' }}>{sub}</span>}
-      </span>
-    </button>
-  );
-}
-
 function anchorPhrase(r) {
   const d = daysFromToday(r.anchorDate);
   if (!r.anchorDate) return r.kind === 'onboarding' ? 'No start date yet' : 'No date';
@@ -793,14 +779,16 @@ export function ChecklistBoard({ entities = [], onOpen }) {
 
   return (
     <div style={{ fontFamily: FONT }}>
-      <div className="nx-stat-strip" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <BoardTile Icon={UserPlus} chip="dk-chip--green" label="Onboarding" value={count('onboarding')} sub="people joining" active={kind === 'onboarding'} onClick={() => pickKind('onboarding')} />
-        <BoardTile Icon={TrendingUp} chip="dk-chip--blue" label="Promotion" value={count('promotion')} sub="people moving up" active={kind === 'promotion'} onClick={() => pickKind('promotion')} />
-        <BoardTile Icon={UserMinus} chip="dk-chip--orange" label="Offboarding" value={count('offboarding')} sub="people leaving" active={kind === 'offboarding'} onClick={() => pickKind('offboarding')} />
-        <BoardTile Icon={PauseCircle} chip="dk-chip--purple" label="On Leave" value={count('inactive')} sub="leave or suspension" active={kind === 'inactive'} onClick={() => pickKind('inactive')} />
-        <BoardTile Icon={AlertTriangle} chip="dk-chip--red" label="Steps Overdue" value={overdue} sub={overdue ? 'across everyone' : 'nothing late'} active={focus === 'overdue'} onClick={() => pickFocus('overdue')} />
-        <BoardTile Icon={UserCog} chip="dk-chip--brand" label="Waiting On You" value={mine} sub={unassigned ? `${unassigned} unassigned` : 'your steps'} active={focus === 'mine'} onClick={() => pickFocus('mine')} />
-      </div>
+      {/* The counts as one sentence (12/09/2026, the 11/17 rule - six boxed
+          tiles before): each phrase filters the list, the one in force pressed. */}
+      <SummaryLine label="Checklist counts" style={{ marginBottom: 14 }} parts={[
+        { key: 'onboarding', words: `${count('onboarding')} onboarding`, title: 'People joining', pressed: kind === 'onboarding', onClick: () => pickKind('onboarding') },
+        { key: 'promotion', words: `${count('promotion')} ${plural(count('promotion'), 'promotion', 'promotions')}`, title: 'People moving up', pressed: kind === 'promotion', onClick: () => pickKind('promotion') },
+        { key: 'offboarding', words: `${count('offboarding')} offboarding`, title: 'People leaving', pressed: kind === 'offboarding', onClick: () => pickKind('offboarding') },
+        { key: 'inactive', words: `${count('inactive')} on leave`, title: 'Leave or suspension', pressed: kind === 'inactive', onClick: () => pickKind('inactive') },
+        { key: 'overdue', words: `${overdue} ${plural(overdue, 'step', 'steps')} overdue`, title: overdue ? 'Across everyone' : 'Nothing late', tone: overdue ? 'bad' : undefined, pressed: focus === 'overdue', onClick: () => pickFocus('overdue') },
+        { key: 'mine', words: `${mine} waiting on you`, title: unassigned ? `Your steps - ${unassigned} unassigned` : 'Your steps', pressed: focus === 'mine', onClick: () => pickFocus('mine') },
+      ]} />
 
       <section style={{ ...card, overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '12px 16px', borderBottom: '1px solid var(--wk-line2)' }}>

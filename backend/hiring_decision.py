@@ -108,14 +108,10 @@ def enter(db: Session, cand: models.HrCandidate, by: str, note: str = "") -> Opt
     from routers.tasks import _next_code
     name = f"{cand.first_name} {cand.last_name}".strip()
     role = cand.role_title or cand.department or "the role"
-    head_name = _name(db, head) if head else "the department head"
     task = models.Task(
         id=str(uuid.uuid4()), code=_next_code(db), company_id=cand.company or "",
         title=f"Decide on {name} - {role}",
-        description=(f"The interview with {name} for {role} is over. Do you want to hire them? Answer with a comment "
-                     f"that starts with Yes or No, then say why - for example \"Yes - strong on Intacct\". "
-                     f"Everyone who interviewed them answers. {head_name} makes the final call: their Yes or No "
-                     f"decides, and HR takes it from there. Your comments go onto the candidate's notes in Hiring."),
+        description=_describe(db, cand, head),
         type="task", status="not_started", priority="high", position=datetime.now().timestamp(),
         assignee_email="", assignee_emails=[], owner_email=(by or "").lower(), follower_emails=[],
         liked_by_emails=[], access_level="restricted", project_id="", project_ids=[], section_id="", team_id="",
@@ -139,6 +135,86 @@ def enter(db: Session, cand: models.HrCandidate, by: str, note: str = "") -> Opt
 def _name(db: Session, email: str) -> str:
     p = _person(db, email)
     return (f"{p.first_name or ''} {p.last_name or ''}".strip() or email) if p else email
+
+
+def _describe(db: Session, cand: models.HrCandidate, head: str) -> str:
+    """The "Decide on" task's words - they name who makes the final call."""
+    name = f"{cand.first_name} {cand.last_name}".strip()
+    role = cand.role_title or cand.department or "the role"
+    head_name = _name(db, head) if head else "the department head"
+    return (f"The interview with {name} for {role} is over. Do you want to hire them? Answer with a comment "
+            f"that starts with Yes or No, then say why - for example \"Yes - strong on Intacct\". "
+            f"Everyone who interviewed them answers. {head_name} makes the final call: their Yes or No "
+            f"decides, and HR takes it from there. Your comments go onto the candidate's notes in Hiring.")
+
+
+def follow(db: Session, cand: models.HrCandidate, by: str) -> str:
+    """Keep an open "Decide on" task with whoever makes the final call NOW
+    (Neil, 12/08/2026: Ops got its department head after Denise's task
+    opened - the head was never on it and the old final call still showed).
+    The decider (decider() - unchanged) is added and belled, an assignee who
+    is neither an interviewer nor the decider - the old decider - comes off,
+    and the task's words name the new one. Returns the newly added decider
+    ('' = nothing changed). Idempotent; the caller commits."""
+    if cand.stage != "decision" or cand.decision:
+        return ""
+    t = _task(db, cand)
+    if t is None or t.completed:
+        return ""
+    head = decider(db, cand)
+    keep = list(dict.fromkeys(interviewers(db, cand) + ([head] if head else [])))
+    now_on = [(e or "").lower() for e in (t.assignee_emails or [])]
+    wanted = [e for e in now_on if e in keep] + [e for e in keep if e not in now_on]
+    if not wanted or wanted == now_on:
+        return ""
+    from routers.task_util import set_task_assignees
+    set_task_assignees(t, wanted)
+    t.description, t.modified_at = _describe(db, cand, head), _now()
+    added = head if head and head not in now_on else ""
+    if added:
+        # The bell (and its push) - not the task's "assigned" email, which
+        # would go to every interviewer again.
+        from routers.hr import _hr_notify
+        name = f"{cand.first_name} {cand.last_name}".strip()
+        role = cand.role_title or cand.department or "the role"
+        _hr_notify(db, added, f"Decide on {name} - {role}",
+                   f"You make the final call on {name}. Answer Yes or No and why on the task.",
+                   ref_id=cand.id, requested_by=by, action={"view": "tasks", "sub": "mine", "taskId": t.id})
+    return added
+
+
+def _open(db: Session, company: Optional[str] = None) -> list:
+    q = db.query(models.HrCandidate).filter(models.HrCandidate.stage == "decision",
+                                            models.HrCandidate.decision_task_id != "")
+    if company is not None:
+        q = q.filter(models.HrCandidate.company == company)
+    return [c for c in q.all() if not c.decision]
+
+
+def resync_company(db: Session, company: str, by: str) -> int:
+    """A department's head, backup or name changed: every open decision in
+    that company follows. The caller commits."""
+    return sum(1 for c in _open(db, company) if follow(db, c, by))
+
+
+def run_daily() -> int:
+    """The morning pass (reminders_loop - it also runs right after a deploy):
+    a decider that changed any other way - a head who left, a role moved, a
+    task opened before follow() existed - is caught here. Own session."""
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        moved = sum(1 for c in _open(db) if follow(db, c, ""))
+        db.commit()
+        if moved:
+            print(f"[hiring-decider] {moved} decision task(s) now with their final call")
+        return moved
+    except Exception as e:   # noqa: BLE001 - never stops the morning loop
+        db.rollback()
+        print(f"[hiring-decider] pass failed: {e}")
+        return 0
+    finally:
+        db.close()
 
 
 def vote_from_comment(db: Session, task_id: str, author: str, body: str) -> bool:
@@ -211,7 +287,13 @@ def summary(db: Session, cand: models.HrCandidate) -> dict:
                      "vote": parse_vote(ev.note) if ev else "", "note": ev.note if ev else "",
                      "at": ev.created_at if ev else ""})
     t = _task(db, cand)
+    # Not set up (Neil, 12/08/2026: "built properly, but not yet set up"):
+    # the role's department has no head, so the final call fell back to HR /
+    # the Super Administrators - the card says so and links to the setting.
+    role = db.query(models.NexusGroup).filter(models.NexusGroup.id == cand.role_id).first() if cand.role_id else None
     return {"decider": head, "deciderName": _name(db, head) if head else "", "votes": rows,
+            "noHead": not department_head(db, cand), "companyId": cand.company or "",
+            "department": ((role.department if role is not None else "") or cand.department or "").strip(),
             "decision": cand.decision or "", "decisionBy": cand.decision_by or "",
             "decisionByName": _name(db, cand.decision_by) if cand.decision_by else "",
             "decisionAt": cand.decision_at or "", "decisionNote": cand.decision_note or "",

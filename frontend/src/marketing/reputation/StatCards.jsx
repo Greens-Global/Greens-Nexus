@@ -33,6 +33,7 @@ export default function StatCards(props) {
     pending, prevPending,
     sentiment,
     previousMonthLabel, newReviewsLabel = previousMonthLabel, onSelectStat,
+    newWords = 'new this month',
   } = props
 
   const open = (key, label) => () => onSelectStat(key, label)
@@ -52,7 +53,7 @@ export default function StatCards(props) {
         {' from '}
         <button type="button" style={figureBtn} onClick={open('total', 'Total Reviews')}>{plural(totalReviews, 'review')}</button>
         {' - '}
-        <button type="button" style={figureBtn} onClick={open('new', 'New Reviews')}>{count(newReviews)} new this month</button>
+        <button type="button" style={figureBtn} onClick={open('new', 'New Reviews')}>{count(newReviews)} {newWords}</button>
         {' - '}
         <button type="button" style={{ ...figureBtn, color: pending > 0 ? C.red600 : 'inherit' }} onClick={open('pending', 'Waiting for a Reply')}>
           {pending > 0 ? `${count(pending)} waiting for a reply` : 'nothing waiting for a reply'}

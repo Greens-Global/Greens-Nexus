@@ -583,6 +583,8 @@ class IntakePreviewIn(BaseModel):
     field_sources:    Optional[dict] = None      # the editor's Filled By choices, unsaved (Nov 3 2026)
     entity_id:        Optional[str] = None       # the packet's company - its roles' own documents
     role_ids:         Optional[list] = None      # the packet's roles, when it is for some only
+    country:          Optional[str] = None       # the packet's place - a role document kept for another is left out
+    region:           Optional[str] = None
 
 
 @router.post("/packets/intake-preview")
@@ -596,7 +598,8 @@ def packet_intake_preview(body: IntakePreviewIn, user: dict = Depends(require_hr
     try:
         return hpd.intake_preview(db, ids, body.details_form or [], entity_id=body.entity_id or "",
                                   role_ids=[str(r) for r in (body.role_ids or []) if r],
-                                  field_sources=body.field_sources or {})
+                                  field_sources=body.field_sources or {},
+                                  country=body.country or "", region=body.region or "")
     except hpd.PacketProblem as e:
         raise HTTPException(400, str(e))
 
@@ -1002,7 +1005,7 @@ def _locked_event(db: Session, eid: str, user: dict) -> HrLifeEvent:
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).with_for_update().first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     return ev
 
 
@@ -1012,7 +1015,7 @@ def review_packet(eid: str, user: dict = Depends(require_hr_read), db: Session =
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     return hpd.review_out(db, ev, user, can_see_pay=_has_comp(user, db))
 
 
@@ -1024,7 +1027,7 @@ def packet_document_pdf(eid: str, did: str, user: dict = Depends(require_hr_read
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     row = db.query(Document).filter(Document.id == did, Document.life_event_id == ev.id).first()
     if not row:
         raise HTTPException(404, "Document not found")
@@ -1044,7 +1047,7 @@ def offer_jd_file(eid: str, user: dict = Depends(require_hr_read), db: Session =
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     try:
         pdf = hpd.offer_jd_pdf(ev)
     except hle.PacketError as e:
@@ -1096,6 +1099,7 @@ class VerifyIn(BaseModel):
     excluded_ack: Optional[bool] = False
     seen:         Optional[dict] = None    # {documentId: version} the reviewer saw
     in_person:    Optional[bool] = False   # Print And Send: signed face to face on paper (11/04/2026)
+    any_left:     Optional[bool] = False   # send unfilled details for the new hire to fill (12/07/2026)
 
 
 @router.post("/life-events/{eid}/verify-and-send")
@@ -1107,7 +1111,8 @@ def verify_and_send_packet(eid: str, body: VerifyIn, request: Request, user: dic
     ip, ua = _client_meta(request)
     try:
         hpd.verify_and_send(db, ev, user, seen=body.seen or {}, excluded_ack=bool(body.excluded_ack),
-                            can_see_pay=_has_comp(user, db), ip=ip, user_agent=ua, in_person=bool(body.in_person))
+                            can_see_pay=_has_comp(user, db), ip=ip, user_agent=ua, in_person=bool(body.in_person),
+                            any_left=bool(body.any_left))
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
@@ -1144,7 +1149,7 @@ def print_in_person(eid: str, user: dict = Depends(require_hr_write), db: Sessio
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     req = _in_person_request(db, ev)
     if req.prints_pay and not _has_comp(user, db):
         raise HTTPException(403, "These documents show pay - Pay & Benefits access is needed to print them.")
@@ -1547,7 +1552,7 @@ def cancel_offboarding(eid: str, user: dict = Depends(require_hr_write), db: Ses
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).with_for_update().first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     try:
         hle.cancel_separation(db, ev, user["email"])
     except hle.PacketError as e:
@@ -1558,8 +1563,15 @@ def cancel_offboarding(eid: str, user: dict = Depends(require_hr_write), db: Ses
 
 # ── events ───────────────────────────────────────────────────────────────────
 
-def _event_in_scope(db: Session, ev: HrLifeEvent, scope) -> None:
+HIRING_KINDS = ("offer", "hire")
+
+
+def _event_in_scope(db: Session, ev: HrLifeEvent, scope, user: Optional[dict] = None) -> None:
     if scope is not None and (ev.entity_id or "") not in scope:
+        raise HTTPException(404, "Not found")
+    # A manager here through Hiring (auth.team_people_gate) works offers and
+    # hiring packets only - never a promotion or a separation (12/08/2026).
+    if user is not None and user.get("hiring_reach") and ev.kind not in HIRING_KINDS:
         raise HTTPException(404, "Not found")
 
 
@@ -1568,6 +1580,9 @@ def list_events(candidate_id: Optional[str] = "", employee_id: Optional[str] = "
                 user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
     if not (candidate_id or employee_id):
         raise HTTPException(400, "Pass candidate_id or employee_id")
+    if user.get("hiring_reach") and not candidate_id:
+        # Through Hiring a manager reads a candidate's events, never an employee's.
+        raise HTTPException(403, "As a manager, People shows your own team - this part of People isn't included")
     scope = hr_scope(user, db)
     q = db.query(HrLifeEvent)
     if candidate_id:
@@ -1591,7 +1606,7 @@ def retry_filing(eid: str, user: dict = Depends(require_hr_write), db: Session =
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).with_for_update().first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     if ev.status != "completed":
         raise HTTPException(409, "Only a fully signed packet can be filed.")
     if ev.filing_status == "filed":
@@ -1613,7 +1628,7 @@ def file_manually(eid: str, body: FileByHandIn, user: dict = Depends(require_hr_
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     if ev.status != "completed":
         raise HTTPException(409, "Only a fully signed packet can be filed.")
     try:
@@ -1633,7 +1648,7 @@ def retry_apply(eid: str, user: dict = Depends(require_hr_write), db: Session = 
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).with_for_update().first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     try:
         hle.retry_apply(db, ev)
     except hle.PacketError as e:
@@ -1651,7 +1666,7 @@ def void_event(eid: str, user: dict = Depends(require_hr_write), db: Session = D
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).with_for_update().first()
     if not ev:
         raise HTTPException(404, "Not found")
-    _event_in_scope(db, ev, hr_scope(user, db))
+    _event_in_scope(db, ev, hr_scope(user, db), user)
     if ev.status in ("intake", "review"):
         # Never sent (Oct 14): nothing in Nexus Sign to void.
         try:

@@ -14,7 +14,7 @@
 // happened") sits far left in the footer, quiet, so nobody clicks it by
 // accident; it moves them straight to Decision with an optional reason.
 import { useEffect, useState } from 'react';
-import { X, Video, CalendarDays } from 'lucide-react';
+import { X, Video, CalendarDays, MapPin } from 'lucide-react';
 import { api } from '../api';
 import { usePeopleDirectory } from '../lib/queries';
 import { useRole } from '../contexts/RoleContext';
@@ -43,16 +43,58 @@ export function emptySchedule(myEmail, from) {
     const d = new Date(from.at);
     return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
              duration: from.durationMin || 45, interviewers: from.interviewerEmails?.length ? from.interviewerEmails : [myEmail].filter(Boolean),
-             templateId: from.templateId || '' };
+             templateId: from.templateId || '', mode: from.mode || 'virtual', location: from.location || '' };
   }
-  return { ...nextHour(), duration: 45, interviewers: [myEmail].filter(Boolean), templateId: '' };
+  return { ...nextHour(), duration: 45, interviewers: [myEmail].filter(Boolean), templateId: '', mode: 'virtual', location: '' };
 }
-export function scheduleBody(v, replaceId = '') {
+// `sendInvite` false = it was booked outside Nexus already: only recorded (12/08/2026).
+export function scheduleBody(v, replaceId = '', sendInvite = true) {
+  const inPerson = v.mode === 'in_person';
   return { at: new Date(`${v.date}T${v.time}`).toISOString(), duration_min: Number(v.duration) || 45,
-           interviewer_emails: v.interviewers, template_id: v.templateId || '', replace_interview_id: replaceId };
+           interviewer_emails: v.interviewers, template_id: v.templateId || '', replace_interview_id: replaceId,
+           mode: inPerson ? 'in_person' : 'virtual', location: inPerson ? (v.location || '').trim() : '', send_invite: sendInvite };
 }
 export function scheduleProblems(v) {
-  return [!v.date && 'Date', !v.time && 'Time', !(v.interviewers || []).length && 'Who it is with'].filter(Boolean);
+  return [!v.date && 'Date', !v.time && 'Time', !(v.interviewers || []).length && 'Who it is with',
+    v.mode === 'in_person' && !(v.location || '').trim() && 'Address'].filter(Boolean);
+}
+
+const ANOTHER = '__another__';
+// Virtual (Teams) or In Person at an address (12/08/2026): the company's
+// address and its work sites to pick from, or another one typed.
+function WhereFields({ v, set, addresses }) {
+  const known = addresses.some(a => a.address === v.location);
+  const [typing, setTyping] = useState(() => !!v.location && !known);
+  const showBox = v.mode === 'in_person' && (typing || !addresses.length);
+  const radio = (mode, label) => (
+    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+      <input type="radio" name="iv-mode" checked={(v.mode || 'virtual') === mode} onChange={() => set('mode', mode)} style={{ accentColor: 'var(--pine)' }} />
+      {mode === 'virtual' ? <Video size={14} /> : <MapPin size={14} />} {label}
+    </label>
+  );
+  return (
+    <div style={{ gridColumn: '1 / -1' }}><label style={FL}>Where *</label>
+      <div role="radiogroup" aria-label="Where" style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+        {radio('virtual', 'Virtual (Teams)')}
+        {radio('in_person', 'In Person')}
+      </div>
+      {v.mode === 'in_person' && (
+        <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
+          {addresses.length > 0 && (
+            <select className="form-input" aria-label="Interview address" style={{ width: '100%' }}
+              value={typing ? ANOTHER : (known ? v.location : '')}
+              onChange={e => { const x = e.target.value; setTyping(x === ANOTHER); set('location', x === ANOTHER ? '' : x); }}>
+              <option value="">- pick an address -</option>
+              {addresses.map(a => <option key={a.address} value={a.address}>{a.label ? `${a.label} - ` : ''}{a.address}</option>)}
+              <option value={ANOTHER}>Another Address...</option>
+            </select>
+          )}
+          {showBox && <input className="form-input" aria-label="Address" placeholder="Street, city, state, ZIP" style={{ width: '100%' }}
+            value={v.location || ''} onChange={e => set('location', e.target.value)} />}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // The role's department first, its lead(s) at the top, each with their job
@@ -71,7 +113,7 @@ export function interviewerGroups(people, department, leads = []) {
   return [{ label: `${department} Team`, people: mine }, { label: 'Everyone Else', people: people.filter(p => !mine.includes(p)) }];
 }
 
-export function SchedulingFields({ value: v, onChange, roleId, tpls, department = '', leads = [] }) {
+export function SchedulingFields({ value: v, onChange, roleId, tpls, department = '', leads = [], addresses = [], booked = false }) {
   const { data: people = [] } = usePeopleDirectory();
   const set = (k, x) => onChange({ ...v, [k]: x });
   const name = e => people.find(p => p.email === e)?.name || e;
@@ -103,8 +145,11 @@ export function SchedulingFields({ value: v, onChange, roleId, tpls, department 
         <PersonSearchSelect placeholder="+ add an interviewer - type a name"
           groups={interviewerGroups(free, department, leads)}
           onPick={e => e && set('interviewers', [...(v.interviewers || []), e])} />
-        <div style={hint}>Everyone here gets the Teams invite with the candidate.</div>
+        <div style={hint}>{booked ? 'Nobody gets an invite - it was booked already.'
+          : v.mode === 'in_person' ? 'Everyone here gets the invite with the address, with the candidate.'
+            : 'Everyone here gets the Teams invite with the candidate.'}</div>
       </div>
+      <WhereFields v={v} set={set} addresses={addresses} />
       <div style={{ gridColumn: '1 / -1' }}><label style={FL}>Questionnaire</label>
         <select className="form-input" style={{ width: '100%' }} value={v.templateId} onChange={e => set('templateId', e.target.value)}>
           <option value="">{auto ? `${auto.name} (${(auto.roleIds || []).includes(roleId) ? 'for this role' : 'General'})` : 'None set up for this role'}</option>
@@ -124,10 +169,15 @@ export function ScheduleInterviewModal({ candidate: c, replace, onClose, onSched
   const [start] = useState(() => JSON.stringify(emptySchedule(myEmail, replace)));
   const [busy, setBusy] = useState(false);
   const [leads, setLeads] = useState([]);
+  const [addresses, setAddresses] = useState([]);
   useEffect(() => { api.ivTemplates().then(setTpls).catch(() => {}); }, []);
   useEffect(() => {
-    api.hiringOptions(c.company || '').then(o => setLeads(leadsFor(o?.departmentLeads, c.department))).catch(() => {});
+    api.hiringOptions(c.company || '').then(o => {
+      setLeads(leadsFor(o?.departmentLeads, c.department));
+      setAddresses(o?.addresses || []);
+    }).catch(() => {});
   }, [c.company, c.department]);
+  const inPerson = v.mode === 'in_person';
   const problems = scheduleProblems(v);
   const name = [c.firstName, c.lastName].filter(Boolean).join(' ');
   const canSkip = !replace && ['applied', 'screening'].includes(c.stage);
@@ -152,8 +202,9 @@ export function ScheduleInterviewModal({ candidate: c, replace, onClose, onSched
     setBusy(true);
     try {
       const iv = await api.ivSchedule(c.id, scheduleBody(v, replace?.id || ''));
-      if (iv.inviteSent) toastOk?.(`${replace ? 'Rescheduled' : 'Scheduled'} - Teams invite sent to ${name} and the interviewers.`);
-      else toastErr?.(`${replace ? 'Rescheduled' : 'Scheduled'}, but the Teams invite did not go out: ${iv.graphError || 'unknown error'}`);
+      const invite = inPerson ? 'invite with the address' : 'Teams invite';
+      if (iv.inviteSent) toastOk?.(`${replace ? 'Rescheduled' : 'Scheduled'} - ${invite} sent to ${name} and the interviewers.`);
+      else toastErr?.(`${replace ? 'Rescheduled' : 'Scheduled'}, but the ${invite} did not go out: ${iv.graphError || 'unknown error'}`);
       onScheduled?.(iv);
     } catch (e) { toastErr?.(e?.message || 'Could not schedule the interview.'); setBusy(false); }
   }
@@ -166,7 +217,7 @@ export function ScheduleInterviewModal({ candidate: c, replace, onClose, onSched
         <SheetHead titleId={titleId} onClose={requestClose} title={`${replace ? 'Reschedule Interview' : 'Schedule Interview'} - ${name}`}
           sub={replace ? <>Moving the round on {formatDateTime(replace.at)}. The old invite is withdrawn.</>
             : ['decision', 'offer'].includes(c.stage) ? 'Another round - this moves them back to Interview.'
-              : `Teams invite to ${c.email || 'their email'} and everyone interviewing.`} />
+              : `${inPerson ? 'An invite with the address' : 'A Teams invite'} to ${c.email || 'their email'} and everyone interviewing.`} />
       )}
       bodyStyle={{ display: 'block', padding: '16px clamp(16px, 4vw, 22px)' }}
       footer={(exit) => (<>
@@ -179,11 +230,11 @@ export function ScheduleInterviewModal({ candidate: c, replace, onClose, onSched
         {problems.length > 0 && <span style={{ fontSize: 12, color: 'var(--muted)', marginRight: canSkip ? 0 : 'auto' }}>Still needed: {problems.join(', ')}</span>}
         <button className="secondary-btn" onClick={exit} disabled={busy}>Cancel</button>
         <button className="primary-btn" onClick={go} disabled={busy || !!problems.length || !c.email} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          {busy ? <Spinner size={14} /> : replace ? <CalendarDays size={14} /> : <Video size={14} />} {replace ? 'Reschedule' : 'Schedule And Send Invite'}
+          {busy ? <Spinner size={14} /> : replace ? <CalendarDays size={14} /> : inPerson ? <MapPin size={14} /> : <Video size={14} />} {replace ? 'Reschedule' : 'Schedule And Send Invite'}
         </button>
       </>)}>
       {!c.email && <div style={{ fontSize: 13, color: 'var(--warn-fg)', marginBottom: 12 }}>Add the candidate's email first (Edit) - the invite goes there.</div>}
-      <SchedulingFields value={v} onChange={setV} roleId={c.roleId} tpls={tpls} department={c.department} leads={leads} />
+      <SchedulingFields value={v} onChange={setV} roleId={c.roleId} tpls={tpls} department={c.department} leads={leads} addresses={addresses} />
     </Modal>
   );
 }

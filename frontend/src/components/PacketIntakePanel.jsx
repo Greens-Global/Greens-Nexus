@@ -69,8 +69,10 @@ function FieldRow({ r, choice, onChange }) {
   );
 }
 
-const payload = (docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources) => ({
+const payload = (docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources, place) => ({
   doc_template_ids: docIds,
+  // The packet's place: a role document kept for another place is not this packet's.
+  country: place?.country || '', region: place?.region || '',
   entity_id: companyId || '',
   role_ids: roleIds || [],
   extra_docs: (extraDocs || []).map(r => ({ templateIds: r.templateIds || [] })),
@@ -81,11 +83,11 @@ const payload = (docIds, extraDocs, detailsForm, companyId, roleIds, fieldSource
   field_sources: fieldSources || {},
 });
 
-export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, companyId, roleIds, companyName, fieldSources = {}, onFieldSources, children }) {
+export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, companyId, roleIds, companyName, fieldSources = {}, onFieldSources, place, children }) {
   const [data, setData] = useState(null);
   const [problem, setProblem] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
-  const key = JSON.stringify(payload(docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources));
+  const key = JSON.stringify(payload(docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources, place));
 
   useEffect(() => {
     let live = true;

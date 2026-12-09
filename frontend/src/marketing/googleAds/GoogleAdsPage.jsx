@@ -1,10 +1,12 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Link2 } from 'lucide-react'
+import { ExternalLink, Link2, ListChecks } from 'lucide-react'
+import AdsCheckSheet from './AdsCheckSheet'
 import GoogleAdsHeader from './GoogleAdsHeader'
 import AdsSummary from './AdsSummary'
 import PerformanceChart from './PerformanceChart'
 import TopCampaignsCard from './TopCampaignsCard'
 import DonutCard from '../shared/DonutCard'
+import { useOnMarketingRefresh } from '../shared/marketingSync'
 import GeoPerformanceCard from './GeoPerformanceCard'
 import KeywordPerformanceCard from './KeywordPerformanceCard'
 import NewCampaignModal from './NewCampaignModal'
@@ -75,6 +77,8 @@ export default function GoogleAdsPage(props) {
   const ads = useAdsStatus()
   const [reloadKey, setReloadKey] = useState(0)
   const reload = () => setReloadKey((k) => k + 1)
+  // Auto sync and the header's sync icon (shared/marketingSync.js).
+  useOnMarketingRefresh(() => { reload(); ads.refresh() })
   // `samples`: the bar says "Sample figures - ..." on dev, the plain
   // not-connected state on production (gbp/GbpConnectionBar).
   const bar = <GbpConnectionBar gbp={ads} config={ADS_BAR} onSynced={reload} samples={SHOW_SAMPLES} />
@@ -201,8 +205,10 @@ function LiveGoogleAds(props) {
   const { liveRange: range, onLiveRangeChange, property, reloadKey, status, onMapped, savedBudgets } = props
   const { data, error, loading, reload } = useAdsReport(range, property, reloadKey)
   const { properties } = useContext(MarketingLive)
-  const { canEditListing: canMap } = useGbpPermissions()
+  const { canEditListing: canMap, canReply: canSync } = useGbpPermissions()
   const [mapping, setMapping] = useState(false)
+  // Check Against Google (Neil, 12/04/2026): these dates' figures beside Google Ads' own.
+  const [checking, setChecking] = useState(false)
   // The server compares with the same number of days just before; name those days.
   const previousRange = useMemo(() => {
     const prev = data?.prevRows || []
@@ -217,24 +223,26 @@ function LiveGoogleAds(props) {
   )
   const comparisonRows = useMemo(() => allGeo.map(breakdownRow), [allGeo])
 
+  // The figures' source is the quiet line under the filters; Check Against
+  // Google stands on the filter row and the rest sit under its "..." menu.
+  const syncNote = (
+    <>
+      Figures from Google Ads{data?.firstDate ? ` since ${formatDate(data.firstDate)}` : ''}, last synced {formatDateTime(data?.syncedAt || status.lastSyncAt, 'never')}.
+      {status.unmappedCount > 0 && (
+        <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
+      )}
+    </>
+  )
+  const actions = <button onClick={() => setChecking(true)} style={linkBtn}><ListChecks size={13} />Check Against Google</button>
+  const moreItems = [
+    canMap && { key: 'map', label: 'Map Campaigns', Icon: Link2, onClick: () => setMapping(true) },
+    { key: 'open', label: 'Open Google Ads', Icon: ExternalLink, href: GOOGLE_ADS_URL },
+  ]
   const liveBar = (
     <>
       {data?.error && <Notice kind="warn">The last sync did not finish for every account: {data.error}</Notice>}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 16, fontSize: 13, color: C.gray500 }}>
-        <span>
-          Figures from Google Ads{data?.firstDate ? ` since ${formatDate(data.firstDate)}` : ''}, last synced {formatDateTime(data?.syncedAt || status.lastSyncAt, 'never')}.
-          {status.unmappedCount > 0 && (
-            <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
-          )}
-        </span>
-        <span style={{ display: 'flex', gap: 8 }}>
-          {canMap && (
-            <button onClick={() => setMapping(true)} style={linkBtn}><Link2 size={13} />Map Campaigns</button>
-          )}
-          <a href={GOOGLE_ADS_URL} target="_blank" rel="noreferrer" style={linkBtn}><ExternalLink size={13} />Open Google Ads</a>
-        </span>
-      </div>
       {mapping && <CampaignFacilitiesModal onClose={() => setMapping(false)} onSaved={() => { setMapping(false); onMapped() }} />}
+      {checking && <AdsCheckSheet range={range} canSync={canSync} onClose={() => setChecking(false)} onSynced={reload} />}
     </>
   )
 
@@ -256,6 +264,9 @@ function LiveGoogleAds(props) {
       onRangeChange={onLiveRangeChange}
       dates={{ today, min: data?.firstDate || '2020-01-01', max: today }}
       liveBar={liveBar}
+      headerActions={actions}
+      moreItems={moreItems}
+      syncNote={syncNote}
       body={body}
       rows={data?.rows || []}
       prevRows={data?.prevRows || []}
@@ -285,6 +296,9 @@ function AdsView({
   properties = FACILITIES,
   dates,
   liveBar = null,
+  headerActions = null,
+  moreItems = [],
+  syncNote = null,
   body = null,
   rows,
   prevRows,
@@ -361,7 +375,7 @@ function AdsView({
       ['Cost Per Click', money(totals.avgCpc)],
       [],
       ['Campaign', 'Platform', 'Facility', 'Spend', 'Clicks', 'Conversions', 'Status'],
-      ...campaigns.map((c) => [c.name, c.platform, c.facility, c.spend.toFixed(2), c.clicks, c.conversions, c.status]),
+      ...campaigns.map((c) => [c.name, c.platform, c.facility, c.spend.toFixed(2), c.clicks, Number(c.conversions.toFixed(2)), c.status]),
     ]
     downloadCSV(`google-ads-report_${range.start}_${range.end}.csv`, rowsCsv)
   }
@@ -381,6 +395,9 @@ function AdsView({
         monthSpend={monthSpend}
         onSetBudget={onSaveBudgets ? () => setShowSetBudget(true) : undefined}
         dates={dates}
+        actions={headerActions}
+        moreItems={moreItems}
+        syncNote={syncNote}
       />
 
       {bar}

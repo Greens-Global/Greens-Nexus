@@ -53,7 +53,8 @@ def _age(created: str, now: datetime) -> int:
         return 0
 
 
-def listing(db: Session, user: dict, facility: str = "", view: str = "open", today: date | None = None) -> dict:
+def listing(db: Session, user: dict, facility: str = "", view: str = "open", today: date | None = None,
+            group: str = "") -> dict:
     """The leads for one view ("open" | "converted" | "lost"), newest first,
     one property or all, plus the counts for the summary line."""
     view = view if view in VIEWS else "open"
@@ -69,6 +70,10 @@ def listing(db: Session, user: dict, facility: str = "", view: str = "open", tod
     sites = {f.facility_id: google_ads.site_name(f.name) for f in facs}
     if facility:
         sites = {k: v for k, v in sites.items() if v == facility}
+    import marketing_reach   # the caller's Marketing location groups, narrowed by a picked group
+    places = marketing_reach.narrow(marketing_reach.reach(user, db), db, "", group)
+    if places is not None:
+        sites = {k: v for k, v in sites.items() if v in places}
     synced = [f.synced_at for f in facs if f.synced_at]
     if not sites:
         return {"view": view, "rows": [], "counts": _blank_counts(), "names": False, "more": 0,

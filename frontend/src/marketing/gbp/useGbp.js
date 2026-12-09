@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useRole } from '../../contexts/RoleContext'
 import { toReputationReviews } from './reviewFeed'
+import { useMarketingScope } from '../shared/locationScope'
 
 // The Google Business Profile connection (backend/routers/marketing_gbp.py).
 // Once it is connected the Reputation and Business Profile tabs show the real
@@ -126,15 +127,16 @@ export function useGbpSummary() {
 export function useGbpReviewFeed(reloadKey = 0) {
   const [state, setState] = useState({ reviews: null, loading: true, error: '' })
   const [tries, setTries] = useState(0)
+  const { group } = useMarketingScope()
   useEffect(() => {
     let live = true
-    const load = () => api.getGbpReviewFeed()
+    const load = () => api.getGbpReviewFeed(group)
       .then((f) => { if (live) setState({ reviews: f?.connected ? toReputationReviews(f.reviews) : null, loading: false, error: '' }) })
       .catch((e) => { if (live) setState({ reviews: null, loading: false, error: e.status === 403 ? '' : errorText(e) }) })
     load()
     window.addEventListener(GBP_CHANGED, load)
     return () => { live = false; window.removeEventListener(GBP_CHANGED, load) }
-  }, [reloadKey, tries])
+  }, [reloadKey, tries, group])
   const retry = useCallback(() => {
     setState((st) => ({ ...st, loading: true, error: '' }))
     setTries((n) => n + 1)

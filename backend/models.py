@@ -3177,6 +3177,8 @@ class HrInterview(Base):
     recording_path     = Column(String, default="")      # hr-docs object (mp4)
     recording_size     = Column(Integer, default=0)
     transcript_path    = Column(String, default="")      # hr-docs object (vtt) - the transcript as a file
+    mode               = Column(String, default="")      # '' / virtual (Teams) | in_person (12/08/2026)
+    location           = Column(String, default="")      # the address of an in-person interview
 
 
 class HrSelfRequest(Base):
@@ -7918,6 +7920,10 @@ class OpsRevenueBatch(Base):
     canceled_by    = Column(String, default="")
     canceled_at    = Column(String, default="")
     note           = Column(Text, default="")
+    # The first time the notice letters were printed (12/09/2026): from then
+    # on Cubby must hold the letters' date (ops_revenue_reconcile.letters_date).
+    letters_printed_at = Column(String, default="")
+    letters_printed_by = Column(String, default="")
 
 
 class OpsRevenueChange(Base):
@@ -7938,12 +7944,23 @@ class OpsRevenueChange(Base):
     current_cents      = Column(Integer, default=0)
     street_cents       = Column(Integer, default=0)
     new_cents          = Column(Integer, default=0)
-    status             = Column(String, default="pending")    # pending | pushed | entered | failed | removed
+    # pending | held (nothing sent: the live check or the date floor stopped it)
+    # | pushed (sent, read-back not done yet; legacy API rows) | confirmed (Cubby
+    # holds what was sent) | mismatch | unknown (no answer: it may have landed)
+    # | in_file (in a Tenant rates import file) | entered (typed in Cubby by
+    # hand) | failed (Cubby refused) | removed | withdrawn (an import-file row
+    # left out: the old file is watched for 60 days). ops_revenue_reconcile.py.
+    status             = Column(String, default="pending")
     cubby_change_date  = Column(String, default="")           # the dates Cubby scheduled it for
     cubby_notice_date  = Column(String, default="")
     pushed_by          = Column(String, default="")
     pushed_at          = Column(String, default="")
     push_detail        = Column(String, default="")
+    checked_at         = Column(String, default="")           # UTC iso: Nexus last read this change back from Cubby
+    # What Cubby itself shows (12/09/2026): the change date read back from
+    # Cubby's lease. cubby_change_date stays the date Nexus SENT - a read-back
+    # never overwrites it. ops_revenue_reconcile.read_back / record.
+    cubby_seen_date    = Column(String, default="")
 
 
 class OpsRevenueAudit(Base):
@@ -11027,6 +11044,26 @@ class TimeOffCalendarEvent(Base):
     attempts       = Column(Integer, default=0)
     synced_at      = Column(String, default="")                    # UTC ISO
     updated_at     = Column(String, default="")
+
+
+class MarketingLocationGroup(Base):
+    """A group of Marketing places - Storage, Medical, Greens Global (Neil,
+    12/04/2026: "there's no point mixing medical with the storage") - and the
+    People departments that see it. A place is a name Marketing files figures
+    under: a property (Cubby site), a Google listing not mapped to one (its
+    shown name) or "Unassigned" (campaigns given no property). Below
+    Administrator a person sees only the places of the groups naming their
+    department; with no group at all everyone sees everything, as before
+    (marketing_reach.py). New table - create_all builds it; RLS by main.py;
+    enable it on dev and prod at release."""
+    __tablename__ = "marketing_location_groups"
+    id          = Column(String, primary_key=True)    # uuid
+    name        = Column(String, default="")
+    places      = Column(JSON, default=list)          # place names
+    departments = Column(JSON, default=list)          # People department names (matched case-blind)
+    sort_order  = Column(Integer, default=0)
+    updated_by  = Column(String, default="")
+    updated_at  = Column(String, default="")
 
 
 # ── Corrective Action (Neil, 12/07/2026, hr_incidents.py) ─────────────────────

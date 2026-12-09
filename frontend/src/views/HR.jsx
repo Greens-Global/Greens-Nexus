@@ -84,6 +84,7 @@ import TimeTab from '../people/TimeTab';
 import PayTab from '../people/PayTab';
 import ComplianceTab from '../people/ComplianceTab';
 import { guardRecordLeave } from '../people/useTabDraft';
+import { SummaryLine, SumCount, plural } from '../people/SummaryLine';
 import { daysUntil, INACTIVE_STATUSES, peopleTallies } from '../people/lib';
 // Workforce Analytics Policy tab (Sep 19) - lazy so TimeTrackingAdmin's chunk
 // only loads once an admin actually opens a company's policy tab.
@@ -1622,8 +1623,10 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
       )}
 
       {addOpen && <CandidateFormModal onClose={() => setAddOpen(false)} toastOk={toastOk} toastErr={toastErr}
-        onSaved={c => {
+        onSaved={(c, next) => {
           setCandidates(prev => [c, ...prev]);
+          // The interview already happened and went well: straight to the offer (12/08/2026).
+          if (next?.makeOffer) setOfferFor(c);
           toastOk(c.roleCreated
             ? `${candName(c)} added. "${c.roleCreated}" is now a role of the company - add its hiring documents in Settings > Hiring & Onboarding.`
             : `${candName(c)} added to the pipeline.`);
@@ -1653,7 +1656,11 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
         onClose={() => setScheduling(null)} toastOk={toastOk} toastErr={toastErr}
         onScheduled={() => { setScheduling(null); setPacketRefresh(n => n + 1); refreshBoard(); }} />}
       {editing && <CandidateFormModal candidate={editing} emailOnly={editEmailOnly} onClose={() => setEditing(null)} toastErr={toastErr}
-        onSaved={u => { setCandidates(prev => prev.map(x => x.id === u.id ? u : x)); setDetail(d => d && d.id === u.id ? u : d); toastOk(`${candName(u)} updated.`); }} />}
+        onSaved={u => {
+          setCandidates(prev => prev.map(x => x.id === u.id ? u : x)); setDetail(d => d && d.id === u.id ? u : d); toastOk(`${candName(u)} updated.`);
+          // The open card reloads: the "Details changed" note, and who makes the final call if the role moved.
+          setPacketRefresh(n => n + 1);
+        }} />}
       {packetFor && <SendHiringPacketModal candidate={packetFor} canSeePay={canSeePay} toastErr={toastErr}
         onClose={() => setPacketFor(null)}
         onSent={ev => {
@@ -3595,65 +3602,20 @@ export function WorkSiteLibrary({ toastOk, toastErr }) {
   );
 }
 
-// ── People stat cards (Work OS redesign, Jul 28) ─────────────────────────────
-// Three designed cards with real mini-visuals - headcount with employment-type
-// composition, status breakdown, department spread - replacing the four
-// identical number tiles. Everything is computed from the live employee list;
-// nothing is fabricated, and zero/loading states stay designed.
-
-
-
-
-
-const DEPT_COLORS = ['#2b45e1', '#dc7a18', '#248f4b', '#8a31c9', '#b8860b', '#0e7490', '#be185d'];
-
-// The department ring: a donut with the headcount in the middle; `size` is
-// the drawn width, the drawing scales with it.
-function StatusDonut({ segments, total, size = 118 }) {
-  const R = 30, C = 2 * Math.PI * R, SW = 11, GAP = 2;
-  const live = segments.filter(s => s.n > 0);
-  let acc = 0;
-  return (
-    <svg className="pp-donut" viewBox="0 0 84 84" width={size} height={size} role="img" aria-label={`${total} people by department`} style={{ flexShrink: 0 }}>
-      <circle cx={42} cy={42} r={R} fill="none" stroke="var(--mist)" strokeWidth={SW} />
-      {total > 0 && live.map(s => {
-        const frac = s.n / total;
-        const len = Math.max(frac * C - (live.length > 1 ? GAP : 0), 1.5);
-        const el = (
-          <circle key={s.key} cx={42} cy={42} r={R} fill="none" stroke={s.color} strokeWidth={SW}
-            strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-acc} transform="rotate(-90 42 42)">
-            <title>{`${s.label}: ${s.n}`}</title>
-          </circle>
-        );
-        acc += frac * C;
-        return el;
-      })}
-      <text x={42} y={41} textAnchor="middle" style={{ fontFamily: 'var(--wk-font)', fontSize: 18, fontWeight: 700, fill: 'var(--ink)' }}>{total}</text>
-      <text x={42} y={54} textAnchor="middle" style={{ fontFamily: 'var(--wk-font)', fontSize: 11, fill: 'var(--muted)' }}>people</text>
-    </svg>
-  );
-}
+// ── People summary (12/09/2026) ──────────────────────────────────────────────
+// The headcount, what HR acts on and the departments as ONE quiet sentence
+// (the 11/17 rule: no gradient tile, no boxed counts, no donut card) - the same
+// numbers, and every count that opened people still does, as a phrase. On a
+// computer the sentence is the first line of the page: it rides the module's
+// actions row, left of Sync Employee Codes From Intacct and "+ New" (order 0;
+// they stay right). Phones keep it in the page, under the in-page tab strip.
 
 // A count whose read failed: "-" with "Couldn't load", never a real-looking 0.
 const FAILED = 'failed';
 
-// One count: label over number, the whole thing a button when it opens the
-// people behind it.
-function Stat({ label, n, onGo, tone, loading }) {
-  return (
-    <button type="button" className="pp-stat" onClick={onGo} disabled={!onGo}>
-      <span className="pp-stat-label">{label}</span>
-      <b style={{ color: tone && n ? tone : 'var(--ink)' }}>{loading || n == null ? <CountSkeleton width="1.2em" />
-        : n === FAILED ? <span title="Couldn't load">-</span> : n}</b>
-    </button>
-  );
-}
-
 function PeopleStatCards({ employees, externals = [], loading, isMobile, onStatusFilter, onJumpToDirectory, onGoExits, entityName, onOpenPerson, refreshKey }) {
-  // Three cards (Neil, 11/08/2026: "the Active tile seems useless", "New
-  // Joiners is bloat"): People with its statuses and types, Status with the
-  // counts HR acts on, Departments. Left and Inactive people are NOT counted
-  // in People (Charmi, Oct 20 2026): Total = Active + Onboarding.
+  // Left and Inactive people are NOT counted in People (Charmi, Oct 20 2026):
+  // Total = Active + Onboarding.
   const isExt = isExternalPerson;
   const current = employees.filter(e => !isExt(e) && !INACTIVE_STATUSES.has(e.status || 'active'));
   const { people: total, active: nActive, onboarding: nOnboarding } = peopleTallies(employees, externals);
@@ -3667,10 +3629,9 @@ function PeopleStatCards({ employees, externals = [], loading, isMobile, onStatu
     if (e.department) m.set(e.department, (m.get(e.department) || 0) + 1);
     return m;
   }, new Map())].sort((a, b) => b[1] - a[1]);
-  const deptSegs = depts.map(([name, n], i) => ({ key: name, label: name, color: DEPT_COLORS[i % DEPT_COLORS.length], n }));
 
   // Exits in progress and who is on leave today - two small reads, HR only
-  // (the Team view never shows this row).
+  // (the Team view never shows this line).
   const [exits, setExits] = useState(null);
   const [onLeave, setOnLeave] = useState(null);
   useEffect(() => {
@@ -3686,44 +3647,25 @@ function PeopleStatCards({ employees, externals = [], loading, isMobile, onStatu
   const onLeaveN = onLeave == null || onLeave === FAILED ? onLeave
     : onLeave.filter(p => p.availability?.label === 'On Leave' && listed.has((p.email || '').toLowerCase())).length;
 
-
-  return (
-    <div className="pp-cards" style={{ gridTemplateColumns: isMobile ? '1fr' : 'minmax(220px, .8fr) minmax(0, 1.5fr) minmax(0, 1.3fr)' }}>
-      {/* The headcount keeps its gradient tile (Neil, 11/08/2026). */}
-      <button type="button" className="pp-hero" onClick={onJumpToDirectory} title="See the directory">
-        <span className="pp-hero-label">People{nExternal ? ` · +${nExternal} external` : ''}</span>
-        <span className="pp-hero-n">{loading ? <CountSkeleton /> : total}</span>
-        <span className="pp-hero-sub">
-          {[`${nActive} active`, nInactive > 0 && `${nInactive} inactive`, ...types.map(t => `${t.n} ${t.label.toLowerCase()}`)].filter(Boolean).join(' · ')}
-        </span>
-      </button>
-
-      {/* What HR acts on this week; every count opens the people behind it. */}
-      <div className="pp-card">
-        <div className="pp-card-title">Status</div>
-        <div className="pp-stats">
-          <Stat loading={loading} label="Onboarding" n={nOnboarding} onGo={() => onStatusFilter?.('onboarding')} />
-          <Stat loading={loading} label="Exits" n={exits} onGo={onGoExits} />
-          <Stat loading={loading} label="On Leave Today" n={onLeaveN} />
-          <Stat loading={loading} label="On Probation" n={nProbation} onGo={() => onStatusFilter?.('__probation:open__')} />
-          <RecordsAudit row entityName={entityName} refreshKey={refreshKey} onOpen={onOpenPerson} />
-        </div>
-      </div>
-
-      <div className="pp-card">
-        <div className="pp-card-title">Departments{depts.length ? <span className="pp-card-meta">{depts.length}</span> : null}</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <StatusDonut segments={deptSegs} total={total} size={84} />
-          <div className="pp-legend">
-            {deptSegs.map(d => (
-              <span key={d.key}><i style={{ background: d.color }} /><span className="pp-legend-name">{d.label}</span><b>{loading ? '-' : d.n}</b></span>
-            ))}
-            {!loading && deptSegs.length === 0 && <span className="pp-legend-empty">Departments appear as people are added.</span>}
-          </div>
-        </div>
-      </div>
-    </div>
+  const c = (n) => <SumCount n={n} loading={loading} failed={FAILED} />;
+  const peopleWords = [`${nActive} active`, nInactive > 0 && `${nInactive} inactive`, ...types.map(t => `${t.n} ${t.label.toLowerCase().replace('-', ' ')}${t.n !== 1 && /contractor|intern/i.test(t.label) ? 's' : ''}`)]
+    .filter(Boolean).join(', ');
+  const line = (
+    <SummaryLine label="People summary" style={isMobile ? { marginBottom: 12 } : { flex: '1 1 300px', minWidth: 0, order: 0, alignSelf: 'center' }}
+      parts={[
+        { key: 'people', onClick: onJumpToDirectory, title: 'See the directory',
+          words: <><span className="nx-sum-lead">{loading ? <CountSkeleton width="1.2em" /> : total} {plural(total, 'person', 'people')}</span>{nExternal ? ` +${nExternal} external` : ''}</> },
+        !loading && { key: 'tally', words: peopleWords },
+        { key: 'onboarding', onClick: () => onStatusFilter?.('onboarding'), title: 'Show the people onboarding', words: <>{c(nOnboarding)} onboarding</> },
+        { key: 'exits', onClick: onGoExits, title: 'Open Exits', words: <>{c(exits)} {exits === 1 ? 'exit' : 'exits'}</> },
+        { key: 'leave', words: <>{c(onLeaveN)} on leave today</> },
+        { key: 'probation', onClick: () => onStatusFilter?.('__probation:open__'), title: 'Show the people on probation', words: <>{c(nProbation)} on probation</> },
+        { key: 'audit', node: <RecordsAudit phrase entityName={entityName} refreshKey={refreshKey} onOpen={onOpenPerson} /> },
+        !loading && { key: 'depts', title: depts.length ? depts.map(([name, n]) => `${name}: ${n}`).join('\n') : 'Departments appear as people are added.',
+          words: `${depts.length} ${plural(depts.length, 'department', 'departments')}` },
+      ]} />
   );
+  return isMobile ? line : <ModuleActions>{line}</ModuleActions>;
 }
 
 // A scheduled exit (Neil, 11/14/2026): "Leaving MM/DD" wherever people look
@@ -3777,9 +3719,10 @@ export default function HR({ activeSub, onSubChange }) {
   // People Analytics (Oct 27 2026) is HR's: the manager tier's /hr allowlist
   // does not open it either.
   // A manager also sees Exits - their own people's, the tracker only (Neil, 11/14/2026).
+  // And Hiring in full (Pranshu, 12/08/2026) - auth.team_people_gate opens its routes.
   // Incidents (Corrective Action, 12/07/2026): a manager reports on their own
   // reporting line; HR sees every case in its companies (the server decides).
-  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-exits', 'hr-incidents'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-incidents', 'hr-performance'];
+  const SUBS = hrTeam ? ['hr-people', 'hr-hiring', 'hr-time', 'hr-exits', 'hr-incidents'] : ['hr-people', 'hr-hiring', 'hr-org', 'hr-investors', 'hr-time', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-exits', 'hr-incidents', 'hr-performance'];
   const sub = TIME_DEEP_LINKS[activeSub] ? 'hr-time'
     : SUBS.includes(activeSub) ? activeSub : 'hr-people';
   const isMobile = useIsMobile();
@@ -4151,7 +4094,8 @@ export default function HR({ activeSub, onSubChange }) {
         {/* The page's actions ride the module bar's right end (one page header, 11/05/2026). */}
         {sub === 'hr-people' && (
           <ModuleActions>
-          <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
+          {/* order 1: the People summary sentence (order 0) leads the line. */}
+          <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%', order: 1, marginLeft: 'auto' }}>
             {hrTeam && (
               <span title="As a manager you see the people who report to you, directly or through your managers - hours and profiles, never pay."
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700 }}>
@@ -4269,8 +4213,8 @@ export default function HR({ activeSub, onSubChange }) {
         {!hrTeam && <EmployeeRequestsPanel toastOk={toastOk} toastErr={toastErr} />}
         {/* HR letters waiting on HR (Oct 27 2026) - the server decides who sees them: the company's HR contact, administrators, Full HR. */}
         <LetterRequestsPanel toastOk={toastOk} toastErr={toastErr} />
-        {/* Three cards: People, Status (what HR acts on), Departments. A phone
-            with a record open shows the record, not the cards above it. */}
+        {/* The People summary sentence (on a computer it leads the actions
+            row). A phone with a record open shows the record, not the line. */}
         {!hrTeam && !(selected && isMobile) && <PeopleStatCards employees={employees} externals={extEmployees} loading={loading} isMobile={isMobile}
           onStatusFilter={s => { clearDirectoryFilters(); setStatusF(s); setSelectedId(null); }}
           onJumpToDirectory={() => { clearDirectoryFilters(); setListTab('active'); setSelectedId(null); setStatusF('All'); }}

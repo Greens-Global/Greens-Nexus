@@ -1,7 +1,7 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Activity, ArrowLeftRight, Banknote, BookOpen, Building2, Calculator, ChartColumn, CheckSquare, ChevronRight, CreditCard, Database, FileStack, FileText,
+  Activity, ArrowLeftRight, Banknote, BookOpen, Building2, Calculator, ChartColumn, CheckSquare, CreditCard, Database, FileStack, FileText,
   Hammer, HandCoins, Handshake, KeyRound, Landmark, LayoutGrid, Library, ListChecks, MessageCircleQuestion, PieChart, Receipt,
   ReceiptText, Scale, ShieldCheck, Split, Target, TrendingUp, Upload, UserPen, Users, Wallet, Wrench,
 } from 'lucide-react';
@@ -102,7 +102,8 @@ const SCREEN_LOADING = <div style={{ marginTop: 8 }}><SkeletonBlocks count={3} /
 //
 // Oct 22 (Neil's written spec, gone through with Charmi on the 10/22 call):
 // the bar is Dashboard, Reports, Financing, Records, Tools - short names, and
-// the page picked never widens it (compactGroups). Reports is grouped, each
+// the page picked never widens it (compactGroups; since 12/09/2026 the lit
+// tab names the page picked again, as Operations does). Reports is grouped, each
 // group a flyout: Report Center (All Reports renamed), Financial (with the
 // Trial Balance and three Income Statement quick views), Budget (moved off
 // the bar, with Budget vs. Actual YTD / MTD), Payroll & People, Audit &
@@ -281,38 +282,6 @@ const rptKey = (key) => (String(key || '').startsWith('rpt-') ? key.slice(4).spl
 /** The menu item a sub key lights: `rpt-bank-activity:11310` lights Bank Activity. */
 const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : key);
 
-/** The menu items from the bar down to `key`, or null when no menu holds it. */
-function pathTo(items, key, trail = []) {
-  for (const it of items) {
-    if (it.key === key) return [...trail, it];
-    const below = it.items && pathTo(it.items, key, [...trail, it]);
-    if (below) return below;
-  }
-  return null;
-}
-
-// 11/11/2026 (Neil approved picture 1, "Page Line is OK"): one small grey
-// line names the page - menu, group, page, in the menu's own words. It sits in
-// the page's top padding (style.css "Accounting page line"), so nothing moves,
-// and the header is untouched. A menu name opens that menu in the header.
-function PageLine({ tabs, active }) {
-  const path = pathTo(tabs, active);
-  if (!path || path.length < 2) return null;
-  const openMenu = () => {
-    const root = document.querySelector('.top-header') || document;
-    [...root.querySelectorAll('button[aria-haspopup="menu"]')].find((b) => b.textContent.trim().startsWith(path[0].label))?.click();
-  };
-  return (
-    <nav className="acct-page-line" aria-label="This page">
-      {path.map((it, i) => (
-        <Fragment key={it.key}>
-          {i > 0 && <ChevronRight size={12} aria-hidden="true" />}
-          {i === path.length - 1 ? <span aria-current="page">{it.label}</span> : <button type="button" onClick={openMenu} aria-label={`Open the ${path[0].label} menu`}>{it.label}</button>}
-        </Fragment>
-      ))}
-    </nav>
-  );
-}
 /** The statement a `rpt-` key opens: its own, or its quick view's. Unknown -> null. */
 const reportOf = (key) => {
   const k = rptKey(key);
@@ -530,15 +499,16 @@ export default function Accounting({ activeSub, onSubChange }) {
         return narrow || entityOf(sub) ? <ModuleActions>{search}</ModuleActions> : <div className="acct-line-search">{search}</div>;
       })()}
 
-      {access && <ModuleTabs tabs={withBadges(tabs, counts, 'accounting')} active={menuKey(sub)} onChange={onSubChange} compactGroups />}
-      {access && <PageLine tabs={tabs} active={menuKey(sub)} />}
+      {/* The lit dropdown tab names the page picked ("Reports · Packages"), as
+          Operations' does (Neil, 12/09/2026) - no page line under the header. */}
+      {access && <ModuleTabs tabs={withBadges(tabs, counts, 'accounting')} active={menuKey(sub)} onChange={onSubChange} />}
 
       {!access ? (
         <div style={{ marginTop: 16 }}><SkeletonBlocks count={3} /></div>
       ) : limited ? (
         // No dashboard provider for a limited person: it loads the
         // consolidated ledger the moment it mounts.
-        <div style={{ marginTop: 8 }}>
+        <div>
           <Suspense fallback={SCREEN_LOADING}>
             {reportCenter}
             {reportsTab}
@@ -559,7 +529,7 @@ export default function Accounting({ activeSub, onSubChange }) {
           </Suspense>
         </div>
       ) : withDash(
-            <div style={{ marginTop: 8 }} className={DASH_SUBS.includes(sub) ? `acct-dash acct-dash--${dashDensity}` : undefined}>
+            <div className={DASH_SUBS.includes(sub) ? `acct-dash acct-dash--${dashDensity}` : undefined}>
               <Suspense fallback={SCREEN_LOADING}>
                 {sub === 'overview' && <OverviewTab canEdit={canEdit} />}
                 {sub === 'cash' && <CashTab />}

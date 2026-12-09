@@ -86,6 +86,8 @@ import {
   Workflow,
   CalendarDays,
   CalendarOff,
+  Megaphone,
+  Link2,
 } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
@@ -136,6 +138,7 @@ const CompanySetupPage = fromHR('CompanySetupPage');
 // editing anything here" - moved off the Hiring board into Settings.
 const PacketsModal = lazy(() => import('../components/HiringPacket').then(m => ({ default: m.PacketsModal })));
 const QuestionnairesModal = lazy(() => import('../components/Interviews').then(m => ({ default: m.QuestionnairesModal })));
+const HiringSetupCheck = lazy(() => import('../components/hiring/HiringSetupCheck'));
 const ChecklistLibrary = lazy(() => import('../components/HrChecklists').then(m => ({ default: m.ChecklistLibrary })));
 const EmployeeCustomFieldsSettings = lazy(() => import('../components/EmployeeCustomFieldsSettings'));
 // Probation (Oct 27 2026): the length, the reminder and the letters - a default, and each company's own.
@@ -204,6 +207,10 @@ const CubbyTasksSettingsPanel = lazy(() => import('../operations/CubbyTasksSetti
 const OpsAccessSettingsPanel = lazy(() => import('../operations/OpsAccessSettings'));
 // One Place (Neil, 12/05/2026): which property each Cubby facility, work site and deal is.
 const PropertyConnectionsPanel = lazy(() => import('../asset/settings/PropertyConnections'));
+// Marketing (Neil, 12/04/2026): location groups by department, and the Google
+// connections the Marketing pages no longer show once they work.
+const LocationGroupsSettingsPanel = lazy(() => import('../marketing/settings/LocationGroupsSettings'));
+const MarketingConnectionsPanel = lazy(() => import('../marketing/settings/MarketingConnectionsSettings'));
 // Performance (Oct 27 2026): the goal and 1:1 reminders, layered per company.
 const PerformanceReminderSettings = lazy(() => import('../performance/PerformanceSettings').then(m => ({ default: m.PerformanceReminderSettings })));
 const PerformanceKudosSettings = lazy(() => import('../performance/PerformanceSettings').then(m => ({ default: m.PerformanceKudosSettings })));
@@ -288,6 +295,13 @@ const SUBJECTS = [
   // Notes & Boards (Neil, 11/08/2026): what the boards may do for everyone.
   { key: 'notes', section: 'ops', label: 'Notes & Boards',        Icon: BoardIcon, faces: 'org',
     desc: 'What the whiteboards in Notes may do for everyone.' },
+  // Connections (Neil, 12/04/2026): outside services once they are connected -
+  // a module page shows one only while it is not. A person's own connection
+  // (Egnyte) is in My Profile > Connections.
+  { key: 'connections', section: 'org', label: 'Connections',       Icon: Link2, faces: 'org',
+    desc: 'The outside services Nexus is connected to, and when each last synced.' },
+  { key: 'marketing', section: 'ops', label: 'Marketing',           Icon: Megaphone, faces: 'org',
+    desc: 'Which locations each department sees in Marketing.' },
 ];
 const SUBJECT_KEYS = new Set(SUBJECTS.map(s => s.key));
 // The rail's four sections (Oct 25). `wide` subjects (whole screens: the
@@ -557,6 +571,11 @@ const GROUPS = [
     sub: 'Which companies the weather watch runs for, what counts as major rain, quiet hours, and the heads-up line in Teams. Nexus advises; a manager makes the weather call.',
     keywords: 'weather rain forecast alerts advisory storm thunderstorm warning nws quiet hours deciders weather call' },
   // Hiring & Onboarding
+  // Neil, 12/08/2026: "built properly, but not yet set up" - what hiring still needs, first.
+  { id: 'hiring-setup', subject: 'hiring', face: 'org', scope: 'org', icon: ListChecks, title: 'Hiring Setup',
+    needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
+    sub: 'What hiring needs and does not have yet: a department head for each role\'s department, an offer letter for each company that is hiring, and an interview questionnaire for each role.',
+    keywords: 'hiring setup check missing department head final call offer letter questionnaire ready not set up' },
   { id: 'hiring-documents', subject: 'hiring', face: 'both', scope: 'company', icon: FileText, title: 'Hiring Documents',
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'Offer letters, hiring packets, promotion letters and separation packages: which documents each company sends, for which roles and kind of hire, who signs, and Ready To Send. The same setup opens from Documents > Hiring Documents.',
@@ -612,9 +631,10 @@ const GROUPS = [
     sub: 'The item types and extra fields available to everyone when adding or editing items.',
     keywords: 'inventory equipment catalog fields types' },
   // Operations
+  // Super Administrators only (Neil, 12/09/2026) - routers/ops_settings.py refuses anyone else; no grant opens it.
   { id: 'ops-cubby-push', subject: 'operations', face: 'org', scope: 'org', icon: Warehouse, title: 'Push to Cubby',
-    needs: { role: 'administrator', grant: ['operations', 'full'] },
-    sub: 'Off by default: Nexus only reads from Cubby and staff mark changes Entered in Cubby. On: approved rate and rent changes can be pushed to Cubby from Nexus.',
+    needs: { role: 'owner' },
+    sub: 'Off by default: Nexus only reads from Cubby and staff mark changes Entered in Cubby. On: approved rate and rent changes can be pushed to Cubby from Nexus. Only a Super Administrator can change it.',
     keywords: 'cubby push sync write rates rent ecri rate management revenue management storage facilities operations locked switch' },
   { id: 'ops-cubby-tasks', subject: 'operations', face: 'org', scope: 'org', icon: Warehouse, title: 'Cubby Tasks',
     needs: { role: 'administrator', grant: ['operations', 'full'] },
@@ -669,6 +689,17 @@ const GROUPS = [
     needs: { role: 'administrator', orgWide: true },
     sub: 'Whether people drawing on a board may describe a diagram in a sentence for Nexus to write. Off until AI is turned on for Nexus.',
     keywords: 'notes boards whiteboard diagram ai sentence describe draw' },
+  // Connections: the Google side of Marketing (the routes: status for the
+  // Marketing grant, Sync Now for an editor, Connect for an administrator).
+  { id: 'connections-google', subject: 'connections', face: 'org', scope: 'org', icon: Link2, title: 'Google',
+    needs: { role: 'administrator', grant: ['marketing', 'editor'] },
+    sub: 'Google Business Profile (reviews, listings, posts) and Google Ads (spend and conversions) for Marketing.',
+    keywords: 'google business profile gbp ads adwords connect disconnect sync reconnect oauth marketing reviews listings connection connected' },
+  // Marketing location groups (Neil, 12/04/2026); the route is an Administrator's.
+  { id: 'marketing-location-groups', subject: 'marketing', face: 'org', scope: 'org', icon: Megaphone, title: 'Location Groups',
+    needs: { role: 'administrator' },
+    sub: 'Group the locations by business - Storage, Medical, Greens Global - and pick the departments that see each group. Every group is also a choice in the Location filter on every Marketing page.',
+    keywords: 'marketing location groups storage medical department access reviews listings ads filter business' },
 ];
 const GROUP_META = Object.fromEntries(GROUPS.map(g => [g.id, g]));
 // The groups in page order: a subject with an `order` lists its groups in
@@ -832,7 +863,8 @@ function ScopeChip({ scope, company, override }) {
 // subject header already names it); `flush` lets a panel built of rows
 // (SettingsUI) run edge to edge; `highlight` marks the group a link pointed
 // at (sub '<subject>:<group>'). The title takes focus on a jump.
-function Group({ id, title, sub, scope, company, override, bare = false, flush = false, highlight = false, marks = null, footer = null, children }) {
+const SR_ONLY = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
+function Group({ id, title, sub, scope, company, override, bare = false, untitled = false, flush = false, highlight = false, marks = null, footer = null, children }) {
   const ref = useRef(null);
   // A link to a group lands on it - and stays on it while the panels above
   // finish loading and push it down (they are lazy), until the person
@@ -871,7 +903,10 @@ function Group({ id, title, sub, scope, company, override, bare = false, flush =
       {!bare && (
         <div className="nx-set-group-head">
           <div className="nx-set-group-head-text">
-            <h4 tabIndex={-1}><Marked text={title} words={marks} /></h4>
+            {/* `untitled`: the subject's first group shares the subject's name
+                (Companies under Companies) - the subject heading already says
+                it, so the title is for screen readers and a jump's focus only. */}
+            <h4 tabIndex={-1} style={untitled ? SR_ONLY : undefined}><Marked text={title} words={marks} /></h4>
             {sub && <p>{sub}</p>}
           </div>
           <ScopeChip scope={scope} company={company} override={override} />
@@ -2083,6 +2118,11 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
     : (activeSubject ? [{ s: activeSubject, items: groupsFor(activeSubject) }] : []);
   // A subject's lone group renders bare: the subject header already names it.
   const bareId = !matches && sections[0]?.items.length === 1 ? sections[0].items[0].id : '';
+  // A subject's first group named like the subject (Companies under
+  // Companies) keeps its line and scope but not a second title (Neil, 12/09/2026).
+  const firstGroup = !matches ? sections[0]?.items[0] : null;
+  const untitledId = firstGroup && firstGroup.id !== bareId
+    && String(firstGroup.title || '').trim().toLowerCase() === String(sections[0].s?.label || '').trim().toLowerCase() ? firstGroup.id : '';
   // Groups stay mounted while the filter hides them (Oct 2026: a search used
   // to unmount the subject's groups and their drafts with them): the subject
   // on screen keeps every group in the tree, and so does any group with
@@ -2107,7 +2147,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
   }
   function renderGroupBody(g) {
     const id = g.id;
-    const chrome = { bare: id === bareId, highlight: id === group, company: companyName, flush: !!g.flush, marks: matches ? searchWords(needle) : null };
+    const chrome = { bare: id === bareId, untitled: id === untitledId, highlight: id === group, company: companyName, flush: !!g.flush, marks: matches ? searchWords(needle) : null };
     const key = `${id}-${company}`;
     const pickFor = (cid) => nav({ subject: g.subject, group: id, company: cid });
     // A per-company setting at "Every company": the companies and where each stands.
@@ -2193,6 +2233,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'payroll-export-codes': return <LazyPanelSection key={key} id={id} Panel={PayrollExportCodes} chrome={chrome} report={report} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'pay-premiums':         return <LazyPanelSection key={key} id={id} Panel={PayPremiums} chrome={chrome} report={report} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'india-contractor-policy': return <LazyPanelSection key={key} id={id} Panel={IndiaContractorPolicySettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
+      case 'hiring-setup':         return <LazyPanelSection key={key} id={id} Panel={HiringSetupCheck} chrome={chrome} />;
       case 'interview-questionnaires': return <HiringSetupSection key={key} id={id} Modal={QuestionnairesModal} label="Open Questionnaires" chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'checklist-library':    return <LazyPanelSection key={key} id={id} Panel={ChecklistLibrary} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'employee-handbook':    return <LazyPanelSection key={key} id={id} Panel={EmployeeHandbookSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
@@ -2220,6 +2261,8 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'federal-forms':        return <LazyPanelSection key={key} id={id} Panel={FederalFormsStatus} chrome={chrome} />;
       case 'ticket-property-rules': return <LazyPanelSection key={key} id={id} Panel={TicketPropertyRulesPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-unit-rules':       return <LazyPanelSection key={key} id={id} Panel={UnitRulesPanel} chrome={chrome} />;
+      case 'connections-google':   return <LazyPanelSection key={key} id={id} Panel={MarketingConnectionsPanel} chrome={chrome} />;
+      case 'marketing-location-groups': return <LazyPanelSection key={key} id={id} Panel={LocationGroupsSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'app-ratings':          return <LazyPanelSection key={key} id={id} Panel={AppRatingsPanel} chrome={chrome} />;
       case 'employee-custom-fields': return <LazyPanelSection key={key} id={id} Panel={EmployeeCustomFieldsSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'performance-scorecards': return <LazyPanelSection key={key} id={id} Panel={ScorecardSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;

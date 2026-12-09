@@ -417,27 +417,54 @@ def review_dict(r: models.MarketingReview, loc_titles: dict, names: dict) -> dic
     }
 
 
+# The review list's orders (12/08/2026: "sort the reviews by amount of
+# stars"). Every order ends newest first, so equal stars keep their dates.
+REVIEW_SORTS = ("newest", "oldest", "highest", "lowest")
+
+
 def list_reviews(db: Session, *, replied: str = "", location_id: str = "", search: str = "",
-                 limit: int = 200, offset: int = 0) -> dict:
-    """Newest first. replied = "yes" | "no" | "" (all) - the Replied /
+                 limit: int = 200, offset: int = 0, hide: list | None = None, only: list | None = None,
+                 sort: str = "newest", rating: int = 0) -> dict:
+    """`rating` 1-5 lists only reviews with that many stars; 0 = every
+    rating. The Unreplied / Replied / All counts follow EVERY filter the
+    list does - the stars and the search words (12/09/2026: "1 Star" and
+    "ashley" listed nothing under tabs that said 23 / 14 / 37).
+    Newest first unless `sort` says otherwise (REVIEW_SORTS; anything
+    else reads as newest). The order is the server's, across every page -
+    never a sort of the loaded page alone. replied = "yes" | "no" | "" (all) - the Replied /
     Unreplied split Neil asked for. `search` matches the review, the
     reviewer and the reply across EVERY review, not just a loaded page.
-    An excluded location's reviews are listed only when it is asked for."""
-    skip = _excluded_ids(db)
+    An excluded location's reviews are listed only when it is asked for.
+    `hide` = listings outside the caller's location groups (marketing_reach),
+    `only` = the listings the filter bar picked (None = every one)."""
+    skip = _excluded_ids(db) + list(hide or [])
     base = _without(db.query(models.MarketingReview), models.MarketingReview.location_id, skip)
+    if only is not None:
+        base = base.filter(models.MarketingReview.location_id.in_(list(only)))
     q = db.query(models.MarketingReview).filter(models.MarketingReview.location_id == location_id) if location_id else base
+    if rating in (1, 2, 3, 4, 5):
+        base = base.filter(models.MarketingReview.rating == rating)
+        q = q.filter(models.MarketingReview.rating == rating)
     search = (search or "").strip()[:100]
     if search:
         like = "%" + search.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         R = models.MarketingReview
-        q = q.filter(func.lower(R.text).like(like, escape="\\") | func.lower(R.reviewer_name).like(like, escape="\\")
-                     | func.lower(R.reply_text).like(like, escape="\\"))
+        words = (func.lower(R.text).like(like, escape="\\") | func.lower(R.reviewer_name).like(like, escape="\\")
+                 | func.lower(R.reply_text).like(like, escape="\\"))
+        q = q.filter(words)
+        base = base.filter(words)
     if replied == "yes":
         q = q.filter(models.MarketingReview.reply_text != "")
     elif replied == "no":
         q = q.filter((models.MarketingReview.reply_text == "") | (models.MarketingReview.reply_text.is_(None)))
     total = q.count()
-    rows = q.order_by(models.MarketingReview.reviewed_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 500)).all()
+    R = models.MarketingReview
+    order = {
+        "oldest": [R.reviewed_at.asc()],
+        "highest": [R.rating.desc(), R.reviewed_at.desc()],
+        "lowest": [R.rating.asc(), R.reviewed_at.desc()],
+    }.get(sort, [R.reviewed_at.desc()])
+    rows = q.order_by(*order, R.id).offset(max(0, offset)).limit(min(max(1, limit), 500)).all()
     titles = place_names(db)
     names = _names(db, {r.replied_by for r in rows})
     counts = {
@@ -570,9 +597,10 @@ def location_dict(loc: models.MarketingGbpLocation, names: dict | None = None) -
     }
 
 
-def list_locations(db: Session) -> list:
+def list_locations(db: Session, hide: list | None = None) -> list:
     names = place_names(db)
-    rows = [location_dict(x, names) for x in db.query(models.MarketingGbpLocation).all()]
+    hidden = set(hide or [])
+    rows = [location_dict(x, names) for x in db.query(models.MarketingGbpLocation).all() if x.id not in hidden]
     return sorted(rows, key=lambda x: x["name"].lower())
 
 
@@ -707,14 +735,17 @@ def _notify_low_reviews(db: Session, low: list) -> None:
         return
     try:
         from auth import company_of
+        import marketing_reach
         people = marketing_responders(db)
         companies = {email: company_of(email, db) for email in people}
+        names = place_names(db)
+        places = {loc.id: marketing_reach.place_of_location(loc, names) for loc in db.query(models.MarketingGbpLocation).all()}
         action = json.dumps({"view": "marketing", "sub": "marketing-reputation"})
         for r, where in low:
             snippet = (r.text or "").strip()
             snippet = (snippet[:140] + "...") if len(snippet) > 140 else snippet
             body = f'{r.reviewer_name or "A customer"}: "{snippet}"' if snippet else f"{r.reviewer_name or 'A customer'} left a rating with no text."
-            for email in people:
+            for email in marketing_reach.people_reaching(db, people, places.get(r.location_id, where)):
                 db.add(models.NexusNotification(
                     id=str(uuid.uuid4()), type="gbp_low_review", recipient=email,
                     title=f"{r.rating}-star Google Review for {where} - Awaiting a Reply",
@@ -843,7 +874,8 @@ def _reported_through(db: Session, end: date) -> date:
     return date.fromisoformat(newest) if newest else end
 
 
-def performance(db: Session, location_id: str, start: str, end: str) -> dict:
+def performance(db: Session, location_id: str, start: str, end: str, hide: list | None = None,
+                only: list | None = None) -> dict:
     """Daily figures for start..end (YYYY-MM-DD) and the same-length period
     just before it, summed across the locations that count unless one is
     given, plus the top search terms for the months the range touches. A
@@ -858,7 +890,7 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
     span = (d1 - d0).days + 1
     d1 = _reported_through(db, d1)
     d0 = d1 - timedelta(days=span - 1)
-    skip = _excluded_ids(db)
+    skip = _excluded_ids(db) + list(hide or [])
     p0, p1 = d0 - timedelta(days=span), d0 - timedelta(days=1)
     q = db.query(models.MarketingGbpDaily).filter(models.MarketingGbpDaily.date >= p0.isoformat(),
                                                   models.MarketingGbpDaily.date <= d1.isoformat())
@@ -866,6 +898,8 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
         q = q.filter(models.MarketingGbpDaily.location_id == location_id)
     else:
         q = _without(q, models.MarketingGbpDaily.location_id, skip)
+        if only is not None:
+            q = q.filter(models.MarketingGbpDaily.location_id.in_(list(only)))
     by_day: dict = {}
     for r in q.all():
         acc = by_day.setdefault(r.date, dict.fromkeys(_DAILY_FIELDS, 0))
@@ -888,6 +922,8 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
         kq = kq.filter(models.MarketingGbpKeyword.location_id == location_id)
     else:
         kq = _without(kq, models.MarketingGbpKeyword.location_id, skip)
+        if only is not None:
+            kq = kq.filter(models.MarketingGbpKeyword.location_id.in_(list(only)))
     words: dict = {}
     for k in kq.all():
         w = words.setdefault(k.keyword.lower(), {"keyword": k.keyword, "impressions": 0, "belowThreshold": False})
@@ -906,7 +942,7 @@ def performance(db: Session, location_id: str, start: str, end: str) -> dict:
 
 # ── The summary Marketing's review lines and the Findings on Insights read ───
 
-def summary(db: Session) -> dict:
+def summary(db: Session, hide: list | None = None) -> dict:
     """Real review figures for Marketing's review lines and the Findings
     rules on Insights, in the shape buildAccountWideInsightInput.js uses. A
     new low-star review is the server's own main-bell row
@@ -917,7 +953,7 @@ def summary(db: Session) -> dict:
     now = datetime.now(timezone.utc)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
     overdue_before = (now - timedelta(hours=48)).isoformat()
-    R, skip = models.MarketingReview, _excluded_ids(db)
+    R, skip = models.MarketingReview, _excluded_ids(db) + list(hide or [])
     # Every review's stars and dates, but the words only of this month's.
     rows = _without(db.query(R.rating, R.reviewed_at, (func.coalesce(R.reply_text, "") != "").label("replied")),
                     R.location_id, skip).all()
@@ -939,7 +975,7 @@ def summary(db: Session) -> dict:
         cutoff = (now - timedelta(days=STALE_PHOTO_DAYS)).isoformat()
         names = place_names(db)
         stale = [names[loc.id] for loc in db.query(models.MarketingGbpLocation).all()
-                 if not loc.excluded and (loc.last_photo_at or "") < cutoff]
+                 if not loc.excluded and loc.id not in skip and (loc.last_photo_at or "") < cutoff]
     return {
         "connected": True,
         "reviewCount": cur["count"],
@@ -958,7 +994,7 @@ def summary(db: Session) -> dict:
 FEED_MAX = 20000   # every review the locations have, newest first; a backstop, not a page
 
 
-def review_feed(db: Session) -> dict:
+def review_feed(db: Session, hide: list | None = None) -> dict:
     """Every synced review, compact, for the Marketing screens that chart
     reviews over time (Insights' rating, sentiment and trend). `facility` is
     the Nexus property the location is mapped to, else Google's title, so
@@ -973,7 +1009,7 @@ def review_feed(db: Session) -> dict:
     places = {loc.id: (loc.facility_name or names[loc.id]) for loc in db.query(models.MarketingGbpLocation).all()}
     R = models.MarketingReview
     rows = (_without(db.query(R.id, R.location_id, R.reviewer_name, R.rating, R.text, R.reviewed_at,
-                              R.reply_text, R.replied_at, R.reply_updated_at), R.location_id, _excluded_ids(db))
+                              R.reply_text, R.replied_at, R.reply_updated_at), R.location_id, _excluded_ids(db) + list(hide or []))
             .order_by(R.reviewed_at.desc()).limit(FEED_MAX).all())
     return {"connected": True, "reviews": [{
         "id": r.id, "facility": places.get(r.location_id, ""), "reviewer": r.reviewer_name or "",

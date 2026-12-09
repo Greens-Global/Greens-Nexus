@@ -10,6 +10,7 @@ import { api }               from '../api';
 import { setPendingOpen }    from '../lib/pendingOpen';
 import { Spinner } from './AsyncState';
 import { openNotificationTarget } from '../lib/openTarget';
+import { saveFacility } from '../operations/facilityChoice';
 import { RaiseNotice } from './PriorityBar';
 import { bellLists } from '../lib/notificationCounts';
 import { useIsMobile } from '../lib/useIsMobile';
@@ -999,6 +1000,9 @@ export default function NotificationBell({ onNavigate }) {
                               // This button bypasses handleUpdateClick entirely
                               // (stopPropagation) - ticketAwareView is shared with it
                               // so the Tickets->Support redirect can't drift between them.
+                              // An Operations bell may name its facility (12/09/2026) -
+                              // remembered first, as openFacility does, so the screen opens on it.
+                              if (n.action.facility && n.action.view === 'operations') saveFacility(n.action.facility);
                               onNavigate(ticketAwareView(n.action.view), n.action.sub);
                               // The card's own click (handleUpdateClick) opens the task
                               // the card is about; this button stops propagation, so it

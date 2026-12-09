@@ -1,8 +1,8 @@
 # Forms & Checklists
 
 Neil, 11/02/2026: field forms live in the Documents module; crews reach them
-from Workday, the shift card, the header's Quick Actions (the bolt) and the
-Quick Actions dock.
+from Workday, the shift card and the header's Quick Actions (the bolt). The
+Dashboard's Quick Actions widget is retired (11/13/2026).
 
 ## Build a form (Documents > Forms > Templates)
 
@@ -25,11 +25,11 @@ department (the same rule as document templates).
 
 ## Fill a form
 
-- Workday > Fill a Form (the tile beside Ask HR, Reimbursements and Purchase
+- Workday > Fill a Form (in the Overview's row of actions, beside Ask HR, Reimbursements and Purchase
   Requests): the forms you may fill, grouped by category.
 - My Shifts: "Fill <form>" under a shift when a form is on shift cards for
   that shift's site.
-- The header's Quick Actions (the bolt > Request) and the Quick Actions dock: Fill a Form.
+- The header's Quick Actions (the bolt > Request): Fill a Form.
 - Photos upload as you take them; a draft is kept on the phone and offered
   back if you leave ("You have an unsent Vehicle Check from 11/02/2026 2:14
   PM"); Send goes once even on a retry; after Send you can open the entry or
@@ -68,5 +68,10 @@ Needs Attention), by form; drill to the list. Counts only, never answers.
   one file path (`task-files/forms/<entryKey>/`), one automation path
   (`workflows.emit`). Nothing changes an entry's state by itself.
 - Entries are their own table (`doc_form_entries`, RLS on dev and prod).
-- Not built: offline sending (the draft survives, sending needs a signal),
-  approval chains beyond Workflows, forms for people outside Nexus.
+- Sending works offline: Send goes through the one field outbox
+  (`forms/formsOffline.js`, docs/Offline.md) and leaves the phone once there
+  is a signal, with the same `entryKey`, so a retry is never a second entry.
+- An entry linked to a ticket, an asset or a construction job shows on that
+  record (`components/RecordForms.jsx`: title, who, when and state - never the
+  answers; never on an Ask HR ticket) - 12/05/2026.
+- Not built: approval chains beyond Workflows, forms for people outside Nexus.

@@ -86,6 +86,11 @@ export const card = {
   padding: '16px 18px', boxShadow: 'var(--wk-shadow)', minWidth: 0,
 };
 export const cardHead = { display: 'flex', alignItems: 'center', gap: 9, marginBottom: 12, flexWrap: 'wrap' };
+// A titled section over a hairline - no box, no shadow, no icon tile
+// (12/09/2026, the 11/17 rule; People > Performance's Review Cycles and
+// Improvement Plans). Its title is a section title, not a card label.
+export const section = { borderTop: '1px solid var(--wk-line2)', padding: '14px 0 6px', minWidth: 0 };
+export const sectionHD = { fontSize: 15, fontWeight: 600, color: 'var(--ink)' };
 export const HD = { fontSize: 13, fontWeight: 600, color: 'var(--ink)' };
 export const LBL = { fontSize: 12, fontWeight: 600, color: 'var(--muted)' };
 export const muted = { fontSize: 13, color: 'var(--muted)' };

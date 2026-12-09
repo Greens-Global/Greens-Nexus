@@ -144,7 +144,7 @@ describe('fewer steps to send', () => {
     // The field editor is on screen: its page, its own page count, the field list.
     const pdf = await screen.findByTestId('pdf');
     expect(pdf.getAttribute('data-src')).toBe('Vendor Agreement.pdf');
-    expect(screen.getByText('Page 1 of 3')).toBeTruthy();
+    expect(await screen.findByText('Page 1 of 3')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Document/ }));
     expect(await screen.findByText(/click to replace/)).toBeTruthy();
   });

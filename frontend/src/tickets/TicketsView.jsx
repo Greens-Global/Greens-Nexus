@@ -303,6 +303,9 @@ export default function TicketsView() {
   const [rowsPref, setRowsPref] = useTableValue('tickets-v3', 'rows', 'moves');
   const rowsAs = ROWS.includes(rowsPref) ? rowsPref : 'moves';
   const [view, setViewState] = useState('list');   // 'list' | 'board' | 'reports'
+  // The toolbar's two places Reports draws its range and Export CSV into.
+  const [reportStart, setReportStart] = useState(null);
+  const [reportEnd, setReportEnd] = useState(null);
   const viewRef = useRef(view);
   useEffect(() => { viewRef.current = view; }, [view]);
   // List or Board, whichever was last on screen - where a queue tab returns
@@ -917,8 +920,13 @@ export default function TicketsView() {
               serviceAreaFilter={serviceAreaFilter} setServiceAreaFilter={setServiceAreaFilter}
               assigneeFilter={assigneeFilter} setAssigneeFilter={setAssigneeFilter} assigneeOptions={assigneeOptions}
             />
+            {/* Reports' range presets stand here, right after Filters
+                (TicketReports portals them in; Neil, 12/09/2026). */}
+            {view === 'reports' && <span ref={setReportStart} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }} />}
           </div>
           <div data-tour="ticket-views" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            {/* ... and Export CSV just before + New. */}
+            {view === 'reports' && <span ref={setReportEnd} style={{ display: 'flex', alignItems: 'center', gap: 8 }} />}
             {view !== 'reports' && (
               <ViewMenu view={view} setView={setView}
                 groupBy={groupBy} setGroupBy={setGroupBy}
@@ -965,7 +973,8 @@ export default function TicketsView() {
         paddingLeft: onPage ? (isMobile ? 18 : pane ? 24 : 32) : view === 'board' ? 12 : 16,
         paddingRight: onPage ? (isMobile ? 18 : pane ? 20 : 32) : view === 'board' ? 12 : 16, paddingBottom: isMobile ? 8 : 76 }}>
         {view === 'reports' ? (
-          <TicketReports listFilters={reportFilters} filterLabels={reportFilterLabels} companies={companies} />
+          <TicketReports listFilters={reportFilters} filterLabels={reportFilterLabels} companies={companies}
+            toolbar={!isMobile ? { start: reportStart, end: reportEnd } : null} />
         ) : firstLoad === 'loading' ? (
           <div role="status" aria-busy="true" aria-label="Loading tickets" data-testid="tickets-loading">
             <SkeletonBlocks count={8} height={44} borderRadius={8} />

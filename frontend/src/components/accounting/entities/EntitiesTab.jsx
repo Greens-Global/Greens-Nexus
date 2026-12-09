@@ -95,7 +95,8 @@ export default function EntitiesTab({ onOpen }) {
     return wholeGraph(graph, { tops: top ? [`e:${top}`] : null, properties: true });
   }, [graph, top]);
 
-  if (error) return <p role="alert" style={{ color: 'var(--danger, #dc2626)', fontSize: FS.body }}>{error}</p>;
+  // The ledger search keeps its place at the right end of the line (12/09/2026), even when the list could not be read.
+  if (error) return <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><p role="alert" style={{ flex: 1, minWidth: 0, margin: 0, color: 'var(--danger, #dc2626)', fontSize: FS.body }}>{error}</p><BarSearchSlot /></div>;
   if (!data) return <SkeletonBlocks count={4} />;
 
   const ended = legal.filter((r) => ['dissolved', 'sold'].includes(r.status)).length;

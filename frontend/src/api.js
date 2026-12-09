@@ -190,8 +190,14 @@ export function setActAsSessionId(id) {
   else sessionStorage.removeItem(ACT_AS_KEY);
   // Identity just changed - cached GETs (role, directory, pickers) belong to
   // the PREVIOUS identity and must never leak across an Act As boundary.
-  _getCache.clear();
-  _queryClient?.clear();
+  // Only when it changed (12/07/2026): RoleContext calls this with null on
+  // every ordinary page load, and emptying the cache then threw away answers
+  // that were still this person's - the branding read was sent twice on
+  // every load, and the head start on the role (lib/warmStart.js) with it.
+  if (changed) {
+    _getCache.clear();
+    _queryClient?.clear();
+  }
   // ...nor what the phone keeps for offline (lib/offline/auth.js clears it).
   if (changed && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nexus:identity-change'));
 }
@@ -1365,7 +1371,7 @@ export const api = {
   // Rate Management (Oct 20 2026): the CMA table, proposed-rate drafts, Mark Entered in Cubby, rate history. Nexus never writes to Cubby.
   getOpsRates: (facilityId) => req(`/facility-ops/rates?facility_id=${encodeURIComponent(facilityId)}`),
   saveOpsRateDraft: (data) => req("/facility-ops/rates/draft", { method: "PUT", body: JSON.stringify(data) }),
-  // Push to Cubby (Oct 21 2026): only when Settings > Global Settings > Operations > Push to Cubby is on; the server refuses otherwise.
+  // Push to Cubby: Managers and above, production only, with Settings > Operations > Push to Cubby on (Super Administrators flip it); the server refuses otherwise.
   // Rate Management as a CMA (Miranda, Oct 21 2026): comp set, surveys, overrides, import, history, review & push.
   getOpsCmaCompset: (facilityId) => req(`/facility-ops/cma/compset?facility_id=${encodeURIComponent(facilityId)}`),
   addOpsCmaCompetitor: (data) => req("/facility-ops/cma/competitors", { method: "POST", body: JSON.stringify(data) }),
@@ -1383,6 +1389,8 @@ export const api = {
   markOpsCmaEntered: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/entered`, { method: "POST" }),
   retryOpsCmaChange: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/retry`, { method: "POST", timeoutMs: 120_000 }),
   revertOpsCmaChange: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/revert`, { method: "POST", timeoutMs: 120_000 }),
+  opsCmaCheck: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/check`, { method: "POST", timeoutMs: 120_000 }),
+  opsCmaWithdraw: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/withdraw`, { method: "POST" }),
   getOpsSettings: () => req("/facility-ops/settings"),
   saveOpsSettings: (data) => req("/facility-ops/settings", { method: "PUT", body: JSON.stringify(data) }),
   // Cubby tasks <-> Nexus Tasks (Neil, Oct 30 2026): Settings > Operations > Cubby Tasks, and the drawer's From Cubby row.
@@ -1516,6 +1524,7 @@ export const api = {
   candidateDecision:   (id)       => req(`/hr/candidates/${id}/decision`),   // Decision step votes (Oct 19)
   hiringOptions:       (companyId = '') => req(`/hr/hiring/options?company_id=${encodeURIComponent(companyId || '')}`),
   hiringAllRoles:      ()         => req('/hr/hiring/options?all_roles=true'),
+  hiringSetupCheck:    ()         => req('/hr/hiring/setup-check'),   // Settings > Hiring Setup (12/08/2026)
 
   // HR - life events through Nexus Sign (hiring packet, Oct 2026)
   getPackets:          ()         => req('/hr/packets'),
@@ -2461,15 +2470,15 @@ export const api = {
   mapGbpLocation: (key, facility) => req(`/marketing/gbp/locations/${key}/facility`, { method: 'PATCH', body: JSON.stringify({ facility }) }),
   setGbpLocationExcluded: (key, excluded) => req(`/marketing/gbp/locations/${key}/excluded`, { method: 'PATCH', body: JSON.stringify({ excluded }) }),
   updateGbpListing: (key, changes) => req(`/marketing/gbp/locations/${key}/listing`, { method: 'PATCH', body: JSON.stringify(changes) }),
-  getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0 } = {}) =>
-    req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset) })}`),
-  getGbpReviewFeed: () => req('/marketing/gbp/reviews/feed'),
+  getGbpReviews: ({ replied = '', location = '', q = '', limit = 200, offset = 0, group = '', facility = '', sort = 'newest', rating = '' } = {}) =>
+    req(`/marketing/gbp/reviews?${new URLSearchParams({ replied, location, q, limit: String(limit), offset: String(offset), group, facility, sort, rating: String(rating || 0) })}`),
+  getGbpReviewFeed: (group = '') => req(`/marketing/gbp/reviews/feed?${new URLSearchParams({ group })}`),
   replyGbpReview: (id, text) => req(`/marketing/gbp/reviews/${id}/reply`, { method: 'PUT', body: JSON.stringify({ text }) }),
   deleteGbpReply: (id) => req(`/marketing/gbp/reviews/${id}/reply`, { method: 'DELETE' }),
   getGbpListingHistory: (key) => req(`/marketing/gbp/locations/${key}/history`),
   getGbpReviewHistory: (id) => req(`/marketing/gbp/reviews/${id}/history`),
   getGbpSummary: () => req('/marketing/gbp/summary'),
-  getGbpPerformance: ({ start, end, location = '' }) => req(`/marketing/gbp/performance?${new URLSearchParams({ start, end, location })}`),
+  getGbpPerformance: ({ start, end, location = '', group = '', facility = '' }) => req(`/marketing/gbp/performance?${new URLSearchParams({ start, end, location, group, facility })}`),
   getGbpPosts: (key) => req(`/marketing/gbp/locations/${key}/posts`),
   createGbpPost: (key, d) => req(`/marketing/gbp/locations/${key}/posts`, { method: 'POST', body: JSON.stringify(d) }),
   updateGbpPost: (key, id, d) => req(`/marketing/gbp/locations/${key}/posts/${id}`, { method: 'PATCH', body: JSON.stringify(d) }),
@@ -2520,16 +2529,21 @@ export const api = {
   startAdsConnect: () => req('/marketing/ads/oauth/start', { method: 'POST' }),
   disconnectAds: () => req('/marketing/ads/connection', { method: 'DELETE' }),
   syncAds: () => req('/marketing/ads/sync', { method: 'POST', timeoutMs: 240_000 }),   // a new account backfills ~14 months
+  checkAds: (start, end) => req(`/marketing/ads/check?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, { timeoutMs: 120_000 }),   // live reads from Google, nothing stored
   getAdsSummary: () => req('/marketing/ads/summary'),
-  getAdsReport: ({ start, end, facility = '' }) => req(`/marketing/ads/report?${new URLSearchParams({ start, end, facility })}`),
+  getAdsReport: ({ start, end, facility = '', group = '' }) => req(`/marketing/ads/report?${new URLSearchParams({ start, end, facility, group })}`),
   getAdsCampaigns: () => req('/marketing/ads/campaigns'),
   mapAdsCampaigns: (changes) => req('/marketing/ads/campaigns/facilities', { method: 'PUT', body: JSON.stringify({ changes }) }),
   getMarketingProperties: () => req('/marketing/ads/properties'),
-  getMarketingInsights: (start, end, facility = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility })}`),
+  getMarketingInsights: (start, end, facility = '', group = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility, group })}`),
   getMarketingLeadSummary: () => req('/marketing/insights/summary'),
-  getMarketingLeads: (view = 'open', facility = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility })}`),
+  getMarketingLeads: (view = 'open', facility = '', group = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility, group })}`),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
+  // Marketing location groups (Neil, 12/04/2026): which places each department sees.
+  getMyMarketingGroups: () => req('/marketing/groups/mine'),
+  getMarketingGroups: () => req('/marketing/groups'),
+  saveMarketingGroups: (groups) => req('/marketing/groups', { method: 'PUT', body: JSON.stringify({ groups }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).
   getTaskChangelogAutoStatus: () => req('/task-changelog/auto-status'),
   // Accounting > Loans & Financing (Charmi, Oct 7): remove a loan (a ledger
@@ -2912,9 +2926,23 @@ export const api = {
   opsRevenueSetStatus:  (id, status, note = '') => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
   opsRevenueRemoveChange: (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}`, { method: 'DELETE' }),
   opsRevenueEntered:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/entered`, { method: 'POST' }),
-  opsRevenuePush:       (id, cid, useCubbyDate = false) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/push`, { method: 'POST', body: JSON.stringify({ use_cubby_date: useCubbyDate }), timeoutMs: 60_000 }),
+  opsRevenuePush:       (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/push`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
   opsRevenueExport:     (id) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/export`),
   opsRevenueLetters:    (id) => reqBlob(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/letters.pdf`),
+  // Push the Whole Batch (12/09/2026): up to 25 change ids a call - the screen sends a bigger batch in groups.
+  opsRevenuePushMany:   (id, changeIds) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/push`, { method: 'POST', body: JSON.stringify({ change_ids: changeIds }), timeoutMs: 180_000 }),
+  // Check Again: re-read Cubby for one row without sending anything.
+  opsRevenueCheck:      (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/check`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
+  // Cubby's "Tenant rates" import file: the xlsx plus the counts in X-Nexus-In-File /
+  // X-Nexus-Held / X-Nexus-Kept-In-File (null when the server did not send or expose them). reqBlob drops
+  // the headers, so this one call reads them itself.
+  opsRevenueImportFile: (id, changeIds) => _opsRevenueImportFile(id, changeIds),
+  // Mark Not Sent: a Not Sure It Landed row, 30+ minutes after it was sent. The server
+  // reads Cubby again and only then puts it back to Pending. -> { result, batch }
+  opsRevenueNotSent:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/not-sent`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
+  // Leave Out: a Pending / Held / Failed / In Import File row leaves the batch (Removed). An
+  // In Import File row is read in Cubby first and may come back Confirmed or Doesn't Match. -> { result, batch }
+  opsRevenueLeaveOut:   (id, cid, reason = '') => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/leave-out`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}), timeoutMs: 60_000 }),
   // A tenant's rate history, Cubby's notes and the comments log (Oct 28 2026 call, B16).
   opsTenantHistory:     (facilityId, key) => req(`/facility-ops/revenue/tenant-history?${new URLSearchParams({ facility_id: facilityId, key })}`),
   addOpsTenantComment:  (data) => req('/facility-ops/revenue/tenant-comments', { method: 'POST', body: JSON.stringify(data) }),
@@ -3664,6 +3692,47 @@ export async function fetchPublicUnitMapTemplate(params) {
 // { facilityId } (one, or '' for all) is the old form; { facilityIds } is a
 // list ([] = all) and also sends facility_id when it holds one, so a server
 // without facility_ids still gets it right. Options go as their own params.
+// Operations > ECRI: Cubby's import file with the two counts the server puts in
+// its headers (see opsRevenueImportFile). A POST, so never re-sent, as in reqBlob.
+async function _opsRevenueImportFile(id, changeIds, tokenRefreshed = false) {
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), 120_000);
+  let res;
+  try {
+    res = await fetch(`${BASE}/facility-ops/revenue/batches/${encodeURIComponent(id)}/import-file`, {
+      method: 'POST', signal: controller.signal,
+      body: JSON.stringify(changeIds?.length ? { change_ids: changeIds } : {}),
+      ...(BFF_MODE ? { credentials: 'include' } : {}),
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeader(tokenRefreshed)), ..._actAsHeader(),
+        ...(BFF_MODE ? { 'X-CSRF-Token': csrfToken() } : {}) },
+    });
+  } catch (err) {
+    throw _networkError(err);
+  } finally {
+    clearTimeout(tid);
+  }
+  if (await sessionDead401(res)) {
+    if (!tokenRefreshed) return _opsRevenueImportFile(id, changeIds, true);
+    if (BFF_MODE) bffLogin(); else _maybeReauth();
+  }
+  if (!res.ok) {
+    let detail;
+    try { detail = (await res.json())?.detail; } catch { /* not JSON */ }
+    const err = new Error(_detailToMessage(detail, res.status));
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
+  }
+  const disposition = res.headers.get('content-disposition') || '';
+  const ext = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  const plain = disposition.match(/filename="?([^";]+)"?/);
+  let filename = 'Cubby Tenant Rates.xlsx';
+  if (ext) { try { filename = decodeURIComponent(ext[1]); } catch { filename = ext[1]; } }
+  else if (plain) filename = plain[1];
+  const count = (name) => { const v = res.headers.get(name); return v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v); };
+  return { blob: await res.blob(), filename, inFile: count('X-Nexus-In-File'), held: count('X-Nexus-Held'), keptInFile: count('X-Nexus-Kept-In-File') };
+}
+
 function _opsReportQuery({ facilityId = '', facilityIds, start = '', end = '', options } = {}, extra = {}) {
   const ids = Array.isArray(facilityIds) ? facilityIds.filter(Boolean) : null;
   const q = new URLSearchParams({ ...extra, facility_id: ids ? (ids.length === 1 ? ids[0] : '') : facilityId, start, end });

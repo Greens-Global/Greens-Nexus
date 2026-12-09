@@ -19,6 +19,8 @@ import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
 import WordTemplateWizard from './WordTemplateWizard';
 import HoldButton from '../ui/HoldButton';
+import { dialog } from '../ui/dialog';
+import { settleEach, refusalText, pickedAmong, togglePick, toggleAll } from '../lib/bulkRows';
 
 // ── Document Templates & Letterheads (Phase 3) ───────────────────────────────
 // A list over doc_templates with one status per row and a named Use Template
@@ -270,7 +272,13 @@ function TemplatePanel({ template: t, onClose, onEdit, onUse, onDepartment, onCh
       {t.state === 'changes' && <div className="nx-dl-muted">New documents and HR packets use version {t.publishedVersion} until these edits are published.</div>}
       {t.state === 'draft' && <div className="nx-dl-muted">Nobody can make documents from a draft. Publishing it makes it usable, and HR packets can pick it.</div>}
       <dl className="nx-dl-facts">
-        <div><dt>Category</dt><dd>{categoryLabel(t.category)}</dd></div>
+        <div><dt>Category</dt><dd>
+          {/* Any template, published too, changes category here (Pranshu, 12/06/2026); saves on change. */}
+          <select className="form-input" aria-label="Category" value={t.category || 'general'} disabled={busy === 'cat'}
+            onChange={e => { const c = e.target.value; run('cat', () => api.updateDocTemplate(t.id, { category: c }), `Moved to ${categoryLabel(c)}`); }}>
+            {CATEGORIES.filter(([v]) => v !== 'letterhead' || t.category === 'letterhead').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </dd></div>
         <div><dt>Maintained By</dt><dd>{t.department || 'Company-Wide'}</dd></div>
         {t.requiresLetterhead && <div><dt>Letterhead</dt><dd>Required</dd></div>}
         {t.publishedVersion > 0 && <div><dt>Published</dt><dd>Version {t.publishedVersion}{t.publishedAt ? ` - ${formatDate(t.publishedAt)}` : ''}</dd></div>}
@@ -337,6 +345,7 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
   // ?template=<id> opens one in a new tab (Make An Offer's Preview, Neil 11/04/2026).
   const [editingId, setEditingId] = useState(() => takePendingOpen('doc-template') || templateFromUrl());
   const [selectedId, setSelectedId] = useState('');
+  const [picked, setPicked] = useState(() => new Set());     // ticked rows, for Delete
   const [useId, setUseId] = useState('');
   const [departmentOf, setDepartmentOf] = useState(null);
   const [seeding, setSeeding] = useState(false);
@@ -375,6 +384,24 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
     }).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   }, [templates, search, statusFilter]);
   const visible = useMemo(() => (category ? current.filter(t => t.category === category) : current), [current, category]);
+  const pickedRows = pickedAmong(visible, picked);
+  // Delete the ticked templates at once (Pranshu, 12/06/2026). Each is its own
+  // delete, so one in use (documents made from it, a packet) is named and kept.
+  const deletePicked = () => {
+    const rows = pickedRows;
+    const n = rows.length;
+    dialog.confirm(`Delete ${n} template${n === 1 ? '' : 's'}? This can't be undone. A template that documents were made from, or that a packet uses, is kept - archive it instead.`, {
+      title: n === 1 ? 'Delete Template' : `Delete ${n} Templates`, confirmText: 'Delete', doneText: 'Deleted', hold: true,
+      onConfirm: async () => {
+        const { done, failed } = await settleEach(rows, t => api.deleteDocTemplate(t.id));
+        setPicked(p => new Set([...p].filter(id => !done.some(t => t.id === id))));
+        if (done.some(t => t.id === selectedId)) setSelectedId('');
+        await load();
+        if (done.length) toastOk?.(`Deleted ${done.length} template${done.length === 1 ? '' : 's'}`);
+        if (failed.length) toastErr?.(`Not deleted - ${refusalText(failed, t => t.name)}`);
+      },
+    });
+  };
   const onBoard = !category && !search.trim();
   const selected = selectedId ? (templates || []).find(t => t.id === selectedId) : null;
 
@@ -474,12 +501,23 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
           </div>
         ) : (
           <div className="nx-dl-table">
+            {pickedRows.length > 0 && (
+              <div className="nx-dl-bulk" role="status">
+                <span>{pickedRows.length} selected</span>
+                <button type="button" className="secondary-btn" onClick={deletePicked}>Delete</button>
+                <button type="button" className="nx-dl-bulk-clear" onClick={() => setPicked(new Set())}>Clear</button>
+              </div>
+            )}
             <table>
-              <thead><tr><th>Template</th>{!category && <th>Category</th>}<th>Status</th><th>Maintained By</th><th>Updated</th><th aria-label="Actions" /></tr></thead>
+              <thead><tr><th className="nx-dl-pick"><input type="checkbox" aria-label="Select every template shown"
+                checked={visible.length > 0 && pickedRows.length === visible.length} onChange={() => setPicked(p => toggleAll(p, visible))} /></th><th>Template</th>{!category && <th>Category</th>}<th>Status</th><th>Maintained By</th><th>Updated</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {visible.map(t => (
                   <tr key={t.id} data-row={t.id} tabIndex={0} className={selectedId === t.id ? 'sel' : ''} aria-selected={selectedId === t.id}
                     onClick={() => setSelectedId(t.id)} onKeyDown={e => onRowKey(e, t)}>
+                    <td className="nx-dl-pick" onClick={e => e.stopPropagation()}>
+                      <input type="checkbox" aria-label={`Select ${t.name}`} checked={picked.has(t.id)} onChange={() => setPicked(p => togglePick(p, t.id))} />
+                    </td>
                     <td className="nx-dl-name">{t.name}</td>
                     {!category && <td>{categoryLabel(t.category)}</td>}
                     <td><StatusWord status={templateStatus(t)} /></td>

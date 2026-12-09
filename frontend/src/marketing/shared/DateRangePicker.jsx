@@ -34,7 +34,7 @@ function toISO(display) {
 
 // `today`, `min` and `max` default to the sample data's frozen window; a
 // screen on real figures passes the real ones.
-export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, min = DATA_START, max = DATA_END }) {
+export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, min = DATA_START, max = DATA_END, align = 'left' }) {
   const [open, setOpen] = useState(false)
   const [startText, setStartText] = useState(toDisplay(range.start))
   const [endText, setEndText] = useState(toDisplay(range.end))
@@ -118,7 +118,7 @@ export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, 
           aria-label="Date Range"
           style={{
             position: 'absolute',
-            right: 0,
+            ...(align === 'right' ? { right: 0 } : { left: 0 }),
             marginTop: 8,
             width: 256,
             borderRadius: 12,

@@ -447,7 +447,11 @@ def snapshot(card: dict) -> dict:
     ip = card.get("indiaPolicy") or {}
     keep = ("kind", "state", "credit", "creditHalves", "leaveHalves", "missingHalves", "poolMin", "claimableMin",
             "extraMin", "extraPay", "recoveredHalves", "unpaidHalves", "deduct", "dailyRate", "status",
-            "leaveBucket", "leaveUsedMin", "paidLeave", "leaveFromRequest")
+            "leaveBucket", "leaveUsedMin", "paidLeave", "leaveFromRequest",
+            # What the day was (12/08/2026), so the contractor's invoice can name each day off,
+            # paid leave day and holiday (contractor_invoices.policy_days). Nothing here is priced.
+            # The card's day rows carry the kind of day as dayKind - "kind" above is never on one.
+            "dayKind", "leaveClass", "timeOff", "holidayName", "workedMin")
     days = {fd["date"]: {k: fd.get(k) for k in keep if k in fd} for fd in card.get("fixedDays") or []
             if fd.get("credit") is not None}
     return {"version": ip.get("version", POLICY_VERSION), "startDate": ip.get("startDate", ""),

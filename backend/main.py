@@ -1737,6 +1737,16 @@ def _run_migrations():
             "ALTER TABLE monitoring_policy ADD COLUMN unusual_alert_min INTEGER DEFAULT 30",
             "ALTER TABLE agent_activity ADD COLUMN task_id VARCHAR DEFAULT ''",
             "ALTER TABLE task_projects ADD COLUMN billed_to VARCHAR DEFAULT ''",
+            # Virtual or in-person interviews (12/08/2026). models.HrInterview.
+            "ALTER TABLE hr_interviews ADD COLUMN mode VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_interviews ADD COLUMN location VARCHAR DEFAULT ''",
+            # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
+            "ALTER TABLE ops_revenue_changes ADD COLUMN checked_at VARCHAR DEFAULT ''",
+            # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
+            "ALTER TABLE ops_revenue_changes ADD COLUMN cubby_seen_date VARCHAR DEFAULT ''",
+            # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
+            "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_at VARCHAR DEFAULT ''",
+            "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_by VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4175,6 +4185,8 @@ def _run_migrations():
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS vendor_id VARCHAR DEFAULT ''",
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_asset_id VARCHAR DEFAULT ''",
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
+        # Marketing location groups (Neil, 12/04/2026): new table.
+        "ALTER TABLE marketing_location_groups ENABLE ROW LEVEL SECURITY",
         # Corrective Action (Neil, 12/07/2026, hr_incidents.py): six new tables.
         "ALTER TABLE hr_incidents ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_incident_items ENABLE ROW LEVEL SECURITY",
@@ -4192,6 +4204,15 @@ def _run_migrations():
         "ALTER TABLE agent_activity ADD COLUMN IF NOT EXISTS task_id VARCHAR DEFAULT ''",
         "ALTER TABLE task_projects ADD COLUMN IF NOT EXISTS billed_to VARCHAR DEFAULT ''",
         "ALTER TABLE app_rating_companies ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS mode VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
+        # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
+        "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS checked_at VARCHAR DEFAULT ''",
+        # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
+        "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS cubby_seen_date VARCHAR DEFAULT ''",
+        # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
+        "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_at VARCHAR DEFAULT ''",
+        "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_by VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5949,7 +5970,7 @@ app.add_middleware(
     # construction PDFs, timeclock CSV) read a null Content-Disposition and
     # saved as "download.xlsx" / "download" with the server's real filename
     # thrown away.
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "X-Nexus-In-File", "X-Nexus-Held", "X-Nexus-Kept-In-File", "X-Nexus-Left-Out"],
 )
 # Oct 24 (Neil, item 13): a table's own Sync (fresh=1) reads past the accounting cache.
 app.add_middleware(accounting.AccountingFreshReads)
@@ -6257,6 +6278,8 @@ app.include_router(ticket_walkthroughs.router)     # Tickets: Property Walkthrou
 from routers import marketing_ads  # noqa: E402
 app.include_router(marketing_ads.router)           # Marketing > Google Ads: spend per campaign, budgets (read-only, Oct 2026)
 app.include_router(marketing_ads.public_router)    # its OAuth callback - Google redirects a browser here, no bearer token
+from routers import marketing_groups  # noqa: E402
+app.include_router(marketing_groups.router)        # Marketing location groups: which listings and properties each department sees (Neil, 12/04/2026)
 from routers import acct_scan  # noqa: E402
 app.include_router(acct_scan.router)               # Accounting: amount by entity x account x customer / vendor x month - the party-months aggregate, entity-scoped (Oct 7)
 from routers import accounting_ama  # noqa: E402
