@@ -29,7 +29,7 @@
 // only by IT, behind sign-in). The plugin never passes it.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
-import { FOLDS, NOT_MODULES, SHELL, GRAB_BAGS, HOME_DIRS, FILE_HOMES, SHARED_AT, SHARED_BAG_AT, SERVER_SKIP, SEGMENT_HOMES, SERVER_FAMILIES, SYSTEMS, JOB_HOMES,
+import { FOLDS, NOT_MODULES, SHELL, GRAB_BAGS, HOME_DIRS, FILE_HOMES, SHARED_AT, SHARED_BAG_AT, SERVER_SKIP, SEGMENT_HOMES, SERVER_FAMILIES, NO_FAMILY, SYSTEMS, JOB_HOMES,
 } from './config.mjs';
 
 export const MAP_VERSION = 1;
@@ -402,6 +402,7 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
       const stem = be.rel(f).split('/').pop().replace(/\.py$/, '');
       const dir = be.rel(f).includes('/') ? be.rel(f).split('/')[0] : '';
       const head = (dir && dir !== 'routers' && dir !== 'services' ? dir : stem.split('_')[0]).toLowerCase();
+      if (NO_FAMILY.has(head)) return '';
       return head.length > 3 && head.endsWith('s') ? head.slice(0, -1) : head;
     };
     for (const f of be.files) {
@@ -427,7 +428,7 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
     for (const [k, votes] of famVotes) {
       const top = winner(votes);
       const all = [...votes.values()].reduce((a, b) => a + b, 0);
-      if (top && votes.get(top) / all >= 0.6) famHome.set(k, top);
+      if (top && k && votes.get(top) / all >= 0.6) famHome.set(k, top);
     }
     for (const f of be.files) {
       if (serverOwner.has(f)) continue;

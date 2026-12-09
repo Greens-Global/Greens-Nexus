@@ -74,6 +74,8 @@ export const FILE_HOMES = [
   [/^tasks\/(ChangelogView|changelog[A-Z]\w*)\.jsx?$/, 'whats-new'],
   [/^lib\/(changelog\w*|whatsNew\w*)\.js$/, 'whats-new'],
   [/^nexusMap\//, 'whats-new'],
+  // The left menu is the map's source of names, never What's New's own file.
+  [/^components\/(Sidebar|MobileMenu|navOrder)\.jsx?$/, SHELL],
   [/^components\/(ESign|esign\/)/, 'documents'],
   [/^components\/(timesheet\/|MyShifts)/, 'myhr'],
   [/^views\/(MyHR|TimeClock)\.jsx$/, 'myhr'],
@@ -120,6 +122,11 @@ export const SEGMENT_HOMES = {
 
 // Server files are named for what they serve. A family (the first word of
 // the file name) the routers cannot settle is settled here.
+// A first word that says nothing about whose a file is: the app's own name.
+// (12/09/2026: nexus_map.py is What's New's, and by the family vote that
+// handed it nexus_mcp_tools.py and its routes too.)
+export const NO_FAMILY = new Set(['nexus']);
+
 export const SERVER_FAMILIES = {
   task: 'tasks',
   ticket: 'tickets',

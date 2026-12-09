@@ -61,6 +61,24 @@ describe('the small table against this repository', () => {
 });
 
 // Under the Hood: the server's own copy (detail.mjs), for IT only.
+// 12/09/2026: the first map note ever posted said "Across Nexus: 5 routes
+// fewer, What's New: 7 routes more" - the map's own files had pulled their
+// neighbors in. A file is not What's New's because its name starts with the
+// app's name, nor because the map reads it.
+describe('what the map reads is not the map\'s', () => {
+  it('leaves a server file named for the app with Across Nexus', () => {
+    expect(homeOf('backend/routers/nexus_mcp.py', homes)).toBe('nexus');
+    expect(homeOf('backend/nexus_mcp_tools.py', homes)).toBe('nexus');
+    expect(homeOf('backend/nexus_brand_new.py', homes)).toBe('nexus');
+    expect(debugMap.debug.recordHome.nexus_mcp_tokens).toBe('nexus');
+    expect(Object.keys(homes.families)).not.toContain('nexu');
+    expect(Object.keys(homes.families)).not.toContain('nexus');
+  });
+  it('leaves the left menu with Across Nexus', () => {
+    for (const f of ['Sidebar.jsx', 'MobileMenu.jsx', 'navOrder.js']) expect(homeOf(`frontend/src/components/${f}`, homes)).toBe('nexus');
+  });
+});
+
 describe('the server-side detail', () => {
   const detail = buildDetail(debugMap);
   it('has every module of the map, with its server files, routes and tables', () => {
