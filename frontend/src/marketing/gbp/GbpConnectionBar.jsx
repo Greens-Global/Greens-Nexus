@@ -37,7 +37,13 @@ export function Notice({ kind = 'info', children, onClose }) {
 // reload its lists after a sync. `samples` says whether the page below is a
 // sample page (dev and local only, shared/samples.js: one amber line) or a
 // plain state (production); left out, the bar keeps its older wording.
-export default function GbpConnectionBar({ gbp, onSynced, config = GBP_BAR, samples }) {
+//
+// On a Marketing page it shows ONLY when something needs doing (Neil,
+// 12/04/2026: "should only come up if the connection is not established") -
+// not connected, refused, or a sync that did not finish. A healthy connection
+// draws nothing there; `full` (Settings > Connections) always draws it, with
+// Sync Now and Disconnect.
+export default function GbpConnectionBar({ gbp, onSynced, config = GBP_BAR, samples, full = false }) {
   const { isAdmin, canReply } = useGbpPermissions()
   const { status, loading, error, refresh, notice, setNotice } = gbp
   const [busy, setBusy] = useState('')
@@ -158,12 +164,31 @@ export default function GbpConnectionBar({ gbp, onSynced, config = GBP_BAR, samp
                 {status.configured ? 'An administrator connects the Google account once.' : 'The Google connection is not set up on this server yet.'}
               </div>
             )}
-            {samples === undefined && SHOW_SAMPLES && <div style={{ fontSize: 13, color: C.gray500 }}>The figures below are sample data until then.</div>}
+            {samples === undefined && SHOW_SAMPLES && !full && <div style={{ fontSize: 13, color: C.gray500 }}>The figures below are sample data until then.</div>}
           </div>
           {connectBtn}
         </div>
       </>
     )
+  }
+
+  if (!full) {
+    if (status.needsReconnect) {
+      return (
+        <>
+          {noticeEl}
+          <Notice kind="error">
+            {status.lastError}
+            {isAdmin && (
+              <button onClick={connect} disabled={!!busy} style={{ ...primaryBtn, padding: '4px 10px', marginLeft: 8 }}>
+                <Link2 size={12} />Reconnect Google
+              </button>
+            )}
+          </Notice>
+        </>
+      )
+    }
+    return <>{noticeEl}{status.lastError ? <Notice kind="warn">The last {config.title} sync did not finish: {status.lastError}</Notice> : null}</>
   }
 
   return (

@@ -1,0 +1,131 @@
+"""The new role's job description after a promotion letter (Pranshu, 12/07/2026).
+
+A promotion - never a role change - prints the new role's own job description
+after the letter, then the read-it page with its required tick box, as an
+offer does: the role's file, else its template in Documents, else its typed
+duties. A role with no job description still promotes; the letter goes alone.
+
+Binds its own throwaway SQLite. Run ONE file per process:
+    python -m pytest test_promotion_job_description.py -q
+"""
+import io
+import os
+import tempfile
+import unittest
+import uuid
+
+_tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_tmp_db.close()
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
+os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
+
+from pypdf import PdfReader  # noqa: E402
+from reportlab.pdfgen import canvas  # noqa: E402
+
+import database  # noqa: E402
+import hr_life_events as hle  # noqa: E402
+import hr_packet_docs as hpd  # noqa: E402
+import models  # noqa: E402
+from routers import esign  # noqa: E402
+
+models.Base.metadata.create_all(bind=database.engine)
+
+
+def pdf_of(pages: int, text: str = "page") -> bytes:
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    for i in range(pages):
+        c.drawString(72, 720, f"{text} {i + 1}")
+        c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def ev(**d):
+    return models.HrLifeEvent(id="e", kind="promotion",
+                              inputs={"change_type": "promotion", "job_title": "Site Manager", **d})
+
+
+def letter():
+    return [(None, {"templateId": "t-letter"}, pdf_of(1, "promotion letter"), [])]
+
+
+def text_of(pdf: bytes) -> list:
+    return [p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages]
+
+
+class FoldTests(unittest.TestCase):
+    def setUp(self):
+        self.store = {"esign/role-jd/r/1.pdf": pdf_of(2, "file duties")}
+        self._fetch = esign._storage_fetch
+        esign._storage_fetch = lambda bucket, path, timeout=60: esign._StorageResult(
+            path in self.store, content=self.store.get(path, b""))
+
+    def tearDown(self):
+        esign._storage_fetch = self._fetch
+
+    def test_role_file_follows_the_letter_then_the_read_it_page(self):
+        out = hpd.promotion_with_jd(ev(role_jd_file={"path": "esign/role-jd/r/1.pdf"}), letter(), signer="p1")
+        pages = text_of(out[0][2])
+        self.assertEqual(len(pages), 4)
+        self.assertIn("promotion letter", pages[0])
+        self.assertIn("file duties 1", pages[1])
+        self.assertIn("Site Manager", pages[3])
+        ack = out[0][3][-1]
+        self.assertEqual((ack["type"], ack["role"], ack["page"], ack["required"]), ("check", "p1", 3, True))
+
+    def test_template_document_is_folded_in_and_leaves_the_list(self):
+        rendered = letter() + [(None, {"templateId": "t-jd"}, pdf_of(1, "template duties"), [])]
+        out = hpd.promotion_with_jd(ev(jd_template_id="t-jd"), rendered, signer="p1")
+        self.assertEqual(len(out), 1)
+        self.assertIn("template duties", text_of(out[0][2])[1])
+
+    def test_typed_duties_print_as_their_own_pages(self):
+        out = hpd.promotion_with_jd(ev(role_description="Runs the site.\nOpens the gate."), letter(), signer="p1")
+        pages = text_of(out[0][2])
+        self.assertEqual(len(pages), 3)
+        self.assertIn("Runs the site.", pages[1])
+        self.assertIn("Job Description - Site Manager", pages[1])
+
+    def test_no_job_description_sends_the_letter_alone(self):
+        rendered = letter()
+        self.assertIs(hpd.promotion_with_jd(ev(), rendered, signer="p1"), rendered)
+
+    def test_a_role_change_never_carries_one(self):
+        e = ev(change_type="role_change", role_description="Runs the site.")
+        self.assertEqual(len(text_of(hpd.promotion_with_jd(e, letter(), signer="p1")[0][2])), 1)
+
+
+class RoleJobDescriptionTests(unittest.TestCase):
+    def setUp(self):
+        self.db = database.SessionLocal()
+
+    def tearDown(self):
+        self.db.rollback()
+        self.db.close()
+
+    def role(self, **kw):
+        return models.NexusGroup(id=str(uuid.uuid4()), name="Site Manager", is_job_role=1, **kw)
+
+    def test_takes_the_roles_active_template(self):
+        tid = str(uuid.uuid4())
+        self.db.add(models.DocTemplate(id=tid, name="JD", status="active"))
+        self.db.flush()
+        got = hle._promotion_jd(self.db, self.role(jd_template_id=tid, job_description="duties"))
+        self.assertEqual((got["jd_template_id"], hle.promotion_jd_kind({"change_type": "promotion", **got})),
+                         (tid, "template"))
+
+    def test_an_archived_template_falls_back_to_the_duties_not_a_refusal(self):
+        tid = str(uuid.uuid4())
+        self.db.add(models.DocTemplate(id=tid, name="JD", status="archived"))
+        self.db.flush()
+        got = hle._promotion_jd(self.db, self.role(jd_template_id=tid, job_description="duties"))
+        self.assertEqual(hle.promotion_jd_kind({"change_type": "promotion", **got}), "duties")
+
+    def test_a_role_with_nothing_has_no_job_description(self):
+        got = hle._promotion_jd(self.db, self.role())
+        self.assertEqual(hle.promotion_jd_kind({"change_type": "promotion", **got}), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

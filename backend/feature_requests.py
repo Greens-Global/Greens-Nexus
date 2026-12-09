@@ -191,9 +191,10 @@ def _remember_chat_id(db, chat_id: str) -> None:
     s.value = json.dumps({"topic": chat_topic(), "chatId": chat_id})
 
 
-def find_chat(token: str) -> str:
-    """The id of the chat named chat_topic() among the token user's chats, or ''."""
-    want = chat_topic().lower()
+def find_chat(token: str, topic: str = "") -> str:
+    """The id of the chat named `topic` (default chat_topic()) among the token
+    user's chats, or ''. merge_chat.py looks up its own chat with it."""
+    want = (topic or chat_topic()).lower()
     url = f"{GRAPH}/me/chats?$top=50"
     for _ in range(MAX_CHAT_PAGES):
         r = httpx.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=15)

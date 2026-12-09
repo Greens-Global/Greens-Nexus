@@ -94,7 +94,7 @@ describe('one account\'s transactions', () => {
     expect(lines).toHaveLength(3);
     expect(lines.every((l) => l.values[3] === '')).toBe(true);
     expect(r.rows.some((x) => x.label === 'Opening Balance')).toBe(false);
-    expect(r.notes.join(' ')).toMatch(/opening balance could not be read \(statement timeout\)/);
+    expect(r.notes.map((n) => n.text || n).join(' ')).toMatch(/opening balance could not be read \(statement timeout\)/);
   });
 
   it('drops the running balance when Filters narrow the lines', async () => {

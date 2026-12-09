@@ -6,7 +6,7 @@ import { useRole } from '../../contexts/RoleContext';
 import { useNameResolver } from '../../lib/useNameResolver';
 import { usePhotoMap } from '../../lib/peoplePhotos';
 import { formatDateTime } from '../../lib/datetime';
-import { control, entityOptions } from './reportControls';
+import { BarSearchSlot, control, entityOptions } from './reportControls';
 import { PersonSelect } from '../../tasks/components';
 import { WarnMark } from './warnMark';
 
@@ -170,6 +170,8 @@ export default function AccessTab() {
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '4px 10px' }}>
             <Download size={13} /> Bring From Intacct
           </button>
+          {/* The ledger search docks at the end of this row (12/09/2026), not on a row of its own. */}
+          <BarSearchSlot />
         </div>
         {error && <div style={{ border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 10 }}>{error}</div>}
 

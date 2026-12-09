@@ -14,6 +14,7 @@ const add = vi.fn(() => { history = [...history, { kind: 'note', note: 'Checked 
 vi.mock('../api', () => ({ api: {
   getCandidateHistory: () => Promise.resolve(history),
   addCandidateNote: (...a) => add(...a),
+  getPeopleDirectory: () => Promise.resolve([{ email: 'neil@greensglobal.com', photoUrl: 'https://x.supabase.co/neil.jpg' }]),
 } }));
 const { default: CandidateNotes } = await import('./CandidateNotes');
 
@@ -37,5 +38,17 @@ describe('CandidateNotes', () => {
     const line = container.textContent;
     expect(line).not.toMatch(/- Verified/);
     expect(line.split('Charmi Desai').length - 1).toBe(1);
+  });
+
+  // Neil, 12/08/2026: "Anytime anyone makes a comment, it should always show their profile picture."
+  it('a note shows its writer\'s profile photo; an edit reads as Details Changed', async () => {
+    history = [
+      { kind: 'note', fromStage: 'decision', toStage: 'decision', note: 'Strong on ops', byEmail: 'neil@greensglobal.com', byName: 'Neil K', createdAt: '2026-12-08T16:00:00Z' },
+      { kind: 'edit', fromStage: 'decision', toStage: 'decision', note: 'Role changed from A to B.', byEmail: 'hana@greensglobal.com', byName: 'Hana Hr', createdAt: '2026-12-08T17:00:00Z' },
+    ];
+    const { container } = render(<CandidateNotes candidateId="c3" />);
+    await waitFor(() => expect(container.querySelector('img[src="https://x.supabase.co/neil.jpg"]')).toBeTruthy());
+    expect(screen.getByText('Details changed')).toBeTruthy();
+    expect(screen.getByText(/Role changed from A to B\./)).toBeTruthy();
   });
 });

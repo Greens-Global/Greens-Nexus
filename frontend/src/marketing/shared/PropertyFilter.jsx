@@ -1,43 +1,47 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ChevronDown, GitCompare, ArrowLeft } from 'lucide-react'
 import { C, FONT } from '../theme'
 import { openPlace, usePlaces } from '../../lib/placeIndex'
+import { useMarketingScope } from './locationScope'
+import AnchoredMenu from '../../components/AnchoredMenu'
 
 // `compareOptions` (optional): the properties the comparison can actually
 // show - those with figures in the range. Compare then lists and ticks only
 // those and says how many have no figures, so a ticked name never silently
 // drops out of the table. Without it every option is offered, as before.
-export default function PropertyFilter({ value, options, onChange, allLabel = 'All Properties', onCompare, compareLabel = 'Compare Properties', compareOptions }) {
+// The one Location picker on every Marketing page (Neil, 12/04/2026): All,
+// then the location groups the person sees (Storage, Medical...), then the
+// properties. A group and a property are one choice - picking either clears
+// the other. `align` says which edge the menu opens from.
+// The menu's panel: the look the absolute panels had, minus their position.
+function menuPanel(extra) {
+  return {
+    borderRadius: 12, border: '1px solid ' + C.gray200, background: C.white, padding: 6, fontFamily: FONT,
+    boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)', ...extra,
+  }
+}
+
+export default function PropertyFilter({ value, options, onChange, allLabel = 'All Properties', onCompare, compareLabel = 'Compare Properties', compareOptions, align = 'left', withGroups = true }) {
+  const scope = useMarketingScope()
+  const groups = withGroups ? scope.groups || [] : []
+  const group = withGroups ? scope.group || '' : ''
+  const pickedGroup = groups.find((g) => g.id === group)
   const comparable = compareOptions ? options.filter((o) => compareOptions.includes(o)) : options
   const missing = options.length - comparable.length
   const [open, setOpen] = useState(false)
   const [compareMode, setCompareMode] = useState(false)
   const [checked, setChecked] = useState(new Set())
-  const ref = useRef(null)
+  // The menu is the shared AnchoredMenu (12/08/2026): drawn above the page
+  // and kept inside the window, so a long list no longer runs up under the
+  // header now that this picker sits in the module's first row.
+  const btnRef = useRef(null)
+  const close = () => {
+    setOpen(false)
+    setCompareMode(false)
+  }
   // One Place (12/05/2026): with one property picked, a quiet way to its page
   // in Asset Management - only when it is connected and this person's to open.
   const placeId = usePlaces().forMarketingSite(value === allLabel ? '' : value)
-
-  useEffect(() => {
-    function onClick(e) {
-      if (ref.current && !ref.current.contains(e.target)) {
-        setOpen(false)
-        setCompareMode(false)
-      }
-    }
-    function onKey(e) {
-      if (e.key === 'Escape') {
-        setOpen(false)
-        setCompareMode(false)
-      }
-    }
-    document.addEventListener('mousedown', onClick)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onClick)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [])
 
   function toggleChecked(o) {
     setChecked((prev) => {
@@ -71,7 +75,7 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
   }
 
   return (
-    <div style={{ position: 'relative', fontFamily: FONT, display: 'flex', alignItems: 'center', gap: 12 }} ref={ref}>
+    <div style={{ position: 'relative', fontFamily: FONT, display: 'flex', alignItems: 'center', gap: 12 }}>
       {placeId && (
         <button type="button" className="nx-place-link" onClick={() => openPlace(placeId)}
           title={`Open ${value} in Asset Management`} style={{ fontSize: 13, fontWeight: 500, color: C.gray600, whiteSpace: 'nowrap' }}>
@@ -79,6 +83,7 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
         </button>
       )}
       <button
+        ref={btnRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -99,44 +104,54 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
           cursor: 'pointer',
         }}
       >
-        {value}
+        {pickedGroup ? pickedGroup.name : value}
         <ChevronDown size={14} color={C.gray400} />
       </button>
 
-      {open && !compareMode && (
-        <div
-          style={{
-            position: 'absolute',
-            right: 0,
-            marginTop: 8,
-            width: 192,
-            borderRadius: 12,
-            border: '1px solid ' + C.gray200,
-            background: C.white,
-            boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)',
-            zIndex: 20,
-            padding: 6,
-          }}
-        >
+      <AnchoredMenu anchorRef={btnRef} open={open && !compareMode} onClose={close} align={align === 'right' ? 'end' : 'start'}
+        style={menuPanel({ width: 224, maxHeight: 420, overflowY: 'auto' })}>
           <button
             onClick={() => {
+              if (group) scope.onGroupChange('')
               onChange(allLabel)
               setOpen(false)
             }}
             onMouseEnter={(e) => {
-              if (value !== allLabel) e.currentTarget.style.background = C.gray50
+              if (value !== allLabel || group) e.currentTarget.style.background = C.gray50
             }}
             onMouseLeave={(e) => {
-              if (value !== allLabel) e.currentTarget.style.background = 'transparent'
+              if (value !== allLabel || group) e.currentTarget.style.background = 'transparent'
             }}
-            style={optionButtonStyle(value === allLabel)}
+            style={optionButtonStyle(value === allLabel && !group)}
           >
             {allLabel}
           </button>
+          {groups.length > 0 && (
+            <>
+              <div style={{ padding: '8px 10px 4px', fontSize: 12, fontWeight: 600, color: C.gray500 }}>Groups</div>
+              {groups.map((g) => (
+                <button
+                  key={g.id}
+                  onClick={() => {
+                    scope.onGroupChange(g.id)
+                    onChange(allLabel)
+                    setOpen(false)
+                  }}
+                  onMouseEnter={(e) => { if (group !== g.id) e.currentTarget.style.background = C.gray50 }}
+                  onMouseLeave={(e) => { if (group !== g.id) e.currentTarget.style.background = 'transparent' }}
+                  style={optionButtonStyle(group === g.id)}
+                >
+                  {g.name}
+                </button>
+              ))}
+              <div style={{ padding: '8px 10px 4px', fontSize: 12, fontWeight: 600, color: C.gray500, borderTop: '1px solid ' + C.gray100, marginTop: 4 }}>Properties</div>
+            </>
+          )}
           {options.map((o) => (
             <button
               key={o}
               onClick={() => {
+                if (group) scope.onGroupChange('')
                 onChange(o)
                 setOpen(false)
               }}
@@ -146,7 +161,7 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
               onMouseLeave={(e) => {
                 if (value !== o) e.currentTarget.style.background = 'transparent'
               }}
-              style={optionButtonStyle(value === o)}
+              style={optionButtonStyle(value === o && !group)}
             >
               {o}
             </button>
@@ -182,24 +197,10 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
               </button>
             </>
           )}
-        </div>
-      )}
+      </AnchoredMenu>
 
-      {open && compareMode && (
-        <div
-          style={{
-            position: 'absolute',
-            right: 0,
-            marginTop: 8,
-            width: 224,
-            borderRadius: 12,
-            border: '1px solid ' + C.gray200,
-            background: C.white,
-            boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)',
-            zIndex: 20,
-            padding: 6,
-          }}
-        >
+      <AnchoredMenu anchorRef={btnRef} open={open && compareMode} onClose={close} align={align === 'right' ? 'end' : 'start'}
+        style={menuPanel({ width: 224 })}>
           <button
             onClick={() => setCompareMode(false)}
             onMouseEnter={(e) => (e.currentTarget.style.background = C.gray50)}
@@ -285,8 +286,7 @@ export default function PropertyFilter({ value, options, onChange, allLabel = 'A
               Compare ({checked.size})
             </button>
           </div>
-        </div>
-      )}
+      </AnchoredMenu>
     </div>
   )
 }

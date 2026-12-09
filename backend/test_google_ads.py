@@ -7,8 +7,10 @@ the developer token Basic access:
   - the OAuth state is Ads-only, sealed and expiring;
   - connecting keeps the refresh token encrypted and finds the Ads accounts
     through the manager account (cancelled and manager accounts skipped);
-  - a new account backfills about 14 months, later syncs re-read 30 days and
-    replace that window whole;
+  - a new account backfills about 14 months, later syncs re-read 90 days of
+    campaign rows (30 of keywords) and replace each window whole;
+  - Check Against Google lays Google's live totals beside Nexus's, names
+    each campaign that differs and lists what counts as a conversion;
   - the report scopes by facility through the campaign mapping, keeps every
     facility in geoRows, and paces this month's spend;
   - a Cloud project still on Test access is reported plainly, never as a crash;
@@ -195,7 +197,7 @@ class ConnectTests(_Case):
         self.assertEqual(st["campaignCount"], 4)
         self.assertEqual(st["unmappedCount"], 4)
 
-    def test_later_syncs_reread_thirty_days_and_replace_the_window(self):
+    def test_later_syncs_reread_the_window_and_replace_it(self):
         self.connect()
         self.day_rows[ACCT] = [_day("1", LAST_MONTH_DAY, 6, 12.0)]   # today's rows gone at Google
         google_ads.sync(self.db, force=True)
@@ -236,6 +238,67 @@ class ConnectTests(_Case):
         self.assertEqual(google_ads.summary(self.db), {"connected": False})
 
 
+class CheckTests(_Case):
+    def setUp(self):
+        super().setUp()
+        self.connect()
+        self.extra = {}   # campaign id -> what Google has that Nexus has not synced
+
+        def totals(tok, cid, start, end, login=""):
+            out = {}
+            for r in self.day_rows.get(cid, []):
+                if start <= r["segments"]["date"] <= end:
+                    c = r["campaign"]["id"]
+                    m = out.setdefault(c, {"impressions": 0, "clicks": 0, "conversions": 0.0, "costMicros": 0})
+                    for k in ("impressions", "clicks", "costMicros"):
+                        m[k] += int(r["metrics"][k])
+                    m["conversions"] += r["metrics"]["conversions"] + self.extra.get(c, 0)
+            return [{"campaign": {"id": c, "name": f"C{c}"}, "metrics": {k: str(v) for k, v in m.items()}} for c, m in out.items()]
+
+        actions = {ACCT: [{"conversionAction": {"id": "5", "name": "Calls from ads", "type": "AD_CALL", "status": "ENABLED", "primaryForGoal": True}}],
+                   DIRECT: [{"conversionAction": {"id": "6", "name": "Reservation", "type": "WEBPAGE", "status": "ENABLED", "primaryForGoal": True}}]}
+        by_action = {ACCT: [{"segments": {"conversionAction": f"customers/{ACCT}/conversionActions/5", "conversionActionName": "Calls from ads"},
+                             "metrics": {"conversions": 4.0, "allConversions": 5.0}}], DIRECT: []}
+        for name, fn in (("campaign_totals", totals), ("conversion_actions", lambda tok, cid, login="": actions.get(cid, [])),
+                         ("conversions_by_action", lambda tok, cid, s, e, login="": by_action.get(cid, []))):
+            p = mock.patch.object(gac, name, fn)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_check(self):
+        return google_ads.check(self.db, TODAY.isoformat(), TODAY.isoformat())
+
+    def test_a_synced_range_matches(self):
+        out = self.run_check()
+        self.assertTrue(out["matches"])
+        acct = next(a for a in out["accounts"] if a["id"] == ACCT)
+        self.assertEqual({r["measure"]: r["google"] for r in acct["totals"]}["spend"], 33.0)
+        self.assertEqual(acct["campaigns"], [])
+
+    def test_a_late_conversion_names_the_campaign(self):
+        self.extra = {"1": 1.5}   # Google credited 1.5 more since the last sync
+        out = self.run_check()
+        self.assertFalse(out["matches"])
+        acct = next(a for a in out["accounts"] if a["id"] == ACCT)
+        self.assertEqual([c["name"] for c in acct["campaigns"]], ["C1"])
+        row = acct["campaigns"][0]["rows"][0]
+        self.assertEqual((row["measure"], row["google"], row["nexus"], row["difference"]), ("conversions", 3.5, 2.0, -1.5))
+
+    def test_conversion_actions_and_whether_the_website_is_tracked(self):
+        out = {a["id"]: a for a in self.run_check()["accounts"]}
+        self.assertFalse(out[ACCT]["websiteTracked"])            # calls only
+        self.assertEqual(out[ACCT]["actions"][0]["typeLabel"], "Call from an ad")
+        self.assertEqual(out[ACCT]["actions"][0]["conversions"], 4.0)
+        self.assertTrue(out[DIRECT]["websiteTracked"])
+
+    def test_figures_from_an_account_no_longer_read_are_named(self):
+        self.db.get(models.MarketingAdsAccount, DIRECT).active = False
+        self.db.commit()
+        out = self.run_check()
+        self.assertFalse(out["matches"])
+        self.assertEqual([(x["id"], x["spend"]) for x in out["notRead"]], [(DIRECT, 5.0)])
+
+
 class ReportTests(_Case):
     def setUp(self):
         super().setUp()
@@ -256,6 +319,14 @@ class ReportTests(_Case):
         kw = r["keywordRows"][0]
         self.assertEqual((kw["keyword"], kw["clicks"], kw["spend"]), ("storage near me", 8, 14.0))
         self.assertEqual(r["monthSpend"], 38.0)
+
+    def test_rows_keep_google_micros_so_the_total_matches_google(self):
+        # Three days of $0.335: rounded to the cent each day they summed to
+        # $1.02; Google's own total is $1.005.
+        row = {"conversions": 1.0, "spend": 0.335}
+        self.assertEqual(google_ads._round(row)["spend"], 0.335)
+        self.assertAlmostEqual(sum(google_ads._round(row)["spend"] for _ in range(3)), 1.005)
+        self.assertEqual(google_ads._round({"conversions": 1 / 3, "spend": 1.2345678})["spend"], 1.234568)
 
     def test_one_facility_scopes_everything_but_geo(self):
         r = google_ads.report(self.db, TODAY.isoformat(), TODAY.isoformat(), "Greens Valley Center")

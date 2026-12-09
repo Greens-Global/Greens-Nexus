@@ -3606,7 +3606,7 @@ def _apply_saved(db: Session, req: HrSignRequest, party: HrSignParty) -> None:
     _log(db, req.id, "signed",
          f"{party.name} signed with the signature they adopted once for this packet"
          + (f" on {_us_date_slash(adopted)}" if adopted else "")
-         + " (signed in to Nexus, identity verified by one-time code) - applied automatically when the packet was sent",
+         + " (signed in to Nexus, identity verified by one-time code) - applied automatically when their turn to sign came",
          party_id=party.id)
 
 

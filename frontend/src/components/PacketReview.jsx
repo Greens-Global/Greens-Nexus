@@ -94,6 +94,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   const [checked, setChecked] = useState(false);
   // Optional (Pranshu, 11/04/2026): signed in person on paper instead of electronically.
   const [inPerson, setInPerson] = useState(false);
+  // Unfilled details sent on purpose for the new hire to fill while signing (12/07/2026).
+  const [anyLeft, setAnyLeft] = useState(false);
   const [signing, setSigning] = useState(null);        // a Signs Once step being signed (Oct 14)
   const regenerated = useRef(false);
 
@@ -123,6 +125,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   // address come later, on the hiring packet's form (Neil, Oct 22).
   const isOffer = ev.kind === 'offer';
   const first = (ev.subjectName || '').split(' ')[0] || 'them';
+  const leftOver = data.leftForThem || [];
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   const startEdit = () => {
@@ -152,7 +155,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
     try {
       // Hiring documents are employment records - never a record excluded from
       // electronic signature - so Nexus confirms that itself (excluded_ack).
-      const out = await api.verifyAndSendPacket(eventId, { excluded_ack: true, seen: data.seen, ...(inPerson ? { in_person: true } : {}) });
+      const out = await api.verifyAndSendPacket(eventId, { excluded_ack: true, seen: data.seen, ...(inPerson ? { in_person: true } : {}),
+        ...(leftOver.length > 0 && anyLeft ? { any_left: true } : {}) });
       if (inPerson) {
         try { await savePrintCopy(eventId); } catch (e) { toastErr?.(e?.message || 'Verified - print it from the card.'); }
       }
@@ -369,6 +373,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
 
         {(data.problems || []).map(p => <Problem key={p}>{p}</Problem>)}
         {(data.warnings || []).map(w => <Problem key={w}>{w}</Problem>)}
+        {leftOver.map(l => <Problem key={l.title}>"{l.title}" still has unfilled details: {l.details.join(', ')}.</Problem>)}
 
         {inReview && data.isVerifier && (
           <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -376,6 +381,12 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               <input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--pine)' }} />
               I checked every document - the names, dates, pay and wording are right.
             </label>
+            {leftOver.length > 0 && (
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', fontSize: 13 }}>
+                <input type="checkbox" checked={anyLeft} onChange={e => setAnyLeft(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--pine)' }} />
+                <span>Reviewed - send it with the unfilled details <span style={{ color: 'var(--muted)' }}>- {first} fills {leftOver.flatMap(l => l.details).join(', ')} while signing.</span></span>
+              </label>
+            )}
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', fontSize: 13 }}>
               <input type="checkbox" checked={inPerson} onChange={e => setInPerson(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--pine)' }} />
               <span>Sign in person, not electronically <span style={{ color: 'var(--muted)' }}>(optional) - print it, have {first} sign it face to face, then upload the signed copy.</span></span>
@@ -394,8 +405,9 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
         )}
         <button className="secondary-btn" onClick={onClose} disabled={busy === 'send'}>Close</button>
         {inReview && data.isVerifier && (
-          <button className="primary-btn" onClick={send} disabled={!!busy || !data.canVerify || !checked || !!editing}
-            title={!data.canVerify ? 'Fix the problems listed first' : !checked ? 'Tick that you checked every document first' : ''}
+          <button className="primary-btn" onClick={send} disabled={!!busy || !data.canVerify || !checked || !!editing || (leftOver.length > 0 && !anyLeft)}
+            title={!data.canVerify ? 'Fix the problems listed first' : !checked ? 'Tick that you checked every document first'
+              : leftOver.length > 0 && !anyLeft ? `Tick that ${first} fills the unfilled details, or click Edit to fill them` : ''}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {busy === 'send' ? <Spinner size={13} /> : inPerson ? <Printer size={13} /> : <Send size={13} />} {inPerson ? 'Print And Send' : 'Verify And Send'}
           </button>

@@ -376,6 +376,35 @@ class ReplyTests(_Case):
         self.assertEqual([x["reviewer"] for x in out["reviews"]], ["Customer 2", "Customer 1"])   # newest first
         self.assertEqual([x["reply"] for x in gbp.list_reviews(self.db, replied="yes")["reviews"]], ["Thanks!"])
 
+    def test_sort_by_stars_and_date(self):
+        R = models.MarketingReview
+        for n, rating in {1: 5, 2: 1, 3: 5}.items():
+            self.db.query(R).filter(R.external_id.endswith(f"/r{n}")).update({R.rating: rating}, synchronize_session=False)
+        self.db.commit()
+        self.assertEqual([self._row(n).rating for n in (1, 2, 3)], [5, 1, 5])
+
+        def who(sort):
+            return [x["reviewer"] for x in gbp.list_reviews(self.db, sort=sort)["reviews"]]
+        self.assertEqual(who("newest"), ["Customer 3", "Customer 2", "Customer 1"])
+        self.assertEqual(who("oldest"), ["Customer 1", "Customer 2", "Customer 3"])
+        self.assertEqual(who("highest"), ["Customer 3", "Customer 1", "Customer 2"])   # equal stars: newest first
+        self.assertEqual(who("lowest"), ["Customer 2", "Customer 3", "Customer 1"])
+        self.assertEqual(who("sideways"), who("newest"))                             # unknown = newest
+
+    def test_rating_filter_narrows_the_list_and_its_counts(self):
+        R = models.MarketingReview
+        for n, rating in {1: 5, 2: 1, 3: 5}.items():
+            self.db.query(R).filter(R.external_id.endswith(f"/r{n}")).update({R.rating: rating}, synchronize_session=False)
+        self.db.commit()
+        five = gbp.list_reviews(self.db, rating=5)
+        self.assertEqual([x["reviewer"] for x in five["reviews"]], ["Customer 3", "Customer 1"])
+        self.assertEqual((five["total"], five["counts"]["all"]), (2, 2))
+        self.assertEqual(gbp.list_reviews(self.db, rating=1)["counts"]["all"], 1)
+        self.assertEqual(gbp.list_reviews(self.db, rating=4)["total"], 0)
+        self.assertEqual(gbp.list_reviews(self.db, rating=0)["total"], 3)          # 0 = every rating
+        self.assertEqual([x["reviewer"] for x in gbp.list_reviews(self.db, rating=5, sort="oldest")["reviews"]],
+                         ["Customer 1", "Customer 3"])
+
     def test_search_reaches_every_review_and_reply(self):
         def who(**kw):
             return [x["reviewer"] for x in gbp.list_reviews(self.db, **kw)["reviews"]]
@@ -386,6 +415,19 @@ class ReplyTests(_Case):
         self.assertEqual(who(search="100%"), [])                            # % is a character, not a wildcard
         out = gbp.list_reviews(self.db, search="review")
         self.assertEqual((out["total"], out["counts"]["all"]), (3, 3))
+
+    def test_counts_follow_the_search_and_the_stars_together(self):
+        """12/09/2026: "1 Star" and "ashley" listed nothing under tabs that
+        said 23 / 14 / 37 - the counts followed the stars but not the words."""
+        R = models.MarketingReview
+        for n, rating in {1: 5, 2: 1, 3: 5}.items():
+            self.db.query(R).filter(R.external_id.endswith(f"/r{n}")).update({R.rating: rating}, synchronize_session=False)
+        self.db.commit()
+        self.assertEqual(gbp.list_reviews(self.db, search="thanks")["counts"], {"all": 1, "unreplied": 0, "replied": 1})
+        none = gbp.list_reviews(self.db, search="thanks", rating=1)   # the reply is on a 5-star review
+        self.assertEqual((none["total"], none["counts"]), (0, {"all": 0, "unreplied": 0, "replied": 0}))
+        one = gbp.list_reviews(self.db, search="customer", rating=1, replied="yes")
+        self.assertEqual((one["total"], one["counts"]), (0, {"all": 1, "unreplied": 1, "replied": 0}))
 
 
 class ListingTests(_Case):

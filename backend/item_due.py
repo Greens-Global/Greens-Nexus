@@ -200,17 +200,97 @@ def _valid(tz: str) -> bool:
         return False
 
 
+def zones_for(db, emails) -> dict:
+    """zone_for for many people in a handful of reads instead of up to five
+    per person (12/07/2026: a list of 20 checkouts sent 97 statements, and on
+    production each one is a round trip to the database). The same rule in
+    the same order as zone_for - the person's own zone, their Shift preset's,
+    their company's team zone, the tenant's, the default.
+
+    Only people the batch can answer EXACTLY as zone_for would are in the
+    result: an address with more than one People row, or more than one shift
+    assignment, is left out (zone_for's own single-row read decides those),
+    and anything that goes wrong returns nothing at all. The caller asks
+    zone_for for whoever is missing."""
+    ems = sorted({(e or "").strip().lower() for e in (emails or [])} - {""})
+    if not ems:
+        return {}
+    try:
+        import models
+        import person_zone
+        from sqlalchemy import func
+        people: dict = {}
+        shifts: dict = {}
+        for i in range(0, len(ems), 400):
+            part = ems[i:i + 400]
+            for em, tz, company in (db.query(func.lower(models.NexusEmployee.work_email),
+                                             models.NexusEmployee.time_zone, models.NexusEmployee.company)
+                                    .filter(func.lower(models.NexusEmployee.work_email).in_(part)).all()):
+                people.setdefault(em, []).append((tz, company))
+            for em, shift_id in (db.query(func.lower(models.ShiftAssignment.employee_email),
+                                          models.ShiftAssignment.shift_id)
+                                 .filter(func.lower(models.ShiftAssignment.employee_email).in_(part)).all()):
+                shifts.setdefault(em, []).append(shift_id)
+        exact = [em for em in ems if len(people.get(em, ())) <= 1 and len(shifts.get(em, ())) <= 1]
+        preset_ids = sorted({shifts[em][0] for em in exact if shifts.get(em) and shifts[em][0]})
+        presets: dict = {}
+        for i in range(0, len(preset_ids), 400):
+            for sid, tz in (db.query(models.Shift.id, models.Shift.timezone)
+                            .filter(models.Shift.id.in_(preset_ids[i:i + 400])).all()):
+                presets[sid] = tz
+        saved: dict = {}
+
+        def team_zone(key: str) -> str:
+            if key not in saved:
+                saved[key] = _saved_zone(db, key)
+            return saved[key]
+
+        out: dict = {}
+        for em in exact:
+            row = people[em][0] if people.get(em) else ("", "")
+            own = (row[0] or "").strip()
+            if own and person_zone.valid_zone(own):
+                out[em] = own
+                continue
+            shift_id = shifts[em][0] if shifts.get(em) else None
+            if shift_id:
+                tz = (presets.get(shift_id) or "").strip()
+                if tz and _valid(tz):
+                    out[em] = tz
+                    continue
+            company = (row[1] or "").strip()
+            keys = ([f"{SHIFT_SETTINGS_KEY}:{company}"] if company else []) + [SHIFT_SETTINGS_KEY]
+            out[em] = next((z for z in (team_zone(k) for k in keys) if z), DEFAULT_TZ)
+        return out
+    except Exception:   # noqa: BLE001 - the one-at-a-time read answers instead
+        return {}
+
+
 class Zones:
     """zone_for, cached per email for one request / one scan."""
 
     def __init__(self, db):
         self.db = db
         self._cache: dict = {}
+        self._expected: set = set()
+
+    def expect(self, emails) -> "Zones":
+        """Name the people this list is about to ask for. Nothing is read
+        until the first one is asked; then all of them are worked out
+        together (zones_for)."""
+        self._expected.update((e or "").strip().lower() for e in (emails or []))
+        self._expected.discard("")
+        return self
 
     def get(self, email: str) -> str:
         em = (email or "").strip().lower()
         if em not in self._cache:
-            self._cache[em] = zone_for(self.db, em)
+            if em in self._expected:
+                pending = self._expected - set(self._cache)
+                self._expected = set()
+                self._cache.update(zones_for(self.db, pending))
+            if em not in self._cache:
+                self._cache[em] = zone_for(self.db, em)
         return self._cache[em]
 
 

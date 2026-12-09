@@ -58,7 +58,7 @@ describe('InsightsPage', () => {
     render(<InsightsPage {...props} />);
     expect(await screen.findByText(/40 leads - 12 move-ins/)).toBeTruthy();
     expect(screen.getByText(/\$20\.00 a lead/)).toBeTruthy();
-    expect(api.getMarketingInsights).toHaveBeenCalledWith('2026-11-01', '2026-11-30', '');
+    expect(api.getMarketingInsights).toHaveBeenCalledWith('2026-11-01', '2026-11-30', '', '');
     expect(screen.getByText('25.0% more')).toBeTruthy();       // leads 32 -> 40
     expect(screen.getByText('14.3% fewer')).toBeTruthy();      // move-ins 14 -> 12
     expect(screen.getByText('Drive By')).toBeTruthy();

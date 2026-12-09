@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityLog } from '../manage/ActivityLog.jsx';
 import { plural } from '../../lib/datesModel.js';
 import { formatDate } from '../../lib/format.js';
-import { Sentence } from './tabParts.jsx';
+import { Sentence, FirstLine } from './tabParts.jsx';
 
 /** The tab's sentence: what is new since `seenAt`, how many changes and by how many people. */
 export function activitySentence(logs, seenAt, scopeName) {
@@ -22,7 +22,7 @@ export function activitySentence(logs, seenAt, scopeName) {
   ];
 }
 
-export function ActivityTab({ logs, assets, openAsset, onGoTo, onUndo, canUndo, lastSeen, onSeen, scopeName }) {
+export function ActivityTab({ actions, logs, assets, openAsset, onGoTo, onUndo, canUndo, lastSeen, onSeen, scopeName }) {
   // What was "last seen" when the tab opened: marking the log read must not empty the sentence.
   const [seenAt] = useState(() => lastSeen || '');
   const count = (logs || []).length;
@@ -31,7 +31,7 @@ export function ActivityTab({ logs, assets, openAsset, onGoTo, onUndo, canUndo, 
   useEffect(() => { seenRef.current?.(); }, [count]);
   return (
     <div data-tab="activity">
-      <Sentence parts={activitySentence(logs, seenAt, scopeName)} />
+      <FirstLine actions={actions}><Sentence parts={activitySentence(logs, seenAt, scopeName)} /></FirstLine>
       <div style={{ marginTop: 16 }}>
         <ActivityLog bare logs={logs || []} query="" onOpenProperty={scopeName ? null : (id) => openAsset?.(id)} activeId={null} activeName=""
           scopeName={scopeName} onGoTo={onGoTo} onUndo={onUndo} canUndo={canUndo} assetsForKind={assets} />

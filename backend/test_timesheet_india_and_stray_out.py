@@ -1,10 +1,12 @@
 """
 Two Time Sheet fixes from 11/17/2026.
 
-1. India is not reviewed in Nexus yet (Charmi: "India employees are still not
+1. India was not reviewed in Nexus (Charmi: "India employees are still not
    using this module for billing, so approval should not reflect"): a person
    who works in India is left off the reviewer's lists (not_reviewed and
-   waiting_on) while timesheet_review.REVIEW_INDIA is off.
+   waiting_on) for every pay period that ended before
+   timesheet_review.REVIEW_INDIA_FROM (12/01/2026 - Neil, 12/08/2026; the
+   periods from that date on are in test_india_closeout_and_review).
 2. A stray morning clock-out (Valinda): she forgot to clock out on 11/04 and
    pressed Clock Out a moment before her 11/05 clock-in. Adding the real 11/04
    clock-out was refused as "a clock-out before the clock-in" on 11/05.
@@ -12,6 +14,7 @@ Two Time Sheet fixes from 11/17/2026.
     python -m unittest test_timesheet_india_and_stray_out
 """
 import unittest
+from datetime import date, timedelta
 from types import SimpleNamespace as N
 
 from fastapi import HTTPException
@@ -26,13 +29,19 @@ from routers import timeclock  # noqa: E402
 class IndiaLeftOffTheReviewLists(ReviewCase):
     def setUp(self):
         super().setUp()
-        self.ls, _le, _pt = tsr.last_closed_period(self.db, EMP)
+        self.ls, self.le, _pt = tsr.last_closed_period(self.db, EMP)
+        # Whatever today is, the person's last closed period ended before the date India starts.
+        self._from, tsr.REVIEW_INDIA_FROM = tsr.REVIEW_INDIA_FROM, (date.fromisoformat(self.le) + timedelta(days=1)).isoformat()
         self.db.query(models.TimePunch).delete()
         self.db.add(models.TimePunch(id="p-in", employee_email=EMP, kind="in", at=f"{self.ls}T16:00:00",
                                      local_date=self.ls, tz_offset_min=0, created_at=f"{self.ls}T16:00:00"))
         self.db.add(models.TimePunch(id="p-out", employee_email=EMP, kind="out", at=f"{self.ls}T20:00:00",
                                      local_date=self.ls, tz_offset_min=0, created_at=f"{self.ls}T20:00:00"))
         self.db.commit()
+
+    def tearDown(self):
+        tsr.REVIEW_INDIA_FROM = self._from
+        super().tearDown()
 
     def _country(self, code):
         emp = self.db.query(models.NexusEmployee).filter_by(work_email=EMP).first()
@@ -46,7 +55,7 @@ class IndiaLeftOffTheReviewLists(ReviewCase):
     def test_an_india_person_is_not_listed(self):
         self._country("IN")
         self.assertNotIn(EMP, [x["employeeEmail"] for x in tsr.not_reviewed(self.db, MGR)])
-        self.assertTrue(tsr.outside_review(self.db, EMP))
+        self.assertTrue(tsr.outside_review(self.db, EMP, end=self.le))
 
     def test_the_switch_brings_india_back(self):
         self._country("IN")

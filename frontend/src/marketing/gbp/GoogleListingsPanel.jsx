@@ -483,7 +483,7 @@ export default function GoogleListingsPanel({ canEdit, canPost, reloadKey = 0, a
 
   return (
     <>
-    {locations.length > 0 && <GooglePerformanceSection locations={locations} reloadKey={`${reloadKey}-${figuresKey}`} />}
+    {locations.length > 0 && <GooglePerformanceSection reloadKey={`${reloadKey}-${figuresKey}`} />}
     <AsyncSection
       loading={loading}
       error={!!error}

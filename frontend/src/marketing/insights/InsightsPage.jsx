@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useOnMarketingRefresh } from '../shared/marketingSync'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts'
 import { api } from '../../api'
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState'
@@ -11,6 +12,7 @@ import PropertyComparisonModal from '../shared/PropertyComparisonModal'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
 import { useGbpReviewFeed } from '../gbp/useGbp'
+import { useMarketingScope } from '../shared/locationScope'
 import { realMonths } from '../gbp/reviewFeed'
 import { asOf, computeLifetimeStats } from '../reputation/aggregate'
 import { comparison, downloadCSV, formatCurrency, formatNumber, formatRangeLabel, lastNDays, todayISO } from '../shared/utils'
@@ -123,16 +125,24 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
   const [compare, setCompare] = useState(null)
   const topRef = useRef(null)
   const facility = property === ALL_PROPERTIES ? '' : property
+  const { group } = useMarketingScope()
 
+  // Auto sync re-reads in place (shared/marketingSync.js); a new range or
+  // filter starts from blank.
+  const [rereads, setRereads] = useState(0)
+  useOnMarketingRefresh(() => setRereads((n) => n + 1))
+  const shown = useRef('')
   useEffect(() => {
     let live = true
-    setData(null)
+    const asked = `${range.start}|${range.end}|${facility}|${group}|${reload}`
+    if (asked !== shown.current) setData(null)
+    shown.current = asked
     setError('')
-    api.getMarketingInsights(range.start, range.end, facility)
+    api.getMarketingInsights(range.start, range.end, facility, group)
       .then((d) => { if (live) setData(d) })
       .catch((e) => { if (live) setError(e?.message || 'Insights could not be loaded.') })
     return () => { live = false }
-  }, [range.start, range.end, facility, reload])
+  }, [range.start, range.end, facility, group, reload, rereads])
 
   function download() {
     const t = data.totals

@@ -17,6 +17,14 @@ from sqlalchemy.orm import Session
 
 
 def roster(db: Session):
+    """Read once per request (request_memo: one manager's role check asked
+    for it five times over); each caller gets its own copies."""
+    import request_memo
+    people, hr = request_memo.get(db, "backup_manager.roster", lambda: _read_roster(db))
+    return dict(people), dict(hr)
+
+
+def _read_roster(db: Session):
     from models import HrEntity, NexusEmployee
     rows = db.query(NexusEmployee.work_email, NexusEmployee.manager_email,
                     NexusEmployee.backup_manager_email, NexusEmployee.company).all()

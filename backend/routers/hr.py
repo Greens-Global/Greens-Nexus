@@ -841,6 +841,45 @@ _STAGE_HINTS = {
     "interview": "Schedule the interview - that moves them to Interview.",
     "hired": "Hire from Offer - send the hiring packet, or Mark Hired By Hand.",
 }
+# A candidate's details are editable up to Offer (Neil, 12/08/2026: "edit and
+# update at any stage of that process"; Pranshu: until the offer goes out).
+# From Offer on only the email changes - the offer letter printed the rest.
+OFFER_LOCKED = ("offer", "hired")
+# The details a Details Changed line names, in the words the card uses.
+_DETAIL_WORDS = {"first_name": "First name", "last_name": "Last name", "phone": "Phone",
+                 "role_title": "Role", "department": "Department", "expected_start": "Expected start",
+                 "source": "Source", "company": "Company", "email": "Email"}
+_LOCKED_DETAILS = ("first_name", "last_name", "phone", "role_title", "department",
+                   "expected_start", "source", "company", "role_id", "opening_id")
+
+
+def _details_changed(db: Session, changed: list) -> str:
+    """One line for the timeline: "Role changed from A to B. Phone changed." -
+    dates in US format, companies by name, nothing printed that was blank."""
+    def word(key, v):
+        if not v:
+            return ""
+        if key == "company":
+            from models import HrEntity
+            ent = db.query(HrEntity).filter(HrEntity.id == v).first()
+            return ent.name if ent else v
+        if key == "expected_start":
+            from hr_probation import us_date
+            return us_date(v)
+        return v
+    parts = []
+    for key, old, new in changed:
+        a, b = word(key, old), word(key, new)
+        label = _DETAIL_WORDS[key]
+        if key in ("phone", "email"):    # contact details are not repeated in the record
+            parts.append(f"{label} changed.")
+        elif a and b:
+            parts.append(f"{label} changed from {a} to {b}.")
+        elif b:
+            parts.append(f"{label} set to {b}.")
+        else:
+            parts.append(f"{label} cleared.")
+    return " ".join(parts)[:1000]
 
 
 def _hr_notify(db: Session, recipient: str, title: str, body: str, ref_id: str = "", requested_by: str = "",
@@ -972,6 +1011,14 @@ def _check_candidate_email(email: str) -> str:
     return email
 
 
+@router.get("/hiring/setup-check")
+def hiring_setup_check(user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """What hiring needs and does not have yet (Neil, 12/08/2026), inside the
+    caller's People reach - hiring_readiness.check. Read only."""
+    import hiring_readiness
+    return {"items": hiring_readiness.check(db, hr_scope(user, db))}
+
+
 @router.get("/hiring/options")
 def hiring_options(company_id: str = "", all_roles: bool = False,
                    user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
@@ -1023,11 +1070,34 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                        "jdTemplateId": r.jd_template_id or "",
                        # What goes with the offer letter, in order (11/04/2026) - its names for the offer form.
                        "offerDocs": _offer_docs_of(db, r),
+                       # False when the role took the job description off its offer (12/06/2026).
+                       "jdInOffer": _offer_has_jd(r),
                        "hasDuties": bool((r.job_description or r.description or "").strip())}
                       for r in roles],
             "departments": depts, "departmentLeads": leads, "sources": list(HIRING_SOURCES),
+            "addresses": _interview_addresses(db, company_id),
             # Interview scoring, the Leaderboard and Final Round show only while AI is on (11/14/2026).
             "aiEnabled": _hiring_ai_on()}
+
+
+def _interview_addresses(db: Session, company_id: str) -> list:
+    """Where an in-person interview can be (12/08/2026: "we should have an
+    option of select address"): the company's own address, then its work
+    sites. HR may still type another."""
+    if not company_id:
+        return []
+    out, seen = [], set()
+    ent = db.query(HrEntity).filter(HrEntity.id == company_id).first()
+    sites = (db.query(HrWorkSite).join(HrCompanyWorkSite, HrCompanyWorkSite.site_id == HrWorkSite.id)
+             .filter(HrCompanyWorkSite.company_id == company_id).order_by(HrWorkSite.name).all())
+    pairs = ([(ent.name, ent.physical_address or ent.registered_address)] if ent else []) \
+        + [(s.name, s.address) for s in sites]
+    for label, addr in pairs:
+        addr = " ".join((addr or "").split())
+        if addr and addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append({"label": label or "", "address": addr})
+    return out
 
 
 def _hiring_ai_on() -> bool:
@@ -1039,6 +1109,11 @@ def _offer_docs_of(db: Session, role) -> list:
     """[{kind, templateId, name}] the role sends with its offer, in order (11/04/2026)."""
     from routers.jobroles import _ser_offer_docs
     return _ser_offer_docs(db, getattr(role, "offer_docs", None) or [])
+
+
+def _offer_has_jd(role) -> bool:
+    import hr_packet_docs as hpd
+    return hpd.offer_has_jd({"role_offer_docs": getattr(role, "offer_docs", None) or []})
 
 
 def _cand_in_scope(c: Optional[HrCandidate], scope) -> HrCandidate:
@@ -1435,6 +1510,11 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
     _cand_in_scope(row, scope)
     if scope is not None and body.company is not None and body.company.strip() not in scope:
         raise HTTPException(403, "You can't move a candidate to a company outside your People access")
+    if row.stage in OFFER_LOCKED and any(
+            getattr(body, k) is not None and getattr(body, k).strip() != (getattr(row, k) or "")
+            for k in _LOCKED_DETAILS):
+        raise HTTPException(409, "Once the offer is out only the email can change. Move them back to "
+                                 "Decision to change the rest.")
     now = datetime.now(timezone.utc).isoformat()
     created_employee = None
     decision_task = None
@@ -1562,14 +1642,28 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         row.opening_id = op.id if op is not None else ""
     elif body.company is not None and body.company.strip() != (row.company or "") and (row.opening_id or ""):
         row.opening_id = ""                          # another company: not that company's opening any more
+    changed = []
     for key in ("first_name", "last_name", "email", "phone", "role_title",
                 "department", "expected_start", "source", "company", "notes"):
         value = getattr(body, key)
         if value is not None:
-            setattr(row, key, value.strip().lower() if key == "email" else (value if key == "notes" else value.strip()))
+            value = value.strip().lower() if key == "email" else (value if key == "notes" else value.strip())
+            if key in _DETAIL_WORDS and value != (getattr(row, key) or ""):
+                changed.append((key, getattr(row, key) or "", value))
+            setattr(row, key, value)
+    if changed:
+        db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=row.id, from_stage=row.stage, to_stage=row.stage,
+                            note=_details_changed(db, changed), by_email=user["email"], created_at=now, kind="edit"))
     row.updated_at = now
     db.commit()
     db.refresh(row)
+    # A role, department or company changed in Decision: the open "Decide on"
+    # task follows whoever makes the final call now (Neil, 12/08/2026).
+    if decision_task is None and any(getattr(body, k) is not None for k in ("role_id", "department", "company")):
+        import hiring_decision
+        if hiring_decision.follow(db, row, user["email"]):
+            db.commit()
+            db.refresh(row)
     if decision_task is not None and background is not None:
         from task_notify import notify_task_event
         background.add_task(notify_task_event, decision_task.id, "assigned", user["email"])
@@ -4016,6 +4110,9 @@ def update_department(entity_id: str, dept_id: str, body: DepartmentUpdate,
         db.flush()
         import hr_checklists
         hr_checklists.resync_company(db, entity_id, user["email"].lower())
+        # Open hiring decisions follow the new head too (Neil, 12/08/2026).
+        import hiring_decision
+        hiring_decision.resync_company(db, entity_id, user["email"].lower())
     db.commit()
     rows = db.query(HrDepartment).filter(HrDepartment.company_id == entity_id).order_by(HrDepartment.sort_order, HrDepartment.name).all()
     return [_serialize_dept(d) for d in rows]
@@ -4043,6 +4140,8 @@ def delete_department(entity_id: str, dept_id: str, reassign_to: Optional[str] =
         db.flush()
         import hr_checklists                 # its open checklist steps go back to HR
         hr_checklists.resync_company(db, entity_id, user["email"].lower())
+        import hiring_decision               # and its open hiring decisions follow
+        hiring_decision.resync_company(db, entity_id, user["email"].lower())
         db.commit()
     rows = db.query(HrDepartment).filter(HrDepartment.company_id == entity_id).order_by(HrDepartment.sort_order, HrDepartment.name).all()
     return [_serialize_dept(d) for d in rows]

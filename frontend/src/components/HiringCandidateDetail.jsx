@@ -182,6 +182,17 @@ function DecisionPanel({ candidateId, refreshKey, onReload }) {
           ? <><b style={{ color: `hsl(var(--color-${final[1]}))` }}>Final Call: {final[0]}</b><span style={{ color: 'var(--muted)' }}> - {d.decisionByName}, {formatDateTime(d.decisionAt)}</span></>
           : <span style={{ color: 'var(--muted)' }}>Waiting on {d.deciderName || 'the department head'} for the final call.</span>}
       </div>
+      {/* Not set up (Neil, 12/08/2026): say why the final call is not a department head, and where to fix it. */}
+      {d.noHead && !final && d.votes.length > 0 && (
+        <div style={{ marginTop: 6, fontSize: 13, color: 'var(--warn-fg)' }}>
+          {d.department ? `${d.department} has` : 'This role\'s department has'} no department head, so {d.deciderName || 'HR'} makes the final call.{' '}
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', {
+            detail: { view: 'admin-console', sub: d.companyId ? `companies:company-profile@${d.companyId}` : 'companies' } }))}
+            style={{ background: 'none', border: 'none', padding: 0, color: 'var(--pine)', fontWeight: 600, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+            Set One
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -328,12 +339,13 @@ export default function CandidateDetailModal({
   const noOfferLetter = !!onMakeOffer && Array.isArray(offerChoices) && offerChoices.length === 0;
   const offerSigned = (packetEvents || []).some(e => e.kind === 'offer' && e.status === 'completed');
   const goHiringSettings = () => { onClose?.(); window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'hiring' } })); };
-  // Once an interview is on the books the record is settled - no more editing
-  // of who they are or which company. The email alone stays editable through
-  // Offer (11/14/2026): a typo there would send the offer letter nowhere, and
-  // the letter already out follows the corrected address.
-  const canEdit = ['applied', 'screening'].includes(c.stage);
-  const canEditEmail = canEdit || ['interview', 'decision', 'offer'].includes(c.stage);
+  // Everything is editable until the offer goes out (Neil, 12/08/2026: "edit
+  // and update at any stage of that process"; Pranshu: up to Offer). At Offer
+  // the email alone stays editable (11/14/2026): a typo there would send the
+  // offer letter nowhere, and the letter already out follows the corrected
+  // address. The server holds the same line (routers/hr.py OFFER_LOCKED).
+  const canEdit = ['applied', 'screening', 'interview', 'decision'].includes(c.stage);
+  const canEditEmail = canEdit || c.stage === 'offer';
   const { data: entities } = useEntities();
   const companyName = (entities || []).find(e => e.id === c.company)?.name || '';
   // A move takes the note being written with it, then the box is clear.
@@ -454,8 +466,16 @@ export default function CandidateDetailModal({
   }[c.stage] || null;
 
   // Everything else is under More: { key, label, icon, run, disabled, title }.
+  // In Decision, Another Round stands in the footer instead (Neil, 12/08/2026:
+  // "how do I go from a decision backwards to interview?").
+  const roundBtn = c.stage === 'decision' && (
+    <button type="button" className="secondary-btn" onClick={scheduleOrSay} disabled={busy}
+      style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <CalendarDays size={14} /> Another Round
+    </button>
+  );
   const more = [
-    ['interview', 'decision'].includes(c.stage) && { key: 'round', label: 'Another Round', icon: CalendarDays, run: scheduleOrSay },
+    c.stage === 'interview' && { key: 'round', label: 'Another Round', icon: CalendarDays, run: scheduleOrSay },
     c.stage === 'offer' && { key: 'round', label: 'Another Interview', icon: Undo2, run: scheduleOrSay, disabled: !!voidFirst, title: voidFirst },
     roomAllowed && { key: 'room', label: 'Interview Room', icon: ClipboardList, run: () => onOpenRoom(c) },
     c.stage === 'offer' && { key: 'hand', label: 'Mark Hired By Hand', icon: UserCheck, run: markHiredByHand, disabled: !!voidFirst, title: voidFirst },
@@ -589,7 +609,7 @@ export default function CandidateDetailModal({
           </div>
         </div>
         {onEdit && canEditEmail && <button className="secondary-btn" onClick={() => onEdit(c, { emailOnly: !canEdit })}
-          title={canEdit ? undefined : 'Only the email can change once the interview is booked'}
+          title={canEdit ? undefined : 'Only the email can change once the offer is out'}
           style={{ fontSize: 13, padding: '5px 12px', flexShrink: 0 }}>{canEdit ? 'Edit' : 'Edit Email'}</button>}
         <button onClick={requestClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
       </div>
@@ -612,11 +632,12 @@ export default function CandidateDetailModal({
       </div>
     </div>
   );
-  const footer = (reject || voidBtn || more.length > 0) ? (
+  const footer = (reject || voidBtn || roundBtn || more.length > 0) ? (
     <>
       {reject}
       <span style={{ flex: 1 }} />
       {voidBtn}
+      {roundBtn}
       {more.length > 0 && <MoreMenu items={more} busy={busy} />}
     </>
   ) : null;

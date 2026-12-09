@@ -3,7 +3,7 @@ import { api } from '../../api';
 import { formatDate } from '../../lib/datetime';
 import { SkeletonBlocks } from '../AsyncState';
 import Amount, { formatAmount } from './Amount';
-import { ColumnResizer } from './reportControls';
+import { BarSearchSlot, ColumnResizer } from './reportControls';
 import { useColumnWidths } from './tableHooks';
 import { attention, byEntity } from './recurringOverviewModel';
 
@@ -66,11 +66,15 @@ export default function RecurringOverview() {
 
   return (
     <div data-testid="recurring-overview" style={{ display: 'grid', gap: 0 }}>
-      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6, color: 'var(--text-primary)' }}>
+      {/* The ledger search docks at the right end of the summary line (12/09/2026), not on a row of its own. */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+      <p style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 14, lineHeight: 1.6, color: 'var(--text-primary)' }}>
         {year} to date{asOf ? `, as of ${formatDate(asOf)}` : ''}: recurring income <strong>{formatAmount(t.incomeReceived)}</strong> received of {formatAmount(t.incomeExpected)} expected
         {' '}- recurring expenses <strong>{formatAmount(t.expensePosted)}</strong> posted of {formatAmount(t.expenseExpected)} expected
         {' '}- net <strong style={{ color: t.netActual < 0 ? TONE.bad : 'inherit' }}>{formatAmount(t.netActual)}</strong> against {formatAmount(t.netExpected)} expected.
       </p>
+      <BarSearchSlot />
+      </div>
       {failed.length > 0 && <p role="status" style={{ margin: '6px 0 0', fontSize: 13, color: TONE.warn }}>{failed.join(' and ')} could not be read just now; the figures leave it out.</p>}
 
       <h3 style={heading}>Needs Attention</h3>

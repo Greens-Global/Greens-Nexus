@@ -972,7 +972,11 @@ describe('ReportsTab control bar and Sync (10/23 items 02, 13)', () => {
     const end = bar.querySelector('.acct-bar-end');
     expect(within(end).getByRole('button', { name: 'Sync' })).toBeTruthy();
     expect(within(end).getByRole('button', { name: 'Customize' })).toBeTruthy();
-    expect(within(end).getByRole('button', { name: 'Export' })).toBeTruthy();
+    // Export is the bar's last control, after More (Neil, 12/02/2026; on Reports
+    // since the readability pass, 12/09/2026) - no longer one of the end group.
+    expect(within(end).queryByRole('button', { name: 'Export' })).toBeNull();
+    const exportBtn = within(bar).getByRole('button', { name: 'Export' });
+    expect(end.compareDocumentPosition(exportBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The period list is as wide as the period picked, not its longest option.
     expect(screen.getByLabelText('Period').style.width).toMatch(/^clamp\(/);
   });

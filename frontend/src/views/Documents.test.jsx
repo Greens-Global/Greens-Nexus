@@ -127,8 +127,9 @@ describe('Documents module', () => {
 
   it('renders Filing & Sorting, explaining itself when Egnyte is unconfigured', async () => {
     render(<Documents activeSub="documents-filing" onSubChange={() => {}} />);
-    expect(await screen.findByText('Filing & Sorting')).toBeTruthy();
     expect(await screen.findByText(/Egnyte is not connected yet/)).toBeTruthy();
+    // The header names the tab - the page never repeats it as a title (12/09/2026).
+    expect(screen.queryByText('Filing & Sorting')).toBeNull();
     // The scan is disabled with nothing to scan - the screen renders, never blank.
     expect(screen.getByRole('button', { name: /Scan Now/ })).toBeTruthy();
   });

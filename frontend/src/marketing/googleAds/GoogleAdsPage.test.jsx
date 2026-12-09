@@ -104,25 +104,29 @@ describe('GoogleAdsPage', () => {
     api.getAdsStatus.mockResolvedValue(connected)
     render(<GoogleAdsPage {...baseProps} />)
     expect(await screen.findByText('Valley Center - Brand')).toBeTruthy()
-    expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: '' })
+    expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: '', group: '' })
     expect(screen.queryByText('Storage - Branded')).toBeNull()
-    expect(screen.getByText(/Connected to Google/)).toBeTruthy()
+    expect(screen.queryByText(/Connected to Google/)).toBeNull()   // in Settings > Connections now (Neil, 12/04/2026)
     expect(screen.getByText(/1 campaign is not mapped to a property yet/)).toBeTruthy()
     expect(screen.getByText('storage near me')).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Open Google Ads/ })).toBeTruthy()
+    // Map Campaigns, Open Google Ads and Download Report sit under the filter row's "..." (12/08/2026).
+    fireEvent.click(screen.getByRole('button', { name: 'More Actions' }))
+    expect(screen.getByRole('menuitem', { name: /Open Google Ads/ }).getAttribute('href')).toContain('ads.google.com')
+    expect(screen.getByRole('menuitem', { name: /Download Report/ })).toBeTruthy()
   })
 
   it('a property asks the server for that property only', async () => {
     api.getAdsStatus.mockResolvedValue(connected)
     render(<GoogleAdsPage {...baseProps} property="Greens Valley Center" />)
-    await waitFor(() => expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: 'Greens Valley Center' }))
+    await waitFor(() => expect(api.getAdsReport).toHaveBeenCalledWith({ start: '2026-10-01', end: '2026-10-06', facility: 'Greens Valley Center', group: '' }))
   })
 
   it('maps an unmapped campaign to its suggested property', async () => {
     api.getAdsStatus.mockResolvedValue(connected)
     api.mapAdsCampaigns.mockResolvedValue([])
     render(<GoogleAdsPage {...baseProps} />)
-    fireEvent.click(await screen.findByRole('button', { name: /Map Campaigns/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More Actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Map Campaigns/ }))
     const select = await screen.findByLabelText('Property for Escondido - Local')
     expect(select.value).toBe('Greens Escondido')
     expect(screen.getByText(/Suggested/)).toBeTruthy()
@@ -275,7 +279,8 @@ describe('Google Ads properties', () => {
         <GoogleAdsPage {...baseProps} />
       </MarketingLive.Provider>,
     )
-    fireEvent.click(await screen.findByRole('button', { name: /Map Campaigns/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More Actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Map Campaigns/ }))
     const murrieta = await screen.findByLabelText(/Property for 25698 Adams/)
     expect(murrieta.value).toBe('Greens Murrieta')
     expect([...murrieta.options].map((o) => o.textContent)).toEqual(['Unassigned', 'Greens Austin', 'Greens Murrieta'])

@@ -545,7 +545,10 @@ def role_paperwork(role) -> dict:
     if role is None:
         return {"role_description": "", "role_docs": [], "role_jd_file": {}, "role_jd_template": "",
                 "role_offer_docs": []}
-    docs = [{"templateId": str(r.get("templateId") or ""), "replaces": str(r.get("replaces") or "")}
+    # country / region: the place a document is kept for ('' = every hire) -
+    # hr_packet_docs.role_doc_applies picks by where this person is hired.
+    docs = [{"templateId": str(r.get("templateId") or ""), "replaces": str(r.get("replaces") or ""),
+             "country": str(r.get("country") or ""), "region": str(r.get("region") or "")}
             for r in (getattr(role, "hiring_docs", None) or []) if isinstance(r, dict) and r.get("templateId")]
     f = getattr(role, "jd_file", None) or {}
     return {"role_description": (getattr(role, "job_description", "") or role.description or "").strip(),
@@ -1003,8 +1006,8 @@ def _check_jd(db: Session, jd_id: str) -> None:
         return
     from models import DocTemplate
     t = db.query(DocTemplate).filter(DocTemplate.id == jd_id).first()
-    if not t or t.status != "active" or (t.category or "") != "job_description":
-        raise PacketError("Pick a Job Description from Documents > Templates (category Job Description).")
+    if not t or t.status != "active":
+        raise PacketError("The job description template is archived or gone - pick another from Documents > Templates.")
 
 
 def clean_pay_values(db: Session, setting: HrPacketSetting, values: Optional[dict], jd_id: str = "",
@@ -1181,7 +1184,7 @@ def offer_from_people(db: Session, company: str, department: str) -> dict:
 
 
 def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", role_id: str = "",
-              kind: str = "offer", role_docs=None, offer_docs=None) -> Optional[dict]:
+              kind: str = "offer", role_docs=None, offer_docs=None, country: str = "", region: str = "") -> Optional[dict]:
     """What a letter or packet needs from HR, for the offer form - with the
     documents it adds for this person's team and role (a hiring packet with
     the role's own documents filled in)."""
@@ -1189,6 +1192,7 @@ def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", r
         return None
     import hr_packet_docs as hpd
     ids = hpd.template_ids_for(s, {"department": department, "role_id": role_id, "role_docs": role_docs or [],
+                                   "country": country, "region": region,
                                    "jd_in_offer": True, "role_offer_docs": offer_docs or []}, kind)
     snaps, problems = hpd.load_snaps(db, ids)
     snaps = hpd.with_sources(s, snaps)
@@ -1231,7 +1235,7 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     out["offerLetter"] = _describe(db, letter, department, role_id,
                                    offer_docs=role_paperwork(role)["role_offer_docs"])
     out["hiringPacket"] = _describe(db, packet, department, role_id, kind="hire",
-                                    role_docs=role_paperwork(role)["role_docs"])
+                                    role_docs=role_paperwork(role)["role_docs"], country=country, region=region)
     from hr_packet_docs import name_of
     out["offerFrom"] = {k: {"email": e, "name": name_of(db, e) if e else ""}
                         for k, e in offer_from_people(db, cand.company, department).items()}
@@ -1403,8 +1407,11 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
     if active_hire_event(db, cand.id):
         raise PacketError("An offer letter or hiring packet is already open for this candidate - void it first.", 409)
     opts = four_options(inputs or {})
+    # A role that took the job description off its offer sends none (12/06/2026).
+    if not hpd.offer_has_jd(d):
+        opts["jd_template_id"] = ""
     # The role's job description kept in Documents wins over a pick (11/04/2026).
-    if d.get("role_jd_template") and not d.get("role_jd_file"):
+    elif d.get("role_jd_template") and not d.get("role_jd_file"):
         opts["jd_template_id"] = d["role_jd_template"]
         try:
             _check_jd(db, opts["jd_template_id"])
@@ -1414,7 +1421,7 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
     _check_jd(db, opts["jd_template_id"])
     # The job description goes out WITH the offer, after the letter, and the
     # candidate ticks that they read it (Neil, 11/03/2026) - so never without one.
-    if not d.get("role_jd_file") and not d.get("role_jd_template"):
+    if hpd.offer_has_jd(d) and not d.get("role_jd_file") and not d.get("role_jd_template"):
         if not opts["jd_template_id"]:
             raise PacketError("Pick the Job Description document - it is printed after the offer letter.")
         if not d.get("role_description"):
@@ -2296,6 +2303,29 @@ def signed_periods_from(db: Session, email: str, effective: str) -> list:
     return [{"start": a, "end": b, "label": f"{us_date(a)} - {us_date(b)}"} for a, b in periods]
 
 
+def _promotion_jd(db: Session, role) -> dict:
+    """The new role's own job description, frozen into a promotion (Pranshu,
+    12/07/2026: "whatever job description is set for that role"): its file,
+    else its template in Documents, else its typed duties - printed after the
+    letter with the read-it page, as on an offer. A role with none, or whose
+    template was archived, still promotes - the letter goes alone."""
+    from models import DocTemplate
+    jd = role_paperwork(role)
+    tid = jd["role_jd_template"]
+    if tid and not db.query(DocTemplate.id).filter(DocTemplate.id == tid, DocTemplate.status == "active").first():
+        tid = ""
+    return {"role_jd_file": jd["role_jd_file"], "jd_template_id": tid, "role_description": jd["role_description"]}
+
+
+def promotion_jd_kind(d: dict) -> str:
+    """Which job description follows a promotion letter: file, template, duties, or '' (none)."""
+    if d.get("change_type") != "promotion":
+        return ""
+    if (d.get("role_jd_file") or {}).get("path"):
+        return "file"
+    return "template" if d.get("jd_template_id") else ("duties" if d.get("role_description") else "")
+
+
 def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict) -> dict:
     from models import NexusGroup
     from fastapi import HTTPException
@@ -2323,6 +2353,7 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
         raise PacketError("Add the reason - it is kept in their role history.")
     cur = current_job_role(db, emp.work_email)
     return {
+        **(_promotion_jd(db, jr) if change == "promotion" else {}),
         "change_type": change, "role_id": jr.id, "role_name": jr.name,
         "department": jr.department or emp.department or "",
         "job_title": (inputs.get("job_title") or jr.name).strip(),
@@ -2372,7 +2403,8 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
                "subject_emails": [emp.work_email, emp.personal_email], "subject_name": name,
                "subject_kind": "internal", "manager_email": details["manager_email"]}
         dp = hpd.plan(db, setting, ctx=ctx, overrides=hpd.event_values(db, "promotion", details), pay=clean,
-                      can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "")
+                      can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "",
+                      extra_template_ids=hpd.template_ids_for(setting, details, "promotion"))
         return {"employee": emp, "details": details, "pay": clean, "setting": setting, "template": None,
                 "docplan": dp, "merge": {}, "unresolved": [], "parties": [], "subjectName": name,
                 "title": f"{CHANGE_TYPES[details['change_type']]} Letter - {name}", "company": company,
@@ -2426,7 +2458,8 @@ def promotion_preview_out(plan: dict) -> dict:
                 "unresolved": sorted({t for x in dp["documents"] for t in x["unresolved"]}),
                 "entityId": plan["employee"].company or "", "egnyteSubfolder": plan["subfolder"],
                 "effectiveDate": d["effective_date"], "fromTitle": d["old_title"], "toTitle": d["job_title"],
-                "fromRole": d["old_role_name"], "toRole": d["role_name"], "signedPeriods": plan["flags"]}
+                "fromRole": d["old_role_name"], "toRole": d["role_name"], "signedPeriods": plan["flags"],
+                "jobDescription": promotion_jd_kind(d)}
     return {
         "title": plan["title"], "company": plan["company"], "templateName": tpl.name, "templateId": tpl.id,
         "entityId": plan["employee"].company or "",

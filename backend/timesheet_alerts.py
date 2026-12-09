@@ -171,8 +171,8 @@ def _collect(db: Session, now_utc: datetime) -> dict:
         today = _today(db, em, now_utc)
         approvers = None
         for start, end, pay_type in _closed_periods(db, em, today):
-            if end < tr.REVIEW_LAUNCH:
-                break
+            if end < tr.REVIEW_LAUNCH or tr.outside_review(db, em, emp, end):
+                break             # India before 12/01/2026 was paid outside Nexus (newest first)
             if _finalized_row(db, em, start, end):
                 continue
             r = (db.query(TimesheetReview)
