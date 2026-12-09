@@ -148,10 +148,10 @@ export function statementCells({ title, result, entities = [] }) {
   const figures = (rowNo, values, { total = false, grand = false } = {}) => {
     const cells = [];
     const numsAt = (i) => (typeof values[i] === 'number' ? round2(values[i]) : values[i]);
-    dataCols.forEach((c) => { cells[sheetCol(c.i)] = { num: round2(values[c.i]), s: grand ? S.numGrand : total ? S.numTotal : S.num }; });
+    dataCols.forEach((c) => { cells[sheetCol(c.i)] = columns[c.i].blank ? { text: '' } : { num: round2(values[c.i]), s: grand ? S.numGrand : total ? S.numTotal : S.num }; });
     dateCols.forEach((i) => { cells[sheetCol(i)] = { text: values[i] || '', s: S.date }; });
     textCols.forEach((i) => { cells[sheetCol(i)] = { text: values[i] == null ? '' : String(values[i]), s: S.text }; });
-    Object.entries(derived(rowNo, numsAt, total)).forEach(([i, spec]) => { cells[sheetCol(Number(i))] = grand ? { ...spec, s: spec.s === S.pctTotal ? S.pctTotal : S.numGrand } : spec; });
+    Object.entries(derived(rowNo, numsAt, total)).forEach(([i, spec]) => { cells[sheetCol(Number(i))] = columns[Number(i)].blank ? { text: '' } : grand ? { ...spec, s: spec.s === S.pctTotal ? S.pctTotal : S.numGrand } : spec; });
     return cells;
   };
   // A total row whose data columns are formulas over other rows.
@@ -161,9 +161,10 @@ export function statementCells({ title, result, entities = [] }) {
     dataCols.forEach((c) => {
       const col = sheetCol(c.i);
       const f = exprOf(col);
+      if (columns[c.i].blank) { cells[col] = { text: '' }; return; }
       cells[col] = f ? { f, num: pct ? undefined : round2(values[c.i]), s: pct ? S.pctTotal : grand ? S.numGrand : S.numTotal } : { num: round2(values[c.i]), s: grand ? S.numGrand : S.numTotal };
     });
-    if (!pct) Object.entries(derived(rowNo, numsAt, true)).forEach(([i, spec]) => { cells[sheetCol(Number(i))] = grand && spec.s === S.numTotal ? { ...spec, s: S.numGrand } : spec; });
+    if (!pct) Object.entries(derived(rowNo, numsAt, true)).forEach(([i, spec]) => { cells[sheetCol(Number(i))] = columns[Number(i)].blank ? { text: '' } : grand && spec.s === S.numTotal ? { ...spec, s: S.numGrand } : spec; });
     else if (totalCol >= 0) {
       const f = exprOf(sheetCol(totalCol));
       cells[sheetCol(totalCol)] = f ? { f, s: S.pctTotal } : { text: '' };
