@@ -83,11 +83,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler pages project create greens-nexus-prod --production-branch=main || true
+        run: npx --no-install wrangler pages project create greens-nexus-prod --production-branch=main || true
 
       - name: Deploy dist to Cloudflare Pages
         if: steps.creds.outputs.ready == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler pages deploy dist --project-name=greens-nexus-prod --branch=main
+        run: npx --no-install wrangler pages deploy dist --project-name=greens-nexus-prod --branch=main
