@@ -629,6 +629,34 @@ keep the diff minimal.
   widths are kept. Only a figure that is worked out rather than posted
   (a variance, a percent, a budget, a projection, a computed cash-flow line)
   may stay plain - say which and why in the PR.
+- **Accounting reports read one way (Neil, 12/09/2026, the readability pass,
+  plan https://claude.ai/artifact/5mGedf6waD69zV1bdma289;
+  `components/accounting/ReportsTab.jsx`, `LedgerSearch.jsx`, the "readability
+  pass" block at the foot of style.css).** Looks and layout only - never a
+  figure. Column headings are Title Case words (never 11px capitals), the sort
+  arrow shows on hover or when sorted. The OPEN section row stays under the
+  headings and the bottom line (Net Income, a Total) stays at the foot of the
+  box; Gross Profit and Operating Income sit in statement order
+  (`reportModel.inStatementOrder`), in exports too. A zero is a pale dash that
+  still opens its lines. What a report has to say is a NOTE object
+  (`reportModel.reportNote`: `text`, an optional `why` opened from a link,
+  `warn` for a real warning in the warning color with its icon) drawn as a
+  quiet line - never a boxed strip - and a new consumer reads `note.text`, never
+  the note as a string. A comparison column is NAMED (`compareNames`: "Nov
+  2026, Full Month", "2025 Same Days", "Prior 342 Days"); the dates stay in the
+  line under the title. The toolbar is the shared `ControlBar keepWords` with
+  Export `trailing`: a button keeps its word and the least used controls move
+  into More. Flux has no wash and no pill: the review state is a colored word
+  and Review / Explanation are pinned right while the box has room for the
+  figures beside them (Review alone when it is tight - measured, `data-flux-pin`). The ledger lines
+  fold the columns with nothing in the loaded lines (and Account on one
+  account's lines) behind ONE line with Show All Columns
+  (`foldLineColumns`; never a column being filtered or sorted, never Date,
+  Entry or an amount; the export keeps every column) and pin the amounts right
+  when the lines are still wider than the box. Kept on purpose: the filter box
+  under every heading (10/22), the banding (12/02), Book where each screen has
+  it (12/06). Not decided here: what Flux's Year-to-Date compares with, and
+  the 811xx accounts inside Operating Expenses - ask Neil or Charmi.
 - **Settings saves one way (Oct 23 2026):** a switch, a select, a chip list
   or a reorder saves on change, with a toast; a form with typed fields keeps
   a draft beside the saved value (`lib/useDraft.js`) and has ONE Save row at
