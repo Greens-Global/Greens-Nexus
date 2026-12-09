@@ -20,10 +20,20 @@ import { MOTION, EASE_OUT, motionWait } from '../lib/motion';
 //     moves: the faces swap as the work does.
 //
 // Two ways to drive it:
-//   onClick returns a promise   the button runs itself; a promise that
-//                               resolves `false` means "nothing happened"
-//                               (a missing field) and rolls back quietly
-//   busy / done props           the caller's own flags (SaveRow, New Task)
+//   onClick returns a promise   the button runs itself. Resolve `false` =
+//                               "nothing happened" (a missing field): it
+//                               rolls back quietly. Reject = it failed: it
+//                               rolls back and nudges. Resolve a FUNCTION =
+//                               what to do once the check has been seen
+//                               (close the form) - the button holds every
+//                               other press until then, and runs it at once
+//                               if the form goes away first, so it is never
+//                               lost.
+//   busy / done props           the caller's own flags (SaveRow, New Task).
+//                               `usePressed` works them out for a reply box,
+//                               where one parent `busy` serves several
+//                               buttons and the box empties when its words
+//                               went.
 //
 // `onDone` is called once the check has been SEEN (SEEN_MS after it lands) -
 // the moment for a form to close.
@@ -56,6 +66,8 @@ export default function LoadingButton({
   busyLabel = 'Saving…', doneLabel = 'Saved', className = 'primary-btn', disabled = false, style, ...rest
 }) {
   const [ownBusy, setOwnBusy] = useState(false);
+  const [closing, setClosing] = useState(false);   // the check is up and the caller's next step is waiting on it
+  const after = useRef(null);
   // What is on the button now, what it rolled away from, and which way.
   const [shown, setShown] = useState({ state: busyProp ? 'busy' : 'idle', from: '', back: false, nudge: false });
   const cur = useRef(shown.state);
@@ -69,8 +81,18 @@ export default function LoadingButton({
     alive.current = true;
     if (cur.current === 'busy' && !ringAt.current) ringAt.current = now();   // born working: its ring starts now
     const held = timers.current;
-    return () => { alive.current = false; Object.values(held).forEach(clearTimeout); };
+    return () => {
+      alive.current = false;
+      Object.values(held).forEach(clearTimeout);
+      const f = after.current; after.current = null;
+      if (f) f();   // the form went away before the check was seen: its next step still happens
+    };
   }, []);
+  const seen = () => {
+    const f = after.current; after.current = null;
+    if (f) { setClosing(false); f(); }
+    doneFn.current?.();
+  };
 
   // Run now when there is nothing to wait for, else on a timer of its own kind.
   const later = (kind, ms, fn) => {
@@ -90,7 +112,7 @@ export default function LoadingButton({
     clearTimeout(timers.current.hold);
     if (next === 'done') {
       later('hold', DONE_MS, () => show('idle'));
-      later('seen', motionWait(SEEN_MS), () => doneFn.current?.());
+      later('seen', motionWait(SEEN_MS), seen);
     }
   };
 
@@ -133,12 +155,18 @@ export default function LoadingButton({
 
   const busy = busyProp ?? ownBusy;
   const click = (e) => {
+    if (after.current) return;
     const out = onClick?.(e);
     if (busyProp !== undefined || !out || typeof out.then !== 'function') return;
     setOwnBusy(true);
     start();
     out.then(
-      (v) => { if (alive.current) { setOwnBusy(false); leave(v === false ? 'idle' : 'done', { back: v === false }); } },
+      (v) => {
+        if (!alive.current) { if (typeof v === 'function') v(); return; }
+        setOwnBusy(false);
+        if (typeof v === 'function') { after.current = v; setClosing(true); }
+        leave(v === false ? 'idle' : 'done', { back: v === false });
+      },
       () => { if (alive.current) { setOwnBusy(false); leave('idle', { back: true, nudge: true }); } },
     );
   };
@@ -155,7 +183,7 @@ export default function LoadingButton({
     <>
       <button type="button" {...rest} className={`${className} nx-lbtn`} data-state={state} data-from={from || undefined}
         data-back={shown.back ? '' : undefined} data-nudge={shown.nudge ? '' : undefined} aria-busy={busy || undefined}
-        disabled={disabled || busy || state === 'busy'} onClick={click} style={style}
+        disabled={disabled || busy || closing || state === 'busy'} onClick={click} style={style}
         data-w-busy={busyLabel} data-w-done={doneLabel}>
         <span className={`nx-lbtn-face ${!work ? 'is-in' : from === 'idle' ? 'is-out' : 'is-off'}`} aria-hidden={work || undefined}>{icon}{children}</span>
         {mark && (
@@ -171,4 +199,24 @@ export default function LoadingButton({
       <span className="nx-sr" role="status">{state === 'busy' ? busyLabel : state === 'done' ? doneLabel : ''}</span>
     </>
   );
+}
+
+// For a box that STAYS on screen and whose save is its parent's (a reply box:
+// one `busy` flag over Send, Send and Wait, Add Note). `press(name)` just
+// before asking; `of(name)` is then that button's own `busy` / `done`, so the
+// ring and the check go to the button that was pressed and to no other - a
+// save started somewhere else lights nothing here. `ok` says the words went
+// (the box is empty): `done` holds from the moment `busy` ends with `ok`
+// until the next press or the next word typed.
+export function usePressed(busy, ok) {
+  const [s, setS] = useState({ busy, name: '', phase: '' });
+  let v = s;
+  if (v.busy !== busy) {
+    v = { ...v, busy, phase: busy ? (v.phase === 'asked' ? 'busy' : '') : (v.phase === 'busy' && ok ? 'done' : '') };
+  }
+  if (v.phase === 'done' && !ok) v = { ...v, phase: '' };
+  if (v !== s) setS(v);
+  const press = (name) => setS((x) => (x.busy ? x : { ...x, name, phase: 'asked' }));
+  const of = (name) => ({ busy: busy && v.name === name && v.phase === 'busy', done: v.name === name && v.phase === 'done' });
+  return { press, of, name: v.name };
 }

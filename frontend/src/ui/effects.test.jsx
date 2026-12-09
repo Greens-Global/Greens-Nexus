@@ -4,7 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import CopyButton from './CopyButton';
-import LoadingButton, { GATE_MS, MIN_MS, SEEN_MS } from './LoadingButton';
+import LoadingButton, { GATE_MS, MIN_MS, SEEN_MS, usePressed } from './LoadingButton';
 import { setMotionEnabled } from '../lib/motion';
 import NewItemsPill, { useHeldItems } from './NewItemsPill';
 import { useFieldCheck, FieldNote } from './FieldCheck';
@@ -153,6 +153,102 @@ describe('Loading Button', () => {
       await tick(1700);
       expect(btn().getAttribute('data-state')).toBe('idle');
       expect(btn().hasAttribute('data-back')).toBe(false);
+    });
+
+    it('holds what the click handed back until the check has been seen, and takes no second press meanwhile', async () => {
+      on();
+      const after = vi.fn();
+      const click = vi.fn(() => Promise.resolve(after));
+      render(<LoadingButton onClick={click}>Send</LoadingButton>);
+      fireEvent.click(btn());
+      await tick(0);
+      expect(btn().getAttribute('data-state')).toBe('done');
+      expect(btn().disabled).toBe(true);
+      fireEvent.click(btn());
+      await tick(SEEN_MS - 1);
+      expect(after).not.toHaveBeenCalled();
+      await tick(1);
+      expect(after).toHaveBeenCalledTimes(1);
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(btn().disabled).toBe(false);
+    });
+
+    it('runs what the click handed back at once when the form goes away first - it is never lost', async () => {
+      on();
+      const after = vi.fn();
+      const { unmount } = render(<LoadingButton onClick={() => Promise.resolve(after)}>Send</LoadingButton>);
+      fireEvent.click(btn());
+      await tick(0);
+      expect(after).not.toHaveBeenCalled();
+      unmount();
+      expect(after).toHaveBeenCalledTimes(1);
+      await tick(SEEN_MS + 100);
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs it all the same when the answer comes after the form has gone', async () => {
+      on();
+      const after = vi.fn();
+      const { unmount } = render(<LoadingButton onClick={() => new Promise((res) => { setTimeout(() => res(after), 200); })}>Send</LoadingButton>);
+      fireEvent.click(btn());
+      unmount();
+      await tick(200);
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('usePressed: one busy flag, several buttons', () => {
+    // A reply box as the ticket screen has it: the parent saves and owns `busy`.
+    function Box({ busy, empty, api }) {
+      const pressed = usePressed(busy, empty);
+      api.current = pressed;
+      return (<>
+        <LoadingButton {...pressed.of('send')} busyLabel="Sending…" doneLabel="Sent">Send</LoadingButton>
+        <LoadingButton {...pressed.of('wait')} busyLabel="Sending…" doneLabel="Sent">Send and Wait</LoadingButton>
+      </>);
+    }
+    const states = () => screen.getAllByRole('button').map((b) => b.getAttribute('data-state'));
+
+    it('gives the ring and the check to the button that was pressed, and to no other', () => {
+      const api = { current: null };
+      const { rerender } = render(<Box busy={false} empty={false} api={api} />);
+      act(() => { api.current.press('wait'); });
+      rerender(<Box busy empty={false} api={api} />);
+      expect(states()).toEqual(['idle', 'busy']);
+      rerender(<Box busy={false} empty api={api} />);
+      expect(states()).toEqual(['idle', 'done']);
+      expect(screen.getAllByRole('status').map((n) => n.textContent)).toEqual(['', 'Sent']);
+    });
+
+    it('shows no check when the words are still in the box (it did not send)', () => {
+      const api = { current: null };
+      const { rerender } = render(<Box busy={false} empty={false} api={api} />);
+      act(() => { api.current.press('send'); });
+      rerender(<Box busy empty={false} api={api} />);
+      rerender(<Box busy={false} empty={false} api={api} />);
+      expect(states()).toEqual(['idle', 'idle']);
+    });
+
+    it('lights nothing for a save that started somewhere else', () => {
+      const api = { current: null };
+      const { rerender } = render(<Box busy={false} empty api={api} />);
+      rerender(<Box busy empty api={api} />);
+      expect(states()).toEqual(['idle', 'idle']);
+      rerender(<Box busy={false} empty api={api} />);
+      expect(states()).toEqual(['idle', 'idle']);
+    });
+
+    it('drops the check at the next word typed, and does not bring it back when the box is cleared', () => {
+      const api = { current: null };
+      const { rerender } = render(<Box busy={false} empty={false} api={api} />);
+      act(() => { api.current.press('send'); });
+      rerender(<Box busy empty={false} api={api} />);
+      rerender(<Box busy={false} empty api={api} />);
+      expect(states()).toEqual(['done', 'idle']);
+      rerender(<Box busy={false} empty={false} api={api} />);
+      expect(states()).toEqual(['idle', 'idle']);
+      rerender(<Box busy={false} empty api={api} />);
+      expect(states()).toEqual(['idle', 'idle']);
     });
   });
 });

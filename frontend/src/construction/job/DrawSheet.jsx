@@ -17,6 +17,7 @@ import { formatDate } from '../../lib/datetime';
 import { useLoad } from '../lib/job';
 import { usd } from '../lib/money';
 import { changedLines, drawCsvRows, drawState } from '../lib/draws';
+import LoadingButton from '../../ui/LoadingButton';
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
 const RED = 'hsl(var(--color-red))';
@@ -70,6 +71,15 @@ export default function DrawSheet({ drawId, onClose, onChanged }) {
   };
   const save = () => run('save', () => api.updateDraw(d.id, { lines: edits }), 'Could not save the draw.');
   const status = (action, fail) => run(action, () => api.setDrawStatus(d.id, { action }), fail);
+  // Submit, for its button (ui/LoadingButton): the draw is read again - and
+  // the button leaves with the draft - once its check has been seen.
+  const submit = async () => {
+    if (busy) return false;
+    setBusy('submit'); setError('');
+    try { await api.setDrawStatus(d.id, { action: 'submit' }); }
+    catch (e) { setError(e?.message || 'Could not submit the draw.'); setBusy(''); throw e; }
+    return () => { setBusy(''); done(); };
+  };
   const thisTotal = d.rows.reduce((a, r) => a + (typed[r.lineId] != null && typed[r.lineId] !== '' && editable ? Number(typed[r.lineId]) || 0 : r.amount), 0);
 
   return (
@@ -134,8 +144,8 @@ export default function DrawSheet({ drawId, onClose, onChanged }) {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', flexShrink: 0, paddingTop: 12, borderTop: '1px solid var(--border-color)' }}>
         {editable && <button type="button" className="primary-btn" disabled={!dirty || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>}
         {editable && (
-          <button type="button" className="secondary-btn" disabled={!!busy || dirty || !(d.amount > 0)} title={dirty ? 'Save the lines first' : undefined}
-            onClick={() => status('submit', 'Could not submit the draw.')}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>
+          <LoadingButton className="secondary-btn" disabled={!!busy || dirty || !(d.amount > 0)} title={dirty ? 'Save the lines first' : undefined}
+            onClick={submit} busyLabel="Submitting…" doneLabel="Submitted">Submit</LoadingButton>
         )}
         {editable && (
           <button type="button" className="secondary-btn" disabled={!!busy} title="Replace the lines with the books' figures through the draw's day"

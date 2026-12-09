@@ -51,6 +51,7 @@ import { toDownloadUrl } from '../lib/storageView';
 import { openNotificationTarget } from '../lib/openTarget';
 import { useRole } from '../contexts/RoleContext';
 import { dialog } from '../ui/dialog';
+import LoadingButton, { usePressed } from '../ui/LoadingButton';
 import { VersionChip, VersionsModal, EgnyteLinkRow, EgnyteLinkPicker, WebLinkRow, WebLinkModal } from './attachmentParts';
 import { currentVersionsOf, isEgnyteLink, canVersion } from './egnyteLinks';
 import { isWebLink } from './webLinks';
@@ -2121,8 +2122,11 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
   }, [getComments, task.id]);
   useEffect(() => { load(); }, [load]);
 
+  // The button's ring and check: the box emptying is what says it posted.
+  const pressed = usePressed(busy, isEmptyDoc(body));
   const submit = async () => {
     if (isEmptyDoc(body) || busy) return;
+    pressed.press('post');
     setBusy(true);
     setPostError('');
     let c;
@@ -2204,10 +2208,11 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
             Type <b>@</b> to mention someone - they'll get an email. ⌘/Ctrl+Enter to post.
           </span>
           <AssignToggle value={assignTo} onChange={setAssignTo} people={people} nameOf={nameOf} />
-          <button onClick={submit} disabled={isEmptyDoc(body) || busy || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
+          <LoadingButton className="" {...pressed.of('post')} onClick={submit} disabled={isEmptyDoc(body) || busy || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
+            busyLabel="Posting…" doneLabel="Posted"
             style={{ ...btn('primary'), opacity: (isEmptyDoc(body) || busy || voiceRec) ? 0.5 : 1, flexShrink: 0 }}>
-            {busy ? 'Posting…' : assignTo ? 'Assign Comment' : 'Comment'}
-          </button>
+            {assignTo ? 'Assign Comment' : 'Comment'}
+          </LoadingButton>
         </div>
       )}
     </div>

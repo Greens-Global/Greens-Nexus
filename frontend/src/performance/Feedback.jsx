@@ -9,6 +9,7 @@ import { Modal, Avatar, usePeople } from '../tasks/components';
 import { StatusLabel } from '../components/StatusLabel';
 import { SkeletonBlocks, LoadingState, ErrorBanner } from '../components/AsyncState';
 import { formatDate } from '../lib/datetime';
+import LoadingButton from '../ui/LoadingButton';
 import { NX } from '../tasks/theme';
 import { Segmented } from './MyNumbers';
 import { card, cardHead, HD, LBL, muted, TAP } from './lib';
@@ -62,19 +63,20 @@ export function AskFeedbackModal({ me, subject = '', subjectName = '', reviewId 
   const self = !subject || subject === me;
   const first = (subjectName || '').split(' ')[0];
   async function send() {
-    if (!givers.length) { toastErr?.('Pick who to ask.'); return; }
+    if (!givers.length) { toastErr?.('Pick who to ask.'); return false; }
     setBusy(true);
+    // The button shows its check first; what it gets back runs once that has been seen.
     try {
       const out = await api.perfFeedbackAsk({ subject: self ? '' : subject, givers, note, review_id: reviewId });
-      onDone?.(out);
-    } catch (e) { toastErr?.(e?.message || 'Could not send the ask.'); }
+      return () => onDone?.(out);
+    } catch (e) { toastErr?.(e?.message || 'Could not send the ask.'); throw e; }
     finally { setBusy(false); }
   }
   return (
     <Modal title={self ? 'Ask for Feedback' : `Ask for Feedback About ${first || 'Them'}`} onClose={onClose} isDirty={givers.length > 0 || !!note.trim()}
       footer={<>
         <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="primary-btn" disabled={busy || !givers.length} onClick={send}>{busy ? 'Sending' : `Send${givers.length ? ` (${givers.length})` : ''}`}</button>
+        <LoadingButton disabled={busy || !givers.length} onClick={send} busyLabel="Sending…" doneLabel="Sent">{`Send${givers.length ? ` (${givers.length})` : ''}`}</LoadingButton>
       </>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 }}>
         <div style={{ ...muted, display: 'flex', gap: 6, alignItems: 'flex-start' }}>
