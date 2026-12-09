@@ -1,5 +1,6 @@
 from sqlalchemy import BigInteger, Boolean, Column, Float, Integer, JSON, LargeBinary, String, Text, UniqueConstraint, Index, text
 from database import Base
+from sealed_types import SealedBankList, SealedCompliance, SealedPersonal, SealedString  # noqa: F401 - PII / tokens sealed at rest
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -931,10 +932,10 @@ class NexusEmployee(Base):
     country         = Column(String, default="")
     company         = Column(String, default="")               # HrEntity.id - which legal entity employs this worker
     contractor      = Column(JSON, default=dict)               # contractor-only fields (scope/SOW/dates/rate/client) - HR Section A
-    personal        = Column(JSON, default=dict)               # emergency contact, addresses, DOB, masked IDs - HR Section B
+    personal        = Column(SealedPersonal, default=dict)     # emergency contact, addresses, DOB, masked IDs - HR Section B; nationalId sealed at rest (sealed_types)
     compensation    = Column(JSON, default=dict)               # base/basis/frequency/currency + history - RESTRICTED (hr_comp grant)
-    bank            = Column(JSON, default=list)               # list of bank accounts - RESTRICTED (hr_comp grant)
-    compliance      = Column(JSON, default=dict)               # right-to-work / visa / verification - HR Section B
+    bank            = Column(SealedBankList, default=list)     # list of bank accounts - RESTRICTED (hr_comp grant); number / routingOrIfsc sealed at rest
+    compliance      = Column(SealedCompliance, default=dict)   # right-to-work / visa / verification - HR Section B; pan sealed at rest
     status_log      = Column(JSON, default=list)               # [{from,to,reason,effectiveDate,by,at}] - HR Section B6
     notes           = Column(String, default="")
     m365_id         = Column(String, default="")               # account pointers for provisioning (Phase 4)

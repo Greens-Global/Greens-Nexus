@@ -4744,6 +4744,17 @@ def _tier_seeds():
             print(f"[startup] storage academy import skipped: {e}")
         finally:
             db.close()
+        db = SessionLocal()
+        try:
+            import pii_backfill   # bank accounts, National IDs, PANs sealed at rest (12/09/2026)
+            res = pii_backfill.apply_once(db)
+            if res is not None:
+                print(f"[startup] people records sealed: {res['sealed']}, not sealed: {res['failed']}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] people record sealing skipped: {e}")
+        finally:
+            db.close()
     except Exception as e:
         print(f"[startup] tier seeds skipped: {e}")
     finally:
