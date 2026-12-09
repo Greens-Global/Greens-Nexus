@@ -1,5 +1,5 @@
-fastapi==0.128.8
-starlette==0.49.1  # pinned: PYSEC fixes (remaining 2 advisories need starlette 1.x - blocked on FastAPI support)
+fastapi==0.136.3
+starlette==1.10.0  # 1.x carries the PYSEC fixes 0.49 lacked. FastAPI held at 0.136.x: 0.137+ keeps included routers nested (app.routes no longer lists APIRoutes - the route-sweep tests and auth allowlist read it)
 PyJWT[crypto]==2.15.0
 uvicorn[standard]==0.30.6
 gunicorn==22.0.0
@@ -9,7 +9,7 @@ python-multipart==0.0.31
 httpx==0.27.0
 python-dotenv==1.2.2
 openpyxl==3.1.2
-pillow==12.3.0
+pillow==13.0.0
 # Company logo upload accepts MP4 (Sep 17, Pranshu: "convenient to upload any
 # live signature") - imageio-ffmpeg bundles its own static ffmpeg binary per
 # platform (no system package needed on the Azure App Service host), used to
@@ -20,7 +20,7 @@ imageio==2.37.4
 imageio-ffmpeg==0.6.0
 pytesseract==0.3.13
 reportlab==4.2.5
-pypdf==6.19.0
+pypdf==6.21.4
 python-docx==1.2.0
 qrcode==7.4.2
 # RFC 8785 JSON Canonicalization - the audit hash chain's canonical form.
