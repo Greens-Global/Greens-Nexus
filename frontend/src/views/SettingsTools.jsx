@@ -10,7 +10,7 @@
 //     routers/hr.py, i.e. Administrator+ or a People Editor grant, and no
 //     company-limited People access.
 import { useSyncExternalStore } from 'react';
-import { RefreshCw, Wrench } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { formatDateTime } from '../lib/datetime';
@@ -97,13 +97,11 @@ export default function SettingsTools() {
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 14px', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--paper)', marginBottom: 16 }}>
-        <Wrench size={15} style={{ color: 'var(--muted)', marginTop: 2, flexShrink: 0 }} />
-        <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
-          <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>Actions, not settings.</strong> Nothing here changes how Nexus is set up.
-          {canActAs && ' Act As is in your profile menu (top right), under Tools.'}
-        </div>
-      </div>
+      {/* One quiet line, never a boxed strip (Neil, 11/17/2026 design rule). */}
+      <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+        <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>Actions, not settings.</strong> Nothing here changes how Nexus is set up.
+        {canActAs && ' Act As is in your profile menu (top right), under Tools.'}
+      </p>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 14, alignItems: 'start' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>

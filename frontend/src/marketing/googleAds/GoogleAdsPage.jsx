@@ -6,6 +6,7 @@ import AdsSummary from './AdsSummary'
 import PerformanceChart from './PerformanceChart'
 import TopCampaignsCard from './TopCampaignsCard'
 import DonutCard from '../shared/DonutCard'
+import { useOnMarketingRefresh } from '../shared/marketingSync'
 import GeoPerformanceCard from './GeoPerformanceCard'
 import KeywordPerformanceCard from './KeywordPerformanceCard'
 import NewCampaignModal from './NewCampaignModal'
@@ -76,6 +77,8 @@ export default function GoogleAdsPage(props) {
   const ads = useAdsStatus()
   const [reloadKey, setReloadKey] = useState(0)
   const reload = () => setReloadKey((k) => k + 1)
+  // Auto sync and the header's sync icon (shared/marketingSync.js).
+  useOnMarketingRefresh(() => { reload(); ads.refresh() })
   // `samples`: the bar says "Sample figures - ..." on dev, the plain
   // not-connected state on production (gbp/GbpConnectionBar).
   const bar = <GbpConnectionBar gbp={ads} config={ADS_BAR} onSynced={reload} samples={SHOW_SAMPLES} />

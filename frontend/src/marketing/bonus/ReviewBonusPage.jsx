@@ -9,6 +9,7 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
 import { useIsMobile } from '../../lib/useIsMobile'
 import MarketingTabBar from '../shared/MarketingTabBar'
+import { useOnMarketingRefresh } from '../shared/marketingSync'
 import { useGbpPermissions } from '../gbp/useGbp'
 import { C } from '../theme'
 import AddYelpModal from './AddYelpModal'
@@ -107,6 +108,7 @@ export default function ReviewBonusPage({ onNavigate }) {
     }
   }, [month])
   useEffect(() => { setData(null); setNote(''); setShowOthers(false); load() }, [load])
+  useOnMarketingRefresh(load)   // a quiet re-read: the month on screen stays
 
   async function run(fn, done = '') {
     setBusy(true)

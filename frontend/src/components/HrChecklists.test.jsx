@@ -221,11 +221,13 @@ describe('ChecklistBoard', () => {
     render(<ChecklistBoard entities={[{ id: 'co-a', name: 'Greens' }]} onOpen={onOpen} />);
     expect(await screen.findByText('Jane Doe')).toBeInTheDocument();
     expect(screen.getByText('Tom Baker')).toBeInTheDocument();
-    expect(screen.getByText('Steps Overdue')).toBeInTheDocument();
+    // The counts are one sentence (12/09/2026), each phrase a filter.
+    expect(screen.getByRole('button', { name: '2 steps overdue' })).toBeInTheDocument();
     expect(screen.getByText('Knowledge Handover Plan')).toBeInTheDocument();
     expect(screen.getByText('7 of 30 Done')).toBeInTheDocument();
-    // The Offboarding tile narrows the list to leavers.
-    fireEvent.click(screen.getAllByRole('button', { name: /Offboarding/ })[0]);   // the tile, before the rows
+    // The offboarding phrase narrows the list to leavers.
+    fireEvent.click(screen.getByRole('button', { name: '1 offboarding' }));
+    expect(screen.getByRole('button', { name: '1 offboarding' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Jane Doe')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Tom Baker'));
     expect(onOpen).toHaveBeenCalledWith('emp-2');

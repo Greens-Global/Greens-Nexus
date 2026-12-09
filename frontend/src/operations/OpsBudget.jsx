@@ -451,10 +451,8 @@ export default function OpsBudget() {
   return (
     <div className="ob-root ops-root">
       <header className="ob-header">
-        <div>
-          <h2 className="ob-title">Ops Budget</h2>
-          <p className="ob-subtitle">How each site is doing against plan and against last year</p>
-        </div>
+        {/* No "Ops Budget" title: the header's tab already says it (12/09/2026). */}
+        <p className="ob-subtitle" style={{ margin: 0, alignSelf: 'center' }}>How each site is doing against plan and against last year</p>
         <div className="ob-filters">
           <label className="ops-period"><span>Facility</span>
             <select value={facility?.id || ''} onChange={(e) => setPrefs({ facility: e.target.value })}>

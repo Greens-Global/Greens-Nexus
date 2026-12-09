@@ -4,7 +4,8 @@ routers/asana_webhook.py's X-Hook-Signature check).
 
 Two jobs, one receiver:
   - Tells every Global Admin when a pull request is merged into `dev` (deploys
-    to dev.nexus.greensglobal.com) or `main` (nexus.greensglobal.com).
+    to dev.nexus.greensglobal.com) or `main` (nexus.greensglobal.com), and
+    posts it to the team's Teams chat when merge_chat.py is set up.
   - Brings the changelog sweep forward so the merged commits land as Pending
     Review "What's New" entries within minutes, instead of waiting for the
     daily backstop or for someone to press "Generate from git".
@@ -45,7 +46,7 @@ import hmac
 import json
 import os
 
-from fastapi import APIRouter, Request, Response, Depends
+from fastapi import APIRouter, BackgroundTasks, Request, Response, Depends
 from sqlalchemy.orm import Session
 
 import github_notify
@@ -83,7 +84,8 @@ async def _schedule_draft(reason: str) -> str:
 
 
 @router.post("/webhooks/github")
-async def github_webhook(request: Request, db: Session = Depends(get_db)):
+async def github_webhook(request: Request, background_tasks: BackgroundTasks,
+                         db: Session = Depends(get_db)):
     if not _secret():
         # Explicitly off, rather than quietly 401-ing every delivery: the
         # difference between "somebody is spoofing us" and "nobody set the
@@ -148,6 +150,12 @@ async def github_webhook(request: Request, db: Session = Depends(get_db)):
              f"deploying to {site}.\n{url}",
         ref_id=str(number),
     )
+    # The team chat hears about it too (merge_chat.py; off until its two
+    # settings are set). Queued off the loop; the post goes after the answer.
+    import merge_chat
+    row = await asyncio.to_thread(merge_chat.queue, db, pr, base_ref)
+    if row is not None:
+        background_tasks.add_task(merge_chat.deliver_now, row.id)
     if base_ref == "dev":   # Build Mode (Oct 24 2026): pins this PR fixed -> "Fixed - Verify" (off the loop, like the draft)
         from routers import dev_notes
         await asyncio.to_thread(dev_notes.mark_fixed_for_pr, db, number, pr.get("merge_commit_sha") or "")

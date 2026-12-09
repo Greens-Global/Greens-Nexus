@@ -874,9 +874,11 @@ def compute() -> dict:
         for r in db.query(m.CubbyRentChange).filter(m.CubbyRentChange.status != "canceled").all():
             tracked[r.facility_id].append({"leaseId": r.lease_id, "effective": r.effective_date, "old": r.old_cents, "new": r.new_cents})
         entered: dict[str, list] = defaultdict(list)
-        batches = {b.id: b.effective_date for b in db.query(m.OpsRevenueBatch).all()}
+        batches = {b.id: b for b in db.query(m.OpsRevenueBatch).all()}
         for c in db.query(m.OpsRevenueChange).filter(m.OpsRevenueChange.status.in_(ops_revenue.IN_CUBBY)).all():
-            entered[c.facility_id].append({"leaseId": c.lease_id, "effective": c.cubby_change_date or batches.get(c.batch_id, ""),
+            b = batches.get(c.batch_id)
+            day = ops_revenue.change_day(c, b) if b is not None else (c.cubby_change_date or "")
+            entered[c.facility_id].append({"leaseId": c.lease_id, "effective": day,
                                            "old": c.current_cents, "new": c.new_cents})
         try:
             import ops_stortrack

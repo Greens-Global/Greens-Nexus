@@ -33,7 +33,7 @@ const VIEWS = [
   { key: 'activity', label: 'Activity', Icon: History },
 ];
 
-export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsError, checkouts, refreshItems, patchItemLocal, removeItemsLocal, addItemLocal, canDelete, onOpenItem }) {
+export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsError, checkouts, refreshItems, patchItemLocal, removeItemsLocal, addItemLocal, canDelete, onOpenItem, toolbarEnd = null }) {
   const { refreshAssignments } = useAssignments();
   const { myEmail } = useItemsIdentity();
   const current = VIEWS.some(v => v.key === view) ? view : 'table';
@@ -77,29 +77,37 @@ export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsErr
     && (typeFilter === 'All' || (i.itemType || '') === typeFilter)
     && (modelFilter === 'All' || cleanField(i.model) === modelFilter)), [items, deptFilter, ownershipFilter, locationFilter, typeFilter, modelFilter]);
 
-  // Four tiles that matter (the old strip had seven): what can go out, what is
-  // out, what is late, and what it is all worth. A tile narrows the table.
+  // The four numbers that matter (the old strip had seven): what can go out,
+  // what is out, what is late, and what it is all worth - one quiet sentence
+  // (Neil, 12/09/2026: no tiles, the 11/17 rule). A counted phrase narrows
+  // the table, as its tile did; pressed again it lets go.
   const kpis = [
-    { key: 'available', label: 'Available to Borrow', value: scoped.filter(i => i.status === 'available' && i.ownershipType !== 'permanent' && !i.hasActiveRequest).length },
-    { key: 'checked_out', label: 'In Use', value: scoped.filter(i => i.status === 'checked_out').length },
-    { key: 'overdue', label: 'Overdue', value: scoped.filter(i => overdueIds.has(i.id)).length, tone: 'overdue' },
-    { key: null, label: 'Total Value', value: fmtMoney(scoped.reduce((s, i) => s + (Number(i.assetValue) || 0), 0)), sub: `${scoped.length} items` },
+    { key: 'available', label: 'available to borrow', value: scoped.filter(i => i.status === 'available' && i.ownershipType !== 'permanent' && !i.hasActiveRequest).length },
+    { key: 'checked_out', label: 'in use', value: scoped.filter(i => i.status === 'checked_out').length },
+    { key: 'overdue', label: 'overdue', value: scoped.filter(i => overdueIds.has(i.id)).length, tone: 'overdue' },
   ];
+  const totalValue = fmtMoney(scoped.reduce((s, i) => s + (Number(i.assetValue) || 0), 0));
   const kpiStrip = (
-    <div className="it-kpis">
+    <p className="it-kpi-line" style={{ margin: 0, fontSize: 13, color: 'var(--muted)', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
       {kpis.map(k => {
-        const on = k.key && cardFilter === k.key;
+        const on = cardFilter === k.key;
+        const red = k.tone === 'overdue' && k.value > 0;
         return (
-          <button key={k.label} type="button" className={`it-kpi${on ? ' is-on' : ''}${k.tone === 'overdue' && k.value ? ' is-overdue' : ''}`}
-            aria-pressed={!!on} disabled={!k.key}
-            onClick={() => setCardFilter(prev => (!k.key || prev === k.key) ? null : k.key)}>
-            <span className="it-kpi-label">{k.label}</span>
-            <span className="it-kpi-value">{k.value}</span>
-            {k.sub && <span className="it-kpi-sub">{k.sub}</span>}
-          </button>
+          <span key={k.key}>
+            <button type="button" className="it-kpi-phrase" aria-pressed={on}
+              title={on ? 'Show every item again' : `Show only the items ${k.label}`}
+              onClick={() => setCardFilter(prev => (prev === k.key ? null : k.key))}
+              style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', cursor: 'pointer',
+                color: red ? 'var(--bad-fg)' : on ? 'var(--wk-brand-ink, var(--ink))' : 'inherit',
+                fontWeight: on ? 600 : 'inherit', textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 3 }}>
+              <strong style={{ fontWeight: 600, color: red ? 'inherit' : 'var(--ink)' }}>{k.value}</strong> {k.label}
+            </button>
+            {' - '}
+          </span>
         );
       })}
-    </div>
+      <strong style={{ fontWeight: 600, color: 'var(--ink)' }}>{totalValue}</strong> across {scoped.length} {scoped.length === 1 ? 'item' : 'items'}
+    </p>
   );
 
   const sel = (v) => (v && v !== 'All') ? ' is-on' : '';
@@ -158,12 +166,20 @@ export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsErr
 
   return (
     <div className="it-inventory">
-      <div className="it-segment" role="tablist" aria-label="Inventory views">
-        {VIEWS.map(v => (
-          <button key={v.key} role="tab" aria-selected={current === v.key} className={current === v.key ? 'is-on' : ''} onClick={() => onViewChange(v.key)}>
-            <v.Icon size={14} aria-hidden="true" /> {v.label}
-          </button>
-        ))}
+      {/* One first row: the views, the numbers (Table only - they narrow the
+          table) and Scan at the right end (12/09/2026). */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', minWidth: 0 }}>
+        <div className="it-segment" role="tablist" aria-label="Inventory views">
+          {VIEWS.map(v => (
+            <button key={v.key} role="tab" aria-selected={current === v.key} className={current === v.key ? 'is-on' : ''} onClick={() => onViewChange(v.key)}>
+              <v.Icon size={14} aria-hidden="true" /> {v.label}
+            </button>
+          ))}
+        </div>
+        <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 12, minWidth: 0, flexWrap: 'wrap' }}>
+          {current === 'table' && kpiStrip}
+          {toolbarEnd}
+        </span>
       </div>
 
       {current === 'table' && (
@@ -183,7 +199,7 @@ export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsErr
           onPrintTags={printItemTags}
           itemTypes={itemTypes} overdueIds={overdueIds}
           highlightId={highlightItemId} onHighlightDone={() => setHighlightItemId(null)}
-          filterControls={filterSelects} cardFilter={cardFilter} kpiStrip={kpiStrip} />
+          filterControls={filterSelects} cardFilter={cardFilter} />
       )}
       {current === 'whohas' && (
         <WhoHasItTab items={items} checkouts={checkouts} onOpenItem={onOpenItem} />

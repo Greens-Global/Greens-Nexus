@@ -107,6 +107,16 @@ describe('My Tasks: the person\'s own rules', () => {
     expect(within(screen.getByTestId('row-color-legend')).getByText('Mine Late')).toBeInTheDocument();
   });
 
+  it('draws the module\'s Manage and + New on its own header line, after Row Colors (12/08/2026)', () => {
+    store = myStore();
+    __setTablePrefsCache({ rowColors: { data: { mine: PERSONAL } } });
+    render(<MyTasksView actions={() => <button type="button">Manage</button>} />);
+    const manage = screen.getByRole('button', { name: 'Manage' });
+    const colors = screen.getByRole('button', { name: /Row Colors/ });
+    expect(manage.parentElement).toBe(colors.parentElement);
+    expect(colors.compareDocumentPosition(manage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('a malformed document does not take the screen down', () => {
     store = myStore();
     __setTablePrefsCache({ rowColors: { data: { mine: [null, 'x', { id: 'bad' }, { ...PERSONAL[0], conditions: 'nope' }, PERSONAL[0]] } } });

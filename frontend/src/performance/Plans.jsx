@@ -12,7 +12,7 @@ import { SkeletonBlocks, LoadingState, ErrorBanner } from '../components/AsyncSt
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { NX } from '../tasks/theme';
 import { Segmented } from './MyNumbers';
-import { card, cardHead, HD, LBL, muted, TAP } from './lib';
+import { card, cardHead, HD, LBL, muted, TAP, section, sectionHD } from './lib';
 import Figures from './Figures';
 
 const PLAN_STATUS = {
@@ -326,10 +326,9 @@ export function PlansAdmin({ company, toastOk, toastErr }) {
   useEffect(() => { load(); }, [load]);
   const shown = (plans || []).filter(p => p.status !== 'draft' || p.role.hr).filter(p => !pick || ADMIN_FILTERS.find(f => f.key === pick).test(p));
   return (
-    <section style={card} aria-label="Improvement Plans">
+    <section style={section} aria-label="Improvement Plans">
       <div style={cardHead}>
-        <span className="wkc-chip"><LifeBuoy size={14} /></span>
-        <span style={HD}>Improvement Plans</span>
+        <span style={sectionHD}>Improvement Plans</span>
         <span style={{ ...muted, marginLeft: 'auto' }}>Managers draft them from My Team</span>
       </div>
       {err ? <ErrorBanner message={err} onRetry={load} /> : plans === null ? <SkeletonBlocks count={2} height={48} /> : (

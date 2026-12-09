@@ -220,29 +220,17 @@ export default function ProjectsView({ onNavigate, actions }) {
 
   return (
     <div style={{ fontFamily: FONT, color: NX.ink, height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, background: NX.canvas }}>
-      {/* Header - title/subtitle left, New Project top-right, full-width search below */}
-      <div style={{ padding: isMobile ? '12px 12px 10px' : '20px 24px 16px', borderBottom: `1px solid ${NX.border}`, background: NX.surface, flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-          <div>
-            <div style={{ fontSize: isMobile ? 18 : 24, fontWeight: 800, letterSpacing: '-0.02em' }}>Projects</div>
-            {!isMobile && <div style={{ fontSize: 13, color: NX.dim, marginTop: 4 }}>Every project in the workspace with live task rollups.</div>}
-          </div>
-          {/* No New Project here: creating one is the floating "+" (see
-              views/Tasks.jsx's FAB_CREATES) or the bar's Create, and a third
-              button for the same act only asked which one was the real one
-              (Sagar, Sept 2 2026). Templates stays - it is a place to go, not
-              a thing to make. On mobile it rides the icon-only button below
-              next to search. */}
-          {!isMobile && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-              <button title="Browse and manage reusable project blueprints"
-                style={btn('outline')}
-                onClick={() => onNavigate?.('templates')}><LayoutTemplate size={15} />Templates</button>
-              {/* The module's Manage / Create (views/Tasks.jsx), on a computer. */}
-              {actions?.(null)}
-            </div>
-          )}
-        </div>
+      {/* Header. On a computer it is ONE line (12/09/2026): the top header
+          already says Projects, so no title or sentence repeats it, and
+          Templates, Manage and + New stand at the right end of the search line. */}
+      <div style={{ padding: isMobile ? '12px 12px 10px' : '16px 24px', borderBottom: `1px solid ${NX.border}`, background: NX.surface, flexShrink: 0 }}>
+        {/* No New Project here: creating one is the floating "+" (see
+            views/Tasks.jsx's FAB_CREATES) or the bar's Create, and a third
+            button for the same act only asked which one was the real one
+            (Sagar, Sept 2 2026). Templates stays - it is a place to go, not
+            a thing to make. On mobile it rides the icon-only button below
+            next to search. */}
+        {isMobile && <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>Projects</div>}
         {/* Search · filters · view toggle - wraps on mobile rather than forcing
             one line: the archive filter, any custom-field filter (e.g.
             Location), and the view toggle all refuse to shrink (flexShrink:0),
@@ -250,7 +238,7 @@ export default function ProjectsView({ onNavigate, actions }) {
             alone, crushing it to a sliver. Search takes its own full row on
             mobile (flex-basis 100%) so nothing else can share it and shrink
             it; the filters/toggle wrap onto the row(s) below. */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 14, marginTop: isMobile ? 10 : 16, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 14, marginTop: isMobile ? 10 : 0, flexWrap: 'wrap' }}>
           <div style={{ position: 'relative', flex: isMobile ? '1 1 100%' : '1 1 260px', minWidth: 0, maxWidth: isMobile ? 'none' : 420 }}>
             <Search size={16} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: NX.faint }} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search projects…"
@@ -309,6 +297,16 @@ export default function ProjectsView({ onNavigate, actions }) {
                 cannot drift apart on padding, radius or active state. */}
             <ViewToggle view={view} onChange={switchView} isMobile={isMobile} />
           </div>
+          {/* marginLeft auto: on a narrower window that wraps, the group keeps the right edge. */}
+          {!isMobile && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
+              <button title="Browse and manage reusable project blueprints"
+                style={btn('outline')}
+                onClick={() => onNavigate?.('templates')}><LayoutTemplate size={15} />Templates</button>
+              {/* The module's Manage / Create (views/Tasks.jsx), on a computer. */}
+              {actions?.(null)}
+            </div>
+          )}
         </div>
       </div>
 

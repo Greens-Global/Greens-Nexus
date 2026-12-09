@@ -38,6 +38,18 @@ export function Sentence({ parts, size = 15, style }) {
   );
 }
 
+/** A tab's first line with the module's "+ New" and "..." (`actions`) at its right end, so the
+ *  buttons never stand on a row of their own (Neil, 12/09/2026). No `actions` = the line alone. */
+export function FirstLine({ actions, children }) {
+  if (!actions) return children || null;
+  return (
+    <div className="pt-first-row" data-first-line style={{ flexWrap: 'wrap', rowGap: 8 }}>
+      <div style={{ flex: '1 1 auto', minWidth: 0 }}>{children}</div>
+      <div className="pt-first-actions">{actions}</div>
+    </div>
+  );
+}
+
 /** A text button that reads as a link (green, never underlined until hover). */
 export function LinkButton({ children, onClick, tone = 'green', style, ...rest }) {
   return (

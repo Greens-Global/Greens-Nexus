@@ -1,4 +1,4 @@
-// Settings > Global Settings > Operations > Push to Cubby (Visesh, Oct 21 2026:
+// Settings > Operations > Push to Cubby (Visesh, Oct 21 2026:
 // "we will keep the feature of pushing but keep it locked and we add a switch
 // somewhere under settings to turn it on").
 //
@@ -6,8 +6,11 @@
 // routers/ops_settings.py). Off: Nexus only reads from Cubby and staff mark
 // changes "Entered in Cubby" by hand. On: Rate Management and Revenue
 // Management show Push to Cubby, and the server allows the push routes.
-// Administrators or an Operations Full grant may flip it (`canEdit`); every
-// flip is audited and the last few are listed here.
+// Only a Super Administrator may flip it (Neil, 12/09/2026: "Only Super
+// Administrators may turn the Push to Cubby switch on or off; every change is
+// logged") - the server says so in `canEdit`; every flip is audited and the
+// last few are listed here. `pushHere` is false on every copy but production
+// (dev and local never push, whatever the switch says).
 import { useCallback, useEffect, useState } from 'react';
 import { Lock, Send } from 'lucide-react';
 import { api } from '../api';
@@ -76,9 +79,14 @@ export default function OpsSettings({ toastOk, toastErr }) {
             administrator adds it in the API&apos;s app settings.
           </p>
         )}
+        {s.pushHere === false && (
+          <p className="ops-note" data-testid="ops-settings-not-here" style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--muted)' }}>
+            This copy of Nexus never pushes to Cubby - only production does.
+          </p>
+        )}
         {!s.canEdit && (
-          <p className="ops-note" style={{ margin: '10px 0 0' }}>
-            You can see this setting. Only a Super Administrator, an Administrator or someone with Full access to Operations can change it.
+          <p className="ops-note" style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--muted)' }}>
+            Only a Super Administrator can change this.
           </p>
         )}
         {s.updatedAt && (

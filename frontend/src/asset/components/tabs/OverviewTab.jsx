@@ -16,7 +16,7 @@ import { inferAssetKind } from '../../lib/vehicleFields.js';
 import { formatDate } from '../../lib/format.js';
 import { useMaintenancePortfolio } from '../../lib/tabSignals.js';
 import { pushToast } from '../shared/ToastHost.jsx';
-import { C, Segmented, LinkButton, Quiet, toneColor, personKey } from './tabParts.jsx';
+import { C, Segmented, FirstLine, LinkButton, Quiet, toneColor, personKey } from './tabParts.jsx';
 import { permitOpen, permitOurs } from './DevelopmentTab.jsx';
 
 export const GROUP_CAP = 8;
@@ -177,7 +177,7 @@ function Row({ r, depth = 0, expanded, onToggle, actions }) {
   );
 }
 
-export function OverviewTab({ store, assets, openAsset, goTab, session, canEdit = false, onPatchAsset }) {
+export function OverviewTab({ actions, store, assets, openAsset, goTab, session, canEdit = false, onPatchAsset }) {
   const live = useMemo(() => (assets || []).filter((a) => a && !a.deleted), [assets]);
   const names = useMemo(() => myNames(session), [session]);
   const mine = useMemo(() => live.filter((a) => managedBy(a, names)), [live, names]);
@@ -236,12 +236,12 @@ export function OverviewTab({ store, assets, openAsset, goTab, session, canEdit 
   );
 
   if (m.status === 'loading') {
-    return <div data-tab="overview" aria-busy="true">{head}<div style={{ marginTop: 20 }}><SkeletonBlocks count={5} height={30} borderRadius={8} /></div></div>;
+    return <div data-tab="overview" aria-busy="true"><FirstLine actions={actions}>{head}</FirstLine><div style={{ marginTop: 20 }}><SkeletonBlocks count={5} height={30} borderRadius={8} /></div></div>;
   }
 
   return (
     <div data-tab="overview">
-      {head}
+      <FirstLine actions={actions}>{head}</FirstLine>
       {!everyone && !mine.length && (
         <Quiet style={{ paddingBottom: 0 }}>You are not the asset manager on any asset yet - Everyone shows the whole portfolio.</Quiet>
       )}
