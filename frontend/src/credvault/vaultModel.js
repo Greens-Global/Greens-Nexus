@@ -210,7 +210,7 @@ export function flagWords(f, c) {
  *  are all words in here, so "operations critical" still narrows to them. */
 export function loginHaystack(c, nameOf = (e) => e) {
   const flags = c.canReveal && !c.deletedAt ? healthFlags(c).map((f) => `${f.label} ${flagWords(f, c)}`).join(" ") : "";
-  return [c.name, c.username, c.dept, c.siteName, c.companyName, c.url, c.note, c.type, c.tier,
+  return [c.name, c.username, c.dept, c.siteName, c.companyName, ...(c.companyNames || []), c.url, c.note, c.type, c.tier,
     c.owner, nameOf(c.owner), c.backupOwner, c.backupOwner ? nameOf(c.backupOwner) : "", ACCESS_LABEL[c.access], flags]
     .filter(Boolean).join(" ").toLowerCase();
 }
@@ -220,6 +220,54 @@ export function matchesQuery(c, query, nameOf) {
   if (!words.length) return true;
   const hay = loginHaystack(c, nameOf);
   return words.every((w) => hay.includes(w));
+}
+
+/** The companies a login is filed under, by name: its home company and every
+ *  company its company / department rows name. `cos` = { id: name }. */
+export function companyNamesOf(c, cos = {}) {
+  const ids = new Set(c.companyId ? [c.companyId] : []);
+  for (const a of c.audiences || []) {
+    if (a.kind === "company") { if (!a.value) return ["All Companies"]; ids.add(a.value); }
+    else if (a.kind === "department" && String(a.value).includes(":")) ids.add(String(a.value).split(":")[0]);
+  }
+  return [...ids].map((id) => cos[id]).filter(Boolean);
+}
+
+// ── Narrow to one value (Ankush, 12/08/2026) ────────────────────────────────
+// Search stays the one filter (Neil, 11/18/2026: no filter dropdown). What it
+// gains: while you type, the departments, companies, owners, locations, types
+// and tiers that match are offered under the box, each with its count; picking
+// one narrows the list to EXACTLY that value, so "IT" no longer also finds
+// "Reddit" and "HR" no longer finds "Chrome".
+export const FACET_LABEL = { dept: "Department", company: "Company", owner: "Owner", site: "Location", type: "Type", tier: "Tier" };
+/** What a login can be narrowed by: [{ kind, value, label }]. */
+export function facetsOn(c, nameOf = (e) => e) {
+  return [
+    c.dept && { kind: "dept", value: c.dept, label: c.dept },
+    ...(c.companyNames?.length ? c.companyNames : c.companyName ? [c.companyName] : []).map((n) => ({ kind: "company", value: n, label: n })),
+    c.owner && { kind: "owner", value: c.owner.toLowerCase(), label: nameOf(c.owner) },
+    c.siteName && { kind: "site", value: c.siteName, label: c.siteName },
+    c.type && { kind: "type", value: c.type, label: c.type },
+    c.tier && { kind: "tier", value: c.tier, label: c.tier },
+  ].filter(Boolean);
+}
+export const inFacet = (c, facet, nameOf) => !facet || facetsOn(c, nameOf).some((f) => f.kind === facet.kind && f.value === facet.value);
+/** The values that match what is typed, the ones starting with it first, then the most used. */
+export function suggestFacets(rows, query, nameOf, max = 6) {
+  const q = (query || "").trim().toLowerCase();
+  if (!q) return [];
+  const found = new Map();
+  for (const c of live(rows)) {
+    for (const f of facetsOn(c, nameOf)) {
+      const key = `${f.kind}:${f.value}`;
+      found.set(key, { ...f, count: (found.get(key)?.count || 0) + 1 });
+    }
+  }
+  const rank = (f) => (f.label.toLowerCase().startsWith(q) ? 0 : 1);
+  return [...found.values()]
+    .filter((f) => f.label.toLowerCase().split(/[\s@._-]+/).some((w) => w.startsWith(q)) || f.label.toLowerCase().startsWith(q))
+    .sort((a, b) => rank(a) - rank(b) || b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, max);
 }
 
 export const LIST_VIEWS = ["all", "mine", "shared", "attention", "nobackup", "trash"];
@@ -244,15 +292,21 @@ export function sentenceCounts(rows, myEmail = "") {
 /** The list itself. With nothing typed, no phrase picked and the usual sort it
  *  reads Favorites, Recently Used, All (a row in one group only); anything
  *  else is one flat list. `locked` = logins that exist but are not mine to
- *  open; they follow the search and show only on the whole list. */
-export function listLogins(rows, { view = "all", query = "", favorites = new Set(), recents = [], sort = "name", myEmail = "", nameOf } = {}) {
-  const hit = (c) => matchesQuery(c, query, nameOf);
+ *  open; they follow the search and show only on the whole list. `facet` =
+ *  one value picked under the search box ({ kind, value }). Sorted by
+ *  department, the list reads as one titled group per department. */
+export function listLogins(rows, { view = "all", query = "", favorites = new Set(), recents = [], sort = "name", myEmail = "", nameOf, facet = null } = {}) {
+  const hit = (c) => matchesQuery(c, query, nameOf) && inFacet(c, facet, nameOf);
   const by = sortCredentials;
   if (view === "trash") return { sections: [{ key: "trash", title: "", rows: by(trashed(rows).filter(hit), sort) }], locked: [], flat: true };
   const liveRows = live(rows).filter(hit);
   const locked = view === "all" ? by(liveRows.filter((c) => !c.canReveal), "name") : [];
   const open = liveRows.filter((c) => (view === "all" ? c.canReveal : inView(c, view, myEmail)));
-  if (view !== "all" || query.trim() || sort !== "name") {
+  if (sort === "dept") {
+    const depts = [...new Set(open.map((c) => c.dept || ""))].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b));
+    return { sections: depts.map((d) => ({ key: `dept:${d}`, title: d || "No Department", dept: d, rows: by(open.filter((c) => (c.dept || "") === d), "name") })), locked, flat: true };
+  }
+  if (view !== "all" || query.trim() || facet || sort !== "name") {
     return { sections: [{ key: "flat", title: "", rows: by(open, view === "attention" && sort === "name" ? "health" : sort) }], locked, flat: true };
   }
   const seen = new Set();

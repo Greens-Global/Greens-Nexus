@@ -4,9 +4,16 @@
 // the health per department, and what rotates next - never a password.
 import { auditRows, healthByDept, rotationRows } from "./vaultModel";
 
-export async function exportAudit(rows, nameOf) {
+// `months` (GET /credvault/summary): what happened this month and last - how
+// many logins were added, changed and deleted - as the file's first sheet. The
+// same file goes out by itself on the first of each month (vault_monthly.py).
+export async function exportAudit(rows, nameOf, months = []) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
+  if (months.length) {
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(months.map((m) => ({ Month: m.label, Added: m.added, Changed: m.changed, "New Passwords": m.passwords,
+      "Moved to the Trash": m.trashed, "Deleted for Good": m.deleted, Recovered: m.recovered, Shared: m.shared, "Opened or Copied": m.opened }))), "Summary");
+  }
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(auditRows(rows, nameOf)), "Who Can Open What");
   const health = healthByDept(rows).map((h) => ({ Department: h.dept, Logins: h.total, Critical: h.critical, Breached: h.breached, Weak: h.weak, Reused: h.reused,
     "Rotation Overdue": h.overdue, "Expiring or Expired": h.expiring, "No Backup Owner": h.noBackup }));

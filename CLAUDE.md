@@ -547,8 +547,8 @@ keep the diff minimal.
   <Thing>" - through `components/NewButton.jsx`: one thing to start = it
   starts it (aria "New <Thing>"); several = its menu (icon, name, one short
   line). Tasks, Tickets, Notes, People (Person / From Hiring...), Hiring
-  (Candidate, Opening), Asset Management, Passwords (Login / Personal Login /
-  Import From a Spreadsheet...), Training (Course),
+  (Candidate, Opening), Asset Management, Passwords (Company Login / Personal
+  Login / Import From a Spreadsheet...), Training (Course),
   the Knowledge Base (Page), Forms, Construction (Job), Investor Relations
   (Deal, Investor), Workflows, Google Posts and Links use it. An empty state's
   button may name the thing ("New Job"); "Add Field" / "Add Condition" rows
@@ -823,6 +823,37 @@ keep the diff minimal.
   pushes); a guest from outside the company lists only the logins open to
   them; every copied secret goes through the screen's `clip()` (wiped after
   30 seconds, retried when Nexus gets the focus back).
+  **Ankush's feedback (12/08/2026, built inside the rules above - no filter
+  dropdown, no rail, no tiles):** search stays the one filter, and while you
+  type it offers the departments, companies, owners, locations, types and
+  tiers that match with their counts; a pick narrows to EXACTLY that value
+  and is named beside the sentence with Clear (`vaultModel.suggestFacets` /
+  `inFacet`; sorted by Department the list is one titled group per
+  department, and a heading does the same pick). The register names the
+  Company when more than one is in sight. A tick box on every row a person
+  may edit (hover or focus on a computer; "..." > Select Several on a touch
+  screen) brings a bar fixed to the bottom of the window - Edit and Move to
+  Trash. Edit is `BulkEdit.jsx` > `POST /credvault/credentials/bulk-update`:
+  every field starts as "Leave As It Is", Company / Department REPLACE each
+  login's company and department rows (people and Access Groups stay), and
+  every login goes through the single edit's own `_apply_update` - never a
+  second edit path. `+ New` says Company Login / Personal Login with
+  "password" in each line, and the add form asks for six things (Name,
+  Username, Password, Link, Company, Department) with the rest under More
+  Options. **Own department only** (`credvault._dept_reach`): an
+  Administrator, a Super Administrator and a Full grant file a login under
+  any department; everyone else only under their own or one they head - an
+  edit keeps what the login already has, and a company row is never a
+  restricted person's to add. The department head's code still applies on
+  top. **The audit export sends itself** (`vault_monthly.py`,
+  `credvault.monthly_audit`, switch `credvault_monthly`): on the first daily
+  run of a month, everyone who manages Passwords gets last month's file by
+  email and a bell with the counts (added, changed, moved to the trash,
+  deleted) - one file per company wall, never a Personal Vault row, never a
+  password; a month is the company's own Pacific month; the mark
+  (`vault_monthly_audit`) moves BEFORE anything is sent, so a crash loses a
+  month's mail rather than sending it twice. `GET /credvault/summary` is the
+  same counts for Activity and the manual export's Summary sheet.
   **The Personal Vault is encrypted in the browser** (Neil, 12/01/2026: "Yes,
   with a recovery key"; `credvault/personalCrypto.js`, WebCrypto only): a
   random AES-GCM vault key per person, wrapped by the Personal Vault password

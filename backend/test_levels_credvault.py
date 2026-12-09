@@ -51,6 +51,12 @@ class CredvaultLevelTests(unittest.TestCase):
         self.assertEqual(self.client.delete("/credvault/credentials/c1").status_code, 403)
 
     def test_editor_creates_but_cannot_remove_someone_elses(self):
+        db = database.SessionLocal()
+        try:      # 12/08/2026: an editor files a login under their own department only
+            db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == EDITOR).update({"department": "IT"})
+            db.commit()
+        finally:
+            db.close()
         kit.as_(EDITOR)
         r = self.client.post("/credvault/credentials", json={"name": "New", "dept": "IT", "secret": "Sup3r-secret-pw!"})
         self.assertEqual(r.status_code, 200, r.text)

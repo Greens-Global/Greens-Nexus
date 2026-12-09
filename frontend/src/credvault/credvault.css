@@ -284,7 +284,14 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
 .cv-top-actions .primary-btn { display: inline-flex; align-items: center; gap: 6px; }
 /* The search is a field like every other in Nexus (Pranshu, 11/25/2026) - the bare underlined line read as unfinished. */
-.cv-search { flex: 1; min-width: 0; max-width: 520px; display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 10px 0 12px; border: 1px solid var(--border-color); border-radius: 8px;
+.cv-search-wrap { position: relative; flex: 1; min-width: 0; max-width: 560px; }
+/* What the words typed can narrow to (12/08/2026): a list under the box, only while typing. */
+.cv-suggest { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: var(--shadow-lg); }
+.cv-suggest li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+.cv-suggest li.is-on { background: var(--wk-hover); }
+.cv-suggest-kind, .cv-suggest-n { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cv-suggest-value { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-search { min-width: 0; display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 10px 0 12px; border: 1px solid var(--border-color); border-radius: 8px;
   background: var(--bg-card); color: var(--text-muted); cursor: text; transition: border-color var(--transition-fast), box-shadow var(--transition-fast); }
 .cv-search input { flex: 1; min-width: 0; border: none; outline: none; background: none; font: inherit; font-size: 14px; color: var(--ink); padding: 0; }
 .cv-search input::placeholder { color: var(--text-muted); }
@@ -308,8 +315,33 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-vault-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .cv-sum-btn.tone-warn, .cv-sum-btn.tone-warn[aria-pressed="true"] { color: var(--cv-warn); }
 .cv-sum-side { margin-left: auto; display: inline-flex; gap: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cv-sum-note strong { color: var(--ink); font-weight: 600; }
+/* Several ticked (12/08/2026): what can be done with them, fixed to the bottom of the window so it is in reach
+   down a long list (the page shell does not let a line stick to its top). Under every sheet, over the list. */
+.cv-bulk { position: fixed; z-index: 40; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 24px); padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-card); box-shadow: var(--shadow-lg);
+  font-size: 13px; color: var(--ink); white-space: nowrap; animation: cvFade var(--dur-sm) var(--ease-out); }
+.cv-bulk strong { font-weight: 600; margin-right: 4px; }
+.cv-btn.cv-btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+/* A toast that comes up meanwhile sits above the bar, and the list ends clear of it. */
+.cv-one.is-selecting { padding-bottom: 96px; }
+.cv-one.is-selecting ~ .cv-toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+@media (prefers-reduced-motion: reduce) { .cv-bulk { animation: none; } }
+.cv-l.is-checked { background: color-mix(in srgb, var(--wk-brand) 7%, transparent); }
+/* The tick box waits for a pointer or the keyboard; a touch screen gets it from "..." > Select Several. */
+@media (hover: hover) {
+  .cv-l-check .cv-check { opacity: 0; transition: opacity var(--transition-fast); }
+  .cv-l:hover .cv-check, .cv-l:focus-within .cv-check, .cv-l.is-checked .cv-check, .cv-head:hover .cv-check,
+  .cv-one.is-selecting .cv-check, .cv-l-check .cv-check:focus-visible { opacity: 1; }
+}
+@media (hover: none) { .cv-one:not(.is-selecting) .cv-l-check { display: none; } }
 
 .cv-sec { margin: 22px 2px 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.cv-sec-btn { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.cv-sec-btn:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.cv-sec-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.cv-sec-n { margin-left: 8px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cv-more-n { color: var(--text-muted); }
 .cv-sec-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .cv-sec-note { font-weight: 400; color: var(--text-muted); margin-right: auto; }
 .cv-sec-row .cv-sum-btn { font-weight: 400; }
@@ -366,6 +398,12 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
   .cv-c-owner { grid-column: 5; }
   .cv-c-state { grid-column: 6; }
   .cv-l.is-locked .cv-c-user { color: var(--muted); }
+  /* More than one company in sight: its own column, between Username and Department. */
+  .cv-one.has-co { --cv-cols: 28px minmax(0, 2fr) minmax(0, 1.6fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr); }
+  .has-co .cv-c-co { grid-column: 4; }
+  .has-co .cv-c-dept { grid-column: 5; }
+  .has-co .cv-c-owner { grid-column: 6; }
+  .has-co .cv-c-state { grid-column: 7; }
   /* Personal rows have one line of words, not cells: it takes the columns after the name. */
   .cv-l-open.is-plain .cv-l-sub { grid-column: 3 / -1; margin-top: 0; }
   .cv-l-secret { grid-column: 2 / -1; }
@@ -382,6 +420,16 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-fold-hint { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .cv-none { padding: 40px 12px; text-align: center; color: var(--text-muted); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 .cv-none strong { color: var(--text-primary); font-size: 14px; }
+.cv-none-btn { align-self: center; margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; }
+/* The add form's fold (12/08/2026): what is needed is on top, the rest opens here with what it is set to. */
+.cv-more-opts { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 0 4px; border: none; border-top: 1px solid var(--border-color); background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-primary); cursor: pointer; text-align: left; }
+.cv-more-opts:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.cv-more-sum { margin-left: auto; min-width: 0; font-weight: 400; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Activity: what happened this month and last, as a sentence each. */
+.cv-act-months { margin: 0 0 12px; display: grid; gap: 3px; font-size: 13px; color: var(--text-secondary); }
+.cv-act-months strong { color: var(--text-primary); font-weight: 600; }
+/* Edit several: a field left alone reads "Leave As It Is" until Change. */
+.cv-bulk-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--text-secondary); }
 .cv-personal-foot { margin: 10px 8px 0; }
 .cv-load-error { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--cv-bad); margin: 0; }
 .cv-more { display: inline-flex; align-items: center; justify-content: center; padding: 7px 10px; }
@@ -398,12 +446,15 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 
 @media (max-width: 640px) {
   .cv-one { padding-top: 0; }
-  .cv-search { max-width: none; height: 42px; }
+  .cv-search-wrap { max-width: none; }
+  .cv-search { height: 42px; }
   .cv-search input { font-size: 16px; } /* type-ok: 16px stops iOS zooming into the search box */
   .cv-search kbd { display: none; }   /* no "/" key on a phone */
   .cv-top { gap: 10px; }
   .cv-l { flex-wrap: wrap; padding: 0 4px 10px; }
   .cv-l-open { flex-basis: 100%; padding-bottom: 8px; }
+  /* Select Several: the tick box sits beside the name, not on a line of its own above it. */
+  .cv-one.is-selecting .cv-l-open { flex: 1 1 0; }
   /* One row of equal, thumb-sized buttons under the name, however many the login has. */
   .cv-l-acts { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
   .cv-l-btn, .cv-l-btn.is-x { min-height: 38px; justify-content: center; padding: 0 6px; font-size: 13px; border-color: var(--border-color); background: var(--bg-card); color: var(--text-primary); }

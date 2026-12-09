@@ -151,13 +151,14 @@ class VaultAccessTests(unittest.TestCase):
     def test_critical_opens_only_to_named_people(self):
         cid = self._create(tier="Critical")                        # default department row
         self.assertEqual(self._row(PEER, cid)["access"], "request")
-        cid2 = self._create(tier="Critical", audiences=[{"kind": "company", "value": CO}, {"kind": "person", "value": ACCT}])
+        # A company row is an administrator's to add (12/08/2026, the own-department rule).
+        cid2 = self._create(who=ADMIN, tier="Critical", audiences=[{"kind": "company", "value": CO}, {"kind": "person", "value": ACCT}])
         self.assertEqual(self._row(PEER, cid2)["access"], "request")   # a broad audience never opens Critical
         self.assertEqual(self._row(ACCT, cid2)["access"], "person")
 
     # ── audiences ─────────────────────────────────────────────────
     def test_company_audience_opens_it_to_everyone_in_the_company(self):
-        cid = self._create(audiences=[{"kind": "company", "value": CO}])
+        cid = self._create(who=ADMIN, audiences=[{"kind": "company", "value": CO}])   # 12/08/2026: an administrator's row to add
         for who in (PEER, ACCT, OPS):
             self.assertEqual(self._row(who, cid)["access"], "company", who)
             self.assertEqual(self._reveal(who, cid), 200, who)
@@ -171,7 +172,8 @@ class VaultAccessTests(unittest.TestCase):
         self.assertEqual(self._reveal(PEER, cid), 403)
 
     def test_view_only_shows_the_username_but_never_the_password(self):
-        cid = self._create(audiences=[{"kind": "department", "value": "Accounting", "level": "view"}])
+        # Another department's row: filed by an administrator (12/08/2026, the own-department rule).
+        cid = self._create(who=ADMIN, audiences=[{"kind": "department", "value": "Accounting", "level": "view"}])
         row = self._row(ACCT, cid)
         self.assertEqual(row["access"], "view")
         self.assertEqual(row["username"], "staff")
@@ -182,12 +184,13 @@ class VaultAccessTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
 
     def test_owner_changes_the_audience_and_it_is_logged(self):
-        cid = self._create()
+        # The owner here is an administrator (12/08/2026): only one may open a login to a whole company.
+        cid = self._create(who=ADMIN)
         body = {"name": "Wi-Fi", "dept": "IT", "type": "Password", "username": "staff", "tier": "Standard",
                 "audiences": [{"kind": "company", "value": ""}]}
-        self.assertEqual(self._as(OWNER).patch(f"/credvault/credentials/{cid}", json=body).status_code, 200)
+        self.assertEqual(self._as(ADMIN).patch(f"/credvault/credentials/{cid}", json=body).status_code, 200)
         self.assertEqual(self._row(ACCT, cid)["access"], "company")
-        logs = self._as(OWNER).get("/credvault/logs").json()
+        logs = self._as(ADMIN).get("/credvault/logs").json()
         edit = next(e for e in logs if e["action"] == "Edited")
         self.assertEqual(edit["detail"][0]["field"], "Who Can Open")
         self.assertIn("Everyone in IT", edit["detail"][0]["from"])
@@ -245,9 +248,13 @@ class VaultAccessTests(unittest.TestCase):
 
     # ── a password change is announced ───────────────────────────
     def test_a_password_change_tells_everyone_who_can_open_it(self):
-        cid = self._create(audiences=[{"kind": "department", "value": "IT"}, {"kind": "person", "value": ACCT},
+        # Filed by an administrator (12/08/2026: the Operations row is not OWNER's to add); OWNER, its
+        # backup owner, changes the password.
+        cid = self._create(who=ADMIN, backupOwner=OWNER,
+                           audiences=[{"kind": "department", "value": "IT"}, {"kind": "person", "value": ACCT},
                                       {"kind": "department", "value": "Operations", "level": "view"}])
-        body = {"name": "Wi-Fi", "dept": "IT", "type": "Password", "username": "staff", "tier": "Standard", "secret": "An0ther-Good-One!"}
+        body = {"name": "Wi-Fi", "dept": "IT", "type": "Password", "username": "staff", "tier": "Standard", "secret": "An0ther-Good-One!",
+                "backupOwner": OWNER}
         self.assertEqual(self._as(OWNER).patch(f"/credvault/credentials/{cid}", json=body).status_code, 200)
         for who in (PEER, HEAD, ACCT):
             bells = self._bells(who, "Password Changed")
@@ -274,7 +281,8 @@ class VaultAccessTests(unittest.TestCase):
 
     def test_import_skips_what_the_vault_holds_and_sets_backup_and_audience(self):
         self._create(name="Zoom Admin", username="it@x.com")
-        r = self._as(OWNER).post("/credvault/import", json={"rows": [
+        # Imported by an administrator (12/08/2026): Procore's company row is not an ordinary editor's to add.
+        r = self._as(ADMIN).post("/credvault/import", json={"rows": [
             {"name": "Zoom Admin", "username": "it@x.com", "secret": "Dup!2026xx", "department": "IT"},           # already there
             {"name": "Procore", "username": "field", "secret": "Build!2026xx", "department": "IT", "backupOwner": PEER,
              "audiences": [{"kind": "company", "value": CO}], "url": "https://app.procore.com"},
@@ -299,17 +307,18 @@ class VaultAccessTests(unittest.TestCase):
         db.commit(); db.close()
         cache.module_grants.invalidate()
         # IT at company A and Accounting at company A - not IT at Greens Nexus.
-        cid = self._create(companyId=CO, audiences=[{"kind": "department", "value": f"{CO}:IT"}, {"kind": "department", "value": f"{CO}:Accounting"}])
+        # Filed by an administrator throughout (12/08/2026): a second department and a company row are not OWNER's to add.
+        cid = self._create(who=ADMIN, companyId=CO, audiences=[{"kind": "department", "value": f"{CO}:IT"}, {"kind": "department", "value": f"{CO}:Accounting"}])
         self.assertEqual(self._row(OWNER, cid)["companyId"], CO)
         self.assertEqual(self._row(PEER, cid)["access"], "department")
         self.assertEqual(self._row(ACCT, cid)["access"], "department")
         self.assertEqual(self._row("bo.b@greensglobal.com", cid)["access"], "request")
         self.assertEqual([a["label"] for a in self._row(OWNER, cid)["audiences"]], ["Everyone in IT at Greens", "Everyone in Accounting at Greens"])
         # Several companies at once; "" = every company.
-        two = self._create(name="Shared Wi-Fi", audiences=[{"kind": "company", "value": CO}, {"kind": "company", "value": "co-b"}])
+        two = self._create(who=ADMIN, name="Shared Wi-Fi", audiences=[{"kind": "company", "value": CO}, {"kind": "company", "value": "co-b"}])
         self.assertEqual(self._row("bo.b@greensglobal.com", two)["access"], "company")
         self.assertEqual(self._row(OPS, two)["access"], "company")
-        every = self._create(name="Handbook", audiences=[{"kind": "company", "value": ""}])
+        every = self._create(who=ADMIN, name="Handbook", audiences=[{"kind": "company", "value": ""}])
         self.assertEqual(self._row("bo.b@greensglobal.com", every)["access"], "company")
         self.assertEqual(self._row(OWNER, every)["audiences"][0]["label"], "Everyone, every company")
 
