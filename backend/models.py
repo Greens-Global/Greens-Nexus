@@ -7920,6 +7920,10 @@ class OpsRevenueBatch(Base):
     canceled_by    = Column(String, default="")
     canceled_at    = Column(String, default="")
     note           = Column(Text, default="")
+    # The first time the notice letters were printed (12/09/2026): from then
+    # on Cubby must hold the letters' date (ops_revenue_reconcile.letters_date).
+    letters_printed_at = Column(String, default="")
+    letters_printed_by = Column(String, default="")
 
 
 class OpsRevenueChange(Base):

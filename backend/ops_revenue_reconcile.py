@@ -151,10 +151,12 @@ def us_time(stamp: str, zone: str | None) -> str:
 
 
 def letters_date(b) -> date | None:
-    """The day the letters already sent name, once the batch was Notified
-    (its status, or a notified_at stamp): Cubby must hold exactly that day.
-    None before then - the floor rule applies."""
-    if (b.status == "notified") or (b.notified_at or ""):
+    """The day the letters name, once they exist: the batch was Notified (its
+    status, or a notified_at stamp) or its letters were printed
+    (letters_printed_at - staff may mail them before marking it Notified).
+    Cubby must then hold exactly that day. None before then - the floor rule
+    applies."""
+    if (b.status == "notified") or (b.notified_at or "") or (getattr(b, "letters_printed_at", "") or ""):
         return rev._d(b.effective_date)
     return None
 
@@ -167,6 +169,15 @@ def _int(v):
 
 
 # ── Before sending: the live check ───────────────────────────────────────────
+
+def nothing_scheduled(lease: dict, today: date | None) -> bool:
+    """Cubby shows no rent change to come on this lease: no scheduled date,
+    or only a leftover one (rev.stale_schedule: earlier than the facility's
+    today and the rent already IS its amount)."""
+    if not ops_cubby_push.day(lease.get("rentChangeScheduledDate")):
+        return True
+    return today is not None and rev.stale_schedule(lease, today)
+
 
 def live_problem(c, lease: dict | None, today: date | None = None) -> str:
     """Why this row must NOT be sent, from Cubby's lease as it is right now -
@@ -255,6 +266,11 @@ def read_back(c, lease: dict | None, floor: date, today: date, prev: str | None 
     amt = _int(lease.get("rentChangeNewRentAmount"))
     notice_s = ops_cubby_push.day(lease.get("rentChangeNoticeDate")) or keep_notice
     rent = _int(lease.get("monthlyRentalAmount"))
+    if when is not None and amt != new and rev.stale_schedule(lease, today):
+        # An older change's leftover date (it took effect: the rent IS its
+        # amount) - not a change to come, and not ours. Our own change that
+        # took effect (its amount = ours) is still read against its date.
+        when, amt, notice_s = None, None, keep_notice
     out = ops_cubby_push.day(lease.get("moveOutDate"))
     if when is None:
         # Nothing scheduled. On or after the change day that is a change that

@@ -280,6 +280,7 @@ def _batch_out(db: Session, b, full: bool = False, user: dict | None = None) -> 
         "createdBy": b.created_by, "createdAt": b.created_at, "approvedBy": b.approved_by, "approvedAt": b.approved_at,
         "notifiedBy": b.notified_by, "notifiedAt": b.notified_at, "appliedBy": b.applied_by, "appliedAt": b.applied_at,
         "canceledBy": b.canceled_by, "canceledAt": b.canceled_at,
+        "lettersPrintedAt": b.letters_printed_at or "", "lettersPrintedBy": b.letters_printed_by or "",
         "count": len(live), "monthlyIncrease": monthly, "annualIncrease": monthly * 12,
         "inCubby": sum(1 for c in live if c.status in rev.IN_CUBBY),
         "done": sum(1 for c in live if c.status in rev.DONE),
@@ -874,7 +875,7 @@ def mark_not_sent(bid: str, cid: str, user: dict = Depends(get_current_user), db
                 "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
     lease = live.get(lease_id)
     email, stamp = user["email"], rev.now_iso()
-    nothing = (lease is not None and not ops_cubby_push.day(lease.get("rentChangeScheduledDate"))
+    nothing = (lease is not None and recon.nothing_scheduled(lease, recon.facility_today(zone))
                and recon._int(lease.get("monthlyRentalAmount")) == int(c.current_cents or 0))
     if nothing:
         who = user.get("name") or email
@@ -894,6 +895,100 @@ def mark_not_sent(bid: str, cid: str, user: dict = Depends(get_current_user), db
     db.commit()
     out = _result(c, status, words)
     return {"result": out, "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+
+
+class LeaveOutBody(BaseModel):
+    reason: Optional[str] = Field(default="", max_length=500)
+
+
+LEAVE_OUT_NEVER = {
+    "pushed": "This change was sent to Cubby. Press Check - a change Nexus sent is never left out.",
+    "unknown": ("This change was sent to Cubby without an answer. Press Check, or mark it Not Sent once it has "
+                "stayed missing - it is never left out."),
+    "mismatch": ("Cubby holds something for this change. Fix it in Cubby and mark it Entered in Cubby - it is never "
+                 "left out."),
+    "confirmed": "Cubby holds this change, so it stays in the batch.",
+    "entered": "This change was entered in Cubby by hand, so it stays in the batch.",
+    "removed": "This tenant is already out of the batch.",
+}
+
+
+@router.post("/batches/{bid}/changes/{cid}/leave-out")
+def leave_out(bid: str, cid: str, body: LeaveOutBody = LeaveOutBody(), user: dict = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    """Take one tenant out of an Approved or Notified batch, so a batch never
+    gets stuck (12/09/2026): it can be neither canceled while a row is in
+    Cubby or in a file, nor Applied while a row is not in Cubby. A Manager
+    and above (may_push); not behind the Push to Cubby switch. A pending,
+    held or failed row (nothing in Cubby from us) goes at once. An in-file
+    row only after a FRESH read of Cubby shows no change to come (a leftover
+    date counts as none) and the rent unchanged - the earlier file must then
+    be thrown away or the row deleted from it; when Cubby already shows a
+    change, the row is recorded as the read says instead. Never a row Nexus
+    sent, Cubby holds or a person entered. The row becomes "removed" (it
+    frees the lease and no longer counts toward Applied), audited
+    "left_out" with who, when and the reason. 200 {"result", "batch"}."""
+    if not ops_cubby_push.may_push(user):
+        raise HTTPException(status_code=403, detail=ops_cubby_push.NOT_MANAGER)
+    email, reason = user["email"], (body.reason or "").strip()
+    b = _get_batch(db, bid, lock=True)
+    if b.status not in ("approved", "notified"):
+        raise HTTPException(status_code=409, detail=(
+            "Only an Approved or Notified batch has tenants to leave out. In a Draft batch, remove the tenant."))
+    c = _get_change(db, b, cid, lock=True)
+    if c.status in LEAVE_OUT_NEVER:
+        raise HTTPException(status_code=409, detail=LEAVE_OUT_NEVER[c.status])
+    zone, today = _zone_today(db, b)
+
+    def _remove(words: str) -> dict:
+        was = c.status
+        c.status, c.push_detail = "removed", words[:500]
+        recon.audit(db, b.id, email, "left_out", change_id=c.id, unit=c.unit_name, was=was, reason=reason,
+                    at=rev.now_iso())
+        db.commit()
+        return {"result": _result(c, "removed", words), "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+
+    if c.status in recon.PUSHABLE:
+        stamp = rev.now_iso()
+        return _remove(f"Left out by {user.get('name') or email} on {recon.us_time(stamp, zone)}"
+                       + (f": {reason}" if reason else "."))
+    if c.status != "in_file":
+        raise HTTPException(status_code=409, detail=f"A change that is {c.status} cannot be left out")
+    if not cubby.configured():
+        raise HTTPException(status_code=503, detail=(
+            "Cubby is not connected on this server, so Nexus cannot check this lease before leaving it out."))
+    if not c.lease_id:
+        raise HTTPException(status_code=409, detail="Cubby has no lease for this unit to read")
+    snap = (c.status, c.pushed_at or "")
+    lease_id, facility_id = c.lease_id, b.facility_id
+    db.commit()
+    try:
+        live = ops_cubby_push.read_leases(facility_id, [lease_id])
+    except cubby.CubbyError as e:
+        raise HTTPException(status_code=424, detail=f"Cubby did not answer, so nothing changed: {e.message}"[:500]) from e
+    b, c = _relock(db, bid, cid, snap[0], snap[1])
+    if c is None:
+        db.commit()
+        return {"result": _result(cid, "skipped", "Someone changed this row a moment ago. Look at it again."),
+                "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+    zone, today = _zone_today(db, b)
+    lease = live.get(lease_id)
+    if (lease is not None and recon.nothing_scheduled(lease, today)
+            and recon._int(lease.get("monthlyRentalAmount")) == int(c.current_cents or 0)):
+        made = recon.local_day(c.pushed_at, zone)
+        return _remove(f"Left out - throw away the import file from {recon.us(made) if made else 'earlier'} or delete "
+                       f"this tenant's row from it before importing")
+    status, words, seen, notice = recon.read_back(c, lease, recon.row_floor(b, c, today, zone), today, "in_file",
+                                                  zone=zone, letters=recon.letters_date(b))
+    recon.record(c, status, words, seen, notice, rev.now_iso())
+    recon.audit(db, b.id, email, "checked", change_id=c.id, unit=c.unit_name, was="in_file", now=status, detail=words)
+    db.commit()
+    if status == "in_file":
+        rent = recon._int(lease.get("monthlyRentalAmount")) if lease is not None else None
+        words = ("Not left out: " + (
+            f"Cubby shows the rent is {rev.money(rent)} now, not {rev.money(c.current_cents)} as in the file. Check "
+            f"the lease in Cubby." if lease is not None and rent != int(c.current_cents or 0) else words))[:500]
+    return {"result": _result(c, status, words), "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
 
 
 IMPORT_NOT_HERE = "Only the production Nexus makes Cubby import files - a file made here would never be confirmed."
@@ -970,7 +1065,7 @@ def import_file(bid: str, body: ImportFileBody = ImportFileBody(), user: dict = 
             continue
         lease = live.get(lease_id)
         if prev == "in_file" and lease is not None and (
-                ops_cubby_push.day(lease.get("rentChangeScheduledDate"))
+                not recon.nothing_scheduled(lease, _zone_today(db, b)[1])
                 or recon._int(lease.get("monthlyRentalAmount")) == int(c.new_cents or 0)):
             # Cubby already shows something for a row in an earlier file: read it, never file it twice.
             zone, today = _zone_today(db, b)
@@ -1074,6 +1169,12 @@ def letters(bid: str, user: dict = Depends(get_current_user), db: Session = Depe
             f"check {'them' if left != 1 else 'it'} first)." if left else ""))
     pdf = rev.letters_pdf(b, rows, recon.facility_today(recon.facility_zone(db, b.facility_id)))
     _audit(db, b.id, user["email"], "letters", letters=len(rows), leftOut=left)
+    if not (b.letters_printed_at or ""):
+        # From now on Cubby must hold the letters' date (recon.letters_date),
+        # Notified or not: staff may mail them before marking it.
+        locked = _get_batch(db, bid, lock=True)
+        if not (locked.letters_printed_at or ""):
+            locked.letters_printed_at, locked.letters_printed_by = rev.now_iso(), user["email"]
     db.commit()
     name = f"Rent Change Notices - {cubby._short({'name': b.facility_name})} - {rev.us_date(b.effective_date).replace('/', '-')}.pdf"
     return Response(content=pdf, media_type="application/pdf",

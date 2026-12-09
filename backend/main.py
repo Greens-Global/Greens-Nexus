@@ -1742,6 +1742,9 @@ def _run_migrations():
             "ALTER TABLE ops_revenue_changes ADD COLUMN checked_at VARCHAR DEFAULT ''",
             # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
             "ALTER TABLE ops_revenue_changes ADD COLUMN cubby_seen_date VARCHAR DEFAULT ''",
+            # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
+            "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_at VARCHAR DEFAULT ''",
+            "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_by VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4203,6 +4206,9 @@ def _run_migrations():
         "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS checked_at VARCHAR DEFAULT ''",
         # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
         "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS cubby_seen_date VARCHAR DEFAULT ''",
+        # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
+        "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_at VARCHAR DEFAULT ''",
+        "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_by VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
