@@ -636,7 +636,7 @@ class TestAccountSwitch(_Base):
         db = database.SessionLocal()
         try:
             row = db.query(models.ServerSession).filter(
-                models.ServerSession.id == new_sid).first()
+                models.ServerSession.id == bff_session.sid_key(new_sid)).first()
             self.assertEqual(row.user_email, GUEST)
         finally:
             db.close()

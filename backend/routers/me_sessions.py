@@ -35,7 +35,8 @@ def _hash(sid: str) -> str:
 
 
 def _current_sid(request: Request) -> str:
-    return request.cookies.get(bff.SESSION_COOKIE, "") or ""
+    """The STORED id of this request's session (the cookie's hash, 12/09/2026)."""
+    return bff.sid_key(request.cookies.get(bff.SESSION_COOKIE, "") or "")
 
 
 def _live(rows: list, db: Session) -> list:
@@ -56,8 +57,14 @@ def _live(rows: list, db: Session) -> list:
     return out
 
 
+def _handle(r: ServerSession) -> str:
+    """The row's handle on the screen: sha256 of the cookie value, as before
+    (12/09/2026: the stored id IS that hash now, behind its "s256:" mark)."""
+    return r.id[5:] if (r.id or "").startswith("s256:") else _hash(r.id)
+
+
 def _ser_session(r: ServerSession, current: bool) -> dict:
-    return {"id": _hash(r.id), "device": r.ua_summary or "", "location": r.location or "", "ip": r.ip or "",
+    return {"id": _handle(r), "device": r.ua_summary or "", "location": r.location or "", "ip": r.ip or "",
             "lastSeen": r.last_seen or "", "createdAt": r.created_at or "", "current": current}
 
 
@@ -89,11 +96,12 @@ def sign_out_one(session_hash: str, request: Request, user: dict = Depends(get_c
                  db: Session = Depends(get_db)):
     me = _me(user)
     row = next((r for r in db.query(ServerSession).filter(ServerSession.user_email == me).all()
-                if _hash(r.id) == session_hash), None)
+                if _handle(r) == session_hash), None)
     if row is None:
         raise HTTPException(status_code=404, detail="That session is not one of yours, or it is already gone.")
     current = row.id == _current_sid(request)
-    bff.delete_session(db, row.id)
+    db.delete(row)
+    db.commit()
     return {"signedOut": 1, "current": current}
 
 

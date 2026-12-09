@@ -179,7 +179,7 @@ def test_claim_sets_the_preview_session_once():
     assert bff_session.SESSION_COOKIE in r.cookies and bff_session.CSRF_COOKIE in r.cookies
     db = database.SessionLocal()
     sess = db.query(models.ServerSession).one()
-    assert sess.user_email == DEV and sess.id == r.cookies[bff_session.SESSION_COOKIE]
+    assert sess.user_email == DEV and sess.id == bff_session.sid_key(r.cookies[bff_session.SESSION_COOKIE])
     db.close()
     assert _claim(code).status_code == 401                  # single use
 

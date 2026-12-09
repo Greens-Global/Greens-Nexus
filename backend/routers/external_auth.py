@@ -464,8 +464,7 @@ def _signed_in_identity(request: Request, db) -> dict | None:
     sid = request.cookies.get(bff.SESSION_COOKIE, "") if request is not None else ""
     if not sid:
         return None
-    from models import ServerSession
-    row = db.query(ServerSession).filter(ServerSession.id == sid).first()
+    row = bff.find_session(db, sid)
     if not row or not (row.user_email or "").strip():
         return None
     email = row.user_email.lower()

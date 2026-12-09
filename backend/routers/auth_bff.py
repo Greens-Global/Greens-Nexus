@@ -123,8 +123,7 @@ def logout(request: Request):
         # Read the id_token BEFORE dropping the row - Entra needs it as id_token_hint
         # to sign out the exact account (no picker) and redirect cleanly back.
         if sid:
-            from models import ServerSession
-            row = db.query(ServerSession).filter(ServerSession.id == sid).first()
+            row = bff.find_session(db, sid)
             if row and row.id_token_enc:
                 try:
                     id_token = secret_box.decrypt(row.id_token_enc)
@@ -164,8 +163,7 @@ def me(request: Request, user: dict = Depends(get_current_user)):
     if sid:
         db = SessionLocal()
         try:
-            from models import ServerSession
-            row = db.query(ServerSession).filter(ServerSession.id == sid).first()
+            row = bff.find_session(db, sid)
             if row and row.id_token_enc:
                 claims = bff._decode_id_claims(secret_box.decrypt(row.id_token_enc))
                 name = (claims.get("name") or "").strip()

@@ -17,6 +17,8 @@ import time
 import json
 import base64
 import hashlib
+import hmac
+import re
 import secrets
 import urllib.parse
 from datetime import datetime, timezone
@@ -167,6 +169,79 @@ def _decode_id_claims(id_token: str) -> dict:
         return {}
 
 
+# ── session ids at rest (12/09/2026) ──────────────────────────────────────────
+# The cookie carries the random session id; the database keeps only its
+# sha256 ("s256:<hex>") as the row's id, and the CSRF secret the same way, so
+# a copy of server_sessions signs nobody in. A row from before this (its id
+# the raw cookie value) is found once by the raw id and moved to the hashed
+# one (`find_session`; main.py also moves them all at startup).
+_KEY_PREFIX = "s256:"
+_RAW_SID = re.compile(r"^[A-Za-z0-9_-]{20,128}$")   # token_urlsafe - never a ':'
+
+
+def sid_key(sid: str) -> str:
+    """The stored id of a session cookie value ('' for none)."""
+    return _KEY_PREFIX + hashlib.sha256(sid.encode()).hexdigest() if sid else ""
+
+
+def _stored_csrf(csrf: str) -> str:
+    return csrf if (not csrf or csrf.startswith(_KEY_PREFIX)) else sid_key(csrf)
+
+
+def csrf_matches(row, presented: str) -> bool:
+    """The X-CSRF-Token header against the session's stored CSRF secret (a
+    hash; a legacy plain one still compares)."""
+    stored = (getattr(row, "csrf_token", "") or "") if row is not None else ""
+    if not (presented and stored):
+        return False
+    if stored.startswith(_KEY_PREFIX):
+        return hmac.compare_digest(sid_key(presented).encode(), stored.encode())
+    return hmac.compare_digest(presented.encode(), stored.encode())
+
+
+def _move_legacy(db, raw_sid: str) -> bool:
+    """Re-key one session stored under its raw id (and its sign-in rows)."""
+    from models import NexusSignIn, ServerSession
+    legacy = db.query(ServerSession).filter(ServerSession.id == raw_sid).first()
+    if legacy is None:
+        return False
+    csrf = _stored_csrf(legacy.csrf_token or "")
+    db.expunge(legacy)
+    key = sid_key(raw_sid)
+    n = (db.query(ServerSession).filter(ServerSession.id == raw_sid)
+         .update({ServerSession.id: key, ServerSession.csrf_token: csrf}, synchronize_session=False))
+    (db.query(NexusSignIn).filter(NexusSignIn.session_id == raw_sid)
+     .update({NexusSignIn.session_id: key}, synchronize_session=False))
+    db.commit()
+    return bool(n)
+
+
+def find_session(db, sid: str):
+    """The server_sessions row of a cookie value, or None. No refresh, no
+    last_seen write - get_session does those."""
+    from models import ServerSession
+    if not sid or not _RAW_SID.match(sid):
+        return None          # never a stored "s256:" id presented as a cookie
+    row = db.query(ServerSession).filter(ServerSession.id == sid_key(sid)).first()
+    if row is None and _move_legacy(db, sid):
+        row = db.query(ServerSession).filter(ServerSession.id == sid_key(sid)).first()
+    return row
+
+
+def migrate_legacy_sessions(db) -> int:
+    """Startup: re-key every session still stored under its raw id. Returns
+    how many moved. Idempotent (a hashed id is never touched)."""
+    from models import ServerSession
+    raw = [r[0] for r in db.query(ServerSession.id).filter(~ServerSession.id.startswith(_KEY_PREFIX)).all()]
+    moved = 0
+    for sid in raw:
+        try:
+            moved += 1 if _move_legacy(db, sid) else 0
+        except Exception:   # noqa: BLE001 - one row never stops the rest; it moves on its next use
+            db.rollback()
+    return moved
+
+
 # ── session store ─────────────────────────────────────────────────────────────
 def create_session(db, token_resp: dict) -> tuple[str, str, str]:
     """Persist a new session from an Entra token response. Returns
@@ -179,9 +254,9 @@ def create_session(db, token_resp: dict) -> tuple[str, str, str]:
     sid = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(24)
     row = ServerSession(
-        id=sid,
+        id=sid_key(sid),
         user_email=email,
-        csrf_token=csrf,
+        csrf_token=_stored_csrf(csrf),
         access_token_enc=secret_box.encrypt(token_resp.get("access_token", "")),
         refresh_token_enc=secret_box.encrypt(token_resp.get("refresh_token", "")),
         id_token_enc=secret_box.encrypt(token_resp.get("id_token", "")),
@@ -211,9 +286,9 @@ def create_passwordless_session(db, email: str) -> tuple[str, str]:
     sid = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(24)
     row = ServerSession(
-        id=sid,
+        id=sid_key(sid),
         user_email=(email or "").lower(),
-        csrf_token=csrf,
+        csrf_token=_stored_csrf(csrf),
         access_token_enc=secret_box.encrypt(""),
         refresh_token_enc=secret_box.encrypt(""),
         id_token_enc=secret_box.encrypt(""),
@@ -259,10 +334,7 @@ def get_session(db, sid: str):
     """Load a session by cookie id, refreshing the access token server-side if it
     is near expiry. Returns the row (identity is `row.user_email`) or None if the
     session is unknown, idle-expired, or its refresh token was revoked."""
-    from models import ServerSession
-    if not sid:
-        return None
-    row = db.query(ServerSession).filter(ServerSession.id == sid).first()
+    row = find_session(db, sid)
     if not row:
         return None
     if _idle_expired(row, db):
@@ -388,10 +460,8 @@ def graph_token_for_email(db, email: str, scopes: str = GRAPH_CHAT_SCOPES) -> st
 
 
 def delete_session(db, sid: str) -> None:
-    from models import ServerSession
-    if not sid:
-        return
-    row = db.query(ServerSession).filter(ServerSession.id == sid).first()
+    """End the session of a COOKIE value (never a stored id)."""
+    row = find_session(db, sid)
     if row:
         db.delete(row)
         db.commit()

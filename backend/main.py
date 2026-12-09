@@ -4755,6 +4755,17 @@ def _tier_seeds():
             print(f"[startup] people record sealing skipped: {e}")
         finally:
             db.close()
+        db = SessionLocal()
+        try:
+            import bff_session   # session ids and CSRF secrets kept as hashes (12/09/2026)
+            n = bff_session.migrate_legacy_sessions(db)
+            if n:
+                print(f"[startup] sessions re-keyed to hashed ids: {n}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] session re-key skipped: {e}")
+        finally:
+            db.close()
     except Exception as e:
         print(f"[startup] tier seeds skipped: {e}")
     finally:
@@ -5887,7 +5898,6 @@ async def _bff_csrf_guard(request, call_next):
     session cookie and are immune to CSRF, so they pass untouched. SameSite=Lax
     already blocks the common vector; this is defense in depth. Runs the DB check
     in a thread so it never blocks the event loop."""
-    import hmac
     import bff_session
     if (bff_session.configured()
             and request.method in ("POST", "PUT", "PATCH", "DELETE")
@@ -5899,12 +5909,10 @@ async def _bff_csrf_guard(request, call_next):
 
             def _ok():
                 from database import SessionLocal
-                from models import ServerSession
                 db = SessionLocal()
                 try:
-                    row = db.query(ServerSession).filter(ServerSession.id == sid).first()
-                    return bool(row and hdr and hmac.compare_digest(
-                        hdr.encode(), (row.csrf_token or "").encode()))
+                    # the stored CSRF secret is a hash (bff_session, 12/09/2026)
+                    return bff_session.csrf_matches(bff_session.find_session(db, sid), hdr)
                 finally:
                     db.close()
 
