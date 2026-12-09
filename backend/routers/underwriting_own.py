@@ -116,7 +116,7 @@ def file_own_reading(facility_id: str, body: OwnReadingIn, user: dict = Depends(
     data = _reading(db, user, fac, _place(db, user, fac))
     if not data["units"]:
         raise HTTPException(400, "Operations has no units for this facility yet")
-    name = f"{fac.name or 'A facility'} - Operations, {own.today(fac.time_zone or "")}"[:200]
+    name = f"{fac.name or 'A facility'} - Operations, {own.today(fac.time_zone or '')}"[:200]
     pkg = (db.query(models.UwPackage)
            .filter(models.UwPackage.deal_id == body.dealId, models.UwPackage.removed_at == "",
                    models.UwPackage.name == name, models.UwPackage.sender == SENDER).first())
