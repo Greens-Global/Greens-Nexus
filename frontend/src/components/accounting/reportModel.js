@@ -1227,9 +1227,11 @@ async function trialBalanceAsOf(api, config, book, both, drillCur) {
   });
   if (!config.showZero) rows = rows.filter((r) => r.values.some((v) => Math.abs(v) >= 0.005));
   const total = (i) => round2(rows.reduce((s, r) => s + (r.values[i] || 0), 0));
+  // Read before the Total row joins the rows, or the summary counts it twice.
+  const summary = trialBalanceSummary(total(0), total(1));
   rows.push({ kind: 'grand', label: 'Total', values: columns.map((_c, i) => total(i)) });
   const activeKnown = [...(a.rows || []), ...(cash?.[0]?.rows || [])].some((r) => 'active' in r);
-  return { org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary: trialBalanceSummary(total(0), total(1)) };
+  return { org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary };
 }
 
 // ── The General Ledger ───────────────────────────────────────────────────────

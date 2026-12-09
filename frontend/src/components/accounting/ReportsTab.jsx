@@ -1188,7 +1188,7 @@ function ReportFoot({ generatedAt, entries }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="acct-report-foot">
-      Generated {formatDate(generatedAt)} from the Nexus Accounting ledger.{' '}
+      {generatedAt ? `Generated ${formatDate(generatedAt)} from the Nexus Accounting ledger.` : 'From the Nexus Accounting ledger.'}{' '}
       <button type="button" className="acct-note-why" aria-expanded={open} onClick={() => setOpen((v) => !v)}>How This Table Works</button>
       {open && (
         <div className="acct-note-more">
