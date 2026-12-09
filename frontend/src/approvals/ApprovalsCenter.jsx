@@ -25,7 +25,7 @@
 // decisions, the Filter sheet. Every decision still comes back through
 // `decide` below; nothing bulk-approves there.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronRight, ArrowUpRight, Users, Search, Inbox, Flame, Hourglass, History, ListChecks, Building2, Layers, UserRound, Keyboard, X, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { CheckCircle2, ChevronRight, ArrowUpRight, Users, Search, Inbox, History, ListChecks, Building2, Layers, UserRound, Keyboard, X, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { PrioritySignal, StatusLabel } from '../components/StatusLabel';
 import { RecommendationChip, recommendationReasons } from '../components/RecommendationChip';
 import { useTableValue } from '../tasks/tableCols';
@@ -440,11 +440,12 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
     );
   }
 
-  const Tile = ({ label, n, Icon, tone, on, onClick, hint }) => (
-    <button type="button" className={`apv-tile${on ? ' is-on' : ''}`} data-tone={tone} onClick={onClick} aria-pressed={on} title={hint}>
-      <span className="apv-tile-ic"><Icon size={16} /></span>
-      <span className="apv-tile-n">{n ?? <CountSkeleton />}</span>
-      <span className="apv-tile-l">{label}</span>
+  // One quiet sentence beside Waiting / History (12/09/2026, the 11/17 rule:
+  // numbers as words, never stat tiles). Each phrase is still the button the
+  // tile was; the one in force reads in the brand's ink.
+  const Phrase = ({ label, n, on, onClick, hint }) => (
+    <button type="button" className={`apv-sum-p${on ? ' is-on' : ''}`} onClick={onClick} aria-pressed={on} title={hint}>
+      <span className="apv-sum-n">{n ?? <CountSkeleton />}</span> <span className="apv-sum-l">{label}</span>
     </button>
   );
 
@@ -454,12 +455,15 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
         <button type="button" role="tab" aria-selected={tab === 'waiting'} className={tab === 'waiting' ? 'is-on' : ''} onClick={() => setTab('waiting')}><Inbox size={14} /> Waiting{data ? <b>{counts.all + shownAct.reduce((t, r) => t + (r.count || 1), 0)}</b> : null}</button>
         <button type="button" role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? 'is-on' : ''} onClick={() => setTab('history')}><History size={14} /> History</button>
       </div>
-      <div className="apv-tiles">
-        {/* null = still loading: a placeholder, never "0 Waiting On You". */}
-        <Tile label="Waiting On You" n={data ? counts.all : null} Icon={Inbox} tone="brand" on={!ageFilter && prioFilter === 'all' && tab === 'waiting'} onClick={() => { setTab('waiting'); clearFilters(); }} hint="Everything you decide" />
-        <Tile label="Urgent" n={data ? urgent : null} Icon={Flame} tone="red" on={prioFilter === 'urgent'} onClick={() => { setTab('waiting'); setPrioFilter(prioFilter === 'urgent' ? 'all' : 'urgent'); }} hint="Due tomorrow or sooner, or the module says urgent" />
-        <Tile label="Over 3 Days" n={data ? (aging.over3 || 0) : null} Icon={Hourglass} tone="amber" on={ageFilter === 3} onClick={() => { setTab('waiting'); setAgeFilter(ageFilter === 3 ? 0 : 3); }} hint="Waiting three days or more - first come, first served" />
-        <Tile label="Decided This Week" n={history ? (history.decidedWeek || 0) : null} Icon={CheckCircle2} tone="green" on={tab === 'history'} onClick={() => setTab('history')} hint="What you decided here in the last 7 days" />
+      <div className="apv-sum" role="group" aria-label="Approvals summary">
+        {/* null = still loading: a placeholder, never "0 waiting on you". */}
+        <Phrase label="waiting on you" n={data ? counts.all : null} on={!ageFilter && prioFilter === 'all' && tab === 'waiting'} onClick={() => { setTab('waiting'); clearFilters(); }} hint="Everything you decide" />
+        <span className="apv-sum-sep" aria-hidden="true">-</span>
+        <Phrase label="urgent" n={data ? urgent : null} on={prioFilter === 'urgent'} onClick={() => { setTab('waiting'); setPrioFilter(prioFilter === 'urgent' ? 'all' : 'urgent'); }} hint="Due tomorrow or sooner, or the module says urgent" />
+        <span className="apv-sum-sep" aria-hidden="true">-</span>
+        <Phrase label="over 3 days" n={data ? (aging.over3 || 0) : null} on={ageFilter === 3} onClick={() => { setTab('waiting'); setAgeFilter(ageFilter === 3 ? 0 : 3); }} hint="Waiting three days or more - first come, first served" />
+        <span className="apv-sum-sep" aria-hidden="true">-</span>
+        <Phrase label="decided this week" n={history ? (history.decidedWeek || 0) : null} on={tab === 'history'} onClick={() => setTab('history')} hint="What you decided here in the last 7 days" />
       </div>
     </div>
   );

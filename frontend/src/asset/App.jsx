@@ -68,7 +68,7 @@ import { useSession } from './lib/session.js';
 import { api } from '../api.js';
 import { AddItemModal } from '../views/InventoryManagement.jsx';
 import { useTrailCrumbs } from '../components/PageTrail';
-import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
+import ModuleTabs from '../components/ModuleTabs';
 import NewButton from '../components/NewButton';
 
 // "+ New" on every portfolio tab (Neil, 11/13/2026: "+ New" is the one create button).
@@ -1113,14 +1113,10 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       {!active && (
         <>
           <ModuleTabs tabs={portfolioTabs.map((t) => ({ ...t }))} active={portTab} onChange={(k) => goTab(k)} />
-          {/* Every tab's first row: "+ New" and "..." on the right. Properties puts its view's
-              name on the left (Portfolio draws its own row); Overview and the rest show none -
-              the tab already names the page (Neil, 11/17/2026). */}
-          {portTab !== 'properties' && (
-            <ModuleActions>
-              <div className="pt-first-row"><div className="pt-first-actions">{portfolioActions}</div></div>
-            </ModuleActions>
-          )}
+          {/* Every tab's first row ends in "+ New" and "..." (Neil, 11/17/2026). Properties puts its
+              view's name on the left (Portfolio draws its own row); every other tab's own first
+              line carries them at its right end (`actions`), never a row of their own (Neil,
+              12/09/2026). */}
           {panel === 'trash' && <TrashPanel deleted={deletedProperties} onRecover={recoverAsset} onPurge={purgeAsset} recordsOf={recordsOf} onClose={() => setPanel(null)} />}
           {panel === 'gaps' && <DataGapsPanel assets={visibleProperties.filter((p) => inferAssetKind(p) === 'property')} onOpen={openers.properties} onDelete={(id) => deleteAsset(id, true)} serverOk={serverOk} onClose={() => setPanel(null)} />}
           {panel === 'ledger' && <LedgerLinkPanel assets={visibleProperties} onLink={linkEntities} onClose={() => setPanel(null)} />}
@@ -1142,13 +1138,13 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
                 onListChange={(ids, label) => { propertyList.current = { ids, label }; }} actions={portfolioActions} />
             </>
           )}
-          {portTab === 'overview' && <OverviewTab {...tabProps} openAsset={openers.overview} onPatchAsset={onPatchAsset} />}
-          {portTab === 'fleet' && <FleetTab {...tabProps} openAsset={openers.fleet} />}
-          {portTab === 'development' && <DevelopmentTab {...tabProps} openAsset={openers.development} />}
-          {portTab === 'maintenance' && <MaintenanceTab {...tabProps} openAsset={openers.maintenance} />}
-          {portTab === 'dates' && <DatesTab {...tabProps} openAsset={openers.dates} onPatchAsset={onPatchAsset} />}
+          {portTab === 'overview' && <OverviewTab {...tabProps} actions={portfolioActions} openAsset={openers.overview} onPatchAsset={onPatchAsset} />}
+          {portTab === 'fleet' && <FleetTab {...tabProps} actions={portfolioActions} openAsset={openers.fleet} />}
+          {portTab === 'development' && <DevelopmentTab {...tabProps} actions={portfolioActions} openAsset={openers.development} />}
+          {portTab === 'maintenance' && <MaintenanceTab {...tabProps} actions={portfolioActions} openAsset={openers.maintenance} />}
+          {portTab === 'dates' && <DatesTab {...tabProps} actions={portfolioActions} openAsset={openers.dates} onPatchAsset={onPatchAsset} />}
           {portTab === 'activity' && (
-            <ActivityTab {...tabProps} openAsset={openers.activity} logs={store.logs || []} onGoTo={goToLogEntry} onUndo={undoLogEntry} canUndo={canUndo}
+            <ActivityTab {...tabProps} actions={portfolioActions} openAsset={openers.activity} logs={store.logs || []} onGoTo={goToLogEntry} onUndo={undoLogEntry} canUndo={canUndo}
               lastSeen={lastManageVisit} onSeen={markManageSeen} />
           )}
         </>

@@ -13,7 +13,7 @@ import { isoOf, plural } from '../../lib/datesModel.js';
 import { snapMap } from '../../lib/assetMetrics.js';
 import { formatDate, daysUntil } from '../../lib/format.js';
 import { isFleet } from '../../lib/tabSignals.js';
-import { C, Sentence, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, NameCell, LinkButton, Quiet, Faint, td, photoOf } from './tabParts.jsx';
+import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, NameCell, LinkButton, Quiet, Faint, td, photoOf } from './tabParts.jsx';
 
 const HEAD = [
   { key: 'v', label: 'Vehicle', style: { width: '28%' } },
@@ -98,7 +98,7 @@ function fleetCount(rows) {
   return [v && plural(v, 'vehicle'), e && plural(e, 'piece of equipment', 'pieces of equipment')].filter(Boolean).join(' and ');
 }
 
-export function FleetTab({ store, assets, openAsset }) {
+export function FleetTab({ actions, store, assets, openAsset }) {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({});
   const [mode, setMode] = useState('list');
@@ -114,7 +114,7 @@ export function FleetTab({ store, assets, openAsset }) {
     && (!review || needsDate(r) || hasPassed(r))
     && (!q || [r.a.name, r.a.plate, r.a.vin, r.a.serialNumber, r.assigned, r.a.make, r.a.model, r.a.color].map(text).join(' ').toLowerCase().includes(q)));
 
-  if (!rows.length) return <Quiet>No vehicles or heavy equipment yet - add one with + New.</Quiet>;
+  if (!rows.length) return <FirstLine actions={actions}><Quiet>No vehicles or heavy equipment yet - add one with + New.</Quiet></FirstLine>;
 
   const missing = rows.filter(needsDate).length;
   const passed = rows.filter(hasPassed).length;
@@ -134,7 +134,7 @@ export function FleetTab({ store, assets, openAsset }) {
 
   return (
     <div data-tab="fleet">
-      <Sentence parts={[`${fleetCount(rows)} - ${statusWords(rows)}.`]} />
+      <FirstLine actions={actions}><Sentence parts={[`${fleetCount(rows)} - ${statusWords(rows)}.`]} /></FirstLine>
       <Sentence size={13} parts={needs} style={{ fontWeight: 400, marginTop: 4 }} />
       <Toolbar right={<Segmented label="View" value={mode} onChange={setMode}
         options={[{ key: 'list', label: 'List', icon: <List size={14} /> }, { key: 'gallery', label: 'Gallery', icon: <LayoutGrid size={14} /> }]} />}>

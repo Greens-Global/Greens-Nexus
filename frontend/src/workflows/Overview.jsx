@@ -41,27 +41,30 @@ export default function Overview({ overview, loading, error, reload, go }) {
 
   return (
     <div style={{ fontFamily: FONT, display: 'grid', gap: 18 }}>
-      {/* The buttons sit on the right, the primary one last, as in every
-          other module (Neil, 11/06/2026). */}
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
-        <button type="button" className="secondary-btn" onClick={reload} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <RefreshCw size={13} /> Refresh
-        </button>
-        <button type="button" className="secondary-btn" onClick={() => go('templates')}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <LayoutTemplate size={14} /> Start From A Template
-        </button>
-        {/* "+ New", the one create button across Nexus (Neil, 11/13/2026). */}
-        <NewButton items={[{ key: 'workflow', label: 'Workflow' }]} onPick={newWorkflow} busy={creating ? 'Creating...' : ''} />
-      </div>
-      {notice && <div role="alert" style={{ color: 'hsl(var(--color-red))', fontSize: 13 }}>{notice}</div>}
+      {/* "Needs Attention" leads the page and the buttons stand at the right
+          end of its line, the primary one last (Neil, 11/06/2026) - no row of
+          their own above it (12/09/2026). The line stays while the figures load. */}
+      <section>
+        <SectionTitle count={attention.length || null} action={(
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
+            <button type="button" className="secondary-btn" onClick={reload} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <RefreshCw size={13} /> Refresh
+            </button>
+            <button type="button" className="secondary-btn" onClick={() => go('templates')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <LayoutTemplate size={14} /> Start From A Template
+            </button>
+            {/* "+ New", the one create button across Nexus (Neil, 11/13/2026). */}
+            <NewButton items={[{ key: 'workflow', label: 'Workflow' }]} onPick={newWorkflow} busy={creating ? 'Creating...' : ''} />
+          </div>
+        )}>Needs Attention</SectionTitle>
+        {notice && <div role="alert" style={{ color: 'hsl(var(--color-red))', fontSize: 13, marginBottom: 10 }}>{notice}</div>}
 
       <AsyncSection loading={loading} error={error} onRetry={reload}
         errorMessage="The overview couldn't be loaded right now - please try again."
         skeleton={<SkeletonBlocks count={3} height={110} />}>
         <div style={{ display: 'grid', gap: 18, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))' }}>
-          <section style={{ gridColumn: '1 / -1' }}>
-            <SectionTitle count={attention.length || null}>Needs Attention</SectionTitle>
+          <div style={{ gridColumn: '1 / -1' }}>
             <Card>
               {attention.length === 0 ? (
                 <div style={{ padding: '18px 16px', fontSize: 13, color: 'var(--muted)' }}>Every workflow is running as published.</div>
@@ -78,7 +81,7 @@ export default function Overview({ overview, loading, error, reload, go }) {
                 </div>
               ))}
             </Card>
-          </section>
+          </div>
 
           <section>
             <SectionTitle>Last 24 Hours</SectionTitle>
@@ -111,6 +114,7 @@ export default function Overview({ overview, loading, error, reload, go }) {
           </section>
         </div>
       </AsyncSection>
+      </section>
     </div>
   );
 }
