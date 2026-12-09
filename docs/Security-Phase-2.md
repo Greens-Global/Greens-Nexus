@@ -127,7 +127,26 @@ update. Close it with a signature:
 - [ ] Only after uploads are confirmed on dev, then prod, run section 3's storage
       SQL. Running it earlier breaks every upload.
 
-## 7. After everything ships
+## 7. Code follow-ups not done in this round
+
+- [ ] PDF Tools still ships pdf.js 6.0.227 (`frontend/public/pdf-editor-app/libs/pdf.min.js`
+      and `pdf.worker.min.js`), which has known advisories. Copy the 6.5.438 legacy
+      build over them (6.5 adds renderer and quickjs files) and run the PDF Tools
+      Playwright job (`e2e/tests/pdf-tools.spec.mjs`) - it needs a real browser.
+- [ ] `/files/view` checks the owning module's rule for `ir-documents` and incident
+      evidence only. These buckets still open to any signed-in employee who has the
+      URL: `task-files` (except incidents), `ticket-evidence`, `asset-files`,
+      `construction-media`, `checkout-photos`, `item-photos`, `return-photos`,
+      `qa-evidence`. Each needs its module's read rule.
+- [ ] The Passwords department-head code window (`vault_head.py`) is still per
+      person, not per sign-in session like the rest.
+- [ ] `PUT /dev-notes/cloud` (saving a Claude Code trigger token) is not refused
+      under Act As.
+- [ ] The automatic change log (`audit_capture.py`) can still record a PAN in plain
+      text.
+- [ ] Six dev-only advisories remain in the vitest 2 chain (needs vitest 5).
+
+## 8. After everything ships
 
 - [ ] Run `get_advisors` on dev and prod.
 - [ ] Book the external penetration test against dev with production-like settings,
