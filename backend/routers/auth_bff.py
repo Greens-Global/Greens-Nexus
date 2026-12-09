@@ -109,13 +109,73 @@ def callback(request: Request, code: str = "", state: str = "", error: str = "")
     return resp
 
 
+def _same_origin_referer(request: Request) -> bool:
+    """The navigation came from the app itself (an app tab still running the
+    code from before the POST, 12/09/2026). A cross-site page sends its own
+    origin, or nothing."""
+    ref = request.headers.get("referer", "")
+    if not (APP_URL and ref):
+        return False
+    from urllib.parse import urlsplit
+    a, b = urlsplit(APP_URL), urlsplit(ref)
+    return (a.scheme, a.netloc) == (b.scheme, b.netloc)
+
+
 @router.get("/logout")
-def logout(request: Request):
+def logout_page(request: Request):
+    """Sign-out is a POST with the CSRF secret (12/09/2026): a GET that any
+    site could point a browser at must not sign anyone out. A GET from the
+    app's own pages (a tab still on the old code) still signs out; any other
+    GET gets a page with one Sign Out button that POSTs - nothing happens
+    until the person presses it."""
+    if _same_origin_referer(request):
+        return _do_logout(request)
+    from html import escape
+    from fastapi.responses import HTMLResponse
+    csrf = escape(request.cookies.get(bff.CSRF_COOKIE, ""), quote=True)
+    html = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Sign Out - Nexus</title>"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head>"
+            "<body style=\"font-family: Inter, system-ui, sans-serif; padding: 48px; font-size: 14px\">"
+            "<p>Sign out of Nexus?</p>"
+            "<form method=\"post\" action=\"\">"
+            f"<input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">"
+            "<button type=\"submit\">Sign Out</button></form></body></html>")
+    return HTMLResponse(html, headers={"X-Frame-Options": "DENY", "Cache-Control": "no-store",
+                                       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                                                                  "form-action 'self'; frame-ancestors 'none'"})
+
+
+@router.post("/logout")
+async def logout(request: Request):
     """Full sign-out: drop the server session AND end the Entra SSO session, then
-    land back on the app (which re-gates to a fresh login prompt). A GET so the
-    browser can navigate to it and follow the redirect to Microsoft - clearing the
-    app cookie alone was NOT enough, /auth/login just silently re-authed the still
-    active Microsoft session and bounced the user right back in."""
+    land back on the app (which re-gates to a fresh login prompt). The app
+    submits a FORM (not fetch) so the browser follows the redirect to Microsoft -
+    clearing the app cookie alone was NOT enough, /auth/login just silently
+    re-authed the still active Microsoft session and bounced the user right back
+    in. The CSRF secret rides in the form (`csrf`) or the X-CSRF-Token header; a
+    live session without it is left alone (back to the app, still signed in)."""
+    import asyncio
+    sent = request.headers.get("X-CSRF-Token", "")
+    if not sent:
+        try:
+            sent = str((await request.form()).get("csrf") or "")
+        except Exception:   # noqa: BLE001 - no form body: no token
+            sent = ""
+    sid = request.cookies.get(bff.SESSION_COOKIE, "")
+    if sid:
+        def _ok() -> bool:
+            db = SessionLocal()
+            try:
+                row = bff.find_session(db, sid)
+                return row is None or bff.csrf_matches(row, sent)
+            finally:
+                db.close()
+        if not await asyncio.to_thread(_ok):
+            return RedirectResponse(APP_URL or "/", status_code=303)
+    return await asyncio.to_thread(_do_logout, request, 303)
+
+
+def _do_logout(request: Request, status: int = 302):
     sid = request.cookies.get(bff.SESSION_COOKIE, "")
     id_token = ""
     db = SessionLocal()
@@ -147,7 +207,7 @@ def logout(request: Request):
     finally:
         db.close()
     dest = bff.logout_url(APP_URL, id_token) if (bff.configured() and APP_URL) else (APP_URL or "/")
-    resp = RedirectResponse(dest, status_code=302)
+    resp = RedirectResponse(dest, status_code=status)
     resp.delete_cookie(bff.SESSION_COOKIE, path="/")
     resp.delete_cookie(bff.CSRF_COOKIE, path="/")
     return resp

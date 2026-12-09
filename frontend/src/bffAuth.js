@@ -107,15 +107,18 @@ export function bffLogin() {
   window.location.href = `/api/auth/login?next=${next}`;
 }
 
-/** Full sign-out: navigate to the server logout, which drops the session, ends
- *  the Entra SSO session, and lands back on the app (re-gated to a fresh login).
- *  A plain navigation (not fetch) so the browser follows the redirect chain to
- *  Microsoft - a POST that only cleared the cookie left the SSO session alive,
- *  so /auth/login silently re-authed and bounced the user right back in. */
+/** Full sign-out: submit a FORM to the server logout, which drops the session,
+ *  ends the Entra SSO session, and lands back on the app (re-gated to a fresh
+ *  login). A form (not fetch) so the browser follows the redirect chain to
+ *  Microsoft - a fetch that only cleared the cookie left the SSO session alive,
+ *  so /auth/login silently re-authed and bounced the user right back in. A POST
+ *  carrying the CSRF secret (12/09/2026): a GET any site could point a browser
+ *  at used to sign the person out. */
 export async function bffLogout() {
   // The phone's offline read cache goes first, and is waited for (bounded):
   // the navigation below would otherwise cut it off half done (field offline,
   // 11/03/2026). Unsent changes in the outbox stay - they are the person's.
+  const csrf = csrfToken();
   await clearOfflineReadCache();
   // Shared PC: wipe EVERYTHING this user cached in the browser before leaving, so
   // the next person to sign in on this machine can never see any of their data,
@@ -130,7 +133,21 @@ export async function bffLogout() {
   // Re-set the markers the logout handoff itself needs, AFTER the wipe.
   try { sessionStorage.setItem(LOGOUT_TAB_KEY, '1'); } catch { /* storage blocked */ }
   try { localStorage.setItem(SIGNED_OUT_KEY, String(Date.now())); } catch { /* storage blocked */ }
-  window.location.href = '/api/auth/logout';
+  _postLogout(csrf);
+}
+
+function _postLogout(csrf) {
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = '/api/auth/logout';
+  form.style.display = 'none';
+  const input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = 'csrf';
+  input.value = csrf;
+  form.appendChild(input);
+  document.body.appendChild(form);
+  form.submit();
 }
 
 /** Remove every browser-cached artifact of a PREVIOUS user - all localStorage and
