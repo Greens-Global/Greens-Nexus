@@ -10,8 +10,6 @@ Changes made in Word stay on the person's computer (Word saves a copy) - there
 is no save back into Nexus.
 """
 import base64
-import hashlib
-import hmac
 import json
 import re
 import time
@@ -28,7 +26,7 @@ from services.doc_export import render_docx
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
-_SECRET = secret_box.signing_secret("nexus-doc-word-link-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_SIGNER = secret_box.Signer("doc-word-link", "nexus-doc-word-link-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 _CONTEXT = b"doc-word-link:v1:"
 _SIG_LEN = 16
 LINK_TTL_S = 15 * 60   # long enough for Word to start and fetch, short enough that a pasted link dies
@@ -42,7 +40,7 @@ def _b64(b: bytes) -> str:
 def make_token(doc_id: str, email: str, now: float | None = None) -> str:
     payload = json.dumps({"d": doc_id, "e": email.lower(), "x": int((now or time.time()) + LINK_TTL_S)},
                          separators=(",", ":")).encode()
-    return _b64(payload + hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN])
+    return _b64(payload + _SIGNER.mac(_CONTEXT + payload)[:_SIG_LEN])
 
 
 def parse_token(token: str, now: float | None = None) -> dict | None:
@@ -50,8 +48,7 @@ def parse_token(token: str, now: float | None = None) -> dict | None:
     try:
         raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
         payload, sig = raw[:-_SIG_LEN], raw[-_SIG_LEN:]
-        want = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN]
-        if len(sig) != _SIG_LEN or not hmac.compare_digest(want, sig):
+        if len(sig) != _SIG_LEN or not _SIGNER.verify(_CONTEXT + payload, sig, _SIG_LEN):
             return None
         data = json.loads(payload)
         if not data.get("d") or not data.get("e") or int(data.get("x", 0)) < (now or time.time()):

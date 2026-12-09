@@ -48,8 +48,6 @@ activity, notifications and recurrence behave exactly as they do in Nexus.
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import json
 import os
 import time
@@ -78,7 +76,7 @@ def am_enabled() -> bool:
 # own context prefix so a token for one purpose can never be replayed as the
 # other. The DEV fallback protects nothing, which is fine on a laptop - and a
 # laptop is the only place it applies (secret_box.signing_secret).
-_SECRET = secret_box.signing_secret("nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_SIGNER = secret_box.Signer("task-mail-action", "nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 _CONTEXT = b"task-mail-action:v1:"
 
 TOKEN_TTL_SEC = 30 * 24 * 3600   # a month: long enough for a reminder read late
@@ -126,7 +124,7 @@ def sign_token(task_id: str, recipient: str, *, now: float | None = None) -> str
     payload = json.dumps({"t": task_id, "r": (recipient or "").lower(),
                           "e": int((now or time.time()) + TOKEN_TTL_SEC)},
                          separators=(",", ":")).encode()
-    sig = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:16]
+    sig = _SIGNER.mac(_CONTEXT + payload)[:16]
     return f"{_b64(payload)}.{_b64(sig)}"
 
 
@@ -135,8 +133,7 @@ def verify_token(token: str, *, now: float | None = None) -> dict | None:
     try:
         p64, s64 = (token or "").split(".", 1)
         payload = _unb64(p64)
-        want = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:16]
-        if not hmac.compare_digest(want, _unb64(s64)):
+        if not _SIGNER.verify(_CONTEXT + payload, _unb64(s64), 16):
             return None
         data = json.loads(payload)
         if int(data.get("e", 0)) < (now or time.time()):

@@ -42,7 +42,6 @@ error can quote row values), and never the key; nothing here prints a tenant's
 contact details or gate code.
 """
 import hashlib
-import hmac
 import json
 import re
 import threading
@@ -84,7 +83,7 @@ OPTIONAL_CALLS = {"access_codes": ("access-codes/search", "accessCodes")}
 # Keyed, so a gate code cannot be worked back from its hash by trying every
 # short number. The server's signing secret (the vault key when it is set, the
 # in-repo value on a laptop only - secret_box.signing_secret).
-_GATE_SECRET = secret_box.signing_secret("nexus-ops-gate-code-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_GATE_SIGNER = secret_box.Signer("ops-gate-code", "nexus-ops-gate-code-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 
 
 def strip_pii(value):
@@ -316,7 +315,15 @@ def _text(v, cap: int = 300) -> str:
 def gate_code_hash(code) -> str:
     """The keyed hash a gate code is searched by ('' for no code)."""
     code = _text(code, 64)
-    return hmac.new(_GATE_SECRET, code.encode(), hashlib.sha256).hexdigest() if code else ""
+    return _GATE_SIGNER.mac(code.encode()).hex() if code else ""
+
+
+def gate_code_hashes(code) -> list:
+    """Every hash a stored code may carry: the current one first, then those
+    made under an older key (the raw vault key before 12/09/2026) - a search
+    finds a row the sync has not rewritten yet."""
+    code = _text(code, 64)
+    return [m.hex() for m in _GATE_SIGNER.macs(code.encode())] if code else []
 
 
 def gate_fields(codes: list) -> dict:

@@ -35,7 +35,6 @@ per IP) and TOKEN_PATH_PREFIXES (the trip log never records a token).
 """
 import asyncio
 import base64
-import hashlib
 import hmac
 import json
 import math
@@ -54,7 +53,7 @@ from auth import get_current_user, require_level_or_module
 from database import get_db
 from routers import site_models
 
-_SECRET = secret_box.signing_secret("nexus-unit-map-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_SIGNER = secret_box.Signer("unit-map", "nexus-unit-map-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 _CONTEXT = b"unit-map:v1:"
 _KEY_CONTEXT = b"unit-map-facility:v1:"
 _SIG_LEN = 16
@@ -96,7 +95,7 @@ def clean_unit(unit: str) -> str:
 
 def make_token(pid: str, unit: str) -> str:
     payload = json.dumps({"p": pid, "u": unit}, separators=(",", ":")).encode()
-    sig = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN]
+    sig = _SIGNER.mac(_CONTEXT + payload)[:_SIG_LEN]
     return _b64(payload + sig)
 
 
@@ -107,8 +106,7 @@ def parse_token(token: str) -> Optional[Dict[str, str]]:
         if len(raw) <= _SIG_LEN:
             return None
         payload, sig = raw[:-_SIG_LEN], raw[-_SIG_LEN:]
-        want = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN]
-        if not hmac.compare_digest(want, sig):
+        if len(sig) != _SIG_LEN or not _SIGNER.verify(_CONTEXT + payload, sig, _SIG_LEN):
             return None
         data = json.loads(payload)
         pid, unit = str(data.get("p") or ""), str(data.get("u") or "")
@@ -120,11 +118,15 @@ def parse_token(token: str) -> Optional[Dict[str, str]]:
 
 
 def facility_key(pid: str) -> str:
-    return _b64(hmac.new(_SECRET, _KEY_CONTEXT + pid.encode(), hashlib.sha256).digest()[:_KEY_LEN])
+    return _b64(_SIGNER.mac(_KEY_CONTEXT + pid.encode())[:_KEY_LEN])
 
 
 def check_facility_key(pid: str, key: str) -> bool:
-    return bool(key) and hmac.compare_digest(facility_key(pid), key)
+    """A key made before the derived signing key (12/09/2026) still opens."""
+    ok = False
+    for m in _SIGNER.macs(_KEY_CONTEXT + pid.encode()):
+        ok = (bool(key) and hmac.compare_digest(_b64(m[:_KEY_LEN]), key)) or ok
+    return ok
 
 
 def customer_url(pid: str, unit: str) -> str:

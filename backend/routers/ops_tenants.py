@@ -240,7 +240,9 @@ def _search(q: str):
     digits = re.sub(r"\D", "", q)
     if len(digits) >= 4:
         ways.append(T.phone_digits.like(f"%{digits}%"))
-    ways.append(T.gate_code_hash == cubby_sync.gate_code_hash(q))
+    hashes = cubby_sync.gate_code_hashes(q)
+    if hashes:
+        ways.append(T.gate_code_hash.in_(hashes))
     return or_(*ways)
 
 

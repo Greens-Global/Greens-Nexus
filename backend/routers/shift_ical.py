@@ -23,7 +23,6 @@ weather call cancelled, X-WR-CALNAME "Nexus Shifts". It never carries pay,
 a note, or anyone else's shifts.
 """
 import base64
-import hashlib
 import hmac
 import json
 import secrets
@@ -43,7 +42,7 @@ from database import get_db
 
 router = APIRouter(prefix="/timeclock", tags=["Shift Calendar"])
 
-_SECRET = secret_box.signing_secret("nexus-shift-ical-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
+_SIGNER = secret_box.Signer("shift-ical", "nexus-shift-ical-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 _CONTEXT = b"shift-ical:v1:"
 _SIG_LEN = 16
 DAYS_BACK, DAYS_AHEAD = 30, 120
@@ -62,7 +61,7 @@ def _unb64(s: str) -> bytes:
 
 def make_token(email: str, salt: str) -> str:
     payload = json.dumps({"e": (email or "").lower(), "s": salt}, separators=(",", ":")).encode()
-    sig = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN]
+    sig = _SIGNER.mac(_CONTEXT + payload)[:_SIG_LEN]
     return _b64(payload + sig)
 
 
@@ -72,8 +71,7 @@ def parse_token(token: str) -> dict | None:
     try:
         raw = _unb64(token or "")
         payload, sig = raw[:-_SIG_LEN], raw[-_SIG_LEN:]
-        want = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:_SIG_LEN]
-        if len(sig) != _SIG_LEN or not hmac.compare_digest(want, sig):
+        if len(sig) != _SIG_LEN or not _SIGNER.verify(_CONTEXT + payload, sig, _SIG_LEN):
             return None
         data = json.loads(payload)
         if not data.get("e") or not data.get("s"):

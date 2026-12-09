@@ -13,15 +13,15 @@ CLAUDE.md's "photos are evidence" rule and the allocator-picker on checkout
 approval mean those genuinely need the app, not a stub reason to skip them.
 """
 import base64
-import hashlib
-import hmac
 import json
 import time
 
+import secret_box
 import task_mail_actions
 
-# Same key task_mail_actions.py signs with, own context prefix.
-_SECRET = task_mail_actions._SECRET
+# Its own derived key (12/09/2026); links signed before it with the raw vault
+# key task_mail_actions.py used still verify (secret_box.Signer).
+_SIGNER = secret_box.Signer("briefing-mail-action", "nexus-task-reply-DEV-ONLY-key-set-NEXUS_VAULT_KEY")
 _CONTEXT = b"briefing-mail-action:v1:"
 
 TOKEN_TTL_SEC = 14 * 24 * 3600   # the briefing is daily - two weeks covers a
@@ -43,7 +43,7 @@ def sign_token(kind: str, entity_id: str, action: str, recipient: str, *, now: f
     payload = json.dumps({"k": kind, "id": entity_id, "a": action, "r": (recipient or "").lower(),
                           "e": int((now or time.time()) + TOKEN_TTL_SEC)},
                          separators=(",", ":")).encode()
-    sig = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:16]
+    sig = _SIGNER.mac(_CONTEXT + payload)[:16]
     return f"{_b64(payload)}.{_b64(sig)}"
 
 
@@ -52,8 +52,7 @@ def verify_token(token: str, *, now: float | None = None) -> dict | None:
     try:
         p64, s64 = (token or "").split(".", 1)
         payload = _unb64(p64)
-        want = hmac.new(_SECRET, _CONTEXT + payload, hashlib.sha256).digest()[:16]
-        if not hmac.compare_digest(want, _unb64(s64)):
+        if not _SIGNER.verify(_CONTEXT + payload, _unb64(s64), 16):
             return None
         data = json.loads(payload)
         if int(data.get("e", 0)) < (now or time.time()):
