@@ -659,6 +659,23 @@ keep the diff minimal.
   under every heading (10/22), the banding (12/02), Book where each screen has
   it (12/06). Not decided here: what Flux's Year-to-Date compares with, and
   the 811xx accounts inside Operating Expenses - ask Neil or Charmi.
+- **Accounting reports can be read as a Flow (Neil, 12/10/2026,
+  `components/accounting/flowModel.js`, `FlowView.jsx`):** the Income
+  Statement, the Statement of Cash Flows and Spend by Vendor carry a Table /
+  Flow switch in the report's title line (kept in the config as `chart`, so a
+  memorized report opens the way it was saved; it never re-reads the ledger).
+  The Flow is a Sankey drawn from the report's OWN rows, one amount column at
+  a time (the Total unless another is picked) - never a second read or a
+  second calculation of a statement. Every node and band carries its row and
+  opens the same lines its figure opens in the table; a grouped node ("12
+  More Accounts") opens nothing and says to read the table. Amounts on the
+  other side of an account are Offsets so every band reads one way; an income
+  statement whose steps go below zero is drawn as what came in and what it
+  paid for, and says so. A report that is a list of balances (Balance Sheet,
+  Trial Balance, ledgers, tax forms) stays a table - a new Flow is one
+  builder in `flowModel.js` and one `FLOW_REPORTS` entry. Exports stay the
+  table. Colors are the `.acct-flow` tokens (the underwriting kit's checked
+  steps); no box, no tiles.
 - **Settings saves one way (Oct 23 2026):** a switch, a select, a chip list
   or a reorder saves on change, with a toast; a form with typed fields keeps
   a draft beside the saved value (`lib/useDraft.js`) and has ONE Save row at

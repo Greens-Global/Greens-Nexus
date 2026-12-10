@@ -18,6 +18,7 @@ import { TRIAL_BALANCE_DEFAULT_BOOK } from './assumptions';
 import { useColumnWidths, useCustomizePrefs } from './tableHooks';
 import Amount, { Figure } from './Amount';
 import { WarnMark } from './warnMark';
+import { FLOW_REPORTS, flowColumns, flowDefaultKey, flowOffered } from './flowModel';
 import {
   AccountsPicker, BarMore, ClearButton, ColumnResizer, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, FiltersButton, MemorizeButton, OpFilter, Pager, PeriodStepper,
   SavedReportsMenu, Toggle, control, ControlBar, SyncButton, fitSelect, widest,
@@ -56,6 +57,8 @@ function HeadFunnel({ view, col }) {
 
 // 10/27 item 18: the Schedule C line mapping editor, loaded when opened.
 const ScheduleCMapping = lazy(() => import('./ScheduleCMapping'));
+// 12/10/2026 (Neil): the Flow view of a report that is money moving, loaded on first use.
+const FlowView = lazy(() => import('./FlowView'));
 // 10/27 item 17: Spend by Vendor's own Vendors button - the Filters vendor list on its own.
 const VENDOR_KINDS = POPOVER_DIMS.filter((k) => k.key === 'vendor');
 
@@ -137,11 +140,13 @@ const storable = (c) => ({
   ...(c.report === 'trial-balance' ? { tbPeriod: c.tbPeriod } : {}),
   book: c.book, cols: c.cols, entities: c.entities, dims: c.dims,
   ...(c.accounts?.length ? { accounts: c.accounts } : {}), ...(c.showZero ? { showZero: true } : {}),
+  // Table or Flow (12/10/2026): a memorized report opens the way it was kept.
+  ...(c.chart === 'flow' && flowOffered(c.report) ? { chart: 'flow' } : {}),
   ...(c.report === 'flux' ? { fluxPct: c.fluxPct, fluxAmount: c.fluxAmount, ...(c.fluxStatus && c.fluxStatus !== 'all' ? { fluxStatus: c.fluxStatus } : {}), ...(fluxAmountOn(c.fluxFilter) ? { fluxFilter: c.fluxFilter } : {}) } : {}),
 });
 // What the ledger is read for: the view filters on the lines (the flux
 // review state) narrow what is on screen and never re-read the ledger.
-const VIEW_ONLY = new Set(['fluxStatus', 'fluxFilter']);
+const VIEW_ONLY = new Set(['fluxStatus', 'fluxFilter', 'chart']);
 const runnable = (c) => Object.fromEntries(Object.entries(storable(c)).filter(([k]) => !VIEW_ONLY.has(k)));
 const sameView = (a, b) => JSON.stringify(storable(a)) === JSON.stringify(storable(b));
 
@@ -598,6 +603,14 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
     const lines = noted.rows.filter((r) => r.kind === 'account');
     return { ...(noted.fluxCounts || {}), all: lines.length, flagged: lines.filter((r) => r.flag).length };
   }, [noted]);
+  // Table or Flow (Neil, 12/10/2026): the Income Statement, the Statement of
+  // Cash Flows and Spend by Vendor can be read as money moving (FlowView,
+  // flowModel). One column of the report at a time - the Total unless another
+  // is picked; the pick lasts while that column is on the report.
+  const flowOn = flowOffered(config.report) && config.chart === 'flow';
+  const [flowKey, setFlowKey] = useState('');
+  const flowCols = useMemo(() => (flowOn && shown ? flowColumns(shown) : []), [flowOn, shown]);
+  const flowPick = flowCols.find((c) => c.key === flowKey) || flowCols.find((c) => c.key === flowDefaultKey(shown)) || flowCols[0] || null;
   // The first column (code and name) and the report's own; each one drags to a width (item 32).
   const headCols = shown ? [{ key: '__label', label: shown.labelHead || shown.glLabel || 'Account', type: 'label' }, ...shown.columns] : [];
   // The heading block's height: the open section row sticks right under it.
@@ -1063,7 +1076,21 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              {foldKeys.length > 0 && (
+              {flowOn && flowCols.length > 1 && (
+                <select value={flowPick?.key || ''} onChange={(e) => setFlowKey(e.target.value)} aria-label="Column to Draw" title="Which column of the report the picture shows"
+                  style={{ ...control, ...fitSelect(flowPick?.label || '', { base: widest(flowCols.map((c) => c.label)), max: 260 }) }}>
+                  {flowCols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                </select>
+              )}
+              {flowOffered(config.report) && (
+                <span role="radiogroup" aria-label="Show the report as" className="acct-view-switch">
+                  {[['table', 'Table', 'The statement, line by line'], ['flow', 'Flow', FLOW_REPORTS[config.report]]].map(([k, text, hint]) => (
+                    <button key={k} type="button" role="radio" aria-checked={(config.chart === 'flow') === (k === 'flow')} title={hint}
+                      onClick={() => patch({ chart: k === 'flow' ? 'flow' : undefined })}>{text}</button>
+                  ))}
+                </span>
+              )}
+              {!flowOn && foldKeys.length > 0 && (
                 <button type="button" className="secondary-btn" style={{ fontSize: '0.75rem', padding: '4px 10px' }}
                   onClick={() => setCollapsed(collapsed.size ? new Set() : new Set(foldKeys))}>
                   {collapsed.size ? 'Expand All' : 'Collapse All'}
@@ -1104,6 +1131,14 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
               accounts shows balances only): quiet lines above the table, the
               explanation behind Why, a real warning in yellow with its icon. */}
           <ReportNotes notes={shown.notes} />
+          {flowOn && (
+            <Suspense fallback={<SkeletonBlocks count={4} />}>
+              {flowPick
+                ? <FlowView result={shown} at={flowPick.at} onDrill={drillLatest} />
+                : <p role="status" style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '0 2px' }}>Nothing to draw: this report has no amounts.</p>}
+            </Suspense>
+          )}
+          {!flowOn && (<>
           <div className={`acct-report-wrap${full ? '' : ' acct-scroll-box'}`} data-testid="report-box" style={{ opacity: loading ? 0.6 : 1, ...(full ? { maxHeight: 'calc(100vh - 190px)' } : {}) }} onCopy={copyRaw}>
             {/* Oct 23 (Viral, item 10): the whole heading block - names and filter
                 boxes - pins to the top of the box (acct-sticky-head, style.css). */}
@@ -1186,6 +1221,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
               <button type="button" onClick={() => { setColFilters({}); setPicks({}); }} style={{ border: 'none', background: 'none', font: 'inherit', fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>Clear Column Filters</button>
             </div>
           )}
+          </>)}
           <ReportFoot generatedAt={shown.generatedAt} entries={!!shown.glLabel} />
         </div>
       )}

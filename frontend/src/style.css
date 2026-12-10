@@ -12418,3 +12418,42 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-lines.acct-ledger tbody tr.acct-line-opens.is-open td.acct-pin-right { background: linear-gradient(var(--wk-brand-tint, #e8ecfd), var(--wk-brand-tint, #e8ecfd)), var(--bg-card); }
 @media (hover: hover) { .acct-lines.acct-ledger td .icon-btn { width: 28px; height: 24px; min-width: 0; min-height: 0; margin: -2px 0; } }
 
+
+/* ── Accounting reports: Flow (Neil, 12/10/2026, components/accounting/FlowView.jsx)
+   The Income Statement, the Statement of Cash Flows and Spend by Vendor read
+   as money moving. Bands are the colors of what they carry - money in and
+   what is left green, costs and money out the neutral, cash itself blue, a
+   loss red - the underwriting kit's checked steps, light and dark. No box,
+   no tiles: a name and its amount beside each node, a haloed label over the
+   bands, one quiet line under the picture. */
+.acct-flow { --acct-flow-in: #1f7a4d; --acct-flow-cost: #7d8696; --acct-flow-cash: #2a78d6; --acct-flow-pool: #16305c; --acct-flow-loss: var(--bad-fg, #dc2626); }
+[data-theme="dark"] .acct-flow { --acct-flow-in: #3fa873; --acct-flow-cost: #6a7280; --acct-flow-cash: #5a9ded; --acct-flow-pool: #9fb4dc; }
+.acct-flow-box { overflow-x: auto; overflow-y: hidden; }
+.acct-flow-box svg { display: block; }
+.acct-flow-note, .acct-flow-hint, .acct-flow-empty { margin: 0 2px 6px; font-size: 12px; color: var(--text-secondary); }
+.acct-flow-hint { margin-top: 6px; min-height: 18px; }
+.acct-flow-empty { padding: 24px 0; }
+.acct-flow-link { opacity: 0.28; transition: opacity 0.15s ease-out; }
+.acct-flow-link.is-lit { opacity: 0.55; }
+.acct-flow-link.is-dim { opacity: 0.1; }
+.acct-flow-node { transition: opacity 0.15s ease-out; }
+.acct-flow-node.is-dim { opacity: 0.4; }
+.acct-flow-link.opens, .acct-flow-node.opens { cursor: pointer; }
+.acct-flow-link.tone-in, .acct-flow-node.tone-in rect { fill: var(--acct-flow-in); }
+.acct-flow-link.tone-cost, .acct-flow-node.tone-cost rect { fill: var(--acct-flow-cost); }
+.acct-flow-link.tone-cash, .acct-flow-node.tone-cash rect { fill: var(--acct-flow-cash); }
+.acct-flow-link.tone-pool, .acct-flow-node.tone-pool rect { fill: var(--acct-flow-pool); }
+.acct-flow-link.tone-loss, .acct-flow-node.tone-loss rect { fill: var(--acct-flow-loss); }
+.acct-flow-name, .acct-flow-figure { paint-order: stroke; stroke: var(--bg-card, #fff); stroke-width: 3px; stroke-linejoin: round; }
+.acct-flow-name { font-size: 13px; fill: var(--text-primary); }
+.acct-flow-node.is-total .acct-flow-name { font-weight: 600; }
+.acct-flow-figure { font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.acct-flow-node.opens:hover .acct-flow-name { fill: var(--wk-brand, #2b45e1); text-decoration: underline; }
+.acct-flow-node:focus { outline: none; }
+.acct-flow-node:focus-visible rect { stroke: var(--wk-brand, #2b45e1); stroke-width: 2px; }
+.acct-flow-node:focus-visible .acct-flow-name { fill: var(--wk-brand, #2b45e1); text-decoration: underline; }
+.acct-view-switch { display: inline-flex; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; }
+.acct-view-switch button { border: none; background: var(--bg-card); color: var(--text-secondary); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+.acct-view-switch button + button { border-left: 1px solid var(--border-color); }
+.acct-view-switch button[aria-checked="true"] { background: var(--wk-brand-tint, #e8ecfd); color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .acct-flow-link, .acct-flow-node { transition: none; } }
