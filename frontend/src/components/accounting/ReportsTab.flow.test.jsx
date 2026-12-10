@@ -84,6 +84,12 @@ describe('Reports - Flow view', () => {
     // The table and its Collapse All step aside.
     expect(screen.queryByTestId('report-box')).toBeNull();
     expect(screen.queryByRole('button', { name: /Collapse All|Expand All/ })).toBeNull();
+    // The picture names the account without its number; the number and the
+    // exact amount come up on hover.
+    expect(pic.textContent).toMatch(/Rental Income/);
+    expect(pic.textContent).not.toMatch(/41000/);
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /^41000 Rental Income 1,000\.00/ }));
+    expect(pic.querySelector('.acct-flow-card').textContent).toMatch(/Rental Income.*Account 41000.*1,000\.00/);
     // Each name is the report's own line and opens its lines.
     fireEvent.click(screen.getByRole('button', { name: /^41000 Rental Income 1,000\.00/ }));
     await waitFor(() => expect(screen.getByTestId('ledger-search').textContent).toMatch(/^drill:41000:/));

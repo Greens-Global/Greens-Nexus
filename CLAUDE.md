@@ -667,7 +667,9 @@ keep the diff minimal.
   The Flow is a Sankey drawn from the report's OWN rows, one amount column at
   a time (the Total unless another is picked) - never a second read or a
   second calculation of a statement. Every node and band carries its row and
-  opens the same lines its figure opens in the table; a grouped node ("12
+  opens the same lines its figure opens in the table; the picture carries names and
+  short amounts only, and the account number, the exact figure and its share
+  show on hover or focus (Neil, 12/10/2026); a grouped node ("12
   More Accounts") opens nothing and says to read the table. Amounts on the
   other side of an account are Offsets so every band reads one way; an income
   statement whose steps go below zero is drawn as what came in and what it

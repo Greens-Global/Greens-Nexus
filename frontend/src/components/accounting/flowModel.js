@@ -131,7 +131,7 @@ function pnlFlow(result, at) {
 // An income section: its accounts flow into it; its offsets flow out of it.
 function incomeSection(g, part, { id, label, col, accCol, offCol, tone = 'in' }) {
   const sid = g.node(id, { label, col, tone, row: part.head, kind: 'section' });
-  part.shown.forEach((l) => g.link(g.node(`${id}:${l.row.code || l.row.title}`, { label: acctLabel(l.row), col: accCol, tone, row: l.row }), sid, l.value, tone, l.row));
+  part.shown.forEach((l) => g.link(g.node(`${id}:${l.row.code || l.row.title}`, acctNode(l.row, { col: accCol, tone, row: l.row })), sid, l.value, tone, l.row));
   if (part.more) g.link(g.node(`${id}:more`, { label: moreLabel(part.more.count, 'Account'), col: accCol, tone, kind: 'more', drill: null }), sid, part.more.value, tone);
   if (part.offsets > 0.005) g.link(sid, g.node(`${id}:offsets`, { label: `${label} Offsets`, col: offCol, tone: 'cost', drill: null, kind: 'more', last: true }), part.offsets, 'cost');
   return sid;
@@ -140,11 +140,14 @@ function incomeSection(g, part, { id, label, col, accCol, offCol, tone = 'in' })
 function costSection(g, part, { id, label, col, accCol, creditCol, tone = 'cost' }) {
   const sid = g.node(id, { label, col, tone, row: part.head, kind: 'section' });
   if (part.offsets > 0.005) g.link(g.node(`${id}:offsets`, { label: `${label} Offsets`, col: creditCol, tone: 'in', drill: null, kind: 'more', last: true }), sid, part.offsets, 'in');
-  part.shown.forEach((l) => g.link(sid, g.node(`${id}:${l.row.code || l.row.title}`, { label: acctLabel(l.row), col: accCol, tone, row: l.row }), l.value, tone, l.row));
+  part.shown.forEach((l) => g.link(sid, g.node(`${id}:${l.row.code || l.row.title}`, acctNode(l.row, { col: accCol, tone, row: l.row })), l.value, tone, l.row));
   if (part.more) g.link(sid, g.node(`${id}:more`, { label: moreLabel(part.more.count, 'Account'), col: accCol, tone, kind: 'more', drill: null }), part.more.value, tone);
   return sid;
 }
-const acctLabel = (row) => [row.code, row.title].filter(Boolean).join(' ') || row.label || '';
+// On the picture an account is its name; its number is kept beside it for
+// the hover card (Neil, 12/10/2026: "account numbers and details only on hover").
+const acctLabel = (row) => row.title || row.label || row.code || '';
+const acctNode = (row, props) => ({ label: acctLabel(row), code: row.code || '', ...props });
 
 // The steps: Revenue splits into Cost of Sales and Gross Profit, Gross Profit
 // into Operating Expenses and Operating Income, and Operating Income with
@@ -266,7 +269,7 @@ function cashFlowFlow(result, at) {
       const total = sum(list, (l) => Math.abs(l.value));
       if (sign > 0) g.link(sid, cash, total, 'in', head); else g.link(cash, sid, total, 'cost', head);
       shown.forEach((l) => {
-        const nid = g.node(`${side}:${key}:${l.row.code || l.row.title}`, { label: acctLabel(l.row), col: sign > 0 ? 0 : 4, tone: sign > 0 ? 'in' : 'cost', row: l.row });
+        const nid = g.node(`${side}:${key}:${l.row.code || l.row.title}`, acctNode(l.row, { col: sign > 0 ? 0 : 4, tone: sign > 0 ? 'in' : 'cost', row: l.row }));
         if (sign > 0) g.link(nid, sid, l.value, 'in', l.row); else g.link(sid, nid, -l.value, 'cost', l.row);
       });
       if (rest.length) {
@@ -308,7 +311,7 @@ function vendorFlow(result, at) {
     const a = byAccount.get(akey) || { key: akey, code: l.row.code, title: l.row.title, value: 0 };
     a.value = round2(a.value + l.value);
     byAccount.set(akey, a);
-    const v = byVendor.get(l.row.group) || { key: l.row.group, value: 0, party: l.row.drills?.[at]?.party || null };
+    const v = byVendor.get(l.row.group) || { key: l.row.group, value: 0, party: l.row.drills?.[at]?.party || l.row.drills?.find?.((d) => d?.party)?.party || null };
     v.value = round2(v.value + l.value);
     byVendor.set(l.row.group, v);
   });
@@ -322,11 +325,11 @@ function vendorFlow(result, at) {
   const g = graph(result, at);
   // Accounts and vendors, largest first; the grouped rest and No Vendor last.
   [...byAccount.values()].filter((a) => topAccounts.has(a.key)).sort((x, y) => y.value - x.value).forEach((a) => {
-    g.node(`a:${a.key}`, { label: acctLabel(a), col: 0, tone: 'cost', row: { kind: 'account', code: a.code || '', title: a.title || '' }, drill: a.code && windowOnly ? windowOnly : null });
+    g.node(`a:${a.key}`, acctNode(a, { col: 0, tone: 'cost', row: { kind: 'account', code: a.code || '', title: a.title || '' }, drill: a.code && windowOnly ? windowOnly : null }));
   });
   if (moreAccounts) g.node('a:more', { label: moreLabel(moreAccounts, 'Account'), col: 0, tone: 'cost', kind: 'more', drill: null });
   named.filter((v) => topVendors.has(v.key)).forEach((v) => {
-    g.node(`v:${v.key}`, { label: groups.get(v.key)?.label || v.key, col: 1, tone: 'in', row: { kind: 'account', code: '', title: '' }, drill: v.party && windowOnly ? { ...windowOnly, party: v.party } : null, kind: 'section' });
+    g.node(`v:${v.key}`, { label: v.party?.name || groups.get(v.key)?.label || v.key, code: v.party?.code || '', codeWord: 'Vendor', col: 1, tone: 'in', row: { kind: 'account', code: '', title: '' }, drill: v.party && windowOnly ? { ...windowOnly, party: v.party } : null, kind: 'section' });
   });
   if (moreVendors) g.node('v:more', { label: moreLabel(moreVendors, 'Vendor'), col: 1, tone: 'in', kind: 'more', drill: null });
   if (byVendor.has(none)) g.node(`v:${none}`, { label: 'No Vendor', col: 1, tone: 'pool', drill: null, kind: 'section' });
@@ -370,18 +373,35 @@ export function flowGraph(result, at) {
   return build(result, at);
 }
 
+/** "1.91M", "260K", "48.2K", "940" - the amount beside a node; the card has the exact one. */
+export function shortAmount(value) {
+  const v = Math.abs(Number(value) || 0);
+  const sign = Number(value) < 0 ? '-' : '';
+  const cut = (n, unit) => {
+    const digits = n >= 100 ? 0 : n >= 10 ? 1 : 2;
+    return `${sign}${Number(n.toFixed(digits)).toLocaleString('en-US', { maximumFractionDigits: digits })}${unit}`;
+  };
+  if (v >= 1e9) return cut(v / 1e9, 'B');
+  if (v >= 1e6) return cut(v / 1e6, 'M');
+  if (v >= 1e4) return cut(v / 1e3, 'K');
+  return `${sign}${Math.round(v).toLocaleString('en-US')}`;
+}
+
 // ── Layout ───────────────────────────────────────────────────────────────────
 /**
  * Where everything goes, for a box `width` wide: columns evenly apart with
  * room for the first column's labels on the left and the last column's on
- * the right; a node as tall as its amount (never shorter than the two lines
- * of its label), kept in the order the model gave; each node then eased
+ * the right; a node as tall as its amount (its room never shorter than its
+ * label: two lines for a total, one for anything else), kept in the order the model gave; each node then eased
  * toward the nodes it joins so the bands run as straight as they can.
  * Returns { width, height, nodes: [{ ...node, value, x, y, h }], links:
  * [{ ...link, sy, ty, w, path }], step }.
  */
 const LAYOUT_ONLY = new Set(['inV', 'outV', 'top']);
-export function layoutFlow(g, { width = 1000, nodeW = 10, gap = 14, slot = 32, labelW = 190, minHeight = 380 } = {}) {
+// How wide a node's label is drawn, in px, when the caller does not say:
+// about 7px a letter for the name, and the short amount beside or under it.
+const guessLabel = (n) => (n.label || '').length * 6.9 + 48;
+export function layoutFlow(g, { width = 1000, nodeW = 10, gap = 12, slot = 34, lineSlot = 20, labelW = 240, minHeight = 360, labelWidth = guessLabel, band = 48 } = {}) {
   const nodes = g.nodes.map((n) => ({ ...n, inV: 0, outV: 0 }));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const links = g.links.map((l) => ({ ...l, s: byId.get(l.source), t: byId.get(l.target) }));
@@ -389,20 +409,46 @@ export function layoutFlow(g, { width = 1000, nodeW = 10, gap = 14, slot = 32, l
   nodes.forEach((n) => { n.value = round2(Math.max(n.inV, n.outV)); });
   const colCount = Math.max(...nodes.map((n) => n.col)) + 1;
   const columns = Array.from({ length: colCount }, (_x, c) => nodes.filter((n) => n.col === c).sort((a, b) => a.order - b.order));
-  const height = Math.max(minHeight, ...columns.map((col) => col.length * (slot + gap)));
+  // A total carries two lines (its name over its amount), any other node one.
+  const least = (n) => (n.kind === 'section' ? slot : lineSlot);
+  let height = Math.round(Math.max(minHeight, ...columns.map((col) => col.reduce((s, n) => s + least(n) + gap, -gap))));
 
   // One scale for every column: the tallest column fills the height.
   let k = Math.min(...columns.filter((c) => c.length).map((col) => (height - gap * (col.length - 1)) / Math.max(sum(col, (n) => n.value), 1)));
   for (let i = 0; i < 30; i += 1) {
-    const over = columns.some((col) => col.reduce((s, n) => s + Math.max(n.value * k, slot), 0) + gap * (col.length - 1) > height + 0.5);
+    const over = columns.some((col) => col.reduce((s, n) => s + Math.max(n.value * k, least(n)), 0) + gap * (col.length - 1) > height + 0.5);
     if (!over) break;
     k *= 0.95;
   }
-  nodes.forEach((n) => { n.h = Math.max(n.value * k, 2); n.slot = Math.max(n.h, slot); });
+  // Still too tall (one huge amount beside many small ones): the picture grows instead.
+  height = Math.max(height, Math.ceil(Math.max(...columns.map((col) => col.reduce((s, n) => s + Math.max(n.value * k, least(n)), 0) + gap * (col.length - 1)))));
+  nodes.forEach((n) => { n.h = Math.max(n.value * k, 2); n.slot = Math.max(n.h, least(n)); });
 
-  const inner = Math.max(width - labelW * 2 - nodeW, 120);
-  const step = colCount > 1 ? inner / (colCount - 1) : 0;
-  nodes.forEach((n) => { n.x = labelW + n.col * step; });
+  // Columns stand as far apart as their labels need (the first column's
+  // labels on its left, every other column's on its right), never wider than
+  // `labelW`; whatever room is left is shared out evenly for the bands, at
+  // least `band` each. A narrow box shrinks the label room, never the bands.
+  const want = columns.map((col) => Math.min(Math.max(0, ...col.map((n) => labelWidth(n))), labelW) + 14);
+  const leftW = colCount > 1 ? want[0] : 0;
+  const rightW = want[colCount - 1];
+  const middle = want.slice(1, -1);
+  const spans = Math.max(colCount - 1, 1);
+  const free = width - leftW - rightW - nodeW * colCount;
+  let roomScale = 1;
+  const middleSum = sum(middle);
+  if (colCount > 1 && free - middleSum < band * spans) roomScale = Math.max((free - band * spans) / Math.max(middleSum, 1), 0.35);
+  const rooms = middle.map((w) => w * roomScale);
+  const share = colCount > 1 ? Math.max((free - sum(rooms)) / spans, band) : 0;
+  const xs = [leftW];
+  for (let c = 1; c < colCount; c += 1) xs.push(xs[c - 1] + nodeW + share + (c > 1 ? rooms[c - 2] : 0));
+  nodes.forEach((n) => {
+    n.x = xs[n.col];
+    // The room a label has: up to the edge of the picture for the first and
+    // last columns, up to the next column for the others.
+    n.room = n.col === 0 && colCount > 1 ? leftW - 14 : n.col === colCount - 1 ? rightW - 14 : xs[n.col + 1] - xs[n.col] - nodeW - 20;
+  });
+  const fullWidth = xs[colCount - 1] + nodeW + rightW;
+  const step = colCount > 1 ? (xs[colCount - 1] - xs[0]) / (colCount - 1) : 0;
 
   // Stacked in order and centered, then eased toward their neighbors.
   const settle = (col) => {
@@ -453,7 +499,7 @@ export function layoutFlow(g, { width = 1000, nodeW = 10, gap = 14, slot = 32, l
     return { ...l, w, path };
   });
   return {
-    width: labelW * 2 + nodeW + inner,
+    width: Math.ceil(fullWidth),
     height,
     step,
     nodeW,

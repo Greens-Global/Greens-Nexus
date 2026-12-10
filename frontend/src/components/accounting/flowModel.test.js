@@ -77,6 +77,9 @@ describe('flowModel', () => {
     // Each node opens the lines its row opens in the table.
     expect(node(g, 'revenue:4000').drill).toEqual(drill);
     expect(node(g, 'revenue:4000').row.code).toBe('4000');
+    // The picture shows the account's name; its number waits for the hover card.
+    expect(node(g, 'revenue:4000').label).not.toMatch(/4000/);
+    expect(node(g, 'revenue:4000').code).toBe('4000');
     expect(node(g, 'gross').row.label).toBe('Gross Profit');
   });
 
@@ -145,6 +148,8 @@ describe('flowModel', () => {
     expect(node(g, 'a:6000').drill).toEqual(drill);
     expect(node(g, 'v:v:V1').drill).toEqual({ ...drill, party });
     expect(node(g, 'v:v:~none').label).toBe('No Vendor');
+    expect(node(g, 'v:v:V1')).toMatchObject({ label: 'Acme', code: 'V1', codeWord: 'Vendor' });
+    expect(node(g, 'a:6000')).toMatchObject({ label: 'Repairs', code: '6000' });
     const band = g.links.find((l) => l.source === 'a:6000' && l.target === 'v:v:V1');
     expect(band.value).toBe(300);
     expect(band.drill).toEqual({ ...drill, party });
