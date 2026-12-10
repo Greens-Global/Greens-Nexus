@@ -19,6 +19,10 @@ export const SPEND_SECTIONS = ['cogs', 'expense', 'other_expense'];
 /** Most period columns one run reads (one ledger read each). */
 export const SPEND_MAX_COLUMNS = 24;
 const AT_ONCE = 4;
+// What the lines opened from a vendor's total or an account under No Vendor
+// hold beside the figure (LedgerSearch shows it over the lines).
+export const VENDOR_CAPTION = 'Every line with this vendor in the period, on every account. Its spend is the lines on cost of sales and expense accounts - the bills\' other side (Accounts Payable) and the payments are listed here too.';
+export const NO_VENDOR_CAPTION = 'Every line on this account in the period. No Vendor counts the ones with the Vendor column empty.';
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const endOfMonth = (y, m) => new Date(y, m + 1, 0);
 
@@ -88,28 +92,62 @@ export function spendLayout(reads, periods, { book = 'accrual', picked = [] } = 
   list.sort((a, b) => (!a.code ? 1 : !b.code ? -1 : b.total - a.total || vendorLabel(a.code).localeCompare(vendorLabel(b.code), 'en-US', { numeric: true })));
 
   const rows = [];
+  // 12/10/2026 (Neil: "drill down everything and see how these numbers are
+  // calculated"). A vendor's total opens every line with that vendor in the
+  // window; the line search cannot keep to the spend accounts, so the lines
+  // say so (`caption`). The lines with no vendor cannot be narrowed to: an
+  // account under No Vendor opens the account's lines, saying which of them
+  // it counts, and a total that adds several up shows how (`hows`).
+  const partyOf = (code) => ({ kind: 'vendor', code, name: nameOf(code) || code });
+  const vendorDrill = (w, code) => ({ from: w.from, to: w.to, book, party: partyOf(code), accountName: '', caption: VENDOR_CAPTION });
+  const allAt = (fn) => Object.fromEntries(windows.map((w, i) => [i, fn(w, i)]).filter(([, h]) => h));
+  const valueAt = (values, i) => (many ? across(values)[i] : values[i]);
   list.forEach((v) => {
     const group = `v:${v.code || '~none'}`;
     const label = vendorLabel(v.code);
-    const party = v.code ? { kind: 'vendor', code: v.code, name: nameOf(v.code) || v.code } : null;
-    rows.push({ kind: 'group', group, label, count: v.accounts.length, values: columns.map(() => ''), totals: across(v.totals), noDrill: true });
+    const party = v.code ? partyOf(v.code) : null;
+    // A named vendor's heading and total open its lines; No Vendor's show their accounts.
+    const opens = party
+      ? { drills: windows.map((w) => vendorDrill(w, v.code)) }
+      : { noDrill: true, hows: allAt((w, i) => {
+        const value = valueAt(v.totals, i);
+        if (Math.abs(value) < 0.005) return null;
+        return {
+          title: `No Vendor - ${columns[i].label}`,
+          text: 'The lines with no vendor (payroll, journal entries) on each spend account, added together. Each account opens its lines, which list every vendor - No Vendor is the part with the Vendor column empty.',
+          parts: v.accounts.map((a) => ({ label: [a.code, a.title].filter(Boolean).join(' '), value: valueAt(a.values, i), ...(a.code ? { drill: { from: w.from, to: w.to, book, account: a.code, accountName: a.title, caption: NO_VENDOR_CAPTION } } : {}) }))
+            .filter((p) => Math.abs(p.value) >= 0.005),
+          result: { label: 'No Vendor', value },
+        };
+      }) };
+    rows.push({ kind: 'group', group, label, count: v.accounts.length, values: columns.map(() => ''), totals: across(v.totals), ...opens });
     v.accounts.forEach((a) => rows.push({
       kind: 'account', group, code: a.code, title: a.title, match: label, values: across(a.values),
       // That vendor's lines on that account in that column's window. Lines
-      // with no vendor cannot be narrowed to, so they do not drill.
-      ...(party ? { drills: windows.map((w) => ({ from: w.from, to: w.to, book, party })) } : { noDrill: true }),
+      // with no vendor open the account's lines and say which of them count.
+      ...(party ? { drills: windows.map((w) => ({ from: w.from, to: w.to, book, party })) }
+        : a.code ? { drills: windows.map((w) => ({ from: w.from, to: w.to, book, caption: NO_VENDOR_CAPTION })) } : { noDrill: true }),
     }));
-    rows.push({ kind: 'subtotal', group, label: `Total ${label}`, values: across(v.totals), noDrill: true });
+    rows.push({ kind: 'subtotal', group, label: `Total ${label}`, values: across(v.totals), ...opens });
   });
   const grand = new Array(n).fill(0).map((_z, i) => round2(sum(list.map((v) => v.totals[i]))));
-  if (list.length) rows.push({ kind: 'grand', label: 'Total Spend', values: across(grand), noDrill: true });
+  // Total Spend: every vendor's total, each opening that vendor's lines.
+  const totalHows = allAt((w, i) => ({
+    title: `Total Spend - ${columns[i].label}`,
+    text: 'Every vendor\'s total, No Vendor included, added together. Each vendor opens its own lines.',
+    parts: list.map((v) => ({ label: vendorLabel(v.code), value: valueAt(v.totals, i), ...(v.code ? { drill: vendorDrill(w, v.code) } : {}) })).filter((p) => Math.abs(p.value) >= 0.005),
+    result: { label: 'Total Spend', value: valueAt(grand, i) },
+  }));
+  if (list.length) rows.push({ kind: 'grand', label: 'Total Spend', values: across(grand), noDrill: true, hows: totalHows });
   const named = list.filter((v) => v.code);
   const none = list.find((v) => !v.code);
+  const last = windows.length - 1;
+  const noneRow = none ? rows.find((r) => r.kind === 'subtotal' && r.group === 'v:~none') : null;
   const summary = [
     { label: 'Vendors', value: named.length.toLocaleString('en-US') },
-    { label: 'Total Spend', amount: round2(sum(grand)) },
+    { label: 'Total Spend', amount: round2(sum(grand)), ...(totalHows[last] ? { how: totalHows[last] } : {}) },
     ...(named[0] ? [{ label: 'Largest', value: vendorLabel(named[0].code) }] : []),
-    ...(none ? [{ label: 'No Vendor', amount: none.total }] : []),
+    ...(none ? [{ label: 'No Vendor', amount: none.total, ...(noneRow?.hows?.[last] ? { how: noneRow.hows[last] } : {}) }] : []),
   ];
   return {
     columns, rows, summary, labelHead: 'Vendor / Account', startFolded: true,

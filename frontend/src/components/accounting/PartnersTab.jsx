@@ -23,6 +23,7 @@ import { WarnMark } from './warnMark';
 import { pill } from './dashboard/Bits';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import { VENDOR_OPEN_EVENT, VENDOR_OPEN_KIND } from '../../lib/recordKinds';
+const EntryDetail = lazy(() => import('./EntryDetail'));
 
 // A vendor's papers (Construction Round Two item 7, 11/05/2026): the same form
 // the job's Subs tab draws, on the vendor's own record - one row per VENDORID.
@@ -624,6 +625,9 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
   const [state, setState] = useState({ data: null, error: '' });
   const [draft, setDraft] = useState(null);
   const [sending, setSending] = useState(false);
+  // Ledger Activity (Neil, 12/10/2026): an entry opens its transaction beside
+  // the record; the Debits and Credits totals open every line in Reports.
+  const [openEntry, setOpenEntry] = useState(null);
   useEffect(() => {
     let alive = true;
     api.getAccountingPartnerRecord(kind, row.id)
@@ -747,8 +751,8 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
             <>
               <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 8 }}>
                 <span><span style={factLabel}>Lines </span><strong>{a.total.toLocaleString('en-US')}</strong></span>
-                <span><span style={factLabel}>Debits </span><strong><Amount value={a.debit} /></strong></span>
-                <span><span style={factLabel}>Credits </span><strong><Amount value={a.credit} /></strong></span>
+                <span><span style={factLabel}>Debits </span><strong>{onLines ? <button type="button" className="acct-drill" onClick={onLines} aria-label="Every ledger line behind the debits" title="View All Ledger Lines"><Amount value={a.debit} /></button> : <Amount value={a.debit} />}</strong></span>
+                <span><span style={factLabel}>Credits </span><strong>{onLines ? <button type="button" className="acct-drill" onClick={onLines} aria-label="Every ledger line behind the credits" title="View All Ledger Lines"><Amount value={a.credit} /></button> : <Amount value={a.credit} />}</strong></span>
                 {a.entities?.length > 0 && <span><span style={factLabel}>Entities </span>{a.entities.map((e) => e.name ? `${e.code} ${e.name}` : e.code).join(', ')}</span>}
               </div>
               {a.lines?.length ? (
@@ -759,7 +763,9 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
                       {a.lines.map((l) => (
                         <tr key={l.lineId || `${l.entryNo}-${l.date}-${l.debit}-${l.credit}`}>
                           <td style={{ ...td, whiteSpace: 'nowrap' }}>{formatDate(l.date)}</td>
-                          <td style={{ ...td, whiteSpace: 'nowrap' }}>{l.entryNo}</td>
+                          <td style={{ ...td, whiteSpace: 'nowrap' }}>{l.entryId
+                            ? <button type="button" className="acct-drill" onClick={() => setOpenEntry({ id: l.entryId, no: l.entryNo })} aria-label={`Open entry ${l.entryNo || l.entryId}`}>{l.entryNo || 'Open'}</button>
+                            : l.entryNo}</td>
                           <td style={{ ...td, whiteSpace: 'nowrap' }}>{l.entity}</td>
                           <td style={td}>{l.account} {l.accountName}</td>
                           <td style={td}>{l.memo}</td>
@@ -770,6 +776,7 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
                     </tbody>
                   </table>
                   {a.total > a.lines.length && <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>The latest {a.lines.length} of {a.total.toLocaleString('en-US')} lines - View All Ledger Lines opens every one in Reports.</p>}
+                  {openEntry && <Suspense fallback={null}><EntryDetail key={openEntry.id} entryId={openEntry.id} entryNo={openEntry.no} onClose={() => setOpenEntry(null)} panel /></Suspense>}
                 </div>
               ) : <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>No lines on the ledger you can read.</p>}
             </>

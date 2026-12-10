@@ -55,6 +55,9 @@ export default function PublicSign({ token }) {
   const [done, setDone] = useState('');       // '' | 'signed' | 'signed-final' | 'declined'
   const [code, setCode] = useState('');       // access code (kept for sign/decline/download)
   const [codeInput, setCodeInput] = useState('');
+  // Progress and Finish stand at the right of the title row, which stays at
+  // the top of the window while the document scrolls under it.
+  const [finishSlot, setFinishSlot] = useState(null);
 
   const load = (c = code) =>
     pfetch(`/esign/public/${token}`, { code: c })
@@ -236,7 +239,7 @@ export default function PublicSign({ token }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between',
       border: '1px solid var(--line, #e5e7eb)', background: 'var(--mist, #f6f7f9)', borderRadius: 12, padding: '12px 16px', marginBottom: 16 }}>
       <div style={{ minWidth: 200 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted, #6b7280)', letterSpacing: '.06em', textTransform: 'uppercase' }}>Sent by</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted, #6b7280)' }}>Sent By</div>
         <div style={{ fontSize: 14, fontWeight: 700, marginTop: 3 }}>{s.name}</div>
         {(s.title || s.entity) && (
           <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>
@@ -337,9 +340,16 @@ export default function PublicSign({ token }) {
 
   return shell(
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+      <div data-title-row style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16,
+        ...(payload.myTurn && !gated ? {
+          position: 'sticky', top: 0, zIndex: 26, background: 'var(--card, #fff)',
+          margin: narrow ? '-14px -10px 16px' : '-24px -26px 16px',
+          padding: narrow ? 'calc(10px + env(safe-area-inset-top, 0px)) 10px 10px' : '14px 26px',
+          borderBottom: '1px solid var(--line, #e5e7eb)', borderRadius: '16px 16px 0 0',
+        } : {}) }}>
         <FileSignature size={19} style={{ color: '#14532d', flexShrink: 0 }} />
-        <h1 style={{ fontSize: 18, fontWeight: 800, margin: 0, flex: 1 }}>{payload.title}</h1>
+        <h1 style={{ fontSize: 18, fontWeight: 800, margin: 0, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: narrow && payload.myTurn ? 'nowrap' : undefined }}>{payload.title}</h1>
+        <div ref={setFinishSlot} data-finish-slot style={{ flexShrink: 0 }} />
         {payload.status === 'completed' && (
           <button onClick={download} disabled={busy}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#15803d', color: '#fff', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter,sans-serif' }}>
@@ -399,7 +409,7 @@ export default function PublicSign({ token }) {
       )}
       <SigningDoc payload={payload} busy={busy} onSubmit={submit} onAct={act} onDecline={decline}
         gateApi={gateApi} onCleared={() => load()} uploadApi={uploadApi} paperApi={paperApi}
-        historyApi={historyApi} copyApi={copyApi} fieldError={fieldError} />
+        historyApi={historyApi} copyApi={copyApi} fieldError={fieldError} finishSlot={finishSlot} />
     </>,
     gated ? 760 : 1140);
 }

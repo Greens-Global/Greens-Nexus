@@ -138,6 +138,8 @@ vi.mock('../../api', () => ({
     createPfsProfile: vi.fn(async (body) => ({ id: 'p2', ...body })),
     getRolesDirectory: vi.fn(async () => []),
     getPeopleDirectory: vi.fn(async () => [{ email: 'charmi@greensglobal.com', name: 'Charmi Desai', companyName: 'Greens Global' }, { email: 'sahil@greensglobal.com', name: 'Sahil Desai', companyName: 'Greens Global' }]),
+    // 12/10/2026: an account's ledger lines, read through Accounting's own search.
+    searchAccountingLedger: vi.fn(async () => ({ total: 1, rows: [{ line_id: 'x1', entry_id: 'e1', entry_no: 'GJ-1', entry_date: '2026-01-05', gl_code: '10100', account_name: 'Operating Chkg', debit: 1000000, credit: 0, location: '60100' }] })),
   },
   withFreshReads: vi.fn((fn) => fn()),
 }));
@@ -949,5 +951,90 @@ describe('the PFS Excel workbook', () => {
     const assets = await zip.file('xl/worksheets/sheet3.xml').async('string');
     expect(assets).toContain('Operating Account');
     expect(assets).toContain('<f>SUM(');
+  });
+});
+
+// Neil, 12/10/2026: "It's critical we can drill down everything and see how
+// these numbers are calculated." A figure opens how it is made on the right;
+// each part opens the next step down, to an account's ledger lines.
+describe('PfsTab drill-downs', () => {
+  // The statement as the server sends it since 12/10/2026: first-page lines
+  // name their rows, a ledger line its entity and accounts.
+  const rich = () => {
+    const st = JSON.parse(JSON.stringify(statement));
+    const ids = { bank: ['l1', 'l4'], retirement: ['l2'], real_estate: ['l3'], mortgages: ['l3'] };
+    [...st.condition.assets, ...st.condition.liabilities].forEach((l) => { l.lineIds = ids[l.key] || []; });
+    Object.assign(st.assets[0].rows[0], { entity: '60100', parts: [{ code: '10100', title: 'Operating Chkg -7546', amount: 1000000, section: 'asset', found: true }] });
+    Object.assign(st.assets[0].rows[1], { entity: '', parts: [] });
+    Object.assign(st.assets[1].rows[0], { asOf: '2026-08-31', updatedAt: '2026-09-02T10:00:00Z' });
+    st.assets[0].total = 75000;
+    return st;
+  };
+  const panel = () => screen.findByRole('dialog', { name: 'How this is worked out' });
+  const open = (scope, name) => fireEvent.click(within(scope).getAllByRole('button', { name: new RegExp(`^${name}: see`, 'i') })[0]);
+
+  it('Net Worth opens what makes it, step by step down to an account\'s ledger lines, with Back', async () => {
+    api.getPfsStatement.mockResolvedValue(rich());
+    render(<PfsTab canEdit />);
+    const page = await loaded();
+    open(page, 'Net Worth');
+    let side = await panel();
+    expect(within(side).getByRole('heading', { name: 'Net Worth' })).toBeTruthy();
+    expect(within(side).getByTestId('pfs-explain-result').textContent).toBe('695,000.00');
+    open(side, 'Total Assets');
+    side = await panel();
+    expect(within(side).getByTestId('pfs-explain-result').textContent).toBe('1,695,000.00');
+    open(side, 'Bank Accounts / Cash Equivalents');
+    side = await panel();
+    open(side, 'Operating Account');
+    side = await panel();
+    expect(within(side).getByText('Accounts in Entity 60100')).toBeTruthy();
+    expect(within(side).getByTestId('pfs-explain-result').textContent).toBe('75,000.00');
+    fireEvent.click(within(side).getByRole('button', { name: /^10100 Operating Chkg -7546: See the ledger lines/ }));
+    // The lines panel loads on first use (its own chunk): a cold import can take a moment.
+    await waitFor(() => expect(api.searchAccountingLedger).toHaveBeenCalledWith(expect.objectContaining({ account: '10100', location: '60100', to: '2026-09-28' })), { timeout: 5000 });
+    expect(api.searchAccountingLedger.mock.calls[0][0].from).toBeUndefined();   // a balance: every line through the date
+    expect(await screen.findByText(/1 line adds up to the figure, 1,000,000.00/)).toBeTruthy();
+    // Back returns to the line's explanation.
+    fireEvent.click(screen.getByRole('button', { name: /Operating Account/ }));
+    expect(await screen.findByText('Accounts in Entity 60100')).toBeTruthy();
+    api.getPfsStatement.mockResolvedValue(statement);
+  });
+
+  it('a figure kept by hand says it is entered by hand, where and when', async () => {
+    api.getPfsStatement.mockResolvedValue(rich());
+    render(<PfsTab canEdit />);
+    const page = await loaded();
+    open(page, 'Retirement Accounts');
+    let side = await panel();
+    open(side, 'Roth IRA');
+    side = await panel();
+    expect(within(side).getByText(/Entered by hand on the Assets tab, under Retirement Accounts/)).toBeTruthy();
+    expect(within(side).getByText(/taken on 08\/31\/2026/)).toBeTruthy();
+    api.getPfsStatement.mockResolvedValue(statement);
+  });
+
+  it('without Accounting access to the entity the lines say so - the PFS grant never opens the ledger', async () => {
+    api.getPfsStatement.mockResolvedValue(rich());
+    api.searchAccountingLedger.mockRejectedValueOnce(Object.assign(new Error("You don't have access to this screen"), { status: 403 }));
+    render(<PfsTab canEdit />);
+    await loaded();
+    tab('Assets');
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Operating Account balance: see/ }))[0]);
+    const side = await panel();
+    fireEvent.click(within(side).getByRole('button', { name: /^10100 Operating Chkg -7546: See the ledger lines/ }));
+    expect((await screen.findByRole('alert', {}, { timeout: 5000 })).textContent).toMatch(/open only with Accounting access to entity 60100/);
+    api.getPfsStatement.mockResolvedValue(statement);
+  });
+
+  it('a past statement\'s net worth opens how it was made that day, from the statement as kept', async () => {
+    render(<PfsTab canEdit />);
+    await loaded();
+    const past = screen.getByText('06/30/2026').closest('tr');
+    fireEvent.click(within(past).getByRole('button', { name: /^Net Worth as of 06\/30\/2026: see/ }));
+    const side = await panel();
+    expect(api.getPfsSavedStatement).toHaveBeenCalledWith('s1');
+    expect(within(side).getByText(/exactly as they were when this statement was produced/)).toBeTruthy();
+    expect(within(side).getByTestId('pfs-explain-result').textContent).toBe('695,000.00');
   });
 });

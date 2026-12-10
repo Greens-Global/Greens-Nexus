@@ -27,6 +27,8 @@ import { parkDrillReturn, requestReportDrill, takeDrillReturn } from './drill';
 import { Avatar, DateField } from '../../tasks/components';
 import { formatHM, formatHoursHM } from '../../lib/hoursText';
 import { WarnMark } from './warnMark';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { annualBaseExplain, burdenExplain, costPerHourExplain, overtimeExplain, yoyExplain } from './compensationExplain';
 
 // Accounting > Reporting > Employee Compensation (Neil, 10/15: "We still need
 // to make employee compensation report"). Rebuilt after the 10/27 call with
@@ -53,8 +55,9 @@ import { WarnMark } from './warnMark';
 // the figures already on the row; people working here with a pay rate and
 // nothing on the ledger are rows that say so; and one quiet block says what
 // People or the ledger is missing. The worked-out columns and the pay setup
-// are not posted amounts, so they do not drill down (the house rule's
-// exception) - every ledger amount still does.
+// are not posted amounts, so they have no ledger lines of their own; since
+// 12/10/2026 each opens how it is worked out (compensationExplain.js), whose
+// posted inputs open their lines - every ledger amount still does.
 
 const MAX_MONTHS = 12;
 const RETURN = 'compensation';
@@ -192,6 +195,12 @@ export default function CompensationReport() {
   const [payError, setPayError] = useState('');
   const [panel, setPanel] = useState(null);
   const [busy, setBusy] = useState('');
+  // 12/10/2026 (Neil: "see how these numbers are calculated"): the worked-out
+  // columns and the annualized base line open how they are made
+  // (compensationExplain.js); one panel on the right at a time.
+  const [explainOpen, explainPanel, explainClose] = useExplainPanel({ widthsKey: 'compensation' });
+  useEffect(() => { if (panel) explainClose(); }, [panel, explainClose]);
+  const explain = (build) => { setPanel(null); explainOpen(build); };
   // Item 05 (fix 10/24): the screen is as tall as the window; the table scrolls in its own card (style.css .acct-fit-stack).
   const [box, setBox] = useState(null);
   const fit = useFitHeight(box);
@@ -325,11 +334,26 @@ export default function CompensationReport() {
     </td>
   )]));
 
-  // Worked out, not posted: plain figures with what they are in the title (no ledger lines behind them).
-  const insightCells = (r, strong = false) => {
+  // Worked out, not posted: each opens how it is made (12/10/2026), its posted
+  // inputs opening their ledger lines and a person's hours their days.
+  const explainers = {
+    costPerHour: (r, name, go) => costPerHourExplain(r, name, curLabel, go),
+    burdenPct: (r, name, go) => burdenExplain(r, name, curLabel, go),
+    overtimePct: (r, name, go) => overtimeExplain(r, name, curLabel, go),
+    yoyPct: (r, name, go) => yoyExplain(r, name, curLabel, priorLabel, go),
+  };
+  const insightCells = (r, strong = false, name = nameOf(r)) => {
     const v = insight(r);
+    const go = {
+      lines: (key, period) => openLines(r, name, key, period),
+      hours: r.email && view === 'people' ? (key) => setPanel({ kind: 'hours', subject: r, name: r.name, key }) : null,
+    };
     return Object.fromEntries(INSIGHT_COLUMNS.map((c) => [c.key, (
-      <td style={{ ...tdNum, ...(strong ? { fontWeight: 700 } : null) }} title={c.hint}>{v[c.key] == null ? <span style={muted}>-</span> : insightText(c, v[c.key])}</td>
+      <td style={{ ...tdNum, ...(strong ? { fontWeight: 700 } : null) }} title={c.hint}>
+        {v[c.key] == null ? <span style={muted}>-</span> : (
+          <ExplainFigure label={`${c.label} for ${name}`} onOpen={() => explain(() => explainers[c.key](r, name, go))}>{insightText(c, v[c.key])}</ExplainFigure>
+        )}
+      </td>
     )]));
   };
   const dash = <span style={muted}>-</span>;
@@ -442,7 +466,7 @@ export default function CompensationReport() {
           {!onChanges && baseTotals.length > 0 && (
             <div data-testid="comp-base-line" style={{ padding: '0 12px 4px', fontSize: 13, color: 'var(--text-secondary)' }}>
               Annualized base pay today: {baseTotals.map((t, i) => (
-                <span key={t.currency}>{i ? ' and ' : ''}<strong style={{ color: 'var(--text-primary)' }}>{payMoney(t.amount, t.currency)}</strong> for {t.people} {t.people === 1 ? 'person' : 'people'}{baseTotals.length > 1 ? ` paid in ${t.currency}` : ''}</span>
+                <span key={t.currency}>{i ? ' and ' : ''}<ExplainFigure label={`Annualized base pay today${baseTotals.length > 1 ? ` in ${t.currency}` : ''}`} onOpen={() => explain(() => annualBaseExplain(kept, pay?.annualHours || 2080, pay?.asOf ? formatDate(pay.asOf) : ''))}><strong style={{ color: 'var(--text-primary)' }}>{payMoney(t.amount, t.currency)}</strong></ExplainFigure> for {t.people} {t.people === 1 ? 'person' : 'people'}{baseTotals.length > 1 ? ` paid in ${t.currency}` : ''}</span>
               ))}. <span style={muted}>The pay setup in People carried over a year - not what was paid.</span>
             </div>
           )}
@@ -529,7 +553,7 @@ export default function CompensationReport() {
                     ...Object.fromEntries(LINES.map((l) => [l.key, (
                       <td style={{ ...tdNum, fontWeight: 700 }}><DrillAmount value={total.cur?.[l.key]} label={`${l.label}, total`} onOpen={() => openLines(total, 'Total', l.key, 'cur')} /></td>
                     )])),
-                    ...insightCells(total, true),
+                    ...insightCells(total, true, 'Total'),
                   }, () => <td style={td} />)}
                 </tr>
               </tfoot>
@@ -552,7 +576,7 @@ export default function CompensationReport() {
             {merged.timeClockOnly.length ? ` Time Clock hours but nothing on the ledger: ${merged.timeClockOnly.join(', ')}.` : ''}
             {' '}Hire Date, Tenure, Current Rate and Last Pay Change are the pay setup in People as of today{pay?.asOf ? ` (${formatDate(pay.asOf)})` : ''}, not the ledger;
             Annualized Base is the hourly rate x {Number(pay?.annualHours || 2080).toLocaleString('en-US')} hours or the monthly salary x 12, in the pay&apos;s own currency.
-            Cost Per Hour Worked, Burden %, Overtime % and Change From Prior Year % are worked out from the figures on the row, so they have no ledger lines of their own.
+            Cost Per Hour Worked, Burden %, Overtime % and Change From Prior Year % are worked out from the figures on the row, so they have no ledger lines of their own - click one to see how it is worked out.
           </p>
           )}
         </div>
@@ -572,6 +596,7 @@ export default function CompensationReport() {
     {panel?.kind === 'hours' && (
       <HoursPanel key={`h-${panel.subject.email}-${panel.key}`} panel={panel} range={hoursRange(asked)} onClose={() => setPanel(null)} />
     )}
+    {explainPanel}
     {panel?.kind === 'lines' && report && (
       <LedgerLinesPanel key={`l-${panel.name}-${panel.key}-${panel.period}-${panel.account || ''}`} panel={panel} periods={periods}
         onClose={() => setPanel(null)} onBack={panel.back ? () => setPanel(panel.back) : null} onReports={openInReports} />

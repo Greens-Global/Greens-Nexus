@@ -715,6 +715,50 @@ class PfsTests(unittest.TestCase):
         asked = sorted((p["location"], p["from"], p["to"]) for (path, p) in self.asked if path.endswith("/reports/pnl"))
         self.assertEqual(asked, [("60100", "2026-01-01", "2026-12-31"), ("70000", "2026-01-01", "2026-12-31")])
 
+    def test_every_figure_carries_what_makes_it(self):
+        """Neil, 12/10/2026: "It's critical we can drill down everything and
+        see how these numbers are calculated." A ledger line names its entity
+        and each account with its balance (adding up to the line's balance);
+        a property its loan's; a first-page line the rows it adds up; a
+        Schedule block the accounts its income is made of. Nothing new is
+        read and nothing about it reaches the audit log."""
+        pid = self._profile()["id"]
+        bank = self._line(pid, section="asset", category="bank", label="Business - ANK Operating", source="ledger", ledgerEntity="60100",
+                          ledgerAccounts=["10100", "10120", "19999"], ownershipPct=7.5)
+        loan = self._line(pid, section="liability", category="business_loan", label="F&M Bank Loan", source="ledger", ledgerEntity="60100",
+                          ledgerAccounts=["25000"], ownershipPct=7.5)
+        home = self._line(pid, section="asset", category="personal", label="Household", manualValue=50000, manualAsOf="2026-08-31")
+        prop = self._line(pid, section="real_estate", category="domestic_commercial", label="Greens Escondido", manualValue=2_000_000, ownershipPct=50,
+                          details={"loan": {"source": "ledger", "entity": "70000", "accounts": ["25100"]}})
+        st = self.client.get(f"/pfs/profiles/{pid}/statement?asof=2026-09-28").json()
+        rows = {r["id"]: r for g in st["assets"] + st["liabilities"] + st["realEstate"] for r in g["rows"]}
+        b = rows[bank["id"]]
+        self.assertEqual(b["entity"], "60100")
+        self.assertEqual([(x["code"], x["title"], x["amount"], x["found"]) for x in b["parts"]],
+                         [("10100", "Operating Chkg 7546", 1000000.0, True), ("10120", "Savings 2017", 250000.5, True), ("19999", "", 0.0, False)])
+        self.assertAlmostEqual(sum(x["amount"] for x in b["parts"]), b["balance"], places=2)
+        self.assertEqual([(x["code"], x["section"], x["amount"]) for x in rows[loan["id"]]["parts"]], [("25000", "liability", 400000.0)])
+        h = rows[home["id"]]
+        self.assertEqual((h["entity"], h["parts"], h["asOf"]), ("", [], "2026-08-31"))
+        self.assertTrue(h["updatedAt"])
+        p = rows[prop["id"]]
+        self.assertEqual((p["parts"], p["loanEntity"], [(x["code"], x["amount"]) for x in p["loanParts"]]), ([], "70000", [("25100", 1200000.0)]))
+        c = st["condition"]
+        by = {x["key"]: x for x in c["assets"] + c["liabilities"]}
+        self.assertEqual((by["bank"]["lineIds"], by["real_estate"]["lineIds"], by["mortgages"]["lineIds"], by["notes_banks"]["lineIds"], by["cash"]["lineIds"]),
+                         ([bank["id"]], [prop["id"]], [prop["id"]], [loan["id"]], []))
+        # Schedule E: the accounts the income is made of add up to it.
+        e = st["schedules"]["e"][0]
+        self.assertEqual([(x["code"], x["amount"]) for x in e["incomeAccounts"]], [("40000", 120000.0)])
+        self.assertEqual(e["cogsAccounts"], [])
+        db = database.SessionLocal()
+        try:
+            details = " ".join(a.details or "" for a in db.query(models.AuditLog).filter(models.AuditLog.resource_type == "pfs", models.AuditLog.resource_id == pid))
+            self.assertNotIn("1000000", details)
+            self.assertNotIn("10100", details)
+        finally:
+            db.close()
+
     def test_everyone_with_the_grant_sees_every_profile(self):
         """Charmi, 10/01: "This only shows Neil Kadakia" - a profile is not
         the creator's; everyone let in sees them all."""

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
 // Accounting > Reporting > Profitability (Oct 15): renders the sheet, opens a
 // figure into its accounts, and an account drills into Reports.
@@ -29,6 +29,9 @@ vi.mock('./drill', () => ({ requestReportDrill: vi.fn() }));
 import ProfitabilityReport from './ProfitabilityReport';
 import { api } from '../../api';
 import { requestReportDrill } from './drill';
+import { changeExplain, changePctExplain, sideExplain, groupExplain } from './profitabilityExplain';
+import { addsUp } from './explainModel';
+import { TOTAL_CODE } from './profitabilityModel';
 
 beforeEach(() => { vi.clearAllMocks(); });
 
@@ -102,9 +105,63 @@ describe('ProfitabilityReport', () => {
     expect(api.getProfitability).toHaveBeenLastCalledWith(`${y}-01-15`, `${y}-12-31`, { locations: [], book: 'accrual', expand: false });
   });
 
+  // Neil, 12/10/2026: Change $ and % are worked out - they open how, and each side opens its accounts and lines.
+  it('opens how Change $ is worked out, down to the ledger lines of one side', async () => {
+    render(<ProfitabilityReport />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Change \$ for Sunset Plaza/ }));
+    let ex = await screen.findByTestId('acct-explain');
+    expect(within(ex).getByText('This period Net Income')).toBeTruthy();
+    expect(within(ex).getByText('Less prior year Net Income')).toBeTruthy();
+    fireEvent.click(within(ex).getByRole('button', { name: /^This period Net Income:/ }));
+    ex = await screen.findByTestId('acct-explain');
+    expect(within(ex).getByText('Less Operating Expenses')).toBeTruthy();
+    fireEvent.click(within(ex).getByRole('button', { name: /^Revenue:/ }));
+    ex = await screen.findByTestId('acct-explain');
+    fireEvent.click(within(ex).getByRole('button', { name: /^40100 Rental Income:/ }));
+    await waitFor(() => expect(api.searchAccountingLedger).toHaveBeenCalled());
+    expect(api.searchAccountingLedger.mock.calls[0][0]).toMatchObject({ account: '40100', location: '15000', from: '2026-01-01', to: '2026-12-31', book: 'accrual' });
+  });
+
+  it('opens how Change % is worked out, on an entity and on the Total', async () => {
+    render(<ProfitabilityReport />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Change % for Total/ }));
+    const ex = await screen.findByTestId('acct-explain');
+    expect(within(ex).getByTestId('acct-explain-result').textContent).toContain('(16.7%)');
+  });
+
   it('says what went wrong', async () => {
     api.getProfitability.mockRejectedValueOnce(new Error('Accounting service: down'));
     render(<ProfitabilityReport />);
     expect(await screen.findByText('Accounting service: down')).toBeTruthy();
+  });
+});
+
+describe('profitabilityExplain', () => {
+  const consistent = (o) => {
+    const noi = (o.revenue ?? 1050) - (o.opex ?? 300);
+    return { ...fig(o), noi, netIncome: noi - 100 - 150, cashFlowAfterDebt: noi - 180 };
+  };
+  const row = {
+    code: '15000', name: 'Sunset Plaza', parent: null,
+    current: { ...fig(), accounts: { revenue: [{ account: '40100', title: 'Rental Income', amount: 1000 }, { account: '40200', title: 'Fees', amount: 50 }], opex: [{ account: '60100', title: 'Repairs', amount: 300 }], interest: [{ account: '80100', title: 'Interest', amount: 100 }], da: [{ account: '85000', title: 'Depreciation', amount: 150 }] } },
+    prior: { ...consistent({ revenue: 1150 }), accounts: { revenue: [{ account: '40100', title: 'Rental Income', amount: 1150 }], opex: [{ account: '60100', title: 'Repairs', amount: 300 }], interest: [{ account: '80100', title: 'Interest', amount: 100 }], da: [{ account: '85000', title: 'Depreciation', amount: 150 }] } },
+    change: { netIncome: { amount: -100, pct: -16.67 }, noi: { amount: -100, pct: -11.76 }, revenue: { amount: -100, pct: -8.7 }, cashFlowAfterDebt: { amount: -100, pct: -14.93 } },
+  };
+  const ctx = { rows: [row], totals: { current: row.current, prior: row.prior, change: row.change }, from: '2026-01-01', to: '2026-12-31', priorFrom: '2025-01-01', priorTo: '2025-12-31', book: 'accrual', entityLabel: 'All Entities' };
+
+  it('adds up at every step, for every Compare On figure, on a row and on the Total', () => {
+    for (const r of [row, { code: TOTAL_CODE, name: 'Total' }]) {
+      for (const key of ['netIncome', 'noi', 'revenue', 'cashFlowAfterDebt']) {
+        expect(addsUp(changeExplain(r, ctx, key).sections[0])).toBe(true);
+        for (const period of ['current', 'prior']) expect(addsUp(sideExplain(r, ctx, period, key).sections[0])).toBe(true);
+      }
+      for (const period of ['current', 'prior']) for (const g of ['revenue', 'opex', 'interest', 'da']) expect(addsUp(groupExplain(r, ctx, period, g).sections[0])).toBe(true);
+    }
+    expect(changePctExplain(row, ctx, 'netIncome').result.text).toBe('(16.7%)');
+  });
+
+  it('opens the Total\'s account lines across every entity', () => {
+    const g = groupExplain({ code: TOTAL_CODE, name: 'Total' }, ctx, 'prior', 'revenue');
+    expect(g.sections[0].rows[0].open.queries[0]).toMatchObject({ account: '40100', locations: '15000', from: '2025-01-01', to: '2025-12-31' });
   });
 });

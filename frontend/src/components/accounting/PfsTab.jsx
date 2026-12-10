@@ -21,6 +21,11 @@ import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { pill } from './dashboard/Bits';
 import { dialog } from '../../ui/dialog';
 import { setInlineDirty } from '../../lib/dialogGuard';
+import { PfsFigure, usePfsExplain } from './PfsExplain';
+import {
+  conditionLineExplain, conditionTotalExplain, incomeLineExplain, incomeTotalExplain, indexRows, investGroupExplain, investTotalExplain,
+  keptNetWorthExplain, liabilitiesAndWorthExplain, lineExplain, netWorthExplain, propertyExplain, propertySideExplain, rowsExplain,
+} from './pfsExplain';
 
 // Accounting -> PFS: personal financial statements (Neil, Sep 25).
 //
@@ -327,6 +332,24 @@ export default function PfsTab({ canEdit = false }) {
     else setSending(next);
   };
   const closeSend = () => { password.current = ''; setSending(null); };
+  // 12/10/2026 (Neil: "It's critical we can drill down everything and see
+  // how these numbers are calculated"): a figure opens how it is made on the
+  // right (PfsExplain.jsx). The panel goes when the file, the date or the
+  // statement under it changes, and when the file locks.
+  const [explainOpen, explainPanel, explainClose] = usePfsExplain();
+  const rowIndex = useMemo(() => (statement ? indexRows(statement) : null), [statement]);
+  useEffect(() => { explainClose(); }, [openId, asOf, fileOpen, statement, explainClose]);
+  // A kept statement's net worth opens how it was made that day, from the
+  // statement as it was kept (its opening is on record, like Open PDF).
+  const explainKept = async (row) => {
+    setError('');
+    try {
+      const kept = await api.getPfsSavedStatement(row.id);
+      explainOpen(keptNetWorthExplain(kept));
+    } catch (e) {
+      if (isLockedError(e)) markLocked(profile.id); else setError(e?.message || 'Could not open that statement.');
+    }
+  };
   const reprint = async (row, format = 'pdf') => {
     setError('');
     try {
@@ -480,12 +503,12 @@ export default function PfsTab({ canEdit = false }) {
                   <SkeletonBlocks count={6} height={28} />
                 </div>
               )}
-              {section === 'statement' && statement && !working && <Summary statement={statement} past={past} nameOf={nameOf} onReprint={reprint} />}
+              {section === 'statement' && statement && !working && <Summary statement={statement} past={past} nameOf={nameOf} onReprint={reprint} onExplain={explainOpen} onExplainKept={explainKept} />}
               {section === 'borrower' && <Borrower profile={profile} canEdit={canEdit} onSave={saveProfile} onDirty={onFormDirty} />}
               {['asset', 'liability', 'real_estate'].includes(section) && (
                 <Lines section={section} profile={profile} categories={categories[section]} allCategories={allCategories} figures={figures} asOf={asOf} canEdit={canEdit}
                   investments={section === 'asset' ? statement?.investments || null : null} retired={section === 'liability' ? meta?.retiredCategories || [] : []}
-                  onOpenRealEstate={() => setSection('real_estate')}
+                  onOpenRealEstate={() => setSection('real_estate')} onExplain={statement ? explainOpen : null} idx={rowIndex}
                   onBulk={() => setBulk({ section })} onMove={move} onReorder={reorder}
                   onAdd={(category) => setEditing({ section, category, label: '', institution: '', accountRef: '', ownershipPct: 100, source: 'manual', ledgerEntity: '', ledgerAccounts: [], manualValue: 0, manualAsOf: asOf, details: {}, notes: '' })}
                   onEdit={(l, focus = '') => setEditing({ ...l, focus, institution: l.source === 'ledger' && !l.details?.institutionManual ? (figures.get(l.id)?.institution ?? l.institution) : l.institution })}
@@ -524,6 +547,7 @@ export default function PfsTab({ canEdit = false }) {
           rule={`A gap is a figure kept by hand that was not updated in the ${PFS_STALE_DAYS} days before the statement date (As of), or has no date. Figures read from the ledger are always current.`} />
       )}
       {showLog && <PfsAccessLog files={profiles || []} initialFileId={openId} onClose={() => setShowLog(false)} />}
+      {fileOpen && explainPanel}
       {showWorth && <PfsNetWorth canEdit={canEdit} onClose={() => setShowWorth(false)} onOpenFile={(id) => { setShowWorth(false); pickFile(id); }} />}
     </AsyncSection>
   );
@@ -674,14 +698,21 @@ function ShareMismatch({ data, onUpdate, onKeep }) {
 // year's income from the schedules when there are any. Page 1 of the PDF and
 // the first sheet of the workbook say the same. Then Investments, then the
 // statements produced.
-function Summary({ statement, past, nameOf, onReprint }) {
+function Summary({ statement, past, nameOf, onReprint, onExplain, onExplainKept }) {
   const cond = conditionOf(statement);
+  // 12/10/2026 (Neil: "drill down everything"): every figure opens how it is
+  // made (pfsExplain.js); the first page's lines name the rows they add up.
+  const idx = useMemo(() => indexRows(statement), [statement]);
+  const asOf = statement.asOf;
+  const live = !!statement.condition;
+  const fig = (value, label, build) => (onExplain && build ? <PfsFigure value={value} label={label} onOpen={() => onExplain(build)} /> : <Amount value={value} />);
+  const worth = () => (live ? netWorthExplain(statement, cond, idx) : keptNetWorthExplain(statement));
   const KIND_TEXT = { individual: 'Individual', joint: 'Joint', trust: 'Trust' };
   const rows = (list) => list.map((r) => (
     <tr key={r.key || r.label}>
       <td>{r.label}</td>
       <td className="acct-num" style={{ color: 'var(--text-secondary)' }}>{r.count ? r.ownership : ''}</td>
-      <td className="acct-num">{r.count || r.amount ? <Amount value={r.amount} /> : <span style={{ color: 'var(--text-muted)' }}>-</span>}</td>
+      <td className="acct-num">{r.count || r.amount ? fig(r.amount, r.label, r.count && r.lineIds ? () => conditionLineExplain(r, idx, asOf) : null) : <span style={{ color: 'var(--text-muted)' }}>-</span>}</td>
     </tr>
   ));
   const head = (title) => (
@@ -700,7 +731,7 @@ function Summary({ statement, past, nameOf, onReprint }) {
           </div>
           <div style={{ textAlign: 'right' }}>
             <div style={label}>Net Worth</div>
-            <div style={{ fontSize: 24, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: statement.totals.netWorth < 0 ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)' }}><Amount value={statement.totals.netWorth} /></div>
+            <div style={{ fontSize: 24, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: statement.totals.netWorth < 0 ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)' }}>{fig(statement.totals.netWorth, 'Net Worth', worth)}</div>
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 14, alignItems: 'start' }}>
@@ -708,16 +739,16 @@ function Summary({ statement, past, nameOf, onReprint }) {
             {head('Assets')}
             <tbody>
               {rows(cond.assets)}
-              <tr className="acct-grand"><td>Total Assets</td><td /><td className="acct-num"><Amount value={cond.totals.assets} /></td></tr>
+              <tr className="acct-grand"><td>Total Assets</td><td /><td className="acct-num">{fig(cond.totals.assets, 'Total Assets', live ? () => conditionTotalExplain(cond, 'assets', idx, asOf) : null)}</td></tr>
             </tbody>
           </table>
           <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
             {head('Liabilities')}
             <tbody>
               {rows(cond.liabilities)}
-              <tr className="acct-grand"><td>Total Liabilities</td><td /><td className="acct-num"><Amount value={cond.totals.liabilities} /></td></tr>
-              <tr className="acct-grand"><td>Net Worth</td><td /><td className="acct-num"><Amount value={statement.totals.netWorth} /></td></tr>
-              <tr><td style={{ color: 'var(--text-secondary)' }}>Total Liabilities and Net Worth</td><td /><td className="acct-num"><Amount value={cond.totals.liabilities + statement.totals.netWorth} /></td></tr>
+              <tr className="acct-grand"><td>Total Liabilities</td><td /><td className="acct-num">{fig(cond.totals.liabilities, 'Total Liabilities', live ? () => conditionTotalExplain(cond, 'liabilities', idx, asOf) : null)}</td></tr>
+              <tr className="acct-grand"><td>Net Worth</td><td /><td className="acct-num">{fig(statement.totals.netWorth, 'Net Worth', worth)}</td></tr>
+              <tr><td style={{ color: 'var(--text-secondary)' }}>Total Liabilities and Net Worth</td><td /><td className="acct-num">{fig(cond.totals.liabilities + statement.totals.netWorth, 'Total Liabilities and Net Worth', live ? () => liabilitiesAndWorthExplain(statement, cond, idx) : null)}</td></tr>
             </tbody>
           </table>
         </div>
@@ -728,7 +759,7 @@ function Summary({ statement, past, nameOf, onReprint }) {
               <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                 <thead><tr><th scope="col">Guarantee</th><th scope="col">Lender</th><th scope="col" className="acct-num">Ownership</th><th scope="col" className="acct-num">Amount</th></tr></thead>
                 <tbody>
-                  {cond.contingent.map((x, i) => <tr key={i}><td title={x.notes || undefined}>{x.label}</td><td>{x.institution}</td><td className="acct-num"><Figure text={pct(x.ownershipPct)} /></td><td className="acct-num"><Amount value={x.amount} /></td></tr>)}
+                  {cond.contingent.map((x, i) => <tr key={i}><td title={x.notes || undefined}>{x.label}</td><td>{x.institution}</td><td className="acct-num"><Figure text={pct(x.ownershipPct)} /></td><td className="acct-num">{fig(x.amount, x.label, x.id && idx.get(x.id) ? () => lineExplain(idx.get(x.id).row, idx.get(x.id), asOf) : null)}</td></tr>)}
                 </tbody>
               </table>
             ) : (
@@ -742,8 +773,8 @@ function Summary({ statement, past, nameOf, onReprint }) {
               <div style={label}>Annual Income {cond.income.year}</div>
               <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                 <tbody>
-                  {cond.income.lines.map((x) => <tr key={x.key}><td>{x.label}</td><td className="acct-num"><Amount value={x.amount} /></td></tr>)}
-                  <tr className="acct-grand"><td>Total Annual Income</td><td className="acct-num"><Amount value={cond.income.total} /></td></tr>
+                  {cond.income.lines.map((x) => <tr key={x.key}><td>{x.label}</td><td className="acct-num">{fig(x.amount, x.label, statement.schedules ? () => incomeLineExplain(x, statement.schedules) : null)}</td></tr>)}
+                  <tr className="acct-grand"><td>Total Annual Income</td><td className="acct-num">{fig(cond.income.total, 'Total Annual Income', statement.schedules ? () => incomeTotalExplain(cond.income, statement.schedules) : null)}</td></tr>
                 </tbody>
               </table>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>At the share owned, from each entity's ledger for the calendar year.</div>
@@ -755,22 +786,22 @@ function Summary({ statement, past, nameOf, onReprint }) {
         <section aria-label="Investments" style={{ ...card, padding: '12px 16px', display: 'grid', gap: 6 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
             <strong style={{ fontSize: 15 }}>{inv.label || 'Investments'}</strong>
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Total Investments <strong style={{ color: 'var(--text-primary)' }}><Amount value={inv.total} /></strong></span>
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Total Investments <strong style={{ color: 'var(--text-primary)' }}>{fig(inv.total, 'Total Investments', () => investTotalExplain(inv, idx, asOf))}</strong></span>
           </div>
           <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
             <tbody>
               {inv.groups.map((g) => (
                 <Fragment key={g.key}>
-                  <tr className="acct-section"><td>{g.key === 'real_estate_equity' ? 'Real Estate (Equity)' : g.label}</td><td className="acct-num"><Amount value={g.total} /></td></tr>
+                  <tr className="acct-section"><td>{g.key === 'real_estate_equity' ? 'Real Estate (Equity)' : g.label}</td><td className="acct-num">{fig(g.total, g.key === 'real_estate_equity' ? 'Real Estate (Equity)' : g.label, () => investGroupExplain(g, idx, asOf))}</td></tr>
                   {g.rows.map((r) => (
                     <tr key={r.id}>
                       <td style={{ paddingLeft: 18 }}>{r.label}{g.key === 'real_estate_equity' && r.categoryLabel ? <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--text-muted)' }}>{r.categoryLabel}</span> : null}</td>
-                      <td className="acct-num"><Amount value={g.key === 'real_estate_equity' ? r.equity : r.adjusted} /></td>
+                      <td className="acct-num">{fig(g.key === 'real_estate_equity' ? r.equity : r.adjusted, r.label, idx.get(r.id) ? (g.key === 'real_estate_equity' ? () => propertyExplain(idx.get(r.id).row, idx.get(r.id), asOf) : () => lineExplain(idx.get(r.id).row, idx.get(r.id), asOf)) : null)}</td>
                     </tr>
                   ))}
                 </Fragment>
               ))}
-              <tr className="acct-grand"><td>Total Investments</td><td className="acct-num"><Amount value={inv.total} /></td></tr>
+              <tr className="acct-grand"><td>Total Investments</td><td className="acct-num">{fig(inv.total, 'Total Investments', () => investTotalExplain(inv, idx, asOf))}</td></tr>
             </tbody>
           </table>
           {inv.note && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{inv.note}</div>}
@@ -785,7 +816,8 @@ function Summary({ statement, past, nameOf, onReprint }) {
             <tbody>
               {past.map((s) => (
                 <tr key={s.id}>
-                  <td>{formatDate(s.asOf)}</td><td>{formatDateTime(s.generatedAt)}</td><td>{nameOf(s.generatedBy)}</td><td className="acct-num"><Amount value={s.netWorth} /></td>
+                  <td>{formatDate(s.asOf)}</td><td>{formatDateTime(s.generatedAt)}</td><td>{nameOf(s.generatedBy)}</td>
+                  <td className="acct-num">{onExplainKept ? <PfsFigure value={s.netWorth} label={`Net Worth as of ${formatDate(s.asOf)}`} onOpen={() => onExplainKept(s)} /> : <Amount value={s.netWorth} />}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button type="button" className="acct-drill" onClick={() => onReprint(s, 'pdf')}>Open PDF</button>
                     <button type="button" className="acct-drill" style={{ marginLeft: 10 }} onClick={() => onReprint(s, 'xlsx')}>Open Excel</button>
@@ -1071,7 +1103,7 @@ function History({ profile, canEdit, onSave, onDirty }) {
 // drop target (Charmi: "the rows are not draggable"); Assets shows an
 // Investments group with real estate at equity; Liabilities lists lines of a
 // retired section (Contingent) read-only.
-function Lines({ section, profile, categories, allCategories = [], figures, asOf, canEdit, onAdd, onEdit, onDelete, onBulk, onMove, onReorder, investments = null, retired = [], onOpenRealEstate }) {
+function Lines({ section, profile, categories, allCategories = [], figures, asOf, canEdit, onAdd, onEdit, onDelete, onBulk, onMove, onReorder, investments = null, retired = [], onOpenRealEstate, onExplain = null, idx = null }) {
   const [moving, setMoving] = useState('');     // the line whose "Move to..." is open
   const [dragging, setDragging] = useState(null);   // { id, category } of the row being dragged
   const [over, setOver] = useState('');
@@ -1094,9 +1126,18 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
   const known = new Set(categories.map((c) => c.key));
   const retiredLines = lines.filter((l) => !known.has(l.category) && (retiredKeys.has(l.category) || section === 'liability'));
 
+  // 12/10/2026: every figure opens how it is made (pfsExplain.js), as on the Statement.
+  const fig = (value, label, build) => (onExplain && build ? <PfsFigure value={value} label={label} onOpen={() => onExplain(build)} /> : <Amount value={value} />);
   const table = (c, rows, readOnly = false) => {
     const editable = canEdit && !readOnly;
     const total = rows.reduce((s, l) => s + (real ? (figures.get(l.id)?.equity || 0) : (figures.get(l.id)?.adjusted || 0)), 0);
+    const where = (id) => idx?.get(id) || { tab: SECTION_LABEL[section], group: c.label };
+    const all = rows.every((l) => figures.get(l.id));
+    const totalBuild = !readOnly && all ? () => rowsExplain({
+      key: `tab-${section}-${c.key}`, title: `Total ${c.label}${real ? ' - Equity' : ''}`, caption: `${SECTION_LABEL[section]} - As of ${formatDate(asOf)}`,
+      rows: rows.map((l) => figures.get(l.id)), field: real ? 'equity' : 'adjusted', asOf, total,
+      idx: new Map(rows.map((l) => [l.id, { row: figures.get(l.id), ...where(l.id) }])),
+    }) : null;
     return (
       <div className="acct-lines-wrap" style={{ maxHeight: 'none' }}>
         <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
@@ -1145,8 +1186,11 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
                     <Figure text={pct(l.ownershipPct)} />
                     {l.shareFrom === 'affiliated' && <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>Affiliated</span>}
                   </td>
-                  {real ? <><td className="acct-num"><Amount value={f?.valueAdjusted} /></td><td className="acct-num"><Amount value={f?.loanAdjusted} /></td><td className="acct-num"><Amount value={f?.equity} /></td></>
-                    : <><td className="acct-num"><Amount value={f?.balance} /></td><td className="acct-num"><Amount value={f?.adjusted} /></td></>}
+                  {real ? <><td className="acct-num">{fig(f?.valueAdjusted, `${l.label} market value`, f && !readOnly ? () => propertySideExplain(f, 'value', where(l.id), asOf) : null)}</td>
+                    <td className="acct-num">{fig(f?.loanAdjusted, `${l.label} loan balance`, f && !readOnly ? () => propertySideExplain(f, 'loan', where(l.id), asOf) : null)}</td>
+                    <td className="acct-num">{fig(f?.equity, `${l.label} equity`, f && !readOnly ? () => propertyExplain(f, where(l.id), asOf) : null)}</td></>
+                    : <><td className="acct-num">{fig(f?.balance, `${l.label} balance`, f && !readOnly ? () => lineExplain(f, where(l.id), asOf) : null)}</td>
+                      <td className="acct-num">{fig(f?.adjusted, `${l.label} adjusted`, f && !readOnly ? () => lineExplain(f, where(l.id), asOf) : null)}</td></>}
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {editable && (moving === l.id ? (
                       <select autoFocus value={`${l.section}:${l.category}`} aria-label={`Move ${l.label} to`} style={{ ...control, height: 26, fontSize: 12 }}
@@ -1178,7 +1222,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
             })}
             <tr className="acct-grand">
               <td colSpan={(real ? 6 : 5) + (editable ? 1 : 0)}>Total {c.label}{real ? ' - Equity' : ''}</td>
-              <td className="acct-num"><Amount value={total} /></td><td />
+              <td className="acct-num">{fig(total, `Total ${c.label}`, totalBuild)}</td><td />
             </tr>
           </tbody>
         </table>
@@ -1207,7 +1251,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
     <section key="investments" aria-label="Investments" style={{ ...card, padding: 10, display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
         <strong style={{ fontSize: 15 }}>Investments</strong>
-        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Total Investments <strong style={{ color: 'var(--text-primary)' }}><Amount value={investTotal} /></strong></span>
+        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Total Investments <strong style={{ color: 'var(--text-primary)' }}>{fig(investTotal, 'Total Investments', investments && idx ? () => investTotalExplain(investments, idx, asOf) : null)}</strong></span>
       </div>
       {investCats.map((c) => categoryCard(c, true))}
       <div style={{ border: '1px solid var(--border-color)', borderRadius: 10, padding: 10 }}>
@@ -1223,10 +1267,12 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
                 <tr key={r.id}>
                   <td><button type="button" className="acct-drill" onClick={onOpenRealEstate}>{r.label}</button>{r.categoryLabel ? <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--text-muted)' }}>{r.categoryLabel}</span> : null}</td>
                   <td className="acct-num"><Figure text={pct(r.ownershipPct)} /></td>
-                  <td className="acct-num"><Amount value={r.valueAdjusted} /></td><td className="acct-num"><Amount value={r.loanAdjusted} /></td><td className="acct-num"><Amount value={r.equity} /></td>
+                  <td className="acct-num">{fig(r.valueAdjusted, `${r.label} market value`, idx?.get(r.id) ? () => propertySideExplain(idx.get(r.id).row, 'value', idx.get(r.id), asOf) : null)}</td>
+                  <td className="acct-num">{fig(r.loanAdjusted, `${r.label} loan balance`, idx?.get(r.id) ? () => propertySideExplain(idx.get(r.id).row, 'loan', idx.get(r.id), asOf) : null)}</td>
+                  <td className="acct-num">{fig(r.equity, `${r.label} equity`, idx?.get(r.id) ? () => propertyExplain(idx.get(r.id).row, idx.get(r.id), asOf) : null)}</td>
                 </tr>
               ))}
-              <tr className="acct-grand"><td colSpan={4}>Total Real Estate - Equity</td><td className="acct-num"><Amount value={reEquity.total} /></td></tr>
+              <tr className="acct-grand"><td colSpan={4}>Total Real Estate - Equity</td><td className="acct-num">{fig(reEquity.total, 'Total Real Estate - Equity', idx ? () => investGroupExplain(reEquity, idx, asOf) : null)}</td></tr>
             </tbody>
           </table>
         ) : <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No property on the Real Estate tab.</div>}

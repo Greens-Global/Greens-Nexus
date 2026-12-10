@@ -439,3 +439,18 @@ describe('LedgerSearch grid', () => {
     expect(onEntryClosed).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a drill that says which of its lines the figure counts (12/10/2026)', () => {
+  it('shows the drill\'s caption over the lines, and nothing when there is none', async () => {
+    const caption = 'Every line on this account in the period. No Vendor counts the ones with the Vendor column empty.';
+    const { unmount } = render(<LedgerSearch term="" entities={[]} entityName="All Entities" onClose={() => {}} onClearDrill={() => {}}
+      drill={{ account: '66000', accountName: 'Payroll', from: '2026-02-01', to: '2026-02-28', book: 'accrual', caption }} />);
+    await screen.findByText('Amazon Marketplace Pay - Mop stainless steel');
+    expect(document.querySelector('.acct-drill-caption').textContent).toBe(caption);
+    unmount();
+    render(<LedgerSearch term="" entities={[]} entityName="All Entities" onClose={() => {}} onClearDrill={() => {}}
+      drill={{ account: '66000', accountName: 'Payroll', from: '2026-02-01', to: '2026-02-28', book: 'accrual' }} />);
+    await screen.findByText('Amazon Marketplace Pay - Mop stainless steel');
+    expect(document.querySelector('.acct-drill-caption')).toBeNull();
+  });
+});

@@ -22,8 +22,10 @@ import { focusGraph, groupInvestors, pctText, withLenders } from './structureMod
 // entity that is not a deal), what it owns and who manages it. Money is the
 // books and the loans; Agreements the fees, leases, recurring expenses and
 // construction jobs. Every posted figure opens its ledger lines or its
-// statement (house rule, Charmi 10/27); Book Equity and Partner Capital are
-// worked out from other figures, so they stay plain.
+// statement (house rule, Charmi 10/27). Book Equity and Partner Capital open
+// the Balance Sheet, where they are the equity section and every line drills
+// on (Neil, 12/10/2026); Debt and each loan's balance open the loan accounts'
+// lines through the same day.
 
 const TABS = [['overview', 'Overview'], ['structure', 'Structure'], ['money', 'Money'], ['agreements', 'Agreements']];
 const STATUS_WORDS = { active: 'Active', inactive: 'Inactive', dissolved: 'Dissolved', sold: 'Sold' };
@@ -116,6 +118,19 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
   const statement = (report, from) => requestStatement({ entities: [code], from: from || books?.yearFrom || `${asOf.slice(0, 4)}-01-01`, to: asOf, report });
   const openLoans = () => onSubChange?.('loans');
   const loanRows = loans?.loans || [];
+  const loanDay = loans?.asOf || asOf;
+  const loanLines = (list, title) => {
+    const withGl = list.filter((l) => l.glCode);
+    if (!withGl.length) { openLoans(); return; }
+    const seen = new Set();
+    const queries = withGl.filter((l) => { const k = `${l.entityCode || code}|${l.glCode}`; if (seen.has(k)) return false; seen.add(k); return true; })
+      .map((l) => lineQuery({ account: l.glCode, drill: { to: loanDay }, entities: [l.entityCode || code] }));
+    const kept = list.length - withGl.length;
+    setLines({
+      title, caption: `Loan accounts through ${formatDate(loanDay)}${kept ? ` - ${kept} ${kept === 1 ? 'loan is' : 'loans are'} kept on Loans by hand and not in these lines` : ''}`,
+      queries, report: { account: withGl[0].glCode, to: loanDay, entity: withGl[0].entityCode || code },
+    });
+  };
   const debt = loanRows.reduce((s, l) => s + (Number(l.balance) || 0), 0);
   const below = loanRows.filter((l) => l.belowCovenant);
   const managed = (e.managedBy || []);
@@ -155,7 +170,8 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
       <div className="ent-line">Cash {books.cashAccounts?.length ? <Drill value={books.cash} onClick={cashLines} /> : money(books.cash)} in {books.cashAccounts?.length || 0} bank {books.cashAccounts?.length === 1 ? 'account' : 'accounts'}</div>
       <div className="ent-line">
         Assets <Drill value={books.assets} onClick={() => statement('balance-sheet')} title="Open the Balance Sheet" /> - liabilities{' '}
-        <Drill value={books.liabilities} onClick={() => statement('balance-sheet')} title="Open the Balance Sheet" /> - book equity {money(books.bookEquity)}
+        <Drill value={books.liabilities} onClick={() => statement('balance-sheet')} title="Open the Balance Sheet" /> - book equity{' '}
+        <Drill value={books.bookEquity} onClick={() => statement('balance-sheet')} title="Assets less liabilities - open the Balance Sheet" />
       </div>
       <div className="ent-line">
         Revenue this year <Drill value={books.revenueYtd} onClick={() => statement('pnl')} title="Open the Income Statement" /> - net income{' '}
@@ -167,13 +183,13 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
       </div>
       {loans && !loans.notRead && (loanRows.length ? (
         <div className="ent-line">
-          Debt <button type="button" className="ent-amt" onClick={openLoans} title="Open Loans">{money(debt)}</button> with {loanRows.length} {loanRows.length === 1 ? 'loan' : 'loans'}
+          Debt <Drill value={debt} onClick={() => loanLines(loanRows, `Debt - ${e.name}`)} title="Open the loan accounts' ledger lines" /> with {loanRows.length} {loanRows.length === 1 ? 'loan' : 'loans'}
           {loanRows.length === 1 && loanRows[0].ratePct ? ` at ${Number(loanRows[0].ratePct).toFixed(2)}%` : ''}
           {loanRows.length === 1 && loanRows[0].maturity ? `, matures ${formatDate(loanRows[0].maturity)}` : ''}
           {below.length > 0 && <span style={{ color: 'var(--danger, #dc2626)' }}> - {below.length} below {below.length === 1 ? 'its' : 'their'} DSCR covenant</span>}
         </div>
       ) : <div className="ent-line ent-muted">No open loans on Loans for this entity</div>)}
-      {Math.abs(books.partnerCapital || 0) >= 0.5 && <div className="ent-line">Partner capital on the books {money(books.partnerCapital)}</div>}
+      {Math.abs(books.partnerCapital || 0) >= 0.5 && <div className="ent-line">Partner capital on the books <Drill value={books.partnerCapital} onClick={() => statement('balance-sheet')} title="Open the Balance Sheet - the equity section" /></div>}
       <div className="ent-line ent-muted" style={{ fontSize: FS.meta }}>Accrual book, as of {formatDate(asOf)}</div>
     </div>
   );
@@ -285,7 +301,7 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
                 {loanRows.map((l) => (
                   <div key={l.id} className="ent-line">
                     <button type="button" className="ent-link" onClick={openLoans}>{l.lender || 'Lender'}{l.loanNo ? ` #${l.loanNo}` : ''}</button>{' '}
-                    {money(l.balance)}{l.ratePct ? ` at ${Number(l.ratePct).toFixed(2)}%` : ''}{l.maturity ? `, matures ${formatDate(l.maturity)}` : ''}
+                    {l.glCode ? <Drill value={l.balance} onClick={() => loanLines([l], `${l.lender || 'Loan'}${l.loanNo ? ` #${l.loanNo}` : ''} - ${e.name}`)} /> : money(l.balance)}{l.ratePct ? ` at ${Number(l.ratePct).toFixed(2)}%` : ''}{l.maturity ? `, matures ${formatDate(l.maturity)}` : ''}
                     {l.dscr !== null && l.dscr !== undefined && <span className={l.belowCovenant ? undefined : 'ent-muted'} style={l.belowCovenant ? { color: 'var(--danger, #dc2626)' } : undefined}> - DSCR {Number(l.dscr).toFixed(2)} against {Number(l.covenantMin || 0).toFixed(2)}</span>}
                     {l.internal && <span className="ent-muted"> - intercompany</span>}
                   </div>
