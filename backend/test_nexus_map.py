@@ -67,9 +67,21 @@ class FakeClient:
 def github(monkeypatch, tmp_path):
     """A token, a detail file and a GitHub that counts what it is asked."""
     asked = []
-    state = {"fail": False, "pulls": PULLS, "files": FILES}
+    # What Round 2 asks (dev against main, a note's comments) is counted apart,
+    # so the counts above stay about the open pull requests.
+    asked_more = []
+    state = {"fail": False, "pulls": PULLS, "files": FILES, "dev_head": "d3", "compare": [], "comments": {}}
 
     def fake_get(client, path, **params):
+        if path.startswith(("/branches/", "/compare/", "/issues/")):
+            asked_more.append(path)
+            if state["fail"]:
+                raise changelog_prs.GitHubError(f"GitHub {path} - HTTP 502")
+            if path.startswith("/branches/"):
+                return {"commit": {"sha": state["dev_head"]}}
+            if path.startswith("/compare/"):
+                return {"commits": state["compare"], "total_commits": len(state["compare"])}
+            return state["comments"].get(int(path.split("/")[2]), [])
         asked.append(path)
         if state["fail"]:
             raise changelog_prs.GitHubError(f"GitHub {path} - HTTP 502")
@@ -86,7 +98,7 @@ def github(monkeypatch, tmp_path):
     monkeypatch.setattr(changelog_prs, "_client", lambda: FakeClient())
     monkeypatch.setattr(changelog_prs, "_get", fake_get)
     nexus_map._reset_for_tests()
-    yield {"asked": asked, "state": state, "file": file}
+    yield {"asked": asked, "asked_more": asked_more, "state": state, "file": file}
     nexus_map._reset_for_tests()
 
 
@@ -247,3 +259,149 @@ def test_may_see_detail(monkeypatch):
     assert nexus_map.may_see_detail(EMPLOYEE, object()) is False
     assert nexus_map.may_see_detail({"email": "dev@greensglobal.com", "level": 1}, object()) is True
     assert set(asked) == {"build-mode"}
+
+
+# ── Round 2: testing on the dev site, and an update's place on the map ──────
+# (Neil, 12/09/2026, plan https://claude.ai/artifact/8VAedKnexrTivHk6dUpdcZ)
+
+def _commit(sha, parents, message, date):
+    return {"sha": sha, "parents": [{"sha": p} for p in parents], "author": {"login": "pranshuup"},
+            "commit": {"message": message, "committer": {"date": date}}}
+
+
+DEV_LINE = [
+    _commit("d1", ["m0", "f1"], "Merge pull request #12 from Greens-Global/feat/a\n\nTickets: Mine leads", "2026-12-08T10:00:00Z"),
+    _commit("f1", ["m0"], "feat: work inside the branch", "2026-12-08T09:00:00Z"),
+    _commit("d2", ["d1"], "People: probation dates (#13)", "2026-12-08T12:00:00Z"),
+    _commit("d3", ["d2", "f2"], "Merge pull request #14 from Greens-Global/feat/b\n\nA third change", "2026-12-09T10:00:00Z"),
+    _commit("f2", ["d2"], "feat: more", "2026-12-09T09:00:00Z"),
+]
+
+
+def test_testing_lists_what_is_on_dev_and_not_in_production_newest_first(github):
+    github["state"]["compare"] = DEV_LINE
+    github["state"]["files"] = {**FILES, 14: [{"filename": "backend/ticket_sla.py"}]}
+    out = nexus_map.open_pulls()
+    rows = out["testing"]
+    assert [r["number"] for r in rows] == [14, 13, 12]
+    assert [r["title"] for r in rows] == ["A third change", "People: probation dates", "Tickets: Mine leads"]
+    assert rows[0]["modules"] == [{"key": "tickets", "files": 1}]
+    assert rows[0]["url"].endswith("/pull/14") and rows[0]["mergedAt"] == "2026-12-09T10:00:00Z"
+    # A commit inside a branch is not a change of its own.
+    assert "f1" not in json.dumps(rows)
+    assert github["asked_more"][:2] == ["/branches/dev", "/compare/main...d3"]
+
+
+def test_a_merged_pull_requests_files_are_asked_for_once(github):
+    github["state"]["compare"] = DEV_LINE
+    github["state"]["files"] = {**FILES, 14: []}
+    nexus_map.open_pulls()
+    before = list(github["asked"])
+    nexus_map._state["at"] = 0.0
+    nexus_map.open_pulls()
+    # The open list again, and its unchanged commits' files are not; nor are the merged ones'.
+    assert github["asked"][len(before):] == ["/pulls"]
+
+
+def test_testing_that_github_will_not_say_is_left_out_not_an_error(github, monkeypatch):
+    def broken(client, table):
+        raise changelog_prs.GitHubError("GitHub /compare - HTTP 404")
+    monkeypatch.setattr(nexus_map, "_read_testing", broken)
+    out = nexus_map.open_pulls()
+    assert "testing" not in out and out["enabled"] is True and len(out["pulls"]) == 2
+
+
+NOTE_BODY = ("<!-- nexus-map-note -->\n### Nexus Map\n\nThis pull request touches **Tickets**.\n\n"
+             '<!-- nexus-map-data {"v":1,"touched":[{"key":"tickets","files":2}],'
+             '"changes":["Tickets now works with Tasks.","A --\\u003e B is new on the map."]} -->\n')
+
+
+def test_note_data_reads_the_line_ci_writes():
+    data = nexus_map._note_data(NOTE_BODY)
+    assert data["changes"] == ["Tickets now works with Tasks.", "A --> B is new on the map."]
+    assert nexus_map._note_data("no data here") is None
+    assert nexus_map._note_data("<!-- nexus-map-data {broken -->") is None
+
+
+def test_stamp_names_the_modules_and_the_map_changes(github):
+    github["state"]["comments"] = {12: [{"body": "Looks good"}, {"body": NOTE_BODY}]}
+    files = [f["filename"] for f in FILES[12]]
+    out = nexus_map.stamp({"title": "x", "origin": "pr"}, {"kind": "pr", "number": 12, "files": files})
+    assert out["title"] == "x"
+    assert out["mapModules"][0] == {"key": "tickets", "files": 3}
+    assert out["mapChanges"] == ["Tickets now works with Tasks.", "A --> B is new on the map."]
+
+
+def test_stamp_is_quiet_without_the_detail_file_or_a_note(github):
+    github["file"].unlink()
+    nexus_map._reset_for_tests()
+    out = nexus_map.stamp({"title": "x"}, {"kind": "commit", "files": ["backend/ticket_sla.py"]})
+    assert out == {"title": "x"}
+    # A GitHub that fails is no note.
+    github["state"]["fail"] = True
+    assert nexus_map.map_changes_of(12) is None
+
+
+def test_a_follow_from_the_map_matches_every_update_that_touched_the_module():
+    import changelog_reach
+
+    class Sub:
+        modules = ["map:tickets"]
+        categories = []
+    assert changelog_reach._matches(Sub, {"module": "Tasks", "mapModules": [{"key": "tickets", "files": 2}]})
+    assert not changelog_reach._matches(Sub, {"module": "Tickets"})
+    assert not changelog_reach._matches(Sub, {"module": "Tasks", "mapModules": [{"key": "tasks", "files": 1}]})
+
+
+class _Row:
+    def __init__(self, payload, created_at="2026-12-08T10:00:00Z"):
+        self.payload, self.created_at = payload, created_at
+
+
+class _FakeDb:
+    def __init__(self, rows):
+        self.rows, self.commits = rows, 0
+
+    def query(self, _model):
+        db = self
+
+        class Q:
+            def all(self):
+                return db.rows
+        return Q()
+
+    def commit(self):
+        self.commits += 1
+
+
+def test_backfill_stamps_recent_updates_from_pull_requests_a_few_a_run(github, monkeypatch):
+    from datetime import datetime, timezone
+    import models
+    monkeypatch.setattr(nexus_map, "BACKFILL_PER_RUN", 2)
+    rows = [
+        _Row({"origin": "pr", "prNumber": 12, "releasedAt": "2026-12-08T10:00:00Z"}),
+        _Row({"origin": "pr", "prNumber": 13, "releasedAt": "2026-12-07T10:00:00Z"}),
+        _Row({"origin": "pr", "prNumber": 12, "releasedAt": "2026-12-06T10:00:00Z"}),               # over the cap
+        _Row({"origin": "pr", "prNumber": 12, "releasedAt": "2026-01-01T10:00:00Z"}),               # too old
+        _Row({"origin": "manual", "releasedAt": "2026-12-08T10:00:00Z"}),                           # not from a PR
+        _Row({"origin": "pr", "prNumber": 12, "mapModules": [], "releasedAt": "2026-12-08T10:00:00Z"}),  # done before
+    ]
+    db = _FakeDb(rows)
+    now = datetime(2026, 12, 9, 20, tzinfo=timezone.utc)
+    assert nexus_map.backfill_updates(db, models, now=now) == 2
+    assert rows[0].payload["mapModules"][0] == {"key": "tickets", "files": 3}
+    # Asked once even when nothing is named: it says so with [].
+    assert rows[1].payload["mapModules"] == []
+    assert "mapModules" not in rows[2].payload and "mapModules" not in rows[3].payload and "mapModules" not in rows[4].payload
+    assert db.commits == 1
+    # The next run takes the next one.
+    assert nexus_map.backfill_updates(db, models, now=now) == 1
+    assert rows[2].payload["mapModules"]
+
+
+def test_backfill_does_nothing_without_a_token(github, monkeypatch):
+    import models
+    monkeypatch.setattr(changelog_prs, "_token", lambda: "")
+    db = _FakeDb([_Row({"origin": "pr", "prNumber": 12, "releasedAt": "2026-12-08T10:00:00Z"})])
+    assert nexus_map.backfill_updates(db, models) == 0
+    assert github["asked"] == [] and db.commits == 0

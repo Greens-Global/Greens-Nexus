@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { readNexusMap } from '../../scripts/nexus-map/read.mjs';
 import { homesOf } from '../../scripts/nexus-map/homes.mjs';
-import { NOTE_MARK, TIE_FLOOR, weightOf, namesFrom, previewHost, mapChanges, writeNote } from '../../scripts/nexus-map/note.mjs';
+import { NOTE_MARK, DATA_MARK, TIE_FLOOR, weightOf, namesFrom, previewHost, mapChanges, writeNote } from '../../scripts/nexus-map/note.mjs';
 import { weightOf as screenWeightOf } from './model';
 import { MAP } from './mapFixture';
 
@@ -98,6 +98,24 @@ describe('the note', () => {
     after.modules.tickets.routes += 3;
     const { body } = writeNote({ before: real, after, homes, names, changed: ['backend/routers/tickets.py'] });
     expect(body).toContain('What changes on the map:\n\n- Tickets: 3 routes more.\n');
+  });
+  it('ends with the same, as data What\'s New reads back when it publishes the update', () => {
+    const after = copy(real);
+    after.modules.tickets.routes += 3;
+    const { body } = writeNote({ before: real, after, homes, names, changed: ['backend/routers/tickets.py'] });
+    const line = body.trim().split('\n').pop();
+    expect(line.startsWith(DATA_MARK)).toBe(true);
+    expect(line.endsWith(' -->')).toBe(true);
+    const data = JSON.parse(line.slice(DATA_MARK.length, -4));
+    expect(data).toEqual({ v: 1, touched: [{ key: 'tickets', files: 1 }], changes: ['Tickets: 3 routes more.'] });
+    // A word can never close the comment early.
+    const odder = copy(real);
+    odder.modules.zz = { files: 1, lines: 10, routes: 0, records: 0, jobs: [] };
+    const odd = writeNote({ before: real, after: odder, homes, names: new Map([['zz', 'A --> B']]), changed: ['backend/routers/tickets.py'] });
+    expect(odd.changes).toContain('A --> B is new on the map.');
+    const last = odd.body.trim().split('\n').pop();
+    expect(last.indexOf('-->')).toBe(last.length - 3);
+    expect(JSON.parse(last.slice(DATA_MARK.length, -4)).changes).toContain('A --> B is new on the map.');
   });
   it('says so when a pull request changes no screen and no server file', () => {
     const { body } = writeNote({ before: real, after: real, homes, names, changed: ['docs/Offline.md', '.github/workflows/ci.yml'], branch: 'docs/x' });

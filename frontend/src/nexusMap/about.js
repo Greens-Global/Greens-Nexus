@@ -73,3 +73,46 @@ export const SYSTEM_ICONS = {
   github: GitBranch, claude: Bot,
 };
 export const SYSTEM_ICON = Plug;
+
+// What each module KEEPS, in a few plain words - what another module gets
+// when it gets something from it ("Tickets gets people from People"). Round
+// 2 (Neil, 12/09/2026, plan https://claude.ai/artifact/8VAedKnexrTivHk6dUpdcZ).
+// Like ABOUT, reader.test.js fails a module on the map that has none.
+export const KEEPS = {
+  dashboard: 'notes, links and approvals',
+  myhr: 'punches, Time Sheets and time off',
+  shifts: 'shifts and schedules',
+  tasks: 'tasks and projects',
+  tickets: 'tickets',
+  documents: 'documents and signed papers',
+  it: 'network devices',
+  ops: 'construction jobs',
+  operations: 'facilities, units and tenants',
+  inventory: 'items and checkouts',
+  'property-asset': 'properties and equipment',
+  accounting: 'the books',
+  'investor-relations': 'deals and investors',
+  underwriting: 'deals under review',
+  hr: 'people',
+  marketing: 'listings and leads',
+  support: 'guides and courses',
+  workflows: 'automation rules',
+  'admin-console': 'settings, companies and roles',
+  'whats-new': 'updates',
+};
+
+// One sentence for each word on the Map that someone who has never seen code
+// may not know. Shown on hover or tap wherever the word is underlined.
+export const GLOSSARY = {
+  module: 'A part of Nexus with its own place in the left menu, such as Tickets or People.',
+  page: 'A tab or screen inside a module.',
+  connection: 'Two modules that work together: one gets something from the other, such as people or tasks.',
+  'outside system': 'A product made by another company that Nexus talks to, such as Microsoft 365 or Sage Intacct.',
+  'under every module': 'What every module stands on: the server, the database, file storage and the work Nexus does by itself.',
+  'being built': 'A change someone is working on right now. It is not in Nexus yet.',
+  testing: 'A finished change that is on the dev site, a copy of Nexus the team tries out first. It is not in production yet.',
+  'dev site': 'A copy of Nexus where changes are tried out before everyone gets them.',
+  live: 'In production: the Nexus everyone uses.',
+  production: 'The Nexus everyone uses every day.',
+  'pull request': 'One change being built, on GitHub, where the code is kept. It is reviewed, then merged.',
+};

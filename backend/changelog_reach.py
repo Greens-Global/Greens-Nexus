@@ -171,7 +171,10 @@ def _bell(db, email: str, ref: str, title: str, body: str, entry_id: str = "") -
 def _matches(sub, p: dict) -> bool:
     mods = {str(m).lower() for m in (sub.modules or [])}
     cats = {str(c).lower() for c in (sub.categories or [])}
-    return ((p.get("module") or "").lower() in mods) or ((p.get("type") or "").lower() in cats)
+    # Followed from the Nexus Map (Round 2, Neil 12/09/2026): "map:<key>" =
+    # every update that touched that module (`mapModules`, nexus_map.stamp).
+    touched = {f"map:{str(m.get('key') if isinstance(m, dict) else m).lower()}" for m in (p.get("mapModules") or [])}
+    return ((p.get("module") or "").lower() in mods) or ((p.get("type") or "").lower() in cats) or bool(touched & mods)
 
 
 def on_released(db, entries: list) -> int:
