@@ -21,6 +21,8 @@ import { fmtMDY, mEnd, mShort, mStart, monthLong, parts, seasonal, shiftKey } fr
 //   { kind: 'explain', build }  another explanation, built when opened
 //   { kind: 'go', sub, label }  the screen the figure is kept on (Financing >
 //       Loans, Investments, Trackers > Budgets)
+//   { kind: 'run', run, label }  open another screen with the figure picked
+//       (`run` is called after the panel closes - an Income Statement on Reports)
 // Amounts carry the Cash Plan's own signs: money in positive, money out
 // negative.
 //

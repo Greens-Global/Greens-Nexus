@@ -68,6 +68,8 @@ function ExplainView({ view, prev, ctx, onPush, onBack, onClose }) {
     if (!o) return;
     if (o.kind === 'explain') { const ex = o.build(); if (ex) onPush({ kind: 'explain', ex }); return; }
     if (o.kind === 'go') { onClose(); nav(o.sub); return; }
+    // `run`: open another screen with the figure picked (an Income Statement on Reports, a report's lines).
+    if (o.kind === 'run') { onClose(); o.run(); return; }
     if (o.kind === 'lines') onPush(o);
   };
   if (view.kind === 'lines') {
@@ -102,7 +104,7 @@ function Explanation({ ex, ctx, act, nav, backLink, onBack, onClose }) {
     if (r.amount == null) return <span style={{ color: 'var(--text-muted)' }}>-</span>;
     const words = fmt(r.amount);
     if (!r.open || !canGo(r.open)) return <span>{words}</span>;
-    const hint = r.open.kind === 'lines' ? 'See the ledger lines behind this amount' : r.open.kind === 'go' ? `Open ${r.open.label}` : 'See how this is worked out';
+    const hint = r.open.kind === 'lines' ? 'See the ledger lines behind this amount' : r.open.kind === 'go' || r.open.kind === 'run' ? `Open ${r.open.label}` : 'See how this is worked out';
     return <button type="button" className="acct-drill" title={hint} aria-label={`${r.label}: ${words}. ${hint}`} onClick={() => act(r.open)}>{words}</button>;
   };
   return (
