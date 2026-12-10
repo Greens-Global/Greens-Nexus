@@ -43,7 +43,7 @@ describe('Accounting view', () => {
   // 11/11/2026 (Neil approved picture 2): two levels with every name spelled
   // out, a Trackers menu for the working tools, and the catalogue keeps
   // listing what moved out of Reports. Keys never change.
-  it('draws Reports two levels deep, adds Trackers, and keeps the moved tools in All Reports', async () => {
+  it('draws Reports two levels deep (the Income Statement three), adds Trackers, and keeps the moved tools in All Reports', async () => {
     apiMock.getMyAccountingAccess.mockResolvedValue({ limited: false });
     render(<Accounting activeSub="reports" onSubChange={() => {}} />);
     expect(await screen.findByTestId('report-center')).toBeTruthy();
@@ -52,10 +52,15 @@ describe('Accounting view', () => {
     const byKey = Object.fromEntries(center.groups.map((g) => [g.key, g]));
     expect(center.groups.map((g) => g.key)).toEqual(['grp-center', 'grp-financial', 'grp-banking', 'grp-budget', 'grp-audit', 'grp-payroll', 'grp-tax', 'trackers']);
     expect(keys(byKey['grp-center'])).toEqual(['reports', 'report-builder', 'packages']);
-    // No flyout inside a flyout.
-    center.groups.forEach((g) => g.items.forEach((i) => expect(i.items).toBeUndefined()));
+    // One flyout inside a flyout, and only one: the Income Statement's views
+    // (Neil, 12/10/2026 - "it's all related to the income statement").
+    const nested = center.groups.flatMap((g) => g.items.filter((i) => i.items).map((i) => i.key));
+    expect(nested).toEqual(['grp-income']);
     expect(byKey['grp-financial'].label).toBe('Financial Statements');
-    expect(byKey['grp-financial'].items.find((i) => i.key === 'rpt-pnl-t12').label).toBe('Income Statement - Last 12 Months');
+    expect(keys(byKey['grp-financial']).slice(0, 3)).toEqual(['grp-income', 'rpt-balance-sheet', 'rpt-trial-balance']);
+    const income = byKey['grp-financial'].items.find((i) => i.key === 'grp-income');
+    expect(keys(income)).toEqual(['rpt-pnl', 'rpt-pnl-t12', 'rpt-pnl-ytd-py', 'rpt-pnl-mom', 'rpt-pnl-customer', 'rpt-pnl-job', 'rpt-pnl-department']);
+    expect(income.items.find((i) => i.key === 'rpt-pnl-t12')).toMatchObject({ label: 'Last 12 Months', pageLabel: 'Income Statement - Last 12 Months' });
     expect(keys(byKey['grp-banking'])).toEqual(['rpt-general-ledger', 'rpt-vendor-spend', 'rpt-bank-activity', 'rpt-card-activity', 'manual-je']);
     expect(keys(byKey['grp-audit'])).toEqual(['rpt-flux', 'profitability']);
     expect(byKey.trackers.items.map((i) => [i.key, i.label])).toEqual([

@@ -87,6 +87,8 @@ describe('PageTrail', () => {
 
   it('finds a tab label inside a dropdown', () => {
     expect(tabLabelOf([{ key: 'a', label: 'Overview' }, { key: 'g', label: 'Revenue', items: [{ key: 'r1', label: 'Rent Roll' }] }], 'r1')).toBe('Rent Roll');
+    // A short flyout name is named in full (Accounting's Income Statement views, 12/10/2026).
+    expect(tabLabelOf([{ key: 'g', label: 'Income Statement', items: [{ key: 't', label: 'Last 12 Months', pageLabel: 'Income Statement - Last 12 Months' }] }], 't')).toBe('Income Statement - Last 12 Months');
   });
 });
 
