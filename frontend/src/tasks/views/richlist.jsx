@@ -476,7 +476,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         due: (
         <div className="rl-cell" style={{ ...editCell, gap: 4, justifyContent: 'center' }} onClick={(e) => e.stopPropagation()}>
           {/* Repeat rides in the calendar, as on the task itself (Oct 14 2026). */}
-          <DateField value={t.dueOn || ''} onChange={(v) => store.updateTask(t.id, { dueOn: v })} noPast color={onTint(dueColor(t.dueOn, t.completed), rc)} title="Due Date" compact relative style={{ fontSize: 12, fontWeight: t.dueOn && t.dueOn <= todayISO() && !t.completed ? 600 : 400 }}
+          <DateField value={t.dueOn || ''} onChange={(v) => store.updateTask(t.id, { dueOn: v })} noPast quick color={onTint(dueColor(t.dueOn, t.completed), rc)} title="Due Date" compact relative style={{ fontSize: 12, fontWeight: t.dueOn && t.dueOn <= todayISO() && !t.completed ? 600 : 400 }}
             repeat={repeatOption({
               value: t.recurrence, seedDate: t.dueOn, subtask: !!t.parentTaskId,
               mainRule: t.parentTaskId ? store.taskById?.[t.parentTaskId]?.recurrence || null : null,
@@ -979,7 +979,7 @@ function TimelineCell({ t, color, onChange }) {
                 style={{ ...inputStyle, display: 'flex', marginTop: 3, fontSize: 13, padding: '5px 8px', fontWeight: 400 }} />
             </div>
             <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>DUE
-              <DateField value={t.dueOn || ''} noPast onChange={(v) => { if (!v || v >= localTodayISO()) onChange({ dueOn: v || '' }); }} title="Due Date"
+              <DateField value={t.dueOn || ''} noPast quick onChange={(v) => { if (!v || v >= localTodayISO()) onChange({ dueOn: v || '' }); }} title="Due Date"
                 style={{ ...inputStyle, display: 'flex', marginTop: 3, fontSize: 13, padding: '5px 8px', fontWeight: 400 }} />
             </div>
           </div>

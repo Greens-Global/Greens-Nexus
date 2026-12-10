@@ -1573,3 +1573,14 @@ export function waitingOnOthers(tasks, me, today = todayISO()) {
     || (a.task.dueOn || '9999').localeCompare(b.task.dueOn || '9999')
     || (a.task.title || '').localeCompare(b.task.title || ''));
 }
+
+// The calendar's quick picks: Today, Tomorrow, Next Monday (left out when it
+// is tomorrow or a week away), Next Week (a week from today).
+export function quickDays(today0) {
+  const at = (n) => { const d = new Date(today0); d.setDate(d.getDate() + n); return d; };
+  const toMonday = ((8 - today0.getDay()) % 7) || 7;
+  const out = [{ label: 'Today', day: at(0) }, { label: 'Tomorrow', day: at(1) }];
+  if (toMonday > 1 && toMonday < 7) out.push({ label: 'Next Monday', day: at(toMonday) });
+  out.push({ label: 'Next Week', day: at(7) });
+  return out;
+}

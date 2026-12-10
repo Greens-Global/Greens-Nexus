@@ -649,7 +649,7 @@ export default function HomeView({ onNavigate, actions }) {
             {/* DateField, never a native date box (it follows the computer's
                 region). A picked date puts the cursor back in the title, so
                 Enter saves. */}
-            <DateField compact noPast value={newDue || ''} title="Set Due Date" color={newDue ? dueColor(newDue, false) : undefined}
+            <DateField compact noPast quick value={newDue || ''} title="Set Due Date" color={newDue ? dueColor(newDue, false) : undefined}
               onChange={(v) => { setNewDue(notPast(v) || null); setTimeout(() => titleRef.current?.focus(), 0); }} />
             <button onMouseDown={(e) => { e.preventDefault(); commitCreate(true); }} style={{ ...btn('ghost'), padding: 4, color: NX.faint }} title="Details" aria-label="Details"><ChevronRight size={16} /></button>
             {/* Inside the row, so a chip's X is not a click-away. */}

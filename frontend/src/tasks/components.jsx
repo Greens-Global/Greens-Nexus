@@ -9,7 +9,7 @@ import { X, Check, ChevronDown, ChevronLeft, ChevronRight, Plus,
   LayoutGrid, List, FileText, Sheet, AudioLines, PenTool } from 'lucide-react';
 import { api } from '../api';
 import { NX, FONT, colorForKey, initialsOf, btn, STATUS_META, input as inputStyle } from './theme';
-import { fmtDate, dueWords, teamInProject, teamProjectIds, isAudioAttachment } from './lib';
+import { fmtDate, dueWords, quickDays, teamInProject, teamProjectIds, isAudioAttachment } from './lib';
 import { rootZoom } from '../lib/utils';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { matchPeople } from '../lib/peopleSearch';
@@ -423,7 +423,7 @@ const sameYMD = (a, b) => !!a && !!b && a.getFullYear() === b.getFullYear() && a
 // On a day the arrows move by day and by week, Page Up / Page Down by month,
 // Enter or Space picks; Tab stays inside the calendar; Escape closes it and
 // hands focus back to the date box. A mouse or a finger never moves focus.
-function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min = '', max = '', repeat = null, monthOnly = false, autoFocus = false }) {
+function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min = '', max = '', repeat = null, monthOnly = false, autoFocus = false, quick = false }) {
   const selected = value ? isoToDate(value) : null;
   const today = new Date();
   const today0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -513,7 +513,8 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
   const rove = focusDay || clampDay(selected || today0);
   const tabDay = days.find((d) => sameYMD(d, rove)) || days.find((d) => d.getMonth() === cursor.getMonth() && !beforeMin(d) && !afterMax(d)) || null;
 
-  const W = 300, H = 372;
+  const showQuick = quick && !monthOnly;
+  const W = 300, H = showQuick ? 392 : 372;
   // anchorRect / innerWidth are in the OUTER space, W and H are CSS lengths in
   // the INNER one - see rootZoom. Scale up to compare, divide the result back.
   const z = rootZoom();
@@ -591,6 +592,16 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
         </div>
       </div>
 
+      {zoom === 'days' && showQuick && (
+        // Quick picks (Tasks Round 4, 12/10/2026): the dates people pick most,
+        // one click each - only the ones inside min / max are offered.
+        <div style={{ display: 'flex', justifyContent: 'space-between', margin: '-4px 0 6px', paddingBottom: 6, borderBottom: `1px solid ${NX.border2}` }}>
+          {quickDays(today0).filter((q) => !beforeMin(q.day) && !afterMax(q.day)).map((q) => (
+            <button key={q.label} type="button" onClick={(e) => { onChange(dateToISO(q.day)); done(e); }}
+              title={fmtDate(dateToISO(q.day))} style={{ ...linkBtn, padding: '4px 3px', fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', color: sameYMD(q.day, selected) ? NX.ink : NX.blueInk }}>{q.label}</button>
+          ))}
+        </div>
+      )}
       {zoom === 'days' && (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', marginBottom: 4 }}>
@@ -667,7 +678,7 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
         )}
         {monthOnly ? (
           <button onClick={(e) => { onChange(dateToISO(today).slice(0, 7)); done(e); }} style={linkBtn}>This Month</button>
-        ) : !beforeMin(today0) && !afterMax(today0) ? (
+        ) : !showQuick && !beforeMin(today0) && !afterMax(today0) ? (
           // Offered only when today can be picked: inside `min` AND `max`
           // (it used to check `min` alone, so Today went past the last day allowed).
           <button onClick={(e) => { onChange(dateToISO(today)); done(e); }} style={linkBtn}>Today</button>
@@ -691,7 +702,7 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
 // displays as it is; it just cannot be moved to another past day.
 // `repeat`: { on, label, render({ back, close }) } adds a Repeat button to the
 // calendar's footer that opens the caller's repeat controls in its place.
-export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false }) {
+export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false }) {
   // `min` (YYYY-MM-DD, Items return dates 11/02/2026): the earliest pickable day; noPast is today.
   const min = minDate && (!noPast || minDate > localTodayISO()) ? minDate : noPast ? localTodayISO() : '';
   const [open, setOpen] = useState(false);
@@ -727,7 +738,7 @@ export function DateField({ value, onChange, placeholder = '-', color, style, ti
             padding: 0, cursor: disabled ? 'default' : 'pointer', flexShrink: 0,
           }}
         ><CalendarDays size={13} strokeWidth={2} /></button>
-        {open && rect && <CalendarPopover value={value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} autoFocus={keyed} />}
+        {open && rect && <CalendarPopover value={value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} autoFocus={keyed} quick={quick} />}
       </span>
     );
   }
@@ -750,7 +761,7 @@ export function DateField({ value, onChange, placeholder = '-', color, style, ti
             to the label's first button, which closed it again - a flicker. */}
         {!(compact && value) && <CalendarDays size={15} strokeWidth={2} color={NX.faint} style={{ flexShrink: 0 }} aria-hidden="true" />}
       </button>
-      {open && rect && <CalendarPopover value={monthOnly && value ? `${value}-01` : value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} monthOnly={monthOnly} autoFocus={keyed} />}
+      {open && rect && <CalendarPopover value={monthOnly && value ? `${value}-01` : value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} monthOnly={monthOnly} autoFocus={keyed} quick={quick} />}
     </span>
   );
 }

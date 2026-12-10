@@ -89,7 +89,7 @@ export default function BulkDatesPanel({ ids, tasks, store, onDone }) {
         </>
       )}
       {(op === 'set_due' || op === 'set_start') && (
-        <DateField value={on} onChange={(v) => setOn(v || '')} title={op === 'set_due' ? 'Due Date' : 'Start Date'}
+        <DateField value={on} onChange={(v) => setOn(v || '')} title={op === 'set_due' ? 'Due Date' : 'Start Date'} quick={op === 'set_due'}
           placeholder="Pick a date" style={{ ...inputStyle, padding: '6px 9px', fontSize: 13 }} />
       )}
       {op === 'clear_due' && <div style={hint}>Removes the due date from the selected tasks.</div>}
