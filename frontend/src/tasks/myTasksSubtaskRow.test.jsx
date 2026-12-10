@@ -70,10 +70,10 @@ describe('My Tasks Select All', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select All' }));
     expect(screen.getByText('2 selected')).toBeInTheDocument();
     // Folding a group that holds picked rows takes them out of the batch.
-    fireEvent.click(screen.getByRole('button', { name: /Recently Assigned/ }));
+    fireEvent.click(screen.getByRole('button', { name: /No Due Date/ }));
     expect(screen.queryByText(/ selected$/)).toBeNull();
     // The folds are kept per person: open them again for the tests below.
-    fireEvent.click(screen.getByRole('button', { name: /Recently Assigned/ }));
+    fireEvent.click(screen.getByRole('button', { name: /No Due Date/ }));
     fireEvent.click(screen.getByRole('button', { name: /Do Later/ }));
     expect(screen.getByText('Charlie')).toBeInTheDocument();
   });

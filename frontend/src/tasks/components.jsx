@@ -9,7 +9,7 @@ import { X, Check, ChevronDown, ChevronLeft, ChevronRight, Plus,
   LayoutGrid, List, FileText, Sheet, AudioLines, PenTool } from 'lucide-react';
 import { api } from '../api';
 import { NX, FONT, colorForKey, initialsOf, btn, STATUS_META, input as inputStyle } from './theme';
-import { fmtDate, teamInProject, teamProjectIds, isAudioAttachment } from './lib';
+import { fmtDate, dueWords, teamInProject, teamProjectIds, isAudioAttachment } from './lib';
 import { rootZoom } from '../lib/utils';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { matchPeople } from '../lib/peopleSearch';
@@ -691,7 +691,7 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
 // displays as it is; it just cannot be moved to another past day.
 // `repeat`: { on, label, render({ back, close }) } adds a Repeat button to the
 // calendar's footer that opens the caller's repeat controls in its place.
-export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false }) {
+export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false }) {
   // `min` (YYYY-MM-DD, Items return dates 11/02/2026): the earliest pickable day; noPast is today.
   const min = minDate && (!noPast || minDate > localTodayISO()) ? minDate : noPast ? localTodayISO() : '';
   const [open, setOpen] = useState(false);
@@ -744,7 +744,7 @@ export function DateField({ value, onChange, placeholder = '-', color, style, ti
           color: color || (value ? NX.ink : NX.faint),
         }}
       >
-        <span>{value ? (monthOnly ? `${CAL_MONTHS[Number(value.slice(5, 7)) - 1]} ${value.slice(0, 4)}` : fmtDate(value)) : placeholder}</span>
+        <span>{value ? (monthOnly ? `${CAL_MONTHS[Number(value.slice(5, 7)) - 1]} ${value.slice(0, 4)}` : relative ? dueWords(value) : fmtDate(value)) : placeholder}</span>
         {/* The icon is part of the button (11/13/2026): beside it, inside a <label>,
             a click on it opened the calendar and the label passed the click on
             to the label's first button, which closed it again - a flicker. */}

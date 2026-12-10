@@ -875,10 +875,10 @@ export function groupAddDefaults(group, key, g = null) {
   if (cfId) return key && key !== '-' ? { customFieldValues: { [cfId]: key } } : {};
   if (group === 'date') {
     const today = todayISO();
-    if (key === 'today') return { dueOn: today };
+    if (key === 'today' || key === 'overdue') return { dueOn: today };
     if (key === 'week') return { dueOn: addDays(today, 7) };
     if (key === 'later') return { dueOn: addDays(today, 14) };
-    return {}; // "Recently Assigned" → no due date
+    return {}; // "No Due Date" stays undated
   }
   if (group === 'status') return { status: key };
   // A label group (Oct 22 2026): the new task carries that label, as the
@@ -911,10 +911,16 @@ export function groupTasks(list, group, ctx = {}) {
   if (group === 'date') {
     const today = todayISO();
     const weekEnd = addDays(today, 7);
+    // Named for what is in them (12/10/2026): 'recent' only ever held the
+    // tasks with no due date (My Day's Recently Assigned is a different
+    // thing), overdue work no longer hides inside Do Today, and the 'week'
+    // bucket is the next seven days, not next week. The keys stay, so a
+    // collapsed group stays collapsed.
     const out = [
-      { key: 'recent', label: 'Recently Assigned', tasks: [] },
+      { key: 'recent', label: 'No Due Date', tasks: [] },
+      { key: 'overdue', label: 'Overdue', tasks: [], tone: 'late' },
       { key: 'today', label: 'Do Today', tasks: [] },
-      { key: 'week', label: 'Do Next Week', tasks: [] },
+      { key: 'week', label: 'Do in the Next 7 Days', tasks: [] },
       { key: 'later', label: 'Do Later', tasks: [] },
     ];
     // From Cubby (Sagar, 12/09/2026): on My Tasks (`ctx.cubbySection`) the
@@ -925,10 +931,12 @@ export function groupTasks(list, group, ctx = {}) {
     const by = Object.fromEntries(out.map((b) => [b.key, b]));
     for (const t of list) {
       if (ctx.cubbySection && t.cubbyTaskId) { cubby.tasks.push(t); continue; }
-      const k = !t.dueOn ? 'recent' : t.dueOn <= today ? 'today' : t.dueOn <= weekEnd ? 'week' : 'later';
+      const k = !t.dueOn ? 'recent' : (t.dueOn < today && !t.completed) ? 'overdue' : t.dueOn <= today ? 'today' : t.dueOn <= weekEnd ? 'week' : 'later';
       by[k].tasks.push(t);
     }
-    return cubby.tasks.length ? [...out, cubby] : out;
+    // Overdue shows only when there is some - nothing can be dropped into it.
+    const shown = out.filter((b) => b.key !== 'overdue' || b.tasks.length);
+    return cubby.tasks.length ? [...shown, cubby] : shown;
   }
   // Custom: the person's own sections (Oct 13 2026 - "make my own categories
   // and name them", e.g. annual vs. general recurring tasks). ctx.sections is
@@ -1275,6 +1283,17 @@ export function notAttachedText(failed, verb = 'created') {
 // delegate to the canonical US formatter (lib/datetime) so the whole app agrees.
 
 /** mm/dd/yyyy - e.g. 07/15/2026. Returns '' for empty, the raw value if unparseable. */
+/** A due date as a person reads it on a list (12/10/2026): "Today",
+ *  "Tomorrow", otherwise the US date. Words, never a pill (Neil, 11/17/2026:
+ *  "Due Today" in a pill is the look he retired). */
+export function dueWords(iso) {
+  if (!iso) return '';
+  const t = todayISO();
+  if (iso === t) return 'Today';
+  if (iso === addDays(t, 1)) return 'Tomorrow';
+  return fmtDate(iso);
+}
+
 export function fmtDate(v) {
   return usFormatDate(v, v || '');
 }

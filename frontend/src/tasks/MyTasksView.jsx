@@ -102,7 +102,8 @@ const dueColor = (iso, completed) => {
   if (!iso || completed) return NX.faint;
   const today = todayISO();
   if (iso < today) return NX.red;
-  if (iso === today) return NX.amber;
+  // Today is ink, never orange - orange means "in progress / now" (Live accent).
+  if (iso === today) return NX.ink;
   return NX.dim;
 };
 
@@ -204,13 +205,6 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
   // (click-through) rather than offering a select that would re-home the subtask.
   const parent = t.parentTaskId ? rootParent(t, store.taskById) : null;
   const projectId = parent ? effectiveProjectId(t, store.taskById) : t.projectId;
-  // Due date reads as a tinted pill (kit grammar), not bare colored text -
-  // red tint overdue, amber tint today, quiet gray otherwise.
-  const today = todayISO();
-  const dueBg = !t.dueOn || t.completed ? 'transparent'
-    : t.dueOn < today ? 'rgba(220,38,38,0.10)'
-    : t.dueOn === today ? 'rgba(232,163,61,0.16)'
-    : NX.surface2;
   const rowBg = selected ? 'rgba(37,99,235,0.10)' : band ? NX.zebra : 'transparent';
   // The person's own row colors (Oct 22 2026) - accent bar + faint tint.
   const rc = useRowColor(t.id);
@@ -245,8 +239,8 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
       // stranded in a sea of empty space between it and the name column.
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, ...(isMobilePortrait ? { justifyContent: 'flex-end', width: '100%' } : null) }}>
         <DateField value={t.dueOn || ''} onChange={(v) => store.updateTask(t.id, { dueOn: v })} noPast color={onTint(dueColor(t.dueOn, t.completed), rc)}
-          title="Due Date" compact
-          style={t.dueOn ? { fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 12, background: dueBg, width: 'fit-content' } : undefined} />
+          title="Due Date" compact relative
+          style={t.dueOn ? { fontSize: 13, fontWeight: t.dueOn <= todayISO() && !t.completed ? 600 : 400, width: 'fit-content' } : undefined} />
         <DueBadge task={t} nameOf={store.nameOf} compact />
       </div>
     ),
@@ -484,7 +478,7 @@ export default function MyTasksView({ onNavigate, actions }) {
             the two sources. */}
         {/* My Day counts its own rows (its progress), so no count here. */}
         {view === 'myday' ? <span style={{ marginLeft: 'auto' }} /> : <span title={`${shownCount} ${shownCount === 1 ? 'task' : 'tasks'} in this view`}
-          style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 600, color: NX.dim, background: NX.surface2, border: `1px solid ${NX.border2}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
+          style={{ marginLeft: 'auto', fontSize: 13, color: NX.dim, whiteSpace: 'nowrap' }}>
           {shownCount} {shownCount === 1 ? 'Task' : 'Tasks'}
         </span>}
         {/* Next to the count rather than in the List toolbar below: the rows
@@ -577,7 +571,7 @@ export default function MyTasksView({ onNavigate, actions }) {
                     <div key={g.key} {...sectionDrop(g)}
                       style={dropGroup === g.key ? { boxShadow: `inset 0 0 0 2px ${NX.blue}` } : undefined}>
                       <div style={{ display: 'flex', alignItems: 'center', background: NX.surface2, boxShadow: `inset 0 -1px 0 ${NX.border}`, paddingRight: 10 }}>
-                        <button onClick={() => toggleGroup(g.key)} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, padding: '6px 16px', border: 'none', background: 'transparent', fontSize: 13, fontWeight: 700, color: NX.ink, cursor: 'pointer', textAlign: 'left', fontFamily: FONT }}>
+                        <button onClick={() => toggleGroup(g.key)} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, padding: '6px 16px', border: 'none', background: 'transparent', fontSize: 13, fontWeight: 700, color: g.tone === 'late' ? NX.red : NX.ink, cursor: 'pointer', textAlign: 'left', fontFamily: FONT }}>
                           <ChevronDown size={14} style={{ color: NX.faint, transform: isCol ? 'rotate(-90deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }} />
                           {g.label} <span style={{ color: NX.faint, fontWeight: 600, fontSize: 12 }}>{g.tasks.length} item{g.tasks.length !== 1 ? 's' : ''}</span>
                         </button>
