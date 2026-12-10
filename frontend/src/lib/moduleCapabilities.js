@@ -164,9 +164,9 @@ export const MODULE_CAPABILITIES = {
   },
   credvault: {
     viewer: 'Open Passwords (a Dashboard tab), use the shared logins their department or a share opens, and ask for the rest.',
-    editor: 'Also add and import logins.',
-    full:   'Also manage every login on their side of the company wall - edit, share, hand over, trash, recover and delete for good.',
-    tiers:  { administrator: 'the whole activity log' },
+    editor: 'Also add and import logins - under their own department, or one they head.',
+    full:   'Also manage every login on their side of the company wall - edit, share, hand over, trash, recover and delete for good - file a login under any department, and get the monthly audit file.',
+    tiers:  { administrator: 'the whole activity log, any department and the monthly audit file' },
   },
   testing: {
     viewer: 'See test cases, runs and bug reports; start a run, record results and file bugs.',
@@ -178,6 +178,12 @@ export const MODULE_CAPABILITIES = {
     editor: 'Also drop pins, comment, work their own pins and sessions, and mint Build Tokens.',
     full:   "Also change, dismiss, reopen and check anyone's pins, and rename anyone's session.",
     tiers:  { super: 'Build Mode without a grant, and purging its media' },
+  },
+  status: {
+    viewer: "Read What's New > Status like everyone inside the company. The grant matters from Editor.",
+    editor: 'Also post an incident or a planned window, add its updates, resolve it, and get the Teams message and email when something is Down.',
+    full:   'Also remove a post made in error.',
+    tiers:  { administrator: 'everything, with no grant' },
   },
   workflows: {
     viewer: 'See workflows, their runs and the automations list.',

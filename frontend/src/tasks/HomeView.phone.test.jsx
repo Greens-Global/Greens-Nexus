@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 
 // Tasks Home on a phone (Neil, Oct 14 2026): no summary tiles, the range
 // picker in the Tasks card, and the Updates card - other people's recent
 // changes to the tasks I am on. Since Oct 15 Tasks, Updates and Bookmarks are
 // the core of Home (always there, side by side at a desk), and an update is
 // a grouped, relevance-filtered summary (`parts`, `forYou`, `preview`).
+// Round 3 (12/10/2026): the page leads with one sentence in plain words, and
+// the bar's buttons are one "..." menu at the end of its line.
 
 let store;
 let mobile = true;
@@ -80,7 +82,9 @@ describe('Tasks Home on a phone', () => {
   it('drops the summary tiles and keeps the range picker in the Tasks card', async () => {
     render(<HomeView onNavigate={() => {}} />);
     await flush();
-    expect(screen.queryByTitle('Show overdue tasks')).toBeNull();     // the Overdue tile
+    expect(screen.queryByTitle('Show overdue tasks')).toBeNull();     // the Overdue tile, or a phrase button
+    // The sentence instead, as plain words.
+    expect(document.querySelector('[data-home-lead]').textContent).toBe('Nothing needs you now: nothing due today, nothing overdue.');
     expect(screen.queryByText('Priority')).toBeNull();
     const picker = screen.getByText('This Week');
     expect(picker.closest('[data-home-tasks]')).toBeTruthy();          // in the Tasks card
@@ -92,6 +96,23 @@ describe('Tasks Home on a phone', () => {
     expect(screen.queryByText('This Month')).toBeNull();                 // the menu closed...
     expect(todayButtons()).toHaveLength(1);                             // ...and the pick is on the button
     expect(screen.queryByText('This Week')).toBeNull();
+  });
+
+  it('puts Customize and Manage in one "..." menu on the first line, never a row of their own', async () => {
+    const onManage = vi.fn();
+    render(<HomeView onNavigate={() => {}} ownsBar onManage={onManage} />);
+    await flush();
+    const lead = document.querySelector('[data-home-lead]');
+    expect(screen.queryByRole('button', { name: /Customize/ })).toBeNull();   // not standing on its own
+    fireEvent.click(within(lead).getByRole('button', { name: 'More Actions' }));
+    const menu = screen.getByRole('menu', { name: 'More Actions' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Manage' }));
+    expect(onManage).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(lead).getByRole('button', { name: 'More Actions' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'More Actions' })).getByRole('menuitem', { name: 'Customize' }));
+    // Customizing: Done stands on that line until it is pressed.
+    fireEvent.click(within(lead).getByRole('button', { name: /Done/ }));
+    expect(within(lead).getByRole('button', { name: 'More Actions' })).toBeTruthy();
   });
 
   it('keeps the tiles at a desk', async () => {

@@ -875,10 +875,10 @@ export function groupAddDefaults(group, key, g = null) {
   if (cfId) return key && key !== '-' ? { customFieldValues: { [cfId]: key } } : {};
   if (group === 'date') {
     const today = todayISO();
-    if (key === 'today') return { dueOn: today };
+    if (key === 'today' || key === 'overdue') return { dueOn: today };
     if (key === 'week') return { dueOn: addDays(today, 7) };
     if (key === 'later') return { dueOn: addDays(today, 14) };
-    return {}; // "Recently Assigned" → no due date
+    return {}; // "No Due Date" stays undated
   }
   if (group === 'status') return { status: key };
   // A label group (Oct 22 2026): the new task carries that label, as the
@@ -911,10 +911,16 @@ export function groupTasks(list, group, ctx = {}) {
   if (group === 'date') {
     const today = todayISO();
     const weekEnd = addDays(today, 7);
+    // Named for what is in them (12/10/2026): 'recent' only ever held the
+    // tasks with no due date (My Day's Recently Assigned is a different
+    // thing), overdue work no longer hides inside Do Today, and the 'week'
+    // bucket is the next seven days, not next week. The keys stay, so a
+    // collapsed group stays collapsed.
     const out = [
-      { key: 'recent', label: 'Recently Assigned', tasks: [] },
+      { key: 'recent', label: 'No Due Date', tasks: [] },
+      { key: 'overdue', label: 'Overdue', tasks: [], tone: 'late' },
       { key: 'today', label: 'Do Today', tasks: [] },
-      { key: 'week', label: 'Do Next Week', tasks: [] },
+      { key: 'week', label: 'Do in the Next 7 Days', tasks: [] },
       { key: 'later', label: 'Do Later', tasks: [] },
     ];
     // From Cubby (Sagar, 12/09/2026): on My Tasks (`ctx.cubbySection`) the
@@ -925,10 +931,12 @@ export function groupTasks(list, group, ctx = {}) {
     const by = Object.fromEntries(out.map((b) => [b.key, b]));
     for (const t of list) {
       if (ctx.cubbySection && t.cubbyTaskId) { cubby.tasks.push(t); continue; }
-      const k = !t.dueOn ? 'recent' : t.dueOn <= today ? 'today' : t.dueOn <= weekEnd ? 'week' : 'later';
+      const k = !t.dueOn ? 'recent' : (t.dueOn < today && !t.completed) ? 'overdue' : t.dueOn <= today ? 'today' : t.dueOn <= weekEnd ? 'week' : 'later';
       by[k].tasks.push(t);
     }
-    return cubby.tasks.length ? [...out, cubby] : out;
+    // Overdue shows only when there is some - nothing can be dropped into it.
+    const shown = out.filter((b) => b.key !== 'overdue' || b.tasks.length);
+    return cubby.tasks.length ? [...shown, cubby] : shown;
   }
   // Custom: the person's own sections (Oct 13 2026 - "make my own categories
   // and name them", e.g. annual vs. general recurring tasks). ctx.sections is
@@ -1275,6 +1283,17 @@ export function notAttachedText(failed, verb = 'created') {
 // delegate to the canonical US formatter (lib/datetime) so the whole app agrees.
 
 /** mm/dd/yyyy - e.g. 07/15/2026. Returns '' for empty, the raw value if unparseable. */
+/** A due date as a person reads it on a list (12/10/2026): "Today",
+ *  "Tomorrow", otherwise the US date. Words, never a pill (Neil, 11/17/2026:
+ *  "Due Today" in a pill is the look he retired). */
+export function dueWords(iso) {
+  if (!iso) return '';
+  const t = todayISO();
+  if (iso === t) return 'Today';
+  if (iso === addDays(t, 1)) return 'Tomorrow';
+  return fmtDate(iso);
+}
+
 export function fmtDate(v) {
   return usFormatDate(v, v || '');
 }
@@ -1527,3 +1546,41 @@ export function groupTimeByDay(entries) {
   return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
 }
 
+
+/** Waiting On Others (12/10/2026): the open tasks the caller handed to
+ *  someone else - they made it or own it, it is assigned, and not to them.
+ *  The ONE rule, read by My Tasks' Waiting On Others view and Tasks Home.
+ *  Built from the tasks already loaded: the server always shows a task to
+ *  its creator and owner (task_util._own_sight), so nothing new is read.
+ *  Returns the tasks with `waitBucket` 'late' | 'soon' | 'later' (soon =
+ *  due today through the next 7 days) and `quietSince` (the last change). */
+export function waitingOnOthers(tasks, me, today = todayISO()) {
+  const who = (me || '').toLowerCase();
+  if (!who) return [];
+  const soonEnd = addDays(today, 7);
+  const out = [];
+  for (const t of tasks || []) {
+    if (!t || t.completed || isSection(t)) continue;
+    const mine = [t.createdBy, t.ownerId].some((e) => (e || '').toLowerCase() === who);
+    if (!mine) continue;
+    const people = taskAssignees(t).map((e) => e.toLowerCase());
+    if (!people.length || people.includes(who)) continue;
+    const waitBucket = t.dueOn && t.dueOn < today ? 'late' : t.dueOn && t.dueOn <= soonEnd ? 'soon' : 'later';
+    out.push({ task: t, waitBucket, quietSince: (t.modifiedAt || t.createdAt || '').slice(0, 10) });
+  }
+  const rank = { late: 0, soon: 1, later: 2 };
+  return out.sort((a, b) => rank[a.waitBucket] - rank[b.waitBucket]
+    || (a.task.dueOn || '9999').localeCompare(b.task.dueOn || '9999')
+    || (a.task.title || '').localeCompare(b.task.title || ''));
+}
+
+// The calendar's quick picks: Today, Tomorrow, Next Monday (left out when it
+// is tomorrow or a week away), Next Week (a week from today).
+export function quickDays(today0) {
+  const at = (n) => { const d = new Date(today0); d.setDate(d.getDate() + n); return d; };
+  const toMonday = ((8 - today0.getDay()) % 7) || 7;
+  const out = [{ label: 'Today', day: at(0) }, { label: 'Tomorrow', day: at(1) }];
+  if (toMonday > 1 && toMonday < 7) out.push({ label: 'Next Monday', day: at(toMonday) });
+  out.push({ label: 'Next Week', day: at(7) });
+  return out;
+}

@@ -794,6 +794,8 @@ async def reminders_loop():
             await asyncio.to_thread(credvault.run_daily_rotation_reminders)
             # ...and the daily Have I Been Pwned pass (vault_breach.py).
             await asyncio.to_thread(credvault.run_daily_breach_scan)
+            # ...and, on the first run of a month, last month's audit file (vault_monthly.py).
+            await asyncio.to_thread(credvault.run_monthly_audit)
         except Exception as e:
             print(f"[reminders] credential vault loop error: {e}")
         # Knowledge Base (Oct 2026): assignment rules, renewals, training and

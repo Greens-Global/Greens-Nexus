@@ -55,6 +55,9 @@ export default function PublicSign({ token }) {
   const [done, setDone] = useState('');       // '' | 'signed' | 'signed-final' | 'declined'
   const [code, setCode] = useState('');       // access code (kept for sign/decline/download)
   const [codeInput, setCodeInput] = useState('');
+  // Progress and Finish stand at the right of the title row, which stays at
+  // the top of the window while the document scrolls under it.
+  const [finishSlot, setFinishSlot] = useState(null);
 
   const load = (c = code) =>
     pfetch(`/esign/public/${token}`, { code: c })
@@ -133,6 +136,7 @@ export default function PublicSign({ token }) {
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
+      if (r.status === 403) load();   // timed out - the code step comes back
       throw new Error(d.detail || `Error ${r.status}`);
     }
     return r.json();
@@ -156,6 +160,7 @@ export default function PublicSign({ token }) {
     } catch (e) {
       const d = e?.detail;
       if (d && typeof d === 'object' && !Array.isArray(d) && d.field) setFieldError({ field: d.field, message: d.message || e.message });
+      else if (e.status === 403 && (await load())?.gate) { /* the session timed out: the code step comes back, nothing typed is lost */ }
       else setActionError(e.message);
     }
     setBusy(false);
@@ -168,7 +173,7 @@ export default function PublicSign({ token }) {
     try {
       const r = await post('/act', data);
       setDone(r.status === 'completed' ? 'signed-final' : 'signed');
-    } catch (e) { setActionError(e.message); }
+    } catch (e) { if (!(e.status === 403 && (await load())?.gate)) setActionError(e.message); }
     setBusy(false);
   }
   async function decline(reason) {
@@ -195,24 +200,26 @@ export default function PublicSign({ token }) {
     // Phones give the document every pixel there is: the old 16px page gutter
     // plus 26px of card padding cost ~84px of a 390px screen, so the page
     // itself rendered small with white space either side (Sagar, Sep 22 2026).
-    <div style={{ minHeight: '100dvh', background: 'var(--bg, #f3f4f6)', fontFamily: 'Inter,sans-serif',
-      padding: narrow ? '12px 6px' : '28px 16px' }}>
+    // A phone is edge to edge (Neil, 12/10/2026, after DocuSign's phone page):
+    // no gray margin and no card around the card - the page is the screen.
+    <div style={{ minHeight: '100dvh', background: narrow ? 'var(--card, #fff)' : 'var(--bg, #f3f4f6)', fontFamily: 'Inter,sans-serif',
+      padding: narrow ? 0 : '28px 16px' }}>
       <div style={{ maxWidth: width, margin: '0 auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: narrow ? 0 : 18, padding: narrow ? 'calc(12px + env(safe-area-inset-top, 0px)) 14px 10px' : 0 }}>
           <div style={{ width: 36, height: 36, borderRadius: 10, background: '#14532d', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 15 }}>G</div>
           <div>
             <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--ink, #111827)' }}>Nexus Sign</div>
             <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>Secure electronic signature</div>
           </div>
         </div>
-        <div style={{ background: 'var(--card, #fff)', border: '1px solid var(--line, #e5e7eb)', borderRadius: 16,
-          padding: narrow ? '14px 10px' : '24px 26px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+        <div style={narrow ? { background: 'var(--card, #fff)', padding: '0 8px 16px' } : { background: 'var(--card, #fff)', border: '1px solid var(--line, #e5e7eb)', borderRadius: 16,
+          padding: '24px 26px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
           {children}
         </div>
         {/* The legal strip DocuSign carries bottom-left and the review asked
             for by name: powered-by, terms, privacy, copyright. An external
             signer has no other route to these - there is no Nexus shell here. */}
-        <footer style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line, #e5e7eb)',
+        <footer style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line, #e5e7eb)', ...(narrow ? { margin: '0 14px', paddingBottom: 'env(safe-area-inset-bottom, 0px)' } : {}),
           display: 'flex', flexWrap: 'wrap', gap: '6px 16px', alignItems: 'center',
           justifyContent: 'space-between', fontSize: 12, color: 'var(--muted, #9ca3af)' }}>
           <span style={{ fontWeight: 600 }}>Powered by Nexus Sign</span>
@@ -236,7 +243,7 @@ export default function PublicSign({ token }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between',
       border: '1px solid var(--line, #e5e7eb)', background: 'var(--mist, #f6f7f9)', borderRadius: 12, padding: '12px 16px', marginBottom: 16 }}>
       <div style={{ minWidth: 200 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted, #6b7280)', letterSpacing: '.06em', textTransform: 'uppercase' }}>Sent by</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted, #6b7280)' }}>Sent By</div>
         <div style={{ fontSize: 14, fontWeight: 700, marginTop: 3 }}>{s.name}</div>
         {(s.title || s.entity) && (
           <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>
@@ -334,12 +341,58 @@ export default function PublicSign({ token }) {
     </form>, 620);
 
   const gated = !!payload.gate;
+  const signing = payload.myTurn && !gated;
+  // Who sent it and the envelope's details. A phone that is signing keeps
+  // the screen for the document: these move into the bar's "..." sheet
+  // (About This Document); everywhere else they stand above it as before.
+  const details = (
+    <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 16px', margin: '10px 0 0',
+      fontSize: 12, color: 'var(--muted, #6b7280)' }}>
+      <dt style={{ fontWeight: 600 }}>Envelope ID</dt>
+      <dd style={{ margin: 0, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' }}>{payload.requestId}</dd>
+      <dt style={{ fontWeight: 600 }}>Recipient ID</dt>
+      <dd style={{ margin: 0, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' }}>{payload.partyId}</dd>
+      <dt style={{ fontWeight: 600 }}>Signing as</dt>
+      <dd style={{ margin: 0 }}>{payload.myName}</dd>
+      {payload.expiresOn && (<>
+        <dt style={{ fontWeight: 600 }}>Expires</dt>
+        <dd style={{ margin: 0 }}>{formatDate(payload.expiresOn)}</dd>
+      </>)}
+    </dl>
+  );
+  const snd = payload.sender;
+  const senderLines = !snd ? null : (
+    <div data-sender-lines style={{ fontSize: 13, lineHeight: 1.5 }}>
+      <div><span style={{ color: 'var(--muted, #6b7280)' }}>From </span><b>{snd.name}</b>{(snd.title || snd.entity) ? <span style={{ color: 'var(--muted, #6b7280)' }}>{', ' + [snd.title, snd.entity].filter(Boolean).join(', ')}</span> : null}</div>
+      {(snd.email || snd.phone) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+          {snd.email && <a href={`mailto:${snd.email}`} style={{ color: '#15803d', textDecoration: 'none', fontWeight: 600, overflowWrap: 'anywhere' }}>{snd.email}</a>}
+          {snd.phone && <span style={{ color: 'var(--muted, #6b7280)' }}>{snd.phone}</span>}
+        </div>
+      )}
+    </div>
+  );
+  const phoneSigning = narrow && signing;
 
   return shell(
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-        <FileSignature size={19} style={{ color: '#14532d', flexShrink: 0 }} />
-        <h1 style={{ fontSize: 18, fontWeight: 800, margin: 0, flex: 1 }}>{payload.title}</h1>
+      <div data-title-row style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '0 0 16px',
+        ...(phoneSigning ? {
+          // Nexus Green, the phone header's color (DESIGN.md, 12/04/2026):
+          // the one bar a signer needs - the title, what is left, and Next.
+          position: 'sticky', top: 0, zIndex: 26, color: '#fff',
+          background: 'linear-gradient(100deg, var(--wk-hero-dark, #145d2e) 0%, var(--wk-hero, #1f7a40) 50%, var(--wk-hero-light, #2c9653) 100%)',
+          margin: '0 -8px 0', padding: '10px 10px 10px 14px', minHeight: 60,
+        } : signing ? {
+          position: 'sticky', top: 0, zIndex: 26, background: 'var(--card, #fff)',
+          margin: narrow ? '-14px -10px 16px' : '-24px -26px 16px',
+          padding: narrow ? 'calc(10px + env(safe-area-inset-top, 0px)) 10px 10px' : '14px 26px',
+          borderBottom: '1px solid var(--line, #e5e7eb)', borderRadius: '16px 16px 0 0',
+        } : {}) }}>
+        {!phoneSigning && <FileSignature size={19} style={{ color: '#14532d', flexShrink: 0 }} />}
+        <h1 style={{ fontSize: phoneSigning ? 15 : 18, fontWeight: 800, margin: 0, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: narrow && payload.myTurn ? 'nowrap' : undefined,
+          ...(phoneSigning ? { color: '#fff', lineHeight: 1.3 } : {}) }}>{payload.title}</h1>
+        <div ref={setFinishSlot} data-finish-slot data-tone={phoneSigning ? 'green' : undefined} style={{ flexShrink: 0 }} />
         {payload.status === 'completed' && (
           <button onClick={download} disabled={busy}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#15803d', color: '#fff', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter,sans-serif' }}>
@@ -347,28 +400,18 @@ export default function PublicSign({ token }) {
           </button>
         )}
       </div>
-      {senderCard(payload.sender)}
-      <details style={{ margin: '0 0 12px' }}>
-        <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--muted, #6b7280)', fontWeight: 600 }}>
-          Details
-        </summary>
-        {/* The identifiers a signer (or their lawyer) quotes when asking about
-            this exact request. Shown, not hidden, because the envelope ID is
-            also stamped on every page of the finished PDF. */}
-        <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 16px', margin: '10px 0 0',
-          fontSize: 12, color: 'var(--muted, #6b7280)' }}>
-          <dt style={{ fontWeight: 600 }}>Envelope ID</dt>
-          <dd style={{ margin: 0, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' }}>{payload.requestId}</dd>
-          <dt style={{ fontWeight: 600 }}>Recipient ID</dt>
-          <dd style={{ margin: 0, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' }}>{payload.partyId}</dd>
-          <dt style={{ fontWeight: 600 }}>Signing as</dt>
-          <dd style={{ margin: 0 }}>{payload.myName}</dd>
-          {payload.expiresOn && (<>
-            <dt style={{ fontWeight: 600 }}>Expires</dt>
-            <dd style={{ margin: 0 }}>{formatDate(payload.expiresOn)}</dd>
-          </>)}
-        </dl>
-      </details>
+      {narrow ? (!phoneSigning && senderLines && <div style={{ margin: '-6px 0 10px' }}>{senderLines}</div>) : senderCard(payload.sender)}
+      {!phoneSigning && (
+        <details style={{ margin: '0 0 12px' }}>
+          <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--muted, #6b7280)', fontWeight: 600 }}>
+            Details
+          </summary>
+          {/* The identifiers a signer (or their lawyer) quotes when asking about
+              this exact request. Shown, not hidden, because the envelope ID is
+              also stamped on every page of the finished PDF. */}
+          {details}
+        </details>
+      )}
       {/* UETA section 8: the right to keep a copy while deciding is never
           gated on consent or on the code, so it is offered on the gates too. */}
       {gated && payload.copyUrl && (
@@ -399,7 +442,8 @@ export default function PublicSign({ token }) {
       )}
       <SigningDoc payload={payload} busy={busy} onSubmit={submit} onAct={act} onDecline={decline}
         gateApi={gateApi} onCleared={() => load()} uploadApi={uploadApi} paperApi={paperApi}
-        historyApi={historyApi} copyApi={copyApi} fieldError={fieldError} />
+        historyApi={historyApi} copyApi={copyApi} fieldError={fieldError} finishSlot={finishSlot}
+        about={phoneSigning ? <>{senderLines}{details}</> : null} />
     </>,
     gated ? 760 : 1140);
 }

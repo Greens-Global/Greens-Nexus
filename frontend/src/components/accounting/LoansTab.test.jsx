@@ -265,7 +265,6 @@ describe('LoansTab', () => {
     expect(shown()).toHaveLength(2);
     expect(within(screen.getByText('Total').closest('tr')).getByText('1,252,000.00', { selector: 'td *' })).toBeTruthy();
     // ...and so does the filter box: nothing left, the boxes stay so they can be cleared.
-    fireEvent.click(screen.getByRole('button', { name: 'Search loans' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search loans' }), { target: { value: 'chase' } });
     expect(screen.getByText(/No loan matches these column filters/)).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Filter Entity' }).value).toBe('escondido');
@@ -293,7 +292,6 @@ describe('LoansTab', () => {
     expect(screen.queryByText('F&M Bank')).toBeNull();
     expect(screen.getAllByText('Greens Global, Inc.').length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText('Internal or External'), { target: { value: 'all' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search loans' }));   // item 02: an icon until used
     fireEvent.change(screen.getByRole('textbox', { name: 'Search loans' }), { target: { value: 'chase' } });
     expect(screen.queryAllByText('F&M Bank')).toHaveLength(0);
     expect(screen.getAllByText('Chase').length).toBeGreaterThan(0);
@@ -1134,7 +1132,7 @@ describe('Loans redesign (Neil, 12/02/2026)', () => {
     expect(groups.map((g) => g.querySelector('.loan-group-toggle').textContent)).toEqual(['F&M Bank', 'Chase', 'Greens Global, Inc.', 'Golden 1 Credit Union']);
     expect(within(groups[0]).getByText('1,252,000.00')).toBeTruthy();
     expect(screen.queryByText(/Page 1 of/)).toBeNull();
-    const fold = within(groups[1]).getByRole('button', { name: /Chase/ });
+    const fold = within(groups[1]).getByRole('button', { name: /^Chase/ });
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(fold);
     expect(fold.getAttribute('aria-expanded')).toBe('false');

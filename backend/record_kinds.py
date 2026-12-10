@@ -366,8 +366,9 @@ def _get_deal(db, user, rid):
     import models
     if not _may_open_deals(db, user):
         return None
+    from routers.underwriting import _mine_or_real
     d = db.get(models.UwDeal, rid)
-    return _deal_row(d) if d is not None and not d.deleted_at else None
+    return _deal_row(d) if d is not None and not d.deleted_at and _mine_or_real(d, user) else None
 
 
 def _find_deal(db, user, text, limit):
@@ -376,10 +377,46 @@ def _find_deal(db, user, text, limit):
         return []
     D = models.UwDeal
     like = f"%{text.lower()}%"
-    rows = (db.query(D).filter(D.deleted_at == "")
+    from routers.underwriting import visible_deals
+    rows = (visible_deals(db.query(D), user).filter(D.deleted_at == "")
             .filter(func.lower(D.name).like(like) | func.lower(D.city).like(like) | func.lower(D.address).like(like))
             .order_by(D.updated_at.desc()).limit(40).all())
     return _rank([_deal_row(d) for d in rows], text)[:limit]
+
+
+# ── an Investor Relations deal ("Investment", Neil 12/10/2026) ──────────────────
+# Investor Relations' own read gate (investor_relations.require_ir_view: an
+# Administrator, or a supervisor and up with the grant; never a portal
+# investor or an outside guest). Its line names what and where - never a figure.
+
+def _may_open_investments(db, user) -> bool:
+    from routers import ir_underwriting
+    return bool((user or {}).get("email")) and ir_underwriting.ir_view(user, db)
+
+
+def _investment_row(f):
+    return _row("investment", f.id, f.name or "Investment",
+                " · ".join(x for x in ((f.property_name or f.strategy or "").strip(), "Investor Relations") if x))
+
+
+def _get_investment(db, user, rid):
+    import models
+    if not _may_open_investments(db, user):
+        return None
+    f = db.get(models.IrFund, rid)
+    return _investment_row(f) if f is not None else None
+
+
+def _find_investment(db, user, text, limit):
+    import models
+    if not _may_open_investments(db, user):
+        return []
+    F = models.IrFund
+    like = f"%{text.lower()}%"
+    rows = (db.query(F).filter(func.lower(F.name).like(like) | func.lower(F.property_name).like(like)
+                               | func.lower(F.entity_name).like(like))
+            .order_by(F.updated_at.desc()).limit(40).all())
+    return _rank([_investment_row(f) for f in rows], text)[:limit]
 
 
 # ── the list ──────────────────────────────────────────────────────────────────
@@ -398,6 +435,7 @@ _add("vendor", "Vendor", "Vendors", _get_vendor, _find_vendor)
 _add("entry", "Form Entry", "Form Entries", _get_entry)
 _add("expense", "Recurring Expense", "Recurring Expenses", _get_expense)
 _add("deal", "Deal", "Deals", _get_deal, _find_deal)
+_add("investment", "Investment", "Investments", _get_investment, _find_investment)
 
 REF = re.compile(rf"^({'|'.join(KINDS)}):{ID}$")
 IN_HTML = re.compile(rf'data-ref="((?:{"|".join(KINDS)}):{ID})"')

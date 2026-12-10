@@ -4,7 +4,7 @@ import { api } from '../../api';
 import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
 import Amount from './Amount';
-import { BarMore, ColumnResizer, ControlBar, CustomizeButton, EntitiesPicker, ExportMenu, PeriodStepper, SyncButton, Toggle, control, fitSelect } from './reportControls';
+import { BarMore, ColumnResizer, ControlBar, CustomizeButton, EntitiesPicker, ExportMenu, PeriodStepper, SyncButton, TableNote, Toggle, control, fitSelect } from './reportControls';
 import { useColumnWidths, useFitHeight } from './tableHooks';
 import { cellStyle, headStyle } from './columnStyles';
 import LinesPanel from './LinesPanel';
@@ -223,14 +223,24 @@ export default function PayrollSummary() {
   );
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!table} items={[
+            { key: 'excel', label: 'Excel', hint: 'The summary as on screen', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ]} />
+      )}>
         <PeriodStepper config={config} period="range" onChange={patch} />
         {/* Item 02, round 3 (UI test 10/24: two lines at 1100): into More go
-            the layout, then the employees, Entities, Sync, then Export. */}
-        <BarMore level={3} active={config.entities.length ? 1 : 0}>
+            the layout, Customize, the employees, Refresh, then Entities (step 2
+            of the 12/06 plan: Refresh leaves before Entities, and each control
+            leaves by itself - Customize and the employees left together and
+            took the employees off a row that had room for them). Export sits at
+            the far right. */}
+        <BarMore level={5} active={config.entities.length ? 1 : 0}>
         <EntitiesPicker entities={entities} value={config.entities} onChange={(codes) => patch({ entities: codes })} limited={limited} showHistorical={!!prefs.showHistoricalEntities} />
         </BarMore>
-        <BarMore level={2} active={picked.length ? 1 : 0}>
+        <BarMore level={3} active={picked.length ? 1 : 0}>
         <EmployeePicker employees={full?.employees || []} value={picked} onChange={setPicked} />
         </BarMore>
         <BarMore level={2} active={showPrior ? 1 : 0}>
@@ -249,21 +259,17 @@ export default function PayrollSummary() {
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={loading && !!res.data} syncedAt={ts.syncedAt} />
           </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!table} items={[
-            { key: 'excel', label: 'Excel', hint: 'The summary as on screen', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-          ]} />
-          </BarMore>
         </div>
       </ControlBar>
 
-      <div role="note" style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '0 4px' }}>
-        From the QuickBooks payroll imported into the {PAYROLL_SUMMARY_JOURNAL} journal, by pay date. Each row is a payroll item&apos;s account; what counts as gross pay, withheld, deducted or employer-paid follows the import&apos;s account mapping until Charmi&apos;s QuickBooks Payroll Summary is matched line by line.
+      {/* What the table is, in one line; how its rows are sorted is one link
+          away (step 3 of the 12/06/2026 plan). */}
+      <TableNote style={{ margin: '0 4px' }} howLabel="How the Rows Are Sorted"
+        how={<>Each row is a payroll item&apos;s account. What counts as gross pay, withheld, deducted or employer-paid follows the import&apos;s account mapping until Charmi&apos;s QuickBooks Payroll Summary is matched line by line.</>}>
+        From the QuickBooks payroll in the {PAYROLL_SUMMARY_JOURNAL} journal, by pay date.
         {hasNoEmployee && ' Lines with no employee on them are under No Employee on the Line.'}
         {res.data?.fallback ? ` ${res.data.fallback}` : ''}
-      </div>
+      </TableNote>
       {res.error && <div role="alert" style={{ ...card, padding: 12, color: 'var(--bad-fg, #dc2626)', fontSize: 13 }}>{res.error}</div>}
       {loading && !res.data && <div role="status" aria-label="Reading the payroll journal" style={{ ...card, padding: 12 }}><SkeletonBlocks count={6} /></div>}
 

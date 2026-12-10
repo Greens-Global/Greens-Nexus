@@ -37,6 +37,7 @@ vi.mock('../api', () => ({ api: {
   uwOwnFacilities: (...a) => uwOwnFacilities(...a), uwOwnFacility: (...a) => uwOwnFacility(...a), uwOwnReading: (...a) => uwOwnReading(...a),
   uwCreateDeal: (...a) => uwCreateDeal(...a), uwPatchDeal: (...a) => uwPatchDeal(...a),
   searchRecords: (...a) => searchRecords(...a), resolveRecords: (...a) => resolveRecords(...a),
+  irRaiseForDeal: () => Promise.resolve({ irView: false, fund: null, canStart: false }),
 } }));
 vi.mock('../components/ModuleTabs', () => ({
   default: ({ tabs, active, onChange }) => (

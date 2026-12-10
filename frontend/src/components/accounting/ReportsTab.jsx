@@ -27,7 +27,7 @@ import { useTableSync } from './tableSync';
 import { Panels, preloadPanels } from './tableView/load';
 import { distinctValues, pickHit } from './tableView/model';
 import {
-  EMPTY_DIMS, FLUX_AMOUNT_TARGETS, FLUX_STATUS_FILTERS, NUM_OPS, POPOVER_DIMS, REPORTS, activeColumns, bookOptions, canBothBooks, canPickAccounts, canPickBook, canUseDims, cellText, columnModes, columnsForPicks, csvFileName, csvRows,
+  EMPTY_DIMS, FLUX_AMOUNT_TARGETS, FLUX_STATUS_FILTERS, NUM_OPS, POPOVER_DIMS, REPORTS, activeColumns, bookOptions, canBothBooks, canPickAccounts, canPickBook, canUseDims, cellHow, cellText, columnModes, columnsForPicks, csvFileName, csvRows,
   reportTitle, defaultConfig, downloadBlob, downloadCsv, entityText, filterChips, filterFlux, fluxAmountOn, fluxNoteOf, hideInactive, hideZeroCash, iso, numberFilterHit, STATEMENT_KEYS, TAX_REPORT_KEYS, periodText, presetLabel, reportDef, reportNote, reportPages, resolveConfig, runReport, setUserBooks, withFluxNotes,
   viewConfig, periodOf, ACTIVITY_REPORTS, activityConfig, isActivity, needsEntityList, countDims,
 } from './reportModel';
@@ -351,6 +351,20 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   const drillRef = useRef(drillInto);
   useEffect(() => { drillRef.current = drillInto; });
   const drillLatest = useCallback((row, column) => drillRef.current(row, column), []);
+  // 12/10/2026 (Neil: "It's critical we can drill down everything and see how
+  // these numbers are calculated"): a figure that is worked out rather than
+  // posted carries its How (reportModel cellHow), shown in place over the
+  // report, every part of it opening its own lines. Kept with the result it
+  // belongs to, so a new run closes it.
+  const [howAt, setHowAt] = useState(null);   // { how, of: the result shown }
+  const shownRef = useRef(null);
+  const showHow = useCallback((how) => setHowAt({ how, of: shownRef.current }), []);
+  // The Income Statement on a How's window (a cash flow's Net Income).
+  const openStatement = (st) => {
+    setCollapsed(new Set());
+    patch({ report: st.report || 'pnl', accounts: [], entities: st.entities || [], preset: 'custom', from: st.from, to: st.to, ...(st.book ? { book: st.book } : {}) });
+    toTop();
+  };
 
   useEffect(() => {
     api.getAccountingLocations().then((d) => { setEntities(d?.entities || []); setLimited(!!d?.limited); }).catch(() => setEntities([]));
@@ -598,6 +612,8 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   // The flux lines in the review state picked (Charmi, 10/15); the counts
   // are over every line. What is on screen is what an export takes.
   const shown = useMemo(() => (noted?.flux ? filterFlux(noted, { status: config.fluxStatus, amount: config.fluxFilter }) : noted), [noted, config.fluxStatus, config.fluxFilter]);
+  useEffect(() => { shownRef.current = shown; });
+  const how = howAt && howAt.of === shown ? howAt.how : null;
   const fluxCounts = useMemo(() => {
     if (!noted?.flux) return null;
     const lines = noted.rows.filter((r) => r.kind === 'account');
@@ -869,7 +885,9 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             CONTROL, one at a time, least used first - each has its own level:
             1 Saved Reports / Memorize / Customize / Fill the Screen, 2 the Flux
             review filters, 3 Accounts, 4 the report's own extra picker, 5
-            Columns, 6 Filters, 7 Book, 8 Entities, 9 Sync, 10 the one account
+            Columns, 6 Filters, 7 Book, 8 Refresh, 9 Entities (12/10/2026, step 2
+            of the 12/06 plan: on every screen Refresh leaves before Entities -
+            what the figures cover outlasts a button), 10 the one account
             of a bank or card report. Before, three pickers shared a level and
             left the bar together, with room to spare. */}
         {showColumns && (
@@ -897,7 +915,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
 
         {/* Entities, Filters, then Accounts last (Charmi, 10/02). On a very
             narrow row (fix 10/24) they are the third to move into More. */}
-        <BarMore level={8} active={config.entities.length ? 1 : 0}>
+        <BarMore level={9} active={config.entities.length ? 1 : 0}>
         <EntitiesPicker entities={entities} value={config.entities} onChange={(codes) => patch({ entities: codes })} limited={limited} showHistorical={!!prefs.showHistoricalEntities} />
         </BarMore>
         {canUseDims(config) && (
@@ -968,7 +986,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
         )}
 
         <div className="acct-bar-end">
-          <BarMore level={9}>
+          <BarMore level={8}>
           <SyncButton busy={searching ? searchBusy && linesSync > 0 : loading && syncLoad} syncedAt={searching ? linesSyncedAt : ts.syncedAt}
             onSync={() => { if (searching) { setLinesSync((n) => n + 1); setLinesSyncedAt(new Date()); } else ts.sync(); }} />
           </BarMore>
@@ -1060,7 +1078,8 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
       {/* The General Ledger reads the lines account by account - the skeleton stays for the whole run (item 31). */}
       {!searching && loading && (!shown || glBusy) && (
         <div role="status" aria-label="Loading the report" style={{ ...card, padding: 12, display: 'grid', gap: 8 }}>
-          {glBusy && <span style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Loader2 size={14} className="spin" /> Reading the ledger lines...</span>}
+          {/* Data on its way is the skeleton and one quiet line, never a ring (11/29/2026). */}
+          {glBusy && <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Reading the ledger lines...</span>}
           <SkeletonBlocks count={4} />
         </div>
       )}
@@ -1121,7 +1140,14 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             <div aria-label="Summary" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 22px', margin: '0 2px 8px', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
               {shown.summary.map((f) => (
                 <span key={f.label} style={{ color: 'var(--text-secondary)' }}>
-                  {f.label} <strong style={{ color: f.tone === 'good' ? 'var(--ok-fg, #15803d)' : f.tone === 'bad' ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)' }}>{f.amount != null ? <Amount value={f.amount} /> : <Figure text={f.value} />}</strong>
+                  {f.label} <strong style={{ color: f.tone === 'good' ? 'var(--ok-fg, #15803d)' : f.tone === 'bad' ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)' }}>
+                    {/* 12/10/2026: a figure up top opens what its line on the report opens - its lines, or how it is worked out. */}
+                    {f.drill
+                      ? <button type="button" className="acct-drill" title="See the lines behind this amount" onClick={() => drillLatest({ code: '', title: f.label }, { drill: f.drill })}>{f.amount != null ? <Amount value={f.amount} /> : <Figure text={f.value} />}</button>
+                      : f.how
+                        ? <button type="button" className="acct-drill" style={HOW_LOOK} title="See how this is worked out" onClick={() => showHow(f.how)}>{f.amount != null ? <Amount value={f.amount} /> : <Figure text={f.value} />}</button>
+                        : f.amount != null ? <Amount value={f.amount} /> : <Figure text={f.value} />}
+                  </strong>
                 </span>
               ))}
             </div>
@@ -1131,6 +1157,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
               accounts shows balances only): quiet lines above the table, the
               explanation behind Why, a real warning in yellow with its icon. */}
           <ReportNotes notes={shown.notes} />
+          {how && <HowPanel how={how} onDrill={drillLatest} onClose={() => setHowAt(null)} onStatement={openStatement} />}
           {flowOn && (
             <Suspense fallback={<SkeletonBlocks count={4} />}>
               {flowPick
@@ -1202,12 +1229,12 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
                   const foldKey = r.kind === 'group' ? `g:${r.group}` : r.section;
                   const open = (r.kind === 'section' || r.kind === 'group') && (filterOn || !collapsed.has(foldKey));
                   return <StatementRow key={`${r.kind}-${r.group || ''}-${r.section || ''}-${r.code || r.label}-${i}`} row={r} columns={shown.columns} open={open} width={widths.width} widthSig={widthSig}
-                    onToggle={() => toggleSection(foldKey)} onDrill={drillLatest} onEntry={(row) => row.entryId && setEntry({ id: row.entryId, no: row.entryNo || row.values?.[0] || '' })}
+                    onToggle={() => toggleSection(foldKey)} onDrill={drillLatest} onHow={showHow} onEntry={(row) => row.entryId && setEntry({ id: row.entryId, no: row.entryNo || row.values?.[0] || '' })}
                     note={shown.flux ? noteProps : null} />;
                 })}
                 {/* The bottom line stays at the foot of the box while the rows scroll (Net Income, a Total). */}
                 {paged.pinned.map((r, i) => (
-                  <StatementRow key={`pinned-${r.kind}-${r.label}-${i}`} row={r} columns={shown.columns} open width={widths.width} widthSig={widthSig} onToggle={() => {}} onDrill={drillLatest} note={null}
+                  <StatementRow key={`pinned-${r.kind}-${r.label}-${i}`} row={r} columns={shown.columns} open width={widths.width} widthSig={widthSig} onToggle={() => {}} onDrill={drillLatest} onHow={showHow} note={null}
                     pin={!r.noPin && i === paged.pinned.findIndex((x) => x.kind === 'grand')} />
                 ))}
               </tbody>
@@ -1258,6 +1285,49 @@ function ReportNotes({ notes }) {
   );
 }
 
+// How a worked-out figure is worked out (12/10/2026, reportModel cellHow):
+// the figure's name and one plain sentence, then what it is made of - one
+// row a part, hairlines between, each part that is posted opening its own
+// lines - and the figure itself at the foot. In the page over the report,
+// never a box (the 11/17 rule); Close or Escape puts it away.
+const HOW_LOOK = { textDecorationStyle: 'dotted' };
+function HowPanel({ how, onDrill, onClose, onStatement }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [how]);
+  const row = { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, padding: '4px 0', borderTop: '1px solid var(--border-color)' };
+  const figure = (p) => (p.value != null ? <Amount value={p.value} zero="dash" /> : <Figure text={p.text || '-'} />);
+  return (
+    <section ref={ref} aria-label={`How ${how.title} Is Worked Out`} className="acct-how" style={{ margin: '0 2px 10px', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
+        <strong>{how.title}</strong>
+        <span style={{ color: 'var(--text-secondary)', flex: '1 1 260px' }}>{how.text}</span>
+        {how.statement && onStatement && <button type="button" className="acct-note-why" onClick={() => onStatement(how.statement)}>Open the Income Statement</button>}
+        <button type="button" className="acct-note-why" onClick={onClose}>Close</button>
+      </div>
+      <div style={{ maxHeight: 280, overflowY: 'auto' }}>
+        {(how.parts || []).map((p, i) => (
+          <div key={`${p.label}-${i}`} style={row}>
+            <span style={{ minWidth: 0 }}>{p.less ? 'Less ' : ''}{p.label}</span>
+            <span className="acct-num" style={{ whiteSpace: 'nowrap' }}>
+              {p.drill
+                ? <button type="button" className="acct-drill" title="See the lines behind this amount" onClick={() => onDrill({ code: '', title: p.label }, { drill: p.drill })}>{figure(p)}</button>
+                : figure(p)}
+            </span>
+          </div>
+        ))}
+        {!(how.parts || []).length && <div style={{ ...row, color: 'var(--text-secondary)' }}>Nothing to list.</div>}
+      </div>
+      {how.result && (
+        <div style={{ ...row, fontWeight: 600 }}>
+          <span>{how.result.label}</span>
+          <span className="acct-num" style={{ whiteSpace: 'nowrap' }}>{figure(how.result)}</span>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // Under every report: when it was read. How to click, fold and resize is one
 // link away instead of a permanent sentence (12/09/2026).
 function ReportFoot({ generatedAt, entries }) {
@@ -1298,7 +1368,9 @@ const tint = (v) => (v < 0 ? 'var(--bad-fg, #dc2626)' : v > 0 ? 'var(--ok-fg, #1
 // Every figure with a window behind it drills (Charmi, 10/02) - an account
 // into its lines, a section total or subtotal into the column's whole
 // period; only a ledger line itself (it IS a line) and a variance do not.
-const DRILL_KINDS = new Set(['account', 'section', 'subtotal', 'grand']);
+// A vendor's heading on Spend by Vendor opens its lines too (12/10/2026); every
+// other group heading says noDrill.
+const DRILL_KINDS = new Set(['account', 'section', 'subtotal', 'grand', 'group']);
 // The accounting service's time-out, in the words of the screen (item 31).
 function plainError(text) {
   return /too many ledger lines|statement timeout|canceling statement/i.test(text || '') ? 'Too many lines for one run - pick an entity or a shorter period.' : text;
@@ -1318,7 +1390,7 @@ const sameRow = (a, b) => a.row === b.row && a.columns === b.columns && a.open =
   && a.widthSig === b.widthSig && !a.onEntry === !b.onEntry && !a.pin === !b.pin;
 const StatementRow = memo(StatementRowView, sameRow);
 
-function StatementRowView({ row, columns, open, width = () => undefined, onToggle, onDrill, onEntry = null, note = null, pin = false }) {
+function StatementRowView({ row, columns, open, width = () => undefined, onToggle, onDrill, onHow = null, onEntry = null, note = null, pin = false }) {
   const Chevron = open ? ChevronDown : ChevronRight;
   const variance = columns.findIndex((c) => c.type === 'variance');
   const labelW = width('__label');
@@ -1350,26 +1422,35 @@ function StatementRowView({ row, columns, open, width = () => undefined, onToggl
     }
     if (c.type === 'text') return <td key={c.key} title={v || undefined} style={{ maxWidth: w || (c.key === 'description' ? 460 : 220), overflow: 'hidden', textOverflow: 'ellipsis', color: row.kind === 'line' ? undefined : 'var(--text-secondary)' }}>{v || ''}</td>;
     if (c.blank) return <td key={c.key} className="acct-num" style={w ? numCap : undefined} />;
+    // A worked-out figure opens how it is worked out (12/10/2026, cellHow).
+    const howOf = (fig, how = onHow && cellHow(row, columns, i)) => (how
+      ? <button type="button" className="acct-drill" style={HOW_LOOK} title="See how this is worked out" onClick={(e) => { e.stopPropagation(); onHow(how); }}>{fig}</button>
+      : fig);
     // A percent that cannot be worked out is the same pale dash as a zero.
-    if (c.type === 'pct') return <td key={c.key} className={v ? 'acct-num' : 'acct-num acct-zero'} style={{ ...numCap, color: v ? tint(values[variance]) : undefined }}><Figure text={v || '-'} /></td>;
-    if (row.kind === 'margin') { const text = cellText(row, c, v); return <td key={c.key} className={text ? 'acct-num' : 'acct-num acct-zero'} style={{ ...numCap, ...(c.emphasis ? EMPHASIS : {}), color: text ? tint(v) : undefined }}><Figure text={text || '-'} /></td>; }
+    if (c.type === 'pct') return <td key={c.key} className={v ? 'acct-num' : 'acct-num acct-zero'} style={{ ...numCap, color: v ? tint(values[variance]) : undefined }}>{v ? howOf(<Figure text={v} />) : <Figure text="-" />}</td>;
+    if (row.kind === 'margin') { const text = cellText(row, c, v); return <td key={c.key} className={text ? 'acct-num' : 'acct-num acct-zero'} style={{ ...numCap, ...(c.emphasis ? EMPHASIS : {}), color: text ? tint(v) : undefined }}>{text ? howOf(<Figure text={text} />) : <Figure text="-" />}</td>; }
     if (v === '' || v == null) return <td key={c.key} className="acct-num" style={w ? numCap : undefined} />;
     // A zero steps back (12/09/2026): a pale dash with no underline, so the
     // real amounts of a statement with many columns are the ones that show.
     // It still opens its lines.
     const zero = typeof v === 'number' && Math.abs(v) < 0.005 && row.kind !== 'line';
-    if (c.type === 'variance') return <td key={c.key} className={zero ? 'acct-num acct-zero' : 'acct-num'} style={{ ...numCap, color: tint(v) }}><Amount value={v} zero="dash" /></td>;
+    if (c.type === 'variance') return <td key={c.key} className={zero ? 'acct-num acct-zero' : 'acct-num'} style={{ ...numCap, color: tint(v) }}>{howOf(<Amount value={v} zero="dash" />)}</td>;
     // A zero is a dash on the statement; a ledger line leaves its empty side blank.
     const figure = <Amount value={v} zero={row.kind === 'line' ? 'blank' : 'dash'} />;
     const look = zero ? undefined : row.tone ? { color: v >= 0 ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)' } : c.key === 'other' && columns.length > 2 ? { color: 'var(--text-secondary)' } : row.kind === 'account' && v < 0 && columns.length === 2 && columns[1].type === 'date' ? { color: 'var(--bad-fg, #dc2626)' } : undefined;
     const style = c.emphasis ? { ...numCap, ...EMPHASIS, ...look } : { ...numCap, ...look };
     const drill = row.drills?.[i] || c.drill;
     const drills = drill && !row.noDrill && DRILL_KINDS.has(row.kind) && (row.kind !== 'section' || !row.values.every((x) => typeof x !== 'number'));
+    // A figure with a How of its own (several accounts, an adjustment) shows
+    // that first; every part of it opens its own lines.
+    const how = onHow && row.hows?.[i];
     return (
       <td key={c.key} className={zero ? 'acct-num acct-zero' : 'acct-num'} style={style}>
-        {drills
-          ? <button type="button" className="acct-drill" title={row.code ? 'See the lines behind this amount' : 'See every line behind this total'} onClick={(e) => { e.stopPropagation(); onDrill(row, { ...c, drill }); }}>{figure}</button>
-          : figure}
+        {how
+          ? howOf(figure, how)
+          : drills
+            ? <button type="button" className="acct-drill" title={row.code ? 'See the lines behind this amount' : 'See every line behind this total'} onClick={(e) => { e.stopPropagation(); onDrill(row, { ...c, drill }); }}>{figure}</button>
+            : figure}
       </td>
     );
   });

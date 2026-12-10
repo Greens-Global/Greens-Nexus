@@ -1967,6 +1967,9 @@ export const api = {
   cvEndExternal:     (id)        => req(`/credvault/external-shares/${id}/end`, { method: 'POST' }),
   // The yearly "who can open it - still right?" check (12/01/2026, vault_review.py).
   cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
+  // Edit several at once, and what happened this month and last (12/08/2026, vault_monthly.py).
+  cvBulkUpdate:      (body)      => req('/credvault/credentials/bulk-update', { method: 'POST', body: JSON.stringify(body) }),
+  cvSummary:         ()          => req('/credvault/summary'),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──
   getDocFolders:      ()             => req('/documents/folders'),
@@ -3484,8 +3487,6 @@ export const api = {
   helpSearchLog: (q, results, source) => req("/help-center/search-log", { method: "POST", body: JSON.stringify({ q, results, source }) }),
   helpFeedback: (data) => req("/help-center/feedback", { method: "POST", body: JSON.stringify(data) }),
   helpSignals: () => req("/help-center/signals"),
-  helpKnownIssues: () => req("/help-center/known-issues"),
-  helpSaveKnownIssues: (issues) => req("/help-center/known-issues", { method: "PUT", body: JSON.stringify({ issues }) }),
   // Training Reminders switches - see backend/kb_reminder_config.py
   getKbReminderSettings:    ()     => req("/kb-reminder-settings"),
   updateKbReminderSettings: (data) => req("/kb-reminder-settings", { method: "PUT", body: JSON.stringify(data) }),
@@ -4329,3 +4330,23 @@ api.uwOwnReading = (facilityId, dealId) => _uwSend('POST', `/ops/own/${encodeURI
 // Twelve months from our own books (12/09/2026, routers/underwriting_books.py): Accounting grant and entity access; a draft reading.
 api.uwDealBooks = (dealId) => req(_uw(`/deals/${encodeURIComponent(dealId)}/books`));
 api.uwBooksReading = (dealId) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/books/reading`);
+// Demo deals (12/10/2026): Remove Demo Deals moves the caller's own demos to the Trash.
+api.uwTrashDemos = () => _uwSend('POST', '/demos/trash');
+// Nexus Status (Neil, 12/10/2026, routers/status.py): incidents and planned
+// windows, What's New > Status. Everyone inside reads; the `status` grant posts.
+api.status = () => req('/status');
+api.statusPost = (data) => req('/status', { method: 'POST', body: JSON.stringify(data) });
+api.statusEdit = (id, data) => req(`/status/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+api.statusAddUpdate = (id, data) => req(`/status/${encodeURIComponent(id)}/updates`, { method: 'POST', body: JSON.stringify(data) });
+api.statusRemove = (id) => req(`/status/${encodeURIComponent(id)}`, { method: 'DELETE' });
+api.statusMeToo = (id, on = true) => req(`/status/${encodeURIComponent(id)}/me-too`, { method: on ? 'POST' : 'DELETE' });
+// Places and jobs (12/10/2026): what the post sheet offers, and how many a post would tell.
+api.statusPlaces = () => req('/status/places');
+api.statusAudience = (data) => req('/status/audience', { method: 'POST', body: JSON.stringify(data) });
+// Start the Raise (Neil, 12/10/2026, routers/ir_underwriting.py): an Underwriting deal under
+// contract becomes an Investor Relations deal. The plan kept with it is read only by people who
+// also have Underwriting.
+api.irRaiseForDeal = (dealId) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}`);
+api.irStartRaise = (dealId, data) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}/raise`, { method: 'POST', body: JSON.stringify(data) });
+api.irUnderwritten = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`);
+api.irUpdateUnderwritten = (fundId, data) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`, { method: 'POST', body: JSON.stringify(data) });

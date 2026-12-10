@@ -71,6 +71,33 @@ function CartProbe() {
 }
 
 describe('ONE cart', () => {
+  it('a refresh started before removal cannot restore the deleted row', async () => {
+    const rows = [{ id: 'server-a', itemId: 'a', itemName: 'Drill' }];
+    calls.getItemCart.mockResolvedValueOnce(rows);
+    render(<CartProbe />);
+    await waitFor(() => expect(screen.getByTestId('cart').textContent).toBe('a:-'));
+    let finish;
+    calls.getItemCart.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    act(() => window.dispatchEvent(new Event('focus')));
+    await act(async () => cart.removeFromCart('a'));
+    await act(async () => finish(rows));
+    expect(screen.getByTestId('cart').textContent).toBe('');
+  });
+
+  it('checks the seventh submitted item when choosing a common approver', async () => {
+    calls.getItemCart.mockResolvedValueOnce(Array.from({ length: 7 }, (_, i) => ({
+      id: 'row-' + i, itemId: String(i), itemName: 'Tool ' + i, itemType: 'Tools',
+    })));
+    const common = { email: 'common@example.com', name: 'Common manager' };
+    const partial = { email: 'partial@example.com', name: 'Partial manager' };
+    for (let i = 0; i < 6; i++) calls.getItemApproversFor.mockResolvedValueOnce([partial, common]);
+    calls.getItemApproversFor.mockResolvedValueOnce([common]);
+    render(<CartSheet onClose={() => {}} />);
+    await screen.findByRole('option', { name: 'Common manager' });
+    expect(calls.getItemApproversFor).toHaveBeenCalledWith('6');
+    expect(screen.queryByRole('option', { name: 'Partial manager' })).toBeNull();
+  });
+
   it('every screen reads the same rows; a failed add rolls back and says so', async () => {
     render(<><CartProbe /><CartProbe /></>);
     await act(async () => { cart.addToCart({ id: 'a', name: 'Drill', itemType: 'Tools' }); });

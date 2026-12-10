@@ -727,7 +727,8 @@ function foldBuckets(mode, rows) {
   const size = new Map();
   rows.forEach((r) => size.set(r.bucket, (size.get(r.bucket) || 0) + Math.abs(r.debit - r.credit)));
   const keep = new Set([...size.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_DIM_COLUMNS).map(([k]) => k));
-  return { rows: rows.map((r) => (keep.has(r.bucket) ? r : { ...r, bucket: OTHER })), folded: keys.length - keep.size };
+  // `gathered`: the rows folded into Other, under their own values still.
+  return { rows: rows.map((r) => (keep.has(r.bucket) ? r : { ...r, bucket: OTHER })), folded: keys.length - keep.size, gathered: rows.filter((r) => !keep.has(r.bucket)) };
 }
 const OTHER = '\u0000other';
 
@@ -913,7 +914,7 @@ async function readColumns(api, config, entities = []) {
   // the Total should it ever send one.
   const pickedKey = MODE_PICKS[mode];
   const picked = DIM_MODES.includes(mode) && (config.dims?.[pickedKey] || []).length ? new Set(config.dims[pickedKey]) : null;
-  const { rows, folded } = foldBuckets(mode, (data.rows || []).filter((r) => !picked || picked.has(r.bucket)));
+  const { rows, folded, gathered } = foldBuckets(mode, (data.rows || []).filter((r) => !picked || picked.has(r.bucket)));
   const labels = data.labels || {};
   const statements = statementsByBucket(rows, SECTIONS[report].map(([k]) => k));
   let keys = [...new Set(rows.filter((r) => (isBs ? true : PL_KEYS.includes(r.section))).map((r) => r.bucket))];
@@ -945,6 +946,8 @@ async function readColumns(api, config, entities = []) {
   const cols = keys.map((k) => ({
     key: k || '~none', label: k === OTHER ? `Other (${folded} more)` : bucketLabel(mode, k, labels),
     drill: k === OTHER ? null : bucketDrill(mode, k, bucketRange, book, labels), sections: asSections(report, statements.get(k)), org: data.org, generatedAt: data.generated_at,
+    // What the Other column gathers, value by value, for its figures' How (layout).
+    ...(k === OTHER && gathered ? { folded: { keys: [...new Set(gathered.map((r) => r.bucket))], statements: statementsByBucket(gathered, SECTIONS[report].map(([sk]) => sk)), mode, range: bucketRange, book, labels } } : {}),
   }));
   if (!cols.length) cols.push({ key: 'cur', label: rangeText(range), drill: drillOf(range), sections: asSections(report, null), org: data.org, generatedAt: data.generated_at });
   return { cols, derived: cols.length > 1 ? 'total' : null, mode: 'buckets', totalDrill: drillOf(range) };
@@ -990,7 +993,9 @@ function layout(config, read) {
   };
   const columns = cols.map((c) => ({ key: c.key, label: c.label, type: 'amount', drill: c.drill }));
   const [varLabel, pctLabel] = read.varianceLabels || ['$ Variance', '% Variance'];
-  if (derived === 'compare') columns.push({ key: 'var', label: varLabel, type: 'variance' }, { key: 'pct', label: pctLabel, type: 'pct' });
+  // A variance and a percent are worked out from the two columns before them
+  // (`of`): their How shows the two figures, each opening its own lines.
+  if (derived === 'compare') columns.push({ key: 'var', label: varLabel, type: 'variance', ...(read.noOther ? {} : { of: [0, 1] }) }, { key: 'pct', label: pctLabel, type: 'pct', ...(read.noOther ? {} : { of: [0, 1] }) });
   // Nothing to compare with (no budget for the period): the comparison's
   // columns are drawn empty on every row - never a dash that reads as zero.
   if (derived === 'compare' && read.noOther) columns.forEach((c, i) => { if (i > 0) c.blank = true; });
@@ -1001,6 +1006,37 @@ function layout(config, read) {
   const totals = {};
   let rows = [];
   let activeKnown = false;
+  // The "Other (N more)" column of a run by vendor, customer ... gathers the
+  // values past the column limit (foldBuckets). The line search opens one
+  // value at a time, so each figure in it has a How: the values it gathers,
+  // each with its own figure on this line and its own lines (bucketDrill).
+  const otherAt = cols.findIndex((c) => c.folded);
+  const otherOf = otherAt >= 0 ? cols[otherAt].folded : null;
+  const otherSum = (b, key, keep) => round2((otherOf.statements.get(b)?.get(key) || []).filter(keep).reduce((t, x) => t + (x.amount || 0), 0));
+  const inPicked = (x) => !wanted || !x.account_no || wanted.has(x.account_no);
+  const otherHow = (title, figure, value, extra = {}) => {
+    const parts = otherOf.keys.map((b) => ({ b, value: figure(b) })).filter((p) => Math.abs(p.value) >= 0.005)
+      .sort((x, y) => Math.abs(y.value) - Math.abs(x.value))
+      .map(({ b, value: v }) => {
+        const d = bucketDrill(otherOf.mode, b, otherOf.range, otherOf.book, otherOf.labels);
+        return { label: bucketLabel(otherOf.mode, b, otherOf.labels), value: v, ...(d ? { drill: { ...d, ...extra } } : {}) };
+      });
+    return {
+      title: `${title} - ${cols[otherAt].label}`,
+      text: `The ${otherOf.keys.length.toLocaleString('en-US')} values past the column limit, added together. Each opens its own lines${extra.account ? ' on this account' : ''}.`,
+      parts, result: { label: cols[otherAt].label, value },
+    };
+  };
+  // A balance sheet's equity carries earnings worked out per column, which
+  // the values' own statements do not hold: its Other figures stay plain.
+  const foldedHows = (key, a, label) => {
+    if (!otherOf || (report === 'balance-sheet' && (key === 'equity' || (a && !a.code)))) return null;
+    const value = a ? a.values[otherAt] : totals[key][otherAt];
+    if (Math.abs(value) < 0.005) return null;
+    if (!a) return { [otherAt]: otherHow(label, (b) => otherSum(b, key, inPicked), value) };
+    const mine = keyOf({ account_no: a.code, title: a.title });
+    return { [otherAt]: otherHow(a.code ? `${a.code} ${a.title}` : a.title, (b) => otherSum(b, key, (x) => keyOf(x) === mine), value, a.code ? { account: a.code, accountName: a.title } : {}) };
+  };
   SECTIONS[report].forEach(([key, label]) => {
     const byAccount = new Map();
     cols.forEach((c, i) => {
@@ -1025,8 +1061,12 @@ function layout(config, read) {
     // activity in March only, Charmi, 09/29).
     const shown = config.showZero ? accounts : accounts.filter((a) => a.values.some((v) => Math.abs(v) >= 0.005));
     if (!shown.length && totals[key].every((v) => Math.abs(v) < 0.005)) return;
-    rows.push({ kind: 'section', section: key, label, count: shown.length, values: across(totals[key]) });
-    shown.forEach((a) => rows.push({ kind: 'account', section: key, code: a.code, title: a.title, values: across(a.values), ...(a.inactive ? { inactive: true } : {}) }));
+    const sectionHows = foldedHows(key, null, label);
+    rows.push({ kind: 'section', section: key, label, count: shown.length, values: across(totals[key]), ...(sectionHows ? { hows: sectionHows } : {}) });
+    shown.forEach((a) => {
+      const hows = foldedHows(key, a, label);
+      rows.push({ kind: 'account', section: key, code: a.code, title: a.title, values: across(a.values), ...(a.inactive ? { inactive: true } : {}), ...(hows ? { hows } : {}) });
+    });
   });
   const zero = new Array(n).fill(0);
   const t = (k) => totals[k] || zero;
@@ -1038,14 +1078,33 @@ function layout(config, read) {
     const gross = vec((i) => t('revenue')[i] - t('cogs')[i]);
     const operating = vec((i) => gross[i] - t('expense')[i]);
     const net = vec((i) => operating[i] + t('other_income')[i] - t('other_expense')[i]);
-    rows = inStatementOrder(rows, { kind: 'subtotal', label: 'Gross Profit', values: across(gross) }, { kind: 'subtotal', label: 'Operating Income', values: across(operating) });
-    rows.push({ kind: 'grand', label: 'Net Income', tone: true, values: across(net) });
+    // In the Other column the subtotals are worked out per value the same way.
+    const sec = (b, k) => otherSum(b, k, inPicked);
+    const subHows = (title, value, figure) => (otherOf && Math.abs(value[otherAt]) >= 0.005 ? { hows: { [otherAt]: otherHow(title, figure, value[otherAt]) } } : {});
+    const grossOf = (b) => round2(sec(b, 'revenue') - sec(b, 'cogs'));
+    const operatingOf = (b) => round2(grossOf(b) - sec(b, 'expense'));
+    rows = inStatementOrder(rows, { kind: 'subtotal', label: 'Gross Profit', values: across(gross), ...subHows('Gross Profit', gross, grossOf) },
+      { kind: 'subtotal', label: 'Operating Income', values: across(operating), ...subHows('Operating Income', operating, operatingOf) });
+    rows.push({ kind: 'grand', label: 'Net Income', tone: true, values: across(net), ...subHows('Net Income', net, (b) => round2(operatingOf(b) + sec(b, 'other_income') - sec(b, 'other_expense'))) });
     // The margin is a share, never a sum: each column from its own net and income.
     const marginOf = (nv, iv) => (Math.abs(iv) < 0.005 ? Number.NaN : nv / iv);
     const margin = cols.map((_c, i) => marginOf(net[i], income[i]));
     const total = (v) => round2(v.reduce((s, x) => s + x, 0));
     const marginAcross = derived === 'compare' ? [margin[0], margin[1], Number.NaN, Number.NaN] : derived === 'total' ? [...margin, marginOf(total(net), total(income))] : margin;
-    rows.push({ kind: 'margin', label: 'Net Profit Margin %', values: marginAcross });
+    // Its How: Net Income over Revenue and Other Income, both on the statement above.
+    const netAcross = across(net);
+    const incomeAcross = across(income);
+    const marginHows = {};
+    marginAcross.forEach((m, j) => {
+      if (!Number.isFinite(m)) return;
+      marginHows[j] = {
+        title: `Net Profit Margin % - ${columns[j].label}`,
+        text: 'Net Income divided by Revenue and Other Income. Both are on the statement above, and each of their accounts opens its lines.',
+        parts: [{ label: 'Net Income', value: netAcross[j] }, { label: 'Revenue and Other Income', value: incomeAcross[j] }],
+        result: { label: 'Net Profit Margin %', text: share(m) },
+      };
+    });
+    rows.push({ kind: 'margin', label: 'Net Profit Margin %', values: marginAcross, hows: marginHows });
     const at = derived === 'total' ? n : 0;
     summary = [
       { label: 'Revenue', value: money(across(income)[at]), amount: across(income)[at], tone: 'good' },
@@ -1102,17 +1161,89 @@ export const reportNote = (n) => (n && typeof n === 'object'
 const warnNote = (text) => ({ text, warn: true });
 
 /**
+ * How a worked-out figure is worked out (Neil, 12/10/2026: "It's critical we
+ * can drill down everything and see how these numbers are calculated"). A
+ * figure that is not posted - a difference, a share, a sum of several
+ * accounts the line search cannot open together - carries a How instead of a
+ * drill, and the screen shows it in place, under the report's notes:
+ *   { title, text, parts: [{ label, value?, text?, less?, drill? }],
+ *     result: { label, value?, text? }, statement? }
+ * A part with a `drill` (a window with `account` / `party` / `caption`)
+ * opens its own lines; `less` marks a part taken away; `statement` opens a
+ * statement on a window (drill.js requestStatement). `row.hows[i]` is the
+ * How of the figure in column i. Nothing here changes a figure - every part
+ * and result is a figure already on the report or in its read.
+ */
+export const HOW_ROW_KINDS = new Set(['account', 'section', 'subtotal', 'grand']);
+/** What the figure in column `k` of a row opens (the screen's own rule), with the row named. */
+export function cellDrill(row, columns, k) {
+  const c = columns?.[k];
+  if (!row || !c || c.type !== 'amount' || row.noDrill || !HOW_ROW_KINDS.has(row.kind)) return null;
+  const d = row.drills?.[k] || c.drill;
+  return d ? { account: row.code || '', accountName: row.title || row.label || '', ...d } : null;
+}
+/**
+ * The How of the figure in column `i` of a row: the row's own (`row.hows`),
+ * else - for a Variance or a percent column that names the two columns it is
+ * worked from (`of: [a, b]`) - the difference or the share, from the row's
+ * figures, each side opening the lines its own cell opens. Null when the
+ * figure is not there or nothing explains it.
+ */
+export function cellHow(row, columns, i) {
+  if (!row) return null;
+  const own = row.hows?.[i];
+  if (own) return own;
+  const c = columns?.[i];
+  if (!c?.of || row.kind === 'margin' || row.kind === 'line') return null;
+  const [a, b] = c.of;
+  const va = row.values?.[a];
+  const vb = row.values?.[b];
+  if (typeof va !== 'number' || typeof vb !== 'number') return null;
+  const name = row.kind === 'account' && row.code ? `${row.code} ${row.title || ''}`.trim() : row.title || row.label || '';
+  const A = columns[a];
+  const B = columns[b];
+  if (c.type === 'variance') {
+    const v = row.values[i];
+    if (typeof v !== 'number') return null;
+    return {
+      title: `${name} - ${c.label}`,
+      text: `${A.label} less ${B.label}.${B.drill ? '' : ` ${B.label} is not posted, so it has no lines.`}`,
+      parts: [{ label: A.label, value: va, drill: cellDrill(row, columns, a) }, { label: B.label, value: vb, less: true, drill: cellDrill(row, columns, b) }],
+      result: { label: c.label, value: v },
+    };
+  }
+  if (c.type === 'pct') {
+    const text = row.values[i];
+    if (!text) return null;
+    return {
+      title: `${name} - ${c.label}`,
+      text: `The difference (${A.label} less ${B.label}) divided by ${B.label}, taken without its sign.`,
+      parts: [{ label: `${A.label} less ${B.label}`, value: round2(va - vb) }, { label: `${B.label}, without its sign`, value: Math.abs(vb), drill: cellDrill(row, columns, b) }],
+      result: { label: c.label, text },
+    };
+  }
+  return null;
+}
+// A How's parts for a set of accounts, each opening its own lines in a window.
+const accountParts = (list, window, extra = {}) => list.map((a) => ({
+  label: [a.code, a.title].filter(Boolean).join(' '), value: a.amount,
+  ...(a.code ? { drill: { ...window, account: a.code, accountName: a.title || '', ...extra } } : {}),
+}));
+
+/**
  * The line over a Trial Balance (the readability pass: it opened straight
  * into the accounts, so "are the books in balance" was at the foot of a long
  * list): the report's own Total row, said first. `debit` / `credit` are that
  * row's figures - nothing is worked out twice.
  */
-export function trialBalanceSummary(debit, credit, { partial = false } = {}) {
+export function trialBalanceSummary(debit, credit, { partial = false, drills = null } = {}) {
   const diff = round2((Number(debit) || 0) - (Number(credit) || 0));
   const even = Math.abs(diff) < 0.005;
+  // 12/10/2026: Debits and Credits open what the Total row's figures open.
+  const open = (d) => (d ? { drill: { account: '', accountName: 'Trial Balance Total', ...d } } : {});
   return [
-    { label: 'Debits', value: money(debit), amount: round2(debit) },
-    { label: 'Credits', value: money(credit), amount: round2(credit) },
+    { label: 'Debits', value: money(debit), amount: round2(debit), ...open(drills?.debit) },
+    { label: 'Credits', value: money(credit), amount: round2(credit), ...open(drills?.credit) },
     // Some of the accounts, or one department's or vendor's lines, are not a
     // whole set of books: the difference is a figure, not a verdict.
     partial ? { label: 'Difference', value: money(diff) } : { label: 'Difference', value: even ? '0.00 - In Balance' : money(diff), tone: even ? 'good' : 'bad' },
@@ -1159,7 +1290,15 @@ export async function runReport(api, config, entities = []) {
     const a = await cashPosition(api, config, config.asof, book);
     const rows = (a.accounts || []).map((x) => ({ kind: 'account', code: x.gl_code, title: x.account_name, values: [x.balance, x.last_activity ? formatDate(x.last_activity) : ''] }));
     rows.push({ kind: 'grand', label: `Total Cash as of ${formatDate(config.asof)}`, tone: true, values: [a.total, ''] });
-    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', columns: [{ key: 'balance', label: 'Balance', type: 'amount', drill: drillCur }, { key: 'last', label: 'Last Activity', type: 'date' }], rows, summary: cashPositionSummary(rows, a.total), ...(a.note ? { notes: [a.note] } : {}) };
+    const summary = cashPositionSummary(rows, a.total);
+    // 12/10/2026: Cash is the sum of the accounts listed; its How opens each one's lines through the date.
+    const held = rows.filter((r) => r.kind === 'account' && Math.abs(Number(r.values[0]) || 0) >= 0.005).map((r) => ({ code: r.code, title: r.title, amount: round2(r.values[0]) }));
+    summary[0].how = {
+      title: `Cash as of ${formatDate(config.asof)}`,
+      text: `The balance of the cash and bank accounts listed below, added together${held.length < rows.length - 1 ? ' (those at zero left out here)' : ''}. Each opens its lines through ${formatDate(config.asof)}.`,
+      parts: accountParts(held, drillCur), result: { label: 'Cash', value: round2(a.total) },
+    };
+    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', columns: [{ key: 'balance', label: 'Balance', type: 'amount', drill: drillCur }, { key: 'last', label: 'Last Activity', type: 'date' }], rows, summary, ...(a.note ? { notes: [a.note] } : {}) };
   }
 
   if (config.report === 'trial-balance' && def.period === 'asof') return { ...base, ...(await trialBalanceAsOf(api, config, book, both, drillCur)) };
@@ -1185,7 +1324,7 @@ export async function runReport(api, config, entities = []) {
     const columns = ['Opening', 'Debit', 'Credit', 'Closing'].map((label, i) => ({ key: label.toLowerCase(), label: both && i === 3 ? 'Closing (Accrual)' : label, type: 'amount', drill: i === 0 ? opening : i === 3 ? closing : drillCur }));
     if (both) columns.push({ key: 'cash-closing', label: 'Closing (Cash)', type: 'amount', drill: { ...closing, book: 'cash' } });
     const activeKnown = (a.rows || []).some((r) => 'active' in r);
-    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary: trialBalanceSummary(a.totals.debit, a.totals.credit, { partial: partialBooks(config) }) };
+    return { ...base, org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary: trialBalanceSummary(a.totals.debit, a.totals.credit, { partial: partialBooks(config), drills: { debit: columns[1].drill, credit: columns[2].drill } }) };
   }
 
   if (config.report === 'general-ledger') return { ...base, ...(await generalLedger(api, config, book, drillCur)) };
@@ -1261,6 +1400,32 @@ async function trialBalanceAsOf(api, config, book, both, drillCur) {
   const mainBy = new Map(main.map((l) => [keyOfLine(l), l]));
   const order = [...main, ...cashLines.filter((l) => !mainBy.has(keyOfLine(l)))];
   const closing = { ...drillCur, from: '', to: asof };
+  // 12/10/2026: the line made up here - the earnings of the years before, when
+  // the chart has no Retained Earnings account - cannot open as one account's
+  // lines. Its How lists the income and expense accounts it is the net of,
+  // each opening its lines through the day before the year began.
+  const priorEnd = dayBefore(fyStart);
+  const priorParts = (rowsBefore, b) => {
+    const by = new Map();
+    (rowsBefore || []).forEach((r) => {
+      if (!PL_KEYS.includes(r.section) || !r.account_no) return;
+      const cur = by.get(r.account_no) || { code: r.account_no, title: r.title, amount: 0 };
+      cur.amount = round2(cur.amount + (Number(r.debit) || 0) - (Number(r.credit) || 0));
+      by.set(r.account_no, cur);
+    });
+    const list = [...by.values()].filter((x) => Math.abs(x.amount) >= 0.005).sort((x, y) => x.code.localeCompare(y.code, 'en-US', { numeric: true }));
+    return accountParts(list, { from: '', to: priorEnd, book: b });
+  };
+  const retainedHows = (l, values) => {
+    if (l.title !== 'Retained Earnings (Prior Years)') return null;
+    const how = (parts, value, b) => ({
+      title: `Retained Earnings (Prior Years)${both ? ` - ${bookTitle(b)}` : ''}`,
+      text: `The income and expense accounts' net through ${formatDate(priorEnd)} - the years before this one, which no Retained Earnings account in the chart carries. Debits are positive.`,
+      parts, result: { label: 'Balance', value },
+    });
+    const main = how(priorParts(aBefore.rows, book), values[2], book);
+    return { hows: { 0: main, 1: main, 2: main, ...(both ? { 3: how(priorParts(cash[1].rows, 'cash'), values[3], 'cash') } : {}) } };
+  };
   const columns = [
     { key: 'debit', label: 'Debit', type: 'amount', drill: closing },
     { key: 'credit', label: 'Credit', type: 'amount', drill: closing },
@@ -1273,13 +1438,13 @@ async function trialBalanceAsOf(api, config, book, both, drillCur) {
     const values = [bal > 0 ? bal : 0, bal < 0 ? round2(-bal) : 0, bal, ...(both ? [cashBy.get(keyOfLine(l))?.balance || 0] : [])];
     // An income or expense account opens this year's lines; a line made up
     // here (the earnings of the years before) opens nothing.
-    const extra = !l.code ? { noDrill: true } : l.pl ? { drills: columns.map((c) => ({ ...c.drill, from: fyStart })) } : {};
+    const extra = !l.code ? { noDrill: true, ...(retainedHows(l, values) || {}) } : l.pl ? { drills: columns.map((c) => ({ ...c.drill, from: fyStart })) } : {};
     return { kind: 'account', code: l.code, title: l.title, values, ...extra, ...(l.inactive || cashBy.get(keyOfLine(l))?.inactive ? { inactive: true } : {}) };
   });
   if (!config.showZero) rows = rows.filter((r) => r.values.some((v) => Math.abs(v) >= 0.005));
   const total = (i) => round2(rows.reduce((s, r) => s + (r.values[i] || 0), 0));
   // Read before the Total row joins the rows, or the summary counts it twice.
-  const summary = trialBalanceSummary(total(0), total(1), { partial: partialBooks(config) });
+  const summary = trialBalanceSummary(total(0), total(1), { partial: partialBooks(config), drills: { debit: columns[0].drill, credit: columns[1].drill } });
   rows.push({ kind: 'grand', label: 'Total', values: columns.map((_c, i) => total(i)) });
   const activeKnown = [...(a.rows || []), ...(cash?.[0]?.rows || [])].some((r) => 'active' in r);
   return { org: a.org || '', generatedAt: a.generated_at || '', mode: both ? 'books' : 'single', columns, rows, activeKnown, summary };
@@ -1468,11 +1633,22 @@ async function generalLedger(api, config, book, drillCur) {
     if (group) {
       const sum = (f) => round2(mine.reduce((s, b) => s + (Number(b.a[f]) || 0), 0));
       const values = ['', '', '', sum('debit'), sum('credit'), sum('closing')];
+      // 12/10/2026: a group's figures are its accounts' added together - the
+      // line search opens one account at a time, so each figure's How lists
+      // the accounts, each opening its own lines (the period's debits and
+      // credits, the closing balance through the period's end).
+      const groupHow = (i, field, label, window) => ({
+        title: `Total ${group.label} - ${label}`,
+        text: `The ${label.toLowerCase()} of the ${mine.length.toLocaleString('en-US')} ${mine.length === 1 ? 'account' : 'accounts'} under ${group.label}, added together.`,
+        parts: accountParts(mine.map((b) => ({ code: b.a.account_no, title: b.a.title, amount: round2(b.a[field]) })).filter((x) => Math.abs(x.amount) >= 0.005), window),
+        result: { label: `Total ${group.label}`, value: values[i] },
+      });
+      const hows = { 3: groupHow(3, 'debit', 'Debit', drillCur), 4: groupHow(4, 'credit', 'Credit', drillCur), 5: groupHow(5, 'closing', 'Closing Balance', closingDrill[5]) };
       // The heading carries no figures (exports print them once, on the
       // Total row); folded, the screen shows the totals on the heading.
-      rows.push({ kind: 'group', group: group.key, label: group.label, count: mine.length, values: ['', '', '', '', '', ''], totals: values, noDrill: true });
+      rows.push({ kind: 'group', group: group.key, label: group.label, count: mine.length, values: ['', '', '', '', '', ''], totals: values, noDrill: true, hows });
       mine.forEach((b) => rows.push(...b.rows));
-      rows.push({ kind: 'subtotal', group: group.key, label: `Total ${group.label}`, values, noDrill: true });
+      rows.push({ kind: 'subtotal', group: group.key, label: `Total ${group.label}`, values, noDrill: true, hows });
     } else mine.forEach((b) => rows.push(...b.rows));
     at = end;
   }
@@ -1754,7 +1930,7 @@ async function fluxAnalysis(api, config, book) {
   const columns = [
     { key: 'cur', label: curName, type: 'amount', drill: drillOf(range) },
     { key: 'prior', label: priorName, type: 'amount', drill: drillOf(prior) },
-    { key: 'var', label: 'Variance $', type: 'variance' }, { key: 'pct', label: 'Variance %', type: 'pct' },
+    { key: 'var', label: 'Variance $', type: 'variance', of: [0, 1] }, { key: 'pct', label: 'Variance %', type: 'pct', of: [0, 1] },
     // Oct 22 (Charmi: "what is Open / Closed for?"): the header explains itself.
     { key: 'flag', label: 'Review', type: 'text', hint: FLUX_REVIEW_HINT }, { key: 'note', label: 'Explanation', type: 'text' },
   ];
@@ -1957,6 +2133,10 @@ export function cashFlowFigures({ pnl, bsBegin, bsEnd, cashBegin = null, cashEnd
   const fromPosition = cashBegin || cashEnd;
   const isCash = (a) => a.section === 'asset' && (fromPosition ? cashCodes.has(a.code) : RE_CASH.test(a.title || '') || a.bank_kind);
   const operating = [{ code: '', title: 'Net Income', amount: netIncome, computed: true }, ...da];
+  // What Net Income is made of, for its How: the income statement's sections.
+  const netIncomeParts = [['revenue', 'Revenue'], ['other_income', 'Other Income'], ['cogs', 'Cost of Sales', true], ['expense', 'Operating Expenses', true], ['other_expense', 'Other Expenses', true]]
+    .map(([k, label, less]) => ({ label, value: sectionSum([k]), ...(less ? { less: true } : {}) }));
+  const accumulatedLines = [];
   const investing = [];
   const financing = [];
   let accumulated = 0;
@@ -1972,7 +2152,7 @@ export function cashFlowFigures({ pnl, bsBegin, bsEnd, cashBegin = null, cashEnd
     if (Math.abs(delta) < 0.005) return;
     const text = `${a.title || ''} ${a.category || ''}`;
     if (a.section === 'asset') {
-      if (RE_ACCUMULATED.test(a.title || '')) { hasAccumulated = true; accumulated = round2(accumulated + delta); return; }
+      if (RE_ACCUMULATED.test(a.title || '')) { hasAccumulated = true; accumulated = round2(accumulated + delta); accumulatedLines.push({ code, title: a.title, amount: round2(-delta) }); return; }
       (RE_LONG_TERM.test(text) ? investing : operating).push({ code, title: a.title, amount: round2(-delta) });
     } else if (a.section === 'liability') {
       (RE_FINANCING.test(text) ? financing : operating).push({ code, title: a.title, amount: delta });
@@ -1987,6 +2167,11 @@ export function cashFlowFigures({ pnl, bsBegin, bsEnd, cashBegin = null, cashEnd
     if (Math.abs(other) >= 0.005) operating.push({ code: '', title: 'Other Changes in Accumulated Depreciation', amount: other, computed: true });
   }
   const total = (lines) => round2(lines.reduce((t, l) => t + l.amount, 0));
+  // The cash accounts behind each cash figure: Cash Position's, else the
+  // balance sheet's cash and bank accounts - what the figure is the sum of.
+  const cashAccounts = (position, bs) => (position
+    ? (position.accounts || []).map((x) => ({ code: x.gl_code || '', title: x.account_name || x.title || '', amount: round2(x.balance) }))
+    : [...bs.values()].filter(isCash).map((x) => ({ code: x.code, title: x.title, amount: round2(x.amount) })));
   const beginCash = round2(cashBegin ? Number(cashBegin.total) || 0 : cashFromBs0);
   const endCash = round2(cashEnd ? Number(cashEnd.total) || 0 : cashFromBs1);
   const netChange = round2(endCash - beginCash);
@@ -1994,6 +2179,8 @@ export function cashFlowFigures({ pnl, bsBegin, bsEnd, cashBegin = null, cashEnd
   return {
     netIncome, operating: { lines: operating, total: total(operating) }, investing: { lines: investing, total: total(investing) }, financing: { lines: financing, total: total(financing) },
     beginCash, endCash, netChange, unexplained: round2(netChange - flows),
+    beginAccounts: cashAccounts(cashBegin, b0), endAccounts: cashAccounts(cashEnd, b1), netIncomeParts,
+    accumulated: hasAccumulated ? { lines: accumulatedLines, daTotal } : null,
   };
 }
 async function cashFlowReport(api, config) {
@@ -2012,14 +2199,76 @@ async function cashFlowReport(api, config) {
   const drill = { from: config.from, to: config.to, book };
   const columns = [{ key: 'amount', label: `${formatDate(config.from)} - ${formatDate(config.to)}`, type: 'amount', drill }];
   const rows = [];
+  // 12/10/2026 (Neil: "see how these numbers are calculated"): every figure
+  // here that is worked out carries its How; the cash balances open the cash
+  // account's lines through their date (one account), or list each account
+  // with its own lines (several - the line search opens one account at a time).
+  const window = (to) => ({ from: '', to, book });
+  const cashLabel = (when, date) => `Cash at ${when} of Period (${formatDate(date)})`;
+  const cashHow = (title, list, date, value) => {
+    const held = list.filter((a) => Math.abs(a.amount) >= 0.005);
+    const idle = list.length - held.length;
+    return {
+      title,
+      text: list.length
+        ? `The balance of the cash and bank accounts as of ${formatDate(date)}${cashEnd || cashBegin ? ', as Cash Position lists them' : ''}.${idle ? ` ${idle.toLocaleString('en-US')} at zero ${idle === 1 ? 'is' : 'are'} left out.` : ''}`
+        : `No cash or bank account was read as of ${formatDate(date)}.`,
+      parts: accountParts(held, window(date)),
+      result: { label: title, value },
+    };
+  };
+  // One account: the balance opens its lines directly; several: the How.
+  const cashCell = (label, list, date, value) => {
+    const held = list.filter((a) => Math.abs(a.amount) >= 0.005);
+    if (held.length === 1 && held[0].code && Math.abs(held[0].amount - value) < 0.005) {
+      return { drills: [{ ...window(date), account: held[0].code, accountName: held[0].title || '' }] };
+    }
+    return { noDrill: true, hows: { 0: cashHow(label, list, date, value) } };
+  };
+  const beginLabel = cashLabel('Beginning', begin);
+  const endLabel = cashLabel('End', config.to);
+  const niHow = {
+    title: 'Net Income',
+    text: `The income statement's net for ${formatDate(config.from)} - ${formatDate(config.to)}: income less cost of sales and expenses. Open the Income Statement for every account behind it.`,
+    parts: f.netIncomeParts,
+    result: { label: 'Net Income', value: f.netIncome },
+    statement: { entities: config.entities || [], from: config.from, to: config.to, book, report: 'pnl' },
+  };
+  const accHow = f.accumulated ? {
+    title: 'Other Changes in Accumulated Depreciation',
+    text: 'What the accumulated depreciation and amortization accounts moved, less the depreciation and amortization expense already added back - a disposal or a reclass.',
+    parts: [...accountParts(f.accumulated.lines, drill), { label: 'Depreciation and amortization expense added back above', value: f.accumulated.daTotal, less: true }],
+  } : null;
   [['operating', 'Cash Flows From Operating Activities', f.operating], ['investing', 'Cash Flows From Investing Activities', f.investing], ['financing', 'Cash Flows From Financing Activities', f.financing]].forEach(([key, label, part]) => {
     rows.push({ kind: 'section', section: key, label, count: part.lines.length, values: [part.total] });
-    part.lines.forEach((l) => rows.push({ kind: 'account', section: key, code: l.code, title: l.title, values: [l.amount], ...(l.computed || !l.code ? { noDrill: true } : {}) }));
+    part.lines.forEach((l) => {
+      const how = l.computed && l.title === 'Net Income' ? niHow : l.computed && accHow ? { ...accHow, result: { label: l.title, value: l.amount } } : null;
+      rows.push({ kind: 'account', section: key, code: l.code, title: l.title, values: [l.amount], ...(l.computed || !l.code ? { noDrill: true } : {}), ...(how ? { hows: { 0: how } } : {}) });
+    });
   });
-  if (Math.abs(f.unexplained) >= 0.005) rows.push({ kind: 'warn', label: 'Not Explained by the Balance Sheet', values: [f.unexplained], noDrill: true });
-  rows.push({ kind: 'subtotal', label: 'Net Change in Cash', values: [f.netChange], noDrill: true });
-  rows.push({ kind: 'subtotal', label: `Cash at Beginning of Period (${formatDate(begin)})`, values: [f.beginCash], noDrill: true });
-  rows.push({ kind: 'grand', label: `Cash at End of Period (${formatDate(config.to)})`, tone: true, values: [f.endCash], noDrill: true });
+  const flowParts = [
+    { label: 'Cash Flows From Operating Activities', value: f.operating.total, less: true },
+    { label: 'Cash Flows From Investing Activities', value: f.investing.total, less: true },
+    { label: 'Cash Flows From Financing Activities', value: f.financing.total, less: true },
+  ];
+  if (Math.abs(f.unexplained) >= 0.005) {
+    rows.push({ kind: 'warn', label: 'Not Explained by the Balance Sheet', values: [f.unexplained], noDrill: true, hows: { 0: {
+      title: 'Not Explained by the Balance Sheet',
+      text: 'The net change in cash less the three activities: what cash moved that no balance sheet account explains.',
+      parts: [{ label: 'Net Change in Cash', value: f.netChange }, ...flowParts],
+      result: { label: 'Not Explained', value: f.unexplained },
+    } } });
+  }
+  const one = (list) => list.filter((a) => Math.abs(a.amount) >= 0.005);
+  const changeDrill = (list, date) => (one(list).length === 1 && one(list)[0].code ? { ...window(date), account: one(list)[0].code, accountName: one(list)[0].title || '' } : null);
+  rows.push({ kind: 'subtotal', label: 'Net Change in Cash', values: [f.netChange], noDrill: true, hows: { 0: {
+    title: 'Net Change in Cash',
+    text: 'Cash at the end of the period less cash at its beginning.',
+    parts: [{ label: endLabel, value: f.endCash, drill: changeDrill(f.endAccounts, config.to) }, { label: beginLabel, value: f.beginCash, less: true, drill: changeDrill(f.beginAccounts, begin) }],
+    result: { label: 'Net Change in Cash', value: f.netChange },
+  } } });
+  rows.push({ kind: 'subtotal', label: beginLabel, values: [f.beginCash], ...cashCell(beginLabel, f.beginAccounts, begin, f.beginCash) });
+  rows.push({ kind: 'grand', label: endLabel, tone: true, values: [f.endCash], ...cashCell(endLabel, f.endAccounts, config.to, f.endCash) });
   const summary = [
     { label: 'Net Income', value: money(f.netIncome), amount: f.netIncome, tone: f.netIncome >= 0 ? 'good' : 'bad' },
     { label: 'Operating', value: money(f.operating.total), amount: f.operating.total },
@@ -2027,6 +2276,10 @@ async function cashFlowReport(api, config) {
     { label: 'Financing', value: money(f.financing.total), amount: f.financing.total },
     { label: 'Ending Cash', value: money(f.endCash), amount: f.endCash },
   ];
+  // The two figures up top that are a line of the statement open as that line does.
+  const endRow = rows.at(-1);
+  summary[0].how = niHow;
+  if (endRow.drills) summary[4].drill = endRow.drills[0]; else summary[4].how = endRow.hows[0];
   const notes = [{
     text: `Indirect method. Ending cash ties to Cash Position as of ${formatDate(config.to)}.`,
     why: 'Net income, plus depreciation and amortization, plus or minus what each balance sheet account moved over the period. Accounts are sorted into operating, investing and financing by type and title (v1).',
@@ -2206,6 +2459,7 @@ export function withAdjustments(result, adjustments) {
     return { ...result, adjusted: true, columns: [...result.columns, { key: 'note', label: 'Note', type: 'text' }], rows: result.rows.map((r) => ({ ...r, values: [...r.values, noteOf(r)] })) };
   }
   const at = result.columns.indexOf(amountCols[0]);
+  const reportedDrill = amountCols[0].drill;
   const delta = {};   // section key -> what its accounts moved
   const rows = result.rows.map((r) => {
     if (r.kind !== 'account') return r;
@@ -2235,12 +2489,29 @@ export function withAdjustments(result, adjustments) {
       const margin = Math.abs(inc) < 0.005 ? Number.NaN : net / inc;
       return { ...r, values: [reported, Number.NaN, margin, ''] };
     } else move = subtotal[r.label] || 0;
-    return { ...r, values: [reported, round2(move), round2((reported || 0) + move), noteOf(r)] };
+    // 12/10/2026 (Neil: "drill down everything"): the Adjusted figure opens
+    // the posted lines behind it - its As Reported part - and, when an
+    // adjustment moved it, says how: As Reported plus the adjustment typed
+    // on the package (which is not posted, so it has no lines).
+    const posted = r.drills?.[at] || reportedDrill;
+    const drills = r.drills?.[at] ? { 0: r.drills[at], 2: posted } : { 2: posted };
+    const adjusted = round2((reported || 0) + move);
+    const name = r.kind === 'account' ? `${r.code} ${r.title}`.trim() : r.label;
+    const how = Math.abs(move) >= 0.005 ? { 2: {
+      title: `${name} - Adjusted`,
+      text: 'The figure as reported (the posted lines) plus the adjustment typed on this package. The adjustment is not posted, so it has no lines.',
+      parts: [
+        { label: 'As Reported', value: reported || 0, drill: r.noDrill ? null : { account: r.code || '', accountName: r.title || r.label || '', ...posted } },
+        { label: r.kind === 'account' && noteOf(r) ? `Adjustment - ${noteOf(r)}` : r.kind === 'account' ? 'Adjustment' : 'Adjustments on its accounts', value: round2(move) },
+      ],
+      result: { label: 'Adjusted', value: adjusted },
+    } } : null;
+    return { ...r, drills, ...(how ? { hows: how } : {}), values: [reported, round2(move), adjusted, noteOf(r)] };
   });
   const columns = [
     { key: 'reported', label: 'As Reported', type: 'amount', drill: amountCols[0].drill },
     { key: 'adjustment', label: 'Adjustment', type: 'variance' },
-    { key: 'adjusted', label: 'Adjusted', type: 'amount', emphasis: true },
+    { key: 'adjusted', label: 'Adjusted', type: 'amount', emphasis: true, drill: amountCols[0].drill },
     { key: 'note', label: 'Note', type: 'text' },
   ];
   return { ...result, adjusted: true, columns, rows: out, summary: [] };

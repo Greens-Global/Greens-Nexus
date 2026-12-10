@@ -29,6 +29,7 @@ import ScenariosTab from './tabs/ScenariosTab';
 import PackageTab from './tabs/PackageTab';
 import ReceivedTab from './tabs/ReceivedTab';
 import { MenuButton, Pick } from './ui';
+import { KindMark } from './marks';
 import { dateWords, isLate, nextDate } from './dealDates';
 import { ERR, HINT, TONE, problemOf, verdictWords } from './lib';
 
@@ -148,7 +149,8 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
     market: d.market, updateMarket: d.updateMarket,
     scenarios: d.scenarios, activity: d.activity, patchDeal: d.patchDeal, addScenario: d.addScenario, switchTo: d.switchTo,
     saveScenarioMeta: d.saveScenarioMeta, makeBase: d.makeBase, removeScenario: d.removeScenario, reload: d.reload, onReceived: setReceived,
-  }), [deal, model, result, d.update, d.replace, canEdit, me, toastOk, toastErr, onTab, d.market, d.updateMarket, d.scenarios, d.activity, d.patchDeal, d.addScenario, d.switchTo, d.saveScenarioMeta, d.makeBase, d.removeScenario, d.reload]);
+    flush: d.flush,
+  }), [deal, model, result, d.update, d.replace, canEdit, me, toastOk, toastErr, onTab, d.market, d.updateMarket, d.scenarios, d.activity, d.patchDeal, d.addScenario, d.switchTo, d.saveScenarioMeta, d.makeBase, d.removeScenario, d.reload, d.flush]);
 
   if (d.error) {
     return (
@@ -184,18 +186,22 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
         ]} />
         <LibraryMenu kind="playbook" label="Playbook" model={model} dealKind={deal.kind} canEdit={canEdit} onApply={d.replace} toastOk={toastOk} />
         {canEdit && !trashed && <MenuButton iconOnly ariaLabel="More" items={[
-          { key: 'ours', label: tied ? 'Change Which Place This Is...' : 'This Is One of Ours...', hint: 'Tie the deal to its facility or property', Icon: Warehouse, onPick: () => setPlacing(true) },
+          // A demo is made up, so it is never tied to one of our places (the server refuses it too).
+          !deal.demo && { key: 'ours', label: tied ? 'Change Which Place This Is...' : 'This Is One of Ours...', hint: 'Tie the deal to its facility or property', Icon: Warehouse, onPick: () => setPlacing(true) },
           tied && { key: 'untie', label: 'Not One of Ours', hint: 'Take the tie off. No number changes', Icon: Unlink, onPick: untie },
-          { key: 'trash', sep: true, label: 'Move to Trash', hint: 'It can be restored from the Trash', Icon: Trash2, onPick: trash },
-        ]} />}
+          { key: 'trash', sep: !deal.demo, label: 'Move to Trash', hint: 'It can be restored from the Trash', Icon: Trash2, onPick: trash },
+        ].filter(Boolean)} />}
       </ModuleActions>
 
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', margin: '2px 0 2px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '2px 0 14px' }}>
+      <KindMark kind={deal.kind} size={46} />
+      <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', margin: '0 0 2px' }}>
         <h1 style={{ fontSize: FS.page, fontWeight: 700, margin: 0, letterSpacing: '-0.02em', color: 'var(--ink)' }}>{deal.name}</h1>
         <SaveWords {...bothSaves(d)} canEdit={canEdit} />
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...HINT, fontSize: FS.body, marginBottom: 14 }}>
-        {(kind || where) && <span>{[kind, where].filter(Boolean).join(' - ')} -</span>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...HINT, fontSize: FS.body }}>
+        {(kind || where) && <span>{[deal.demo ? `${kind} Demo` : kind, where].filter(Boolean).join(' - ')} -</span>}
         {canEdit && !trashed ? (
           <Pick value={deal.status} onChange={setStatus} options={DEAL_STATUSES} ariaLabel="Stage"
             style={{ width: `calc(${(stage || '').length}ch + 26px)`, fontWeight: 600, padding: '2px 6px', marginLeft: -6 }} />
@@ -203,6 +209,8 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
         {d.scenarios.length > 1 && open && <span>- {open.name}{open.isBase && !/base/i.test(open.name) ? ', the base case' : ''}</span>}
         {upNext && <span style={isLate(upNext) ? { color: TONE.bad } : undefined} data-testid="uw-next-date">- {dateWords(upNext)}</span>}
         {trashed && <span style={{ color: TONE.bad }}>- In the Trash</span>}
+      </div>
+      </div>
       </div>
       {!canEdit && <div style={{ ...HINT, marginBottom: 10 }}>You have Viewer access: you can change any number here to see what it does, and nothing you change is saved.</div>}
 

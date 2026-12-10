@@ -36,14 +36,17 @@ vi.mock('../../api', () => ({
     updateAmaAgreement: vi.fn(async (id, b) => ({ ...b, id })),
     deleteAmaAgreement: vi.fn(async () => null),
     getAmaAccounts: vi.fn(async () => ({ accounts: [{ code: '40500', title: 'Asset Management Fee Income' }, { code: '41000', title: 'Rental Income' }] })),
+    searchAccountingLedger: vi.fn(async () => ({ rows: [], total: 0 })),
   },
   withFreshReads: vi.fn((fn) => fn()),
 }));
-vi.mock('./drill', () => ({ requestReportDrill: vi.fn() }));
+vi.mock('./drill', () => ({ requestReportDrill: vi.fn(), requestStatement: vi.fn() }));
 
 import ManagementFeesTab, { calcTitle, feeText, periodOptions, validateAgreement } from './ManagementFeesTab';
 import { api, withFreshReads } from '../../api';
-import { requestReportDrill } from './drill';
+import { requestStatement } from './drill';
+import { differenceExplain, feeExplain, totalExplain } from './mgmtFeesExplain';
+import { addsUp } from './explainModel';
 import { resetAccountingPrefs } from './prefs';
 
 beforeEach(() => {
@@ -129,10 +132,36 @@ describe('ManagementFeesTab', () => {
     expect(screen.getByText('56000 MCD Services, Inc.')).toBeTruthy();
   });
 
-  it('opens the ledger lines behind Billed YTD', async () => {
+  it('opens the ledger lines behind Billed YTD, in place', async () => {
     render(<ManagementFeesTab canEdit />);
     fireEvent.click(await screen.findByRole('button', { name: /Ledger lines behind the billed fee/ }));
-    expect(requestReportDrill).toHaveBeenCalledWith(expect.objectContaining({ account: '40500', entity: '90000', from: '2026-01-01', to: '2026-10-07' }));
+    await waitFor(() => expect(api.searchAccountingLedger).toHaveBeenCalled());
+    expect(api.searchAccountingLedger.mock.calls[0][0]).toMatchObject({ account: '40500', location: '90000', from: '2026-01-01', to: '2026-10-07' });
+  });
+
+  // 12/10/2026 (Neil: "It's critical we can drill down everything and see how these numbers are calculated").
+  it('the Calculated Fee, Expected YTD and Difference open how they are worked out; the gross opens the Income Statement', async () => {
+    render(<ManagementFeesTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Calculated fee of 15000 Greens Escondido/ }));
+    const panel = await screen.findByTestId('acct-explain');
+    expect(within(panel).getByText('Times the rate')).toBeTruthy();
+    expect(screen.getByTestId('acct-explain-result').textContent).toBe('3,500.00');
+    fireEvent.click(within(panel).getByRole('button', { name: /^Gross revenue: 100,000.00/ }));
+    expect(requestStatement).toHaveBeenCalledWith({ entities: ['15000'], from: '2026-01-01', to: '2026-10-07' });
+    fireEvent.click(screen.getByRole('button', { name: /^Difference of 15000 Greens Escondido/ }));
+    expect((await screen.findByTestId('acct-explain')).textContent).toContain('Less Expected YTD');
+  });
+
+  it('the explanations add up to their figures', () => {
+    const r = row();
+    const d = differenceExplain(r, 'X', 2026);
+    expect(addsUp(d.sections[0])).toBe(true);
+    expect(feeExplain(r, 'calculated', 'X', 2026).result.amount).toBe(3500);
+    const flat = row({ feeBasis: 'flat', flatAmount: 250, periodBillings: 10, calculatedFee: 2500, feeTier: 'flat' });
+    expect(feeExplain(flat, 'calculated', 'X', 2026).sections[0].rows.map((x) => x.text)).toEqual(['250.00', '10 billing dates']);
+    const t = totalExplain(summary.rows, 'calculated', (x) => x.entityCode, 2026);
+    expect(addsUp(t.sections[0])).toBe(true);
+    expect(t.sections[0].total.amount).toBe(7000);
   });
 
   it('validates inline and saves a new agreement', async () => {
@@ -307,18 +336,17 @@ describe('ManagementFeesTab', () => {
 
 // 10/23 Accounting meeting, items 05 and 13.
 describe('ManagementFeesTab, Sync and the scroll box', () => {
-  it('Sync reads the agreements again, fresh, and leaves the filter and an open dialog as they were', async () => {
+  it('Refresh reads the agreements again, fresh, and leaves the filter and an open dialog as they were', async () => {
     render(<ManagementFeesTab canEdit />);
     await screen.findByText('15000 Greens Escondido, LLC.');
     expect(screen.getByTestId('mgmt-fees-box').className).toContain('acct-scroll-box');
     expect(screen.getByTestId('mgmt-fees-box').querySelector('table').classList.contains('acct-sticky-head')).toBe(true);   // headings pinned (round 3)
-    fireEvent.click(screen.getByRole('button', { name: 'Filter agreements' }));   // item 02: an icon until used
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter agreements' }), { target: { value: 'Escondido' } });
     fireEvent.click(screen.getByRole('button', { name: 'New Agreement' }));
     await screen.findByRole('dialog', { name: 'Add Agreement' });
     let release;
     api.getAmaSummary.mockImplementationOnce(() => new Promise((r) => { release = () => r({ ...summary, rows: [row({ billedYtd: 2000 })] }); }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     // While it reads, the rows on screen stay (no skeleton), and so does the dialog.
     expect(screen.getByText('15000 Greens Escondido, LLC.')).toBeTruthy();

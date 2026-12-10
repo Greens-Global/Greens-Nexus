@@ -71,20 +71,19 @@ function RecordsTable({ tableKey, title, about, columns, rows, loading, error, n
       {/* Item 02, round 3: the search is an icon until used, as on every
           Accounting list; on a short row the count shortens, then Show
           Inactive and Columns, Sync, then Export move into More. */}
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!shown.length} items={[
+            { key: 'excel', label: 'Excel', hint: 'The rows on screen, as filtered', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ]} />
+      )}>
         <BarSearch value={q} onChange={setQ} label={`Search ${title}`} placeholder={about} width={300} />
         {extra && <BarMore level={1}>{extra}</BarMore>}
         <TableViewBar view={view} />
         {rows && <BarSummary>{`${shown.length.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')}`}</BarSummary>}
         <div className="acct-bar-end">
           {sync && <BarMore level={4}><SyncButton onSync={sync.sync} busy={syncing} syncedAt={sync.syncedAt} /></BarMore>}
-          <BarMore level={5}>
-          <ExportMenu disabled={!shown.length} items={[
-            { key: 'excel', label: 'Excel', hint: 'The rows on screen, as filtered', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-          ]} />
-          </BarMore>
         </div>
       </ControlBar>
       {note && <div role="note" style={{ fontSize: 13, color: 'var(--text-secondary)', padding: '0 4px' }}>{note}</div>}
@@ -118,14 +117,17 @@ function RecordsTable({ tableKey, title, about, columns, rows, loading, error, n
 }
 
 const yes = (v) => (v === false || v === 'false' ? 'Inactive' : 'Active');
+// Widths, step 3 of the 12/06/2026 plan: "Normal Balance" reads in full (it was
+// "NORMAL B..."), and the seven columns fit the 1,136 px box of a 1440 window
+// with the menu open, so the list no longer scrolls sideways by a few pixels.
 const ACCOUNT_COLUMNS = [
-  { key: 'account', label: 'Account', width: 110, text: (r) => String(r.account_no || '') },
+  { key: 'account', label: 'Account', width: 100, text: (r) => String(r.account_no || '') },
   { key: 'title', label: 'Title', width: 300, text: (r) => r.title || '' },
-  { key: 'section', label: 'Section', width: 170, text: (r) => SECTION_LABEL[r.section] || r.section || '' },
+  { key: 'section', label: 'Section', width: 160, text: (r) => SECTION_LABEL[r.section] || r.section || '' },
   { key: 'type', label: 'Type', width: 150, text: (r) => r.account_type || '' },
-  { key: 'normal', label: 'Normal Balance', width: 130, text: (r) => (r.normal_balance ? String(r.normal_balance).charAt(0).toUpperCase() + String(r.normal_balance).slice(1) : '') },
+  { key: 'normal', label: 'Normal Balance', width: 140, text: (r) => (r.normal_balance ? String(r.normal_balance).charAt(0).toUpperCase() + String(r.normal_balance).slice(1) : '') },
   { key: 'category', label: 'Category', width: 180, text: (r) => r.category || r.group || '' },
-  { key: 'status', label: 'Status', width: 100, text: (r) => yes(r.active) },
+  { key: 'status', label: 'Status', width: 90, text: (r) => yes(r.active) },
 ];
 
 export function GlAccountsTab() {

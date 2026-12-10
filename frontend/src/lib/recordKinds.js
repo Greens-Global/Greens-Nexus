@@ -11,7 +11,7 @@
 // `href(id)` is the address for a place that needs one (an exported board).
 // `finds: true` = the server finds it by words (GET /records/search); the
 // rest keep their module's own search route, which the header already reads.
-import { StickyNote, SquareCheckBig, HardHat, BookOpen, LifeBuoy, Building2, Warehouse, User, FileText, Truck, ClipboardCheck, Repeat, ChartNoAxesCombined } from 'lucide-react';
+import { StickyNote, SquareCheckBig, HardHat, BookOpen, LifeBuoy, Building2, Warehouse, User, FileText, Truck, ClipboardCheck, Repeat, ChartNoAxesCombined, Landmark } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
 import { setPendingOpen } from './pendingOpen';
@@ -64,6 +64,9 @@ export const RECORD_KINDS = [
   // An Underwriting deal (12/09/2026): found and named only for someone with the Underwriting grant.
   { key: 'deal', label: 'Deal', plural: 'Deals', icon: ChartNoAxesCombined, finds: true,
     open: (id) => navigate('underwriting', `d:${id}`), href: (id) => `/underwriting/d:${enc(id)}` },
+  // An Investor Relations deal (Neil, 12/10/2026: "Investment"): found and named only for Investor Relations' readers.
+  { key: 'investment', label: 'Investment', plural: 'Investments', icon: Landmark, finds: true,
+    open: (id) => navigate('investor-relations', `investor-funds~${id}`), href: (id) => `/investor-relations/investor-funds~${enc(id)}` },
 ];
 
 export const KIND = Object.fromEntries(RECORD_KINDS.map((k) => [k.key, k]));

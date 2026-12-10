@@ -5,8 +5,8 @@
 // override. This panel renders the outcome AND gives HR the two person-level
 // acts as plain buttons - no Wiring tab, no placeholders (Visesh, Aug 10:
 // "too hard for a normal HR user"):
-//   - Create Folder: provisions the standard set (person folder + Contractor
-//     Documents + Confidential) under the wired location.
+//   - Create Folder: provisions the standard set (the person folder and its
+//     six subfolders, people.person-subfolders) under the wired location.
 //   - Choose Existing Folder: a visual picker; the choice is stored as this
 //     person's override, and My Documents follows it automatically.
 //
@@ -100,7 +100,7 @@ export default function EgnytePersonFolder({ email, personName = '' }) {
           </button>
         </div>
         <div style={{ ...BODY, fontSize: 12, color: 'var(--wk-faint)' }}>
-          Create Folder makes the person folder plus "Contractor Documents" and "Confidential" inside it.
+          Create Folder makes the person folder with its six folders inside: Employment Documents, Paystubs &amp; Compensation, Timesheets &amp; Attendance, Performance Reviews, Training &amp; Certificates and Internal &amp; Confidential.
         </div>
         {error && <Notice tone="error" onDismiss={() => setError('')}>{error}</Notice>}
         {pickerModal}

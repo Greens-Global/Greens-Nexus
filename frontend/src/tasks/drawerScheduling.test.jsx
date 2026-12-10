@@ -40,6 +40,12 @@ function makeStore(tasks) {
 
 const { default: TaskDetailDrawer } = await import('./TaskDetailDrawer');
 
+// Scheduling sits under the fields column's More Details (Tasks Round 2).
+const openMore = () => {
+  const more = screen.getByRole('button', { name: /More Details/ });
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+};
+
 beforeEach(() => {
   confirm.mockReset();
   delete apiOverride.previewTaskSchedule;
@@ -49,6 +55,7 @@ describe('Scheduling in the drawer', () => {
   it('shows the select with Automatic enabled when the task has a predecessor, and a lag box per predecessor', () => {
     state = makeStore([demo, footings]);
     render(<TaskDetailDrawer taskId="b" onClose={() => {}} />);
+    openMore();
     const sel = screen.getByLabelText('Scheduling');
     expect(sel.value).toBe('manual');
     expect(within(screen.getByLabelText('Scheduling')).getByRole('option', { name: /Automatic/ }).disabled).toBe(false);
@@ -62,6 +69,7 @@ describe('Scheduling in the drawer', () => {
   it('Automatic is disabled with nothing to follow', () => {
     state = makeStore([loner]);
     render(<TaskDetailDrawer taskId="c" onClose={() => {}} />);
+    openMore();
     expect(within(screen.getByLabelText('Scheduling')).getByRole('option', { name: /Automatic/ }).disabled).toBe(true);
     expect(screen.queryByLabelText(/^Lag after/)).toBeNull();
   });
@@ -71,6 +79,7 @@ describe('Scheduling in the drawer', () => {
     apiOverride.previewTaskSchedule = vi.fn(() => Promise.resolve({ moved: [{ id: 'b', title: 'Footings', from: {}, to: {} }] }));
     confirm.mockResolvedValue(true);
     render(<TaskDetailDrawer taskId="b" onClose={() => {}} />);
+    openMore();
     fireEvent.change(screen.getByLabelText('Scheduling'), { target: { value: 'auto' } });
     await waitFor(() => expect(apiOverride.previewTaskSchedule).toHaveBeenCalledWith('b', { schedule_mode: 'auto' }));
     await waitFor(() => expect(confirm).toHaveBeenCalled());
@@ -83,6 +92,7 @@ describe('Scheduling in the drawer', () => {
     apiOverride.previewTaskSchedule = vi.fn(() => Promise.resolve({ moved: [{ id: 'b' }] }));
     confirm.mockResolvedValue(false);
     const { unmount } = render(<TaskDetailDrawer taskId="b" onClose={() => {}} />);
+    openMore();
     fireEvent.change(screen.getByLabelText('Scheduling'), { target: { value: 'auto' } });
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 10));
@@ -93,6 +103,7 @@ describe('Scheduling in the drawer', () => {
     apiOverride.previewTaskSchedule = vi.fn(() => Promise.resolve({ moved: [] }));
     confirm.mockReset();
     render(<TaskDetailDrawer taskId="b" onClose={() => {}} />);
+    openMore();
     fireEvent.change(screen.getByLabelText('Scheduling'), { target: { value: 'auto' } });
     await waitFor(() => expect(state.updateTask).toHaveBeenCalledWith('b', { scheduleMode: 'auto' }));
     expect(confirm).not.toHaveBeenCalled();

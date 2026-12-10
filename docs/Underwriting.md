@@ -323,7 +323,7 @@ is Neil's call, not a code change someone makes on their own.
   `main.py` still enables RLS on each at every boot. Run `get_advisors` after
   the release as always.
 - `uw_deals.market`, `uw_deals.market_rev`, `uw_deals.facility_id` and
-  `uw_deals.dates` are in both migration lists in `main.py`; the boot adds
+  `uw_deals.dates` (and `uw_deals.demo`, 12/10/2026) are in both migration lists in `main.py`; the boot adds
   the column, nothing is run by hand.
 - The bundle budget's total (`frontend/scripts/check-bundle-size.mjs`
   `TOTAL_KB`) went from 22,400 to 23,400 KB on 12/09/2026: the module's lazy
@@ -368,6 +368,12 @@ is Neil's call, not a code change someone makes on their own.
   facilities, never a tenant, cents to dollars, the facility's own clock, a
   filed reading is a draft, the tie is refused for a place the caller cannot
   open.
+- `backend/test_underwriting_demos.py` - a demo is its adder's alone (list,
+  open, save, search, the MCP), never tied to a place, and Remove Demo Deals
+  takes only the caller's demos to the Trash.
+- `frontend/src/underwriting/engine/demos.test.js` and `DemoSheet.test.jsx` -
+  one demo per kind, each runs and judges, the Downside is worse, and adding
+  one saves the deal, study, dates and Downside through the ordinary routes.
 - `backend/test_record_kinds.py` - a deal is found and named only with the
   grant; `backend/test_place_view.py` - a property's deals are Underwriting's
   to show and never carry a figure.
@@ -601,6 +607,41 @@ and falls from there (a deal bought under its value always reads that way)
 it is said as a trade against profit and NO year is offered. The picture
 (`viz/specs.js whenToSellSpec`) is a column a year from one baseline, the
 plan's year green and every other year the neutral.
+
+## Demo deals and the look (Neil, 12/10/2026)
+
+Proposal with before and after: https://claude.ai/artifact/BMA8uwxN4PZeFeXGHp6UyB
+(Neil: everything except the demo deal drawings, which were taken out).
+
+- **+ New > Demo Deal...** (and the empty Deals page) opens Demo Deals: one
+  filled-in example of each kind - Acquisition, Ground-Up Development,
+  Expansion, Conversion, Refinance or Hold Review - each a working model, a
+  market study (competitors with surveys, comparable sales, the trade area),
+  key dates counted from the day it is added, a thesis with open questions
+  and a Downside scenario. The demos are DATA in `engine/demos.js` over the
+  starters; `DemoSheet.jsx addDemo` saves one through the ordinary routes
+  (create, market, dates, add scenario) - never a second create path. Every
+  name and figure is made up; the five read as a range of answers, not five
+  that pass.
+- **A demo is its adder's alone** (`uw_deals.demo`): `visible_deals` /
+  `_mine_or_real` in `routers/underwriting.py` keep it off everyone else's
+  list, search, record chips and Nexus MCP, and `_deal_or_404` (which now
+  takes the caller) answers "not found" to anyone else on every route. A demo
+  is never tied to one of our places (422 on create and on PATCH; the menu
+  does not offer it). Remove Demo Deals under ... (`POST
+  /underwriting/demos/trash`) moves the caller's own demos to the Trash, with
+  Undo. A demo shows "Demo" after its name on the list, Compare and the
+  Trash, and the Deals sentence counts them ("5 open deals, all demos").
+- **The Conversion starter** (`starters.js conversion`): a vacant building,
+  the conversion phase budget, a lease-up from empty and a take-out loan -
+  a new Conversion deal starts from it.
+- **The look, still the 11/17 rule:** each kind of deal has a round mark
+  (`marks.jsx KindMark`: an icon on a soft wash of the kind's hue,
+  `--uw-k-*` in `uw.css`, never the chart series colors); a verdict carries
+  its icon (`VerdictIcon`, "Lower the Price" in the caution gold); a row's
+  stage is a four-step ladder (`StageLadder`) beside the stage's words; a
+  main section's title carries a quiet green icon (`Section icon=`); the
+  rail's rule checks sit beside the figure. No tiles, pills, boxes or bars.
 
 ## Not built yet
 

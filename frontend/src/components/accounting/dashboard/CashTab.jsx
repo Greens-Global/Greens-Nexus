@@ -9,6 +9,11 @@ import { useDash } from './DashContext';
 import { Toolbar } from './Filters';
 import { useCashPlan, useHoldings, useLoans, useRunway } from './hooks';
 import { WidgetPanel } from './registry';
+import { ExplainFigure, useExplain } from './CashExplain';
+import {
+  accuracyForecastExplain, accuracyNetExplain, accuracyVarianceExplain, cashAtExplain, cashOnHandExplain, categoryExplain,
+  forecastCellExplain, forecastTotalExplain, investmentsExplain, netDebtExplain, planCellExplain, runwayExplain, sixMonthsExplain,
+} from './cashExplanations';
 
 // Cash tab: consolidated cash position, the monthly cash plan by category
 // (twelve actual months, six forecast), scenario chart, forecast accuracy,
@@ -30,6 +35,8 @@ export default function CashTab() {
   const S = SCENARIOS[scenarioId];
   const debt = loans.reduce((t, l) => t + l.balance, 0);
   const [section, setSection] = useState('position');
+  // Every figure here opens how it is worked out (Neil, 12/10/2026), down to the ledger lines.
+  const [explain, explainPanel] = useExplain();
 
   const band = useMemo(() => (ledger ? { down: cashPlan(ledger, loans, period, SCENARIOS.down), up: cashPlan(ledger, loans, period, SCENARIOS.up) } : null), [ledger, loans, period]);
   const chart = useMemo(() => {
@@ -55,11 +62,11 @@ export default function CashTab() {
       } />
       {loading || cashLoading || !plan ? <LoadingBox height={84} failed={cashDown} /> : (
         <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-          <Tile label="Cash on hand" value={m(cashSplit.onHand, { compact: true })} sub={cashSplit.ncOnly ? `non-controllable · ${cashSplit.onHandEntities.length} partner ${cashSplit.onHandEntities.length === 1 ? 'entity' : 'entities'}` : cashSplit.nc ? `+ ${m(cashSplit.nc, { compact: true })} non-controllable` : 'controllable'} />
-          <Tile label="Investments" value={m(mv, { compact: true })} sub="stocks and bonds" />
-          <Tile label="Net debt" value={m(debt - cashSplit.onHand - mv, { compact: true })} sub="debt less cash and investments" />
-          <Tile label="Runway" value={fixed ? `${run.toFixed(1)} mo` : '-'} sub="vs fixed obligations" />
-          <Tile label="Total cash in 6 months" value={six ? m(six.end, { compact: true }) : '-'} sub={six && last ? `${S.name} · ${six.end >= last.end ? '+' : ''}${m(six.end - last.end, { compact: true })} vs today` : undefined} subColor={six && last ? toneColor(six.end >= last.end) : undefined} />
+          <Tile label="Cash on Hand" value={<ExplainFigure label="Cash on hand" onOpen={() => explain((c) => cashOnHandExplain(c))}>{m(cashSplit.onHand, { compact: true })}</ExplainFigure>} sub={cashSplit.ncOnly ? `non-controllable · ${cashSplit.onHandEntities.length} partner ${cashSplit.onHandEntities.length === 1 ? 'entity' : 'entities'}` : cashSplit.nc ? `+ ${m(cashSplit.nc, { compact: true })} non-controllable` : 'controllable'} />
+          <Tile label="Investments" value={<ExplainFigure label="Investments" onOpen={() => explain((c) => investmentsExplain(c))}>{m(mv, { compact: true })}</ExplainFigure>} sub="stocks and bonds" />
+          <Tile label="Net Debt" value={<ExplainFigure label="Net debt" onOpen={() => explain((c) => netDebtExplain(c))}>{m(debt - cashSplit.onHand - mv, { compact: true })}</ExplainFigure>} sub="debt less cash and investments" />
+          <Tile label="Runway" value={<ExplainFigure label="Runway" onOpen={() => explain((c) => runwayExplain(c))}>{fixed ? `${run.toFixed(1)} mo` : '-'}</ExplainFigure>} sub="vs fixed obligations" />
+          <Tile label="Total Cash in 6 Months" value={six ? <ExplainFigure label="Total cash in 6 months" onOpen={() => explain((c) => sixMonthsExplain(c))}>{m(six.end, { compact: true })}</ExplainFigure> : '-'} sub={six && last ? `${S.name} · ${six.end >= last.end ? '+' : ''}${m(six.end - last.end, { compact: true })} vs today` : undefined} subColor={six && last ? toneColor(six.end >= last.end) : undefined} />
         </div>
       )}
       <SectionTabs tabs={SECTIONS} value={section} onChange={setSection} />
@@ -68,7 +75,7 @@ export default function CashTab() {
         <Panel title="Total Cash - 12 Months Actual, 6 Months Forecast"right={<Chip>{S.name}: {S.note}</Chip>}>
           {loading || !plan ? <LoadingBox /> : chart.length < 2 ? <EmptyBox title="Not enough history for a forecast" /> : (
             <>
-              <AreaTrend data={chart} height={230} zero={false} series={[
+              <AreaTrend data={chart} height={230} zero={false} onPick={(i) => explain((c) => (i < c.plan.hist.length ? cashAtExplain(c, c.plan.hist[i].k) : forecastTotalExplain(c, i - c.plan.hist.length, 'end')))} series={[
                 { key: 'up', label: 'Upside', color: '#8a9a9f', dashed: true },
                 { key: 'down', label: 'Downside', color: '#8a9a9f', dashed: true },
                 { key: 'actual', label: 'Actual month-end cash', color: 'var(--wk-brand-ink, #2b45e1)' },
@@ -78,6 +85,7 @@ export default function CashTab() {
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="var(--wk-brand, #2b45e1)" />Actual month-end cash (all bank accounts in scope)</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="#0998c3" />{S.name} forecast</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="#8a9a9f" />Downside to upside range</span>
+                <span>Pick a month to see the cash accounts behind it.</span>
               </div>
             </>
           )}
@@ -86,14 +94,14 @@ export default function CashTab() {
 
       {section === 'plan' ? (
         <Panel title="Cash Plan by Category"sub={`Six months actual · six months ${S.name.toLowerCase()} forecast (shaded)`} bodyStyle={{ padding: 0, overflowX: 'auto' }}>
-          {loading || !plan ? <LoadingBox /> : <PlanTable hist={plan.hist.slice(-6)} fc={plan.fc} />}
+          {loading || !plan ? <LoadingBox /> : <PlanTable hist={plan.hist.slice(-6)} fc={plan.fc} explain={explain} />}
         </Panel>
       ) : null}
 
       {section === 'forecast' ? (
         <div style={grid}>
           <div style={half}><WidgetPanel id="cashForecast" /></div>
-          <Panel title={`Forecast Accuracy - ${last ? monthLong(last.k) : ''}`} style={halfWide}>{loading || !plan || !last ? <LoadingBox /> : <Accuracy last={last} fcLast={plan.fcLast} />}</Panel>
+          <Panel title={`Forecast Accuracy - ${last ? monthLong(last.k) : ''}`} style={halfWide}>{loading || !plan || !last ? <LoadingBox /> : <Accuracy last={last} fcLast={plan.fcLast} explain={explain} />}</Panel>
           <div style={halfWide}><WidgetPanel id="maturity" style={{ height: '100%' }} /></div>
         </div>
       ) : null}
@@ -105,11 +113,12 @@ export default function CashTab() {
           <div style={half}><WidgetPanel id="debt" /></div>
         </div>
       ) : null}
+      {explainPanel}
     </div>
   );
 }
 
-function PlanTable({ hist, fc }) {
+function PlanTable({ hist, fc, explain }) {
   const { m } = useDash();
   const cw = useDashCols('cash-plan');
   const cols = [...hist, ...fc];
@@ -118,10 +127,26 @@ function PlanTable({ hist, fc }) {
   const total = (dir, c) => CASH_CATS.filter((x) => x.dir === dir).reduce((t, x) => t + c.v[x.id], 0);
   const net = (c) => CASH_CATS.reduce((t, x) => t + c.v[x.id], 0) + c.v.other;
   const head = (label) => <tr style={{ background: 'var(--bg-secondary)' }}><td colSpan={cols.length + 1} style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: 'var(--text-muted)', padding: '6px 10px' }}>{label}</td></tr>;
+  // Every cell opens how it is worked out: an actual month down to its ledger
+  // lines, a forecast month down to the three months it averages.
+  const fcIdx = new Map(fc.map((c, i) => [c.k, i]));
+  const how = (id, c) => (ctx) => {
+    if (c.actual) return planCellExplain(ctx, c.k, id);
+    const i = fcIdx.get(c.k);
+    return CASH_CATS.some((x) => x.id === id) ? forecastCellExplain(ctx, i, id) : forecastTotalExplain(ctx, i, id);
+  };
   const row = (label, f, o = {}) => (
     <tr key={label} style={o.strong ? { fontWeight: 700, borderTop: '1px solid var(--border-color)' } : undefined}>
       <td style={{ position: 'sticky', left: 0, background: 'var(--bg-card)', color: o.muted ? 'var(--text-muted)' : undefined, paddingLeft: !o.strong && !o.muted ? 20 : undefined }}>{label}</td>
-      {cols.map((c) => { const v = f(c); return <td key={c.k} style={{ ...num, background: !c.actual ? 'var(--bg-secondary)' : undefined, color: o.signed && v != null ? toneColor(v >= 0) : undefined }}>{cell(v)}</td>; })}
+      {cols.map((c) => {
+        const v = f(c);
+        const open = v != null && !(o.id === 'other' && !c.actual);
+        return (
+          <td key={c.k} style={{ ...num, background: !c.actual ? 'var(--bg-secondary)' : undefined, color: o.signed && v != null ? toneColor(v >= 0) : undefined }}>
+            {open ? <ExplainFigure label={`${label}, ${mShort(c.k)}${c.actual ? '' : ' forecast'}`} onOpen={() => explain(how(o.id, c))}>{cell(v)}</ExplainFigure> : cell(v)}
+          </td>
+        );
+      })}
     </tr>
   );
   return (
@@ -129,23 +154,23 @@ function PlanTable({ hist, fc }) {
       {/* position: sticky after headStyle's relative, so the first column still pins. */}
       <thead><tr><RTh cols={cw} id="category" label="Category" style={{ position: 'sticky', left: 0, background: 'var(--bg-card)', zIndex: 1 }} />{cols.map((c) => <RTh key={c.k} cols={cw} id="month" label={mShort(c.k)} style={{ ...num, background: !c.actual ? 'var(--bg-secondary)' : undefined }}>{mShort(c.k)}{!c.actual ? <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>forecast</div> : null}</RTh>)}</tr></thead>
       <tbody>
-        {row('Opening cash', (c) => c.beg, { strong: true })}
+        {row('Opening cash', (c) => c.beg, { strong: true, id: 'beg' })}
         {head('Cash in')}
-        {CASH_CATS.filter((x) => x.dir === 'in').map((x) => row(x.label, (c) => c.v[x.id]))}
-        {row('Total cash in', (c) => total('in', c), { strong: true })}
+        {CASH_CATS.filter((x) => x.dir === 'in').map((x) => row(x.label, (c) => c.v[x.id], { id: x.id }))}
+        {row('Total cash in', (c) => total('in', c), { strong: true, id: 'in' })}
         {head('Cash out')}
-        {CASH_CATS.filter((x) => x.dir === 'out').map((x) => row(x.label, (c) => c.v[x.id]))}
-        {row('Total cash out', (c) => total('out', c), { strong: true })}
-        {row('Timing and other', (c) => c.v.other, { muted: true })}
-        {row('Net cash flow', net, { strong: true, signed: true })}
-        {row('Ending cash', (c) => c.end, { strong: true })}
+        {CASH_CATS.filter((x) => x.dir === 'out').map((x) => row(x.label, (c) => c.v[x.id], { id: x.id }))}
+        {row('Total cash out', (c) => total('out', c), { strong: true, id: 'out' })}
+        {row('Timing and other', (c) => c.v.other, { muted: true, id: 'other' })}
+        {row('Net cash flow', net, { strong: true, signed: true, id: 'net' })}
+        {row('Ending cash', (c) => c.end, { strong: true, id: 'end' })}
       </tbody>
-      <tfoot><tr><td colSpan={cols.length + 1}><Footnote style={{ padding: '0 10px 10px' }}>Actual months come from the ledger and month-end bank balances for every account in scope, including non-controllable entities; "Timing and other" is the difference between ledger activity and the bank movement (accruals, deposits in transit, working capital). Forecast months apply the scenario to the trailing three-month run rate.</Footnote></td></tr></tfoot>
+      <tfoot><tr><td colSpan={cols.length + 1}><Footnote style={{ padding: '0 10px 10px' }}>Actual months come from the ledger and month-end bank balances for every account in scope, including non-controllable entities; "Timing and other" is the difference between ledger activity and the bank movement (accruals, deposits in transit, working capital). Forecast months apply the scenario to the trailing three-month run rate. Every figure opens how it is worked out.</Footnote></td></tr></tfoot>
     </table>
   );
 }
 
-function Accuracy({ last, fcLast }) {
+function Accuracy({ last, fcLast, explain }) {
   const { m } = useDash();
   const cw = useDashCols('forecast-accuracy');
   const rows = CASH_CATS.map((c) => { const f = fcLast[c.id] ?? 0; const a = last.v[c.id]; return { ...c, f, a, v: a - f }; }).sort((x, y) => Math.abs(y.v) - Math.abs(x.v));
@@ -157,8 +182,14 @@ function Accuracy({ last, fcLast }) {
         <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><RTh cols={cw} id="category" label="Category" /><RTh cols={cw} id="forecast" label="Forecast" style={num} /><RTh cols={cw} id="actual" label="Actual" style={num} /><RTh cols={cw} id="variance" label="Variance" style={num} /></tr></thead>
           <tbody>
-            {rows.map((r) => <tr key={r.id}><td>{r.label}</td><td style={{ ...num, color: 'var(--text-muted)' }}>{m(r.f, { compact: true, paren: true })}</td><td style={num}>{m(r.a, { compact: true, paren: true })}</td><td style={{ ...num, fontWeight: 600, color: toneColor(r.v >= 0) }}>{m(r.v, { compact: true, paren: true })}</td></tr>)}
-            <tr style={{ fontWeight: 700, borderTop: '2px solid var(--border-color)' }}><td>Net</td><td style={num}>{m(rows.reduce((t, r) => t + r.f, 0), { compact: true, paren: true })}</td><td style={num}>{m(sumA, { compact: true, paren: true })}</td><td style={{ ...num, color: toneColor(sumV >= 0) }}>{m(sumV, { compact: true, paren: true })}</td></tr>
+            {rows.map((r) => <tr key={r.id}><td>{r.label}</td>
+              <td style={{ ...num, color: 'var(--text-muted)' }}><ExplainFigure label={`${r.label}, forecast`} onOpen={() => explain((c) => accuracyForecastExplain(c, r.id))}>{m(r.f, { compact: true, paren: true })}</ExplainFigure></td>
+              <td style={num}><ExplainFigure label={`${r.label}, actual`} onOpen={() => explain((c) => categoryExplain(c, last.k, r.id))}>{m(r.a, { compact: true, paren: true })}</ExplainFigure></td>
+              <td style={{ ...num, fontWeight: 600, color: toneColor(r.v >= 0) }}><ExplainFigure label={`${r.label}, variance`} onOpen={() => explain((c) => accuracyVarianceExplain(c, r.id))}>{m(r.v, { compact: true, paren: true })}</ExplainFigure></td></tr>)}
+            <tr style={{ fontWeight: 700, borderTop: '2px solid var(--border-color)' }}><td>Net</td>
+              <td style={num}><ExplainFigure label="Net forecast" onOpen={() => explain((c) => accuracyNetExplain(c, 'forecast'))}>{m(rows.reduce((t, r) => t + r.f, 0), { compact: true, paren: true })}</ExplainFigure></td>
+              <td style={num}><ExplainFigure label="Net actual" onOpen={() => explain((c) => accuracyNetExplain(c, 'actual'))}>{m(sumA, { compact: true, paren: true })}</ExplainFigure></td>
+              <td style={{ ...num, color: toneColor(sumV >= 0) }}><ExplainFigure label="Net variance" onOpen={() => explain((c) => accuracyNetExplain(c, 'variance'))}>{m(sumV, { compact: true, paren: true })}</ExplainFigure></td></tr>
           </tbody>
         </table>
       </div>

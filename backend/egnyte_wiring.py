@@ -50,6 +50,22 @@ KNOWN_SLOTS = [
         "overrides": "person",
     },
     {
+        "slot": "people.person-subfolders",
+        "group": "People documents",
+        "label": "A new person's subfolders",
+        "description": "The subfolders every new person folder is made with, in order (Pranshu, "
+                       "12/09/2026). A folder already there counts whatever its number, case or a "
+                       "plural s, so no twin is made beside it. What Nexus files goes into these by "
+                       "name: Employment Documents (offer letter, hiring packet, letters), Paystubs & "
+                       "Compensation, Timesheets & Attendance, Internal & Confidential.",
+        "kind": "csv",
+        "placeholders": [],
+        "env": [],
+        "default": ("1. Employment Documents,2. Paystubs & Compensation,3. Timesheets & Attendance,"
+                    "4. Performance Reviews,5. Training & Certificates,6. Internal & Confidential"),
+        "overrides": None,
+    },
+    {
         "slot": "people.my-documents-excluded-subfolder-names",
         "group": "People documents",
         "label": "My Documents hidden folders",
@@ -263,7 +279,7 @@ def _fold(s: str) -> str:
     return " ".join(out.split())
 
 
-_LIST_PREFIX_RE = re.compile(r"^\d+[.\-:)]*\s*")
+_LIST_PREFIX_RE = re.compile(r"^\d+\s*[.\-:)]*\s*")   # "1. ", "01 - ", "2) "
 
 
 def _fold_loose(s: str) -> str:
@@ -273,6 +289,12 @@ def _fold_loose(s: str) -> str:
     folder is numbered when the wired name isn't, or vice versa) without
     every numbering variant needing to be listed by hand."""
     return _LIST_PREFIX_RE.sub("", _fold(s))
+
+
+def _plural_blind(s: str) -> str:
+    """_fold_loose with a plural s dropped from each word: "3. Timesheet &
+    Attendance" is "Timesheets & Attendance", "Employee" is "Employees"."""
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in _fold_loose(s).split())
 
 
 def _list_children(parent: str) -> list[str] | None:
@@ -298,6 +320,7 @@ def _best_match(names: list[str], want_name: str, loose: bool = False) -> str | 
         lambda n: keyfn(n) == want,
         lambda n: keyfn(n).startswith(want),
         lambda n: want in keyfn(n),
+        lambda n: _plural_blind(n) == _plural_blind(want_name),
     ):
         hit = next((n for n in names if matches(n)), None)
         if hit:
@@ -681,74 +704,277 @@ def list_person_document_groups(root: str) -> dict | None:
     return {"rootFiles": _files(listing.get("files", [])), "folders": folders}
 
 
-def provision_person_folder(emp, db, subfolders: bool = False) -> str:
-    """Create the person's standard Egnyte folder set (Neil's taxonomy: the
-    person folder plus "Contractor Documents" and "Confidential") under the
-    wired location, and return the created/existing folder path.
+# ── the person's folder set (Pranshu, 12/09/2026) ───────────────────────────
+# A new hire gets <Company>/Human Resources/<Employees or Contractors>/<Name>
+# with the six subfolders of people.person-subfolders, made right after the
+# hire is saved (folder_after_hire). The company folder is found by name -
+# never the first folder that merely starts with it ("Greens Global" is not
+# "Greens Global India, LLC") - and the bucket is made when the company has
+# none yet. Everything Nexus files lands in one of the six (person_subfolder).
 
-    The PARENT (entity/HR/bucket) must already exist - it is matched with the
-    same folded per-segment logic as resolution, so punctuation drift doesn't
-    block creation. Only the person leaf and its two subfolders are created:
-    a person card must never be able to invent an entity register entry.
-    Raises ValueError with a human message when the parent can't be found."""
+_LEGAL_FORMS = {"inc", "llc", "ltd", "pvt", "private", "limited", "corp", "corporation",
+                "co", "company", "lp", "llp", "pllc", "plc"}
+
+
+def _company_key(name: str) -> str:
+    """A company name without its legal form or a note in brackets: "Greens
+    Global, Inc" and "GGCon Pvt. Ltd (India)" are "greens global" and "ggcon"."""
+    words = _fold(re.sub(r"\(.*?\)", " ", name or "")).split()
+    while words and words[-1] in _LEGAL_FORMS:
+        words.pop()
+    return " ".join(words)
+
+
+def _exists(path: str) -> bool:
+    """Is the folder there? Asked of the folder itself: a 404 is no, any other
+    Egnyte trouble is raised (a busy Egnyte is never a missing folder)."""
     from services import egnyte as svc
-    existing = resolve_person_folder("people.person-folder", emp, db)
-    if existing["folder"]:
-        folder = existing["folder"]
-        # Filing a document adds nothing to a folder HR already keeps (Charmi,
-        # 12/01/2026: signed Time Sheets left an empty "Confidential" and
-        # "Contractor Documents" beside "6. Internal & Confidential"). Only a
-        # folder made here, or HR's own Create Folder (`subfolders`), gets them.
-        if not subfolders:
-            return folder
-    else:
-        ctx = _person_context(emp, db)
-        if not ctx["person"]:
-            raise ValueError("This person has no name in People, so there is no folder to create.")
-        grp = group_for_person(emp, db)
-        if grp:
-            # The group's path was verified to exist when the group was saved.
-            folder = svc.norm(f"{grp['path']}/{ctx['person']}")
+    try:
+        svc.list_folder(svc.norm(path), count=1)
+        return True
+    except svc.EgnyteError as e:
+        if e.status != 404:
+            raise
+        return False
+
+
+def _company_folder(root: str, ctx: dict) -> str:
+    """The ONE folder under `root` that is this person's company: by its name,
+    else its legal name - the same name, else the same name without "Inc" /
+    "LLC" / "Pvt. Ltd", else the only folder that starts with or holds it.
+    Raises ValueError when no folder or several fit: a person's documents are
+    never put under a company that only looks like theirs. A busy Egnyte is
+    raised as such, so the caller tries again."""
+    from services import egnyte as svc
+    names = _list_children(root)
+    if names is None:                      # the listing failed: busy (raised) or really not there
+        if not _exists(root):
+            raise ValueError(f"There is no folder {root} in Egnyte.")
+        names = []
+    wants = [w for w in (ctx.get("entity"), ctx.get("legal")) if w]
+    for key in (_fold, _company_key):
+        for want in wants:
+            hits = [n for n in names if key(n) == key(want)]
+            if len(hits) == 1:
+                return f"{root.rstrip('/')}/{hits[0]}"
+    for want in wants:
+        hits = _match_candidates(names, want)
+        if len(hits) == 1:
+            return f"{root.rstrip('/')}/{hits[0]}"
+        if len(hits) > 1:
+            raise ValueError(f"More than one company folder in {root} fits {want} ({', '.join(hits)}) - "
+                             "pin this person's folder on their card.")
+    for want in wants:                     # a listing that missed it is not proof it is gone
+        if _exists(f"{root.rstrip('/')}/{want}"):
+            return svc.norm(f"{root}/{want}")
+    raise ValueError(f"There is no folder for {wants[0] if wants else 'this company'} in {root} yet - "
+                     "create the company's folder in Egnyte first.")
+
+
+def _new_person_parent(template: str, ctx: dict) -> str:
+    """Where a new person folder goes: the template's folder above {person}.
+    The company is found by _company_folder, every folder below it is
+    matched as Egnyte names it, and only the last one (Employees or
+    Contractors) is made when the company has none yet - a missing
+    Human Resources folder is a ValueError, never invented."""
+    from services import egnyte as svc
+    if "{entity}" not in template or not ctx["entity"]:
+        parent = _match_path(fill(template, ctx).rpartition("/")[0])
+        if parent is None:
+            raise ValueError(f"The folder {fill(template, ctx).rpartition('/')[0]} does not exist in Egnyte yet.")
+        return parent
+    root, rest = _entity_parent_template(template)
+    cur = _company_folder(fill(root, ctx), ctx)
+    segs = [s for s in fill(rest, ctx).split("/") if s][:-1]          # the person's own name is the leaf
+    for i, seg in enumerate(segs):
+        hit = _match_child(cur, seg)
+        if hit:
+            cur = f"{cur}/{hit}"
+        elif _exists(f"{cur}/{seg}"):
+            cur = f"{cur}/{seg}"
+        elif i == len(segs) - 1:
+            cur = f"{cur}/{seg}"
+            svc.create_folder(cur)
         else:
-            template, _src = effective("people.person-folder")
-            filled = fill(template, ctx)
-            if "{" in filled:
-                raise ValueError("This person is missing a company or name in People, so there is no wired location to create the folder in.")
-            parent_t, _, leaf = filled.rpartition("/")
-            parent = _match_path(parent_t)
-            if parent is None and "{bucket}" in template:
-                other = "Employees" if ctx["bucket"] == "Contractors" else "Contractors"
-                parent = _match_path(fill(template, {**ctx, "bucket": other}).rpartition("/")[0])
-            if parent is None and ctx.get("legal") and "{entity}" in template:
-                parent = _match_path(fill(template, {**ctx, "entity": ctx["legal"]}).rpartition("/")[0])
-            if parent is None:
-                # The match lists folders and reads any Egnyte error as "no
-                # such folder" - so a busy Egnyte (429, 11/06/2026: eight
-                # signed Time Sheets never filed) looked like a missing HR
-                # folder. Ask for the folder itself: there = use it, a 404 =
-                # really missing, anything else = Egnyte trouble, raised as
-                # such so the caller retries instead of giving up.
-                try:
-                    svc.list_folder(svc.norm(parent_t), count=1)
-                    parent = svc.norm(parent_t)
-                except svc.EgnyteError as e:
-                    if e.status != 404:
-                        raise
-            if parent is None:
-                raise ValueError(f"The parent folder for this person ({parent_t}) does not exist in Egnyte yet - create the entity's HR folders there first.")
-            folder = svc.norm(f"{parent}/{leaf}")
-        svc.create_folder(folder)
-    # Only the ones missing, a numbered "2. Confidential" counting as there:
-    # fewer calls on every filing, and no twin beside the real one.
-    have = {_fold_loose(n) for n in (_list_children(folder) or [])}
-    for sub in ("Contractor Documents", "Confidential"):
-        if _fold_loose(sub) in have:
+            raise ValueError(f"{cur} has no {seg} folder yet - create it in Egnyte first.")
+    return svc.norm(cur)
+
+
+def _same_person(folder_name: str, person: str) -> bool:
+    """The folder is this person's: their name, or their name and a note
+    ("Aarav Mehta - 1982") - never a longer name (Amy Bolanos's folder is not
+    Amy Bo's)."""
+    got, want = _fold(folder_name), _fold(person)
+    if not want or not got.startswith(want):
+        return False
+    rest = got[len(want):].lstrip()
+    return not rest or not rest[0].isalpha()
+
+
+def person_subfolders() -> list[str]:
+    raw, _src = effective("people.person-subfolders")
+    return [s.strip().strip("/") for s in (raw or "").split(",") if s.strip().strip("/")]
+
+
+def _add_subfolders(folder: str, fresh: bool) -> None:
+    """The six, the ones missing only: "3. Timesheet & Attendance" counts for
+    Timesheets & Attendance, so no twin is made beside a real one."""
+    from services import egnyte as svc
+    have = set() if fresh else {_plural_blind(n) for n in (_list_children(folder) or [])}
+    for sub in person_subfolders():
+        if _plural_blind(sub) in have:
             continue
         try:
             svc.create_folder(f"{folder}/{sub}")
-        except svc.EgnyteError:
-            pass    # subfolder is a nicety; the person folder is the point
+        except svc.EgnyteError as e:
+            # Made later by the first document filed into it (person_subfolder).
+            print(f"[egnyte] subfolder {sub} not made in {folder}: {e}")
+
+
+def person_subfolder(folder: str, name: str) -> str:
+    """`folder`'s subfolder called `name`: the one already there whatever its
+    number, case or plural s (a numbered one first), else made with the
+    standard set's spelling ("Employment Documents" -> "1. Employment
+    Documents"). Every filer goes through here, so nothing Nexus files grows
+    a seventh folder beside the six."""
+    from services import egnyte as svc
+    want = _plural_blind(name)
+    hits = [n for n in (_list_children(folder) or []) if _plural_blind(n) == want]
+    hit = next((n for n in hits if _fold(n) != _fold_loose(n)), hits[0] if hits else "")
+    if not hit:
+        hit = next((s for s in person_subfolders() if _plural_blind(s) == want), name)
+        svc.create_folder(f"{folder.rstrip('/')}/{hit}")
+    return svc.norm(f"{folder}/{hit}")
+
+
+def provision_person_folder(emp, db, subfolders: bool = False, new_hire: bool = False) -> str:
+    """The person's Egnyte folder - found, else made with the six subfolders
+    under the wired location - and its path.
+
+    A folder HR already keeps gets nothing added by filing (Charmi,
+    12/01/2026: signed Time Sheets left an empty "Confidential" beside "6.
+    Internal & Confidential"); HR's own Create Folder (`subfolders`) adds the
+    missing ones. `new_hire` (the hire, and the filing of their offer and
+    packet) takes only a folder that is really theirs - their name, a pinned
+    folder or their folder group - never one found elsewhere under the
+    company (an Applications folder) or a longer name; else theirs is made.
+    Raises ValueError with a human message when there is nowhere to make it."""
+    from services import egnyte as svc
+    existing = resolve_person_folder("people.person-folder", emp, db)
+    folder = existing["folder"]
+    ctx = _person_context(emp, db)
+    if folder and new_hire and existing["source"] != "override" and (
+            existing["source"] == "discovered" or not _same_person(folder.rstrip("/").rsplit("/", 1)[-1], ctx["person"])):
+        folder = None
+    if folder:
+        if subfolders:
+            _add_subfolders(folder, fresh=False)
+        return folder
+    if not ctx["person"]:
+        raise ValueError("This person has no name in People, so there is no folder to create.")
+    grp = group_for_person(emp, db)
+    if grp:
+        # The group's path was verified to exist when the group was saved.
+        folder = svc.norm(f"{grp['path']}/{ctx['person']}")
+    else:
+        template, _src = effective("people.person-folder")
+        filled = fill(template, ctx)
+        if "{" in filled:
+            raise ValueError("This person is missing a company or name in People, so there is no wired location to create the folder in.")
+        folder = svc.norm(f"{_new_person_parent(template, ctx)}/{filled.rpartition('/')[2]}")
+    made = svc.create_folder(folder)
+    _add_subfolders(folder, fresh=bool(made.get("created")) if isinstance(made, dict) else False)
     return folder
+
+
+NEW_HIRE_RETRY_SEC = (60, 300, 900)      # a busy Egnyte is tried again; then HR is told
+
+
+def _try_new_hire_folder(emp_id: str) -> tuple:
+    """One try: (folder, '') made, ('', why) not, ('', '') nothing to do.
+    `why` ends in "!" when trying again cannot help (nowhere to make it)."""
+    from models import NexusEmployee
+    from services import egnyte as svc
+    if not svc.configured():
+        return "", ""
+    db = SessionLocal()
+    try:
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
+        if emp is None:
+            return "", ""
+        with svc.patient(60):
+            folder = provision_person_folder(emp, db, new_hire=True)
+        if emp.work_email:
+            import egnyte_docs_cache
+            egnyte_docs_cache.forget(emp.work_email.lower())
+        return folder, ""
+    except ValueError as e:
+        return "", f"{e}!"
+    except Exception as e:   # noqa: BLE001 - Egnyte busy or down: tried again
+        print(f"[egnyte] no folder made for new hire {emp_id}: {type(e).__name__}: {e}")
+        return "", "Egnyte did not answer after several tries."
+    finally:
+        db.close()
+
+
+def _tell_hr_no_folder(emp_id: str, why: str) -> None:
+    """HR hears that the new hire has no folder and files their documents by
+    hand (Pranshu, 12/09/2026) - the company's HR contact, else the Super
+    Administrators; the bell opens the person's Documents tab."""
+    from models import NexusEmployee
+    db = SessionLocal()
+    try:
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
+        if emp is None:
+            return
+        import hr_life_events
+        import hr_probation
+        from routers.hr import _hr_notify
+        name = person_label(emp) or "The new hire"
+        for to in hr_probation.hr_recipients(db, emp):
+            _hr_notify(db, to, f"Egnyte Folder Not Made - {name}",
+                       f"Nexus could not make {name}'s Egnyte folder: {why.rstrip('!')} Make it on their Documents "
+                       "tab (Create Folder, or Choose Existing Folder) and file their hiring documents there by hand.",
+                       ref_id=emp.id, requested_by="nexus", action=hr_life_events._documents_action(emp))
+        db.commit()
+    except Exception as e:   # noqa: BLE001 - a thread has nobody to raise to
+        print(f"[egnyte] HR not told about {emp_id}'s folder: {type(e).__name__}: {e}")
+    finally:
+        db.close()
+
+
+def provision_new_hire(emp_id: str, tell_hr: bool = False) -> str:
+    """Make a new hire's folder - a thread's whole body, never raises. Egnyte
+    trouble is tried again after NEW_HIRE_RETRY_SEC; when it still cannot be
+    made (or nowhere is there to make it), `tell_hr` bells HR. A hire by hand
+    asks for that: a signed offer's filing makes the folder later and tells
+    HR itself (hr_life_events.run_filing)."""
+    why = ""
+    for wait in (0, *NEW_HIRE_RETRY_SEC):
+        time.sleep(wait)
+        folder, why = _try_new_hire_folder(emp_id)
+        if folder or not why or why.endswith("!"):
+            break
+    if why and tell_hr:
+        _tell_hr_no_folder(emp_id, why)
+    return "" if why else folder
+
+
+def folder_after_hire(db, emp, tell_hr: bool = False) -> None:
+    """Once the hire is saved, make their Egnyte folder from a thread
+    (Pranshu, 12/09/2026). Nothing when Egnyte is not connected."""
+    from services import egnyte as svc
+    if not svc.configured():
+        return
+    import after_saved
+    from models import NexusEmployee
+    eid = emp.id
+    # Onboarding = this hire is saved (a rehire's row was there before it).
+    # Up to ten minutes: a signing request commits after its sealed copies go.
+    after_saved.run_when_saved(
+        db, lambda s: s.query(NexusEmployee.id).filter(NexusEmployee.id == eid,
+                                                       NexusEmployee.status == "onboarding").first() is not None,
+        lambda: provision_new_hire(eid, tell_hr=tell_hr), tries=300, label="new hire's Egnyte folder")
 
 
 def now_iso() -> str:

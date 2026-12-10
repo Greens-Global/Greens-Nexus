@@ -235,21 +235,23 @@ describe('PartnersTab - the 10/23 call', () => {
     expect(screen.queryByText('Vendor 001')).toBeNull();
   });
 
-  it('keeps search as an icon that opens on a click or Ctrl+F', async () => {
+  // Step 2 of the 12/06/2026 plan: the list's own search is a box that says
+  // what it finds (it was an icon until used - 10/23), and Ctrl+F still goes to it.
+  it('has its search as a box that says what it finds, cleared by Escape, and Ctrl+F goes to it', async () => {
     render(<PartnersTab />);
     await screen.findByText('Acme Plumbing');
-    expect(screen.queryByRole('textbox', { name: 'Search vendors' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Search' }));
+    expect(screen.queryByRole('button', { name: 'Open Search' })).toBeNull();
     const box = screen.getByRole('textbox', { name: 'Search vendors' });
+    expect(box.placeholder).toBe('Find a vendor');
     fireEvent.change(box, { target: { value: 'bay' } });
     expect(screen.queryByText('Acme Plumbing')).toBeNull();
     fireEvent.keyDown(box, { key: 'Escape' });
-    expect(screen.queryByRole('textbox', { name: 'Search vendors' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Search vendors' }).value).toBe('');
     expect(screen.getByText('Acme Plumbing')).toBeTruthy();
     const ctrlF = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true });
     window.dispatchEvent(ctrlF);
     expect(ctrlF.defaultPrevented).toBe(true);
-    expect(await screen.findByRole('textbox', { name: 'Search vendors' })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search vendors' })));
   });
 
   it('exports the list as filtered, every page, to Excel or CSV', async () => {
@@ -379,7 +381,6 @@ describe('PartnersTab - the 10/23 call', () => {
     try {
       const first = render(<PartnersTab />);
       await screen.findByText('Vendor 001');
-      fireEvent.click(screen.getByRole('button', { name: 'Open Search' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Search vendors' }), { target: { value: 'Vendor' } });
       fireEvent.click(screen.getByRole('button', { name: /Next/ }));
       fireEvent.click(screen.getByText('Vendor 150', { selector: 'strong' }).closest('tr'));
@@ -400,14 +401,13 @@ describe('PartnersTab - the 10/23 call', () => {
   });
 
   // Fixes 10/24 (items 02 and 13): the shared control bar and the list's own Sync.
-  it('Sync reads the list again, fresh, and keeps the open record, the search, the page and the scroll', async () => {
+  it('Refresh reads the list again, fresh, and keeps the open record, the search, the page and the scroll', async () => {
     const list = many(250);
     api.getAccountingPartners.mockResolvedValue({ kind: 'vendor', partners: list });
     api.getAccountingPartnerRecord.mockImplementation(async (kind, id) => ({ kind, source: 'intacct', record: list.find((r) => r.id === id), history: [], activity: null, activityError: '' }));
     const { container } = render(<PartnersTab />);
     await screen.findByText('Vendor 001');
     expect(container.querySelector('.acct-controlbar')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Search' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search vendors' }), { target: { value: 'Vendor' } });
     fireEvent.click(screen.getByRole('button', { name: /Next/ }));
     fireEvent.click(screen.getByText('Vendor 150', { selector: 'strong' }).closest('tr'));
@@ -415,12 +415,12 @@ describe('PartnersTab - the 10/23 call', () => {
     screen.getByTestId('partners-box').scrollTop = 240;
     let release;
     api.getAccountingPartners.mockImplementationOnce(() => new Promise((r) => { release = () => r({ kind: 'vendor', partners: list.map((v) => (v.id === 'V00150' ? { ...v, displayName: 'Vendor 150 Renamed' } : v)) }); }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     expect(api.getAccountingPartners).toHaveBeenLastCalledWith('vendor', '');
     // While it reads, the rows and the open record stay.
     expect(screen.getByText('Vendor 150', { selector: 'strong' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Sync' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Refresh' }).getAttribute('aria-busy')).toBe('true');
     release();
     expect(await screen.findByText('Vendor 150 Renamed', { selector: 'strong' })).toBeTruthy();
     expect(api.getAccountingPartnerChanges).toHaveBeenCalledTimes(1);    // only the list was read again
@@ -428,15 +428,15 @@ describe('PartnersTab - the 10/23 call', () => {
     expect(screen.getByRole('textbox', { name: 'Search vendors' }).value).toBe('Vendor');
     expect(screen.getByText(/Page 2 of 3/)).toBeTruthy();
     expect(screen.getByTestId('partners-box').scrollTop).toBe(240);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Sync' }).getAttribute('aria-busy')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' }).getAttribute('aria-busy')).toBeNull());
   });
 
-  it('Requests has its own Sync too, reading only the requests again', async () => {
+  it('Requests has its own Refresh too, reading only the requests again', async () => {
     render(<PartnersTab canApprove />);
     await screen.findByText('Acme Plumbing');
     fireEvent.click(screen.getByRole('button', { name: /^Requests/ }));
     await screen.findByText('Amy Bolanos');
-    fireEvent.click(screen.getByRole('button', { name: 'Sync Requests' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Requests' }));
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(api.getAccountingPartnerChanges).toHaveBeenCalledTimes(2));
     expect(api.getAccountingPartners).toHaveBeenCalledTimes(1);

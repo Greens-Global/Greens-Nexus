@@ -80,13 +80,17 @@ export function Pick({ value, onChange, options, disabled, ariaLabel, id, field 
 
 // ── Layout ───────────────────────────────────────────────────────────────
 
-/** A section: its title, one quiet line of what it is, and its buttons on the right. */
-export function Section({ title, hint, actions, children, first = false, id }) {
+/**
+ * A section: its title, one quiet line of what it is, and its buttons on the right.
+ * `icon` (a lucide icon) is the quiet brand-green mark before the title of a main
+ * section (Neil, 12/10/2026) - an icon in the title's own line, never a tile or a bar.
+ */
+export function Section({ title, hint, actions, children, first = false, id, icon: Icon = null }) {
   return (
     <section id={id} style={{ marginTop: first ? 0 : 6 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <h2 style={{ ...H2, marginTop: first ? 6 : H2.margin.split(' ')[0] }}>{title}</h2>
+          <h2 style={{ ...H2, marginTop: first ? 6 : H2.margin.split(' ')[0] }}>{Icon && <Icon size={18} className="uw-h-icon" aria-hidden="true" />}{title}</h2>
           {hint && <div style={{ ...HINT, maxWidth: 720 }}>{hint}</div>}
         </div>
         {actions && <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{actions}</div>}
@@ -114,11 +118,11 @@ export function Field({ label, hint, children, span = 1 }) {
 }
 
 /** label -> value rows, parted by hairlines. `rows`: [label, value, tone?] (a falsy row is skipped). */
-export function Lines({ rows, style }) {
+export function Lines({ rows, style, className = '' }) {
   return (
-    <div className="uw-lines" style={style}>
-      {rows.filter(Boolean).map(([label, value, tone, title]) => (
-        <div className="uw-line" key={label} title={title || undefined}>
+    <div className={`uw-lines ${className}`.trim()} style={style}>
+      {rows.filter(Boolean).map(([label, value, tone, title], i) => (
+        <div className="uw-line" key={typeof label === 'string' ? label : i} title={title || undefined}>
           <span>{label}</span><span style={tone ? { color: tone } : undefined}>{value}</span>
         </div>
       ))}

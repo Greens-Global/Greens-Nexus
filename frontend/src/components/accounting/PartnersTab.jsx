@@ -23,6 +23,7 @@ import { WarnMark } from './warnMark';
 import { pill } from './dashboard/Bits';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import { VENDOR_OPEN_EVENT, VENDOR_OPEN_KIND } from '../../lib/recordKinds';
+const EntryDetail = lazy(() => import('./EntryDetail'));
 
 // A vendor's papers (Construction Round Two item 7, 11/05/2026): the same form
 // the job's Subs tab draws, on the vendor's own record - one row per VENDORID.
@@ -117,7 +118,7 @@ const seenNote = (r) => Object.entries(r.intacctCheck || {}).filter(([, v]) => v
 const changedInIntacctText =(changed = {}) => Object.entries(changed)
   .map(([f, v]) => `${FIELD_LABEL[f] || f} - Intacct has ${v.intacct || 'blank'} (Nexus approved ${v.approved || 'blank'}${v.approvedAt ? ` on ${formatDate(v.approvedAt)}` : ''})`).join('; ');
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
-const th = { textAlign: 'left', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)' };
+const th = { textAlign: 'left', padding: '6px 8px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)' };
 const td = { padding: '5px 8px', borderBottom: '1px solid var(--border-color)', fontSize: 13, verticalAlign: 'top' };
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
 // The house status label (11/11/2026 Accounting pass, picture 12).
@@ -278,7 +279,7 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
   const syncButton = <SyncButton onSync={onSync} busy={syncing} syncedAt={ts.syncedAt} what={section === 'requests' ? 'Requests' : ''} />;
   // Item 15: Sync reads the accounting app's copy; say how fresh that copy is.
   const asOfLine = asOf && source !== 'ledger' ? (
-    <span data-testid="intacct-as-of" title="Vendor and customer details come from the accounting app's copy of Intacct, refreshed every 30 minutes. Sync reads that copy again."
+    <span data-testid="intacct-as-of" title="Vendor and customer details come from the accounting app's copy of Intacct, refreshed every 30 minutes. Refresh reads that copy again."
       style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Intacct data as of {formatDateTime(asOf)}</span>
   ) : null;
   // Item 01: the standard view over the list the search and Customize leave.
@@ -395,7 +396,12 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={section === 'records' ? (
+        <ExportMenu disabled={!listed.length} items={[
+                { key: 'excel', label: 'Excel', hint: `The ${kindLabel}s listed, every page`, busy: busy === 'export-excel', onPick: () => exportList('excel') },
+                { key: 'csv', label: 'CSV', hint: 'The same list as plain text', busy: busy === 'export-csv', onPick: () => exportList('csv') },
+              ]} />
+      ) : null}>
         <div className="scroll-tabs" style={{ display: 'flex', gap: 4 }}>
           {KINDS.map((k) => (
             <button key={k.key} type="button" onClick={() => { setKind(k.key); setOpened(null); }} aria-pressed={kind === k.key}
@@ -414,33 +420,23 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
         </div>
         {section === 'records' ? (
           <>
-            {searchOpen || q ? (
-              <form onSubmit={(e) => { e.preventDefault(); loadRecords(kind, q.trim()); }} style={{ position: 'relative', flex: '1 1 220px', maxWidth: 380 }}>
-                <Search size={13} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--text-muted)' }} />
-                <input ref={searchRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!restore}
-                  onBlur={() => { if (!q.trim()) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); setSearchOpen(false); } }}
-                  placeholder={`Search ${kindLabel}s by number, name, email`} aria-label={`Search ${kindLabel}s`} style={{ ...control, width: '100%', paddingLeft: 28 }} />
-              </form>
-            ) : (
-              <button type="button" onClick={() => { setSearchOpen(true); requestAnimationFrame(() => searchRef.current?.focus()); }} aria-label="Open Search" title="Search (Ctrl+F)"
-                style={{ ...control, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, padding: 0, color: 'var(--text-secondary)' }}><Search size={14} /></button>
-            )}
+            {/* Step 2 of the 12/06 plan: the list's own search is a box that says what it searches, never a second magnifier beside the ledger search. */}
+            <form className="acct-bar-find" onSubmit={(e) => { e.preventDefault(); loadRecords(kind, q.trim()); }} style={{ position: 'relative', flex: '0 1 200px', minWidth: 130 }}>
+              <Search size={13} aria-hidden="true" style={{ position: 'absolute', left: 9, top: 9, color: 'var(--text-muted)', pointerEvents: 'none' }} />
+              <input ref={searchRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={searchOpen && !restore}
+                onKeyDown={(e) => { if (e.key === 'Escape' && q) setQ(''); }}
+                placeholder={`Find a ${kindLabel}`} title={`Search ${kindLabel}s by number, name, email (Ctrl+F)`} aria-label={`Search ${kindLabel}s`} style={{ ...control, width: '100%', paddingLeft: 28, textOverflow: 'ellipsis' }} />
+            </form>
             <TableViewBar view={view} />
             {/* Round 3 (item 02): on a short row Customize goes into More with Columns, Sync fourth, Export fifth. */}
             <div className="acct-bar-end">
-              {asOfLine}
+              {asOfLine && <BarMore level={2}>{asOfLine}</BarMore>}
               <BarMore level={4}>{syncButton}</BarMore>
               <BarMore level={1} active={showInactive ? 1 : 0}>
               <CustomizeButton active={showInactive} pageSize={pageSize} onPageSize={(n) => setPrefs({ partnersPageSize: Math.max(0, Math.floor(Number(n) || 0)) })}>
                 <Toggle checked={showInactive} onChange={(v) => setPrefs({ showInactivePartners: !!v })} label="Show Inactive"
                   hint={`Vendors and customers marked inactive in Intacct are hidden until this is on.`} />
               </CustomizeButton>
-              </BarMore>
-              <BarMore level={5}>
-              <ExportMenu disabled={!listed.length} items={[
-                { key: 'excel', label: 'Excel', hint: `The ${kindLabel}s listed, every page`, busy: busy === 'export-excel', onPick: () => exportList('excel') },
-                { key: 'csv', label: 'CSV', hint: 'The same list as plain text', busy: busy === 'export-csv', onPick: () => exportList('csv') },
-              ]} />
               </BarMore>
             </div>
           </>
@@ -629,6 +625,9 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
   const [state, setState] = useState({ data: null, error: '' });
   const [draft, setDraft] = useState(null);
   const [sending, setSending] = useState(false);
+  // Ledger Activity (Neil, 12/10/2026): an entry opens its transaction beside
+  // the record; the Debits and Credits totals open every line in Reports.
+  const [openEntry, setOpenEntry] = useState(null);
   useEffect(() => {
     let alive = true;
     api.getAccountingPartnerRecord(kind, row.id)
@@ -752,8 +751,8 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
             <>
               <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 8 }}>
                 <span><span style={factLabel}>Lines </span><strong>{a.total.toLocaleString('en-US')}</strong></span>
-                <span><span style={factLabel}>Debits </span><strong><Amount value={a.debit} /></strong></span>
-                <span><span style={factLabel}>Credits </span><strong><Amount value={a.credit} /></strong></span>
+                <span><span style={factLabel}>Debits </span><strong>{onLines ? <button type="button" className="acct-drill" onClick={onLines} aria-label="Every ledger line behind the debits" title="View All Ledger Lines"><Amount value={a.debit} /></button> : <Amount value={a.debit} />}</strong></span>
+                <span><span style={factLabel}>Credits </span><strong>{onLines ? <button type="button" className="acct-drill" onClick={onLines} aria-label="Every ledger line behind the credits" title="View All Ledger Lines"><Amount value={a.credit} /></button> : <Amount value={a.credit} />}</strong></span>
                 {a.entities?.length > 0 && <span><span style={factLabel}>Entities </span>{a.entities.map((e) => e.name ? `${e.code} ${e.name}` : e.code).join(', ')}</span>}
               </div>
               {a.lines?.length ? (
@@ -764,7 +763,9 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
                       {a.lines.map((l) => (
                         <tr key={l.lineId || `${l.entryNo}-${l.date}-${l.debit}-${l.credit}`}>
                           <td style={{ ...td, whiteSpace: 'nowrap' }}>{formatDate(l.date)}</td>
-                          <td style={{ ...td, whiteSpace: 'nowrap' }}>{l.entryNo}</td>
+                          <td style={{ ...td, whiteSpace: 'nowrap' }}>{l.entryId
+                            ? <button type="button" className="acct-drill" onClick={() => setOpenEntry({ id: l.entryId, no: l.entryNo })} aria-label={`Open entry ${l.entryNo || l.entryId}`}>{l.entryNo || 'Open'}</button>
+                            : l.entryNo}</td>
                           <td style={{ ...td, whiteSpace: 'nowrap' }}>{l.entity}</td>
                           <td style={td}>{l.account} {l.accountName}</td>
                           <td style={td}>{l.memo}</td>
@@ -775,6 +776,7 @@ export function PartnerPanel({ kind, row, tab, onTab, canEdit, onDirty, onClose,
                     </tbody>
                   </table>
                   {a.total > a.lines.length && <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>The latest {a.lines.length} of {a.total.toLocaleString('en-US')} lines - View All Ledger Lines opens every one in Reports.</p>}
+                  {openEntry && <Suspense fallback={null}><EntryDetail key={openEntry.id} entryId={openEntry.id} entryNo={openEntry.no} onClose={() => setOpenEntry(null)} panel /></Suspense>}
                 </div>
               ) : <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>No lines on the ledger you can read.</p>}
             </>

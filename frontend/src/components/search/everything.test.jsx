@@ -394,7 +394,7 @@ describe('Record kinds in search', () => {
     await screen.findByText('Elk Grove gate stuck');
     // People and Documents keep their own groups: only the other found kinds are asked for.
     // A deal is asked for too; the server finds one only for someone with Underwriting.
-    expect(state.api.searchRecords).toHaveBeenCalledWith('elk grove', ['property', 'facility', 'vendor', 'deal'], 4);
+    expect(state.api.searchRecords).toHaveBeenCalledWith('elk grove', ['property', 'facility', 'vendor', 'deal', 'investment'], 4);
     expect(sections()).toEqual(['Properties', 'Facilities', 'Vendors', 'Tickets']);
     expect(screen.getByText('Elk Grove, CA · 3 open tickets')).toBeTruthy();
     expect(screen.queryByText('Never Shown')).toBeNull();

@@ -40,7 +40,9 @@ jobs:
             return 1
           }
           probe "frontend nexus.greensglobal.com" "https://nexus.greensglobal.com/"
-          [ -n "$API_BASE" ] && probe "backend API /health" "${API_BASE%/}/health"
+          if [ -n "$API_BASE" ]; then
+            if probe "backend API /health" "${API_BASE%/}/health"; then echo "API_OK=true" >> "$GITHUB_ENV"; else echo "API_OK=false" >> "$GITHUB_ENV"; fi
+          fi
 
           # HTTP 200 is NOT evidence the app works. The SPA fallback returns 200
           # for everything, so every white-screen outage this month probed green
@@ -69,6 +71,23 @@ jobs:
           if [ -n "$failures" ]; then
             printf 'FAILURES<<EOF\n%b\nEOF\n' "$failures" >> "$GITHUB_ENV"
           fi
+
+      # Nexus Status's copy outside Nexus (Neil, 12/10/2026, docs/Nexus-Status.md):
+      # whether the API answered, for the red "reconnecting" bar. Skipped until
+      # Visesh adds the NEXUS_STATUS_SECRET secret; never fails the run.
+      - name: Tell the status feed whether the API answered
+        if: always() && env.API_OK != ''
+        continue-on-error: true
+        env:
+          STATUS_SECRET: ${{ secrets.NEXUS_STATUS_SECRET }}
+        run: |
+          [ -z "$STATUS_SECRET" ] && { echo "status feed not set up - skipped"; exit 0; }
+          failing='[]'
+          [ "$API_OK" = "true" ] || failing='["backend API"]'
+          body=$(printf '{"kind":"probe","ok":%s,"at":"%s","failing":%s}' "$API_OK" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$failing")
+          curl -s -o /dev/null -w 'status feed: %{http_code}\n' --max-time 20 -X POST \
+            -H "Content-Type: application/json" -H "X-Status-Secret: $STATUS_SECRET" \
+            --data "$body" "https://nexus.greensglobal.com/status-feed"
 
       - name: Open or update the outage issue
         if: env.FAILURES != ''

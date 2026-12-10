@@ -182,3 +182,35 @@ export function teamWorkload(memberEmails, tasks, today) {
   }
   return [...rows.values()].sort((a, b) => b.overdue - a.overdue || b.open - a.open || a.email.localeCompare(b.email));
 }
+
+// ── The sentence that leads Home (Round 3, 12/10/2026) ─────────────────────
+// "Home that tells you, not a wall of boxes": the tiles became one sentence -
+// "5 need you now: 2 due today, nothing overdue, 3 more this week. 3 things
+// you handed off are late." `head` is the dashboard's own number (focusCounts,
+// the same rule as My Open Tasks); each phrase names the Tasks card's view it
+// opens (`pick`), and `late` marks the words that say something is late.
+// `handedLate` is the count of LATE tasks from lib.waitingOnOthers; the
+// second sentence is left out when there are none.
+export function leadParts(counts, focusN, handedLate = 0) {
+  const n = (k) => Number(counts?.[k]) || 0;
+  const phrases = [
+    { pick: 'today', n: n('today'), text: n('today') ? 'due today' : 'nothing due today' },
+    { pick: 'overdue', n: n('overdue'), text: n('overdue') ? 'overdue' : 'nothing overdue', late: n('overdue') > 0 },
+  ];
+  const more = Math.max(0, n('week') - n('today'));
+  if (more) phrases.push({ pick: 'week', n: more, text: 'more this week' });
+  if (n('inProgress')) phrases.push({ pick: 'inProgress', n: n('inProgress'), text: 'in progress' });
+  const handed = handedLate > 0
+    ? { n: handedLate, text: `thing${handedLate === 1 ? '' : 's'} you handed off`, late: handedLate === 1 ? 'is late' : 'are late' }
+    : null;
+  return { head: focusN > 0 ? needsYouNow(focusN) : 'Nothing needs you now', phrases, handed };
+}
+
+/** Whole days a due date is behind `today` (0 when it is not). */
+export const daysLate = (iso, today) => {
+  const d = day(iso);
+  if (!d || d >= today) return 0;
+  return Math.round((new Date(`${today}T00:00:00`) - new Date(`${d}T00:00:00`)) / 86400000);
+};
+/** "1 day late" / "3 days late". */
+export const lateWords = (n) => `${n} day${n === 1 ? '' : 's'} late`;

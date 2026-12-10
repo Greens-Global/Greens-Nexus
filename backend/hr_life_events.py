@@ -27,6 +27,7 @@ timesheets. Rules this module keeps:
     only, returned to hr_comp holders only, never written to a log line.
 """
 import asyncio
+import contextlib
 import json
 import re
 import uuid
@@ -59,14 +60,17 @@ ACTIVE = ("awaiting_sender", "sent")
 OPEN = ("intake", "review") + ACTIVE
 EVENT_TITLES = {"offer": "Offer Letter", "hire": "Hiring Packet", "promotion": "Promotion Letter",
                 "separation": "Separation Package"}
-DEFAULT_SUBFOLDERS = {"offer": "Hiring Documents", "hire": "Hiring Documents", "promotion": "Promotion Documents",
-                      "separation": "Separation Documents"}
+# Every signed letter and packet goes in the person's Employment Documents -
+# one of the six subfolders (egnyte_wiring.person_subfolder), never a seventh
+# (Pranshu, 12/09/2026).
+DEFAULT_SUBFOLDERS = {"offer": "Employment Documents", "hire": "Employment Documents",
+                      "promotion": "Employment Documents", "separation": "Employment Documents"}
 # Probation letters (Oct 27 2026, hr_probation.py): a confirmation or an
 # extension, the employee its only signer. Not a packet setting - no EVENTS
 # entry - but it rides this engine for the signature, the Documents tab copy
 # and the Egnyte filing.
 EVENT_TITLES["probation"] = "Probation Letter"
-DEFAULT_SUBFOLDERS["probation"] = "Probation Documents"
+DEFAULT_SUBFOLDERS["probation"] = "Employment Documents"
 
 
 def event_title(ev) -> str:
@@ -2480,12 +2484,30 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
         "old_role_id": cur.id if cur else "", "old_role_name": cur.name if cur else "",
         "old_title": emp.job_title or (cur.name if cur else ""),
         "effective_date": eff,
-        "responsibilities": (inputs.get("responsibilities") or "").strip()[:4000],
+        # The form no longer asks (Neil, 12/10/2026: it comes from the new job
+        # description) - a template that still prints it gets the role's duties.
+        "responsibilities": ((inputs.get("responsibilities") or "").strip()
+                             or (getattr(jr, "job_description", "") or jr.description or "").strip())[:4000],
         "reason": reason,
         "salary_text": (inputs.get("salary_text") or "").strip(),
         "merge": {k: str(v).strip() for k, v in (inputs.get("merge") or {}).items()
                   if re.fullmatch(r"[a-z0-9_]+", str(k)) and str(v).strip()},
     }
+
+
+def _pay_words(old: dict, new: Optional[dict]) -> dict:
+    """{previous_salary, pay_increase} for the letter, worked out from the pay
+    before and the new pay - HR types only the new pay (Neil, 12/10/2026:
+    "Increase By" invited the raise typed in as the new pay)."""
+    from hr_life_email import _money, pay_change
+    change = pay_change(old or {}, new) if new else None
+    out = {}
+    if change and change["previous"]:
+        out["previous_salary"] = change["previous"]
+    if change and change["delta"]:
+        out["pay_increase"] = (f'{_money(change["delta"], change["currency"], cents=change["unit"] == "per hour")} '
+                               f'{change["unit"]}').strip()
+    return out
 
 
 def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optional[dict], scope,
@@ -2522,7 +2544,8 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
                "sender": user["email"].lower(), "subject_email": emp.work_email.lower(),
                "subject_emails": [emp.work_email, emp.personal_email], "subject_name": name,
                "subject_kind": "internal", "manager_email": details["manager_email"]}
-        dp = hpd.plan(db, setting, ctx=ctx, overrides=hpd.event_values(db, "promotion", details), pay=clean,
+        dp = hpd.plan(db, setting, ctx=ctx, overrides={**hpd.event_values(db, "promotion", details),
+                                                        **_pay_words(emp.compensation, clean)}, pay=clean,
                       can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "",
                       extra_template_ids=hpd.template_ids_for(setting, details, "promotion"))
         return {"employee": emp, "details": details, "pay": clean, "setting": setting, "template": None,
@@ -2554,6 +2577,7 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
     salary = details["salary_text"] or pay_text(clean)
     if salary:
         merge["salary"] = salary
+    merge.update(_pay_words(emp.compensation, clean))
     merge.update(details["merge"])
     from routers.esign import resolve_template
     _snap, unresolved = resolve_template(db, tpl, employee_id=emp.id, entity_id=emp.company or "", overrides=merge)
@@ -3536,14 +3560,18 @@ def file_one(db: Session, ev: HrLifeEvent, folder: str = "") -> tuple:
             return False, f"There is no folder {svc.norm(folder)} in Egnyte - check the path, or create it there first."
         folder = found
     else:
+        # A new hire's offer and packet go in a folder that is really theirs
+        # (provision_person_folder's new_hire), and a busy Egnyte is a retry,
+        # never "no folder".
+        new_hire = ev.kind in ("offer", "hire")
         try:
-            folder = egnyte_wiring.provision_person_folder(emp, db)
+            with svc.patient(60) if new_hire else contextlib.nullcontext():
+                folder = egnyte_wiring.provision_person_folder(emp, db, new_hire=new_hire)
         except ValueError as e:
             return False, str(e)
     setting = db.query(HrPacketSetting).filter(HrPacketSetting.id == ev.setting_id).first() if ev.setting_id else None
     sub = _safe_name((setting.egnyte_subfolder if setting else "") or DEFAULT_SUBFOLDERS.get(ev.kind, ""), 60)
-    target = svc.norm(f"{folder}/{sub}")
-    svc.create_folder(target)
+    target = egnyte_wiring.person_subfolder(folder, sub)
     blob = esign._storage_fetch(esign._DOC_BUCKET, paper or req.final_pdf_path)
     if not blob.is_success:
         return False, "Could not read the sealed packet from storage."
@@ -3616,9 +3644,16 @@ def run_filing(db: Session, ev: HrLifeEvent) -> None:
         ev.filing_error = msg[:500]
         if ev.filing_attempts >= len(FILING_BACKOFF_MIN):
             ev.filing_status, ev.filing_next_at = "failed", ""
-            _notify(db, ev.created_by, f"Not Filed in Egnyte - {ev.subject_name}",
-                    f"The signed {EVENT_TITLES.get(ev.kind, 'packet').lower()} is safe in Nexus, "
-                    f"but it could not be filed in Egnyte: {msg} Fix it, then use Retry on the person.", ev)
+            # Whoever sent it, and HR (Pranshu, 12/09/2026: HR files it by hand).
+            import hr_probation
+            from routers.hr import _hr_notify
+            emp = db.query(NexusEmployee).filter(NexusEmployee.id == ev.employee_id).first() if ev.employee_id else None
+            for to in sorted({(ev.created_by or "").strip().lower(), *(hr_probation.hr_recipients(db, emp) if emp else [])} - {""}):
+                _hr_notify(db, to, f"Not Filed in Egnyte - {ev.subject_name}",
+                           f"The signed {EVENT_TITLES.get(ev.kind, 'packet').lower()} is safe in Nexus, but it "
+                           f"could not be filed in Egnyte: {msg} Fix it and use Retry Filing, or File Manually, "
+                           f"on their Documents tab.", ref_id=ev.id, requested_by="nexus-sign",
+                           action=_documents_action(emp))
         else:
             wait = FILING_BACKOFF_MIN[ev.filing_attempts - 1]
             ev.filing_status = "pending"

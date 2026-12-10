@@ -45,8 +45,16 @@ button.cv-chip { text-decoration: underline; text-underline-offset: 3px; }
 .cv-dir-search { flex: 1 1 220px; min-width: 180px; max-width: 360px; height: 34px; }
 .cv-dir-select { width: auto; flex: 0 0 auto; font-size: 13px; font-weight: 600; padding: 7px 26px 7px 10px; height: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-danger-text { color: var(--cv-bad) !important; }
-.cv-check { width: 15px; height: 15px; accent-color: var(--wk-brand); cursor: pointer; margin: 0; }
-.cv-mono-tile { display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; font-weight: 700; letter-spacing: .02em; flex-shrink: 0; font-family: var(--wk-font); }
+/* The tick box is drawn here, not by the browser (Pranshu, 12/09/2026: it could not be seen on the dark
+   theme): an edge that reads on both grounds, and the brand's fill with a white tick when on. */
+.cv-check { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin: 0; flex-shrink: 0; cursor: pointer;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 42%, transparent); border-radius: 4px; background: var(--bg-card);
+  transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast); }
+.cv-check:hover { border-color: var(--ink); }
+.cv-check:checked { border-color: var(--wk-brand); background: var(--wk-brand) center / 12px 12px no-repeat
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+.cv-check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cv-mono-tile { display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-weight: 700; letter-spacing: .02em; flex-shrink: 0; font-family: var(--wk-font); }
 .cv-prow-star { color: var(--cv-warn); flex-shrink: 0; }
 .cv-prow-chev { color: var(--wk-faint); flex-shrink: 0; }
 .cv-star { border: none; background: none; box-shadow: none; cursor: pointer; color: var(--text-muted); padding: 4px; border-radius: 8px; display: inline-flex; }
@@ -82,29 +90,65 @@ button.cv-chip { text-decoration: underline; text-underline-offset: 3px; }
 }
 .cv-detail { display: flex; flex-direction: column; min-height: 100%; height: 100%; }
 .cv-detail-domain { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin-top: 2px; }
-.cv-drawer-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--border-color); }
-.cv-drawer-head h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; word-break: break-word; }
-.cv-drawer-body { flex: 1; overflow-y: auto; padding: 6px 20px 24px; }
+/* The open login (12/09/2026): the site's own icon and the name at title size, one Open Site button, then
+   roomier sign-in rows - the sheet read as a cramped form before. */
+.cv-drawer-head { display: flex; align-items: flex-start; gap: 16px; padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
+.cv-drawer-head h3 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; word-break: break-word; }
+.cv-detail-go { margin-top: 14px; }
+.cv-drawer-body { flex: 1; overflow-y: auto; padding: 6px 24px 28px; }
 .cv-detail .cv-drawer-body { flex: 1; min-height: 0; }
-.cv-drawer-foot { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 20px; border-top: 1px solid var(--border-color); background: var(--bg-card); }
+.cv-drawer-foot { display: flex; gap: 8px; flex-wrap: wrap; padding: 14px 24px; border-top: 1px solid var(--line); background: var(--bg-card); }
 .cv-drawer-foot .cv-spacer { flex: 1; }
-.cv-section { padding: 16px 0 14px; border-bottom: 1px solid var(--border-color); }
+.cv-section { padding: 20px 0 18px; border-bottom: 1px solid var(--line); }
 .cv-section:last-child { border-bottom: none; }
-.cv-section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 8px; }
-.cv-kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; align-items: baseline; }
+.cv-section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
+.cv-kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 9px 12px; font-size: 13px; align-items: baseline; }
 .cv-kv dt { color: var(--text-secondary); margin: 0; }
 .cv-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.cv-field { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border-color); }
-.cv-field .cv-field-label { font-size: 13px; color: var(--text-secondary); width: 84px; flex-shrink: 0; }
-.cv-field .cv-field-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+/* A sign-in field (12/09/2026): its label small over its value, the value at reading size, the buttons at
+   the row's end - read like a field, not like a table line. */
+.cv-field { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "label hint acts" "value hint acts"; column-gap: 10px; row-gap: 3px; align-items: center;
+  padding: 12px 0; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.cv-field .cv-field-label { grid-area: label; font-size: 12px; color: var(--text-secondary); }
+.cv-field .cv-field-value { grid-area: value; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 500; line-height: 22px; color: var(--text-primary); }
+.cv-field > .cv-hint { grid-area: hint; }
+.cv-field > .cv-field-actions { grid-area: acts; }
+/* The rotation meter and the facts under it. */
+.cv-rotation { margin: 6px 0 18px; }
+.cv-kv.cv-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+.cv-facts > div { min-width: 0; }
+.cv-facts dt { font-size: 12px; margin-bottom: 3px; }
+.cv-facts dd { font-size: 14px; color: var(--text-primary); }
 .cv-field .cv-field-value.is-secret { letter-spacing: .2em; color: var(--text-muted); }
 .cv-field .cv-field-value.is-open { letter-spacing: normal; color: var(--text-primary); white-space: normal; word-break: break-all; }
-.cv-field-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.cv-field-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.cv-section > .cv-field:last-of-type { border-bottom: none; }
+.cv-section > .cv-hint { margin-top: 8px; }
 .cv-note { font-size: 13px; color: var(--text-primary); white-space: pre-wrap; }
-.cv-person { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; font-size: 13px; }
-.cv-person + .cv-person { border-top: 1px solid var(--border-color); }
+.cv-person { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 4px 0; font-size: 13px; box-sizing: border-box; }
+.cv-person + .cv-person { border-top: 1px solid var(--line); }
 .cv-person .cv-muted { color: var(--text-muted); font-size: 12px; }
-.cv-history { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+/* The Access list's lines and the History's entries (12/09/2026): a face, then two lines of words. */
+.cv-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cv-who .cv-av { margin-right: 0; }
+.cv-who-words { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.cv-who-name { font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-av.cv-av-photo { object-fit: cover; background: var(--bg-secondary); }
+.cv-av.cv-av-group { width: 28px; height: 28px; }
+.cv-history { display: flex; flex-direction: column; font-size: 13px; }
+.cv-hist { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; }
+.cv-hist + .cv-hist { border-top: 1px solid var(--line); }
+.cv-hist > .cv-av { margin-right: 0; margin-top: 1px; }
+.cv-hist-main { flex: 1; min-width: 0; }
+.cv-hist-line { display: flex; align-items: baseline; gap: 12px; }
+.cv-hist-what { flex: 1; min-width: 0; color: var(--text-secondary); line-height: 1.45; }
+.cv-hist-what b { color: var(--text-primary); font-weight: 600; }
+.cv-hist-line time { flex-shrink: 0; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.cv-hist .cv-diff { padding-left: 0; margin-top: 3px; line-height: 1.45; overflow-wrap: anywhere; }
+.cv-hist-from { margin-top: 3px; font-size: 12px; color: var(--text-muted); }
+.cv-person:has(.cv-who) { min-height: 48px; }
+/* Edit Several: Department waits for a company - a field in its place says so. */
+.cv-ipt.cv-ipt-off { display: flex; align-items: center; color: var(--text-muted); background: var(--bg-secondary); cursor: default; }
 .cv-history-row { display: flex; gap: 8px; align-items: baseline; color: var(--text-secondary); }
 .cv-history-row b { color: var(--text-primary); font-weight: 500; }
 .cv-history-row time { margin-left: auto; color: var(--text-muted); white-space: nowrap; font-size: 12px; }
@@ -130,24 +174,31 @@ button.cv-chip { text-decoration: underline; text-underline-offset: 3px; }
 .cv-btn-dark:disabled { opacity: .35; cursor: default; }
 .cv-btn-dark.cv-btn-indigo { background: hsl(var(--color-blue-solid)); color: #fff; }
 .cv-iconbtn {
-  height: 28px; width: 28px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card);
+  height: 32px; width: 32px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-primary); flex-shrink: 0;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 .cv-iconbtn:hover { background: var(--bg-secondary); }
 .cv-iconbtn.is-danger:hover { color: var(--cv-bad); background: var(--cv-bad-bg); border-color: transparent; }
 .cv-iconbtn:disabled { opacity: .4; cursor: default; }
+/* One field look for the whole form (12/09/2026): white with a hairline edge, like the pickers beside it and
+   the search box - the grey slabs next to white dropdowns and browser-drawn selects read as three kits. */
 .cv-ipt {
-  width: 100%; border: 1px solid var(--border-color); border-radius: 10px; padding: 9px 12px; font-size: 13px; font-family: inherit;
-  background: var(--bg-primary); color: var(--text-primary); outline: none; box-sizing: border-box;
+  width: 100%; min-height: 38px; border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-family: inherit;
+  background: var(--bg-card); color: var(--text-primary); outline: none; box-sizing: border-box;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
-.cv-ipt:focus { border-color: var(--focus-ring); box-shadow: 0 0 0 3px rgba(29,78,216,.12); }
+.cv-ipt::placeholder { color: var(--text-muted); }
+.cv-ipt:hover { border-color: var(--border-hover); }
+.cv-ipt:focus { border-color: var(--wk-brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wk-brand) 16%, transparent); }
 .cv-ipt.cv-ipt-error { border-color: var(--cv-bad); }
 .cv-field-error { display: block; margin-top: 4px; font-size: 12px; color: var(--cv-bad); }
 .cv-pick-box.is-error { border-radius: 10px; box-shadow: 0 0 0 1px var(--cv-bad); padding: 6px; }
-textarea.cv-ipt { resize: vertical; min-height: 72px; }
-select.cv-ipt { appearance: auto; }
-.cv-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 5px; }
+textarea.cv-ipt { resize: vertical; min-height: 84px; line-height: 1.5; }
+select.cv-ipt { appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; }
+.cv-label { display: block; font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 5px; }
 .cv-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .cv-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-link { color: var(--cv-info); text-decoration: none; }
@@ -156,8 +207,9 @@ select.cv-ipt { appearance: auto; }
 .cv-segment { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 6px; }
 .cv-segment .cv-btn { justify-content: center; padding: 8px 4px; }
 .cv-segment .cv-btn.is-on { background: var(--text-primary); color: var(--bg-card); border-color: var(--text-primary); }
-.cv-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.cv-form-stack { display: flex; flex-direction: column; gap: 12px; }
+.cv-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.cv-form-stack { display: flex; flex-direction: column; gap: 18px; }
+.cv-ipt.cv-dir-select, .cv-ipt.cv-dir-search { min-height: 0; }
 .cv-hint { font-size: 12px; color: var(--text-secondary); margin: 0; }
 .cv-callout { font-size: 13px; color: var(--text-secondary); display: flex; gap: 8px; align-items: flex-start; }
 .cv-callout.tone-info { color: var(--text-secondary); }
@@ -210,7 +262,18 @@ select.cv-ipt { appearance: auto; }
   .cv-field .cv-field-label { width: 60px; }
 }
 
-.cv-site-icon { border-radius: 9px; object-fit: contain; background: var(--bg-secondary); padding: 5px; box-sizing: border-box; flex-shrink: 0; }
+/* The login's tile (12/09/2026): the monogram holds the place and the site's own icon fades in over it on a
+   white ground with a hairline edge - never a grey or blank square. */
+.cv-site { position: relative; display: inline-flex; flex-shrink: 0; border-radius: 8px; }
+.cv-site .cv-mono-tile { border-radius: inherit; }
+.cv-site-icon { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: contain; background: #fff; border: 1px solid var(--line);
+  padding: 4px; box-sizing: border-box; opacity: 0; transition: opacity var(--transition-fast); }
+.cv-site-icon.is-in { opacity: 1; }
+/* A person's initials before their name (the Owner column, the sheet's Access list). */
+.cv-av { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; flex-shrink: 0;
+  background: var(--bg-secondary); color: var(--text-secondary); font-size: 11px; font-weight: 600; letter-spacing: 0; vertical-align: middle; }
+.cv-av[data-initials]::before { content: attr(data-initials); }
+.cv-l .cv-av { display: none; }
 
 /* ── Import wizard (Oct 29 2026) ──────────────────────────────────────────── */
 /* The steps are words (CLAUDE.md "No Claude rectangle"): the current one in ink and bold, the done ones green, a hyphen between. */
@@ -284,7 +347,14 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
 .cv-top-actions .primary-btn { display: inline-flex; align-items: center; gap: 6px; }
 /* The search is a field like every other in Nexus (Pranshu, 11/25/2026) - the bare underlined line read as unfinished. */
-.cv-search { flex: 1; min-width: 0; max-width: 520px; display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 10px 0 12px; border: 1px solid var(--border-color); border-radius: 8px;
+.cv-search-wrap { position: relative; flex: 1; min-width: 0; max-width: 560px; }
+/* What the words typed can narrow to (12/08/2026): a list under the box, only while typing. */
+.cv-suggest { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: var(--shadow-lg); }
+.cv-suggest li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+.cv-suggest li.is-on { background: var(--wk-hover); }
+.cv-suggest-kind, .cv-suggest-n { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cv-suggest-value { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-search { min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px 0 13px; border: 1px solid var(--border-color); border-radius: 10px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
   background: var(--bg-card); color: var(--text-muted); cursor: text; transition: border-color var(--transition-fast), box-shadow var(--transition-fast); }
 .cv-search input { flex: 1; min-width: 0; border: none; outline: none; background: none; font: inherit; font-size: 14px; color: var(--ink); padding: 0; }
 .cv-search input::placeholder { color: var(--text-muted); }
@@ -293,8 +363,20 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-search-clear { border: none; background: none; color: var(--text-muted); cursor: pointer; padding: 4px; border-radius: 6px; display: inline-flex; }
 .cv-search-clear:hover { color: var(--ink); background: var(--wk-hover); }
 
-.cv-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 14px 2px 10px; font-size: 13px; color: var(--muted); }
+.cv-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 18px 2px 14px; font-size: 14px; color: var(--muted); }
 .cv-sum-phrases { min-width: 0; }
+/* The sentence (12/09/2026): still words, and still the menu - but each phrase leads with its number in
+   weight, the underline waits for the pointer, and the phrase in force is the one in ink. */
+.cv-sum-sep { margin: 0 6px; color: var(--text-muted); }
+.cv-sum-btn.cv-sum-phrase { text-decoration: none; color: var(--text-secondary); padding: 2px 0; border-bottom: 2px solid transparent; }
+.cv-sum-btn.cv-sum-phrase b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cv-sum-btn.cv-sum-phrase:hover { color: var(--ink); border-bottom-color: var(--border-hover); }
+.cv-sum-btn.cv-sum-phrase[aria-pressed="true"] { color: var(--ink); font-weight: 600; border-bottom-color: currentColor; }
+.cv-sum-btn.cv-sum-phrase.tone-bad, .cv-sum-btn.cv-sum-phrase.tone-warn { color: var(--text-secondary); }
+.cv-sum-btn.cv-sum-phrase.tone-bad b { color: var(--cv-bad); }
+.cv-sum-btn.cv-sum-phrase.tone-warn b { color: var(--cv-warn); }
+.cv-sum-btn.cv-sum-phrase.tone-bad[aria-pressed="true"] { color: var(--cv-bad); }
+.cv-sum-btn.cv-sum-phrase.tone-warn[aria-pressed="true"] { color: var(--cv-warn); }
 .cv-sum-btn { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-hover); text-underline-offset: 4px; }
 .cv-sum-btn:hover { color: var(--ink); }
 .cv-sum-btn[aria-pressed="true"] { color: var(--ink); font-weight: 600; text-decoration-color: currentColor; }
@@ -302,42 +384,78 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-sum-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
 .cv-sum-btn.tone-bad, .cv-sum-btn.tone-bad[aria-pressed="true"] { color: var(--cv-bad); }
 /* Personal Vault: a real button after the sentence (12/03/2026), pressed while its section is shown. */
-.cv-vault-btn { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; vertical-align: middle; transition: background var(--transition-fast), border-color var(--transition-fast); }
-.cv-vault-btn:hover { background: var(--wk-hover); border-color: var(--border-hover); }
-.cv-vault-btn[aria-pressed="true"] { background: var(--wk-hover); border-color: currentColor; font-weight: 600; }
+.cv-vault-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin-left: 18px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; vertical-align: middle; transition: background var(--transition-fast), border-color var(--transition-fast); }
+.cv-vault-btn:hover { background: var(--wk-hover); }
+.cv-vault-btn[aria-pressed="true"] { background: var(--wk-hover); border-color: var(--border-color); font-weight: 600; }
 .cv-vault-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .cv-sum-btn.tone-warn, .cv-sum-btn.tone-warn[aria-pressed="true"] { color: var(--cv-warn); }
 .cv-sum-side { margin-left: auto; display: inline-flex; gap: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cv-sum-note strong { color: var(--ink); font-weight: 600; }
+/* Several ticked (12/08/2026): what can be done with them, fixed to the bottom of the window so it is in reach
+   down a long list (the page shell does not let a line stick to its top). Under every sheet, over the list. */
+.cv-bulk { position: fixed; z-index: 40; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 24px); padding: 8px 10px 8px 18px; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; background: #111827; box-shadow: 0 12px 32px rgba(15,23,42,.28);
+  font-size: 13px; color: #fff; white-space: nowrap; animation: cvFade var(--dur-sm) var(--ease-out); }
+.cv-bulk strong { font-weight: 600; margin-right: 8px; }
+/* The bar is dark on both themes, so it reads as the thing in hand over any list; its buttons are plain words on it. */
+.cv-bulk .cv-btn { border-color: transparent; background: rgba(255,255,255,.1); color: #fff; }
+.cv-bulk .cv-btn:hover { background: rgba(255,255,255,.18); }
+.cv-bulk .cv-btn.cv-btn-danger { color: #fca5a5; }
+.cv-bulk .cv-btn.cv-btn-danger:hover { background: rgba(248,113,113,.22); border-color: transparent; }
+.cv-bulk .cv-sum-btn { color: rgba(255,255,255,.72); text-decoration: none; padding: 0 8px; }
+.cv-bulk .cv-sum-btn:hover { color: #fff; }
+.cv-btn.cv-btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+/* A toast that comes up meanwhile sits above the bar, and the list ends clear of it. */
+.cv-one.is-selecting { padding-bottom: 96px; }
+.cv-one.is-selecting ~ .cv-toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+@media (prefers-reduced-motion: reduce) { .cv-bulk { animation: none; } }
+.cv-l.is-checked { background: color-mix(in srgb, var(--wk-brand) 7%, transparent); }
+/* On a computer the tick box is always there (Pranshu, 12/09/2026: it should not have to be found by
+   pointing); a touch screen gets it from "..." > Select Several. */
+@media (hover: none) { .cv-one:not(.is-selecting) .cv-l-check { display: none; } }
 
-.cv-sec { margin: 22px 2px 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.cv-sec { margin: 26px 12px 4px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.cv-sec-btn { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.cv-sec-btn:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.cv-sec-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.cv-sec-n { margin-left: 8px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cv-more-n { color: var(--text-muted); }
 .cv-sec-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .cv-sec-note { font-weight: 400; color: var(--text-muted); margin-right: auto; }
 .cv-sec-row .cv-sum-btn { font-weight: 400; }
 
-.cv-l { display: flex; align-items: center; gap: 12px; padding: 0 8px; border-bottom: 1px solid var(--line); transition: background var(--transition-fast); }
+.cv-l { display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--line); transition: background var(--transition-fast); }
 .cv-l:hover, .cv-l:focus-within, .cv-l.is-active { background: var(--wk-hover); }
 .cv-l-check { width: 18px; flex-shrink: 0; display: inline-flex; }
-.cv-l-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 13px; padding: 11px 0; border: none; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cv-l-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 11px 0; border: none; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .cv-l-open.is-plain { cursor: default; }
 .cv-l-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 6px; }
 .cv-l-main { display: flex; flex-direction: column; min-width: 0; }
-.cv-l-name { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; min-width: 0; }
+.cv-l-name { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--ink); min-width: 0; }
 .cv-l-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tier, after the name, when a login is guarded more closely than most: a word and a small shield, never a tag. */
+.cv-l-tier { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+.cv-l-tier.is-critical { color: var(--ink); }
 .cv-l-sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
 .cv-l-secret { font-size: 13px; margin-top: 3px; word-break: break-all; }
-.cv-l-acts { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cv-l-acts { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .cv-l-acts > span.is-x { display: inline-flex; }
-.cv-l-btn { display: inline-flex; align-items: center; gap: 5px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary);
-  padding: 5px 11px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast); }
+.cv-l-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary);
+  padding: 0 12px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast), box-shadow var(--transition-fast); }
 .cv-l-btn:hover { background: var(--bg-secondary); }
-.cv-l-btn.is-x { border-color: transparent; background: none; color: var(--muted); padding: 5px 7px; }
+.cv-l-btn.is-x { border-color: transparent; background: none; color: var(--muted); padding: 0 8px; }
 .cv-l-btn.is-x:hover { color: var(--ink); background: var(--bg-card); border-color: var(--border-color); }
 .cv-l-btn.is-done { color: var(--cv-ok); }
 /* User, Password and Code wait for a pointer or the keyboard; a touch screen
-   has neither, so there they stay on the row (the 11/15/2026 phone pass). */
+   has neither, so there they stay on the row (the 11/15/2026 phone pass).
+   The row's one button is quiet words until the row is pointed at (12/09/2026:
+   a boxed button on every row read as a wall of boxes), then it is the button. */
 @media (hover: hover) {
   .cv-l .is-x { opacity: 0; }
   .cv-l:hover .is-x, .cv-l:focus-within .is-x, .cv-l.is-active .is-x { opacity: 1; }
+  .cv-l .cv-l-btn:not(.is-x):not(.is-done) { border-color: transparent; background: none; color: var(--muted); }
+  .cv-l:hover .cv-l-btn:not(.is-x), .cv-l:focus-within .cv-l-btn:not(.is-x), .cv-l.is-active .cv-l-btn:not(.is-x) { border-color: var(--border-color); background: var(--bg-card); color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+  .cv-l .cv-l-btn:not(.is-x):hover { background: var(--bg-secondary); }
 }
 
 /* The register (Pranshu, 11/25/2026): on a computer a row's facts are aligned
@@ -346,35 +464,86 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
    By window width, not a container query: container-type would trap the
    fixed-position sheets the list's children open. */
 .cv-head, .cv-c.cv-wide { display: none; }
+.cv-c-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 1320px) {
-  .cv-one { --cv-cols: 28px minmax(0, 2.1fr) minmax(0, 1.7fr) minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 2.2fr); --cv-acts: 190px; }
-  .cv-head { display: flex; align-items: center; gap: 12px; padding: 4px 8px 8px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 500; color: var(--text-muted); }
-  .cv-head-cols { flex: 1; min-width: 0; display: grid; grid-template-columns: var(--cv-cols); column-gap: 14px; align-items: center; }
+  /* The tile, the login (its name over its username), then Department, Owner and Status - each wide enough to be read whole (12/09/2026). */
+  .cv-one { --cv-cols: 32px minmax(0, 2.5fr) minmax(0, 1.25fr) minmax(0, 1.45fr) minmax(0, 1.7fr); --cv-acts: 208px; }
+  .cv-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px 9px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  .cv-head-cols { flex: 1; min-width: 0; display: grid; grid-template-columns: var(--cv-cols); column-gap: 16px; align-items: center; }
   .cv-head-cols > :first-child { grid-column: 1 / span 2; }
   .cv-head-btn { justify-self: start; display: inline-flex; align-items: center; gap: 3px; border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
   .cv-head-btn:hover, .cv-head-btn[aria-pressed="true"] { color: var(--ink); }
   .cv-head-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
   .cv-head-acts { width: var(--cv-acts); flex-shrink: 0; }
   .cv-sec { margin-top: 18px; padding-bottom: 4px; }
-  .cv-l-open { display: grid; grid-template-columns: var(--cv-cols); column-gap: 14px; padding: 9px 0; }
+  .cv-l-open { display: grid; grid-template-columns: var(--cv-cols); gap: 0 16px; align-items: center; padding: 10px 0; }
   .cv-l-main, .cv-l-cells { display: contents; }
-  .cv-l-name { grid-column: 2; }
+  .cv-l-open > .cv-site, .cv-l-open > .cv-mono-tile { grid-column: 1; grid-row: 1 / span 2; }
+  /* The login is two lines of one cell: its name, and the username under it. */
+  .cv-l-name { grid-column: 2; grid-row: 1; align-self: end; }
   .cv-l-cells .cv-sep, .cv-narrow { display: none; }
-  .cv-c, .cv-c.cv-wide { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
-  .cv-c-user { grid-column: 3; color: var(--text-primary); }
-  .cv-c-dept { grid-column: 4; }
-  .cv-c-owner { grid-column: 5; }
-  .cv-c-state { grid-column: 6; }
-  .cv-l.is-locked .cv-c-user { color: var(--muted); }
+  .cv-c, .cv-c.cv-wide { display: block; grid-row: 1 / span 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-secondary); }
+  .cv-c.cv-c-user { grid-column: 2; grid-row: 2; align-self: start; font-size: 12px; line-height: 16px; color: var(--muted); }
+  .cv-c-dept { grid-column: 3; }
+  .cv-c.cv-c-owner { grid-column: 4; display: flex; align-items: center; }
+  .cv-l .cv-av { display: inline-flex; }
+  .cv-c-state { grid-column: 5; }
+  .cv-c-state::first-letter { text-transform: uppercase; }
+  .cv-calm { color: var(--text-muted); }
+  /* More than one company in sight: its own column, before Department. */
+  .cv-one.has-co { --cv-cols: 32px minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, 1.05fr) minmax(0, 1.35fr) minmax(0, 1.6fr); }
+  .has-co .cv-c-co { grid-column: 3; }
+  .has-co .cv-c-dept { grid-column: 4; }
+  .has-co .cv-c.cv-c-owner { grid-column: 5; }
+  .has-co .cv-c-state { grid-column: 6; }
   /* Personal rows have one line of words, not cells: it takes the columns after the name. */
-  .cv-l-open.is-plain .cv-l-sub { grid-column: 3 / -1; margin-top: 0; }
-  .cv-l-secret { grid-column: 2 / -1; }
+  .cv-l-open.is-plain .cv-l-sub { grid-column: 3 / -1; grid-row: 1 / span 2; margin-top: 0; }
+  .cv-l-secret { grid-column: 2 / -1; grid-row: 3; }
   .cv-l-acts { width: var(--cv-acts); justify-content: flex-end; }
   .cv-l[data-personal-row] .cv-l-acts { width: auto; }
   /* The quiet extras are their icons here (each is named on hover and to a screen reader); the words would take the Status column's room. */
   .cv-l-btn.is-x .cv-l-word { display: none; }
-  .cv-l-btn.is-x { padding: 6px 7px; }
+  .cv-l-btn.is-x { width: 30px; padding: 0; justify-content: center; }
 }
+
+/* ── Folding departments (Pranshu, 12/09/2026): a long list stays tidy ───────
+   Past vaultModel.FOLD_FROM logins the list is one line per department - its
+   name, how many logins, how many need attention, and the first few sites'
+   icons - and a click opens it in place. Still one list: no rail, no tabs. */
+/* A section's line carries a gentle wash of the brand's green (Pranshu, 12/09/2026: "sections should be
+   highlighted in green so nothing gets confused") - the same quiet wash Notes gives today's day - so a
+   department's line is never mistaken for a login's row. Deeper while the department is open. */
+.cv-group-row { --cv-sec-wash: color-mix(in srgb, var(--wk-green) 9%, transparent); display: flex; align-items: center; gap: 12px; min-height: 52px; margin-top: 6px; padding-right: 12px;
+  border-radius: 10px; background: var(--cv-sec-wash); transition: background var(--transition-fast); }
+.cv-group-row:hover { background: color-mix(in srgb, var(--wk-green) 15%, transparent); }
+/* The department's own tick box stands where its rows' boxes do. */
+.cv-group-row.has-check { padding-left: 12px; }
+.cv-group-row.has-check .cv-group { padding-left: 0; }
+.cv-bulk-mode { grid-template-columns: 1fr 1fr; }
+.cv-one.is-folding:not(:has(.cv-group-row.has-check)) .cv-sec { padding-left: 39px; }
+.cv-one.is-folding .cv-sec { display: flex; align-items: center; min-height: 44px; margin: 6px 0 0; padding: 0 12px 0 69px; border-radius: 10px; background: color-mix(in srgb, var(--wk-green) 9%, transparent); font-size: 15px; }
+.cv-one.is-folding .cv-head { padding-top: 12px; }
+.cv-group-h { flex: 1; min-width: 0; margin: 0; font: inherit; align-self: stretch; display: flex; }
+.cv-group { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0 12px; border: none; background: none;
+  font: inherit; font-size: 13px; color: var(--muted); text-align: left; cursor: pointer; }
+.cv-group:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 6px; }
+.cv-group > svg { flex-shrink: 0; color: var(--wk-green); }
+.cv-group-name { font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-group-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The first few logins of a folded department, as their icons: each one opens its login. */
+.cv-group-icons { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cv-group-icon { display: inline-flex; padding: 3px; border: none; border-radius: 9px; background: none; cursor: pointer; transition: background var(--transition-fast), transform var(--transition-fast); }
+.cv-group-icon:hover { background: var(--bg-card); box-shadow: 0 0 0 1px var(--border-hover); transform: translateY(-1px); }
+.cv-group-icon:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.cv-group-icons .cv-site, .cv-group-icons .cv-mono-tile { border-radius: 7px; }
+.cv-group-icons .cv-site-icon { padding: 3px; }
+.cv-group-more { margin-left: 2px; height: 26px; padding: 0 6px; border: none; border-radius: 7px; background: none; font: inherit; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cv-group-more:hover { background: var(--bg-card); color: var(--ink); }
+/* An open department: its line stays put on a faint ground, and the list breathes before the next one. */
+.cv-group-row.is-open { background: color-mix(in srgb, var(--wk-green) 16%, transparent); }
+section:has(> .cv-group-row.is-open) { margin-bottom: 14px; }
+@media (max-width: 640px) { .cv-group-row { min-height: 52px; padding-right: 6px; } .cv-group { gap: 8px; padding: 0 6px; } .cv-group-icons { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cv-group-icon:hover { transform: none; } }
 
 .cv-fold { display: flex; align-items: center; gap: 8px; width: 100%; padding: 13px 8px; border: none; border-bottom: 1px solid var(--line); background: none; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; text-align: left; }
 .cv-fold:hover { color: var(--ink); background: var(--wk-hover); }
@@ -382,6 +551,16 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-fold-hint { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .cv-none { padding: 40px 12px; text-align: center; color: var(--text-muted); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 .cv-none strong { color: var(--text-primary); font-size: 14px; }
+.cv-none-btn { align-self: center; margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; }
+/* The add form's fold (12/08/2026): what is needed is on top, the rest opens here with what it is set to. */
+.cv-more-opts { display: flex; align-items: center; gap: 8px; width: 100%; padding: 16px 0 4px; border: none; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-primary); cursor: pointer; text-align: left; }
+.cv-more-opts:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.cv-more-sum { margin-left: auto; min-width: 0; font-weight: 400; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Activity: what happened this month and last, as a sentence each. */
+.cv-act-months { margin: 0 0 12px; display: grid; gap: 3px; font-size: 13px; color: var(--text-secondary); }
+.cv-act-months strong { color: var(--text-primary); font-weight: 600; }
+/* Edit several: a field left alone reads "Leave As It Is" until Change. */
+.cv-bulk-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--text-secondary); }
 .cv-personal-foot { margin: 10px 8px 0; }
 .cv-load-error { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--cv-bad); margin: 0; }
 .cv-more { display: inline-flex; align-items: center; justify-content: center; padding: 7px 10px; }
@@ -398,12 +577,15 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 
 @media (max-width: 640px) {
   .cv-one { padding-top: 0; }
-  .cv-search { max-width: none; height: 42px; }
+  .cv-search-wrap { max-width: none; }
+  .cv-search { height: 42px; }
   .cv-search input { font-size: 16px; } /* type-ok: 16px stops iOS zooming into the search box */
   .cv-search kbd { display: none; }   /* no "/" key on a phone */
   .cv-top { gap: 10px; }
   .cv-l { flex-wrap: wrap; padding: 0 4px 10px; }
   .cv-l-open { flex-basis: 100%; padding-bottom: 8px; }
+  /* Select Several: the tick box sits beside the name, not on a line of its own above it. */
+  .cv-one.is-selecting .cv-l-open { flex: 1 1 0; }
   /* One row of equal, thumb-sized buttons under the name, however many the login has. */
   .cv-l-acts { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
   .cv-l-btn, .cv-l-btn.is-x { min-height: 38px; justify-content: center; padding: 0 6px; font-size: 13px; border-color: var(--border-color); background: var(--bg-card); color: var(--text-primary); }

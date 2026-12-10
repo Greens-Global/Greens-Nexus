@@ -43,12 +43,13 @@ export const NEXUS_FIELDS = [
   ['effective_date', 'Effective Date'], ['old_title', 'Old Title'], ['new_title', 'New Title'],
   ['old_role', 'Old Role'], ['new_role', 'New Role'], ['change_type', 'Promotion Or Role Change'],
   ['responsibilities', 'New Responsibilities'], ['last_day', 'Last Day'], ['separation_type', 'Why They Are Leaving'],
+  ['previous_salary', 'Previous Pay'], ['pay_increase', 'Pay Increase'],
 ];
 // email / work_email are filled server-side too (not offered: work first), so an asked blank must not take them.
 const NEXUS_KEYS = new Set([...NEXUS_FIELDS.map(([k]) => k), 'email', 'work_email']);
 // Fields only one event fills - a hiring upload is never offered "Last Day".
 const EVENT_ONLY = { effective_date: 'promotion', old_title: 'promotion', new_title: 'promotion', old_role: 'promotion',
-  new_role: 'promotion', change_type: 'promotion', responsibilities: 'promotion', last_day: 'separation', separation_type: 'separation' };
+  new_role: 'promotion', change_type: 'promotion', responsibilities: 'promotion', previous_salary: 'promotion', pay_increase: 'promotion', last_day: 'separation', separation_type: 'separation' };
 /** The Nexus Fills It choices for an upload's purpose (all of them without one). */
 export const nexusFieldsFor = (purpose = '') => (purpose ? NEXUS_FIELDS.filter(([k]) => !EVENT_ONLY[k] || EVENT_ONLY[k] === purpose) : NEXUS_FIELDS);
 /** Promotion and offboarding: the person is the employee, never a new hire. */

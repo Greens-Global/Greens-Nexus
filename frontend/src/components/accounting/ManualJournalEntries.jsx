@@ -155,10 +155,16 @@ export default function ManualJournalEntries() {
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!rows.length} items={[
+            { key: 'excel', label: 'Excel', hint: 'The entries on screen, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per entry', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ]} />
+      )}>
         <PeriodStepper config={config} period="range" onChange={patch} />
         {/* Round 3 (UI test 10/24: two lines at 1100): Entities and the journal filter are the third to move into More, Sync the fourth, Export the fifth. */}
-        <BarMore level={3} active={(config.entities.length ? 1 : 0) + (countDims(config.dims) ? 1 : 0)}>
+        <BarMore level={4} active={(config.entities.length ? 1 : 0) + (countDims(config.dims) ? 1 : 0)}>
         <EntitiesPicker entities={entities} value={config.entities} onChange={(codes) => patch({ entities: codes })} limited={limited} showHistorical={!!prefs.showHistoricalEntities} />
         <FiltersButton dims={config.dims} onChange={(d) => patch({ dims: d })} kinds={JOURNAL_KIND} label="Journals" />
         </BarMore>
@@ -180,15 +186,8 @@ export default function ManualJournalEntries() {
         <BarSearch value={q} onChange={setQ} label="Search the entries" placeholder="Search description, entry, user..." width={260} />
         <TableViewBar view={view} />
         <div className="acct-bar-end">
-          <BarMore level={4}>
+          <BarMore level={3}>
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!rows.length} items={[
-            { key: 'excel', label: 'Excel', hint: 'The entries on screen, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per entry', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-          ]} />
           </BarMore>
         </div>
       </ControlBar>

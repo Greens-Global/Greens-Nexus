@@ -6,6 +6,8 @@ import Amount, { formatAmount } from './Amount';
 import { BarSearchSlot, ColumnResizer } from './reportControls';
 import { useColumnWidths } from './tableHooks';
 import { attention, byEntity } from './recurringOverviewModel';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { expenseExplain, incomeExplain, netExplain } from './recurringOverviewExplain';
 
 // Accounting > Trackers > Recurring Overview (12/01/2026, Neil: "give it a
 // full pass" - MRI and MRE read as one picture). What should have come in,
@@ -13,16 +15,18 @@ import { attention, byEntity } from './recurringOverviewModel';
 // a person across both screens: missed months, a price that moved, a lease
 // behind, ended or about to end. Every figure is added up from the two
 // screens' own answers (recurringOverviewModel.js) - nothing is worked out a
-// second way. A received or posted figure opens its screen, where each month
-// opens its ledger lines; expected and net figures are worked out, not
-// posted, and stay plain.
+// second way. 12/10/2026 (Neil: "It's critical we can drill down everything
+// and see how these numbers are calculated"): every figure opens how it is
+// made (recurringOverviewExplain.js) - received and posted ones source by
+// source and month by month down to their ledger lines, expected and net
+// ones from the lease terms and the lines' schedules - with a way to the
+// screen itself.
 
 const SHOWN = 30;
 const TONE = { bad: 'var(--bad-fg, #dc2626)', warn: 'var(--warn-fg)' };
 const WIDTHS = { entity: 260, a: 130, b: 130, c: 130, d: 130, e: 130, f: 130 };
 const go = (sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'accounting', sub } }));
 const textButton = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' };
-const drill = { border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textDecoration: 'underline dotted', textUnderlineOffset: 3 };
 const heading = { margin: '22px 0 6px', fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' };
 
 export default function RecurringOverview() {
@@ -30,6 +34,7 @@ export default function RecurringOverview() {
   const [state, setState] = useState({ loading: true, mre: null, mri: null, names: {}, failed: [] });
   const [all, setAll] = useState(false);
   const cw = useColumnWidths('recurring-overview', WIDTHS, { min: 70 });
+  const [explain, explainPanel] = useExplainPanel({ widthsKey: 'recurring-overview' });
 
   useEffect(() => {
     let live = true;
@@ -53,25 +58,36 @@ export default function RecurringOverview() {
   const t = table.totals;
   const shown = all ? items : items.slice(0, SHOWN);
   const th = (key, label, right = true) => (
-    <th aria-label={label} style={{ position: 'relative', width: cw.width(key), textAlign: right ? 'right' : 'left', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', padding: '8px 10px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
+    <th aria-label={label} style={{ position: 'relative', width: cw.width(key), textAlign: right ? 'right' : 'left', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', padding: '8px 10px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
       {label}<ColumnResizer {...cw.resizer(key, label)} />
     </th>
   );
   const td = { padding: '7px 10px', borderBottom: '1px solid var(--border-color)', fontSize: 13 };
   const num = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
   const net = (v) => ({ ...num, fontWeight: 600, color: v < 0 ? TONE.bad : 'var(--text-primary)' });
-  const posted = (value, sub, label) => (
-    <button type="button" style={drill} onClick={() => go(sub)} aria-label={label} title="Opens the screen, where each month opens its ledger lines"><Amount value={value} /></button>
+  // A figure that opens how it is made (code null = every entity).
+  const open = (kind, code, name) => () => explain(
+    kind === 'incomeExpected' ? incomeExplain(mri, code, 'expected', year, name)
+      : kind === 'incomeReceived' ? incomeExplain(mri, code, 'received', year, name)
+        : kind === 'expenseExpected' ? expenseExplain(mre, code, 'expected', year, name)
+          : kind === 'expensePosted' ? expenseExplain(mre, code, 'posted', year, name)
+            : netExplain(mre, mri, code, kind === 'netExpected' ? 'expected' : 'actual', year, name),
   );
+  const fig = (kind, value, code, name, label, zero = '0.00') => (
+    <ExplainFigure label={label} lines={kind === 'incomeReceived' || kind === 'expensePosted'} onOpen={open(kind, code, name)} style={{ color: 'inherit' }}>
+      <Amount value={value} zero={zero} />
+    </ExplainFigure>
+  );
+  const said = (kind, value, label) => <ExplainFigure label={label} lines={kind === 'incomeReceived' || kind === 'expensePosted'} onOpen={open(kind, null, '')} style={{ color: 'inherit', fontWeight: 'inherit' }}>{formatAmount(value)}</ExplainFigure>;
 
   return (
     <div data-testid="recurring-overview" style={{ display: 'grid', gap: 0 }}>
       {/* The ledger search docks at the right end of the summary line (12/09/2026), not on a row of its own. */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
       <p style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 14, lineHeight: 1.6, color: 'var(--text-primary)' }}>
-        {year} to date{asOf ? `, as of ${formatDate(asOf)}` : ''}: recurring income <strong>{formatAmount(t.incomeReceived)}</strong> received of {formatAmount(t.incomeExpected)} expected
-        {' '}- recurring expenses <strong>{formatAmount(t.expensePosted)}</strong> posted of {formatAmount(t.expenseExpected)} expected
-        {' '}- net <strong style={{ color: t.netActual < 0 ? TONE.bad : 'inherit' }}>{formatAmount(t.netActual)}</strong> against {formatAmount(t.netExpected)} expected.
+        {year} to date{asOf ? `, as of ${formatDate(asOf)}` : ''}: recurring income <strong>{said('incomeReceived', t.incomeReceived, 'Recurring income received')}</strong> received of {said('incomeExpected', t.incomeExpected, 'Recurring income expected')} expected
+        {' '}- recurring expenses <strong>{said('expensePosted', t.expensePosted, 'Recurring expenses posted')}</strong> posted of {said('expenseExpected', t.expenseExpected, 'Recurring expenses expected')} expected
+        {' '}- net <strong style={{ color: t.netActual < 0 ? TONE.bad : 'inherit' }}>{said('netActual', t.netActual, 'Net actual')}</strong> against {said('netExpected', t.netExpected, 'Net expected')} expected.
       </p>
       <BarSearchSlot />
       </div>
@@ -108,23 +124,24 @@ export default function RecurringOverview() {
             {table.rows.map((e) => (
               <tr key={e.code} data-testid="entity-row">
                 <td style={td}>{e.name}{e.name !== e.code && <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{e.code}</span>}</td>
-                <td style={num}><Amount value={e.incomeExpected} zero="dash" /></td>
-                <td style={num}>{e.incomeReceived ? posted(e.incomeReceived, 'mri', `Income received at ${e.name}`) : <Amount value={0} zero="dash" />}</td>
-                <td style={num}><Amount value={e.expenseExpected} zero="dash" /></td>
-                <td style={num}>{e.expensePosted ? posted(e.expensePosted, 'mre', `Expenses posted at ${e.name}`) : <Amount value={0} zero="dash" />}</td>
-                <td style={net(e.netExpected)}><Amount value={e.netExpected} /></td>
-                <td style={net(e.netActual)}><Amount value={e.netActual} /></td>
+                <td style={num}>{e.incomeExpected ? fig('incomeExpected', e.incomeExpected, e.code, e.name, `Income expected at ${e.name}`) : <Amount value={0} zero="dash" />}</td>
+                <td style={num}>{e.incomeReceived ? fig('incomeReceived', e.incomeReceived, e.code, e.name, `Income received at ${e.name}`) : <Amount value={0} zero="dash" />}</td>
+                <td style={num}>{e.expenseExpected ? fig('expenseExpected', e.expenseExpected, e.code, e.name, `Expenses expected at ${e.name}`) : <Amount value={0} zero="dash" />}</td>
+                <td style={num}>{e.expensePosted ? fig('expensePosted', e.expensePosted, e.code, e.name, `Expenses posted at ${e.name}`) : <Amount value={0} zero="dash" />}</td>
+                <td style={net(e.netExpected)}>{fig('netExpected', e.netExpected, e.code, e.name, `Net expected at ${e.name}`)}</td>
+                <td style={net(e.netActual)}>{fig('netActual', e.netActual, e.code, e.name, `Net actual at ${e.name}`)}</td>
               </tr>
             ))}
             <tr data-testid="entity-total">
               <td style={{ ...td, fontWeight: 700 }}>Total</td>
-              <td style={{ ...num, fontWeight: 700 }}><Amount value={t.incomeExpected} /></td><td style={{ ...num, fontWeight: 700 }}><Amount value={t.incomeReceived} /></td>
-              <td style={{ ...num, fontWeight: 700 }}><Amount value={t.expenseExpected} /></td><td style={{ ...num, fontWeight: 700 }}><Amount value={t.expensePosted} /></td>
-              <td style={{ ...net(t.netExpected), fontWeight: 700 }}><Amount value={t.netExpected} /></td><td style={{ ...net(t.netActual), fontWeight: 700 }}><Amount value={t.netActual} /></td>
+              <td style={{ ...num, fontWeight: 700 }}>{fig('incomeExpected', t.incomeExpected, null, '', 'Total income expected')}</td><td style={{ ...num, fontWeight: 700 }}>{fig('incomeReceived', t.incomeReceived, null, '', 'Total income received')}</td>
+              <td style={{ ...num, fontWeight: 700 }}>{fig('expenseExpected', t.expenseExpected, null, '', 'Total expenses expected')}</td><td style={{ ...num, fontWeight: 700 }}>{fig('expensePosted', t.expensePosted, null, '', 'Total expenses posted')}</td>
+              <td style={{ ...net(t.netExpected), fontWeight: 700 }}>{fig('netExpected', t.netExpected, null, '', 'Total net expected')}</td><td style={{ ...net(t.netActual), fontWeight: 700 }}>{fig('netActual', t.netActual, null, '', 'Total net actual')}</td>
             </tr>
           </tbody>
         </table>
       </div>
+      {explainPanel}
     </div>
   );
 }

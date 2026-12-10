@@ -151,6 +151,39 @@ export const STARTERS = [
     }),
   },
   {
+    key: 'conversion', label: 'Conversion to Storage', kinds: ['conversion'],
+    hint: 'A vacant building turned into climate storage: the conversion budget, a lease-up from empty and a take-out loan.',
+    build: ({ state = '', price = 3900000 } = {}) => {
+      const p = 'p_convert';
+      return base(state, {
+        purchase: { price, closingPct: 1.5, dueDiligence: 70000, workingCapital: 100000 },
+        inPlace: { physicalOccPct: 0 },
+        components: [{
+          name: 'Climate Storage', type: 'self_storage', stabilizedOccPct: 90, leaseUp: { method: 'months', months: 36, curve: 's_curve' },
+          units: [
+            ['5x5 Climate', 140, 25, 62], ['5x10 Climate', 220, 50, 88], ['10x10 Climate', 260, 100, 149],
+            ['10x15 Climate', 120, 150, 192], ['10x20 Climate', 70, 200, 235],
+          ].map(([label, count, sf, streetRate]) => ({ label, count, sf, streetRate, phaseId: p })),
+        }],
+        otherIncome: storageOtherIncome(), expenses: storageExpenses({ payroll: 85000 }).map((e) => (e.basis === 'fixed_year' || e.label === 'Marketing' ? { ...e, phaseId: p } : e)),
+        phases: [{
+          id: p, name: 'Conversion', start: { type: 'month', month: 3 }, durationMonths: 10, curve: 's_curve',
+          budget: [
+            { label: 'Demolition and Roof Repairs', category: 'site', basis: 'fixed', amount: 640000 },
+            { label: 'Partitions, Doors and Hallways', category: 'hard', basis: 'per_sf', amount: 32 },
+            { label: 'Climate Control, Fire and Electrical', category: 'hard', basis: 'per_sf', amount: 14 },
+            { label: 'Elevators, Security and Office', category: 'ffe', basis: 'fixed', amount: 420000 },
+            { label: 'Design, Permits and Fees', category: 'soft', basis: 'pct_hard', amount: 9 },
+            { label: 'Contingency', category: 'contingency', basis: 'pct_subtotal', amount: 7 },
+            { label: 'Development Fee', category: 'fees', basis: 'pct_subtotal', amount: 3 },
+          ],
+        }],
+        loans: [buildLoan({ phaseIds: [p], sizing: { type: 'ltc', pct: 65 }, termMonths: 48 }), takeout(42)],
+        exit: { capRatePct: 6.25, sellingCostPct: 2 },
+      });
+    },
+  },
+  {
     key: 'blank', label: 'Blank', kinds: [],
     hint: 'Nothing filled in. Add each piece yourself or bring it in from the Library.',
     build: ({ state = '', price = 0 } = {}) => base(state, { purchase: { price }, checklist: [], components: [{ name: 'Self Storage', type: 'self_storage' }], expenses: [{ label: 'Property Taxes', category: 'Taxes', basis: 'property_tax' }, { label: 'Management Fee', category: 'Management', basis: 'pct_egi', amount: 6 }] }),

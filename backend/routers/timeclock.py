@@ -3368,10 +3368,10 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
             cday = {d["date"]: d for d in card["days"]}
             T = card["totals"]
             rate = card["rate"]
-            for date in sorted(r["days"]):
-                d = r["days"][date]
-                cd = cday.get(date, {})
-                w.writerow([r["name"], r["email"], date,
+            for day_key in sorted(r["days"]):
+                d = r["days"][day_key]
+                cd = cday.get(day_key, {})
+                w.writerow([r["name"], r["email"], day_key,
                             d["firstIn"][11:16] if d["firstIn"] else "",
                             d["lastOut"][11:16] if d["lastOut"] else "",
                             f"{cd.get('workedMin', d['workedMin']) / 60:z.2f}",
@@ -3381,7 +3381,7 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
                             f"{cd.get('personalMin', 0) / 60:z.2f}",
                             d["breakMin"],
                             " ".join(d["flags"]), "", "", "", "", "", "", "", "",
-                            "yes" if (r["email"], date) in day_ok else ""]
+                            "yes" if (r["email"], day_key) in day_ok else ""]
                            + ([f"{cd.get('diffMin', 0) / 60:z.2f}", f"{cd.get('diffPay', 0):z.2f}",
                                f"{cd.get('callBackMin', 0) / 60:z.2f}", f"{cd.get('callBackPay', 0):z.2f}"] if prem else [])
                            + _pcols(cd) + _acols(cd, False))

@@ -55,6 +55,12 @@ class ReturnDateTests(unittest.TestCase):
         self.assertEqual(out["requestedDueDate"], "2026-11-09")
         self.assertEqual(self.db.get(models.ItemCheckout, out["id"]).requested_due_date, "2026-11-09")
 
+    def test_longest_return_date_wins_over_legacy_day_estimate(self):
+        kit.add_item(self.db, "unit")
+        out = items.create_checkout(_request("unit", days=91, due_date="2027-01-31"),
+                                    user=U(kit.EMP_A2), db=self.db)
+        self.assertEqual(out["days"], 90)
+
     def test_today_or_a_past_date_is_refused(self):
         kit.add_item(self.db, "it-2", item_type="Tools")
         e = kit.refused(self, 400, items.create_checkout, _request("it-2", due_date="2026-11-02"),

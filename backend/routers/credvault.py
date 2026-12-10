@@ -46,6 +46,8 @@ import vault_head as VH
 import vault_alerts
 import vault_external
 import vault_review
+import vault_monthly
+import company_time
 
 # Where a request came from (Oct 29 2026): set once per request by the router
 # dependency below, read by _log so every reveal, share and change says which
@@ -854,6 +856,98 @@ def _head(db: Session, user: dict, scopes) -> None:
     VH.require(db, user, scopes, lambda e: _display_name(e, db), lambda co: _company_name(db, co))
 
 
+# ── Whose department a login is filed under (Ankush, 12/08/2026) ─────────────
+# An Administrator, a Super Administrator and a Full grant file a login under
+# any department on their side of the wall. Everyone else files it under their
+# own department or one they head - never someone else's, so a login cannot
+# land in the wrong place. An edit keeps whatever the login already has; only
+# what it ADDS is checked.
+NOT_YOUR_DEPT = "You can file a login under your own department only. An administrator can file it under another one."
+NO_DEPT_YET = "Your profile has no department yet - ask an administrator to set it in People, then add the login."
+
+
+def _dept_reach(db: Session, user: dict):
+    """None = any department; else {(company id, department name lowercased)}."""
+    if _is_admin(user) or _module_level(user["email"], "credvault", db) >= _MODULE_LEVEL_RANK["full"]:
+        return None
+    me = VA.person_ctx(db, user["email"])
+    reach = {(me["company"], me["dept"])} if me["dept"] else set()
+    for d in db.query(models.HrDepartment).all():
+        if user["email"] in ((d.lead_email or "").strip().lower(), (d.backup_email or "").strip().lower()):
+            reach.add((d.company_id or "", (d.name or "").strip().lower()))
+    return reach
+
+
+def _in_reach(reach, company: str, dept: str) -> bool:
+    """A company left blank on either side matches (one-company installs store none)."""
+    name = (dept or "").strip().lower()
+    return reach is None or any(n == name and (not co or not company or co == company) for co, n in reach)
+
+
+def _reach_ok(reach, company: str, dept: str, rows=(), need_dept: bool = False) -> bool:
+    """`dept` (the login's home) and every company / department row in `rows`
+    are the caller's to file under. A company row is everyone at a company,
+    so it is never a restricted person's to add. `need_dept` (a NEW login):
+    a restricted person files it under a department - a blank one would be a
+    login outside every department, which is not theirs to make (12/09/2026)."""
+    if reach is None:
+        return True
+    if need_dept and not (dept or "").strip():
+        return False
+    if (dept or "").strip() and not _in_reach(reach, company, dept):
+        return False
+    for r in rows:
+        if r["kind"] == "company":
+            return False
+        if r["kind"] == "department":
+            co, name = VA.split_dept(r["value"])
+            if not _in_reach(reach, co or company, name):
+                return False
+    return True
+
+
+def _require_reach(db: Session, user: dict, company: str, dept: str, rows=(), need_dept: bool = False) -> None:
+    reach = _dept_reach(db, user)
+    if not _reach_ok(reach, company, dept, rows, need_dept):
+        raise HTTPException(403, {"code": "dept_not_yours", "field": "depts", "message": NOT_YOUR_DEPT if reach else NO_DEPT_YET})
+
+
+def _require_reach_change(db: Session, user: dict, c: models.VaultCredential, body) -> None:
+    """An edit: only a home department or a company / department row the login
+    did not already have is checked."""
+    home = c.company_id or ""
+    had = {(home, (c.dept or "").strip().lower())}
+    had_company = set()
+    for r in VA.rows_for(db, [c.id]).get(c.id, []):
+        if r.kind == "department":
+            co, name = VA.split_dept(r.value)
+            had.add((co or home, name.lower()))
+        elif r.kind == "company":
+            had_company.add((r.value or "").strip())
+
+    def kept(co: str, name: str) -> bool:
+        # A company left blank on either side matches, as in _in_reach: an older
+        # login with no home company must not lock its own owner out of an edit
+        # because the form now sends one.
+        return any(n == name and (not h or not co or h == co) for h, n in had)
+
+    company = body.companyId or home
+    dept = "" if kept(company, (body.dept or "").strip().lower()) else body.dept
+    new_rows = []
+    for r in VA.clean(body.audiences):
+        if r["kind"] == "company" and r["value"] not in had_company:
+            new_rows.append(r)
+        elif r["kind"] == "department":
+            co, name = VA.split_dept(r["value"])
+            if not kept(co or company, name.lower()):
+                new_rows.append(r)
+    if dept or new_rows:
+        _require_reach(db, user, company, dept, new_rows)
+    # Nor may an edit take a login OUT of its department: blank is outside everyone's reach but an administrator's.
+    if (c.dept or "").strip() and not (body.dept or "").strip() and _dept_reach(db, user) is not None:
+        raise HTTPException(403, {"code": "dept_not_yours", "field": "depts", "message": NOT_YOUR_DEPT})
+
+
 def _alert_now(db: Session, c: models.VaultCredential) -> None:
     """Right after a save: an expired or flagged login tells its people today."""
     _run_alerts(db, [c], only=c.id)
@@ -932,6 +1026,12 @@ def audience_options(user: dict = Depends(get_current_user), db: Session = Depen
     me = VA.person_ctx(db, user["email"])
     dept = next((d["name"] for d in out["departments"] if d["companyId"] == me["company"] and d["name"].lower() == me["dept"]), "")
     out["me"] = {"companyId": me["company"] if any(c["id"] == me["company"] for c in out["companies"]) else "", "dept": dept}
+    # The departments this person may file a login under (_dept_reach): the
+    # form offers only these; `anyDept` = every department listed above.
+    reach = _dept_reach(db, user)
+    out["me"]["anyDept"] = reach is None
+    out["me"]["depts"] = [{"companyId": d["companyId"], "name": d["name"]} for d in out["departments"]
+                          if reach is not None and _in_reach(reach, d["companyId"], d["name"])]
     return out
 
 
@@ -945,6 +1045,7 @@ def create_credential(body: CredentialIn, user: dict = Depends(get_current_user)
     strength, breached = _check_password(body.secret)
     company = _clean_company(db, user, body.companyId) or company_of(user["email"], db)
     backup = _clean_backup(db, body.backupOwner, user["email"])
+    _require_reach(db, user, company, body.dept, VA.clean(body.audiences), need_dept=True)
     _head(db, user, [VH.scope(company, body.dept)])
     row = models.VaultCredential(
         id=str(uuid.uuid4()),
@@ -965,7 +1066,7 @@ def create_credential(body: CredentialIn, user: dict = Depends(get_current_user)
         backup_owner_email=backup,
         strength=strength,
         breached=breached,
-        rotation_max=body.rotationMax or 90,
+        rotation_max=body.rotationMax if (body.rotationMax or 0) > 0 else 90,
         custom_expiry=bool(body.customExpiry),
         rotated_at=_now(),
         created_at=_now(),
@@ -993,13 +1094,29 @@ def update_credential(cred_id: str, body: CredentialIn,
     c = _get_cred(cred_id, db, user)
     if not _can_modify(c, user, db):
         raise HTTPException(403, "Only the owner, backup owner or an admin can edit this credential")
-    scopes = [_scope_of(db, c)]
-    if (body.dept and body.dept != c.dept) or (body.companyId and body.companyId != (c.company_id or "")):
-        scopes.append(VH.scope(body.companyId or c.company_id or "", body.dept or c.dept or ""))
     new_pw = None
     if body.secret and _hash(body.secret) != c.secret_hash:
         new_pw = _check_password(body.secret)
-    _head(db, user, scopes)
+    _require_reach_change(db, user, c, body)
+    _head(db, user, _edit_scopes(db, c, body))
+    _apply_update(db, user, c, body, new_pw)
+    _alert_now(db, c)
+    db.commit()
+    return {"ok": True}
+
+
+def _edit_scopes(db: Session, c: models.VaultCredential, body: CredentialIn) -> list:
+    """The departments whose head must agree to an edit: the login's own, and the one it moves to."""
+    scopes = [_scope_of(db, c)]
+    if (body.dept and body.dept != c.dept) or (body.companyId and body.companyId != (c.company_id or "")):
+        scopes.append(VH.scope(body.companyId or c.company_id or "", body.dept or c.dept or ""))
+    return scopes
+
+
+def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: CredentialIn, new_pw=None, quiet: bool = False) -> list:
+    """The edit itself, logged field by field. No permission, reach or head
+    check and no commit - the edit route and bulk-update do theirs first.
+    `quiet`: a login nothing changed on leaves no log row (bulk-update)."""
     changed = []
     if body.tier in TIERS and body.tier != (c.tier or "Standard"):
         changed.append({"field": "Tier", "from": c.tier or "Standard", "to": body.tier})
@@ -1012,7 +1129,9 @@ def update_credential(cred_id: str, body: CredentialIn,
         c.dept = body.dept
     if body.companyId and body.companyId != (c.company_id or ""):
         _clean_company(db, user, body.companyId)
-        changed.append({"field": "Company", "from": c.company_id or "-", "to": body.companyId})
+        # By name (12/08/2026): the log read "Company: <id> -> <id>".
+        changed.append({"field": "Company", "from": _company_name(db, c.company_id or "") or c.company_id or "-",
+                        "to": _company_name(db, body.companyId) or body.companyId})
         c.company_id = body.companyId
     if body.siteId is not None and _clean_site(db, body.siteId) != (c.site_id or ""):
         new_site = _clean_site(db, body.siteId)
@@ -1043,7 +1162,7 @@ def update_credential(cred_id: str, body: CredentialIn,
     if new_exp != (c.expires_at or ""):
         changed.append({"field": "Expires", "from": _us_day(c.expires_at) or "-", "to": _us_day(new_exp) or "-"})
         c.expires_at = new_exp
-    new_rot = body.rotationMax or c.rotation_max or 90
+    new_rot = body.rotationMax if (body.rotationMax or 0) > 0 else c.rotation_max or 90   # never zero or negative days
     if new_rot != (c.rotation_max or 90):
         changed.append({"field": "Rotate Every", "from": f"{c.rotation_max or 90} Days", "to": f"{new_rot} Days"})
         c.rotation_max = new_rot
@@ -1083,7 +1202,8 @@ def update_credential(cred_id: str, body: CredentialIn,
             after = VA.labels(db, [SimpleNamespace(**r) for r in new])
             changed.append({"field": "Who Can Open", "from": ", ".join(a["label"] for a in before) or "-",
                             "to": ", ".join(a["label"] for a in after) or "-"})
-    _log(db, user, "Edited", c.name, c.dept, c.id, detail=changed or None)
+    if changed or not quiet:
+        _log(db, user, "Edited", c.name, c.dept, c.id, detail=changed or None)
     if any(d["field"] == "Password" for d in changed):
         # Everyone who can open it hears the password changed (Oct 29 2026) -
         # the bell says so and opens the credential; the password itself never
@@ -1094,9 +1214,7 @@ def update_credential(cred_id: str, body: CredentialIn,
                     title="Passwords - Password Changed",
                     body=f"{_display_name(user['email'], db)} changed the password for {c.name} ({c.dept}). Open it to copy the new one.",
                     ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": f"cred-{c.id}"})
-    _alert_now(db, c)
-    db.commit()
-    return {"ok": True}
+    return changed
 
 
 @router.delete("/credentials/{cred_id}")
@@ -1150,6 +1268,104 @@ def bulk_delete(body: BulkIds, user: dict = Depends(get_current_user), db: Sessi
         count += 1
     db.commit()
     return {"deleted": count}
+
+
+# ── Edit several at once (Ankush, 12/08/2026) ────────────────────────────────
+# Select Several > Edit: an import files every login under one company, and
+# putting forty of them under three companies was forty forms. Each field is
+# "leave as it is" until set. Every login goes through the single edit's own
+# code (_apply_update), so the log, the reach rule and the department head's
+# code are the same - one transaction: a login that cannot take the change
+# stops all of them, named.
+class BulkUpdateIn(BaseModel):
+    ids: list[str] = []
+    tier: str | None = None
+    type: str | None = None
+    siteId: str | None = None
+    backupOwner: str | None = None          # "" = nobody
+    rotationMax: int | None = None
+    owner: str | None = None
+    # Companies and departments (its people and Access Groups always stay).
+    # scopeMode "replace" (the default): these rows take the place of each
+    # login's company / department rows, and `companyId` / `dept` - the home
+    # the form works out from the first row picked - move the login there.
+    # "add" (12/09/2026): these rows are ADDED to what each login has, nobody
+    # loses it, and its home company and department stay where they are.
+    scope: list[dict] | None = None
+    scopeMode: str | None = None
+    companyId: str | None = None
+    dept: str | None = None
+
+
+def _scope_key(row: dict, home: str) -> tuple:
+    """One company / department row, so "IT" and "<home company>:IT" are the same row."""
+    if row["kind"] == "department":
+        co, name = VA.split_dept(row["value"])
+        return ("department", co or home, name.strip().lower())
+    return (row["kind"], (row["value"] or "").strip().lower(), "")
+
+
+@router.post("/credentials/bulk-update")
+def bulk_update(body: BulkUpdateIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.query(models.VaultCredential).filter(models.VaultCredential.id.in_(body.ids or [])).all()
+    wall, cmap = _owner_company_map(db, user)
+    rows = sorted((c for c in rows if _can_modify(c, user, db) and not c.deleted_at and _in_company(c, wall, cmap)),
+                  key=lambda c: (c.name or "").lower())
+    owner = (body.owner or "").lower().strip()
+    if owner:
+        if owner == (body.backupOwner or "").lower().strip():
+            raise HTTPException(400, "The backup owner must be someone other than the owner")
+        if not db.query(models.NexusEmployee.id).filter(func.lower(models.NexusEmployee.work_email) == owner).first():
+            raise HTTPException(400, "The new owner must be someone in Nexus People")
+    if body.rotationMax is not None and body.rotationMax <= 0:
+        raise HTTPException(400, "Rotate Every must be a number of days")
+    scope = [r for r in VA.clean(body.scope) if r["kind"] in VA.SCOPE_KINDS] if body.scope is not None else None
+    # The home company and department move only together with the rows that say
+    # who opens it - never by themselves, which would leave the old department's row behind.
+    adding = scope is not None and body.scopeMode == "add"
+    home_co, home_dept = (body.companyId or "", body.dept or "") if scope is not None and not adding else ("", "")
+    if home_co:
+        _clean_company(db, user, home_co)
+    kept = VA.rows_for(db, [c.id for c in rows])
+    edits = []
+    for c in rows:
+        auds = None
+        if scope is not None:
+            had = [{"kind": r.kind, "value": r.value, "level": r.level or "open"} for r in kept.get(c.id, [])]
+            if adding:
+                # A login from before the rows is opened by its own department: say so as a row first, or adding
+                # a company would quietly take it away from the people who open it today.
+                if not had and (c.dept or "").strip() and c.tier != "Critical":
+                    had = [{"kind": "department", "value": c.dept.strip(), "level": "open"}]
+                seen = {_scope_key(r, c.company_id or "") for r in had}
+                auds = had + [r for r in scope if _scope_key(r, c.company_id or "") not in seen]
+            else:
+                auds = [r for r in had if r["kind"] not in VA.SCOPE_KINDS] + scope
+        edits.append((c, CredentialIn(
+            name=c.name, dept=home_dept or c.dept or "", type=body.type or c.type or "Password",
+            username=c.username or "", tier=body.tier or c.tier or "Standard", url=c.url or "",
+            backupOwner=(c.backup_owner_email or "") if body.backupOwner is None else body.backupOwner,
+            rotationMax=body.rotationMax or c.rotation_max or 90,
+            customExpiry=bool(c.custom_expiry) if body.rotationMax is None else body.rotationMax != 90,
+            note=c.note or "", expiresAt=c.expires_at or "", audiences=auds,
+            companyId=home_co, siteId=body.siteId)))
+    # Every check before any change: the reach rule, then one head's code for all the departments touched.
+    for c, edit in edits:
+        _require_reach_change(db, user, c, edit)
+    _head(db, user, [s for c, edit in edits for s in _edit_scopes(db, c, edit)])
+    count = 0
+    for c, edit in edits:
+        try:
+            changed = _apply_update(db, user, c, edit, quiet=True)
+            if owner and owner != (c.owner_email or "").lower():
+                _transfer(db, user, c, owner)
+                changed = True
+        except HTTPException as e:
+            db.rollback()
+            raise HTTPException(e.status_code, f"{c.name}: {e.detail}" if isinstance(e.detail, str) else e.detail)
+        count += bool(changed)
+    db.commit()
+    return {"updated": count, "selected": len(rows)}
 
 
 @router.post("/credentials/{cred_id}/restore")
@@ -1374,6 +1590,7 @@ def import_credentials(body: ImportIn, user: dict = Depends(get_current_user), d
     # outside the caller's companies, or naming a department that company does
     # not have, is left out with the reason (11/13/2026).
     refused, rows_in = [], []
+    reach = _dept_reach(db, user)
     for r in body.rows or []:
         name = (r.get("name") or "").strip()
         co = (r.get("companyId") or "").strip() or my_co
@@ -1385,6 +1602,9 @@ def import_credentials(body: ImportIn, user: dict = Depends(get_current_user), d
             continue
         if dept and depts_of.get(co) and dept.lower() not in depts_of[co]:
             refused.append({"name": name, "reason": f"{_company_name(db, co) or 'that company'} has no {dept} department"})
+            continue
+        if not _reach_ok(reach, co, dept, VA.clean(r.get("audiences")), need_dept=True):
+            refused.append({"name": name, "reason": "not your department" if dept else "no department - file it under yours"})
             continue
         rows_in.append(r)
     _head(db, user, [VH.scope((r.get("companyId") or "").strip() or my_co, r.get("department") or "") for r in rows_in])
@@ -1951,6 +2171,27 @@ def list_logs(credId: str = "", user: dict = Depends(get_current_user), db: Sess
     are nobody else's business, admins included (Oct 14 2026: they used to be
     listed for every grant holder). Company walls: a row follows its
     credential's owner, or the actor when it has no credential."""
+    return [{
+        "id": r.id, "actor": r.actor_name or r.actor_email, "actorEmail": r.actor_email,
+        "action": r.action, "cred": r.cred_name, "credId": r.cred_id,
+        "dept": r.dept or "-", "loc": r.loc or "", "detail": r.detail,
+        "ip": r.ip or "", "userAgent": r.user_agent or "",
+        "ts": _ms(r.created_at),
+    } for r in _visible_logs(db, user, credId)]
+
+
+def _month_window(start: str, end: str) -> tuple:
+    """A month of ISO days as (since, until) UTC instants of the company's own
+    midnights (Pacific): the log is stored in UTC, and the audit file prints
+    Pacific times, so a month is the month the company lived."""
+    def at(day: str) -> str:
+        return datetime.fromisoformat(day).replace(tzinfo=company_time.PACIFIC).astimezone(timezone.utc).isoformat()
+    return at(start), at(end)
+
+
+def _visible_logs(db: Session, user: dict, cred_id: str = "", since: str = "", until: str = "", limit: int | None = 500) -> list:
+    """The log rows the caller may read, newest first (list_logs' rule).
+    `since` / `until` bound created_at (ISO, until exclusive)."""
     scope, cmap = _owner_company_map(db, user)
     creds = db.query(models.VaultCredential).all()
     owners = {c.id: (c.owner_email or "").lower() for c in creds} if scope is not None else {}
@@ -1971,11 +2212,15 @@ def list_logs(credId: str = "", user: dict = Depends(get_current_user), db: Sess
     q = db.query(L).filter((func.coalesce(L.loc, "") != PERSONAL_LOG_MARK) | (L.actor_email == me))
     if managed is not None:
         q = q.filter((L.actor_email == me) | L.cred_id.in_(managed or {""}))
-    if credId:
-        q = q.filter(L.cred_id == credId)
-    rows = q.order_by(L.created_at.desc()).limit(500).all()
+    if cred_id:
+        q = q.filter(L.cred_id == cred_id)
+    if since:
+        q = q.filter(L.created_at >= since)
+    if until:
+        q = q.filter(L.created_at < until)
+    q = q.order_by(L.created_at.desc())
     out = []
-    for r in rows:
+    for r in (q.limit(limit) if limit else q).all():
         if r.loc == PERSONAL_LOG_MARK and r.actor_email != user["email"]:
             continue
         if managed is not None and r.actor_email != user["email"] and r.cred_id not in managed:
@@ -1984,14 +2229,23 @@ def list_logs(credId: str = "", user: dict = Depends(get_current_user), db: Sess
             who = owners.get(r.cred_id) if r.cred_id and r.cred_id in owners else (r.actor_email or "").lower()
             if not company_ok(cmap.get(who, ""), scope):
                 continue
-        out.append({
-            "id": r.id, "actor": r.actor_name or r.actor_email, "actorEmail": r.actor_email,
-            "action": r.action, "cred": r.cred_name, "credId": r.cred_id,
-            "dept": r.dept or "-", "loc": r.loc or "", "detail": r.detail,
-            "ip": r.ip or "", "userAgent": r.user_agent or "",
-            "ts": _ms(r.created_at),
-        })
+        out.append(r)
     return out
+
+
+@router.get("/summary")
+def activity_summary(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What happened this month and last, as counts (vault_monthly.summary) over
+    the log rows the caller may read - the sentence on Activity and the
+    Summary sheet of Export for an Audit."""
+    today = datetime.now(company_time.PACIFIC).date()
+    out = []
+    for start, end, label in (vault_monthly.month_of(today), vault_monthly.month_before(today)):
+        since, until = _month_window(start, end)
+        rows = _visible_logs(db, user, since=since, until=until, limit=None)
+        s = vault_monthly.summary(rows)
+        out.append({"month": start[:7], "label": label, "words": vault_monthly.words(s), **s})
+    return {"months": out}
 
 
 # ── SMS / Email OTP - gates company reveal/share (see require_vault_otp) ─────
@@ -2144,6 +2398,11 @@ def import_template(user: dict = Depends(get_current_user), db: Session = Depend
     from fastapi.responses import Response
     import vault_template
     opts = VA.options(db, company_scope(user, db))
+    # Only the departments the person may file under (_dept_reach), and their companies.
+    reach = _dept_reach(db, user)
+    if reach is not None:
+        opts["departments"] = [d for d in opts["departments"] if _in_reach(reach, d["companyId"], d["name"])]
+        opts["companies"] = [c for c in opts["companies"] if any(d["companyId"] == c["id"] for d in opts["departments"])]
     data = vault_template.build(opts["companies"], opts["departments"], TYPES, TIERS)
     return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="credentials-import-template.xlsx"'})
@@ -2721,6 +2980,160 @@ def run_daily_rotation_reminders() -> int:
         # The yearly owner access review: one rolled-up bell per owner (vault_review).
         if vault_review.bell_pass(db):
             db.commit()
+        return n
+    finally:
+        db.close()
+
+
+# ── The monthly audit export, sent by itself (vault_monthly, 12/08/2026) ─────
+MONTHLY_MARK = "vault_monthly_audit"     # nexus_settings: the last month sent, "YYYY-MM"
+
+
+def _claim_month(db: Session, month: str) -> bool:
+    """True once per month, whichever worker asks first. The mark moves BEFORE
+    anything is sent: a crash mid-send loses that month's mail rather than
+    sending it twice (Export for an Audit still has the file)."""
+    from sqlalchemy.exc import IntegrityError
+    S = models.NexusSetting
+    moved = db.query(S).filter(S.key == MONTHLY_MARK, S.value < month).update(
+        {S.value: month, S.updated_by: "system", S.updated_at: _now()}, synchronize_session=False)
+    if not moved and db.query(S.key).filter(S.key == MONTHLY_MARK).first():
+        return False
+    try:
+        if not moved:
+            db.add(S(key=MONTHLY_MARK, value=month, updated_by="system", updated_at=_now()))
+        db.commit()
+        return True
+    except IntegrityError:
+        db.rollback()
+        return False
+
+
+def _audit_people(db: Session) -> list:
+    """[(email, level)] - everyone who manages Passwords and still works here:
+    Administrators, Super Administrators and Full grants, the people list_logs
+    shows the whole log to."""
+    from auth import _LEVELS
+    levels = {(r.email or "").lower(): _LEVELS.get(r.role, 1) for r in db.query(models.NexusRole).all()}
+    out = set()
+    for e in db.query(models.NexusEmployee).all():
+        email = (e.work_email or "").lower()
+        if VA._active(e) and (levels.get(email, 1) >= 4 or _module_level(email, "credvault", db) >= _MODULE_LEVEL_RANK["full"]):
+            out.add((email, levels.get(email, 1)))
+    return sorted(out)
+
+
+def _audit_rows(db: Session, creds: list, logs: list) -> tuple:
+    """(logins, activity) as vault_monthly.workbook's rows - never a password."""
+    # Reuse is counted inside `creds` only: a walled Administrator's file must
+    # not say a password is also used at a company they cannot see.
+    hashes: dict = {}
+    for c in creds:
+        if c.secret_hash:
+            hashes[c.secret_hash] = hashes.get(c.secret_hash, 0) + 1
+    exposed = vault_external.exposed_ids(db)
+    auds = VA.rows_for(db, [c.id for c in creds])
+    names = VA.label_names(db)
+    known: dict = {}
+
+    def name_of(email: str) -> str:
+        if email and email not in known:
+            known[email] = _display_name(email, db)
+        return known.get(email, "")
+
+    def health(c) -> str:
+        flags = [w for w, on in (("Found in a Breach", c.breached), ("Weak Password", (c.strength or "") == "weak"),
+                                 ("Reused Password", hashes.get(c.secret_hash or "", 0) > 1),
+                                 ("Shared Outside", c.id in exposed)) if on]
+        left = vault_alerts.days_left(c, _days_since, _days_until)
+        if left is not None and left < 0:
+            flags.append("Expired or Rotation Overdue")
+        return ", ".join(flags) or "Healthy"
+
+    logins = [{
+        "Name": c.name, "Company": names[0].get(c.company_id or "", ""), "Department": c.dept or "",
+        "Type": c.type or "Password", "Tier": c.tier or "Standard",
+        "Owner": name_of((c.owner_email or "").lower()), "Backup Owner": name_of((c.backup_owner_email or "").lower()),
+        "Who Can Open": "; ".join((name_of(a["value"]) if a["kind"] == "person" else a["label"]) + (" (view only)" if a["level"] == "view" else "")
+                                  for a in VA.labels(db, auds.get(c.id, []), names))
+                        or ("Owners and admins" if (c.tier or "") == "Critical" else f"Everyone in {c.dept or 'its department'}"),
+        "Last Rotated": _us_day(c.rotated_at), "Rotate Every (Days)": c.rotation_max or 90,
+        "Expires": _us_day(c.expires_at), "Health": health(c),
+    } for c in sorted(creds, key=lambda c: (c.name or "").lower())]
+    activity = [{
+        "When (Pacific)": _aware(r.created_at).astimezone(company_time.PACIFIC).strftime("%m/%d/%Y %I:%M %p"),
+        "Who": r.actor_name or r.actor_email, "Action": r.action, "Login": r.cred_name, "Department": r.dept or "",
+        "Details": "; ".join(f"{d.get('field')}: {d.get('from') or '-'} -> {d.get('to') or '-'}" for d in (r.detail or []) if isinstance(d, dict)),
+    } for r in logs]
+    return logins, activity
+
+
+def monthly_audit(db: Session, today=None) -> int:
+    """Last month's audit file and summary to everyone who manages Passwords,
+    once a month (the first daily run of the month). One file per company
+    wall - a walled Administrator's holds their own companies only. Returns
+    how many people were told. Commits."""
+    today = today or datetime.now(company_time.PACIFIC).date()
+    start, end, label = vault_monthly.month_before(today)
+    since, until = _month_window(start, end)
+    if not _claim_month(db, start[:7]):
+        return 0
+    import html as _html
+    import app_url
+    live = db.query(models.VaultCredential).filter(models.VaultCredential.deleted_at == "").all()
+    files: dict = {}
+    told = 0
+    for email, level in _audit_people(db):
+        user = {"email": email, "level": level}
+        wall, cmap = _owner_company_map(db, user)
+        key = None if wall is None else tuple(sorted(wall))
+        if key not in files:
+            # Personal Vault rows are their actor's alone - never in a file others get.
+            logs = [r for r in _visible_logs(db, user, since=since, until=until, limit=None) if (r.loc or "") != PERSONAL_LOG_MARK]
+            mine = [c for c in live if _in_company(c, wall, cmap)]
+            s = vault_monthly.summary(logs)
+            data = None
+            if mine or logs:
+                try:
+                    data = vault_monthly.workbook(label, s, *_audit_rows(db, mine, logs))
+                except Exception as e:  # noqa: BLE001 - one wall's file failing must not cost the other walls theirs
+                    print(f"[credvault] monthly audit file failed for one company wall: {type(e).__name__}: {e}")
+            files[key] = (s, len(mine), data)
+        s, total, data = files[key]
+        if data is None:
+            continue
+        said = f"In {label}: {vault_monthly.words(s)}. {total} {'login' if total == 1 else 'logins'} in all."
+        mailed = False
+        if graph_mail.graph_configured():
+            try:
+                graph_mail.send_mail(
+                    from_email=graph_mail.DEFAULT_FROM_EMAIL, to=[email], cc=None, subject=f"Passwords - {label} Audit",
+                    html=(f"<p>{_html.escape(said)}</p>"
+                          "<p>The file attached lists who can open each login, its health and everything that was done "
+                          "in the month. It holds no passwords.</p>"
+                          f"<p><a href=\"{app_url.app_url()}/credentials/activity\">Open Activity in Passwords</a></p>"),
+                    attachments=[(f"Passwords Audit {start[5:7]}-{start[:4]}.xlsx", vault_monthly.XLSX, data)])
+                mailed = True
+            except graph_mail.GraphMailError as e:
+                print(f"[credvault] monthly audit email failed for one person: {e}")
+        _notify(db, type="vault_monthly", recipient=email, title=f"Passwords - {label} Summary",
+                body=said + (" The audit file is in your email." if mailed else " The file is under Export for an Audit in Passwords."),
+                ref_id=start[:7], actor=email, action={"view": "credvault", "sub": "activity"})
+        told += 1
+    db.commit()
+    return told
+
+
+def run_monthly_audit() -> int:
+    """Own session + commit, called from reminders_loop in a thread."""
+    if job_switch.off("credvault_monthly"):   # Workflows > Automations switch
+        return 0
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        n = monthly_audit(db)
+        if n:
+            print(f"[reminders] credential vault: the monthly audit went to {n} people")
         return n
     finally:
         db.close()

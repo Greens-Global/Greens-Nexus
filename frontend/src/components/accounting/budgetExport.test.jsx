@@ -53,10 +53,13 @@ describe('the Intacct budget import file', () => {
     expect(intacctBudgetFile({ budgetId: 'B1', location: '13000', year: 2026, rows: [budget.rows[1]] }).problems).toEqual(['Nothing to export - every month of every account is zero.']);
   });
 
-  it('is a button on the Budget tab: problems first, then the file', async () => {
+  // Step 2 of the 12/06/2026 plan: it is a row of the Budget tab's one Export menu (it was a button of its own).
+  it('is in the Budget tab\'s Export menu: problems first, then the file', async () => {
     render(<BudgetTab canEdit />);
     await screen.findByText('Rental Income');
-    fireEvent.click(screen.getByRole('button', { name: /Export Intacct Import File/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByRole('menuitem', { name: /^CSV/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Intacct Import File/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Download File' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText(/Give the Intacct budget ID/)).toBeTruthy();

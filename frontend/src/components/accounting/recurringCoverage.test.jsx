@@ -128,7 +128,14 @@ describe('Recurring Overview', () => {
     expect(screen.getAllByTestId('attention-item')).toHaveLength(4);
     expect(screen.getAllByTestId('entity-row')).toHaveLength(2);
     expect(screen.getByTestId('entity-total').textContent).toContain('730.00');
-    fireEvent.click(screen.getByRole('button', { name: 'Expenses posted at Greens Escondido, LLC.' }));
+    // 12/10/2026 (Neil): a posted figure opens how it is made - line by line,
+    // adding up to the figure - with the screen one press further.
+    fireEvent.click(screen.getByRole('button', { name: /^Expenses posted at Greens Escondido, LLC\.:/ }));
+    const panel = await screen.findByTestId('acct-explain');
+    expect(within(panel).getByText('Gate Co')).toBeTruthy();
+    expect(within(panel).getByText('Fine Co')).toBeTruthy();
+    expect(panel.textContent).toContain('530.00');
+    fireEvent.click(within(panel).getByRole('button', { name: /The whole grid, month by month: Open/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Open Monthly Recurring Income for Trust Co' }));
     window.removeEventListener('nexus:navigate', onNav);
     expect(seen).toEqual([{ view: 'accounting', sub: 'mre' }, { view: 'accounting', sub: 'mri' }]);

@@ -2,13 +2,14 @@
 // numbers this quarter, their current goals and their reviews - past ones
 // with the signed copies - on the same page the employee sees. Only for
 // whoever may read them (the person's reporting chain and HR); anyone else
-// gets nothing here at all, not an error.
+// gets one plain line, not an error. Its own tab since Neil, 12/10/2026.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import PersonPerformance from './PersonPerformance';
 import { FeedbackCard } from './Feedback';
 import { PlanCard } from './Plans';
 import { HD } from './lib';
+import { LoadingState } from '../components/AsyncState';
 
 export default function PersonPerformanceSection({ email, name, toastOk, toastErr }) {
   const [ctx, setCtx] = useState(null);
@@ -27,7 +28,8 @@ export default function PersonPerformanceSection({ email, name, toastOk, toastEr
       .catch(() => { if (live) setAllowed(false); });
     return () => { live = false; };
   }, [email]);
-  if (!allowed || !ctx) return null;
+  if (allowed === null) return <LoadingState label="Loading performance" compact />;
+  if (!allowed || !ctx) return <div style={{ fontSize: 13, color: 'var(--muted)', padding: '12px 0' }}>Their performance is open to their reporting line and HR.</div>;
   const reportsToMe = (ctx.reports || []).some(r => r.email === (email || '').toLowerCase());
   return (
     <div className="pr-perf" style={{ display: 'grid', gap: 10 }} data-testid="profile-performance">

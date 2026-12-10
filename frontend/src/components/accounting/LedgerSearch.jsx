@@ -584,6 +584,9 @@ export default function LedgerSearch({ term, entities = [], entityName, drill, o
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             {entityName} · {periodText} · {book === 'all' ? 'All Books' : bookTitle(book)}{loading ? (data ? ' · updating' : ' · searching') : ''}
           </div>
+          {/* 12/10/2026: a drill that opens more lines than its figure counts
+              (a vendor's total, an account under No Vendor) says which count. */}
+          {drill?.caption && <div className="acct-drill-caption" style={{ fontSize: 12, color: 'var(--text-secondary)', maxWidth: 720 }}>{drill.caption}</div>}
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           {drill && (

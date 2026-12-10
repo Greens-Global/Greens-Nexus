@@ -52,7 +52,7 @@ export function useProjectStatusEditor() {
  * the trigger when the person may edit, so a first status can be set.
  * `onSave(project, { status, statusNote })` saves; absent = read only.
  */
-export function ProjectStatusChip({ project: p, nameOf, onSave = null, fallback = null, size = 'md' }) {
+export function ProjectStatusChip({ project: p, nameOf, onSave = null, fallback = null, size = 'md', flat = false }) {
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState('');
   const [why, setWhy] = useState('');
@@ -61,7 +61,7 @@ export function ProjectStatusChip({ project: p, nameOf, onSave = null, fallback 
   const health = projectHealth(p);
   const title = healthTitle(p, nameOf);
   const face = health
-    ? <StatusLabel label={health.label} color={health.color} title={title} size={size} />
+    ? <StatusLabel className={flat ? 'nx-label-flat' : ''} label={health.label} color={health.color} title={title} size={size} />
     : fallback;
   if (!onSave) return face;
   const openIt = (e) => {

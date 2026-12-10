@@ -8,7 +8,6 @@ import { BarMore, BarSearch, ColumnResizer, ControlBar, CustomizeButton, DENSITI
 import { spaceBelow, useColumnWidths, useCustomizePrefs, usePaged } from './tableHooks';
 import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './tableView';
 import { cellStyle, headStyle } from './columnStyles';
-import { requestReportDrill } from './drill';
 import { downloadBlob, iso } from './reportModel';
 import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
@@ -26,8 +25,9 @@ import { ColumnFilterRow, ColumnFiltersEmpty, useColumnFilters } from './columnF
 import { filterCellOf, filterColumnsOf } from './viewFilterColumns';
 import { StatusLabel } from '../StatusLabel';
 import HoldButton from '../../ui/HoldButton';
-import { pill } from './dashboard/Bits';
 import PlaceLink from '../PlaceLink';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { accountRowExplain, countsMonth, leaseBalanceExplain, leaseLinesOpen, leaseRowFigures, lateFeesExplain, outstandingTotalExplain, owedExplain, rollMonthExplain, rollSummaryExplain, spanDates, spanTitle } from './leasingExplain';
 import { PlaceIndexProvider, usePlaces } from '../../lib/placeIndex';
 
 // Accounting -> Leasing: leases and monthly recurring income (Neil and
@@ -237,7 +237,7 @@ const tenantOf = (r) => (r.kind === 'account' ? 'From the ledger' : r.lease.stat
 /** A month that counts: in force, past or present, and read. A month posted
  *  outside the lease dates counts toward Received only (its expected and
  *  balance are 0 from the server). */
-const counts = (c) => c.inForce && c.status !== 'upcoming' && c.status !== 'unknown';
+const counts = countsMonth;
 /** A month with nothing to show: not in force, or outside the lease dates with nothing posted (Urmi, 10/14: a dash, not 0). */
 const blankMonth = (c) => !c || !c.inForce || ((c.status === 'outside' || c.offCycle) && Math.abs(c.received || 0) <= 0.005);
 /** Lease-like types: a tenant, a space and lease dates. */
@@ -283,11 +283,7 @@ export function ledgerIncomeRows(bucketRows, sourceRows, year) {
 }
 
 /** One row's figures over the months shown: received (the Total column), expected and the balance. */
-function rowFigures(row, [from, to]) {
-  const cells = row.months.slice(from, to + 1);
-  const sum = (f) => Math.round(cells.reduce((s, c) => s + (counts(c) ? f(c) : 0), 0) * 100) / 100;
-  return { received: sum((c) => c.received), expected: sum((c) => c.expected), balance: sum((c) => c.balance) };
-}
+const rowFigures = leaseRowFigures;
 
 /** Expired / Inactive in words, for the export. */
 const standingText = (r) => [r.expired ? 'Expired' : '', r.customerActive === false ? 'Inactive' : '', r.lease?.possiblyEnded ? 'Possibly Ended' : ''].filter(Boolean).join(', ');
@@ -523,25 +519,30 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
   // Rows per Page: back to page 1 whenever the filters or the section change.
   const pageKey = [section, year, entities, tenants, types, period, custom, cz.pageSize, q, showInactive, states, sectionView.state, JSON.stringify(sectionFilters.typed)];
   const pageSize = cz.pageSize;
-  // A ledger income account's Total opens its lines in Reports for the months shown (item 33).
-  const drillWindow = () => {
-    const last = new Date(year, span[1] + 1, 0).getDate();
-    return { from: `${year}-${String(span[0] + 1).padStart(2, '0')}-01`, to: `${year}-${String(span[1] + 1).padStart(2, '0')}-${String(last).padStart(2, '0')}` };
-  };
-  const drillAccount = (r) => {
-    requestReportDrill({ account: r.account.code, accountName: r.account.title, ...drillWindow(), entity: entities.length === 1 ? entities[0] : '' });
-  };
-  // Oct 14 (Charmi: "we should be able to drill down"): a lease's Total and
-  // Balance open its ledger lines in Reports - the customer, over the months
-  // shown, on its income account when it has just one (several: every line
-  // of the customer, to narrow there).
-  const drillLease = (r) => {
-    const l = r.lease;
-    if (!l.customerId) return;
-    const accounts = l.incomeAccounts || [];
-    requestReportDrill({ ...(accounts.length === 1 ? { account: accounts[0], accountName: '' } : {}), ...drillWindow(),
-      party: { kind: 'customer', code: l.customerId, name: tenantOf(r) }, entity: l.entityCode || (entities.length === 1 ? entities[0] : '') });
-  };
+  // Oct 7 / Oct 14 (item 33; Charmi: "we should be able to drill down"): a
+  // Total opens its ledger lines - now in place (LinesPanel, its Open in
+  // Reports for the General Ledger), the lease's customer on its income
+  // accounts, in the lease's entity, else the entities picked: 12/10/2026,
+  // several entities picked are passed as they are - an empty entity used to
+  // open every entity's lines (leasingExplain.js placeOf).
+  // 12/10/2026 (Neil: "It's critical we can drill down everything and see how
+  // these numbers are calculated"): a posted figure opens its ledger lines in
+  // place, a worked-out one how it is worked out (leasingExplain.js).
+  const [explain, explainPanel] = useExplainPanel({ widthsKey: 'mri' });
+  const xp = useMemo(() => {
+    const sourceRows = roll?.rows || [];
+    const { from, to } = spanDates(year, span);
+    return {
+      account: (r) => explain(accountRowExplain(r, sourceRows, year, span, entities)),
+      leaseTotal: (r) => explain(leaseLinesOpen(r, from, to, spanTitle(year, span), entities)),
+      leaseBalance: (r) => explain(leaseBalanceExplain(r, year, span, entities)),
+      summary: (which, list) => explain(rollSummaryExplain(list, sourceRows, year, span, which, entities)),
+      month: (list, i) => explain(rollMonthExplain(list, sourceRows, year, i, entities)),
+      owed: (r) => explain(owedExplain(r, entities)),
+      lateFees: (r) => explain(lateFeesExplain(r)),
+      outTotal: (list, which) => explain(outstandingTotalExplain(list, which, entities)),
+    };
+  }, [roll, year, span, entities, explain]);
   const updateNote = (id, note) => setRoll((d) => d && { ...d, rows: d.rows.map((r) => (r.lease.id === id ? { ...r, lease: { ...r.lease, teamNote: note } } : r)) });
 
   // What the Export menu writes: the section on screen, as on screen.
@@ -607,18 +608,28 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       {/* One column no wider than the screen: a wide year scrolls inside the
           Income Roll box (its property column and total stay pinned), not the page. */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
-        <ControlBar style={{ ...card, padding: '8px 10px' }}>
-          <div className="scroll-tabs" style={{ display: 'flex', gap: 4 }}>
-            {SECTIONS.map((s) => (
-              <button key={s.key} type="button" onClick={() => setSection(s.key)} aria-pressed={section === s.key}
-                style={pill(section === s.key)}>
-                {s.label}{s.key === 'outstanding' && sum.behind ? ` (${sum.behind})` : ''}
-              </button>
-            ))}
-          </div>
+        {/* Step 2 of the 12/06 plan: the three sections are sub-tabs on the page's own line, underlined the way Loans
+            draws its own (`.acct-tabs`), instead of three buttons taking a third of the toolbar. */}
+        <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Monthly Recurring Income" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)' }}>
+          {SECTIONS.map((s) => (
+            <button key={s.key} type="button" role="tab" aria-selected={section === s.key} onClick={() => setSection(s.key)}>
+              {s.label}{s.key === 'outstanding' && sum.behind ? ` (${sum.behind})` : ''}
+            </button>
+          ))}
+        </div>
+        <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+          <ExportMenu disabled={!roll} items={[
+              { key: 'excel', label: 'Excel', hint: 'As on screen, live totals', onPick: () => exportAs('excel'), busy: exporting === 'excel' },
+              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per source', onPick: () => exportAs('csv'), busy: exporting === 'csv' },
+              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: exporting === 'pdf' },
+              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, file attached', Icon: Mail, onPick: () => setSending('email') },
+              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
+            ]} />
+        )}>
           <PeriodPicker year={year} onYear={setYear} period={period} onPeriod={setPeriod} custom={custom} onCustom={setCustom} />
-          {/* Round 3 (UI test 10/24: two lines at 1100, the page scrolling): Entities and Sync are the fourth to move into More, Export the fifth. */}
-          <BarMore level={4} active={entities.length ? 1 : 0}>
+          {/* Round 3 (UI test 10/24: two lines at 1100, the page scrolling): Sync is the fourth to move into More, Entities the
+              fifth (step 2 of the 12/06 plan: Entities outlasts the buttons; Export sits at the far right and never moves). */}
+          <BarMore level={5} active={entities.length ? 1 : 0}>
           <EntitiesPicker entities={locations.entities} value={entities} onChange={setEntities} limited={locations.limited} showHistorical={!!prefs.showHistoricalEntities} />
           </BarMore>
           <BarMore level={2} active={(types.length ? 1 : 0) + (tenants.length ? 1 : 0)}>
@@ -626,8 +637,8 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
           <MultiPicker label="Payer filter" allLabel="All Payers" noun={['payer', 'payers']} Icon={Users} options={customers} value={tenants} onChange={setTenants}
             find="Find a payer by name or customer code" empty="No payer has a customer code yet." />
           </BarMore>
-          {/* 10/23 meeting, item 02 (fix 10/24): the search is an icon until used; Customize and Settings move into More on a narrow row. */}
-          <BarSearch value={q} onChange={setQ} label="Filter by property, payer or account" placeholder="Filter by property, payer or account" width={240} />
+          {/* Step 2 of the 12/06 plan: the search is a box that says what it finds; Customize and Settings move into More on a narrow row. */}
+          <BarSearch value={q} onChange={setQ} label="Filter by property, payer or account" placeholder="Find a property or payer" />
           <TableViewBar key={section} view={sectionView} />
           <div className="acct-bar-end">
             {/* Gaps are not a change: More's count is what the person changed (UI test 10/27: "More (1 changed)" from gaps alone). */}
@@ -644,15 +655,6 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
               ))}
             </CustomizeButton>
             {canDelete && <RecurringSettingsButton onChecked={reload} recheck={recheck} />}
-            </BarMore>
-            <BarMore level={5}>
-            <ExportMenu disabled={!roll} items={[
-              { key: 'excel', label: 'Excel', hint: 'As on screen, live totals', onPick: () => exportAs('excel'), busy: exporting === 'excel' },
-              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per source', onPick: () => exportAs('csv'), busy: exporting === 'csv' },
-              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: exporting === 'pdf' },
-              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, file attached', Icon: Mail, onPick: () => setSending('email') },
-              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
-            ]} />
             </BarMore>
             {/* 10/23 meeting, item 13: a viewer's Sync reads this table again; an editor's Sync Now also links the leases first. */}
             <BarMore level={4}>
@@ -678,9 +680,9 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
 
         {section === 'roll' && <StateFilter value={states} onChange={setStates} />}
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 13, fontVariantNumeric: 'tabular-nums', padding: '0 4px' }}>
-          <span>Expected <strong><Amount value={figures.expected} /></strong></span>
-          <span>Received <strong><Amount value={figures.received} /></strong></span>
-          <span title="Expected less received. A credit (in parentheses) is a prepayment.">Balance <strong style={{ color: figures.balance > 0.005 ? 'var(--bad-fg, #dc2626)' : figures.balance < -0.005 ? 'var(--ok-fg, #15803d)' : undefined }}><Amount value={figures.balance} /></strong>{figures.balance < -0.005 ? <span style={{ color: 'var(--ok-fg, #15803d)' }}> Credit</span> : null}</span>
+          <span>Expected <strong><ExplainFigure label="Expected" onOpen={() => xp.summary('expected', rollRows)}><Amount value={figures.expected} /></ExplainFigure></strong></span>
+          <span>Received <strong><ExplainFigure label="Received" onOpen={() => xp.summary('received', rollRows)}><Amount value={figures.received} /></ExplainFigure></strong></span>
+          <span title="Expected less received. A credit (in parentheses) is a prepayment.">Balance <strong style={{ color: figures.balance > 0.005 ? 'var(--bad-fg, #dc2626)' : figures.balance < -0.005 ? 'var(--ok-fg, #15803d)' : undefined }}><ExplainFigure label="Balance" onOpen={() => xp.summary('balance', rollRows)} style={{ color: 'inherit' }}><Amount value={figures.balance} /></ExplainFigure></strong>{figures.balance < -0.005 ? <span style={{ color: 'var(--ok-fg, #15803d)' }}> Credit</span> : null}</span>
           <span style={{ color: 'var(--text-muted)' }}>{periodLabel} · {noun(rollRows.length)}{rollView.count || rollFilters.filtering ? ` of ${rows.length} (filtered)` : ''}{hidden && !q.trim() ? ` · ${hidden} inactive ${hidden === 1 ? 'lease' : 'leases'} hidden (Customize)` : ''}{roll?.receiptsAt ? ` · Payments read ${formatDateTime(roll.receiptsAt)}` : ''}</span>
           {possiblyEnded > 0 && <span data-testid="possibly-ended-count">{possiblyEnded} Possibly Ended</span>}
           <RecheckStatus recheck={recheck} />
@@ -715,9 +717,9 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
         {loading ? <SkeletonBlocks count={4} /> : (
           <div>
             {section === 'roll' && <RentRoll view={rollView} filters={{ ...rollFilters, columns: rollBoxes }} rows={rollRows} span={span} figures={figures} year={year} thisMonth={thisMonth} py={py} onCell={(row, month) => setCell({ row, month })} onLease={(l) => setEditing({ lease: l })} any={(roll?.rows || []).length + accountRows.length > 0} canEdit={canEdit} onNote={updateNote}
-              pageSize={pageSize} pageKey={pageKey} onDrillAccount={drillAccount} onDrillLease={drillLease}
+              pageSize={pageSize} pageKey={pageKey} onDrillAccount={xp.account} onDrillLease={xp.leaseTotal} onExplainBalance={xp.leaseBalance} onExplainTotals={xp}
               focus={focus} onMissing={() => setCompleteNote("That source is hidden by the table view's filters. Clear them in the bar to see it.")} />}
-            {section === 'outstanding' && <Outstanding view={outView} filters={{ ...outFilters, columns: OUTSTANDING_FILTERS }} rows={outView.rows} year={year} py={py} pageSize={pageSize} pageKey={pageKey} />}
+            {section === 'outstanding' && <Outstanding view={outView} filters={{ ...outFilters, columns: OUTSTANDING_FILTERS }} rows={outView.rows} year={year} py={py} pageSize={pageSize} pageKey={pageKey} xp={xp} />}
             {section === 'tenants' && <Tenants view={payersView} filters={{ ...payerFilters, columns: PAYER_FILTERS }} rows={payersView.rows} py={py} canEdit={canEdit} pageSize={pageSize} pageKey={pageKey} onEdit={(l) => setEditing({ lease: l })} onReplace={(l) => setEditing({ lease: { ...blank(l.incomeType || 'lease'), propertyName: l.propertyName, region: l.region, tenancy: l.tenancy, landlord: l.landlord, entityCode: l.entityCode, incomeAccounts: l.incomeAccounts, lateFee: l.lateFee, dueDay: l.dueDay, graceDays: l.graceDays }, replacing: l })} />}
           </div>
         )}
@@ -726,6 +728,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
         <CompletenessPanel caption={`MRI · ${entityLabel} · ${periodLabel}`} groups={gaps} note={completeNote} onPick={pickGap} onClose={() => setCompleteOpen(false)}
           rule="A gap is a month that is over and reads Unpaid with no note on it, or an active source with no amount, or no frequency (a Custom frequency without its number of months runs every month until it is set). Ended and vacant sources are left out." />
       )}
+      {explainPanel}
       {cell && <MonthDetail cell={cell} canEdit={canEdit} onClose={() => setCell(null)} onSaved={() => { setCell(null); reload(); }} />}
       {editing && <LeaseEditor key={`${editing.lease.id || `new-${editing.lease.incomeType}`}|${editing.replacing?.id || ''}`} lease={editing.lease} replacing={editing.replacing} canDelete={canDelete}
         onDirty={(d) => { editorDirty.current = d; }} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
@@ -952,7 +955,7 @@ function useFitToScreen(ref, active) {
 // menu (sort, filter, width, move, hide), the funnel a value list - and the
 // cells and the Received line follow its column order; the property stays
 // pinned first.
-function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, py, onCell, onLease, any, canEdit, onNote, pageSize = 0, pageKey = '', onDrillAccount = null, onDrillLease = null, focus = null, onMissing = null }) {
+function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, py, onCell, onLease, any, canEdit, onNote, pageSize = 0, pageKey = '', onDrillAccount = null, onDrillLease = null, onExplainBalance = null, onExplainTotals = null, focus = null, onMissing = null }) {
   const paged = usePaged(rows, pageSize, pageKey);
   useJumpToRow(focus, rows, (r) => r.lease?.id, paged, pageSize, onMissing);
   const wrapRef = useRef(null);
@@ -1028,7 +1031,7 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
                       total: (
                         <td className="acct-num" style={{ fontWeight: 700 }}>
                           {f.received && onDrillAccount
-                            ? <button type="button" className="acct-drill" onClick={() => onDrillAccount(r)} aria-label={`Ledger lines behind the total of ${name}`} title="Open the ledger lines in Reports"><Amount value={f.received} /></button>
+                            ? <button type="button" className="acct-drill" onClick={() => onDrillAccount(r)} aria-label={`Ledger lines behind the total of ${name}`} title="See how this is worked out: posted to the account, less what the sources here already count"><Amount value={f.received} /></button>
                             : f.received ? <Amount value={f.received} /> : '-'}
                         </td>
                       ),
@@ -1085,7 +1088,7 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
                     total: (
                       <td className="acct-num" style={{ fontWeight: 700 }}>
                         {f.received && onDrillLease && l.customerId
-                          ? <button type="button" className="acct-drill" onClick={() => onDrillLease(r)} aria-label={`Ledger lines behind the total of ${l.propertyName}`} title="Open the ledger lines in Reports"><Amount value={f.received} /></button>
+                          ? <button type="button" className="acct-drill" onClick={() => onDrillLease(r)} aria-label={`Ledger lines behind the total of ${l.propertyName}`} title="See the ledger lines behind this amount"><Amount value={f.received} /></button>
                           : f.received ? <Amount value={f.received} /> : '-'}
                       </td>
                     ),
@@ -1093,8 +1096,8 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
                       <td className="acct-num" style={{ fontWeight: 700, color: f.balance > 0.005 ? 'var(--bad-fg, #dc2626)' : f.balance < -0.005 ? 'var(--ok-fg, #15803d)' : 'var(--text-muted)' }}
                         title={f.balance < -0.005 ? 'Credit - paid ahead' : undefined}>
                         {Math.abs(f.balance) > 0.005
-                          ? (onDrillLease && l.customerId
-                            ? <button type="button" className="acct-drill" onClick={() => onDrillLease(r)} aria-label={`Ledger lines behind the balance of ${l.propertyName}`} title="Open the ledger lines in Reports" style={{ color: 'inherit' }}><Amount value={f.balance} /></button>
+                          ? (onExplainBalance
+                            ? <button type="button" className="acct-drill" onClick={() => onExplainBalance(r)} aria-label={`How the balance of ${l.propertyName} is worked out`} title="See how this is worked out: expected less received" style={{ color: 'inherit' }}><Amount value={f.balance} /></button>
                             : <Amount value={f.balance} />)
                           : '-'}
                       </td>
@@ -1107,9 +1110,13 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
             <tr className="acct-grand">
               {viewCells(view, {
                 property: <td className="acct-roll-label">Received - {rows.length} {rows.length === 1 ? 'source' : 'sources'}</td>,
-                ...Object.fromEntries(idx.map((i) => { const v = monthTotal(i); return [`m${i}`, <td className="acct-num" title={`Expected ${money(monthExpected(i))}`}>{v || monthExpected(i) ? whole(v) : '-'}</td>]; })),
-                total: <td className="acct-num"><Amount value={figures.received} /></td>,
-                balance: <td className="acct-num"><Amount value={figures.balance} /></td>,
+                ...Object.fromEntries(idx.map((i) => {
+                  const v = monthTotal(i);
+                  const shown = v || monthExpected(i) ? whole(v) : '-';
+                  return [`m${i}`, <td className="acct-num" title={`Expected ${money(monthExpected(i))}`}>{onExplainTotals && Math.abs(v) > 0.005 ? <ExplainFigure label={`Received ${MONTHS[i]}`} lines onOpen={() => onExplainTotals.month(rows, i)}>{shown}</ExplainFigure> : shown}</td>];
+                })),
+                total: <td className="acct-num">{onExplainTotals ? <ExplainFigure label="Total received" onOpen={() => onExplainTotals.summary('received', rows)}><Amount value={figures.received} /></ExplainFigure> : <Amount value={figures.received} />}</td>,
+                balance: <td className="acct-num">{onExplainTotals ? <ExplainFigure label="Total balance" onOpen={() => onExplainTotals.summary('balance', rows)}><Amount value={figures.balance} /></ExplainFigure> : <Amount value={figures.balance} />}</td>,
               })}
             </tr>
           </tbody>
@@ -1117,7 +1124,7 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
       </div>
       <Pager {...paged} />
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, fontSize: 12, color: 'var(--text-secondary)' }}>
-        <span>A paid month shows what came in; a month not yet paid shows what is expected. * has a note. Click a month for the detail and its journal entries. A dash is a month the lease is not in force (or, for a source that is not monthly, a month it does not fall due). A payment above what a month expects settles the oldest open month first: that month reads Covered, and a small &#8617; marks a month part or wholly settled that way (hover it for the payment that covered it). Balance is expected less received; a credit (in parentheses) is a prepayment. Total and Balance open the ledger lines. The colors filter the rows above the table.</span>
+        <span>A paid month shows what came in; a month not yet paid shows what is expected. * has a note. Click a month for the detail and its journal entries. A dash is a month the lease is not in force (or, for a source that is not monthly, a month it does not fall due). A payment above what a month expects settles the oldest open month first: that month reads Covered, and a small &#8617; marks a month part or wholly settled that way (hover it for the payment that covered it). Balance is expected less received; a credit (in parentheses) is a prepayment. Total opens the ledger lines; Balance and the figures above open how they are worked out. The colors filter the rows above the table.</span>
       </div>
     </div>
   );
@@ -1131,7 +1138,7 @@ function reminder(row, year) {
   return `mailto:${encodeURIComponent(l.email)}?subject=${encodeURIComponent(`Rent outstanding - ${l.propertyName}`)}&body=${encodeURIComponent(body)}`;
 }
 
-function Outstanding({ view, filters = null, rows, year, py, pageSize = 0, pageKey = '' }) {
+function Outstanding({ view, filters = null, rows, year, py, pageSize = 0, pageKey = '', xp = null }) {
   // Who owes the most first is the view's built-in sort (item 01).
   const sorted = rows;
   const paged = usePaged(sorted, pageSize, pageKey);
@@ -1160,8 +1167,8 @@ function Outstanding({ view, filters = null, rows, year, py, pageSize = 0, pageK
                     type: <td><TypeChip type={typeOf(r)} /></td>,
                     payer: <td><TenantName row={r} /></td>,
                     behind: <td style={{ whiteSpace: 'normal' }}>{r.monthsBehind} - {months.join(', ')}</td>,
-                    owed: <td className="acct-num" style={{ fontWeight: 700, color: 'var(--bad-fg, #dc2626)' }}><Amount value={r.owed} /></td>,
-                    lateFees: <td className="acct-num">{r.lateFees ? <Amount value={r.lateFees} /> : '-'}</td>,
+                    owed: <td className="acct-num" style={{ fontWeight: 700, color: 'var(--bad-fg, #dc2626)' }}>{xp ? <ExplainFigure label={`Balance due of ${l.propertyName}`} onOpen={() => xp.owed(r)} style={{ color: 'inherit' }}><Amount value={r.owed} /></ExplainFigure> : <Amount value={r.owed} />}</td>,
+                    lateFees: <td className="acct-num">{r.lateFees ? (xp ? <ExplainFigure label={`Late fees of ${l.propertyName}`} onOpen={() => xp.lateFees(r)}><Amount value={r.lateFees} /></ExplainFigure> : <Amount value={r.lateFees} />) : '-'}</td>,
                     contact: <td style={{ whiteSpace: 'normal' }}>{contactText(l) || '-'}</td>,
                     write: (
                       <td style={{ textAlign: 'right' }}>
@@ -1177,8 +1184,8 @@ function Outstanding({ view, filters = null, rows, year, py, pageSize = 0, pageK
             <tr className="acct-grand">
               {viewCells(view, {
                 property: <td style={{ whiteSpace: 'nowrap' }}>Total Outstanding - {sorted.length} {sorted.length === 1 ? 'tenant' : 'tenants'}</td>,
-                owed: <td className="acct-num"><Amount value={sorted.reduce((s, r) => s + r.owed, 0)} /></td>,
-                lateFees: <td className="acct-num"><Amount value={sorted.reduce((s, r) => s + r.lateFees, 0)} /></td>,
+                owed: <td className="acct-num">{xp ? <ExplainFigure label="Total balance due" onOpen={() => xp.outTotal(sorted, 'owed')}><Amount value={sorted.reduce((s, r) => s + r.owed, 0)} /></ExplainFigure> : <Amount value={sorted.reduce((s, r) => s + r.owed, 0)} />}</td>,
+                lateFees: <td className="acct-num">{xp ? <ExplainFigure label="Total late fees" onOpen={() => xp.outTotal(sorted, 'lateFees')}><Amount value={sorted.reduce((s, r) => s + r.lateFees, 0)} /></ExplainFigure> : <Amount value={sorted.reduce((s, r) => s + r.lateFees, 0)} />}</td>,
               })}
             </tr>
           </tbody>

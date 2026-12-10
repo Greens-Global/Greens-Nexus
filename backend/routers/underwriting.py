@@ -53,7 +53,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import false, func, or_
 from sqlalchemy.orm import Session
 
 import models
@@ -191,7 +191,7 @@ def _deal_out(d: models.UwDeal, names: dict, headline: Optional[dict] = None, sc
         "createdBy": d.created_by, "createdByName": _who(names, d.created_by), "createdAt": d.created_at,
         "updatedBy": d.updated_by, "updatedByName": _who(names, d.updated_by), "updatedAt": d.updated_at,
         "deletedAt": d.deleted_at, "deletedByName": _who(names, d.deleted_by) if d.deleted_by else "",
-        "headline": headline or {}, "scenarioCount": scenario_count,
+        "headline": headline or {}, "scenarioCount": scenario_count, "demo": bool(d.demo),
     }
 
 
@@ -206,14 +206,29 @@ def _scenario_out(s: models.UwScenario, names: dict, with_model: bool = True) ->
     return out
 
 
-def _deal_or_404(db: Session, deal_id: str, lock: bool = False, trashed: Optional[bool] = False) -> models.UwDeal:
+def _mine_or_real(d: models.UwDeal, user: dict) -> bool:
+    """A demo deal is its adder's alone (Neil, 12/10/2026): nobody else lists, finds or
+    opens it, so a demo never stands in the pipeline beside a real deal."""
+    return not d.demo or (d.created_by or "").lower() == (user.get("email") or "").lower()
+
+
+def _deal_or_404(db: Session, deal_id: str, user: dict, lock: bool = False,
+                 trashed: Optional[bool] = False) -> models.UwDeal:
     q = db.query(models.UwDeal).filter(models.UwDeal.id == deal_id)
     if lock:
         q = q.with_for_update()
     d = q.first()
-    if d is None or (trashed is False and d.deleted_at) or (trashed is True and not d.deleted_at):
+    if (d is None or (trashed is False and d.deleted_at) or (trashed is True and not d.deleted_at)
+            or not _mine_or_real(d, user)):
         raise HTTPException(404, "Deal not found")
     return d
+
+
+def visible_deals(q, user: dict):
+    """A query over UwDeal narrowed to what the caller may see: every real deal and
+    their own demos. Every list of deals goes through it."""
+    return q.filter(or_(models.UwDeal.demo.is_(false()), models.UwDeal.demo.is_(None),
+                        func.lower(models.UwDeal.created_by) == (user.get("email") or "").lower()))
 
 
 def _touch(d: models.UwDeal, user: dict) -> None:
@@ -232,8 +247,8 @@ def me(user: dict = Depends(can_read)):
 
 # ── Deals ──────────────────────────────────────────────────────────────────
 
-def _list(db: Session, trashed: bool) -> list:
-    q = db.query(models.UwDeal)
+def _list(db: Session, user: dict, trashed: bool) -> list:
+    q = visible_deals(db.query(models.UwDeal), user)
     q = q.filter(models.UwDeal.deleted_at != "") if trashed else q.filter(models.UwDeal.deleted_at == "")
     deals = q.order_by(models.UwDeal.updated_at.desc()).all()
     if not deals:
@@ -252,12 +267,12 @@ def _list(db: Session, trashed: bool) -> list:
 
 @router.get("/deals")
 def list_deals(user: dict = Depends(can_read), db: Session = Depends(get_db)):
-    return {"deals": _list(db, trashed=False)}
+    return {"deals": _list(db, user, trashed=False)}
 
 
 @router.get("/trash")
 def list_trash(user: dict = Depends(can_read), db: Session = Depends(get_db)):
-    return {"deals": _list(db, trashed=True)}
+    return {"deals": _list(db, user, trashed=True)}
 
 
 class DealIn(BaseModel):
@@ -273,19 +288,25 @@ class DealIn(BaseModel):
     scenarioName: str = Field(default="Base Case", max_length=120)
     model: dict = Field(default_factory=dict)
     results: dict = Field(default_factory=dict)
+    demo: bool = False
+
+
+NO_PLACE_ON_DEMO = "A demo deal cannot be tied to one of our places"
 
 
 @router.post("/deals")
 def create_deal(body: DealIn, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
     if body.kind not in KINDS or body.status not in STATUSES:
         raise HTTPException(422, "Unknown deal kind or status")
+    if body.demo and (body.propertyAssetId.strip() or body.facilityId.strip()):
+        raise HTTPException(422, NO_PLACE_ON_DEMO)
     _check_places(db, user, body.propertyAssetId.strip(), body.facilityId.strip())
     now = _now()
     deal = models.UwDeal(
         id=str(uuid.uuid4()), name=body.name.strip(), kind=body.kind, status=body.status, address=body.address.strip(),
         city=body.city.strip(), state=body.state.strip().upper(), property_asset_id=body.propertyAssetId.strip(),
         facility_id=body.facilityId.strip(), source=body.source.strip(), rev=1, created_by=user["email"], created_at=now, updated_by=user["email"],
-        updated_at=now, deleted_at="", deleted_by="")
+        updated_at=now, deleted_at="", deleted_by="", demo=bool(body.demo))
     sc = models.UwScenario(
         id=str(uuid.uuid4()), deal_id=deal.id, name=body.scenarioName.strip() or "Base Case", note="",
         model=_sized(body.model, MAX_MODEL_BYTES, "The model"), results=_sized(body.results, MAX_RESULTS_BYTES, "The results"),
@@ -293,7 +314,7 @@ def create_deal(body: DealIn, user: dict = Depends(can_edit), db: Session = Depe
     deal.base_scenario_id = sc.id
     db.add(deal)
     db.add(sc)
-    _log(db, deal.id, user, "created", deal.name)
+    _log(db, deal.id, user, "demo_added" if deal.demo else "created", deal.name)
     db.commit()
     names = _names(db, [user["email"]])
     return {"deal": _deal_out(deal, names, sc.results, 1), "scenarios": [_scenario_out(sc, names)]}
@@ -326,7 +347,7 @@ def received_counts(db: Session, deal_id: str) -> dict:
 
 @router.get("/deals/{deal_id}")
 def get_deal(deal_id: str, user: dict = Depends(can_read), db: Session = Depends(get_db)):
-    d = _deal_or_404(db, deal_id, trashed=None)
+    d = _deal_or_404(db, deal_id, user, trashed=None)
     scs = (db.query(models.UwScenario).filter(models.UwScenario.deal_id == d.id)
            .order_by(models.UwScenario.sort, models.UwScenario.created_at).all())
     trail = (db.query(models.UwActivity).filter(models.UwActivity.deal_id == d.id)
@@ -359,7 +380,7 @@ class DealPatch(BaseModel):
 
 @router.patch("/deals/{deal_id}")
 def patch_deal(deal_id: str, body: DealPatch, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
-    d = _deal_or_404(db, deal_id, lock=True)
+    d = _deal_or_404(db, deal_id, user, lock=True)
     if body.rev != d.rev:
         raise HTTPException(409, "Someone else changed this deal. Reload to see their change.")
     if body.name is not None:
@@ -379,6 +400,8 @@ def patch_deal(deal_id: str, body: DealPatch, user: dict = Depends(can_edit), db
     # Management still renames a deal that is tied to one.
     pid = body.propertyAssetId.strip() if body.propertyAssetId is not None else d.property_asset_id
     fid = body.facilityId.strip() if body.facilityId is not None else (d.facility_id or "")
+    if d.demo and (pid or fid):
+        raise HTTPException(422, NO_PLACE_ON_DEMO)
     _check_places(db, user, pid if pid != d.property_asset_id else "", fid if fid != (d.facility_id or "") else "")
     for field, col in (("address", "address"), ("city", "city"), ("source", "source"),
                        ("propertyAssetId", "property_asset_id"), ("facilityId", "facility_id")):
@@ -408,7 +431,7 @@ def patch_deal(deal_id: str, body: DealPatch, user: dict = Depends(can_edit), db
 
 @router.post("/deals/{deal_id}/trash")
 def trash_deal(deal_id: str, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
-    d = _deal_or_404(db, deal_id, lock=True)
+    d = _deal_or_404(db, deal_id, user, lock=True)
     d.deleted_at = _now()
     d.deleted_by = user["email"]
     _log(db, d.id, user, "trashed")
@@ -416,9 +439,25 @@ def trash_deal(deal_id: str, user: dict = Depends(can_edit), db: Session = Depen
     return {"ok": True}
 
 
+@router.post("/demos/trash")
+def trash_my_demos(user: dict = Depends(can_edit), db: Session = Depends(get_db)):
+    """Remove Demo Deals: every demo the caller added goes to the Trash (they come back
+    from there like any deal). Nobody else's demo is touched - nobody else's is seen."""
+    mine = (db.query(models.UwDeal)
+            .filter(models.UwDeal.demo.is_(True), models.UwDeal.deleted_at == "",
+                    func.lower(models.UwDeal.created_by) == user["email"].lower())
+            .with_for_update().all())
+    now = _now()
+    for d in mine:
+        d.deleted_at, d.deleted_by = now, user["email"]
+        _log(db, d.id, user, "trashed", "demo")
+    db.commit()
+    return {"trashed": [d.id for d in mine]}
+
+
 @router.post("/deals/{deal_id}/restore")
 def restore_deal(deal_id: str, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
-    d = _deal_or_404(db, deal_id, lock=True, trashed=True)
+    d = _deal_or_404(db, deal_id, user, lock=True, trashed=True)
     d.deleted_at = ""
     d.deleted_by = ""
     _log(db, d.id, user, "restored")
@@ -429,7 +468,7 @@ def restore_deal(deal_id: str, user: dict = Depends(can_edit), db: Session = Dep
 @router.delete("/deals/{deal_id}")
 def delete_deal(deal_id: str, user: dict = Depends(can_full), db: Session = Depends(get_db)):
     """Forever, and only from the Trash - a live deal is moved there first."""
-    d = _deal_or_404(db, deal_id, lock=True, trashed=True)
+    d = _deal_or_404(db, deal_id, user, lock=True, trashed=True)
     db.query(models.UwScenario).filter(models.UwScenario.deal_id == d.id).delete(synchronize_session=False)
     db.query(models.UwActivity).filter(models.UwActivity.deal_id == d.id).delete(synchronize_session=False)
     db.delete(d)
@@ -448,7 +487,7 @@ class ScenarioIn(BaseModel):
 
 @router.post("/deals/{deal_id}/scenarios")
 def add_scenario(deal_id: str, body: ScenarioIn, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
-    d = _deal_or_404(db, deal_id, lock=True)
+    d = _deal_or_404(db, deal_id, user, lock=True)
     existing = db.query(models.UwScenario.sort).filter(models.UwScenario.deal_id == d.id).all()
     if len(existing) >= MAX_SCENARIOS:
         raise HTTPException(409, f"A deal holds {MAX_SCENARIOS} scenarios at most. Remove one first.")
@@ -483,7 +522,7 @@ def _scenario_locked(db: Session, sid: str) -> models.UwScenario:
 @router.put("/scenarios/{sid}")
 def save_scenario(sid: str, body: ScenarioSave, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
     sc = _scenario_locked(db, sid)
-    d = _deal_or_404(db, sc.deal_id)
+    d = _deal_or_404(db, sc.deal_id, user)
     if body.rev != sc.rev:
         names = _names(db, [sc.updated_by])
         raise HTTPException(409, detail={"message": "This scenario was changed somewhere else.",
@@ -511,7 +550,7 @@ def save_scenario(sid: str, body: ScenarioSave, user: dict = Depends(can_edit), 
 @router.post("/scenarios/{sid}/base")
 def make_base(sid: str, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
     sc = _scenario_locked(db, sid)
-    d = _deal_or_404(db, sc.deal_id, lock=True)
+    d = _deal_or_404(db, sc.deal_id, user, lock=True)
     if d.base_scenario_id != sc.id:
         d.base_scenario_id = sc.id
         d.rev += 1
@@ -524,7 +563,7 @@ def make_base(sid: str, user: dict = Depends(can_edit), db: Session = Depends(ge
 @router.delete("/scenarios/{sid}")
 def delete_scenario(sid: str, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
     sc = _scenario_locked(db, sid)
-    d = _deal_or_404(db, sc.deal_id, lock=True)
+    d = _deal_or_404(db, sc.deal_id, user, lock=True)
     if d.base_scenario_id == sc.id:
         raise HTTPException(409, "This is the base case. Make another scenario the base case first.")
     _log(db, d.id, user, "scenario_removed", sc.name)
@@ -671,7 +710,7 @@ def _market_out(d: models.UwDeal) -> dict:
 
 @router.put("/deals/{deal_id}/market")
 def save_market(deal_id: str, body: MarketSave, user: dict = Depends(can_edit), db: Session = Depends(get_db)):
-    d = _deal_or_404(db, deal_id, lock=True)
+    d = _deal_or_404(db, deal_id, user, lock=True)
     if body.rev != (d.market_rev or 0):
         raise HTTPException(409, detail={"message": "The market study was changed somewhere else.",
                                          "current": _market_out(d)})

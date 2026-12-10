@@ -1,6 +1,7 @@
 """Help Center (Oct 2026): Ask Nexus (docs only, KB walls, rate limit), the
 failed-search record, Was This Helpful?, Help Signals and Known Issues.
 ONE FILE PER PROCESS."""
+import json
 import os
 import tempfile
 import unittest
@@ -225,25 +226,30 @@ class HelpCenterCase(unittest.TestCase):
         self.assertIn("ticketed_after_search", s)
 
     # ── Known Issues ───────────────────────────────────────────────────────
-    def test_known_issues_admin_posts_everyone_reads_expired_hide(self):
-        self._as(EMP)
-        self.assertNotEqual(self.client.put("/help-center/known-issues", json={"issues": []}).status_code, 200)
+    def test_known_issues_moved_to_status(self):
+        """Known Issues moved to What's New > Status (12/10/2026): live ones are
+        copied over once, the old GET reads the open incidents, PUT is gone."""
+        db = database.SessionLocal()
+        try:
+            db.merge(models.NexusSetting(key=help_center.KNOWN_ISSUES_KEY, value=json.dumps([
+                {"id": "k1", "title": "Time Clock Is Slow", "note": "We are on it.", "severity": "outage",
+                 "posted_by": ADM, "posted_at": "2026-12-01T10:00:00+00:00"},
+                {"id": "k2", "title": "Old Notice", "severity": "info", "until": "2020-01-01"},
+            ])))
+            db.commit()
+        finally:
+            db.close()
         self._as(ADM)
-        r = self.client.put("/help-center/known-issues", json={"issues": [
-            {"title": "Time Clock Is Slow", "note": "We are on it.", "severity": "outage"},
-            {"title": "Old Notice", "severity": "info", "until": "2020-01-01"},
-        ]})
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertTrue(r.json()["canEdit"])
-        self.assertEqual(len(r.json()["issues"]), 2)   # an administrator sees the expired one to clear it
-        self.assertEqual(self.client.put("/help-center/known-issues", json={"issues": [{"title": "", "severity": "info"}]}).status_code, 422)
-        self.assertEqual(self.client.put("/help-center/known-issues", json={"issues": [{"title": "x", "severity": "huge"}]}).status_code, 422)
+        self.assertEqual(self.client.put("/help-center/known-issues", json={"issues": []}).status_code, 410)
         self._as(EMP)
         got = self.client.get("/help-center/known-issues").json()
         self.assertFalse(got["canEdit"])
         self.assertEqual([i["title"] for i in got["issues"]], ["Time Clock Is Slow"])
+        self.assertEqual(got["issues"][0]["severity"], "outage")
+        self.assertEqual(got["issues"][0]["note"], "We are on it.")
         self.assertEqual(got["issues"][0]["posted_by"], ADM)
-
+        # Copied once: a second read makes no second copy.
+        self.assertEqual(len(self.client.get("/status").json()["open"]), 1)
 
 if __name__ == "__main__":
     unittest.main()
