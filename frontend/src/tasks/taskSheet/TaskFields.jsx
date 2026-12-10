@@ -114,7 +114,7 @@ export default function TaskFields({
         </Row>
 
         <Row label="Due Date" history="dueOn" {...row}>
-          <DateField value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} compact noPast
+          <DateField value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} compact noPast quick relative
             repeat={repeatOption({ value: task.recurrence, seedDate: task.dueOn, onChange: setRecurrence, ...repeatCtx })}
             style={task.dueOn ? { ...inputStyle, width: 'auto', padding: '6px 9px', fontSize: 12 } : undefined} />
           <DueBadge task={task} nameOf={nameOf} />

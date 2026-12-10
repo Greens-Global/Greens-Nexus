@@ -1629,7 +1629,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
           Section and the custom fields in pairs. One column on a phone. */}
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', columnGap: 20, rowGap: 8, alignItems: 'start' }}>
       <Row label="Due Date" history="dueOn">
-        <DateField value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} compact noPast
+        <DateField value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} compact noPast quick relative
           repeat={repeatOption({ value: task.recurrence, seedDate: task.dueOn, onChange: setRecurrence, ...repeatCtx })}
           style={task.dueOn ? { ...inputStyle, width: 'auto', padding: '6px 9px', fontSize: 12 } : undefined} />
         <DueBadge task={task} nameOf={nameOf} />
@@ -2927,7 +2927,7 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
             it places itself on screen, flipping above when there is no room
             below. */}
         <span style={{ width: SUB_DATE_W, display: 'flex', justifyContent: 'flex-end', fontSize: 12, color: NX.faint, flexShrink: 0 }}>
-          <DateField value={dueOn} onChange={(v) => setDueOn(v || '')} compact noPast title="Due Date"
+          <DateField value={dueOn} onChange={(v) => setDueOn(v || '')} compact noPast quick title="Due Date"
             repeat={subRepeat(rec, (r) => setRec(r || {}), dueOn)} />
         </span>
         <button onClick={add} disabled={addBusy} style={{ ...btn('primary'), padding: '6px 10px', fontSize: 12, opacity: addBusy ? 0.6 : 1 }}>{addBusy ? 'Adding…' : 'Add'}</button>
