@@ -8,7 +8,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 const dash = { period: '2026-10', m: (v) => `$${Number(v).toFixed(0)}` };
 vi.mock('./DashContext', () => ({ useBooksDown: () => false, useDash: () => dash, useDashNav: () => Object.assign(() => {}, { can: () => true }) }));
 let LOANS = [];
-vi.mock('./hooks', () => ({ useLoans: () => ({ loans: LOANS, isLoading: false, failed: false }), usePartners: () => ({}), useValuation: () => ({}) }));
+// useHoldings / useCashPlan: the figures' "how is this worked out" panel reads them (CashExplain.jsx).
+vi.mock('./hooks', () => ({ useLoans: () => ({ loans: LOANS, isLoading: false, failed: false }), usePartners: () => ({}), useValuation: () => ({}), useHoldings: () => ({ holdings: [], mv: 0 }), useCashPlan: () => null }));
 vi.mock('./Charts', () => ({ ColoredBars: ({ data }) => <div data-testid="bars">{data.map((d) => d.label).join(',')}</div> }));
 
 const { MaturityWidget } = await import('./CapitalWidgets');

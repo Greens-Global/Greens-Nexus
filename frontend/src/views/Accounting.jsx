@@ -105,7 +105,8 @@ const SCREEN_LOADING = <div style={{ marginTop: 8 }}><SkeletonBlocks count={3} /
 // the page picked never widens it (compactGroups; since 12/09/2026 the lit
 // tab names the page picked again, as Operations does). Reports is grouped, each
 // group a flyout: Report Center (All Reports renamed), Financial (with the
-// Trial Balance and three Income Statement quick views), Budget (moved off
+// Trial Balance and the Income Statement's views in a flyout of their own,
+// 12/10/2026), Budget (moved off
 // the bar, with Budget vs. Actual YTD / MTD), Payroll & People, Audit &
 // Insights, and Banking & Credit Cards (item 07) between Financial and
 // Budget. (Redrawn 11/11/2026, picture 2: see the Reports comment below.)
@@ -141,16 +142,23 @@ const BASE_TABS = [
     { key: 'report-builder', label: 'Report Builder', Icon: Hammer },
     { key: 'packages', label: 'Packages', Icon: FileStack },
     { key: 'grp-financial', label: 'Financial Statements', Icon: Scale, items: [
-      rpt('pnl', 'Income Statement', TrendingUp),
+      // 12/10/2026 (Neil: "it's all related to the income statement"): every
+      // Income Statement view is one flyout under Income Statement. Short
+      // names in the flyout; `pageLabel` is the full name wherever one stands
+      // alone (the lit tab, the Report Center). Keys unchanged, so every
+      // saved link, bell and bookmark still lands.
+      { key: 'grp-income', label: 'Income Statement', Icon: TrendingUp, items: [
+        rpt('pnl', 'Income Statement', TrendingUp),
+        { ...rpt('pnl-t12', 'Last 12 Months', TrendingUp), pageLabel: 'Income Statement - Last 12 Months' },
+        { ...rpt('pnl-ytd-py', 'Year to Date vs. Prior Year', TrendingUp), pageLabel: 'Income Statement - Year to Date vs. Prior Year' },
+        { ...rpt('pnl-mom', 'This Month vs. Last Month', TrendingUp), pageLabel: 'Income Statement - This Month vs. Last Month' },
+        // 10/27 item 16 (Charmi; Neil: "Income Statement - not Profit & Loss").
+        { ...rpt('pnl-customer', 'By Customer', Users), pageLabel: 'Income Statement by Customer' },
+        { ...rpt('pnl-job', 'By Job', Hammer), pageLabel: 'Income Statement by Job' },
+        { ...rpt('pnl-department', 'By Department', Building2), pageLabel: 'Income Statement by Department' },
+      ] },
       rpt('balance-sheet', 'Balance Sheet', Scale),
       rpt('trial-balance', 'Trial Balance', ListChecks),
-      rpt('pnl-t12', 'Income Statement - Last 12 Months', TrendingUp),
-      rpt('pnl-ytd-py', 'Income Statement - Year to Date vs. Prior Year', TrendingUp),
-      rpt('pnl-mom', 'Income Statement - This Month vs. Last Month', TrendingUp),
-      // 10/27 item 16 (Charmi; Neil: "Income Statement - not Profit & Loss").
-      rpt('pnl-customer', 'Income Statement by Customer', Users),
-      rpt('pnl-job', 'Income Statement by Job', Hammer),
-      rpt('pnl-department', 'Income Statement by Department', Building2),
       rpt('cash-flow', 'Statement of Cash Flows', ArrowLeftRight),
       rpt('cash-position', 'Cash Position', Wallet),
     ] },

@@ -14,13 +14,15 @@ import { linesFile } from './linesExport';
 import { useTableSync } from './tableSync';
 import { ColumnFilterRow, useColumnFilters } from './columnFilters';
 import { cellStyle, headStyle } from './columnStyles';
-import { requestReportDrill, requestStatement } from './drill';
+import { requestStatement } from './drill';
 import AddMenu from './AddMenu';
 import { Chip } from './LoanSetupDialog';
 import { Dialog } from './LoanDialogs';
 import { notAvailable } from './LoansTab';
 import { DateField } from '../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { billedLines, differenceExplain, feeExplain, totalExplain } from './mgmtFeesExplain';
 
 // Accounting -> Reporting -> Management Fees, the Asset Management Agreements
 // (Priyanka, Oct 7: "We still need to build AMA"). Oct 15 (Neil): AMA means
@@ -54,6 +56,11 @@ import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 // Greater Of basis, each agreement with its own rate and monthly minimum, the
 // default for a new agreement. The Calculated Fee cell says which rule
 // applied (Percent / Minimum / Mixed, the months on each side in its tooltip).
+//
+// 12/10/2026 (Neil: "It's critical we can drill down everything and see how
+// these numbers are calculated"): Calculated Fee, Expected YTD and Difference
+// open how they are worked out (mgmtFeesExplain.js), Billed YTD its ledger
+// lines, and every total the agreements behind it.
 
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
 const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
@@ -438,7 +445,13 @@ export default function ManagementFeesTab({ canEdit = false }) {
   const remove = (row) => api.deleteAmaAgreement(row.id)
     .then(() => { setSent({ text: `Removed the agreement of ${entityText(entities, row.entityCode)}.` }); load(); })
     .catch((e) => setSent({ text: e?.message || 'Could not remove the agreement.', bad: true }));
-  const drill = (r) => requestReportDrill({ account: r.feeGlAccount, accountName: 'Asset management fee', from: `${r.year || year}-01-01`, to: r.asOf || asOf, entity: r.billingEntityCode || r.entityCode });
+  const [explain, explainPanel] = useExplainPanel({ widthsKey: 'ama' });
+  const nameOf = (r) => entityText(entities, r.entityCode);
+  const spanText = data?.periodFrom ? `${formatDate(data.periodFrom)} - ${formatDate(data.periodTo)}` : asOf ? `Through ${formatDate(asOf)}` : '';
+  const drill = (r) => explain(billedLines(r, nameOf(r), year));
+  const totalFig = (which, field, label, zero = 'dash') => (
+    <ExplainFigure label={label} lines={which === 'billed'} onOpen={() => explain(totalExplain(rows, which, nameOf, year, spanText))}><Amount value={sum(field)} zero={zero} /></ExplainFigure>
+  );
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
@@ -468,7 +481,7 @@ ${FILTER_CSS}`}</style>
           {/* Nothing read yet: a placeholder, never zeros (11/11/2026 pass, picture 6). */}
           {data ? (
             <BarSummary level={3}>
-              Agreements <strong>{rows.length}</strong> · Calculated Fee <strong><Amount value={sum('calculatedFee')} /></strong> · Billed YTD <strong><Amount value={sum('billedYtd')} /></strong>
+              Agreements <strong>{rows.length}</strong> · Calculated Fee <strong>{totalFig('calculated', 'calculatedFee', 'Calculated Fee in all', '0.00')}</strong> · Billed YTD <strong>{totalFig('billed', 'billedYtd', 'Billed YTD in all', '0.00')}</strong>
             </BarSummary>
           ) : loading ? <span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'inline-block', width: 150, height: 12, borderRadius: 6, verticalAlign: 'middle' }} /> : null}
           <BarMore level={4}>
@@ -563,7 +576,7 @@ ${FILTER_CSS}`}</style>
                         ) : <Amount value={r.grossRevenue} />}
                       </td>,
                       calculated: <td style={cellStyle(w('calculated'), { ...num, fontWeight: 600 })} title={calcTitle(r)}>
-                        {r.calculatedFee == null ? dash : <Amount value={r.calculatedFee} />}
+                        {r.calculatedFee == null ? dash : <ExplainFigure label={`Calculated fee of ${name}`} onOpen={() => explain(feeExplain(r, 'calculated', name, year))}><Amount value={r.calculatedFee} /></ExplainFigure>}
                         {(r.feeBasis === 'percent_or_flat' || r.feeBasis === 'greater_of') && TIER[r.feeTier] && <> <Chip tone={TIER[r.feeTier][0]}>{TIER[r.feeTier][1]}</Chip></>}
                       </td>,
                       billed: <td style={cellStyle(w('billed'), num)} title={failed ? r.error : r.feeGlAccount ? `Net credits on GL ${r.feeGlAccount} in ${r.billingEntityCode} - click for the ledger lines` : 'Set a fee GL account to read what was billed'}>
@@ -573,11 +586,11 @@ ${FILTER_CSS}`}</style>
                       </td>,
                       expected: <td style={cellStyle(w('expected'), num)}
                         title={failed ? r.error : r.feeBasis === 'greater_of' && r.expectedTier ? `Through ${formatDate(r.asOf)}: ${months(r.ytdPercentMonths || 0)} at the percent, ${months(r.ytdMinimumMonths || 0)} at the minimum` : r.feeBasis === 'flat' ? `${r.periodsElapsed || 0} billing ${r.periodsElapsed === 1 ? 'date' : 'dates'} so far this year` : r.revenueYtd != null ? `${Number(r.feeRate || 0).toFixed(2)}% of revenue ${formatAmount(r.revenueYtd)}` : undefined}>
-                        {r.expectedYtd == null ? dash : <Amount value={r.expectedYtd} />}
+                        {r.expectedYtd == null ? dash : <ExplainFigure label={`Expected YTD of ${name}`} onOpen={() => explain(feeExplain(r, 'expected', name, year))}><Amount value={r.expectedYtd} /></ExplainFigure>}
                       </td>,
                       difference: <td style={cellStyle(w('difference'), { ...num, color: r.difference != null && r.difference < -0.005 ? 'var(--bad-fg, #dc2626)' : undefined })}
                         title={r.difference != null ? 'Billed less expected' : undefined}>
-                        {r.difference == null ? dash : <Amount value={r.difference} zero="dash" />}
+                        {r.difference == null ? dash : <ExplainFigure label={`Difference of ${name}`} onOpen={() => explain(differenceExplain(r, name, year))} style={{ color: 'inherit' }}><Amount value={r.difference} zero="dash" /></ExplainFigure>}
                       </td>,
                       next: <td style={cellStyle(w('next'))}>{r.nextBilling ? formatDate(r.nextBilling) : dash}</td>,
                       agreement: <td style={cellStyle(w('agreement'), { whiteSpace: 'nowrap' })}>
@@ -606,10 +619,10 @@ ${FILTER_CSS}`}</style>
                           </div>
                         </td>
                       ),
-                      calculated: <td style={num}><Amount value={sum('calculatedFee')} zero="dash" /></td>,
-                      billed: <td style={num}><Amount value={sum('billedYtd')} zero="dash" /></td>,
-                      expected: <td style={num}><Amount value={sum('expectedYtd')} zero="dash" /></td>,
-                      difference: <td style={num}><Amount value={sum('difference')} zero="dash" /></td>,
+                      calculated: <td style={num}>{totalFig('calculated', 'calculatedFee', 'Total calculated fee')}</td>,
+                      billed: <td style={num}>{totalFig('billed', 'billedYtd', 'Total billed YTD')}</td>,
+                      expected: <td style={num}>{totalFig('expected', 'expectedYtd', 'Total expected YTD')}</td>,
+                      difference: <td style={num}>{totalFig('difference', 'difference', 'Total difference')}</td>,
                     })}
                   </tr>
                 </tfoot>
@@ -620,6 +633,7 @@ ${FILTER_CSS}`}</style>
         </div>
       )}
 
+      {explainPanel}
       {dialog === 'add' && <AgreementDialog entities={entities} showHistorical={custom.showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {dialog?.edit && <AgreementDialog agreement={dialog.edit} entities={entities} showHistorical={custom.showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
     </div>

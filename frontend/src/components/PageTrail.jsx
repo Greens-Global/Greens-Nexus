@@ -78,7 +78,7 @@ export function useTrailInfo() {
 /** The name of the tab `key` names in a <ModuleTabs> list, dropdown items included. */
 export function tabLabelOf(tabs, key) {
   for (const t of tabs || []) {
-    if (t.key === key) return t.title || t.label || '';
+    if (t.key === key) return t.title || t.pageLabel || t.label || '';
     const hit = tabLabelOf(t.items, key);
     if (hit) return hit;
   }

@@ -18,6 +18,7 @@ vi.mock('../../../tasks/components', () => ({ DateField: ({ value, onChange, dis
 vi.mock('../EntryDetail', () => ({ default: ({ entryNo }) => <div data-testid="entry">{entryNo}</div> }));
 vi.mock('../drill', () => ({ requestReportDrill: vi.fn() }));
 vi.mock('../../../investor/lib/upload', () => ({ uploadToSupabase: vi.fn(), safeFileName: (s) => s }));
+vi.mock('../LinesPanel', () => ({ default: ({ title, caption, queries, figure }) => <div data-testid="lines-panel">{title}|{caption}|{queries[0].from ?? 'start'}|{queries[0].to}|{queries[0].location}|{figure}</div> }));
 
 import ReconPanel from './ReconPanel';
 import { HOLD_RECORD_MS } from '../../../ui/HoldButton';
@@ -115,5 +116,33 @@ describe('ReconPanel - liability reconciliation (item 09)', () => {
     render(<ReconPanel row={loan} entityName="" onClose={vi.fn()} />);
     expect((await screen.findByLabelText('Statement Ending Balance')).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /Mark Reconciled/ })).toBeNull();
+  });
+});
+
+// 12/10/2026 (Neil: "It's critical we can drill down everything"): the panel's
+// figures open how they are worked out; the Current Balance is every line
+// through the month end, not just the month's lines below it.
+describe('ReconPanel - its figures', () => {
+  it('Current Balance opens the lines from the start through the month end', async () => {
+    render(<ReconPanel row={bank} entityName="Isha Kadakia" onClose={vi.fn()} />);
+    await screen.findByText('IA-1001');
+    fireEvent.click(screen.getByRole('button', { name: /^Current balance/ }));
+    expect((await screen.findByTestId('lines-panel')).textContent).toBe('11336 INK - F&M - 5446|Balance through 09/30/2026|start|2026-09-30|34000|9082.4');
+  });
+
+  it('a loan\'s Current Balance and Difference say how they are kept', async () => {
+    api.getLiabilityRecon.mockResolvedValue(detail());
+    render(<ReconPanel row={{ ...loan, thru: '2026-09-30', stmt: -412000, diff: 12.5, source: 'nexus' }} entityName="Isha Kadakia" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Current balance/ }));
+    expect(screen.getByTestId('cash-explain').textContent).toMatch(/kept on the loan under Financing > Loans/);
+    fireEvent.click(screen.getByRole('button', { name: /^Difference/ }));
+    expect(screen.getByTestId('cash-explain-result').textContent).toBe('$12.50');
+  });
+
+  it('Open in Reports carries the book', async () => {
+    render(<ReconPanel row={{ ...bank, type: 'Investment', key: 'holding:x' }} entityName="Isha Kadakia" onClose={vi.fn()} />);
+    await screen.findByText('IA-1001');
+    fireEvent.click(screen.getByRole('button', { name: /Open in Reports/ }));
+    expect(requestReportDrill).toHaveBeenLastCalledWith(expect.objectContaining({ book: 'accrual' }));
   });
 });

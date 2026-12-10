@@ -89,13 +89,34 @@ describe('CompensationReport - pay and tenure (12/01/2026)', () => {
     for (const name of ['Hire Date', 'Tenure', 'Current Rate', 'Annualized Base', 'Last Pay Change']) expect(within(mainCard()).getByRole('columnheader', { name })).toBeTruthy();
   });
 
-  it('works out Burden % and Change From Prior Year % from the row, as plain figures with no ledger lines', async () => {
+  it('works out Burden % and Change From Prior Year % from the row; each opens how, never ledger lines of its own (12/10)', async () => {
     render(<CompensationReport />);
     const row = (await screen.findByText('Valinda Cranfill')).closest('tr');
     // (58,096.87 - 52,973.06) / 52,973.06 and 58,096.87 against 60,676.84.
     expect(within(row).getByText('9.67%')).toBeTruthy();
     expect(within(row).getByText('-4.25%')).toBeTruthy();
-    expect(within(row).getByText('9.67%').closest('td').querySelector('button')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: /^Burden % for Valinda Cranfill/ }));
+    const ex = await screen.findByTestId('acct-explain');
+    expect(within(ex).getByTestId('acct-explain-result').textContent).toContain('9.67%');
+    expect(within(ex).getByText('Total Benefits')).toBeTruthy();
+    expect(api.getCompensationLines).not.toHaveBeenCalled();
+    // A posted input opens the same ledger lines its amount opens in the table.
+    fireEvent.click(within(ex).getByRole('button', { name: /^Total Payroll Expenses:/ }));
+    await waitFor(() => expect(api.getCompensationLines).toHaveBeenCalled());
+    expect(screen.queryByTestId('acct-explain')).toBeNull();
+  });
+
+  it('the annualized base line opens each person on screen, rate x hours or x 12, from People (12/10)', async () => {
+    render(<CompensationReport />);
+    await screen.findByText('Nia Newhire');
+    fireEvent.click(within(screen.getByTestId('comp-base-line')).getByRole('button', { name: /^Annualized base pay today/ }));
+    const ex = await screen.findByTestId('acct-explain');
+    expect(ex.textContent).toContain('Valinda Cranfill');
+    expect(ex.textContent).toContain('$5,133.33 per month x 12 months');
+    expect(ex.textContent).toContain('$22.00 per hour x 2,080 hours');
+    expect(ex.textContent).toContain('People > Pay & Benefits');
+    // Nishita's row carries no pay, so the explanation names nobody's pay for her.
+    expect(ex.textContent).not.toContain('Nishita Shah');
   });
 
   it('a person working here with a pay rate and nothing on the ledger is a row that says so', async () => {
@@ -258,5 +279,25 @@ describe('CompensationReport - Import Earlier Pay History (12/01/2026)', () => {
     choose(p, 'Name,Amount\nValinda,5');
     await p.findByText('The file has no Employee ID, Effective Date, Pay Type, Rate column. Start from the template.');
     expect(api.importCompensationPayHistory).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('compensationExplain', () => {
+  it('adds up: Burden above gross pay, the change in employer cost, and the annualized base per currency', async () => {
+    const { burdenExplain, yoyExplain, annualBaseExplain, costPerHourExplain } = await import('./compensationExplain');
+    const { addsUp } = await import('./explainModel');
+    const { annualBaseTotals } = await import('./compensationModel');
+    const b = burdenExplain(valinda, 'Valinda Cranfill', '2026', null);
+    expect(addsUp(b.sections[0])).toBe(true);
+    expect(b.result.text).toBe('9.67%');
+    const y = yoyExplain(valinda, 'Valinda Cranfill', '2026', '2025', null);
+    expect(addsUp(y.sections[0])).toBe(true);
+    expect(y.result.text).toBe('-4.25%');
+    const rows = [{ ...valinda, pay: valindaPay }, { name: 'Nia Newhire', email: 'nia@x.com', pay: nia }, { name: 'Ravi', email: 'r@x.com', pay: { ...nia, currency: 'INR', annualBase: 600000 } }];
+    const a = annualBaseExplain(rows, 2080);
+    a.sections.forEach((sec) => expect(addsUp(sec)).toBe(true));
+    expect(a.sections.map((sec) => sec.total.amount)).toEqual(annualBaseTotals(rows).map((t) => t.amount));
+    const withHours = { ...valinda, regMin: 60 * 100, overtimeMin: 0, hoursIn: true, hourMonths: 12, rangeMonths: 12, rangeFrom: '2026-01' };
+    expect(costPerHourExplain(withHours, 'Valinda Cranfill', '2026', null).result.text).toBe('580.97');
   });
 });

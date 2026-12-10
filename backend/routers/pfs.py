@@ -1190,6 +1190,25 @@ def _figure(spec: dict, books: dict[str, dict[str, dict]]) -> tuple[float, str, 
     return _r2(spec.get("value")), "manual", []
 
 
+def _parts(spec: dict, books: dict[str, dict[str, dict]]) -> list[dict]:
+    """The accounts behind a ledger figure, each with its title and balance as
+    of the date (Neil, 12/10/2026: "It's critical we can drill down everything
+    and see how these numbers are calculated"): what _figure adds up, one row
+    an account, `found` False for one with no balance there (it adds 0). The
+    screen opens each account's ledger lines through the Accounting routes and
+    their own checks - nothing here reads the ledger a second way. [] for a
+    figure kept by hand."""
+    if spec.get("source") != "ledger":
+        return []
+    entity_books = books.get(spec.get("entity") or "", {})
+    out = []
+    for code in spec.get("accounts") or []:
+        a = entity_books.get(code)
+        out.append({"code": code, "title": (a or {}).get("title") or "", "section": (a or {}).get("section") or "",
+                    "amount": a["amount"] if a else 0.0, "found": a is not None})
+    return out
+
+
 def _spec_of(line: dict) -> dict:
     return {"source": line["source"], "entity": line["ledgerEntity"], "accounts": line["ledgerAccounts"], "value": line["manualValue"]}
 
@@ -1268,6 +1287,9 @@ def _schedule_block(schedule: str, line: dict, pnl: dict, year: str) -> dict:
     accounts = lambda key: [a for a in (sections.get(key) or {}).get("accounts") or [] if a.get("account_no")]  # noqa: E731
     income = _r2(sum(_r2(a.get("amount")) for a in accounts("revenue")) + sum(_r2(a.get("amount")) for a in accounts("other_income")))
     cogs = _r2(sum(_r2(a.get("amount")) for a in accounts("cogs")))
+    # 12/10/2026 (drill-down): the accounts income and cost of sales add up.
+    listed = lambda keys: [{"code": a["account_no"], "title": a.get("title") or "", "amount": _r2(a.get("amount"))}  # noqa: E731
+                           for k in keys for a in accounts(k)]
     by_line: dict[str, dict] = {}
     for a in accounts("expense") + accounts("other_expense"):
         key = irs_line(schedule, a.get("title") or "")
@@ -1281,6 +1303,7 @@ def _schedule_block(schedule: str, line: dict, pnl: dict, year: str) -> dict:
     pct = line["ownershipPct"]
     return {"lineId": line["id"], "label": line["label"], "entity": _schedule_entity(line), "year": year, "ownershipPct": pct,
             "income": income, "cogs": cogs, "expenses": expenses, "lines": expense_lines, "net": net, "netAtShare": _r2(net * pct / 100),
+            "incomeAccounts": listed(("revenue", "other_income")), "cogsAccounts": listed(("cogs",)),
             "address": (line["details"] or {}).get("address", "")}
 
 
@@ -1380,7 +1403,9 @@ def _condition(assets: list[dict], liabilities: list[dict], real_estate: list[di
                 amount = _r2(sum(r["valueAdjusted"] if real_key == "real_estate" else r["loanAdjusted"] for r in rows))
             else:
                 amount = _r2(sum(r["adjusted"] for r in rows))
-            out.append({"key": key, "label": label, "ownership": _ownership(rows), "count": len(rows), "amount": amount})
+            # lineIds (12/10/2026, drill-down): the statement rows the line adds up.
+            out.append({"key": key, "label": label, "ownership": _ownership(rows), "count": len(rows), "amount": amount,
+                        "lineIds": [r["id"] for r in rows]})
         return out
 
     a = lines(CONDITION_ASSETS, "real_estate")
@@ -1398,7 +1423,10 @@ def _condition(assets: list[dict], liabilities: list[dict], real_estate: list[di
     return {
         "assets": a, "liabilities": liab,
         "totals": {"assets": _r2(sum(x["amount"] for x in a)), "liabilities": _r2(sum(x["amount"] for x in liab))},
-        "contingent": [{"label": r["label"], "institution": r["institution"], "ownershipPct": r["ownershipPct"], "amount": r["adjusted"], "notes": r["notes"]}
+        "contingent": [{"label": r["label"], "institution": r["institution"], "ownershipPct": r["ownershipPct"], "amount": r["adjusted"], "notes": r["notes"],
+                        # 12/10/2026 (drill-down): how the amount is made.
+                        "id": r["id"], "balance": r["balance"], "source": r["source"], "asOf": r["asOf"], "entity": r["entity"],
+                        "parts": r["parts"], "updatedAt": r["updatedAt"]}
                        for r in contingent],
         "contingentAnswer": {"answer": asked.get("answer", ""), "note": asked.get("note", "")} if asked else None,
         "income": {"year": schedules_.get("year", ""), "lines": income, "total": _r2(sum(x["amount"] for x in income))} if income else None,
@@ -1471,7 +1499,11 @@ def compute(profile: dict, lines: list[dict], as_of: str, books: dict[str, dict[
                 "ownershipPct": pct, "balance": balance, "adjusted": _r2(balance * pct / 100), "source": source,
                 "asOf": as_of if source == "ledger" else (line["manualAsOf"] or ""), "notes": line["notes"], "details": line["details"],
                 "shareFrom": line["shareFrom"], "affiliatedShare": line["affiliatedShare"], "storedOwnershipPct": line["storedOwnershipPct"],
-                "shareMissing": line["shareMissing"], "institutionMissing": line["section"] != "real_estate" and not (institution or "").strip()}
+                "shareMissing": line["shareMissing"], "institutionMissing": line["section"] != "real_estate" and not (institution or "").strip(),
+                # 12/10/2026 (drill-down): the entity and accounts the balance
+                # adds up, and when a line kept by hand was last saved.
+                "entity": (spec.get("entity") or "") if source == "ledger" else "", "parts": _parts(spec, books),
+                "updatedAt": line.get("updatedAt") or ""}
 
     def group(section: str, categories: list) -> list[dict]:
         out = []
@@ -1498,7 +1530,7 @@ def compute(profile: dict, lines: list[dict], as_of: str, books: dict[str, dict[
             value = row(l, _spec_of(l), " (value)")
             loan = row(l, _loan_spec(l), " (loan)")
             rows.append({**value, "value": value["balance"], "valueAdjusted": value["adjusted"], "loan": loan["balance"],
-                         "loanAdjusted": loan["adjusted"], "loanSource": loan["source"],
+                         "loanAdjusted": loan["adjusted"], "loanSource": loan["source"], "loanEntity": loan["entity"], "loanParts": loan["parts"],
                          "equity": _r2(value["adjusted"] - loan["adjusted"])})
         if rows:
             real_estate.append({"key": key, "label": label, "rows": rows,

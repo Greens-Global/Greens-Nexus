@@ -1134,7 +1134,7 @@ describe('Loans redesign (Neil, 12/02/2026)', () => {
     expect(groups.map((g) => g.querySelector('.loan-group-toggle').textContent)).toEqual(['F&M Bank', 'Chase', 'Greens Global, Inc.', 'Golden 1 Credit Union']);
     expect(within(groups[0]).getByText('1,252,000.00')).toBeTruthy();
     expect(screen.queryByText(/Page 1 of/)).toBeNull();
-    const fold = within(groups[1]).getByRole('button', { name: /Chase/ });
+    const fold = within(groups[1]).getByRole('button', { name: /^Chase/ });
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(fold);
     expect(fold.getAttribute('aria-expanded')).toBe('false');

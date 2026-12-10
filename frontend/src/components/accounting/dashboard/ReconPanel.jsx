@@ -11,6 +11,8 @@ import { requestReportDrill } from '../drill';
 import { BAD, Chip, OK, input, num } from './Bits';
 import { useDash } from './DashContext';
 import { loanIdOf } from './liabilityRecon';
+import { ExplainFigure, useExplain } from './CashExplain';
+import { reconBookExplain, reconBookOpen, reconDiffExplain, reconStmtExplain } from './closeExplanations';
 import { dialog } from '../../../ui/dialog';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
 
@@ -51,7 +53,7 @@ const factGrid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minma
 function Fact({ label, children, color }) {
   return (
     <div>
-      <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{label}</div>
       <div style={{ fontSize: 15, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color }}>{children}</div>
     </div>
   );
@@ -95,7 +97,13 @@ export default function ReconPanel({ row, entityName, fullLink, onNavigate, canE
     // eslint-disable-next-line react-hooks/exhaustive-deps -- close reads dirty / onClose, listed here
   }, [entry, dirty, onClose]);
 
-  const openReports = () => requestReportDrill({ account: row.gl, accountName: row.name, from: mStart(period), to: mEnd(period), entity: row.entityCode || '' });
+  const openReports = () => requestReportDrill({ account: row.gl, accountName: row.name, from: mStart(period), to: mEnd(period), entity: row.entityCode || '', book: book === 'all' ? 'both' : (book || 'accrual') });
+  // Every figure opens how it is worked out (Neil, 12/10/2026): the Current
+  // Balance is every line through the month end, not just the month's below.
+  const [explain, explainPanel] = useExplain();
+  const bookLines = reconBookOpen({ period, scopeEntities: [] }, row);
+  const openBook = () => explain(bookLines?.kind === 'lines' ? bookLines : (c) => reconBookExplain(c, row));
+  const showDiff = Math.abs(row.diff) >= 0.005;
   const caption = [entityName, row.gl ? `GL ${row.gl}` : '', monthLong(period)].filter(Boolean).join(' · ');
   return (
     <>
@@ -110,9 +118,9 @@ export default function ReconPanel({ row, entityName, fullLink, onNavigate, canE
         <PanelSection title="Status" caption={sourceText(row)}>
           <div style={factGrid}>
             <Fact label="Last Reconciled">{row.thru ? fmtMDY(row.thru) : row.key?.startsWith('gl:') && row.source !== 'intacct' && !row.mark ? 'No Intacct record' : 'Never'}</Fact>
-            <Fact label="Reconciled Balance">{row.thru ? m(row.stmt, { cents: true }) : '-'}</Fact>
-            <Fact label="Current Balance">{m(row.book, { cents: true })}</Fact>
-            <Fact label="Difference" color={Math.abs(row.diff) >= 0.005 ? BAD : undefined}>{Math.abs(row.diff) >= 0.005 ? m(row.diff, { cents: true }) : '-'}</Fact>
+            <Fact label="Reconciled Balance">{row.thru ? <ExplainFigure label="Reconciled balance" onOpen={() => explain((c) => reconStmtExplain(c, row))}>{m(row.stmt, { cents: true })}</ExplainFigure> : '-'}</Fact>
+            <Fact label="Current Balance"><ExplainFigure label="Current balance" onOpen={openBook}>{m(row.book, { cents: true })}</ExplainFigure></Fact>
+            <Fact label="Difference" color={showDiff ? BAD : undefined}>{showDiff ? <ExplainFigure label="Difference" onOpen={() => explain((c) => reconDiffExplain(c, row))}>{m(row.diff, { cents: true })}</ExplainFigure> : '-'}</Fact>
           </div>
         </PanelSection>
         {loanId ? <LiabilityRecon loanId={loanId} period={period} canEdit={canEdit} canManage={canManage} onDirty={setDirty} onSaved={onSaved} /> : null}
@@ -120,6 +128,7 @@ export default function ReconPanel({ row, entityName, fullLink, onNavigate, canE
           : <PanelSection title="Ledger Lines" caption="This account has no GL account, so there are no ledger lines to show."><span /></PanelSection>}
       </SidePanel>
       {entry && <EntryDetail key={entry.id} entryId={entry.id} entryNo={entry.no} onClose={() => setEntry(null)} panel />}
+      {explainPanel}
     </>
   );
 }
