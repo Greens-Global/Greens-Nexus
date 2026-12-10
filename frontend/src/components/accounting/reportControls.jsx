@@ -8,6 +8,7 @@ import { formatDate, formatTime } from '../../lib/datetime';
 import { EMPTY_DIMS, JOURNAL_KINDS, NUM_OPS, POPOVER_DIMS, PRESETS, countDims, isHistorical, isHistoricalEntity, iso, presetRange, stepAsOf, stepRange } from './reportModel';
 import { DateField } from '../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
+import { useIsMobile } from '../../lib/useIsMobile';
 
 // The Reports toolbar's controls (Neil and Charmi, Sep 25): everything is a
 // dropdown on ONE slim row, so the statement starts high on the page - no
@@ -300,7 +301,7 @@ export function EntitiesPicker({ entities, value, onChange, limited = false, sho
 //   showHistorical, align ('left' | 'right'), disabled, ariaLabel (default "Entity"),
 //   active          light the button (default: a value that is not extra[0])
 //   style           merged over the button style (e.g. a width inside a table cell)
-export function EntityPicker({ entities, value = '', onChange, extra = [], groups = null, noneLabel = '', placeholder = 'Pick an Entity', showHistorical = false, align = 'left', disabled = false, ariaLabel = 'Entity', active, style = null }) {
+export function EntityPicker({ entities, value = '', onChange, extra = [], groups = null, noneLabel = '', placeholder = 'Pick an Entity', showHistorical = false, align = 'left', disabled = false, ariaLabel = 'Entity', active, style = null, base = '' }) {
   const [open, setOpen, ref] = usePopover();
   const options = useMemo(() => {
     const keep = value ? [value] : [];
@@ -325,7 +326,7 @@ export function EntityPicker({ entities, value = '', onChange, extra = [], group
       <button type="button" style={{ ...button(lit), ...(disabled ? { opacity: 0.6, cursor: 'default' } : {}), ...(style || {}) }} disabled={disabled}
         onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} title={label}>
         <Building2 size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
-        {inBar ? <PickText text={label} base={extra[0]?.name || noneLabel || placeholder} />
+        {inBar ? <PickText text={label} base={base || extra[0]?.name || noneLabel || placeholder} />
           : <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, textAlign: 'left' }}>{label}</span>}
         <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
       </button>
@@ -643,6 +644,22 @@ export function PeriodStepper({ config, period, onChange }) {
         </>
       )}
       <button type="button" style={{ ...arrow, flexShrink: 0 }} onClick={() => step(1)} aria-label="Next period" title="Next period"><ChevronRight size={14} /></button>
+    </div>
+  );
+}
+
+/**
+ * A year or a month stepped one at a time ("< 2026 >", "< Nov 2026 >"),
+ * drawn like the period stepper above: boxed arrows and the value in a box
+ * of its own (step 2 of the 12/06/2026 plan - each form of the period
+ * picker is drawn one way). `noun`: "year", "month".
+ */
+export function ValueStepper({ value, noun, onPrev, onNext, nextDisabled = false, minWidth = 56 }) {
+  return (
+    <div role="group" aria-label={noun[0].toUpperCase() + noun.slice(1)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+      <button type="button" style={arrow} onClick={onPrev} aria-label={`Previous ${noun}`} title={`Previous ${noun}`}><ChevronLeft size={14} /></button>
+      <strong style={{ ...control, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth, fontWeight: 600, whiteSpace: 'nowrap' }}>{value}</strong>
+      <button type="button" style={{ ...arrow, ...(nextDisabled ? { opacity: 0.45, cursor: 'default' } : null) }} onClick={onNext} disabled={nextDisabled} aria-label={`Next ${noun}`} title={`Next ${noun}`}><ChevronRight size={14} /></button>
     </div>
   );
 }
@@ -1112,7 +1129,11 @@ const boxWidth = (k, short) => { const w = k.getBoundingClientRect().width; retu
 function barNeed(el, short = false) {
   const widths = barBoxes(el).map((k) => boxWidth(k, short)).filter((w) => w > 0);
   const cs = getComputedStyle(el);
-  return widths.reduce((s, w) => s + w, 0) + gapOf(el) * Math.max(0, widths.length - 1) + px(cs.paddingLeft) + px(cs.paddingRight);
+  // The right-hand group still stands on the row when everything in it has
+  // moved into More, and so still costs a gap (12/10/2026: uncounted, a
+  // summary was shortened 8 px too little and the row folded its words).
+  const emptyEnds = [...el.children].filter((k) => k.classList.contains('acct-bar-end') && !barBoxes(k).length).length;
+  return widths.reduce((s, w) => s + w, 0) + gapOf(el) * (Math.max(0, widths.length - 1) + emptyEnds) + px(cs.paddingLeft) + px(cs.paddingRight);
 }
 /** How much of the row the controls of one More level take while they are on it (a summary at its shortest). */
 function groupWidth(el, level) {
@@ -1172,7 +1193,15 @@ export function BarSearchSlot() {
 // controls into More first; words fold only when nothing is left to move.
 // Without it a wide row brought every More control back and dropped the
 // words of the rest - a row of bare icons beside a few words.
-export function ControlBar({ children, trailing = null, keepWords = false, className = '', style = null, ...rest }) {
+//
+// Step 2 of the 12/06/2026 plan (Neil: "One Toolbar"): that is now how EVERY
+// Accounting toolbar behaves on a computer - a button never drops to a bare
+// icon while there is something left to move into More. A phone keeps the
+// fold (its row has no room for words). A screen may still pass `keepWords`
+// itself to say otherwise.
+export function ControlBar({ children, trailing = null, keepWords: keepWordsProp, className = '', style = null, ...rest }) {
+  const phone = useIsMobile('(max-width: 640px)');
+  const keepWords = keepWordsProp ?? !phone;
   const ref = useRef(null);
   const moreRef = useRef(null);
   const [level, setLevel] = useState(0);       // BarMore groups up to this level are in the More menu
@@ -1214,11 +1243,18 @@ export function ControlBar({ children, trailing = null, keepWords = false, class
     // and took the words of Sync, Export and the entities - a pick must never
     // trade a control's words for a More control). A narrower row folds its
     // words first (2.), so this never makes it wrap.
+    // The list's own search box (.acct-bar-find) is counted at its narrow
+    // width: it narrows before a control moves into More, so a control comes
+    // back as soon as it fits beside the narrow box.
+    const hasFind = !!el.querySelector('.acct-bar-find');
     const unfoldedNeed = () => {
       const f = el.dataset.fold;
+      const t = el.dataset.find;
       delete el.dataset.fold;
+      if (hasFind) el.dataset.find = 'tight';
       const n = barNeed(el, true);
       if (f) el.dataset.fold = f;
+      if (t) el.dataset.find = t; else delete el.dataset.find;
       return n;
     };
     const folded = keepWords ? unfoldedNeed() : barNeed(el, true);
@@ -1238,7 +1274,12 @@ export function ControlBar({ children, trailing = null, keepWords = false, class
     // keepWords: with every word shown, move the next levels into More first.
     if (keepWords) {
       delete el.dataset.fold;
+      delete el.dataset.find;
       if (!barWraps(el)) return;
+      // A box can give up width where a word cannot: the search box narrows first.
+      if (hasFind) { el.dataset.find = 'tight'; if (!barWraps(el)) return; }
+      // Then a summary shortens with "..." - before any control moves, as on a row that folds.
+      if (shortenSummaries(el)) return;
       if (lvl < top) {
         if (tried.current && tried.current.width === width && tried.current.from > lvl) blocked.current.set(`${tried.current.from}@${width}`, tried.current.need);
         tried.current = null;
@@ -1254,7 +1295,13 @@ export function ControlBar({ children, trailing = null, keepWords = false, class
         return;
       }
     }
-    // 2. Fold the words.
+    // 2. Fold the words - but first the list's own search box narrows
+    // (.acct-bar-find, step 2 of the 12/06 plan: it is a box now, and a box
+    // can give up width where a word cannot).
+    delete el.dataset.fold;
+    delete el.dataset.find;
+    if (!barWraps(el)) return;
+    if (hasFind) { el.dataset.find = 'tight'; if (!barWraps(el)) return; }
     for (const f of FOLDS) {
       if (f === '0' && !el.querySelector('.acct-bar-label-keep')) continue;
       if (f) el.dataset.fold = f; else delete el.dataset.fold;
@@ -1410,32 +1457,20 @@ export function BarSummary({ level = 0, active = 0, children, style = null, ...r
 }
 
 /**
- * A search that is an icon until it is used (10/23 meeting: "there is only
- * one icon ... we can save space in the control bar"): a click opens the box;
- * it closes again when left empty, Escape clears it. `label` names it.
+ * A list's own search: a box that says what it searches ("Search loans").
+ * It was an icon until used (10/23 meeting); step 2 of the 12/06/2026 plan
+ * made it a box, because a bare magnifier beside the ledger search's
+ * magnifier read as the same button twice. Escape clears it. `label` names
+ * it; `placeholder` is what the empty box reads (the label when none).
  */
-export function BarSearch({ value, onChange, label, placeholder = '', width = 240 }) {
-  const [open, setOpen] = useState(false);
-  const input = useRef(null);
-  const bar = useContext(BarContext);
-  const refit = bar?.refit;
-  const shown = open || !!value;
-  useLayoutEffect(() => { refit?.(); }, [shown, refit]);
-  if (!shown) {
-    return (
-      <button type="button" onClick={() => { setOpen(true); requestAnimationFrame(() => input.current?.focus()); }} aria-label={label} title={label}
-        style={{ ...button(false), justifyContent: 'center', width: 30, padding: 0, color: 'var(--text-secondary)' }}>
-        <Search size={14} />
-      </button>
-    );
-  }
+export function BarSearch({ value, onChange, label, placeholder = '', width = 200 }) {
   return (
-    <div style={{ position: 'relative', flex: `0 1 ${width}px`, minWidth: 150 }}>
-      <Search size={14} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-muted)' }} />
-      <input ref={input} type="text" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder} autoFocus={open && !value}
-        onBlur={() => { if (!value) setOpen(false); }} onKeyDown={(e) => { if (e.key === 'Escape') { onChange(''); setOpen(false); } }}
-        style={{ ...control, width: '100%', paddingLeft: 28, paddingRight: value ? 26 : 9 }} />
-      {value && <ClearButton onClick={() => { onChange(''); setOpen(false); }} label={`Clear ${label.toLowerCase()}`} />}
+    <div className="acct-bar-find" style={{ position: 'relative', flex: `0 1 ${width}px`, minWidth: 130 }}>
+      <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-muted)', pointerEvents: 'none' }} />
+      <input type="text" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder || label} title={placeholder || label}
+        onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.stopPropagation(); onChange(''); } }}
+        style={{ ...control, width: '100%', paddingLeft: 28, paddingRight: value ? 26 : 9, textOverflow: 'ellipsis' }} />
+      {value && <ClearButton onClick={() => onChange('')} label={`Clear ${label.toLowerCase()}`} />}
     </div>
   );
 }
@@ -1493,16 +1528,22 @@ export function PickText({ text, base, fold = true }) {
  * a side panel, the filters, the search, the sort, where the table is scrolled
  * - stays as it is, because the rows are swapped in place, never cleared.
  * `what` names the table in the tooltip and, when a screen has several tables,
- * in the button's name ("Sync Runs").
+ * in the button's name ("Refresh Runs").
  */
-export function SyncButton({ onSync, busy = false, syncedAt = null, what = '' }) {
-  const name = what ? `Sync ${what}` : 'Sync';
-  const when = syncedAt ? ` Last synced ${formatTime(syncedAt)}.` : '';
+export function SyncButton({ onSync, busy = false, syncedAt = null, what = '', title = '' }) {
+  // Step 2 of the 12/06/2026 plan: the button reads "Refresh" on every
+  // Accounting screen (the Dashboard's said Refresh, the tables said Sync).
+  // It reads the table again; it does not start an Intacct sync.
+  const name = what ? `Refresh ${what}` : 'Refresh';
+  const when = syncedAt ? ` Last refreshed ${formatTime(syncedAt)}.` : '';
+  // The word stays "Refresh" while it reads (the icon turns): a word that
+  // grew to "Refreshing..." widened the button, pushed it into More on a
+  // tight row and left it there when the word shrank back.
   return (
     <button type="button" style={{ ...button(false), cursor: busy ? 'default' : 'pointer' }} onClick={() => { if (!busy) onSync(); }} aria-busy={busy || undefined}
-      aria-label={name} title={`Read ${what ? `the ${what.toLowerCase()}` : 'this table'} again from the ledger. Nothing else on the screen reloads.${when}`}>
+      aria-label={name} title={busy ? 'Refreshing...' : title || `Read ${what ? `the ${what.toLowerCase()}` : 'this table'} again from the ledger. Nothing else on the screen reloads.${when}`}>
       <RefreshCw size={14} className={busy ? 'spin' : undefined} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
-      <span className="acct-bar-label">{busy ? 'Syncing...' : 'Sync'}</span>
+      <span className="acct-bar-label">Refresh</span>
     </button>
   );
 }

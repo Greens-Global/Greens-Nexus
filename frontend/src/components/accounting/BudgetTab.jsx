@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Download, Save } from 'lucide-react';
+import { Copy, Save } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
 import Amount, { Figure, formatAmount, parseAmountInput } from './Amount';
 import { setInlineDirty } from '../../lib/dialogGuard';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
-import { BarMore, BarSummary, ColumnResizer, ControlBar, EntityPicker, SyncButton, control, entityOptions } from './reportControls';
+import { BarMore, BarSummary, ColumnResizer, ControlBar, EntityPicker, ExportMenu, SyncButton, ValueStepper, control, entityOptions } from './reportControls';
 import { useColumnWidths, useFitHeight } from './tableHooks';
 import { headStyle } from './columnStyles';
 import LinesPanel from './LinesPanel';
@@ -241,14 +241,18 @@ export default function BudgetTab({ canEdit = false }) {
   return (
     <AsyncSection loading={entities === null} skeleton={<SkeletonBlocks count={2} />}>
       <div style={{ display: 'grid', gap: 10 }}>
-        <ControlBar style={{ ...card, padding: '8px 10px' }}>
+        {/* Step 2 of the 12/06 plan: one Export at the far right (it was a CSV button and a bare download icon). */}
+        <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+          <ExportMenu disabled={!rows.length} items={[
+            { key: 'csv', label: 'CSV', hint: 'The grid on screen, plain values', onPick: exportCsv },
+            ...(view === 'grid' ? [{ key: 'intacct', label: 'Intacct Import File', hint: 'A budget file to import in Intacct', onPick: () => setIntacct((v) => (v ? null : { problems: [] })) }] : []),
+          ]} />
+        )}>
           <EntityPicker entities={entities || []} value={location} onChange={(code) => { if (code !== location) unlessDirty(() => setLocation(code)); }} showHistorical={!!prefs.showHistoricalEntities}
-            placeholder={entities?.length ? 'Pick an Entity' : 'No Entities'} disabled={!entities?.length} active={false} />
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-            <button type="button" aria-label="Previous year" onClick={() => unlessDirty(() => setYear((y) => y - 1))} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 5, display: 'inline-flex', color: 'var(--text-muted)' }}><ChevronLeft size={16} /></button>
-            <strong style={{ fontSize: 14, minWidth: 40, textAlign: 'center' }}>{year}</strong>
-            <button type="button" aria-label="Next year" onClick={() => unlessDirty(() => setYear((y) => y + 1))} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 5, display: 'inline-flex', color: 'var(--text-muted)' }}><ChevronRight size={16} /></button>
-          </div>
+            placeholder={entities?.length ? 'Pick an Entity' : 'No Entities'} disabled={!entities?.length} active={false}
+            // The budget's entity is what the screen is about: room for its name (it read "Rajesh & Da...").
+            base="An Entity's Name in Full (00000)" />
+          <ValueStepper value={year} noun="year" onPrev={() => unlessDirty(() => setYear((y) => y - 1))} onNext={() => unlessDirty(() => setYear((y) => y + 1))} />
           <div className="scroll-tabs" style={{ display: 'flex', gap: 4 }}>
             {[['grid', 'Budget'], ['bva', 'Budget vs Actual']].map(([k, label]) => (
               <button key={k} type="button" onClick={() => setView(k)} aria-pressed={view === k}
@@ -264,8 +268,8 @@ export default function BudgetTab({ canEdit = false }) {
           )}
           {/* Item 02, round 3 (UI test 10/24: two lines at 1100): where the
               budget came from shortens with "..." (full text in the
-              tooltip); into More go the two Copy buttons, then the Intacct
-              file and CSV, then that note, then Sync. */}
+              tooltip); into More go the two Copy buttons, then that note,
+              then Refresh. Export is at the far right. */}
           <div className="acct-bar-end">
             {data && (
               <BarSummary level={3} style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -283,15 +287,8 @@ export default function BudgetTab({ canEdit = false }) {
             )}
             <BarMore level={4}>
             {dirty && view === 'grid'
-              ? <button type="button" className="secondary-btn" disabled title="Save your changes first - a Sync would read the saved budget over them" style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }} aria-label="Sync">Sync</button>
+              ? <button type="button" className="secondary-btn" disabled title="Save your changes first - a Refresh would read the saved budget over them" style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }} aria-label="Refresh">Refresh</button>
               : <SyncButton onSync={ts.sync} busy={view === 'bva' ? actualsBusy : state.loading && !!data} syncedAt={ts.syncedAt} />}
-            </BarMore>
-            <BarMore level={2}>
-            <button type="button" className="secondary-btn" disabled={!rows.length} onClick={exportCsv} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> CSV</button>
-            {view === 'grid' && (
-              <button type="button" className="secondary-btn" disabled={!rows.length} aria-expanded={!!intacct} onClick={() => setIntacct((v) => (v ? null : { problems: [] }))} title="Export Intacct Import File"
-                style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> <span className="acct-bar-label">Export Intacct Import File</span></button>
-            )}
             </BarMore>
           </div>
         </ControlBar>

@@ -869,7 +869,9 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             CONTROL, one at a time, least used first - each has its own level:
             1 Saved Reports / Memorize / Customize / Fill the Screen, 2 the Flux
             review filters, 3 Accounts, 4 the report's own extra picker, 5
-            Columns, 6 Filters, 7 Book, 8 Entities, 9 Sync, 10 the one account
+            Columns, 6 Filters, 7 Book, 8 Refresh, 9 Entities (12/10/2026, step 2
+            of the 12/06 plan: on every screen Refresh leaves before Entities -
+            what the figures cover outlasts a button), 10 the one account
             of a bank or card report. Before, three pickers shared a level and
             left the bar together, with room to spare. */}
         {showColumns && (
@@ -897,7 +899,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
 
         {/* Entities, Filters, then Accounts last (Charmi, 10/02). On a very
             narrow row (fix 10/24) they are the third to move into More. */}
-        <BarMore level={8} active={config.entities.length ? 1 : 0}>
+        <BarMore level={9} active={config.entities.length ? 1 : 0}>
         <EntitiesPicker entities={entities} value={config.entities} onChange={(codes) => patch({ entities: codes })} limited={limited} showHistorical={!!prefs.showHistoricalEntities} />
         </BarMore>
         {canUseDims(config) && (
@@ -968,7 +970,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
         )}
 
         <div className="acct-bar-end">
-          <BarMore level={9}>
+          <BarMore level={8}>
           <SyncButton busy={searching ? searchBusy && linesSync > 0 : loading && syncLoad} syncedAt={searching ? linesSyncedAt : ts.syncedAt}
             onSync={() => { if (searching) { setLinesSync((n) => n + 1); setLinesSyncedAt(new Date()); } else ts.sync(); }} />
           </BarMore>

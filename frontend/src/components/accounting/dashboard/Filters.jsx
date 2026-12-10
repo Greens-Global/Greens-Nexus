@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import { CalendarRange, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight } from 'lucide-react';
 import { monthLong, shiftKey } from '../../../accounting/dashboard/model/months';
 import { SCOPE_LABEL } from '../../../accounting/dashboard/model/scope';
 import { useDash } from './DashContext';
 import { card, input, pill } from './Bits';
-import { BarMore, BarSummary, ControlBar, EntityPicker } from '../reportControls';
+import { BarMore, BarSummary, ControlBar, EntityPicker, SyncButton } from '../reportControls';
 import { formatDateTime, formatTime } from '../../../lib/datetime';
 
 // The dashboard's global filter row: scope (consolidation group or one
@@ -103,21 +103,19 @@ const whenShort = (v) => { const d = new Date(v); return Number.isNaN(d.getTime(
 
 /** Refresh (Oct 7, Priyanka): fresh figures from the accounting app, the icon
  *  spins while any dashboard figure loads, then a quiet "Updated 2:41 PM" -
- *  and how fresh the ledger itself is when the accounting app says. */
+ *  and how fresh the ledger itself is when the accounting app says.
+ *  Step 2 of the 12/06/2026 plan: it is the same Refresh button, with its
+ *  word, that every Accounting table has; the freshness line shortens and
+ *  then moves into More before any control does. */
 export function RefreshButton() {
   const { refetchAll, fetching, updatedAt, ledgerSyncedAt } = useDash();
   const synced = ledgerSyncedAt ? whenShort(ledgerSyncedAt) : '';
+  const fresh = `${updatedAt ? `Updated ${formatTime(updatedAt)}` : ''}${updatedAt && synced ? ' · ' : ''}${synced ? `Ledger synced from Intacct ${synced}` : ''}`;
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      {updatedAt || synced ? (
-        <span className="acct-bar-label-2" style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-          {updatedAt ? `Updated ${formatTime(updatedAt)}` : ''}{updatedAt && synced ? ' · ' : ''}{synced ? `Ledger synced from Intacct ${synced}` : ''}
-        </span>
-      ) : null}
-      <button type="button" className="icon-btn" title="Refresh figures" aria-label="Refresh figures" aria-busy={fetching} disabled={fetching} onClick={() => { refetchAll(); }} style={{ padding: 6, cursor: fetching ? 'default' : 'pointer' }}>
-        <RefreshCw size={14} data-spinning={fetching ? 'true' : undefined} style={fetching ? { animation: 'spin 0.9s linear infinite' } : undefined} />
-      </button>
-    </span>
+    <>
+      {fresh ? <BarSummary level={1} style={{ fontSize: 12, color: 'var(--text-muted)' }}>{fresh}</BarSummary> : null}
+      <SyncButton onSync={refetchAll} busy={fetching} what="Figures" title={`Read the dashboard's figures again from the accounting app.${fresh ? ` ${fresh}.` : ''}`} />
+    </>
   );
 }
 
@@ -131,17 +129,18 @@ export function Toolbar({ right, hidePeriod }) {
   return (
     // 10/23 meeting, item 02: the shared one-line control bar (reportControls).
     // Round 3 (UI test 10/24: still two rows at 1366): the partner note
-    // shortens with "..." first; then the tab's own controls, then the book,
-    // move into the More menu.
+    // shortens with "..." first; then the freshness line, the tab's own
+    // controls, then the book, move into the More menu.
     <ControlBar style={{ ...card, padding: '8px 10px' }}>
-      <ScopeSelect />
+      {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities, then the book where it already was. */}
       {!hidePeriod ? <MonthStepper /> : null}
-      <BarMore level={2} active={book !== 'accrual' ? 1 : 0}>
+      <ScopeSelect />
+      <BarMore level={3} active={book !== 'accrual' ? 1 : 0}>
         <BookPills />
       </BarMore>
       {partners ? <BarSummary style={{ fontSize: 12, color: 'var(--text-muted)' }}>Partner entity · {partners}</BarSummary> : null}
       <div className="acct-bar-end">
-        {right ? <BarMore level={1}>{right}</BarMore> : null}
+        {right ? <BarMore level={2}>{right}</BarMore> : null}
         <RefreshButton />
       </div>
     </ControlBar>

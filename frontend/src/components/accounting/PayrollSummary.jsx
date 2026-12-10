@@ -223,14 +223,24 @@ export default function PayrollSummary() {
   );
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!table} items={[
+            { key: 'excel', label: 'Excel', hint: 'The summary as on screen', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ]} />
+      )}>
         <PeriodStepper config={config} period="range" onChange={patch} />
         {/* Item 02, round 3 (UI test 10/24: two lines at 1100): into More go
-            the layout, then the employees, Entities, Sync, then Export. */}
-        <BarMore level={3} active={config.entities.length ? 1 : 0}>
+            the layout, Customize, the employees, Refresh, then Entities (step 2
+            of the 12/06 plan: Refresh leaves before Entities, and each control
+            leaves by itself - Customize and the employees left together and
+            took the employees off a row that had room for them). Export sits at
+            the far right. */}
+        <BarMore level={5} active={config.entities.length ? 1 : 0}>
         <EntitiesPicker entities={entities} value={config.entities} onChange={(codes) => patch({ entities: codes })} limited={limited} showHistorical={!!prefs.showHistoricalEntities} />
         </BarMore>
-        <BarMore level={2} active={picked.length ? 1 : 0}>
+        <BarMore level={3} active={picked.length ? 1 : 0}>
         <EmployeePicker employees={full?.employees || []} value={picked} onChange={setPicked} />
         </BarMore>
         <BarMore level={2} active={showPrior ? 1 : 0}>
@@ -248,13 +258,6 @@ export default function PayrollSummary() {
         <div className="acct-bar-end">
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={loading && !!res.data} syncedAt={ts.syncedAt} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!table} items={[
-            { key: 'excel', label: 'Excel', hint: 'The summary as on screen', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-          ]} />
           </BarMore>
         </div>
       </ControlBar>

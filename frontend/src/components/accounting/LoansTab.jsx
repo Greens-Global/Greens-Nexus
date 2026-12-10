@@ -780,36 +780,41 @@ export default function LoansTab({ canEdit = false }) {
       {/* 12/02/2026 (Neil, plan https://claude.ai/artifact/7CTQ5HBXXc8YfPwGZFenUZ): the period, the
           search, the view and Group By on the first line; Export, Customize, Sync and + New at its end;
           every filter on the second; the summary sentence under them. */}
-      <ControlBar style={{ padding: '2px 0 4px' }}>
-        {view !== 'loans' && <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />}
-        <PeriodStepper config={period} period="range" onChange={onPeriod} />
-        {view === 'loans' && <>
-        <BarSearch value={text} onChange={setText} label="Search loans" placeholder="Search loans" width={220} />
-        <TableViewBar view={tv} />
-        <button type="button" aria-label="Column Filters" aria-pressed={showBoxes || boxes.filtering} onClick={() => setShowBoxes((v) => !v)}
-          title="A box under each heading to filter that column"
-          style={{ ...control, width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: showBoxes || boxes.filtering ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)' }}>
-          <ListFilter size={14} style={{ flexShrink: 0, color: showBoxes || boxes.filtering ? 'inherit' : 'var(--text-muted)' }} /> <span className="acct-bar-label">Column Filters</span>
-        </button>
-        <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value); setFolded(new Set()); }} aria-label="Group By"
-          style={{ ...control, ...fitSelect(GROUPS.find(([k]) => k === groupBy)?.[1], { base: widest(GROUPS.map(([, l]) => l)) }), color: groupBy === 'none' ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
-          {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-        <div className="acct-bar-end">
-          <BarMore level={4}>
-          <SyncButton onSync={ts.sync} busy={loading && !!review} syncedAt={ts.syncedAt} />
-          </BarMore>
-          <BarMore level={1}>
-          <CustomizeButton {...custom} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!rows.length} items={[
+      <ControlBar style={{ padding: '2px 0 4px' }} trailing={view === 'loans' ? (
+        <ExportMenu disabled={!rows.length} items={[
             { key: 'excel', label: 'Excel', hint: 'The loans shown, totals in bold', onPick: () => exportAs('excel'), busy: busy === 'excel' },
             { key: 'csv', label: 'CSV', hint: 'Plain values, one row per loan', onPick: () => exportAs('csv'), busy: busy === 'csv' },
             { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
             { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, the loans attached', Icon: Mail, onPick: () => setSending('email') },
             { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
           ]} />
+      ) : null}>
+        {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities. */}
+        <PeriodStepper config={period} period="range" onChange={onPeriod} />
+        {view !== 'loans' && <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />}
+        {view === 'loans' && <>
+        <BarSearch value={text} onChange={setText} label="Search loans" placeholder="Search loans" width={220} />
+        <TableViewBar view={tv} />
+        {/* Step 2 of the 12/06 plan: every button keeps its word, so on a tight row Group By, then Column Filters, move into More. */}
+        <BarMore level={3} active={showBoxes || boxes.filtering ? 1 : 0}>
+        <button type="button" aria-label="Column Filters" aria-pressed={showBoxes || boxes.filtering} onClick={() => setShowBoxes((v) => !v)}
+          title="A box under each heading to filter that column"
+          style={{ ...control, width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: showBoxes || boxes.filtering ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)' }}>
+          <ListFilter size={14} style={{ flexShrink: 0, color: showBoxes || boxes.filtering ? 'inherit' : 'var(--text-muted)' }} /> <span className="acct-bar-label">Column Filters</span>
+        </button>
+        </BarMore>
+        <BarMore level={2} active={groupBy !== 'none' ? 1 : 0}>
+        <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value); setFolded(new Set()); }} aria-label="Group By"
+          style={{ ...control, ...fitSelect(GROUPS.find(([k]) => k === groupBy)?.[1], { base: widest(GROUPS.map(([, l]) => l)) }), color: groupBy === 'none' ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
+          {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        </BarMore>
+        <div className="acct-bar-end">
+          <BarMore level={4}>
+          <SyncButton onSync={ts.sync} busy={loading && !!review} syncedAt={ts.syncedAt} />
+          </BarMore>
+          <BarMore level={1}>
+          <CustomizeButton {...custom} />
           </BarMore>
           {canEdit && !unavailable && (
             <NewButton menuLabel="New Loan" onPick={(k) => setDialog(k)} items={[

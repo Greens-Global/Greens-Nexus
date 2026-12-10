@@ -71,20 +71,19 @@ function RecordsTable({ tableKey, title, about, columns, rows, loading, error, n
       {/* Item 02, round 3: the search is an icon until used, as on every
           Accounting list; on a short row the count shortens, then Show
           Inactive and Columns, Sync, then Export move into More. */}
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!shown.length} items={[
+            { key: 'excel', label: 'Excel', hint: 'The rows on screen, as filtered', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ]} />
+      )}>
         <BarSearch value={q} onChange={setQ} label={`Search ${title}`} placeholder={about} width={300} />
         {extra && <BarMore level={1}>{extra}</BarMore>}
         <TableViewBar view={view} />
         {rows && <BarSummary>{`${shown.length.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')}`}</BarSummary>}
         <div className="acct-bar-end">
           {sync && <BarMore level={4}><SyncButton onSync={sync.sync} busy={syncing} syncedAt={sync.syncedAt} /></BarMore>}
-          <BarMore level={5}>
-          <ExportMenu disabled={!shown.length} items={[
-            { key: 'excel', label: 'Excel', hint: 'The rows on screen, as filtered', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-          ]} />
-          </BarMore>
         </div>
       </ControlBar>
       {note && <div role="note" style={{ fontSize: 13, color: 'var(--text-secondary)', padding: '0 4px' }}>{note}</div>}

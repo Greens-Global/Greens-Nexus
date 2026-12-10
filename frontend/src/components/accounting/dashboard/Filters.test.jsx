@@ -41,10 +41,13 @@ beforeEach(() => {
 });
 
 describe('Dashboard Refresh', () => {
-  it('sends fresh=1, spins and disables while loading, then shows Updated <time>', async () => {
+  // Step 2 of the 12/06/2026 plan: the Dashboard's Refresh is the shared button
+  // with its word ("Refresh"), busy while it loads rather than an unlabeled icon.
+  it('sends fresh=1, spins and waits while loading, then shows Updated <time>', async () => {
     wrap(<RefreshButton />);
-    const btn = screen.getByRole('button', { name: 'Refresh figures' });
-    await waitFor(() => expect(btn.disabled).toBe(false));
+    const btn = screen.getByRole('button', { name: 'Refresh Figures' });
+    expect(btn.textContent).toContain('Refresh');
+    await waitFor(() => expect(btn.getAttribute('aria-busy')).toBeNull());
     // Normal loads never ask for fresh figures.
     expect(api.getAccountingDashTables.mock.calls.every((c) => !c[1])).toBe(true);
     expect(api.getAccountingDashLedger.mock.calls.every((c) => !c[4])).toBe(true);
@@ -53,8 +56,12 @@ describe('Dashboard Refresh', () => {
     let release;
     state.hold = new Promise((r) => { release = () => r({ closeTasks: [{ id: 1 }], views: [{ id: 'principal' }] }); });
     fireEvent.click(btn);
-    await waitFor(() => expect(btn.disabled).toBe(true));
-    expect(btn.querySelector('svg')?.getAttribute('data-spinning')).toBe('true');
+    await waitFor(() => expect(btn.getAttribute('aria-busy')).toBe('true'));
+    expect(btn.querySelector('svg')?.classList.contains('spin')).toBe(true);
+    // A second press while it loads asks for nothing more.
+    const asked = api.getAccountingDashTables.mock.calls.length;
+    fireEvent.click(btn);
+    expect(api.getAccountingDashTables.mock.calls.length).toBe(asked);
     const tablesCall = api.getAccountingDashTables.mock.calls.at(-1);
     expect(tablesCall[1]).toBe(true);
     expect(api.getAccountingDashLedger.mock.calls.at(-1)[4]).toBe(true);
@@ -63,8 +70,8 @@ describe('Dashboard Refresh', () => {
     state.hold = null;
     await act(async () => { release(); });
     await waitFor(() => expect(screen.getByText(/^Updated \d{1,2}:\d{2} (AM|PM)$/)).toBeTruthy());
-    expect(btn.disabled).toBe(false);
-    expect(btn.querySelector('svg')?.getAttribute('data-spinning')).toBeNull();
+    expect(btn.getAttribute('aria-busy')).toBeNull();
+    expect(btn.querySelector('svg')?.classList.contains('spin')).toBe(false);
   });
 
   it('says when the ledger was last synced from Intacct, if the accounting app reports it', async () => {

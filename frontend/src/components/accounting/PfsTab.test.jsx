@@ -190,19 +190,19 @@ describe('PfsTab', () => {
   });
 
   // Accounting call 10/23, item 13 (fix 10/24): the statement's own Sync.
-  it('Sync reads the open statement again, fresh, keeping the figures on screen until the new ones arrive', async () => {
+  it('Refresh reads the open statement again, fresh, keeping the figures on screen until the new ones arrive', async () => {
     render(<PfsTab canEdit />);
     await loaded();
     let release;
     api.getPfsStatement.mockImplementationOnce(() => new Promise((r) => { release = () => r({ ...statement, totals: { ...statement.totals, netWorth: 712345 } }); }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sync Statement' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Statement' }));
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     expect(api.getPfsStatement).toHaveBeenCalledTimes(2);
     // No skeleton: the first page stays while it reads.
     expect(screen.getByRole('region', { name: 'Statement of Financial Condition' })).toBeTruthy();
     expect(screen.queryByLabelText('Loading the statement')).toBeNull();
     release();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Sync Statement' }).getAttribute('aria-busy')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh Statement' }).getAttribute('aria-busy')).toBeNull());
     // Only the open file was read again - not the guarantor list or the categories.
     expect(api.getPfsProfiles).toHaveBeenCalledTimes(1);
     expect(api.getPfsMeta).toHaveBeenCalledTimes(1);

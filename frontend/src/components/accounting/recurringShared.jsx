@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ChevronLeft, ChevronRight, Settings, X } from 'lucide-react';
+import { AlertTriangle, Settings, X } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate, formatDateTime } from '../../lib/datetime';
-import { control, fitSelect, widest } from './reportControls';
+import { ValueStepper, control, fitSelect, widest } from './reportControls';
 import { EgnyteField } from './LoanDialogs';
 import { WarnMark } from './warnMark';
 
@@ -42,9 +42,8 @@ const arrow = { border: 'none', background: 'none', padding: 5, cursor: 'pointer
 export function PeriodPicker({ year, onYear, period, onPeriod, custom, onCustom }) {
   return (
     <div role="group" aria-label="Period" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-      <button type="button" style={arrow} aria-label="Previous year" onClick={() => onYear(year - 1)}><ChevronLeft size={16} /></button>
-      <strong style={{ fontSize: 14, minWidth: 40, textAlign: 'center' }}>{year}</strong>
-      <button type="button" style={arrow} aria-label="Next year" disabled={year >= new Date().getFullYear() + 1} onClick={() => onYear(year + 1)}><ChevronRight size={16} /></button>
+      {/* Step 2 of the 12/06 plan: the year steps the way every period does - boxed arrows, the year in its own box. */}
+      <ValueStepper value={year} noun="year" onPrev={() => onYear(year - 1)} onNext={() => onYear(year + 1)} nextDisabled={year >= new Date().getFullYear() + 1} />
       {/* 10/27 call, item 09: one width whatever is picked (the longest choice), so a period never moves the bar's buttons. */}
       <select value={period} onChange={(e) => onPeriod(e.target.value)} aria-label="Months" style={{ ...control, ...fitSelect(PERIODS.find((p) => p.key === period)?.label, { base: widest(PERIODS.map((p) => p.label)) }) }}>
         {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
@@ -156,7 +155,7 @@ export function useStaleRecheck(onDone) {
 /** The screen's one line while a re-check runs (and if it takes too long). */
 export function RecheckStatus({ recheck }) {
   if (recheck?.status === 'running') return <span role="status" style={{ color: 'var(--text-muted)' }}>Re-checking Possibly Ended...</span>;
-  if (recheck?.status === 'slow') return <span role="status" style={{ color: 'var(--warn-fg)' }}><WarnMark />The Possibly Ended check is taking longer than usual; Sync later to see its flags.</span>;
+  if (recheck?.status === 'slow') return <span role="status" style={{ color: 'var(--warn-fg)' }}><WarnMark />The Possibly Ended check is taking longer than usual; Refresh later to see its flags.</span>;
   return null;
 }
 

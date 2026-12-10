@@ -89,7 +89,7 @@ describe('LeasingTab', () => {
   it('lists who is behind, with a letter ready to send from their own email', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: /Outstanding/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Outstanding/ }));
     const row = screen.getByText('Overstie Management').closest('tr');
     expect(within(row).getByText('2 - Feb, Apr')).toBeTruthy();
     expect(within(row).getByText('Sahil Desai · 949-400-2788')).toBeTruthy();
@@ -148,7 +148,7 @@ describe('LeasingTab', () => {
   it('puts a new tenant in a space without overwriting the old one', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: 'Payers' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Payers' }));
     fireEvent.click(screen.getByRole('button', { name: 'New tenant at 910 SECR - Ste 100, San Clemente' }));
     const dialog = screen.getByRole('dialog', { name: 'New tenant in this space' });
     // The space comes along; the tenant does not.
@@ -219,20 +219,20 @@ describe('LeasingTab - the 10/04 feedback', () => {
   it('Outstanding and Payers have their own views (10/23, item 01)', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: /Outstanding/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Outstanding/ }));
     await screen.findByText(/Total Outstanding - 1 tenant/);
     fireEvent.click(screen.getByRole('button', { name: 'Filter Payer by value' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Payer values' })).getByRole('checkbox', { name: /Overstie Management/ }));
     expect(screen.getByText('Nobody behind passes the filters.')).toBeTruthy();
     // Payers: its own view - the Outstanding filter is not on it.
-    fireEvent.click(screen.getByRole('button', { name: /^Payers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Payers/ }));
     expect(await screen.findByText('47385 RCR, Temecula')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Landlord - column menu/ }));
     fireEvent.click(within(await screen.findByRole('menu', { name: 'Landlord column' })).getByRole('menuitem', { name: /Hide Column/ }));
     expect(screen.queryByRole('columnheader', { name: 'Landlord' })).toBeNull();
     // Back on the Income Roll, its view is untouched.
-    fireEvent.click(screen.getByRole('button', { name: /^Income Roll/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Income Roll/ }));
     expect(await screen.findByText(/Received - 2 sources/)).toBeTruthy();
   });
 
@@ -277,9 +277,8 @@ describe('LeasingTab - the 10/04 feedback', () => {
     // Off again: the text filter still finds the ended lease, marked.
     fireEvent.click(screen.getByLabelText(/Show Inactive Leases/));
     await waitFor(() => expect(screen.queryByText('Suite 300, Escondido')).toBeNull());
-    // The search is an icon until it is used (10/23 meeting, item 02).
-    expect(screen.queryByRole('textbox', { name: 'Filter by property, payer or account' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter by property, payer or account' }));
+    // The search is a box that says what it finds (step 2 of the 12/06/2026 plan).
+    expect(screen.getByRole('textbox', { name: 'Filter by property, payer or account' }).placeholder).toBe('Find a property or payer');
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter by property, payer or account' }), { target: { value: 'old tenant' } });
     expect(within(screen.getByText('Suite 300, Escondido').closest('tr')).getByText('Expired')).toBeTruthy();
   });
@@ -598,9 +597,9 @@ describe('LeasingTab shared controls', () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
     expect(document.querySelector('.acct-roll').closest('.acct-lines-wrap').style.maxHeight).toMatch(/px$/);
-    fireEvent.click(screen.getByRole('button', { name: /Outstanding/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Outstanding/ }));
     await waitFor(() => expect(screen.getByTestId('mri-outstanding-box').style.maxHeight).toMatch(/px$/));
-    fireEvent.click(screen.getByRole('button', { name: /^Payers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Payers/ }));
     await waitFor(() => expect(screen.getByTestId('mri-tenants-box').style.maxHeight).toMatch(/px$/));
   });
 
@@ -610,9 +609,9 @@ describe('LeasingTab shared controls', () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
     expect(document.querySelector('.acct-roll').classList.contains('acct-sticky-head')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /Outstanding/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Outstanding/ }));
     await waitFor(() => expect(screen.getByTestId('mri-outstanding-box').querySelector('table').classList.contains('acct-sticky-head')).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: /^Payers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Payers/ }));
     await waitFor(() => expect(screen.getByTestId('mri-tenants-box').querySelector('table').classList.contains('acct-sticky-head')).toBe(true));
   });
 
@@ -742,7 +741,7 @@ describe('LeasingTab shared controls', () => {
     await withLeases({ termType: 'custom', termMonths: 18, leaseTerms: '' }, { leaseTerms: 'Until the building sells', termType: '', termMonths: null, termLegacy: 'Until the building sells' }, async () => {
       render(<LeasingTab canEdit />);
       await screen.findByText('910 SECR - Ste 100, San Clemente');
-      fireEvent.click(screen.getByRole('button', { name: 'Payers' }));
+      fireEvent.click(screen.getByRole('tab', { name: 'Payers' }));
       const row = screen.getByText('910 SECR - Ste 100, San Clemente').closest('tr');
       expect(within(row).getByText('Term: Custom - 18 Months')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Change 47385 RCR, Temecula' }));
@@ -957,7 +956,7 @@ describe('LeasingTab - column filter boxes (10/27)', () => {
     api.getLeasingRentRollFor.mockResolvedValue({ ...roll, rows: [roll.rows[0], behindToo] });
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: /^Outstanding/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Outstanding/ }));
     await screen.findByText(/Total Outstanding - 2 tenants/);
     expect(screen.queryByRole('textbox', { name: 'Filter Write' })).toBeNull();     // no box over the action column
     fireEvent.change(screen.getByRole('combobox', { name: 'Operator for Balance Due' }), { target: { value: '>' } });
@@ -981,7 +980,7 @@ describe('LeasingTab - column filter boxes (10/27)', () => {
   it('Payers: its own boxes, the customer code found in the Payer box, and Export follows', async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: /^Payers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Payers/ }));
     await screen.findByText('47385 RCR, Temecula');
     // This table has its own boxes.
     expect(screen.getByRole('textbox', { name: 'Filter Landlord' })).toBeTruthy();

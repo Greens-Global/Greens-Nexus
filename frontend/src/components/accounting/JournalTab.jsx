@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api';
 import LedgerSearch from './LedgerSearch';
-import { BarMore, BarSearch, ControlBar, EntitiesPicker, ExportMenu, FiltersButton, PeriodStepper, SyncButton } from './reportControls';
+import { BarMore, BarSearch, BarSummary, ControlBar, EntitiesPicker, ExportMenu, FiltersButton, PeriodStepper, SyncButton } from './reportControls';
 import { EMPTY_DIMS, POPOVER_DIMS, countDims, downloadBlob, resolveConfig } from './reportModel';
 import { linesFile } from './linesExport';
 import { useAccountingPrefs } from './prefs';
@@ -62,27 +62,27 @@ export default function JournalTab({ symbol }) {
   const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
-        <strong style={{ fontSize: 15 }}>{symbol}{title ? ` - ${title}` : ''}</strong>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!lines} items={[
+            { key: 'excel', label: 'Excel', hint: 'Every line, columns as on screen, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ]} />
+      )}>
+        {/* Step 2 of the 12/06 plan: the journal's name shortens with "..." (in full in its tooltip) before a control leaves the row. */}
+        <BarSummary style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{symbol}{title ? ` - ${title}` : ''}</BarSummary>
         <PeriodStepper config={config} period="range" onChange={patch} />
-        {/* Item 02, round 3 (UI test 10/24: two lines at 1100): the search is an
-            icon until used; Entities and Filters are the third to move into
-            More, Sync the fourth, Export the fifth. */}
-        <BarMore level={3} active={(config.entities.length ? 1 : 0) + (countDims(config.dims) ? 1 : 0)}>
+        {/* Item 02, round 3 (UI test 10/24: two lines at 1100), then step 2 of
+            the 12/06 plan: Refresh is the first to move into More, Entities
+            and Filters after it; Export sits at the far right. */}
+        <BarMore level={4} active={(config.entities.length ? 1 : 0) + (countDims(config.dims) ? 1 : 0)}>
         <EntitiesPicker entities={entities} value={config.entities} onChange={(codes) => patch({ entities: codes })} limited={limited} showHistorical={!!prefs.showHistoricalEntities} />
         <FiltersButton dims={config.dims} onChange={(d) => patch({ dims: d })} showHistorical={!!prefs.showHistoricalAccounts} kinds={kinds} />
         </BarMore>
         <BarSearch value={typed} onChange={setTyped} label={`Search the ${symbol} journal`} placeholder="Search vendor, customer, memo, amount..." width={280} />
         <div className="acct-bar-end">
-          <BarMore level={4}>
+          <BarMore level={3}>
           <SyncButton onSync={() => { setSyncTick((n) => n + 1); setSyncedAt(new Date()); }} busy={linesBusy && syncTick > 0} syncedAt={syncedAt} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!lines} items={[
-            { key: 'excel', label: 'Excel', hint: 'Every line, columns as on screen, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-          ]} />
           </BarMore>
         </div>
       </ControlBar>

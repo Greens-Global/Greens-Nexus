@@ -43,20 +43,20 @@ function KeyTable({ read }) {
 }
 
 describe('useTableSync', () => {
-  it('reads again on Sync, fresh only for that read, and keeps what was typed', async () => {
+  it('reads again on Refresh, fresh only for that read, and keeps what was typed', async () => {
     let n = 0;
     const read = vi.fn(async () => { n += 1; return [`Row ${n}a`, `Row ${n}b`]; });
     render(<KeyTable read={read} />);
     expect(await screen.findByText('Row 1a')).toBeTruthy();
     expect(withFreshReads).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Filter'), { target: { value: 'a' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText('Row 2a')).toBeTruthy();
     expect(read).toHaveBeenCalledTimes(2);
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Filter').value).toBe('a');
     expect(screen.queryByText('Row 2b')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Sync' }).title).toMatch(/Last synced \d{1,2}:\d{2} (AM|PM)/);
+    expect(screen.getByRole('button', { name: 'Refresh' }).title).toMatch(/Last refreshed \d{1,2}:\d{2} (AM|PM)/);
   });
 
   it('runs a load function with fresh reads', async () => {
@@ -71,16 +71,22 @@ describe('useTableSync', () => {
 });
 
 describe('SyncButton', () => {
-  it('says Sync, names its table when there are several, and waits while busy', () => {
+  // Step 2 of the 12/06/2026 plan: the button reads Refresh on every screen.
+  it('says Refresh, names its table when there are several, and waits while busy', () => {
     const onSync = vi.fn();
     const { rerender } = render(<SyncButton onSync={onSync} what="Runs" />);
-    const b = screen.getByRole('button', { name: 'Sync Runs' });
-    expect(b.textContent).toContain('Sync');
+    const b = screen.getByRole('button', { name: 'Refresh Runs' });
+    expect(b.textContent).toContain('Refresh');
+    expect(b.textContent).not.toContain('Sync');
     expect(b.title).toContain('the runs again');
     fireEvent.click(b);
     expect(onSync).toHaveBeenCalledTimes(1);
     rerender(<SyncButton onSync={onSync} what="Runs" busy />);
-    expect(b.textContent).toContain('Syncing...');
+    // The word keeps its width while it reads - the icon turns and the button says it is busy.
+    expect(b.textContent).toBe('Refresh');
+    expect(b.getAttribute('aria-busy')).toBe('true');
+    expect(b.title).toBe('Refreshing...');
+    expect(b.querySelector('svg').classList.contains('spin')).toBe(true);
     fireEvent.click(b);
     expect(onSync).toHaveBeenCalledTimes(1);
   });
@@ -101,6 +107,7 @@ function layOut(bar, width) {
     const label = el.querySelector('.acct-bar-label');
     const label2 = el.querySelector('.acct-bar-label-2');
     let v = Number(el.dataset.w);
+    if (el.dataset.tw && bar.dataset.find === 'tight') v = Number(el.dataset.tw);
     if (label && fold) v -= Number(label.dataset.lw);
     if (label2 && fold === '2') v -= Number(label2.dataset.lw);
     if (el.style.maxWidth) v = Math.min(v, parseFloat(el.style.maxWidth));
@@ -118,6 +125,9 @@ function layOut(bar, width) {
   return out;
 }
 
+// These are the rules of a row that folds its words first - a phone's row
+// since step 2 of the 12/06/2026 plan (keepWords={false}); a computer keeps
+// its words and is tested in the block after this one.
 describe('ControlBar', () => {
   let width = 2000;
   const orig = Element.prototype.getBoundingClientRect;
@@ -138,7 +148,7 @@ describe('ControlBar', () => {
   });
 
   const Bar = () => (
-    <ControlBar>
+    <ControlBar keepWords={false}>
       <select data-w="160" aria-label="Report" />
       <button type="button" data-w="140">All <span className="acct-bar-label-2" data-lw="90">entities</span></button>
       <div className="acct-bar-end">
@@ -179,7 +189,7 @@ describe('ControlBar', () => {
   //   level 1, fold 2: 160 + 50 + 120 + 40 + More 30   = 432
   //   level 2, fold 1: 160 + 140 + 40 + More 30        = 394 (fold 2: 304)
   const MoreBar = ({ changed = 0 }) => (
-    <ControlBar>
+    <ControlBar keepWords={false}>
       <select data-w="160" aria-label="Report" />
       <button type="button" data-w="140">All <span className="acct-bar-label-2" data-lw="90">entities</span></button>
       <BarMore level={2} active={changed}><button type="button" data-w="120">Columns</button></BarMore>
@@ -253,7 +263,7 @@ describe('ControlBar', () => {
     function MenuBar() {
       const [open, setOpen] = useState(false);
       return (
-        <ControlBar>
+        <ControlBar keepWords={false}>
           <select data-w="160" aria-label="Report" />
           <button type="button" data-w="140" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Columns</button>
           <BarMore level={1}><button type="button" data-w="200">Saved Reports</button></BarMore>
@@ -297,7 +307,7 @@ describe('ControlBar', () => {
   //   level 1, no fold: 160 + 140 + 120 + 110 + More 30 + 32 = 592 (fits)
   //   level 0, fold 2 with Saved Reports grown to 300: 642 (does not fit)
   const PickBar = ({ pick = 'All', report = 160, saved = 200 }) => (
-    <ControlBar>
+    <ControlBar keepWords={false}>
       <select data-w={report} aria-label="Report" />
       <button type="button" data-w="140" title={pick}>{pick} <span className="acct-bar-label-2" data-lw="90">entities</span></button>
       <BarMore level={2}><button type="button" data-w="120">Columns</button></BarMore>
@@ -354,7 +364,7 @@ describe('ControlBar', () => {
   // group no `active`, so More counts only real changes (the Category here).
   it('counts only real changes on More, never the Completeness gaps moved into it', () => {
     const GapBar = ({ category = '' }) => (
-      <ControlBar>
+      <ControlBar keepWords={false}>
         <select data-w="160" aria-label="Report" />
         <button type="button" data-w="140">All <span className="acct-bar-label-2" data-lw="90">entities</span></button>
         <BarMore level={2} active={category ? 1 : 0}><button type="button" data-w="120">Category</button></BarMore>
@@ -379,7 +389,7 @@ describe('ControlBar', () => {
   //   level 1, fold 2: 160 + summary 300 + 40 + More 30     = 554 (374 short)
   //   level 2, fold 2: 160 + 40 + More 30                   = 246
   const SumBar = ({ summaryLevel = 0 }) => (
-    <ControlBar>
+    <ControlBar keepWords={false}>
       <select data-w="160" aria-label="Period" />
       <div className="acct-bar-end">
         <BarSummary data-w="300" level={summaryLevel}>Loans <strong>14</strong> · Balance <strong>16,975,000.00</strong></BarSummary>
@@ -442,12 +452,113 @@ describe('ControlBar', () => {
   it('does not count a line kept apart on purpose (an error under the controls)', () => {
     width = 2000;
     render(
-      <ControlBar>
+      <ControlBar keepWords={false}>
         <select data-w="160" aria-label="Period" />
         <div className="acct-bar-break" style={{ width: '100%' }}>From must be before To.</div>
       </ControlBar>,
     );
     expect(bar().dataset.fold).toBeUndefined();
+  });
+});
+
+// Step 2 of the 12/06/2026 plan ("One Toolbar"): on a computer a button keeps
+// its word. The less-used controls move into More first, the list's own
+// search box narrows before any of them does, Export stays at the far right,
+// and words fold only when nothing is left to move.
+describe('ControlBar on a computer (keeps its words)', () => {
+  let width = 2000;
+  const orig = Element.prototype.getBoundingClientRect;
+  const origWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth');
+  beforeEach(() => {
+    Element.prototype.getBoundingClientRect = function rect() {
+      const bar = this.closest?.('.acct-controlbar');
+      if (bar && onRow(this)) return layOut(bar, width).get(this);
+      return orig.call(this);
+    };
+    Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get() { return this.classList?.contains('acct-controlbar') ? width : 0; } });
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = orig;
+    if (origWidth) Object.defineProperty(Element.prototype, 'clientWidth', origWidth);
+    else delete Element.prototype.clientWidth;
+  });
+  const bar = () => document.querySelector('.acct-controlbar');
+  const panel = () => document.querySelector('.acct-bar-more-panel');
+  // On the row: 160 + find 200 (132 narrow) + Filters 90 + Columns 120 + Refresh 100 + Export 110, gaps of 8.
+  const Row = ({ find = true }) => (
+    <ControlBar trailing={<button type="button" data-w="110">Export</button>}>
+      <select data-w="160" aria-label="Period" />
+      {find && <div className="acct-bar-find" data-w="200" data-tw="132"><input aria-label="Search loans" /></div>}
+      <button type="button" data-w="90"><span className="acct-bar-label-2" data-lw="50">Filters</span></button>
+      <BarMore level={1}><button type="button" data-w="120">Columns</button></BarMore>
+      <div className="acct-bar-end">
+        <BarMore level={2}><button type="button" data-w="100"><span className="acct-bar-label" data-lw="60">Refresh</span></button></BarMore>
+      </div>
+    </ControlBar>
+  );
+
+  it('is the default: with no keepWords passed, a tight row moves level 1 into More and folds no word', () => {
+    width = 560;    // without the search box: 160 + 90 + 120 + 100 + 110 + gaps = 612; without Columns 484 + More
+    render(<Row find={false} />);
+    expect(bar().dataset.fold).toBeUndefined();
+    expect(within(panel()).getByRole('button', { name: 'Columns', hidden: true })).toBeTruthy();
+    expect(within(panel()).queryByRole('button', { name: 'Refresh', hidden: true })).toBeNull();
+    expect(barWraps(bar())).toBe(false);
+  });
+
+  it('narrows the search box before any control moves into More', () => {
+    width = 780;    // 820 with the box at 200; 752 with it at 132
+    render(<Row />);
+    expect(bar().dataset.find).toBe('tight');
+    expect(bar().dataset.fold).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(barWraps(bar())).toBe(false);
+  });
+
+  it('gives the box its width back on a wide row, and folds a word only when nothing is left to move', () => {
+    width = 2000;
+    const { unmount } = render(<Row />);
+    expect(bar().dataset.find).toBeUndefined();
+    unmount();
+    width = 470;    // both levels in More and the box narrow: 160 + 132 + 90 + More 30 + 110 + gaps = 554; Filters' word has to go
+    render(<Row />);
+    expect(within(panel()).getByRole('button', { name: 'Columns', hidden: true })).toBeTruthy();
+    expect(within(panel()).getByRole('button', { name: 'Refresh', hidden: true })).toBeTruthy();
+    expect(bar().dataset.find).toBe('tight');
+    expect(bar().dataset.fold).toBe('2');
+  });
+
+  // A journal's page (12/10/2026): its title is on the row, and at a 1280
+  // window the title gave up room before Entities, Filters or Refresh left.
+  // 160 + title 300 + Filters 90 + Refresh 100 + Export 110, gaps of 8 = 792.
+  const TitleRow = () => (
+    <ControlBar trailing={<button type="button" data-w="110">Export</button>}>
+      <BarSummary data-w="300">APJ - Accounts Payable Journal-Accrual</BarSummary>
+      <select data-w="160" aria-label="Period" />
+      <button type="button" data-w="90"><span className="acct-bar-label-2" data-lw="50">Filters</span></button>
+      <div className="acct-bar-end">
+        <BarMore level={1}><button type="button" data-w="100"><span className="acct-bar-label" data-lw="60">Refresh</span></button></BarMore>
+      </div>
+    </ControlBar>
+  );
+
+  it('shortens a title or summary before a control moves into More or a word folds', () => {
+    width = 700;
+    render(<TitleRow />);
+    const title = document.querySelector('.acct-bar-summary');
+    expect(title.style.maxWidth).not.toBe('');
+    expect(title.title).toBe('APJ - Accounts Payable Journal-Accrual');
+    expect(bar().dataset.fold).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(barWraps(bar())).toBe(false);
+  });
+
+  it('draws what a screen passes as trailing last on the row, after More', () => {
+    width = 560;
+    render(<Row find={false} />);
+    const kids = [...bar().children].filter((k) => !k.classList.contains('acct-bar-more-panel'));
+    expect(kids[kids.length - 1].textContent).toBe('Export');
+    expect(kids.findIndex((k) => k.classList.contains('acct-bar-more-btn'))).toBeLessThan(kids.length - 1);
   });
 });
 
@@ -457,20 +568,26 @@ describe('BarSearch', () => {
     return <ControlBar><BarSearch value={q} onChange={setQ} label="Filter questions" placeholder="Filter questions" /></ControlBar>;
   };
 
-  it('is an icon until it is used, stays open with text in it, and Escape clears and closes it', () => {
+  // Step 2 of the 12/06/2026 plan: a box that says what it searches, never a
+  // second magnifier beside the ledger search.
+  it('is a box that says what it searches, keeps what is typed, and Escape or its X clears it', () => {
     render(<Search />);
-    expect(screen.queryByRole('textbox', { name: 'Filter questions' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter questions' }));
+    expect(screen.queryByRole('button', { name: 'Filter questions' })).toBeNull();
     const box = screen.getByRole('textbox', { name: 'Filter questions' });
+    expect(box.placeholder).toBe('Filter questions');
     fireEvent.change(box, { target: { value: 'rent' } });
     fireEvent.blur(box);
     expect(screen.getByRole('textbox', { name: 'Filter questions' }).value).toBe('rent');
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Filter questions' }), { key: 'Escape' });
-    expect(screen.queryByRole('textbox', { name: 'Filter questions' })).toBeNull();
-    // Empty and left: back to the icon.
-    fireEvent.click(screen.getByRole('button', { name: 'Filter questions' }));
-    fireEvent.blur(screen.getByRole('textbox', { name: 'Filter questions' }));
-    expect(screen.getByRole('button', { name: 'Filter questions' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Filter questions' }).value).toBe('');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter questions' }), { target: { value: 'tax' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filter questions' }));
+    expect(screen.getByRole('textbox', { name: 'Filter questions' }).value).toBe('');
+  });
+
+  it('reads its label when no placeholder is given', () => {
+    render(<ControlBar><BarSearch value="" onChange={() => {}} label="Search loans" /></ControlBar>);
+    expect(screen.getByRole('textbox', { name: 'Search loans' }).placeholder).toBe('Search loans');
   });
 });
 
