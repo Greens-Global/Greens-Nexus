@@ -5717,6 +5717,10 @@ async def lifespan(app: FastAPI):
                 # up once, server-side, paced; the browser no longer calls Nominatim.
                 from asset_geocode import geocode_loop
                 _tasks.append(_a.create_task(geocode_loop()))
+                # One-shot (12/09/2026): each unpinned property connected to its
+                # folder under the Asset Management Egnyte root, when unambiguous.
+                from asset_egnyte_autopin import autopin_loop
+                _tasks.append(_a.create_task(autopin_loop()))
                 # Construction jobsites' weather points (Neil, 10/30/2026): the
                 # projects that predate project-based weather get their address
                 # placed once, through the same one-a-second pacer.
