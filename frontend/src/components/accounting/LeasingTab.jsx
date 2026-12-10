@@ -25,7 +25,6 @@ import { ColumnFilterRow, ColumnFiltersEmpty, useColumnFilters } from './columnF
 import { filterCellOf, filterColumnsOf } from './viewFilterColumns';
 import { StatusLabel } from '../StatusLabel';
 import HoldButton from '../../ui/HoldButton';
-import { pill } from './dashboard/Bits';
 import PlaceLink from '../PlaceLink';
 import { ExplainFigure, useExplainPanel } from './ExplainPanel';
 import { accountRowExplain, countsMonth, leaseBalanceExplain, leaseLinesOpen, leaseRowFigures, lateFeesExplain, outstandingTotalExplain, owedExplain, rollMonthExplain, rollSummaryExplain, spanDates, spanTitle } from './leasingExplain';
@@ -609,18 +608,28 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       {/* One column no wider than the screen: a wide year scrolls inside the
           Income Roll box (its property column and total stay pinned), not the page. */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
-        <ControlBar style={{ ...card, padding: '8px 10px' }}>
-          <div className="scroll-tabs" style={{ display: 'flex', gap: 4 }}>
-            {SECTIONS.map((s) => (
-              <button key={s.key} type="button" onClick={() => setSection(s.key)} aria-pressed={section === s.key}
-                style={pill(section === s.key)}>
-                {s.label}{s.key === 'outstanding' && sum.behind ? ` (${sum.behind})` : ''}
-              </button>
-            ))}
-          </div>
+        {/* Step 2 of the 12/06 plan: the three sections are sub-tabs on the page's own line, underlined the way Loans
+            draws its own (`.acct-tabs`), instead of three buttons taking a third of the toolbar. */}
+        <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Monthly Recurring Income" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)' }}>
+          {SECTIONS.map((s) => (
+            <button key={s.key} type="button" role="tab" aria-selected={section === s.key} onClick={() => setSection(s.key)}>
+              {s.label}{s.key === 'outstanding' && sum.behind ? ` (${sum.behind})` : ''}
+            </button>
+          ))}
+        </div>
+        <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+          <ExportMenu disabled={!roll} items={[
+              { key: 'excel', label: 'Excel', hint: 'As on screen, live totals', onPick: () => exportAs('excel'), busy: exporting === 'excel' },
+              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per source', onPick: () => exportAs('csv'), busy: exporting === 'csv' },
+              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: exporting === 'pdf' },
+              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, file attached', Icon: Mail, onPick: () => setSending('email') },
+              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
+            ]} />
+        )}>
           <PeriodPicker year={year} onYear={setYear} period={period} onPeriod={setPeriod} custom={custom} onCustom={setCustom} />
-          {/* Round 3 (UI test 10/24: two lines at 1100, the page scrolling): Entities and Sync are the fourth to move into More, Export the fifth. */}
-          <BarMore level={4} active={entities.length ? 1 : 0}>
+          {/* Round 3 (UI test 10/24: two lines at 1100, the page scrolling): Sync is the fourth to move into More, Entities the
+              fifth (step 2 of the 12/06 plan: Entities outlasts the buttons; Export sits at the far right and never moves). */}
+          <BarMore level={5} active={entities.length ? 1 : 0}>
           <EntitiesPicker entities={locations.entities} value={entities} onChange={setEntities} limited={locations.limited} showHistorical={!!prefs.showHistoricalEntities} />
           </BarMore>
           <BarMore level={2} active={(types.length ? 1 : 0) + (tenants.length ? 1 : 0)}>
@@ -628,8 +637,8 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
           <MultiPicker label="Payer filter" allLabel="All Payers" noun={['payer', 'payers']} Icon={Users} options={customers} value={tenants} onChange={setTenants}
             find="Find a payer by name or customer code" empty="No payer has a customer code yet." />
           </BarMore>
-          {/* 10/23 meeting, item 02 (fix 10/24): the search is an icon until used; Customize and Settings move into More on a narrow row. */}
-          <BarSearch value={q} onChange={setQ} label="Filter by property, payer or account" placeholder="Filter by property, payer or account" width={240} />
+          {/* Step 2 of the 12/06 plan: the search is a box that says what it finds; Customize and Settings move into More on a narrow row. */}
+          <BarSearch value={q} onChange={setQ} label="Filter by property, payer or account" placeholder="Find a property or payer" />
           <TableViewBar key={section} view={sectionView} />
           <div className="acct-bar-end">
             {/* Gaps are not a change: More's count is what the person changed (UI test 10/27: "More (1 changed)" from gaps alone). */}
@@ -646,15 +655,6 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
               ))}
             </CustomizeButton>
             {canDelete && <RecurringSettingsButton onChecked={reload} recheck={recheck} />}
-            </BarMore>
-            <BarMore level={5}>
-            <ExportMenu disabled={!roll} items={[
-              { key: 'excel', label: 'Excel', hint: 'As on screen, live totals', onPick: () => exportAs('excel'), busy: exporting === 'excel' },
-              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per source', onPick: () => exportAs('csv'), busy: exporting === 'csv' },
-              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: exporting === 'pdf' },
-              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, file attached', Icon: Mail, onPick: () => setSending('email') },
-              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
-            ]} />
             </BarMore>
             {/* 10/23 meeting, item 13: a viewer's Sync reads this table again; an editor's Sync Now also links the leases first. */}
             <BarMore level={4}>

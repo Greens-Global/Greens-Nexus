@@ -467,7 +467,12 @@ ${FILTER_CSS}`}</style>
           summary pushing it over): the summary shortens with "..." (full
           text in the tooltip) before Customize and Columns, then the summary,
           Sync and Export move into More. The search is an icon until used. */}
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!rows.length} items={[
+            { key: 'excel', label: 'Excel', hint: 'The agreements on screen, as filtered', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per agreement', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+          ]} />
+      )}>
         <select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year" style={control}>
           {years.map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
@@ -483,18 +488,17 @@ ${FILTER_CSS}`}</style>
             <BarSummary level={3}>
               Agreements <strong>{rows.length}</strong> · Calculated Fee <strong>{totalFig('calculated', 'calculatedFee', 'Calculated Fee in all', '0.00')}</strong> · Billed YTD <strong>{totalFig('billed', 'billedYtd', 'Billed YTD in all', '0.00')}</strong>
             </BarSummary>
-          ) : loading ? <span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'inline-block', width: 150, height: 12, borderRadius: 6, verticalAlign: 'middle' }} /> : null}
+          ) : loading ? (
+            // In the same More group as the sentence it stands in for: left on
+            // the row by itself, it pushed Export to a second line while the
+            // agreements were read (12/10/2026, a 1280 window).
+            <BarMore level={3}><span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'inline-block', width: 150, height: 12, borderRadius: 6, verticalAlign: 'middle' }} /></BarMore>
+          ) : null}
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
           <BarMore level={1}>
           <CustomizeButton {...custom} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!rows.length} items={[
-            { key: 'excel', label: 'Excel', hint: 'The agreements on screen, as filtered', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per agreement', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-          ]} />
           </BarMore>
           {canEdit && !unavailable && (
             <AddMenu ariaLabel="New Agreement" items={[{ key: 'agreement', label: 'Agreement', hint: 'Add an asset management agreement', onPick: () => setDialog('add') }]} />

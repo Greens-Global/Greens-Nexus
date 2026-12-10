@@ -735,12 +735,21 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
         {/* Item 02, round 3 (UI test 10/24: two lines at 1366 / 1440 once View
             and Filters joined): the search is an icon until used, Category
             as wide as its choice; into More first Customize, Columns and
-            Settings, then Category, then Entities and Sync, then Export. */}
-        <ControlBar style={{ ...card, padding: '8px 10px' }}>
-          <BarMore level={4} active={picked.length ? 1 : 0}>
+            Settings, then Category, then Refresh, then Entities. Export sits at the far right. */}
+        <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+          <ExportMenu disabled={!rows.length} items={[
+              { key: 'excel', label: 'Excel', hint: 'Every line, months as columns, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, the grid attached', Icon: Mail, onPick: () => setSending('email') },
+              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
+            ]} />
+        )}>
+          {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities. */}
+          <PeriodPicker year={year} onYear={setYear} period={period} onPeriod={setPeriod} custom={custom} onCustom={setCustom2} />
+          <BarMore level={5} active={picked.length ? 1 : 0}>
           <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={customize.showHistorical} />
           </BarMore>
-          <PeriodPicker year={year} onYear={setYear} period={period} onPeriod={setPeriod} custom={custom} onCustom={setCustom2} />
           <BarSearch value={q} onChange={setQ} label="Search a vendor" placeholder="Search a vendor" width={220} />
           <BarMore level={2} active={category ? 1 : 0}>
           <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category" title={CATEGORIES.find((c) => c.key === category)?.label || 'All Categories'}
@@ -772,15 +781,6 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
                   hint={k === 'variancePct' ? 'How far a paid month may be from expected and still count as Paid.' : `The ${l.toLowerCase()} kept on each line, as a column.`} />
               ))}
             </CustomizeButton>
-            </BarMore>
-            <BarMore level={5}>
-            <ExportMenu disabled={!rows.length} items={[
-              { key: 'excel', label: 'Excel', hint: 'Every line, months as columns, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, the grid attached', Icon: Mail, onPick: () => setSending('email') },
-              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
-            ]} />
             </BarMore>
             {canDelete && <BarMore level={1}><RecurringSettingsButton onChecked={load} recheck={recheck} /></BarMore>}
             {canEdit && (

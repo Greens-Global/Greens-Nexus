@@ -336,18 +336,17 @@ describe('ManagementFeesTab', () => {
 
 // 10/23 Accounting meeting, items 05 and 13.
 describe('ManagementFeesTab, Sync and the scroll box', () => {
-  it('Sync reads the agreements again, fresh, and leaves the filter and an open dialog as they were', async () => {
+  it('Refresh reads the agreements again, fresh, and leaves the filter and an open dialog as they were', async () => {
     render(<ManagementFeesTab canEdit />);
     await screen.findByText('15000 Greens Escondido, LLC.');
     expect(screen.getByTestId('mgmt-fees-box').className).toContain('acct-scroll-box');
     expect(screen.getByTestId('mgmt-fees-box').querySelector('table').classList.contains('acct-sticky-head')).toBe(true);   // headings pinned (round 3)
-    fireEvent.click(screen.getByRole('button', { name: 'Filter agreements' }));   // item 02: an icon until used
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter agreements' }), { target: { value: 'Escondido' } });
     fireEvent.click(screen.getByRole('button', { name: 'New Agreement' }));
     await screen.findByRole('dialog', { name: 'Add Agreement' });
     let release;
     api.getAmaSummary.mockImplementationOnce(() => new Promise((r) => { release = () => r({ ...summary, rows: [row({ billedYtd: 2000 })] }); }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     // While it reads, the rows on screen stay (no skeleton), and so does the dialog.
     expect(screen.getByText('15000 Greens Escondido, LLC.')).toBeTruthy();

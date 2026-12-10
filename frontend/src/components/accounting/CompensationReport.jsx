@@ -412,7 +412,9 @@ export default function CompensationReport() {
   return (
     <>
     <div ref={setBox} className="acct-fit-stack" data-testid="compensation-stack" style={fit}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!report || !rows.length} items={exportItems('people', tableExport, !report)} />
+      )}>
         <span style={inline}>
           <span style={{ width: 130 }}><DateField monthOnly value={from} onChange={(v) => v && setRange([v, to])} title="From Month" style={{ ...control, width: '100%' }} /></span>
           to
@@ -434,9 +436,6 @@ export default function CompensationReport() {
         <div className="acct-bar-end">
           <BarMore level={4}>
           <SyncButton onSync={sync.sync} busy={!!state.syncing || !!hoursState.syncing} syncedAt={sync.syncedAt} what="Compensation" />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!report || !rows.length} items={exportItems('people', tableExport, !report)} />
           </BarMore>
         </div>
         {/* Its own line on purpose: the bar does not count it as wrapping. */}
@@ -570,7 +569,7 @@ export default function CompensationReport() {
             </p>
           ) : (
           <p style={note}>
-            Payroll, benefits and taxes are the Intacct ledger&apos;s lines that carry the employee; Sync reads them again, so a correction made in Intacct shows here.
+            Payroll, benefits and taxes are the Intacct ledger&apos;s lines that carry the employee; Refresh reads them again, so a correction made in Intacct shows here.
             Every other expense line with the employee on it counts under Other Benefits, by account. Deductions and taxes withheld are taken out of pay, so they show as negatives.
             Workers&apos; Comp is the rate on the person&apos;s pay setup (People &gt; Pay, Benefits &amp; Bank) times Bonus plus Salaried / Hourly Payroll, year by year.
             Hours are Time Clock&apos;s payroll cards. Click a name for the full report with last year beside it; click any amount for the ledger lines behind it.

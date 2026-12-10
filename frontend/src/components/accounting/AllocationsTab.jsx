@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Download, Save, Settings2 } from 'lucide-react';
+import { Check, Download, Save, Settings2 } from 'lucide-react';
 import { api } from '../../api';
 import Amount from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
-import { BarMore, BarSummary, ControlBar, SyncButton, control } from './reportControls';
+import { BarMore, BarSummary, ControlBar, SyncButton, ValueStepper, control } from './reportControls';
 import { useTableSync } from './tableSync';
 import { useFitHeight } from './tableHooks';
 import { downloadBlob } from './reportModel';
@@ -132,11 +132,7 @@ export default function AllocationsTab({ canEdit = false }) {
   return (
     <div ref={setBox} className="acct-fit-stack" data-testid="allocations-stack" style={fit}>
       <ControlBar style={{ ...card, padding: '8px 10px' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-          <button type="button" aria-label="Previous month" onClick={() => setMonth((m) => shiftMonth(m, -1))} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 5, display: 'inline-flex', color: 'var(--text-muted)' }}><ChevronLeft size={16} /></button>
-          <strong style={{ fontSize: 14, minWidth: 80, textAlign: 'center' }}>{monthLabel(month)}</strong>
-          <button type="button" aria-label="Next month" onClick={() => setMonth((m) => shiftMonth(m, 1))} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 5, display: 'inline-flex', color: 'var(--text-muted)' }}><ChevronRight size={16} /></button>
-        </div>
+        <ValueStepper value={monthLabel(month)} noun="month" minWidth={84} onPrev={() => setMonth((m) => shiftMonth(m, -1))} onNext={() => setMonth((m) => shiftMonth(m, 1))} />
         {/* Item 02, round 3 (UI test 10/24: two lines at 1366, the summary
             pushing Sync, the exports and Keep Run down): the summary shortens
             with "..." (full text in the tooltip); then into More go Account

@@ -279,7 +279,7 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
   const syncButton = <SyncButton onSync={onSync} busy={syncing} syncedAt={ts.syncedAt} what={section === 'requests' ? 'Requests' : ''} />;
   // Item 15: Sync reads the accounting app's copy; say how fresh that copy is.
   const asOfLine = asOf && source !== 'ledger' ? (
-    <span data-testid="intacct-as-of" title="Vendor and customer details come from the accounting app's copy of Intacct, refreshed every 30 minutes. Sync reads that copy again."
+    <span data-testid="intacct-as-of" title="Vendor and customer details come from the accounting app's copy of Intacct, refreshed every 30 minutes. Refresh reads that copy again."
       style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Intacct data as of {formatDateTime(asOf)}</span>
   ) : null;
   // Item 01: the standard view over the list the search and Customize leave.
@@ -396,7 +396,12 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={section === 'records' ? (
+        <ExportMenu disabled={!listed.length} items={[
+                { key: 'excel', label: 'Excel', hint: `The ${kindLabel}s listed, every page`, busy: busy === 'export-excel', onPick: () => exportList('excel') },
+                { key: 'csv', label: 'CSV', hint: 'The same list as plain text', busy: busy === 'export-csv', onPick: () => exportList('csv') },
+              ]} />
+      ) : null}>
         <div className="scroll-tabs" style={{ display: 'flex', gap: 4 }}>
           {KINDS.map((k) => (
             <button key={k.key} type="button" onClick={() => { setKind(k.key); setOpened(null); }} aria-pressed={kind === k.key}
@@ -415,33 +420,23 @@ export default function PartnersTab({ canApprove = false, initialKind = 'vendor'
         </div>
         {section === 'records' ? (
           <>
-            {searchOpen || q ? (
-              <form onSubmit={(e) => { e.preventDefault(); loadRecords(kind, q.trim()); }} style={{ position: 'relative', flex: '1 1 220px', maxWidth: 380 }}>
-                <Search size={13} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--text-muted)' }} />
-                <input ref={searchRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!restore}
-                  onBlur={() => { if (!q.trim()) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); setSearchOpen(false); } }}
-                  placeholder={`Search ${kindLabel}s by number, name, email`} aria-label={`Search ${kindLabel}s`} style={{ ...control, width: '100%', paddingLeft: 28 }} />
-              </form>
-            ) : (
-              <button type="button" onClick={() => { setSearchOpen(true); requestAnimationFrame(() => searchRef.current?.focus()); }} aria-label="Open Search" title="Search (Ctrl+F)"
-                style={{ ...control, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, padding: 0, color: 'var(--text-secondary)' }}><Search size={14} /></button>
-            )}
+            {/* Step 2 of the 12/06 plan: the list's own search is a box that says what it searches, never a second magnifier beside the ledger search. */}
+            <form className="acct-bar-find" onSubmit={(e) => { e.preventDefault(); loadRecords(kind, q.trim()); }} style={{ position: 'relative', flex: '0 1 200px', minWidth: 130 }}>
+              <Search size={13} aria-hidden="true" style={{ position: 'absolute', left: 9, top: 9, color: 'var(--text-muted)', pointerEvents: 'none' }} />
+              <input ref={searchRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={searchOpen && !restore}
+                onKeyDown={(e) => { if (e.key === 'Escape' && q) setQ(''); }}
+                placeholder={`Find a ${kindLabel}`} title={`Search ${kindLabel}s by number, name, email (Ctrl+F)`} aria-label={`Search ${kindLabel}s`} style={{ ...control, width: '100%', paddingLeft: 28, textOverflow: 'ellipsis' }} />
+            </form>
             <TableViewBar view={view} />
             {/* Round 3 (item 02): on a short row Customize goes into More with Columns, Sync fourth, Export fifth. */}
             <div className="acct-bar-end">
-              {asOfLine}
+              {asOfLine && <BarMore level={2}>{asOfLine}</BarMore>}
               <BarMore level={4}>{syncButton}</BarMore>
               <BarMore level={1} active={showInactive ? 1 : 0}>
               <CustomizeButton active={showInactive} pageSize={pageSize} onPageSize={(n) => setPrefs({ partnersPageSize: Math.max(0, Math.floor(Number(n) || 0)) })}>
                 <Toggle checked={showInactive} onChange={(v) => setPrefs({ showInactivePartners: !!v })} label="Show Inactive"
                   hint={`Vendors and customers marked inactive in Intacct are hidden until this is on.`} />
               </CustomizeButton>
-              </BarMore>
-              <BarMore level={5}>
-              <ExportMenu disabled={!listed.length} items={[
-                { key: 'excel', label: 'Excel', hint: `The ${kindLabel}s listed, every page`, busy: busy === 'export-excel', onPick: () => exportList('excel') },
-                { key: 'csv', label: 'CSV', hint: 'The same list as plain text', busy: busy === 'export-csv', onPick: () => exportList('csv') },
-              ]} />
               </BarMore>
             </div>
           </>

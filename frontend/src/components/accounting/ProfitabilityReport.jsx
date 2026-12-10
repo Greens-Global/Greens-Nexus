@@ -149,7 +149,13 @@ export default function ProfitabilityReport({ limited = false }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!data || !rows.length} items={[
+            { key: 'excel', label: 'Excel', hint: 'Workbook with the totals as formulas', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, ready to print', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+            { key: 'csv', label: 'CSV', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+          ]} />
+      )}>
         <select value={period} onChange={(e) => pickPeriod(e.target.value)} style={{ ...control, ...fitSelect(PERIODS.find((p) => p.key === period)?.label, { base: widest(PERIODS.map((p) => p.label)) }) }} aria-label="Period" title="Period">
           {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
         </select>
@@ -181,13 +187,6 @@ export default function ProfitabilityReport({ limited = false }) {
         <div className="acct-bar-end">
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={!!state.syncing} syncedAt={ts.syncedAt} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!data || !rows.length} items={[
-            { key: 'excel', label: 'Excel', hint: 'Workbook with the totals as formulas', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, ready to print', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-            { key: 'csv', label: 'CSV', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-          ]} />
           </BarMore>
         </div>
       </ControlBar>
