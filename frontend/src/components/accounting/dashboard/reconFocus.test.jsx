@@ -13,6 +13,8 @@ vi.mock('./DashContext', () => ({ useBooksDown: () => false, useDash: () => dash
 const row = (i, status) => ({ key: `gl:${i}@1`, type: 'Bank', name: `Account ${i}`, ref: '', entityCode: '', gl: String(1000 + i), thru: null, book: 1, stmt: 1, diff: 0, status, source: null, mark: null, nc: false });
 const ROWS = [row(1, 'Behind'), row(2, 'Difference'), row(3, 'In progress'), row(4, 'Reconciled'), row(5, 'Behind')];
 vi.mock('./hooks', () => ({
+  // The figures' "how is this worked out" panel (CashExplain.jsx) reads these.
+  useLoans: () => ({ loans: [] }), useHoldings: () => ({ holdings: [], mv: 0 }), useCashPlan: () => null,
   useRecon: () => ({ rows: ROWS, reconciled: 1, remaining: 4, isLoading: false }),
   useActivity: () => ({ rows: [], isLoading: false }),
   useCloseState: () => ({ state: null, isLoading: true }),

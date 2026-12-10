@@ -49,7 +49,7 @@ export const WIDGET_LIST = [
   def('expenses', 'Expenses', 'Performance', 'lg', 'Every expense for the selected month or range by account, with a chart and the change from last month.', ExpensesWidget, { report: 'reports', periodSub: true }),
   def('cashForecast', 'Monthly Cash Forecast', 'Cash & Banking', 'lg', 'Receipts, disbursements and ending controllable cash for the next six months from the posted budget, with the minimum cash line.', CashForecastWidget, { page: 'cash' }),
   def('ytdVariance', 'Budget vs Actual · Year to Date', 'Performance', 'md', 'Revenue, expense and net income against budget for the year so far, with the largest variances.', YtdVarianceWidget, { page: 'performance' }),
-  def('partners', 'Partner Capital & Distributions', 'Debt & Capital', 'md', 'Capital by investor class, distributions paid year to date, and what is scheduled next.', PartnersWidget),
+  def('partners', 'Partner Capital & Distributions', 'Debt & Capital', 'md', 'Capital by investor class, distributions scheduled year to date, and what is scheduled next.', PartnersWidget),
   def('valuation', 'Portfolio Value & Leverage', 'Debt & Capital', 'md', 'Implied value from trailing NOI at market cap rates, against debt, for loan-to-value and equity.', ValuationWidget),
   def('maturity', 'Debt Maturities & Rate Exposure', 'Debt & Capital', 'md', 'Balances maturing by year, weighted rate, and what is coming due within 18 months.', MaturityWidget, { page: 'cash' }),
 ];

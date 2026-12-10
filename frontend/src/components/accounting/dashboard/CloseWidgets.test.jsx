@@ -22,20 +22,25 @@ const RECON = {
   reconciled: 1, remaining: 1, isLoading: false,
 };
 vi.mock('./hooks', () => ({
+  // The figures' "how is this worked out" panel (CashExplain.jsx) reads these.
+  useLoans: () => ({ loans: [] }), useHoldings: () => ({ holdings: [], mv: 0 }), useCashPlan: () => null,
   useRecon: () => RECON,
   useActivity: () => ({ rows: [], isLoading: false }),
   useCloseState: () => ({ state: null, isLoading: true }),
   useDeadlines: () => ({ items: [], isLoading: false }),
-  useFlux: () => ({ rows: [], hasPrior: false }),
-  useIntercompany: () => ({ rows: [], isLoading: false }),
+  useFlux: () => FLUX,
+  useIntercompany: () => ({ rows: IC, isLoading: false }),
 }));
+let IC = [];
+let FLUX = { rows: [], hasPrior: false };
 vi.mock('./closeViews', () => ({ TaskViewSwitch: () => null, useCloseViews: () => ({}) }));
 vi.mock('../drill', () => ({ requestReportDrill: vi.fn() }));
 vi.mock('../../../contexts/RoleContext', () => ({ useRole: () => ({ canAccessModule: (_m, _role, lvl) => lvl === 'editor' }) }));
 // The panel has its own tests (ReconPanel.test.jsx); here, what it is opened with.
 vi.mock('./ReconPanel', () => ({ default: (p) => <div data-testid="recon-panel">{p.row.name}|{p.fullLink || 'no-link'}|{p.entityName}|{String(p.canEdit)}|{String(p.canManage)}</div> }));
 
-import { ActivityWidget, ReconWidget, activityLink, reconColumns } from './CloseWidgets';
+import { ActivityWidget, FluxWidget, IcWidget, ReconWidget, activityLink, reconColumns } from './CloseWidgets';
+import { requestReportDrill } from '../drill';
 
 describe('ReconWidget', () => {
   it('has no Mark Reconciled column or button', () => {
@@ -204,5 +209,41 @@ describe('ReconWidget - sort, filter, entity, groups', () => {
     const acct = cols.find((c) => c.key === 'account');
     expect(acct.exportAs.map((x) => x.label)).toEqual(['Type', 'Account', 'GL / Reference']);
     expect(acct.exportAs.map((x) => x.get(RECON.rows[0]))).toEqual(['Bank', 'Operating Checking', '1010']);
+  });
+});
+
+// 12/10/2026 (Neil: "It's critical we can drill down everything and see how
+// these numbers are calculated").
+describe('Close tab drill-downs', () => {
+  it('a Current Balance opens Reports on the dashboard\'s book', () => {
+    dash.book = 'all';
+    render(<ReconWidget />);
+    fireEvent.click(screen.getByRole('button', { name: '$1200.00' }));
+    expect(requestReportDrill).toHaveBeenCalledWith(expect.objectContaining({ account: '1010', from: '', to: '2026-09-30', entity: '12000', book: 'both' }));
+    dash.book = 'accrual';
+  });
+
+  it('a Reconciled Balance opens where it came from', () => {
+    render(<ReconWidget />);
+    fireEvent.click(screen.getByRole('button', { name: /Payroll Account reconciled balance/ }));
+    expect(screen.getByTestId('cash-explain').textContent).toMatch(/marked reconciled in Nexus by Charmi Desai/);
+  });
+
+  it('an intercompany pair and its gap open both sides', () => {
+    IC = [{ id: 1, from_code: '12000', to_code: '99', description: 'Fees', due_from: 5000, due_to: 4200, matched: false, difference: 800 }];
+    render(<IcWidget />);
+    expect(screen.getByText(/^Off/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /difference: see how/ }));
+    expect(screen.getByTestId('cash-explain').textContent).toMatch(/Due from 99, on Greens Global, Inc\.'s books/);
+    expect(screen.getByTestId('cash-explain-result').textContent).toBe('$800.00');
+    IC = [];
+  });
+
+  it('a flux percent opens the change over the prior balance', () => {
+    FLUX = { hasPrior: true, rows: [{ id: 'a', gl: '1200', name: 'Receivables', section: 'asset', balance: 160000, prior: 100000, change: 60000, changePct: 0.6 }] };
+    render(<FluxWidget />);
+    fireEvent.click(screen.getByRole('button', { name: /1200 Receivables change/ }));
+    expect(screen.getByTestId('cash-explain-result').textContent).toBe('60%');
+    FLUX = { rows: [], hasPrior: false };
   });
 });

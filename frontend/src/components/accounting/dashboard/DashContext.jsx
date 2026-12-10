@@ -170,14 +170,16 @@ export function DashProvider({ children }) {
     return ix.rootOf(code) === scope;
   }, [scope, ix]);
   const noiRows = useMemo(() => rowsOf({ rows: noiMonthQ.data }).filter((r) => inScopeRow(r.code)).map((r) => ({ code: r.code, name: r.name || r.code || 'No entity', assetType: r.asset_type || '', isPartner: !!r.is_partner, revenue: n(r.revenue), expense: n(r.expense), noi: n(r.revenue) - n(r.expense) })).sort((a, b) => b.noi - a.noi), [noiMonthQ.data, inScopeRow]);
+  // The trailing 12 months' NOI per entity with an asset type, in scope: the rows
+  // the Valuation card's T12 NOI adds up by asset class (12/10/2026: each class
+  // opens its entities, each entity its Income Statement). No new read.
+  const noiT12Rows = useMemo(() => rowsOf({ rows: noiT12Q.data }).filter((r) => r.asset_type && inScopeRow(r.code))
+    .map((r) => ({ code: r.code, name: r.name || r.code || 'No entity', assetType: r.asset_type, revenue: n(r.revenue), expense: n(r.expense), noi: n(r.revenue) - n(r.expense) })), [noiT12Q.data, inScopeRow]);
   const noiT12ByType = useMemo(() => {
     const out = new Map();
-    for (const r of rowsOf({ rows: noiT12Q.data })) {
-      if (!r.asset_type || !inScopeRow(r.code)) continue;
-      out.set(r.asset_type, (out.get(r.asset_type) ?? 0) + n(r.revenue) - n(r.expense));
-    }
+    for (const r of noiT12Rows) out.set(r.assetType, (out.get(r.assetType) ?? 0) + r.noi);
     return out;
-  }, [noiT12Q.data, inScopeRow]);
+  }, [noiT12Rows]);
 
   const currency = scopeCurrency(ix, scope);
   // `report: true` (11/11/2026, picture 4): a table cell in the Reports statements' format -
@@ -237,7 +239,7 @@ export function DashProvider({ children }) {
   const value = useMemo(() => ({
     scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
     ix, entities, currency, m,
-    monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType,
+    monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType, noiT12Rows,
     reconAccounts, reconAccountsLoading,
     liabilityRecons,
     tables, tablesLoading, tablesDown,
@@ -248,7 +250,7 @@ export function DashProvider({ children }) {
     refetch,
     refetchAll, fetching, updatedAt, ledgerSyncedAt, invalidate, act,
   }), [scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
-    ix, entities, currency, m, monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType,
+    ix, entities, currency, m, monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType, noiT12Rows,
     reconAccounts, reconAccountsLoading, liabilityRecons, tables, tablesLoading, tablesDown, cashLoading, cashDown, noiLoading, noiDown, down, loading, error, refetch,
     refetchAll, fetching, updatedAt, ledgerSyncedAt, invalidate, act]);
   return (

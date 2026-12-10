@@ -7,6 +7,7 @@ import { FORECAST_MONTHS, useDash } from './DashContext';
 import { useFeed, useForecastMonthly, useHoldings, useTrend } from './hooks';
 import { ExplainFigure, useExplain } from './CashExplain';
 import { budgetCellExplain, budgetSpanExplain, cashOnHandExplain, investmentsExplain, liquidExplain, minCashExplain, unrealizedExplain } from './cashExplanations';
+import { trendMonthExplain } from './capitalExplanations';
 
 // Cash and banking widgets: investment portfolio, cash trend, cash by
 // entity, bank lines to code, and the monthly cash forecast.
@@ -51,8 +52,9 @@ export function InvestWidget() {
 }
 
 export function CashTrendWidget() {
-  const { loading, scope } = useDash();
+  const { loading, scope, ledgerNc, entities } = useDash();
   const trend = useTrend();
+  const [explain, explainPanel] = useExplain();
   if (loading) return <LoadingBox />;
   const last12 = trend.slice(-12);
   if (last12.length < 2) return <EmptyBox title="Not enough history for this period." />;
@@ -62,12 +64,19 @@ export function CashTrendWidget() {
   const series = hasCtl
     ? [{ key: 'ctl', label: 'Controllable', color: 'var(--wk-brand-ink, #2b45e1)' }, ...(hasNc && scope === 'ALL' ? [{ key: 'total', label: 'Total incl. non-controllable (FYI)', color: '#8a9a9f', dashed: true }] : [])]
     : [{ key: 'nc', label: 'Non-controllable only (FYI)', color: '#8a9a9f' }];
+  // A month on the chart opens how the line's figure is worked out (Neil,
+  // 12/10/2026): the series the chart leads with - controllable cash is every
+  // entity's cash less the partner entities' (their own ledger read, useTrend).
+  const ncCodes = (entities || []).filter((e) => e.is_partner).map((e) => e.code);
+  const pick = (i) => explain((c) => trendMonthExplain(c, last12[i].month, { series: hasCtl ? 'ctl' : 'nc', Lnc: ledgerNc, ncCodes }));
   return (
     <div>
-      <AreaTrend data={data} series={series} height={170} />
+      <AreaTrend data={data} series={series} height={170} onPick={pick} />
       <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 11, color: 'var(--text-muted)' }}>
         {series.map((s) => <span key={s.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={s.color} />{s.label}</span>)}
+        <span>Pick a month to see how it is worked out.</span>
       </div>
+      {explainPanel}
     </div>
   );
 }
@@ -129,7 +138,8 @@ export function UncatWidget({ onOpenBanks }) {
               <tr key={l.id}>
                 <td style={{ color: 'var(--text-muted)', fontSize: 13 }}>{fmtMDY(l.txn_date)}</td>
                 <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={l.description}>{l.description}</td>
-                <td style={{ ...num, color: l.amount > 0 ? toneColor(true) : undefined }}>{m(l.amount, { report: true })}</td>
+                {/* Not posted yet: the line has no GL account, so there is nothing in the ledger to open. */}
+                <td style={{ ...num, color: l.amount > 0 ? toneColor(true) : undefined }} title="Not posted yet - code it in Bank Activity">{m(l.amount, { report: true })}</td>
                 <td>{l.suggested ? <Chip><span style={{ fontFamily: 'monospace' }}>{l.suggested.gl_code}</span>&nbsp;{l.suggested.account_name}</Chip> : <Chip tone="bad">Needs review</Chip>}</td>
               </tr>
             ))}
@@ -137,7 +147,9 @@ export function UncatWidget({ onOpenBanks }) {
         </table>
       </div>
       <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
-        <span>{feed.total} line{feed.total === 1 ? '' : 's'} waiting</span>
+        {onOpenBanks ? (
+          <button type="button" onClick={onOpenBanks} title="Open Bank Activity" style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit' }}>{feed.total} line{feed.total === 1 ? '' : 's'} waiting, not posted yet</button>
+        ) : <span>{feed.total} line{feed.total === 1 ? '' : 's'} waiting, not posted yet</span>}
         {onOpenBanks ? <button type="button" onClick={onOpenBanks} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>Open Bank Activity →</button> : null}
       </div>
     </div>

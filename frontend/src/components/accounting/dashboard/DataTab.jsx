@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { SkeletonBlocks } from '../../AsyncState';
 import { EmptyBox, card, input } from './Bits';
@@ -7,6 +7,11 @@ import { BarSearchSlot, EntityPicker } from '../reportControls';
 import NewButton from '../../NewButton';
 import { DateField } from '../../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
+import { fmtMDY } from '../../../accounting/dashboard/model/months';
+import { loanLedgerLines } from './capitalExplanations';
+
+const LinesPanel = lazy(() => import('../LinesPanel'));
+
 
 // Accounting -> Data. The figures the ledger does not carry: loans and
 // covenants, intercompany balances, brokerage holdings, partner capital, cap
@@ -67,6 +72,7 @@ export default function DataTab({ only = null, exclude = null }) {
   const [adding, setAdding] = useState(null);     // the new row being typed, in the grid on screen
   const [seeding, setSeeding] = useState(false);
   const [seedProblem, setSeedProblem] = useState('');
+  const [lines, setLines] = useState(null);       // a loan's ledger lines, open on the right
   const def = grids.find((g) => g.id === tab) || grids[0];
   if (!def) return null;
   const seed = async () => {
@@ -94,12 +100,17 @@ export default function DataTab({ only = null, exclude = null }) {
       {grids.length > 1 && <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{lead}</p>}
       {/* A failed read is never an empty grid to fill in (11/12/2026). */}
       {tablesLoading ? <SkeletonBlocks count={1} height={200} /> : tablesDown ? <EmptyBox title="Could not load" body="The reference data could not be read. Refresh to try again." />
-        : <Grid key={def.id} def={def} rows={tables?.[def.key] ?? []} act={act} ix={ix} adding={adding} setAdding={setAdding} canSeed={!only} />}
+        : <Grid key={def.id} def={def} rows={tables?.[def.key] ?? []} act={act} ix={ix} adding={adding} setAdding={setAdding} canSeed={!only} onLines={setLines} />}
+      {lines ? (
+        <Suspense fallback={null}>
+          <LinesPanel key={lines.key} title={lines.title} caption={lines.caption} queries={lines.queries} report={lines.report} figure={lines.figure} widthsKey="dash-loans" onClose={() => setLines(null)} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
 
-function Grid({ def, rows, act, ix, adding, setAdding, canSeed }) {
+function Grid({ def, rows, act, ix, adding, setAdding, canSeed, onLines }) {
   // Confirmed by holding the row's Delete (11/12/2026, Hold to confirm) - never a browser dialog.
   const remove = (r) => act('row-delete', { table: def.table, match: def.match ? def.match(r) : { id: r.id } });
   return (
@@ -108,7 +119,7 @@ function Grid({ def, rows, act, ix, adding, setAdding, canSeed }) {
         <table className="req-table">
           <thead><tr>{def.cols.map((c) => <th key={c[0]}>{c[1]}</th>)}<th style={{ width: 36 }} /></tr></thead>
           <tbody>
-            {rows.map((r) => <EditRow key={def.keyOf ? def.keyOf(r) : r.id} def={def} row={r} act={act} ix={ix} onDelete={() => remove(r)} />)}
+            {rows.map((r) => <EditRow key={def.keyOf ? def.keyOf(r) : r.id} def={def} row={r} act={act} ix={ix} onDelete={() => remove(r)} onLines={onLines} />)}
             {adding ? <EditRow def={def} row={adding} isNew act={act} ix={ix} onSaved={() => setAdding(null)} onDelete={() => setAdding(null)} /> : null}
             {!rows.length && !adding ? <tr><td colSpan={def.cols.length + 1} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>{canSeed ? 'Nothing here yet. Start a row with New, or bring in the standard set with Seed Defaults.' : 'Nothing here yet. Start a row with New.'}</td></tr> : null}
           </tbody>
@@ -120,7 +131,7 @@ function Grid({ def, rows, act, ix, adding, setAdding, canSeed }) {
 
 const REQUIRED = ['lender', 'class_name', 'asset_type', 'title', 'period', 'account_label'];
 
-function EditRow({ def, row, isNew, act, ix, onSaved, onDelete }) {
+function EditRow({ def, row, isNew, act, ix, onSaved, onDelete, onLines }) {
   const [draft, setDraft] = useState(row);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');     // why the row did not save, shown under it
@@ -161,10 +172,13 @@ function EditRow({ def, row, isNew, act, ix, onSaved, onDelete }) {
         // A ledger-sourced loan shows the figure the ledger gave as of the month shown; only a hand-kept one is typed.
         if (draft.balance_source === 'ledger') {
           const has = draft.ledger_balance != null;
-          const hint = has ? `From the ledger as of ${draft.ledger_asof || 'the month shown'}` : draft.gl_account ? 'No balance on that account in this entity yet' : 'Give the loan its GL account';
+          const hint = has ? `From the ledger as of ${draft.ledger_asof ? fmtMDY(String(draft.ledger_asof).slice(0, 10)) : 'the month shown'}` : draft.gl_account ? 'No balance on that account in this entity yet' : 'Give the loan its GL account';
+          const words = has ? Number(draft.ledger_balance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : draft.gl_account ? 'Not on the ledger' : 'Needs a GL account';
+          // A posted figure opens the lines behind it (the saved row's, not a draft's).
+          const drill = has && onLines ? loanLedgerLines(row) : null;
           return (
             <span aria-label={label} title={hint} style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: has ? 'var(--text-primary)' : 'var(--text-muted)', fontSize: 13 }}>
-              {has ? Number(draft.ledger_balance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : draft.gl_account ? 'Not on the ledger' : 'Needs a GL account'}
+              {drill ? <button type="button" className="acct-drill" title={`${hint} - see the ledger lines behind it`} onClick={() => onLines(drill)}>{words}</button> : words}
             </span>
           );
         }

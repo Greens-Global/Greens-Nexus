@@ -22,6 +22,8 @@ import { formatDate, formatDateTime } from '../../../lib/datetime';
 import { useRole } from '../../../contexts/RoleContext';
 import ReconPanel from './ReconPanel';
 import { isReconBehind, peekReconFocus, remainingParts, takeReconFocus } from './reconFocus';
+import { ExplainFigure, useExplain } from './CashExplain';
+import { fluxPctExplain, icExplain, reconDiffExplain, reconStmtExplain } from './closeExplanations';
 
 // Close and controls widgets: the close card, reconciliations, activity,
 // intercompany, balance-sheet flux, and the filing calendar.
@@ -209,6 +211,7 @@ export function ReconWidget({ compact, onNavigate }) {
   const shownCols = useMemo(() => (entityUnder ? tv.columns.filter((c) => c.key !== 'entity') : tv.columns), [entityUnder, tv.columns]);
   const view = useMemo(() => ({ ...tv, columns: shownCols }), [tv, shownCols]);
   const linkOf = (r) => (onNavigate ? activityLink(r, { period, fromKey, book, scope, reconAccounts }) : null);
+  const [explain, explainPanel] = useExplain();
 
   if (isLoading) return <LoadingBox failed={failed} />;
   if (!rows.length) return <EmptyBox title="No accounts to reconcile" body="Bank and credit card accounts with activity in this scope appear here, plus loans and brokerage accounts from Financing > Loans and Financing > Investments." setUp={['loans', 'Financing > Loans']} />;
@@ -267,17 +270,18 @@ export function ReconWidget({ compact, onNavigate }) {
     ),
     entity: <td style={{ fontSize: 13, minWidth: 160, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{entityOf(r) || '-'}</td>,
     last: <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}><LastReconciled r={r} /></td>,
-    stmt: <td style={num}>{r.thru ? m(r.stmt, { report: true }) : '-'}</td>,
+    // Every figure opens how it is worked out (Neil, 12/10/2026).
+    stmt: <td style={num}>{r.thru ? <ExplainFigure label={`${r.name} reconciled balance`} onOpen={() => explain((c) => reconStmtExplain(c, r))}>{m(r.stmt, { report: true })}</ExplainFigure> : '-'}</td>,
     book: (
       <td style={num}>{r.gl ? (
         <button type="button" title="See the ledger lines behind this balance (Reports tab)"
-          onClick={() => requestReportDrill({ account: r.gl, accountName: r.name, from: '', to: mEnd(period), entity: r.entityCode || '' })}
+          onClick={() => requestReportDrill({ account: r.gl, accountName: r.name, from: '', to: mEnd(period), entity: r.entityCode || '', book: book === 'all' ? 'both' : book })}
           style={{ border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 3 }}>
           {m(r.book, { report: true })}
         </button>
       ) : m(r.book, { report: true })}</td>
     ),
-    diff: <td style={{ ...num, color: hasDiff(r) ? (r.source === 'intacct' ? 'var(--text-muted)' : BAD) : undefined }} title={r.source === 'intacct' && hasDiff(r) ? 'Book balance less the statement balance Intacct reconciled to - outstanding items' : undefined}>{hasDiff(r) ? m(r.diff, { report: true }) : '-'}</td>,
+    diff: <td style={{ ...num, color: hasDiff(r) ? (r.source === 'intacct' ? 'var(--text-muted)' : BAD) : undefined }} title={r.source === 'intacct' && hasDiff(r) ? 'Book balance less the statement balance Intacct reconciled to - outstanding items' : undefined}>{hasDiff(r) ? <ExplainFigure label={`${r.name} difference`} onOpen={() => explain((c) => reconDiffExplain(c, r))}>{m(r.diff, { report: true })}</ExplainFigure> : '-'}</td>,
     status: (
       <td>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -363,6 +367,7 @@ export function ReconWidget({ compact, onNavigate }) {
         <ReconPanel key={`${open.key}@${period}`} row={open} entityName={entityOf(open)} fullLink={linkOf(open)} onNavigate={onNavigate}
           canEdit={can('editor')} canManage={can('full')} onSaved={() => invalidate?.('liability-recons')} onClose={() => setOpenKey(null)} />
       ) : null}
+      {explainPanel}
     </div>
   );
 }
@@ -431,10 +436,13 @@ export function ActivityWidget() {
 export function IcWidget() {
   const { m, ix } = useDash();
   const { rows, isLoading, failed } = useIntercompany();
+  const [explain, explainPanel] = useExplain();
   if (isLoading) return <LoadingBox failed={failed} />;
   if (!rows.length) return <EmptyBox title="No intercompany balances for this scope" body="Record due-to and due-from pairs under Financing > Intercompany." setUp={['intercompany', 'Financing > Intercompany']} />;
   const off = rows.filter((r) => !r.matched).length;
   const name = (c) => ix.byCode.get(c)?.name || c;
+  // Kept by hand (no ledger lines): each figure opens both sides of the pair (12/10/2026).
+  const open = (r) => explain((c) => icExplain(c, r, name));
   return (
     <div style={{ display: 'grid', gap: 8 }}>
       <div>{off ? <Chip tone="bad">{off} out of balance</Chip> : <Chip tone="ok">All matched</Chip>}</div>
@@ -442,10 +450,14 @@ export function IcWidget() {
         {rows.map((r, i) => (
           <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
             <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name(r.from_code)} → {name(r.to_code)}</div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.description}</div></div>
-            <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8 }}><span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{m(r.due_from, { compact: true })}</span>{r.matched ? <Chip tone="ok">Matched</Chip> : <Chip tone="bad">Off {m(r.difference)}</Chip>}</div>
+            <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}><ExplainFigure label={`${name(r.from_code)} to ${name(r.to_code)}`} onOpen={() => open(r)}>{m(r.due_from, { compact: true })}</ExplainFigure></span>
+              {r.matched ? <Chip tone="ok">Matched</Chip> : <span style={{ fontSize: 13, fontWeight: 600, color: BAD, fontVariantNumeric: 'tabular-nums' }}>Off <ExplainFigure label={`${name(r.from_code)} to ${name(r.to_code)} difference`} onOpen={() => open(r)}>{m(r.difference)}</ExplainFigure></span>}
+            </div>
           </div>
         ))}
       </div>
+      {explainPanel}
     </div>
   );
 }
@@ -457,6 +469,7 @@ export function FluxWidget() {
   const { m, period, loading } = useDash();
   const { rows, hasPrior } = useFlux();
   const [drill, lines] = useLineDrill();
+  const [explain, explainPanel] = useExplain();
   const cw = useDashCols('flux');
   // Oct 6 (Neil: a loading animation everywhere): not "No prior month" while the ledger is still on its way.
   if (loading) return <LoadingBox />;
@@ -475,11 +488,12 @@ export function FluxWidget() {
               <td style={{ ...num, color: 'var(--text-muted)' }}><DrillFigure onOpen={() => drill(r, fluxSpan(pk, true))}>{m(r.prior, { report: true })}</DrillFigure></td>
               <td style={num}><DrillFigure onOpen={() => drill(r, fluxSpan(period, true))}>{m(r.balance, { report: true })}</DrillFigure></td>
               <td style={{ ...num, fontWeight: 600, color: toneColor(r.change >= 0) }}><DrillFigure onOpen={() => drill(r, fluxSpan(period))}>{m(r.change, { report: true })}</DrillFigure></td>
-              <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{r.prior ? pctTxt(r.changePct, 0) : 'new'}</td>
+              <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}><ExplainFigure label={`${r.gl} ${r.name} change`} onOpen={() => explain((c) => fluxPctExplain(c, r))}>{r.prior ? pctTxt(r.changePct, 0) : 'New'}</ExplainFigure></td>
             </tr>
           ))}
         </tbody>
       </table>
+      {explainPanel}
     </div>
   );
 }
