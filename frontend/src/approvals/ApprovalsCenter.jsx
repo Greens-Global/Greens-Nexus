@@ -24,6 +24,7 @@
 // approvals/ApprovalsPhone.jsx instead - one card per request, two big
 // decisions, the Filter sheet. Every decision still comes back through
 // `decide` below; nothing bulk-approves there.
+import FilterSelect from '../components/filters/FilterSelect';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronRight, ArrowUpRight, Users, Search, Inbox, History, ListChecks, Building2, Layers, UserRound, Keyboard, X, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { PrioritySignal, StatusLabel } from '../components/StatusLabel';
@@ -506,9 +507,9 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
           <input type="search" className="form-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name, request, detail or department" aria-label="Search approvals" />
         </div>
         <label>Priority
-          <select className="form-select" value={prioFilter} onChange={(e) => setPrioFilter(e.target.value)} aria-label="Filter by priority">
+          <FilterSelect className="form-select" value={prioFilter} onChange={setPrioFilter} allValue="all" label="Priority" aria-label="Filter by priority">
             {PRIORITY_FILTERS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
-          </select>
+          </FilterSelect>
         </label>
         <button type="button" ref={customizeBtn} className={`apv-customize${customizing ? ' is-open' : ''}`} onClick={() => setCustomizing((v) => !v)}
           aria-haspopup="dialog" aria-expanded={customizing} aria-label={`Customize - grouped by ${GROUP_BYS.find((g) => g.key === effectiveGroupBy)?.label || 'Kind'}`}>

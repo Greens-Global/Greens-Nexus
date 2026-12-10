@@ -34,7 +34,7 @@ export const STANDARD_ABOUT = {
   'manual-je': 'The journal entries keyed by hand in Intacct - who entered each one and when.',
   'rpt-budget-ytd': 'The income statement\'s Actual beside its Budget for the year to date, with Variance $ and Variance %.',
   'rpt-budget-mtd': 'The income statement\'s Actual beside its Budget for the month to date, with Variance $ and Variance %.',
-  'rpt-flux': 'Each account this period against the period before, flagged past the thresholds you set, with explanations kept per account.',
+  'rpt-flux': 'Each account this period against the period before (a year to date against last year to date), flagged past the thresholds you set, with explanations kept per account.',
   profitability: 'One row per entity: revenue, NOI, interest, depreciation, net income, debt service and cash flow after debt service, against the prior year.',
   compensation: 'Wages, employer costs and hours per employee for the period, each amount a click from its ledger lines.',
   'payroll-summary': 'The payroll journal summed by pay item and employee, laid out like QuickBooks\' Payroll Summary.',

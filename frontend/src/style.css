@@ -10492,6 +10492,46 @@ body:has(.apv-phone) { overflow-x: clip; }
 .ts-rmark.is-back { color: #b45309; }
 .ts-rmark.is-waiting { color: var(--wk-brand-ink); }
 .ts-rmark.is-lock { color: var(--muted); }
+
+/* A list filter that is on (Neil, 12/10/2026): brand color and an X in place
+   of the arrow - components/filters/FilterSelect.jsx and ChipMultiSelect's
+   `filter`. The count beside the list says "5 of 18 people" (FilterCount). */
+.nx-filt-wrap { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.nx-filt-wrap > select { min-width: 0; }
+select.form-input.nx-filt.is-on, select.form-input.nx-filt.is-on:focus, select.nx-filt.is-on, select.nx-filt.is-on:focus {
+  border-color: var(--wk-brand); background-color: var(--wk-brand-tint); background-image: none; color: var(--wk-brand-ink); font-weight: 600; padding-right: 30px; }
+.nx-filt-x { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--wk-brand-ink); cursor: pointer; }
+.nx-filt-x:hover { background: color-mix(in srgb, var(--wk-brand) 18%, transparent); }
+.nx-filt-x:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 1px; }
+.nx-filt-count { display: inline-flex; align-items: baseline; gap: 10px; font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nx-filt-count > b { color: var(--ink); font-weight: 600; }
+.nx-filt-clear { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--wk-brand-ink); cursor: pointer; }
+.nx-filt-clear:hover { text-decoration: underline; }
+
+/* People > Time: the people list folds to pictures (Neil, 12/10/2026). The
+   width eases between the two; picking a name folds it, Show Names opens it. */
+.ts-rail { width: 280px; transition: width 220ms var(--ease-out, ease-out); overflow: hidden; }
+.ts-rail.is-folded { width: 64px; }
+.ts-rail-toggle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; border: none; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.ts-rail-toggle:hover { background: var(--card); color: var(--ink); }
+.ts-rail-folded { display: flex; flex-direction: column; align-items: center; flex: 1; min-height: 0; }
+.ts-rail-folded > .ts-rail-toggle { margin: 8px 0 4px; }
+.ts-rail-folded > .ts-rail-toggle:hover { background: var(--wk-hover); }
+.ts-rail-faces { flex: 1; min-height: 0; width: 100%; overflow-y: auto; padding: 4px 0 10px; border-top: 1px solid var(--line); }
+.ts-rail-face-row { display: flex; justify-content: center; padding: 3px 0; }
+.ts-rail-face { position: relative; display: inline-flex; padding: 3px; border: none; border-radius: 50%; background: transparent; cursor: pointer; box-shadow: 0 0 0 2px transparent; transition: box-shadow 120ms ease-out, transform 120ms ease-out; }
+.ts-rail-face:hover { box-shadow: 0 0 0 2px var(--wk-line2); }
+.ts-rail-face.is-on { box-shadow: 0 0 0 2px var(--wk-brand); }
+.ts-rail-face:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.ts-rail-dot { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--dk-red-ink, #b91c1c); box-shadow: 0 0 0 2px var(--card); }
+.ts-rail-rv { position: absolute; right: -1px; bottom: -1px; display: inline-flex; border-radius: 50%; background: var(--card); line-height: 0; }
+.ts-rail-rv .ts-rmark { width: 15px; height: 15px; align-items: center; }
+.ts-rail-rv svg { width: 13px; height: 13px; }
+.ts-rail-none { padding: 10px 4px; font-size: 11px; color: var(--muted); text-align: center; }
+.ts-rail-tip { position: fixed; z-index: 3000; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; max-width: 260px; padding: 7px 10px; border: 1px solid var(--wk-line2); border-radius: 8px; background: var(--card); color: var(--ink); box-shadow: 0 8px 24px rgba(15, 23, 42, .14); font-size: 12px; pointer-events: none; animation: nx-fade-in .12s ease-out; }
+.ts-rail-tip > b { font-size: 13px; font-weight: 600; }
+.ts-rail-tip > span { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .ts-rail, .ts-rail-face { transition: none; } .ts-rail-tip { animation: none; } }
 .ts-approve-bar { position: sticky; bottom: 12px; z-index: 20; margin-top: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid var(--wk-line2); border-radius: 12px; background: var(--card); box-shadow: 0 10px 28px rgba(15, 23, 42, .14); animation: nx-fade-in .2s var(--ease-out, ease-out); }
 .ts-approve-bar .ts-ab-text { flex: 1 1 260px; min-width: 0; font-size: 13px; color: var(--ink); }
 .ts-approve-bar .ts-ab-text.is-blocked { color: #b45309; }
@@ -12378,3 +12418,51 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-lines.acct-ledger tbody tr.acct-line-opens.is-open td.acct-pin-right { background: linear-gradient(var(--wk-brand-tint, #e8ecfd), var(--wk-brand-tint, #e8ecfd)), var(--bg-card); }
 @media (hover: hover) { .acct-lines.acct-ledger td .icon-btn { width: 28px; height: 24px; min-width: 0; min-height: 0; margin: -2px 0; } }
 
+
+/* ── Accounting reports: Flow (Neil, 12/10/2026, components/accounting/FlowView.jsx)
+   The Income Statement, the Statement of Cash Flows and Spend by Vendor read
+   as money moving. Bands are the colors of what they carry - money in and
+   what is left green, costs and money out the neutral, cash itself blue, a
+   loss red - the underwriting kit's checked steps, light and dark. No box,
+   no tiles: a name and its amount beside each node, a haloed label over the
+   bands, one quiet line under the picture. */
+.acct-flow { position: relative; --acct-flow-in: #1f7a4d; --acct-flow-cost: #7d8696; --acct-flow-cash: #2a78d6; --acct-flow-pool: #16305c; --acct-flow-loss: var(--bad-fg, #dc2626); }
+[data-theme="dark"] .acct-flow { --acct-flow-in: #3fa873; --acct-flow-cost: #6a7280; --acct-flow-cash: #5a9ded; --acct-flow-pool: #9fb4dc; }
+.acct-flow-box { overflow-x: auto; overflow-y: hidden; padding: 8px 0 4px; }
+.acct-flow-box svg { display: block; }
+.acct-flow-note, .acct-flow-hint, .acct-flow-empty { margin: 0 2px 6px; font-size: 12px; color: var(--text-secondary); }
+.acct-flow-hint { margin-top: 8px; }
+.acct-flow-empty { padding: 24px 0; }
+.acct-flow-link { opacity: 0.24; transition: opacity 0.15s ease-out; }
+.acct-flow-link.is-lit { opacity: 0.5; }
+.acct-flow-link.is-dim { opacity: 0.08; }
+.acct-flow-node { transition: opacity 0.15s ease-out; }
+.acct-flow-node.is-dim { opacity: 0.32; }
+.acct-flow-link.opens, .acct-flow-node.opens { cursor: pointer; }
+.acct-flow-hit { fill: transparent; }
+.acct-flow-link.tone-in, .acct-flow-node.tone-in .acct-flow-bar { fill: var(--acct-flow-in); }
+.acct-flow-link.tone-cost, .acct-flow-node.tone-cost .acct-flow-bar { fill: var(--acct-flow-cost); }
+.acct-flow-link.tone-cash, .acct-flow-node.tone-cash .acct-flow-bar { fill: var(--acct-flow-cash); }
+.acct-flow-link.tone-pool, .acct-flow-node.tone-pool .acct-flow-bar { fill: var(--acct-flow-pool); }
+.acct-flow-link.tone-loss, .acct-flow-node.tone-loss .acct-flow-bar { fill: var(--acct-flow-loss); }
+.acct-flow-name, .acct-flow-figure { paint-order: stroke; stroke: var(--bg-card, #fff); stroke-width: 4px; stroke-linejoin: round; }
+.acct-flow-name { font-size: 13px; fill: var(--text-primary); }
+.acct-flow-node.is-total .acct-flow-name { font-weight: 600; }
+.acct-flow-node.is-more .acct-flow-name { fill: var(--text-secondary); }
+.acct-flow-figure { font-size: 12px; font-weight: 400; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.acct-flow-node.opens:hover .acct-flow-name, .acct-flow-node:focus-visible .acct-flow-name { fill: var(--wk-brand, #2b45e1); }
+.acct-flow-node.opens:hover .acct-flow-figure, .acct-flow-node:focus-visible .acct-flow-figure { fill: var(--wk-brand, #2b45e1); }
+.acct-flow-node:focus { outline: none; }
+.acct-flow-node:focus-visible .acct-flow-bar { stroke: var(--wk-brand, #2b45e1); stroke-width: 2px; }
+/* The hover card: the light flyout, the one place the account number and the exact figure show. */
+.acct-flow-card { position: absolute; z-index: 5; pointer-events: none; box-sizing: border-box; padding: 10px 12px; border-radius: 8px;
+  background: var(--bg-card, #fff); border: 1px solid var(--border-color); box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12); }
+.acct-flow-card-title { font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.35; }
+.acct-flow-card-meta { font-size: 12px; color: var(--text-secondary); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.acct-flow-card-amount { margin-top: 4px; font-size: 15px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.acct-flow-card-action { margin-top: 6px; font-size: 12px; color: var(--wk-brand, #2b45e1); }
+.acct-view-switch { display: inline-flex; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; }
+.acct-view-switch button { border: none; background: var(--bg-card); color: var(--text-secondary); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+.acct-view-switch button + button { border-left: 1px solid var(--border-color); }
+.acct-view-switch button[aria-checked="true"] { background: var(--wk-brand-tint, #e8ecfd); color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .acct-flow-link, .acct-flow-node { transition: none; } }

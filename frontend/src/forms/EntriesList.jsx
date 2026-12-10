@@ -18,6 +18,7 @@ import { ColumnResizer } from '../components/accounting/reportControls';
 import { useColumnWidths } from '../components/accounting/tableHooks';
 import { saveBlob } from '../components/DocumentSidePanel';
 import { DateField } from '../tasks/components';
+import FilterSelect from '../components/filters/FilterSelect';
 import { ENTRY_STATES, entryState, isForm } from './formsModel';
 
 const COLUMNS = [['form', 'Form'], ['person', 'Submitted By'], ['site', 'Site'], ['submitted', 'Submitted'], ['status', 'Status'], ['links', 'Linked To']];
@@ -96,29 +97,29 @@ export default function EntriesList({ templates = [], onOpen, selectedId = '', i
     <div>
       <div className="nx-dl-tools">
         {lead}
-        <select className="form-input" aria-label="Form" style={{ flex: '1 1 180px' }} value={filters.template} onChange={(e) => setFilter('template', e.target.value)}>
+        <FilterSelect className="form-input" label="Form" wrapStyle={{ flex: '1 1 180px' }} style={{ width: '100%' }} value={filters.template} onChange={(v) => setFilter('template', v)}>
           <option value="">All Forms</option>
           {forms.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
+        </FilterSelect>
         {sites && sites.length > 0 && (
-          <select className="form-input" aria-label="Site" style={{ flex: '0 1 160px' }} value={filters.site} onChange={(e) => setFilter('site', e.target.value)}>
+          <FilterSelect className="form-input" label="Site" wrapStyle={{ flex: '0 1 160px' }} style={{ width: '100%' }} value={filters.site} onChange={(v) => setFilter('site', v)}>
             <option value="">All Sites</option>
             {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          </FilterSelect>
         )}
-        <select className="form-input" aria-label="Status" style={{ flex: '0 1 160px' }} value={filters.status} onChange={(e) => setFilter('status', e.target.value)}>
+        <FilterSelect className="form-input" label="Status" wrapStyle={{ flex: '0 1 160px' }} style={{ width: '100%' }} value={filters.status} onChange={(v) => setFilter('status', v)}>
           <option value="">Any Status</option>
           {Object.entries(ENTRY_STATES).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-        </select>
+        </FilterSelect>
         <DateField value={filters.from} onChange={(v) => setFilter('from', v || '')} placeholder="From" title="From date" />
         <DateField value={filters.to} onChange={(v) => setFilter('to', v || '')} placeholder="To" title="To date" />
         {people.length > 0 && (
-          <select className="form-input" aria-label="Person" style={{ flex: '0 1 180px' }} value={filters.person} onChange={(e) => setFilter('person', e.target.value)}>
+          <FilterSelect className="form-input" label="Person" wrapStyle={{ flex: '0 1 180px' }} style={{ width: '100%' }} value={filters.person} onChange={(v) => setFilter('person', v)}>
             <option value="">Anyone</option>
             {people.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}
-          </select>
+          </FilterSelect>
         )}
-        {filtered && <button type="button" className="secondary-btn" onClick={() => { setFilters(EMPTY); setPage(1); }}>Clear</button>}
+        {filtered && <button type="button" className="secondary-btn" onClick={() => { setFilters(EMPTY); setPage(1); }}>Clear Filters</button>}
         <button type="button" className="secondary-btn" disabled={!filters.template || exporting} onClick={exportCsv}
           aria-describedby={filters.template ? undefined : 'form-entries-export-why'}
           title={filters.template ? 'One row per entry, one column per field' : undefined}>

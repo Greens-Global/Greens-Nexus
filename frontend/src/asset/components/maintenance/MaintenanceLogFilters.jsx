@@ -5,11 +5,13 @@
 
 import { EMPTY_LOG_FILTER } from '../../lib/maintenanceLog.js';
 import { DateField } from '../../../tasks/components.jsx';
+import FilterSelect from '../../../components/filters/FilterSelect';
 
 const LABEL = { fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' };
 
 export function MaintenanceLogFilters({ rows, value, onChange }) {
   const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
+  const pick = (k) => (v) => onChange({ ...value, [k]: v });
   const setDay = (k) => (v) => onChange({ ...value, [k]: v || '' });
   const vendors = [...new Set(rows.map((r) => r.vendor).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const systems = [...new Set(rows.map((r) => r.system).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -23,17 +25,17 @@ export function MaintenanceLogFilters({ rows, value, onChange }) {
       </label>
       <label style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: '0 1 170px' }}>
         <span style={LABEL}>Vendor</span>
-        <select className="form-input" value={value.vendor} onChange={set('vendor')} style={box}>
+        <FilterSelect className="form-input" label="Vendor" value={value.vendor} onChange={pick('vendor')} wrapStyle={{ width: '100%' }} style={{ ...box, width: '100%' }}>
           <option value="">All Vendors</option>
           {vendors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
+        </FilterSelect>
       </label>
       <label style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: '0 1 160px' }}>
         <span style={LABEL}>System / Area</span>
-        <select className="form-input" value={value.system} onChange={set('system')} style={box}>
+        <FilterSelect className="form-input" label="System / Area" value={value.system} onChange={pick('system')} wrapStyle={{ width: '100%' }} style={{ ...box, width: '100%' }}>
           <option value="">All Systems</option>
           {systems.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
+        </FilterSelect>
       </label>
       <div role="group" aria-label="From date" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         <span style={LABEL}>From</span>

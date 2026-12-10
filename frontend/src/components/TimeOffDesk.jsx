@@ -1,3 +1,5 @@
+import FilterSelect from './filters/FilterSelect';
+import FilterCount from './filters/FilterCount';
 import { Fragment, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { CalendarOff, CalendarDays, Scale, Users, History as HistoryIcon, Inbox, Search, Plus, Lock, Check, X, Download } from 'lucide-react';
 import { formatDate } from '../lib/datetime';
@@ -194,21 +196,26 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
                       </span>
                     )}
                   </p>
+                  {/* The year, month or search narrows the list: say how far (Neil, 12/10/2026). */}
+                  {(year || month || q) && (
+                    <FilterCount shown={inRange.length} total={rows.length} one="request" many="requests" filtered
+                      onClear={() => { setYear(''); setMonth(''); setQuery(''); }} style={{ marginTop: 4 }} />
+                  )}
                 </div>
                 <div style={{ position: 'relative' }}>
                   <Search size={13} style={{ position: 'absolute', left: 10, top: 9, color: 'var(--tob-faint)' }} />
                   <input className="tob-in" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by name"
                     aria-label="Search time-off requests" style={{ paddingLeft: 30, width: 190 }} />
                 </div>
-                <select className="tob-in" aria-label="Year" value={year} onChange={e => setYear(e.target.value)}>
+                <FilterSelect className="tob-in" label="Year" value={year} onChange={setYear}>
                   <option value="">All Years</option>
                   {yearsOf(rows).map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-                <select className="tob-in" aria-label="Month" value={month} onChange={e => setMonth(e.target.value)}>
+                </FilterSelect>
+                <FilterSelect className="tob-in" label="Month" value={month} onChange={setMonth}>
                   <option value="">All Months</option>
                   {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
                     .map((m, i) => <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>)}
-                </select>
+                </FilterSelect>
                 <button type="button" className="tob-no" style={{ color: 'var(--tob-ink)' }} onClick={onRequestOnBehalf}>
                   <Plus size={13} /> Request on Behalf
                 </button>

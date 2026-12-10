@@ -49,8 +49,8 @@ describe('People limited to my team', () => {
     expect(screen.queryByRole('button', { name: /Add Person/ })).toBeNull();
     expect(screen.getAllByText('Time').length).toBeGreaterThan(0);   // the strip is there...
     expect(screen.getByRole('button', { name: 'Hiring' })).toBeTruthy();   // Hiring in full (Pranshu, 12/08/2026)
-    // In this order (Neil, 12/09/2026: "hiring, incidents ... exits should go at the end").
-    const tabs = ['People', 'Hiring', 'Incidents', 'Time', 'Exits'];
+    // In the top bar's order (Neil, 12/10/2026: People, Time, Hiring, Incidents, Exits, ...).
+    const tabs = ['People', 'Time', 'Hiring', 'Incidents', 'Exits'];
     const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => tabs.includes(x));
     expect([...new Set(seen)]).toEqual(tabs);
     for (const gone of ['Organizational Chart', 'Leave', 'Checklists', 'Analytics']) {   // ...without these

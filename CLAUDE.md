@@ -645,7 +645,7 @@ keep the diff minimal.
   `warn` for a real warning in the warning color with its icon) drawn as a
   quiet line - never a boxed strip - and a new consumer reads `note.text`, never
   the note as a string. A comparison column is NAMED (`compareNames`: "Nov
-  2026, Full Month", "2025 Same Days", "Prior 342 Days"); the dates stay in the
+  2026, Full Month", "2025 Same Days", "Prior 8 Days"); the dates stay in the
   line under the title. The toolbar is the shared `ControlBar keepWords` with
   Export `trailing`: a button keeps its word and the least used controls move
   into More. Flux has no wash and no pill: the review state is a colored word
@@ -657,8 +657,35 @@ keep the diff minimal.
   Entry or an amount; the export keeps every column) and pin the amounts right
   when the lines are still wider than the box. Kept on purpose: the filter box
   under every heading (10/22), the banding (12/02), Book where each screen has
-  it (12/06). Not decided here: what Flux's Year-to-Date compares with, and
-  the 811xx accounts inside Operating Expenses - ask Neil or Charmi.
+  it (12/06). Two calls Neil made after it (12/09/2026): "vs
+  Prior Period" is the last EQUIVALENT period - ONE rule,
+  `reportModel.priorRange`, read by the Income Statement, Flux Analysis and
+  Report Builder: the month, quarter or run of days just before, and for a
+  year to date (the Year-to-Date period, or typed dates from January 1) the
+  same days of the year before, never "the 342 days before". And the 811xx
+  accounts (interest, dividends, other income) are Other Income, never
+  Operating Expenses: an account's section is the accounting app's
+  (`intacct_accounts.section` / `chart_of_accounts.report_section`) and is
+  corrected THERE - never re-sectioned in a Nexus screen.
+- **Accounting reports can be read as a Flow (Neil, 12/10/2026,
+  `components/accounting/flowModel.js`, `FlowView.jsx`):** the Income
+  Statement, the Statement of Cash Flows and Spend by Vendor carry a Table /
+  Flow switch in the report's title line (kept in the config as `chart`, so a
+  memorized report opens the way it was saved; it never re-reads the ledger).
+  The Flow is a Sankey drawn from the report's OWN rows, one amount column at
+  a time (the Total unless another is picked) - never a second read or a
+  second calculation of a statement. Every node and band carries its row and
+  opens the same lines its figure opens in the table; the picture carries names and
+  short amounts only, and the account number, the exact figure and its share
+  show on hover or focus (Neil, 12/10/2026); a grouped node ("12
+  More Accounts") opens nothing and says to read the table. Amounts on the
+  other side of an account are Offsets so every band reads one way; an income
+  statement whose steps go below zero is drawn as what came in and what it
+  paid for, and says so. A report that is a list of balances (Balance Sheet,
+  Trial Balance, ledgers, tax forms) stays a table - a new Flow is one
+  builder in `flowModel.js` and one `FLOW_REPORTS` entry. Exports stay the
+  table. Colors are the `.acct-flow` tokens (the underwriting kit's checked
+  steps); no box, no tiles.
 - **Settings saves one way (Oct 23 2026):** a switch, a select, a chip list
   or a reorder saves on change, with a toast; a form with typed fields keeps
   a draft beside the saved value (`lib/useDraft.js`) and has ONE Save row at
@@ -987,6 +1014,45 @@ keep the diff minimal.
   `backend/nexus_map_home_cases.json`: change the rule, add the case, change
   both. The reader's tables stay in `config.mjs`; the server never keeps a
   copy of them (it reads the `homes` table out of the detail file).
+  **Round 2 (Neil, 12/09/2026: "Build it", plan
+  https://claude.ai/artifact/8VAedKnexrTivHk6dUpdcZ, PR #1411) - for people
+  who are not engineers.** It supersedes the three views above: Changed
+  Lately and Being Built are ONE view, **Changes** (`show=changes`; the old
+  words still land on it) - being built (open pull requests, the live
+  accent), testing (merged to `dev`, not on `main`: `testing` on `GET
+  /nexus-map/pulls`, from GitHub's compare in the same two-minute read, a
+  merged pull request's files asked once; without it, the updates still on
+  the dev site) and live (updates in production, by `stageOf`), with one
+  strip of the three counts. Testing is a dashed ring in the brand color and
+  live a filled one - orange stays "being built" only, and copy never names
+  the brand color. The top sentence is words (modules, pages, one server and
+  one database, the outside systems most used); routes, records, lines and
+  tests live in Behind It and How to Read This Map's foot. A tie keeps its
+  DIRECTION: the reader writes `ab` / `ba` on each link (`HOW_ORDER`: what a
+  gets from b), the panel says **Gets From** / **Gives To** in the words of
+  what the giving module keeps (`about.js KEEPS`, one phrase per module,
+  enforced by `reader.test.js` like `ABOUT`), and a picked module draws its
+  six strongest flows each way with arrowheads (`LINES_EACH_WAY`). Nothing
+  is drawn at rest (Neil's decision) - one sentence says what most of Nexus
+  leans on (`leansOn`, flows weighed). An update made from a change is
+  stamped when What's New publishes it (`nexus_map.stamp` in
+  `generate_changelog_from_commits`): `mapModules` (its files through
+  `home_of`, no extra GitHub call) and `mapChanges` (the map note's own
+  lines, read back from the hidden `<!-- nexus-map-data {...} -->` line
+  `note.mjs` ends the comment with - keep the two in step);
+  `backfill_updates` stamps 10 older ones (last 90 days) a run, and a map
+  that cannot be read never stops a publish. Every update has **See on the
+  Map** (`?tab=map&update=<id>`: its modules lit, at most four that lean on
+  each outlined) and "On the Map: ..." lines; the panel lists **How the Map
+  Changed**. **Follow <Module>** saves `map:<key>` among What's New's
+  follows (`changelog_reach._matches` matches it against `mapModules`).
+  Every term is explained where it appears (`Term.jsx` over `about.js
+  GLOSSARY`, placed on the page so a panel cannot cut it off); the map has a
+  List view (`MapList.jsx`, `as=list`; a phone opens on it); a module's tabs
+  open from its Pages; and **Take the Tour** is a LOCAL tour
+  (`nexusMap/tour.js`, offered once a browser) run by What's New's
+  `TourHost`, which takes a whole tour in the event and records nothing for
+  one marked `local`.
 
 ## Domain rules
 

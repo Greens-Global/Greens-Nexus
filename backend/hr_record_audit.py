@@ -73,9 +73,17 @@ def gaps(db, emp: NexusEmployee, docs: list = None) -> list:
           and (emp.employment_type or "") != "contractor"):   # no I-9 for an independent contractor
         out.append("Work authorization not verified")
     # Any other dated document: expired unless a newer one of the same kind
-    # (other than "other", which is per file) is still good.
+    # (other than "other", which is per file) is still good. A certification
+    # is matched by its NAME, not its kind (12/10/2026, hr_certifications):
+    # a renewed forklift card clears the old one, a new CPR card does not.
+    import hr_certifications
+    replaced = hr_certifications.replaced_ids(docs)
     for d in docs:
         if d.kind == "id" or not _expired(d.expires_on or "", today):
+            continue
+        if d.kind == hr_certifications.KIND:
+            if d.id not in replaced:
+                out.append(f"Certification \"{hr_certifications.name_of(d)}\" expired {hc.us_date(d.expires_on)}")
             continue
         if d.kind != "other" and any(x is not d and x.kind == d.kind and (x.created_at or "") > (d.created_at or "")
                                      and not _expired(x.expires_on or "", today) for x in docs):
