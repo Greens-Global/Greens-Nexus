@@ -18,6 +18,9 @@
 // `onConfirm` - an async action the dialog waits for, staying open with the
 // reason when it throws, so the button finishes only when the server did.
 // A prompt may hold too: its `onConfirm` gets the typed text.
+// `extraText` (confirm) adds a third answer between Cancel and the confirm
+// button; choosing it resolves 'extra' (Save as Draft / Discard / Keep
+// Editing, Nexus Sign 12/10/2026). Escape and the scrim still mean Cancel.
 // `dialog.undo(message, onUndo)` shows a short Undo toast. `required:true` (prompt) disables OK until non-empty;
 // `minLength:n` keeps it disabled until n characters, with a hint saying so.
 //
@@ -357,6 +360,15 @@ function DialogCard() {
               style={{ ...btnBase, background: 'transparent', color: 'var(--ink, #17211c)', borderColor: 'var(--line, #e6e8e2)', ...(holdBusy ? { opacity: 0.5, cursor: 'not-allowed' } : null) }}
             >
               {item.cancelText || 'Cancel'}
+            </button>
+          )}
+          {item.extraText && !item.hold && !isAlert && (
+            <button
+              type="button"
+              onClick={() => close(isPrompt ? null : 'extra')}
+              style={{ ...btnBase, background: 'transparent', color: 'var(--ink, #17211c)', borderColor: 'var(--line, #e6e8e2)' }}
+            >
+              {item.extraText}
             </button>
           )}
           {item.hold ? (
