@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, lazy, Suspense } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { COUNTRIES, countryName } from '../lib/countries';
@@ -11,8 +11,6 @@ import { Row, SectionHead, EditButton, TabSaveRow } from './shared';
 import { BOX, DATE_BOX, maskId, changedKeys } from './lib';
 import { AlertTriangle, CheckCircle, RefreshCw } from 'lucide-react';
 
-// A person's Performance on their profile (Oct 29 2026) - their numbers, goals and reviews.
-const PersonPerformanceSection = lazy(() => import('../performance/PersonPerformanceSection'));
 
 const ACCOUNT_TYPES = [['internal', 'Internal (Microsoft 365 Staff)'], ['guest', 'Guest (Entra B2B Partner)'], ['external', 'External (No Microsoft 365 Login)']];
 const GENDERS = ['Male', 'Female', 'Other', 'Prefer not to say'];
@@ -43,7 +41,7 @@ function seedOf(e) {
   };
 }
 
-export default function OverviewTab({ e, employees = [], canEdit = false, canSync = false, readOnlyCustom = true, isRemoved = false, onSaved, toastOk, toastErr }) {
+export default function OverviewTab({ e, employees = [], canEdit = false, canSync = false, readOnlyCustom = true, onSaved, toastOk, toastErr }) {
   const saved = useMemo(() => seedOf(e), [e]);
   const t = useTabDraft(saved, {
     label: 'Overview',
@@ -96,14 +94,6 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
 
   return (
     <div className="pr-section">
-      {/* The record's payload is camelCase (11/11/2026: these read work_email /
-          first_name, always empty, so the section never showed). */}
-      {!isRemoved && e.workEmail && (
-        <Suspense fallback={null}>
-          <PersonPerformanceSection email={e.workEmail} name={[e.firstName, e.lastName].filter(Boolean).join(' ')} toastOk={toastOk} toastErr={toastErr} />
-        </Suspense>
-      )}
-
       <div className="pr-cols">
       <div>
       <SectionHead title="Profile" first>{editBtn('profile')}</SectionHead>

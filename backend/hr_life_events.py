@@ -2484,12 +2484,30 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
         "old_role_id": cur.id if cur else "", "old_role_name": cur.name if cur else "",
         "old_title": emp.job_title or (cur.name if cur else ""),
         "effective_date": eff,
-        "responsibilities": (inputs.get("responsibilities") or "").strip()[:4000],
+        # The form no longer asks (Neil, 12/10/2026: it comes from the new job
+        # description) - a template that still prints it gets the role's duties.
+        "responsibilities": ((inputs.get("responsibilities") or "").strip()
+                             or (getattr(jr, "job_description", "") or jr.description or "").strip())[:4000],
         "reason": reason,
         "salary_text": (inputs.get("salary_text") or "").strip(),
         "merge": {k: str(v).strip() for k, v in (inputs.get("merge") or {}).items()
                   if re.fullmatch(r"[a-z0-9_]+", str(k)) and str(v).strip()},
     }
+
+
+def _pay_words(old: dict, new: Optional[dict]) -> dict:
+    """{previous_salary, pay_increase} for the letter, worked out from the pay
+    before and the new pay - HR types only the new pay (Neil, 12/10/2026:
+    "Increase By" invited the raise typed in as the new pay)."""
+    from hr_life_email import _money, pay_change
+    change = pay_change(old or {}, new) if new else None
+    out = {}
+    if change and change["previous"]:
+        out["previous_salary"] = change["previous"]
+    if change and change["delta"]:
+        out["pay_increase"] = (f'{_money(change["delta"], change["currency"], cents=change["unit"] == "per hour")} '
+                               f'{change["unit"]}').strip()
+    return out
 
 
 def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optional[dict], scope,
@@ -2526,7 +2544,8 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
                "sender": user["email"].lower(), "subject_email": emp.work_email.lower(),
                "subject_emails": [emp.work_email, emp.personal_email], "subject_name": name,
                "subject_kind": "internal", "manager_email": details["manager_email"]}
-        dp = hpd.plan(db, setting, ctx=ctx, overrides=hpd.event_values(db, "promotion", details), pay=clean,
+        dp = hpd.plan(db, setting, ctx=ctx, overrides={**hpd.event_values(db, "promotion", details),
+                                                        **_pay_words(emp.compensation, clean)}, pay=clean,
                       can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "",
                       extra_template_ids=hpd.template_ids_for(setting, details, "promotion"))
         return {"employee": emp, "details": details, "pay": clean, "setting": setting, "template": None,
@@ -2558,6 +2577,7 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
     salary = details["salary_text"] or pay_text(clean)
     if salary:
         merge["salary"] = salary
+    merge.update(_pay_words(emp.compensation, clean))
     merge.update(details["merge"])
     from routers.esign import resolve_template
     _snap, unresolved = resolve_template(db, tpl, employee_id=emp.id, entity_id=emp.company or "", overrides=merge)

@@ -129,3 +129,22 @@ class RoleJobDescriptionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PayWordsTests(unittest.TestCase):
+    """Existing Pay replaced Increase By (Neil, 12/10/2026): HR types only the
+    new pay and the letter's {{previous_salary}} / {{pay_increase}} are worked out."""
+
+    def test_increase_on_the_same_footing(self):
+        out = hle._pay_words({"base": 20, "payBasis": "hourly", "currency": "USD"},
+                             {"base": 30, "payBasis": "hourly", "currency": "USD"})
+        self.assertEqual(out, {"previous_salary": "$20.00 per hour", "pay_increase": "$10.00 per hour"})
+
+    def test_no_increase_across_pay_types_only_the_previous_pay(self):
+        out = hle._pay_words({"base": 20, "payBasis": "hourly", "currency": "USD"},
+                             {"base": 60000, "payBasis": "salary", "frequency": "annual", "currency": "USD"})
+        self.assertEqual(set(out), {"previous_salary"})
+
+    def test_nothing_without_a_new_pay_or_a_pay_on_file(self):
+        self.assertEqual(hle._pay_words({"base": 20, "payBasis": "hourly"}, None), {})
+        self.assertEqual(hle._pay_words({}, {"base": 30, "payBasis": "hourly"}), {})

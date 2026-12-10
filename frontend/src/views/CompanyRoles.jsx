@@ -176,7 +176,7 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
 
               <div role="tablist" aria-label="Role details" className="scroll-tabs"
                 style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--line)', margin: '12px 0 0' }}>
-                {[['access', 'Access & People'], ['hiring', 'Job Description / Documents'], ['checklists', 'Checklists']].map(([key, label]) => {
+                {[['access', 'Access & People'], ['hiring', 'Documents'], ['checklists', 'Checklists']].map(([key, label]) => {
                   const on = tab === key;
                   const n = key === 'checklists' ? stepTotal(selected.id) : 0;
                   return (
@@ -190,7 +190,7 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
 
               {tab === 'hiring' ? (
                 <div role="tabpanel" style={{ marginTop: 6 }}>
-                  <RoleHiringDocs key={selected.id} role={selected} toastOk={toastOk} toastErr={toastErr}
+                  <RoleHiringDocs key={selected.id} role={selected} roles={roles || []} toastOk={toastOk} toastErr={toastErr}
                     onSaved={saved => setRoles(list => (list || []).map(r => (r.id === saved.id ? { ...r, ...saved } : r)))} />
                 </div>
               ) : tab === 'checklists' ? (
@@ -318,7 +318,7 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
       {jdFor && (
         <Modal title={`${jdFor.name} - Job Description`} onClose={() => setJdFor(null)} minHeight="60vh">
           <p style={{ margin: '0 0 6px', fontSize: 13, color: 'var(--muted)' }}>A shared role&apos;s job description goes with its offers in every company.</p>
-          <RoleHiringDocs role={(roles || []).find(x => x.id === jdFor.id) || jdFor} toastOk={toastOk} toastErr={toastErr}
+          <RoleHiringDocs role={(roles || []).find(x => x.id === jdFor.id) || jdFor} roles={roles || []} toastOk={toastOk} toastErr={toastErr}
             onSaved={saved => setRoles(list => (list || []).map(x => (x.id === saved.id ? { ...x, ...saved } : x)))} />
         </Modal>
       )}
