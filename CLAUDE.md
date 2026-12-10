@@ -288,7 +288,8 @@ keep the diff minimal.
   server and in the browser (`test_record_kinds.py` keeps the two in step):
   note, task, job, kb, ticket, property, facility, person, document, vendor,
   deal (an Underwriting deal, 12/09/2026: by the `underwriting` grant, never
-  a figure in its line).
+  a figure in its line), investment (an Investor Relations deal, 12/10/2026:
+  by Investor Relations' own read gate, never a figure in its line).
   That list feeds the [[ links, header search, Mentioned In and a From line.
   A new kind = one `_add` in `record_kinds.py` (its `get`, and a `find` when
   it has no search route of its own) and one row in `lib/recordKinds.js`
@@ -2925,6 +2926,25 @@ carry, with construction and phase planning.
   places. Remove Demo Deals moves the caller's own to the Trash. The kind
   marks, verdict icons and stage ladder (`marks.jsx`) are the module's look -
   icons in a line, never a tile or a pill.
+- **Start the Raise (Neil, 12/10/2026, plan
+  https://claude.ai/artifact/7iqqnPCdnAi6oDWDxL6FNn, `routers/ir_underwriting.py`,
+  `underwriting/raise.js`, `StartRaiseSheet.jsx`, `DealRaise.jsx`,
+  `investor/FromUnderwriting.jsx`).** An Underwriting deal Under Contract (or
+  Closed) becomes ONE Investor Relations deal (`ir_funds.uw_deal_id`, unique) -
+  never a demo, never twice - for someone with Investor Relations at Editor
+  AND the Underwriting grant. The person ticks the terms it starts with; the
+  figures are the SAVED scenario's (`raise.keptFrom`, the rev checked - a
+  scenario changed since is a 409), worked out by the engine, never twice.
+  The PLAN kept (`ir_funds.underwritten`: the headline as Underwriting saved
+  it and the years of income, debt service and cash to investors) is read
+  only by Investor Relations readers who ALSO hold the Underwriting grant
+  (`GET /investor-relations/funds/{id}/underwritten`) - never in the deal
+  list, never the investor portal. The waterfall is the DEAL's own editable
+  tiers (`ir_funds.waterfall`; Neil: operating agreements read differently),
+  copied from the scenario as a starting point. Update From Underwriting keeps
+  the plan again and leaves the deal's terms alone. Someone without Investor
+  Relations hears nothing on the Underwriting deal, not even whether a raise
+  started. Nothing is sent to anyone.
 - Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
   `uw_packages`, `uw_readings`): made on dev and prod with RLS on
   (12/09/2026, ahead of the first deploy). A NEW `uw_` table still needs RLS
