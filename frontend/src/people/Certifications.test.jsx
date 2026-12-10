@@ -15,10 +15,12 @@ const docs = [
 ];
 
 const calls = [];
+const mode = { fail: false };
 vi.mock('../api', () => {
   const api = new Proxy({}, {
     get: (_, key) => (...args) => {
       calls.push([key, args]);
+      if (key === 'getEmployeeDocs' && mode.fail) return Promise.reject(new Error('Documents are unavailable.'));
       return Promise.resolve(key === 'getEmployeeDocs' ? docs : {});
     },
   });
@@ -27,7 +29,7 @@ vi.mock('../api', () => {
 
 const { default: Certifications, certState, sortCerts, certName } = await import('./Certifications');
 
-afterEach(() => { cleanup(); calls.length = 0; });
+afterEach(() => { cleanup(); calls.length = 0; mode.fail = false; });
 
 const TODAY = '2026-12-10';
 
@@ -88,5 +90,13 @@ describe('Certifications', () => {
     const [, [id, body]] = calls.find(([k]) => k === 'updateEmployeeDoc');
     expect(id).toBe('e');
     expect(body).toEqual({ title: 'First Aid', expires_on: '' });
+  });
+
+  it('names its own failed read, never repeating the Documents message', async () => {
+    mode.fail = true;
+    render(<Certifications employeeId="p1" canEdit />);
+    expect(await screen.findByText('Could not load certifications.')).toBeTruthy();
+    expect(screen.queryByText('Documents are unavailable.')).toBeNull();
+    expect(screen.queryByText('No certifications on file.')).toBeNull();
   });
 });

@@ -98,7 +98,7 @@ export default function Certifications({ employeeId, canEdit = false, toastOk, t
     setLoadError('');
     return api.getEmployeeDocs(employeeId)
       .then((docs) => setRows((docs || []).filter((d) => d.kind === 'certificate')))
-      .catch((e) => { setRows(null); setLoadError(e?.message || 'Could not load certifications.'); });
+      .catch(() => { setRows(null); setLoadError('Could not load certifications.'); });
   }, [employeeId]);
   useEffect(() => { setRows(null); load(); }, [load]);
 
