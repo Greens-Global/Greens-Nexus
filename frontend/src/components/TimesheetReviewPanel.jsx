@@ -27,6 +27,7 @@ import { formatDate, formatDateTime } from '../lib/datetime';
 import { SignModal } from './ESign';
 import { Avatar, AvatarName } from '../tasks/components';
 import ApproveDue from './timesheet/ApproveDue';
+import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 
 const ACTION_LABEL = {
   submitted: 'submitted the time sheet', resubmitted: 'sent it back to the manager',
@@ -36,6 +37,7 @@ const ACTION_LABEL = {
   declined: 'declined to sign', returned: 'returned it', cancelled: 'cancelled signing',
   recalled: 'recalled it from signing to apply a punch fix',
   finalized_unsigned: "finalized it without the employee's signature (HR)",
+  signed_on_paper: 'confirmed the employee signed on paper and closed it off (HR)',
   signed_employee: 'signed as the employee', signed_manager: 'signed as the manager',
   signed_hr: 'signed for HR', completed: 'finalized it for payroll',
   // CA-rule staff only (Oct 17 2026): the meal and rest break question.
@@ -184,6 +186,8 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
   // shows the meal and rest break statement and Report a Missed Break.
   const startSign = (partyId) => setSigning(partyId);
   const [reason, setReason] = useState('');
+  const [paperOk, setPaperOk] = useState(false);     // HR's "they signed it on paper" tick
+  const [paperNote, setPaperNote] = useState('');
   useEffect(() => {
     if (!focusAction || !review || review.periodStart !== focusAction) return;
     const el = sectionRef.current;
@@ -380,7 +384,9 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
       window.open(url, '_blank', 'noopener');
     } catch (e) { toastErr?.(e?.message || 'Could not open the signed copy.'); }
   }
-  const unsigned = r.status === 'completed' && (r.rounds || []).at(-1)?.action === 'finalized_unsigned';
+  const closedBy = r.status === 'completed' ? (r.rounds || []).at(-1)?.action : '';
+  const unsigned = closedBy === 'finalized_unsigned';
+  const onPaper = closedBy === 'signed_on_paper';
 
   // Oct 17: an employee who never signs (left, unreachable) must not hold the
   // period open. HR finalizes it with a reason - at once for someone who left,
@@ -388,7 +394,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
   const showUnsigned = r.isHr && r.status !== 'completed' && (!r.inCorrection || r.employeeLeft)
     && (r.canFinalizeUnsigned || ['approved', 'signing'].includes(r.status) || r.employeeLeft);
   const unsignedBox = showUnsigned && (
-    <div data-finalize-unsigned style={{ marginTop: 12, padding: '10px 12px', border: '1px dashed var(--line)', borderRadius: 10 }}>
+    <div data-finalize-unsigned style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Employee Not Signing?</div>
       <p style={{ fontSize: 13, margin: '0 0 8px', color: r.canFinalizeUnsigned ? 'var(--ink)' : 'var(--dk-amber-ink, #b45309)' }}>
         {r.canFinalizeUnsigned
@@ -397,6 +403,32 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
       </p>
       {r.canFinalizeUnsigned && (
         <>
+          {/* Neil, 12/10/2026: signed on paper - HR confirms it, then closes it off. */}
+          <div data-signed-on-paper style={{ margin: '0 0 12px' }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, cursor: 'pointer', marginBottom: 6 }}>
+              <input type="checkbox" checked={paperOk} onChange={(e) => setPaperOk(e.target.checked)} style={{ marginTop: 2 }} />
+              <span>I confirm {name(r.employeeEmail) || 'the employee'} signed this time sheet on paper.</span>
+            </label>
+            {paperOk && (
+              <>
+                <input value={paperNote} onChange={(e) => setPaperNote(e.target.value)} maxLength={300} className="form-input"
+                  placeholder="Where the paper copy is kept (optional)" style={{ width: '100%', fontSize: 13, marginBottom: 8 }} />
+                <HoldButton label="Close Off as Signed on Paper" doneLabel="Closed Off" icon={FileSignature}
+                  holdMs={HOLD_RECORD_MS} disabled={busy}
+                  onConfirm={async () => {
+                    // A refusal throws and shows under the button (HoldButton).
+                    await api.timesheetReviewSignedOnPaper(r.employeeEmail, r.periodStart || anchor, paperNote.trim());
+                    setPaperOk(false); setPaperNote('');
+                    toastOk?.('Closed off as signed on paper.'); onChanged?.();
+                    window.dispatchEvent(new CustomEvent('nexus:timesheet-review-changed'));
+                  }} />
+              </>
+            )}
+            <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 0' }}>
+              The signature request ends and every notice about it clears. The history says you confirmed it.
+            </p>
+          </div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Not Signed At All</div>
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={400}
             placeholder="Why it is finalized without their signature (required)" className="form-input"
             style={{ width: '100%', resize: 'vertical', fontSize: 13, marginBottom: 8 }} />
@@ -434,7 +466,9 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
       {body}
       {signingView && (
         <>
-          {unsigned
+          {onPaper
+            ? <p style={{ fontSize: 13, margin: '0 0 10px', fontWeight: 700 }}><FileSignature size={13} style={{ verticalAlign: '-2px' }} /> Signed on paper - confirmed by HR and finalized for payroll.</p>
+            : unsigned
             ? <p style={{ fontSize: 13, margin: '0 0 10px', fontWeight: 700 }}><Lock size={13} style={{ verticalAlign: '-2px' }} /> Finalized for payroll by HR without the employee's signature.</p>
             : r.status === 'completed'
             ? <p style={{ fontSize: 13, margin: '0 0 10px', color: 'hsl(var(--color-green))', fontWeight: 700, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>

@@ -133,6 +133,93 @@ class FinalizeUnsignedTests(MatrixCase):
         self.assertEqual(self._post(HR).status_code, 200)
         self._assert_finalized(HR)
 
+    def test_finalize_clears_the_signature_required_notice(self):
+        """12/10/2026: the envelope's "Signature Required" bar stayed on the
+        employee's screen after HR finalized the period."""
+        self._to("signing")
+        req_id = self._rv().sign_request_id
+        bar = self.db.query(models.NexusNotification).filter_by(recipient=EMP, ref_id=req_id).first()
+        self.assertIsNotNone(bar)
+        self.assertFalse(bar.actioned)
+        self._age(tsr.UNSIGNED_WAIT_DAYS + 1)
+        self.assertEqual(self._post(HR).status_code, 200)
+        self.db.expire_all()
+        self.assertTrue(self.db.query(models.NexusNotification).filter_by(recipient=EMP, ref_id=req_id).first().actioned)
+        # The manager's "Finalized by HR" is news, not a request: never the bar.
+        fyi = self.db.query(models.NexusNotification).filter_by(recipient=MGR, title="Time Sheet Finalized by HR").first()
+        self.assertEqual(fyi.priority or 0, 0)
+
+
+class SignedOnPaperTests(MatrixCase):
+    """Neil, 12/10/2026: HR closes off a signing request after the wait, on
+    the assumption it was signed on paper - but only once HR confirms it."""
+    URL = "/timesheet-review/signed-on-paper"
+
+    def _age(self, days):
+        r = self._rv()
+        old = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        r.rounds = [{**e, "at": old} for e in (r.rounds or [])]
+        self.db.commit()
+
+    def _post(self, actor, confirmed=True, note="In the Austin office binder"):
+        self._as(actor)
+        return self.client.post(self.URL, json={"email": EMP, "start": self.ps, "confirmed": confirmed, "note": note})
+
+    def test_needs_confirmation(self):
+        self._to("signing")
+        self._age(tsr.UNSIGNED_WAIT_DAYS + 1)
+        r = self._post(HR, confirmed=False)
+        self.assertEqual(r.status_code, 422, r.text)
+        self.assertIn("signed this time sheet on paper", r.json()["detail"])
+        self.assertEqual(self._status(), "signing")
+
+    def test_waits_like_finalize_unsigned(self):
+        self._to("signing")
+        r = self._post(HR)
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("has until", r.json()["detail"])
+        self.assertEqual(self._status(), "signing")
+
+    def test_only_hr(self):
+        self._to("signing")
+        self._age(tsr.UNSIGNED_WAIT_DAYS + 1)
+        for actor in (EMP, MGR, OTHER):
+            with self.subTest(actor=actor):
+                self.assertEqual(self._post(actor).status_code, 403)
+        self.assertEqual(self._status(), "signing")
+
+    def test_closes_it_off_and_clears_every_notice(self):
+        self._to("signing")
+        req_id = self._rv().sign_request_id
+        self._age(tsr.UNSIGNED_WAIT_DAYS + 1)
+        r = self._post(HR)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.db.expire_all()
+        self.assertEqual(self._status(), "completed")
+        self.assertTrue(timeclock._finalized_row(self.db, EMP, self.ps, self.pe))
+        self.assertIn(EMP, timeclock._approved_emails(self.db, [], self.ps, self.pe))
+        rv = self._rv()
+        last = rv.rounds[-1]
+        self.assertEqual((last["action"], last["by"]), ("signed_on_paper", HR))
+        self.assertIn("In the Austin office binder", last["note"])
+        kinds = {a.kind: a for a in self.db.query(models.TimeApproval).filter_by(
+            employee_email=EMP, period_start=self.ps, period_end=self.pe, revoked=0).all()}
+        self.assertNotIn("employee_sign", kinds)          # HR's word, not a signature Nexus holds
+        self.assertEqual(kinds["manager"].approved_by, MGR)
+        self.assertIn("Signed on paper - confirmed by", kinds["manager"].note)
+        self.assertEqual(self.db.query(models.HrSignRequest).filter_by(id=req_id).first().status, "voided")
+        # Nothing about the period still asks anyone for anything.
+        self.assertTrue(self.db.query(models.NexusNotification).filter_by(recipient=EMP, ref_id=req_id).first().actioned)
+        import timesheet_due
+        self.assertEqual(timesheet_due.unsigned(self.db, EMP), [])
+        log = tsr.approval_log(self.db, rv)
+        self.assertTrue(any("Signed by the employee on paper - confirmed by" in line for line in log), log)
+        fyi = self.db.query(models.NexusNotification).filter_by(recipient=MGR, title="Time Sheet Signed on Paper").first()
+        self.assertIsNotNone(fyi)
+        self.assertEqual(fyi.priority or 0, 0)
+        # Once only.
+        self.assertEqual(self._post(HR).status_code, 409)
+
 
 if __name__ == "__main__":
     unittest.main()
