@@ -3,6 +3,8 @@
 // It follows the typing. Nothing here is a tile or a pill (the 11/17 look).
 import { FS } from '../lib/typeScale';
 import { Lines } from './ui';
+import { VerdictIcon } from './marks';
+import { Check, X, Minus } from 'lucide-react';
 import { HINT, TONE, count, fmtBy, money, monthWords, mult, pct, verdictTone, verdictWords } from './lib';
 
 const ruleWords = (c) => `${fmtBy(c.fmt, c.value, { asRule: true })} - needs ${fmtBy(c.fmt, c.target, { asRule: true })} or ${c.op === '>=' ? 'more' : 'less'}`;
@@ -15,8 +17,8 @@ export default function ResultsRail({ result, model, onGo }) {
   const price = model.purchase.price;
   return (
     <aside className="uw-rail" aria-label="Results" data-testid="uw-rail">
-      <div style={{ fontSize: FS.section, fontWeight: 700, color: verdictTone(v.verdict), lineHeight: 1.25, letterSpacing: '-0.01em' }} data-testid="uw-verdict">
-        {verdictWords(v.verdict, v.targetPrice)}
+      <div className="uw-verdict" style={{ fontSize: FS.section, fontWeight: 700, color: verdictTone(v.verdict), lineHeight: 1.25, letterSpacing: '-0.01em', gap: 8 }} data-testid="uw-verdict">
+        <VerdictIcon verdict={v.verdict} size={22} />{verdictWords(v.verdict, v.targetPrice)}
       </div>
       <div style={{ ...HINT, fontSize: FS.body, margin: '4px 0 2px' }}>
         {v.line}
@@ -26,7 +28,10 @@ export default function ResultsRail({ result, model, onGo }) {
 
       {v.checks.length > 0 && (
         <Lines style={{ marginTop: 10 }} rows={v.checks.map((c) => [
-          `${c.label}${c.must ? '' : ' (nice to have)'}`,
+          <span key="l" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            {c.value === null ? <Minus size={14} aria-hidden="true" /> : c.pass ? <Check size={14} strokeWidth={2.5} style={{ color: TONE.good }} aria-label="Clears" /> : <X size={14} strokeWidth={2.5} style={{ color: c.must ? TONE.bad : TONE.muted }} aria-label="Misses" />}
+            {`${c.label}${c.must ? '' : ' (nice to have)'}`}
+          </span>,
           c.value === null ? 'No figure yet' : ruleWords(c),
           c.value === null ? TONE.muted : c.pass ? TONE.good : (c.must ? TONE.bad : TONE.ink),
         ])} />

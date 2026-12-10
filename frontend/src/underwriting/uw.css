@@ -146,3 +146,29 @@ select.uw-text { appearance: none; padding-right: 20px; cursor: pointer; backgro
 .uw-pick-row { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 11px 4px; cursor: pointer; font: inherit; color: inherit; }
 .uw-pick-row:hover:not(:disabled), .uw-pick-row:focus-visible { background: var(--wk-hover, var(--mist)); outline: none; }
 .uw-pick-row:disabled { cursor: default; opacity: 0.6; }
+
+/* The marks (12/10/2026): one hue per kind of deal, their own family - never
+   the chart series. A mark is a soft round wash with the kind's icon; the
+   hue never fills a bar, a box or a word. Dark is its own steps. */
+:root {
+  --uw-k-acq: #2f7d55; --uw-k-dev: #3d6fa8; --uw-k-exp: #1d8585; --uw-k-conv: #7a5ca6; --uw-k-refi: #34466b;
+  --uw-caution: hsl(var(--color-gold));
+}
+[data-theme="dark"] {
+  --uw-k-acq: #5cb88a; --uw-k-dev: #79a3d8; --uw-k-exp: #4fb3b0; --uw-k-conv: #a88bd4; --uw-k-refi: #8fa3c8;
+}
+.uw-mark { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%; color: var(--uw-hue);
+  background: color-mix(in srgb, var(--uw-hue) 11%, transparent); }
+.uw-namecell { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.uw-row { align-items: center; }
+.uw-verdict { display: inline-flex; gap: 6px; align-items: flex-start; }
+.uw-ladder { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: 8px; }
+.uw-ladder i { display: block; width: 12px; height: 3px; border-radius: 2px; background: var(--uw-track); }
+.uw-ladder i.is-on { background: var(--wk-brand, var(--pine)); }
+.uw-ladder.is-passed i.is-on { background: var(--muted); }
+/* A line drawing from the one library (kb/components/drawings.jsx), accented in the kind's hue. */
+.uw-draw { --kb-green: var(--uw-hue, var(--uw-k-acq)); --kb-green-soft: color-mix(in srgb, var(--uw-hue, var(--uw-k-acq)) 14%, var(--paper));
+  --kb-ink: var(--ink); --kb-dim: var(--muted); --kb-line: var(--line); --kb-paper: var(--paper); --kb-card: var(--card); }
+.uw-demo-row { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.uw-demo-row svg { width: 132px; height: auto; display: block; }
+.uw-h-icon { color: var(--wk-brand, var(--pine)); opacity: .85; margin-right: 8px; vertical-align: -2px; }

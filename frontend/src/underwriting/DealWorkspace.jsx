@@ -29,6 +29,7 @@ import ScenariosTab from './tabs/ScenariosTab';
 import PackageTab from './tabs/PackageTab';
 import ReceivedTab from './tabs/ReceivedTab';
 import { MenuButton, Pick } from './ui';
+import { KindMark } from './marks';
 import { dateWords, isLate, nextDate } from './dealDates';
 import { ERR, HINT, TONE, problemOf, verdictWords } from './lib';
 
@@ -190,11 +191,14 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
         ]} />}
       </ModuleActions>
 
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', margin: '2px 0 2px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '2px 0 14px' }}>
+      <KindMark kind={deal.kind} size={46} />
+      <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', margin: '0 0 2px' }}>
         <h1 style={{ fontSize: FS.page, fontWeight: 700, margin: 0, letterSpacing: '-0.02em', color: 'var(--ink)' }}>{deal.name}</h1>
         <SaveWords {...bothSaves(d)} canEdit={canEdit} />
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...HINT, fontSize: FS.body, marginBottom: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...HINT, fontSize: FS.body }}>
         {(kind || where) && <span>{[kind, where].filter(Boolean).join(' - ')} -</span>}
         {canEdit && !trashed ? (
           <Pick value={deal.status} onChange={setStatus} options={DEAL_STATUSES} ariaLabel="Stage"
@@ -203,6 +207,8 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
         {d.scenarios.length > 1 && open && <span>- {open.name}{open.isBase && !/base/i.test(open.name) ? ', the base case' : ''}</span>}
         {upNext && <span style={isLate(upNext) ? { color: TONE.bad } : undefined} data-testid="uw-next-date">- {dateWords(upNext)}</span>}
         {trashed && <span style={{ color: TONE.bad }}>- In the Trash</span>}
+      </div>
+      </div>
       </div>
       {!canEdit && <div style={{ ...HINT, marginBottom: 10 }}>You have Viewer access: you can change any number here to see what it does, and nothing you change is saved.</div>}
 

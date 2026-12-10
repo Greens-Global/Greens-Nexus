@@ -19,6 +19,7 @@ export const TONE = {
   good: 'var(--wk-brand-ink, #15803d)',
   bad: 'hsl(var(--color-red))',
   ink: 'var(--ink)',
+  caution: 'var(--uw-caution)',
   muted: 'var(--muted)',
 };
 
@@ -70,7 +71,7 @@ export const yearWords = (y) => `Year ${y}`;
 
 export const VERDICTS = {
   pursue: { label: 'Pursue', tone: 'good' },
-  lower: { label: 'Pursue at a Lower Price', tone: 'ink' },
+  lower: { label: 'Pursue at a Lower Price', tone: 'caution' },
   pass: { label: 'Pass', tone: 'bad' },
   none: { label: 'Not Judged Yet', tone: 'muted' },
 };
