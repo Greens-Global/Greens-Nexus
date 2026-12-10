@@ -5,11 +5,12 @@
 export default function FilterCount({ shown, total, one, many, filtered, onClear, loading = false, style }) {
   if (loading) return null;
   const noun = (n) => (n === 1 ? one : many);
+  const num = (n) => Number(n || 0).toLocaleString('en-US');
   return (
     <span className="nx-filt-count" aria-live="polite" style={style}>
       {filtered
-        ? <><b>{shown}</b> of {total} {noun(total)}</>
-        : <>{total} {noun(total)}</>}
+        ? <><b>{num(shown)}</b> of {num(total)} {noun(total)}</>
+        : <>{num(total)} {noun(total)}</>}
       {filtered && onClear && (
         <button type="button" className="nx-filt-clear" onClick={onClear}>Clear Filters</button>
       )}

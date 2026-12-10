@@ -4,6 +4,8 @@ import { EmptyState } from '../shared/EmptyState.jsx';
 import { inferAssetKind } from '../../lib/vehicleFields.js';
 import { formatDate, formatTime } from '../../../lib/datetime';
 import { DateField } from '../../../tasks/components.jsx';
+import FilterSelect from '../../../components/filters/FilterSelect';
+import FilterCount from '../../../components/filters/FilterCount';
 
 // The Activity Log (restyled 11/17/2026 to the house rules - Neil: no per-entry cards, no
 // uppercase, no pills): one hairline row per change, the action as a colored word, filters by
@@ -135,7 +137,7 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
       {!bare && (
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 10 }}>
           <strong style={{ fontSize: 15 }}>Activity Log</strong>
-          <span style={META}>{filtered.length.toLocaleString('en-US')} {filtered.length === 1 ? 'entry' : 'entries'}</span>
+          <FilterCount shown={filtered.length} total={base.length} one="entry" many="entries" filtered={anyFilter} />
           {onClose && (
             <button type="button" className="secondary-btn" onClick={onClose} aria-label="Close Activity Log" style={{ padding: 6, marginLeft: 'auto' }}><X size={15} /></button>
           )}
@@ -156,16 +158,16 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
           </div>
         )}
         {people.length > 1 && (
-          <select className="form-input" aria-label="Person" value={person} onChange={(e) => setPerson(e.target.value)} style={selectStyle}>
+          <FilterSelect className="form-input" label="Person" value={person} onChange={setPerson} style={selectStyle}>
             <option value="">Everyone</option>
             {people.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
-          </select>
+          </FilterSelect>
         )}
         {showAssetFilter && (
-          <select className="form-input" aria-label="Asset" value={assetId} onChange={(e) => setAssetId(e.target.value)} style={selectStyle}>
+          <FilterSelect className="form-input" label="Asset" value={assetId} onChange={setAssetId} style={selectStyle}>
             <option value="">Every Asset</option>
             {assetsInLog.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          </FilterSelect>
         )}
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: MUTED }}>
           From <DateField value={from} onChange={setFrom} placeholder="Any Day" max={to || ''} title="From" style={{ minWidth: 118 }} />
@@ -174,9 +176,9 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
           To <DateField value={to} onChange={setTo} placeholder="Any Day" min={from || ''} title="To" style={{ minWidth: 118 }} />
         </span>
         {anyFilter && (
-          <button type="button" onClick={() => { setFrom(''); setTo(''); setPerson(''); setAssetId(''); setText(''); }} style={{ ...linkBtn(), fontSize: 13 }}>Clear</button>
+          <button type="button" onClick={() => { setFrom(''); setTo(''); setPerson(''); setAssetId(''); setText(''); }} style={{ ...linkBtn(), fontSize: 13 }}>Clear Filters</button>
         )}
-        {bare && <span style={{ ...META, marginLeft: 'auto' }}>{filtered.length.toLocaleString('en-US')} {filtered.length === 1 ? 'entry' : 'entries'}</span>}
+        {bare && <FilterCount shown={filtered.length} total={base.length} one="entry" many="entries" filtered={anyFilter} style={{ marginLeft: 'auto' }} />}
       </div>
 
       {filtered.length === 0 ? (

@@ -38,6 +38,8 @@ import { useVisualViewport } from '../lib/useVisualViewport';
 import { BottomSheet } from './MobileTaskBar';
 import { canEditWhatsNew } from '../lib/whatsNewAccess';
 import { NX, FONT, chip, card, btn, input as inputStyle } from './theme';
+import FilterSelect from '../components/filters/FilterSelect';
+import FilterCount from '../components/filters/FilterCount';
 import { Avatar, ChipMultiSelect, Modal, usePeople, PersonSelect, useClickOutside, useIsMobile, DateField, TimeField, localTodayISO } from './components';
 import { MODULES } from '../contexts/RoleContext';
 import { placeOf, placeOptions, placeKeyFor, inPlace, placeLabel, allPlaceLabels } from '../lib/changelogPlaces';
@@ -1288,22 +1290,22 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
         {/* Phones: the three filters share one row that swipes sideways. */}
         <div className={isMobile ? 'scroll-tabs' : undefined} style={isMobile ? { display: 'flex', gap: 8, overflowX: 'auto', width: '100%' } : { display: 'contents' }}>
           <div role="group" aria-label="Module" style={{ minWidth: isMobile ? 180 : 200, flexShrink: 0 }}>
-            <ChipMultiSelect value={placeKeys} onChange={setPlaceKeys} options={moduleOptions}
+            <ChipMultiSelect value={placeKeys} onChange={setPlaceKeys} options={moduleOptions} filter label="Module"
               placeholder="All Modules" searchPlaceholder="Search modules…" emptyText="No modules yet." />
           </div>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} style={selStyle} aria-label="Category">
+          <FilterSelect className="" value={typeFilter} allValue={ALL} onChange={setTypeFilter} style={selStyle} label="Category">
             <option value={ALL}>All Categories</option>
             {CHANGE_TYPES.map((t) => <option key={t} value={t}>{CHANGE_TYPE_META[t].label}</option>)}
-          </select>
-          <select value={envFilter} onChange={(e) => setEnvFilter(e.target.value)} style={selStyle} aria-label="Environment">
+          </FilterSelect>
+          <FilterSelect className="" value={envFilter} allValue={ALL} onChange={setEnvFilter} style={selStyle} label="Environment">
             <option value={ALL}>All Environments</option>
             {/* Live in Production (Oct 18 2026): a merge on the dev site counts as Staging until it reaches main. */}
             {ENVIRONMENTS.map((e2) => <option key={e2} value={e2}>{envLabel(e2)}</option>)}
-          </select>
-          <select value={versionFilter} onChange={(e) => setVersionFilter(e.target.value)} style={selStyle} aria-label="Version">
+          </FilterSelect>
+          <FilterSelect className="" value={versionFilter} allValue={ALL} onChange={setVersionFilter} style={selStyle} label="Version">
             <option value={ALL}>All Versions</option>
             {versions.map((v) => <option key={v} value={v}>{v}</option>)}
-          </select>
+          </FilterSelect>
         </div>
       </div>
       {/* Date range, version comparison, quick toggles, and the link to this view */}
@@ -1343,7 +1345,8 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
           <input type="checkbox" checked={!!mineOnly} onChange={(e) => setMineOnly(e.target.checked ? 'me' : '')} />For You
         </label>
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 12 }}>
-          {anyFilter && <button type="button" onClick={clearAll} style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.dim }}><X size={13} />Clear Filters</button>}
+          {/* The count follows the filters (Neil, 12/10/2026): "8 of 120 updates". */}
+          <FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} />
           <button type="button" onClick={async () => {
             let ok = false;
             try { await navigator.clipboard.writeText(window.location.href); ok = true; } catch { ok = false; }
@@ -1596,7 +1599,7 @@ function TimelineFilterSheet({ f, count, anyFilter, onClearAll, onClose, flash }
       </div>
       <div style={field}>
         <span style={lab}>Module</span>
-        <ChipMultiSelect value={f.placeKeys} onChange={f.setPlaceKeys} options={f.moduleOptions}
+        <ChipMultiSelect value={f.placeKeys} onChange={f.setPlaceKeys} options={f.moduleOptions} filter label="Module"
           placeholder="All Modules" searchPlaceholder="Search modules…" emptyText="No modules yet." />
       </div>
       <div style={{ ...field, display: 'flex', gap: 8 }}>

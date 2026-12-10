@@ -8,6 +8,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Search, GraduationCap, Compass } from 'lucide-react';
 import { api } from '../../api';
 import NewButton from '../../components/NewButton';
+import FilterSelect from '../../components/filters/FilterSelect';
+import FilterCount from '../../components/filters/FilterCount';
 import AsyncSection from '../../components/AsyncState';
 import { errText } from '../components/Toast';
 import { goKb, plural, PATH_KINDS, LEVELS } from '../lib';
@@ -53,6 +55,7 @@ export default function Catalog({ me, initialQuery = '' }) {
   // the shelves the courses actually fill (a path's audience is not a shelf)
   const depts = [...new Set((data?.courses || []).flatMap((c) => (c.department_list?.length ? [c.department_list[0]] : [GENERAL])))].sort((a, b) => (a === GENERAL) - (b === GENERAL) || a.localeCompare(b));
   const nothing = data && !forMe.length && !byKind.length && !shelves.length;
+  const clearFilters = () => { setQ(''); setNarrow(''); setShow('all'); };
 
   return (
     <AsyncSection loading={!data && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load}>
@@ -68,11 +71,13 @@ export default function Catalog({ me, initialQuery = '' }) {
               <div className="kb-seg" role="group" aria-label="Show">
                 {SHOW.map(([v, l]) => <button key={v} type="button" aria-pressed={show === v} className={show === v ? 'on' : ''} onClick={() => setShow(v)}>{l}</button>)}
               </div>
-              <select className="kb-select kb-filter-one" value={narrow} onChange={(e) => setNarrow(e.target.value)} aria-label="Department or level">
+              <FilterSelect className="kb-select kb-filter-one" value={narrow} onChange={setNarrow} label="Department or Level" aria-label="Department or level">
                 <option value="">Every Department and Level</option>
                 {depts.length > 1 && <optgroup label="Department">{depts.map((d) => <option key={d} value={`d:${d}`}>{d === GENERAL ? 'For Everyone' : d}</option>)}</optgroup>}
                 <optgroup label="Level">{Object.values(LEVELS).map((l) => <option key={l.key} value={`l:${l.key}`}>{l.label}</option>)}</optgroup>
-              </select>
+              </FilterSelect>
+              {/* The count follows the filters (Neil, 12/10/2026). */}
+              {filtering && <FilterCount shown={courses.length} total={(data.courses || []).length} one="course" many="courses" filtered onClear={clearFilters} />}
             </div>
             {me?.can_author && <span className="kb-catalog-actions"><button type="button" className="kb-btn" onClick={() => goKb('plans')}>Learning Paths</button><NewButton className="kb-btn pri" items={[{ key: 'course', label: 'Course' }]} onPick={() => goKb('builder', 'new')} /></span>}
           </div>
@@ -96,7 +101,7 @@ export default function Catalog({ me, initialQuery = '' }) {
             <div className="kb-empty-state"><GraduationCap size={26} /><div className="kb-empty-title">Nothing Is Published Yet</div><div className="kb-meta">Courses and paths show up here as soon as an author publishes them.</div></div>
           )}
           {nothing && filtering && (
-            <div className="kb-empty-state"><Compass size={24} /><div className="kb-empty-title">Nothing Matches</div><div className="kb-meta">Try another word, or clear the filters.</div><button type="button" className="kb-btn sm" style={{ marginTop: 10 }} onClick={() => { setQ(''); setNarrow(''); setShow('all'); }}>Clear Filters</button></div>
+            <div className="kb-empty-state"><Compass size={24} /><div className="kb-empty-title">Nothing Matches</div><div className="kb-meta">Try another word, or clear the filters.</div><button type="button" className="kb-btn sm" style={{ marginTop: 10 }} onClick={clearFilters}>Clear Filters</button></div>
           )}
         </div>
       )}
