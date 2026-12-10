@@ -34,6 +34,33 @@ class LostItemTests(unittest.TestCase):
         self.db.rollback()
         self.db.close()
 
+    def test_repair_and_writeoff_block_the_entire_checkout_path(self):
+        for op in ("in_repair", "retired"):
+            with self.subTest(op=op):
+                kit.add_item(self.db, op, op_status=op)
+                user = U(kit.EMP_A2)
+                window = items.borrow_window(op, user=user, db=self.db)
+                self.assertFalse(window["items"][op]["available"])
+                kit.refused(self, 400, items.add_to_cart, CartAddBody(item_id=op, item_name=op), user=user, db=self.db)
+                kit.refused(self, 400, items.create_checkout, _request(op), user=user, db=self.db)
+                self.db.rollback()
+                kit.add_checkout(self.db, "co-" + op, op, "approved")
+                kit.refused(self, 400, items.update_checkout, "co-" + op, CheckoutStatusUpdate(status="pending_receipt"),
+                            user=U(kit.ALLOC_A), db=self.db)
+                self.db.rollback()
+
+    def test_return_to_retirement_blocks_single_and_bulk_assignment(self):
+        kit.add_item(self.db, "unit", ownership="permanent", status="permanently_assigned")
+        kit.add_assignment(self.db, "a", "unit", "return_initiated", return_photo_url=kit.PHOTO)
+        mgr = U(kit.MGR_A)
+        items.accept_assignment_return("a", AssignmentReturnAccept(disposition="retired"), user=mgr, db=self.db)
+        kit.refused(self, 400, items.assign_item, "unit", AssignmentCreate(assignee_email=kit.EMP_A2),
+                    user=mgr, db=self.db)
+        self.db.rollback()
+        result = items.bulk_assign_to_person(BulkAssignPersonIn(ids=["unit"], assignee_email=kit.EMP_A2),
+                                             user=mgr, db=self.db)
+        self.assertEqual(result, {"assigned": 0, "skipped": ["unit"]})
+
     def test_a_checkout_returned_lost_cannot_go_out_again_until_found(self):
         kit.add_item(self.db, "it-1", status="checked_out")
         kit.add_checkout(self.db, "co-1", "it-1", "allocated")

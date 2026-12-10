@@ -121,6 +121,19 @@ class TargetedBellTests(unittest.TestCase):
         rows = _live(self.db, "perm_return", "A1")
         self.assertTrue(rows and all(n.title.startswith("ITEM DEAD") for n in rows))
 
+    def test_acting_on_second_item_only_clears_its_own_batch(self):
+        for ids in (["a", "b"], ["c", "d"]):
+            for iid in ids:
+                kit.add_item(self.db, iid, ownership="permanent")
+            items.bulk_assign_to_person(items.BulkAssignPersonIn(ids=ids, assignee_email=kit.EMP_A),
+                                        user=U(kit.MGR_A), db=self.db)
+        rows = {a.item_id: a for a in self.db.query(models.ItemAssignment).all()}
+        items.accept_assignment(rows["b"].id, items.AssignmentAccept(), user=U(kit.EMP_A), db=self.db)
+        self.assertFalse(_live(self.db, "perm_assign", rows["a"].id))
+        self.assertTrue(_live(self.db, "perm_assign", rows["c"].id))
+        items.decline_assignment(rows["d"].id, AssignmentReturnInit(), user=U(kit.EMP_A), db=self.db)
+        self.assertFalse(_live(self.db, "perm_assign", rows["c"].id))
+
 
 class OrderBellTests(unittest.TestCase):
     def setUp(self):

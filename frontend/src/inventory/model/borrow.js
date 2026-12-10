@@ -10,9 +10,13 @@ export function borrowableItems(items = [], byName = new Map()) {
     && isTypeBorrowable(byName, i.itemType));
 }
 
+export function canAssignItem(item) {
+  return item.status !== 'retired' && !['lost', 'retired'].includes(item.opStatus);
+}
+
 /** Free to request right now (no live request on it). */
 export function isFreeToBorrow(item, liveItemIds = new Set()) {
-  return item.status === 'available' && !item.hasActiveRequest && !liveItemIds.has(item.id) && item.opStatus !== 'in_repair';
+  return canAssignItem(item) && item.status === 'available' && !item.hasActiveRequest && !liveItemIds.has(item.id) && item.opStatus !== 'in_repair';
 }
 
 /** [{ type, count }] - only the borrowable types that have items, A to Z. */

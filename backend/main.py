@@ -1758,6 +1758,7 @@ def _run_migrations():
             "ALTER TABLE hr_documents ADD COLUMN title VARCHAR DEFAULT ''",
             # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
             "ALTER TABLE uw_deals ADD COLUMN demo BOOLEAN DEFAULT 0",
+            "ALTER TABLE item_assignments ADD COLUMN batch_ref_id VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4243,6 +4244,7 @@ def _run_migrations():
         "ALTER TABLE hr_documents ADD COLUMN IF NOT EXISTS title VARCHAR DEFAULT ''",
         # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
         "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS demo BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE item_assignments ADD COLUMN IF NOT EXISTS batch_ref_id VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

@@ -62,6 +62,20 @@ class LockOrderTests(unittest.TestCase):
         # The row by its own id is never read (locked) ahead of the order.
         self.assertFalse(any(re.search(r"WHERE item_checkouts\.id = \?", s) for s in reads[:1]))
 
+    def test_both_delete_paths_lock_the_item_before_checking_for_claims(self):
+        for bulk in (False, True):
+            iid = f"delete-{bulk}"
+            kit.add_item(self.db, iid)
+            self.sql.clear()
+            if bulk:
+                items.bulk_delete_items(items.BulkDeleteRequest(ids=[iid]), user=U(kit.OWNER), db=self.db)
+            else:
+                items.delete_item(iid, user=U(kit.OWNER), db=self.db)
+            lock = next(i for i, sql in enumerate(self.sql) if sql.startswith("SELECT items.id AS items_id"))
+            claim = next(i for i, sql in enumerate(self.sql) if "FROM item_checkouts" in sql)
+            self.assertLess(lock, claim)
+            self.assertIn("BEGIN IMMEDIATE", self.sql[:lock])
+
     def test_a_solo_checkout_locks_its_own_row(self):
         kit.add_item(self.db, "it-3")
         kit.add_checkout(self.db, "co-s", "it-3", "pending", allocator="")

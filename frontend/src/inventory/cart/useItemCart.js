@@ -12,6 +12,9 @@ import { api } from '../../api';
 let _rows = [];            // [{ id, item: { id, name, itemType, ... }, dueDate }]
 let _loaded = false;
 let _loading = null;
+// A refresh may have read the cart before a concurrent delete committed.
+const _removing = new Set();
+let _removedDuringLoad = null;
 const _subs = new Set();
 
 function _emit(next) {
@@ -23,10 +26,12 @@ function _load(force = false) {
   if (_loading) return _loading;
   if (_loaded && !force) return Promise.resolve(_rows);
   const before = new Set(_rows.map((r) => r.item.id));
+  const removed = new Set(_removing);
+  _removedDuringLoad = removed;
   _loading = api.getItemCart()
     .then((rows) => {
       const local = new Map(_rows.map((r) => [r.item.id, r]));
-      const server = (rows || []).map((r) => ({
+      const server = (rows || []).filter(r => !removed.has(r.itemId) || local.has(r.itemId)).map((r) => ({
         id: r.id,
         item: local.get(r.itemId)?.item || { id: r.itemId, name: r.itemName, itemType: r.itemType },
         dueDate: local.get(r.itemId)?.dueDate || '',
@@ -40,7 +45,7 @@ function _load(force = false) {
       return _rows;
     })
     .catch(() => _rows)
-    .finally(() => { _loading = null; });
+    .finally(() => { _loading = null; _removedDuringLoad = null; });
   return _loading;
 }
 
@@ -57,12 +62,18 @@ export function addToCart(item, { onError, onAdded } = {}) {
     });
 }
 
+function deleteServerRow(itemId) {
+  _removing.add(itemId);
+  _removedDuringLoad?.add(itemId);
+  return api.removeItemFromCart(itemId).finally(() => _removing.delete(itemId));
+}
+
 /** Remove by item id; a failure puts the row back and says so. */
 export function removeFromCart(itemId, { onError } = {}) {
   const entry = _rows.find((r) => r.item.id === itemId);
   if (!entry) return;
   _emit(_rows.filter((r) => r.item.id !== itemId));
-  api.removeItemFromCart(itemId).catch((err) => {
+  deleteServerRow(itemId).catch((err) => {
     if (!_rows.some((r) => r.item.id === itemId)) _emit([..._rows, entry]);
     onError?.(err?.message || 'Could not remove the item from your cart.');
   });
@@ -81,7 +92,7 @@ export function setAllCartDue(dueDate) {
 export async function dropSubmitted(itemIds) {
   const gone = new Set(itemIds);
   _emit(_rows.filter((r) => !gone.has(r.item.id)));
-  await Promise.all([...gone].map((id) => api.removeItemFromCart(id).catch(() => {})));
+  await Promise.all([...gone].map((id) => deleteServerRow(id).catch(() => {})));
 }
 
 /** For tests: forget everything. */
