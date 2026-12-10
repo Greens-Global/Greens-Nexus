@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { REPORTS, REPORT_VIEWS, columnModes, csvFileName, csvRows, reportDef, reportTitle, resolveConfig, viewConfig } from './reportModel';
 import { standardEntries } from './reportCatalog';
 import { filterOptions } from './reportControls';
-import { spendLayout, spendPeriods, vendorSpend, SPEND_MAX_COLUMNS } from './vendorSpend';
+import { spendLayout, spendPeriods, vendorSpend, SPEND_MAX_COLUMNS, NO_VENDOR_CAPTION } from './vendorSpend';
 import { lineFor, mapsOf, scheduleC, scheduleCLayout, suggestLine } from './scheduleC';
 
 // Reports Center, 10/27 chat triage: Income Statement by Customer / Job /
@@ -116,15 +116,17 @@ describe('Spend by Vendor (item 17)', () => {
     expect(r.summary.find((s) => s.label === 'Total Spend').amount).toBe(1440);
   });
 
-  it('an account amount opens that vendor\'s lines on that account for that column; No Vendor does not drill', () => {
+  it('an account amount opens that vendor\'s lines on that account for that column; No Vendor opens its account\'s lines', () => {
     const r = spendLayout(reads, periods, { book: 'cash' });
     const util = r.rows.find((x) => x.kind === 'account' && x.code === '62100');
     expect(util.match).toBe('V1 Acme Power');
     expect(util.drills[1]).toEqual({ from: '2026-01-01', to: '2026-01-31', book: 'cash', party: { kind: 'vendor', code: 'V1', name: 'Acme Power' } });
     expect(util.drills[2]).toMatchObject({ from: '2026-01-01', to: '2026-02-28' });
+    // 12/10/2026: No Vendor cannot be narrowed to, so its account opens the
+    // account's lines in the window and says which of them it counts.
     const payroll = r.rows.find((x) => x.kind === 'account' && x.code === '66000');
-    expect(payroll.noDrill).toBe(true);
-    expect(payroll.drills).toBeUndefined();
+    expect(payroll.noDrill).toBeUndefined();
+    expect(payroll.drills[0]).toEqual({ from: '2026-02-01', to: '2026-02-28', book: 'cash', caption: NO_VENDOR_CAPTION });
   });
 
   it('keeps only the vendors picked, and reads the ledger once per column, by vendor', async () => {
