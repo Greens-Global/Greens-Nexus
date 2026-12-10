@@ -1199,6 +1199,9 @@ class HrDocument(Base):
     expires_on   = Column(String, default="")                 # visa/cert expiry reminders
     uploaded_by  = Column(String, default="")
     created_at   = Column(String, default="")
+    # A certification's name ("Forklift Operator"; 12/10/2026, hr_certifications.py).
+    # Blank on every other kind, and on a certificate filed before it had one.
+    title        = Column(String, default="")
 
 
 class HrProvisionRun(Base):

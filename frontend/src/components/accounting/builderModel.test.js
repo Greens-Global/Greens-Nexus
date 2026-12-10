@@ -152,6 +152,11 @@ describe('comparison columns', () => {
     expect(api.getAccountingBuckets.mock.calls.map((c) => `${c[0].from}..${c[0].to}`).sort()).toEqual(['2025-07-01..2025-09-30', '2026-04-01..2026-06-30', '2026-07-01..2026-09-30']);
     expect(r.rows.find((x) => x.code === '61000').values).toEqual([100, 100, 0, '0.0%', 100, 0, '0.0%']);
     api.getAccountingBuckets.mockClear();
+    // A year to date's prior period is last year's year to date (Neil, 12/09/2026), the one rule the statements use.
+    const ytd = resolveBuilder({ preset: 'ytd', compare: ['prior_period'] }, NOW);
+    await runBuilder(api, ytd);
+    expect([...new Set(api.getAccountingBuckets.mock.calls.map((c) => `${c[0].from}..${c[0].to}`))].sort()).toEqual([`2025-01-01..${ytd.to.replace('2026', '2025')}`, `2026-01-01..${ytd.to}`]);
+    api.getAccountingBuckets.mockClear();
     await runBuilder(api, resolveBuilder({ period: 'asof', asof: '2026-06-30', asofToday: false, compare: ['prior_period', 'prior_year'] }, NOW));
     expect([...new Set(api.getAccountingBuckets.mock.calls.map((c) => c[0].to))].sort()).toEqual(['2024-12-31', '2025-06-30', '2025-12-31', '2026-05-31', '2026-06-30']);
   });
