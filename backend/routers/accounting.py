@@ -64,7 +64,7 @@ def acct_timing(what: str, path: str, ms: float | None = None, status: int | Non
     Never a figure, a parameter or a name.
     shortcut: stdout timing lines for a day of measuring; remove once the
     server-side speed decisions are made (11/11/2026)."""
-    extra = "" if ms is None else f" ms={ms:.0f} status={status} kb={(size or 0) / 1024:.0f}"
+    extra = "" if ms is None else f" ms={ms:z.0f} status={status} kb={(size or 0) / 1024:z.0f}"
     print(f"[acct-timing] {what} pid={os.getpid()} path={path}{extra}", flush=True)
 
 

@@ -108,7 +108,7 @@ def hd(minutes) -> str:
 def money(v, currency: str = "USD") -> str:
     # The PDF's core fonts have no rupee sign: other currencies print their code.
     cur = (currency or "USD").upper()
-    return f"${float(v or 0):,.2f}" if cur == "USD" else f"{cur} {float(v or 0):,.2f}"
+    return f"${float(v or 0):z,.2f}" if cur == "USD" else f"{cur} {float(v or 0):z,.2f}"
 
 
 def day_label(ds: str) -> str:

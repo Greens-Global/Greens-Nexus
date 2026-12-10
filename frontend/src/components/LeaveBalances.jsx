@@ -16,6 +16,7 @@ import { SkeletonBlocks, Spinner } from './AsyncState';
 import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
+import { showsZero } from '../lib/numberText';
 
 // Which balance a leave type draws from - the same rule as the server's
 // leave_balances.bucket_of (sick and personal are one balance). Phase 1D:
@@ -200,7 +201,7 @@ function BalanceHistory({ balance }) {
                 <span role="cell" style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>{day(e.date)}</span>
                 <span role="cell" style={{ color: 'var(--ink)' }}>{names[e.bucket] || e.bucket} {HIST_WORD[e.kind] || 'changed'}</span>
                 <span role="cell" style={{ whiteSpace: 'nowrap', textAlign: 'right', color: h > 0 ? 'hsl(var(--color-green))' : 'var(--ink)' }}>
-                  {h > 0 ? '+' : '-'}{fmtLeave(Math.abs(h), balance.policy)}
+                  {showsZero(fmtLeave(Math.abs(h), balance.policy)) ? '' : h > 0 ? '+' : '-'}{fmtLeave(Math.abs(h), balance.policy)}
                 </span>
               </div>
             );

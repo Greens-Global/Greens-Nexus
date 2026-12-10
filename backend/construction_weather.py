@@ -71,7 +71,7 @@ def _flag(fc: dict, cfg: dict) -> tuple[str, str]:
     band = band_for(hours, cfg)
     days = (fc.get("daily") or [])[:2]
     if band["band"] in ("major", "warning") or band["storm"]:
-        return ("storm" if band["storm"] else "rain", f"{band['chance']}% chance, {band['inches']:.2f} in")
+        return ("storm" if band["storm"] else "rain", f"{band['chance']}% chance, {band['inches']:z.2f} in")
     windy = max((d.get("windMax") or 0 for d in days), default=0)
     hot = max((d.get("high") or 0 for d in days), default=0)
     if band["band"] == "heads_up":

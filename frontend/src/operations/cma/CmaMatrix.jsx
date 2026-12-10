@@ -19,6 +19,7 @@ import { dash, exportRows, occText, sizeOf, toCents, usd } from './cmaModel';
 import { ColumnsButton, ExportMenu } from '../ColumnsMenu';
 import { arrange } from '../columnControls';
 import { useOpsColumns } from '../opsPrefs';
+import { fixed, signedFixed } from '../../lib/numberText';
 
 const METHODS = [['phone', 'Phone Call'], ['drive_by', 'Drive-By'], ['walk_in', 'Walk-In'], ['flyer', 'Flyer / Signage']];
 
@@ -27,7 +28,7 @@ export function vsOurs(rate, ours) {
   if (rate == null || !ours) return null;
   return (rate - ours) / ours;
 }
-const vsText = (x) => (x == null ? '' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`);
+const vsText = (x) => (x == null ? '' : `${signedFixed(x * 100, 1)}%`);
 
 function EditCell({ label, value, display, disabled, title, onSave, numeric }) {
   const [editing, setEditing] = useState(false);
@@ -116,7 +117,7 @@ export default function CmaMatrix({ view: v, onReload }) {
         { header: `${c.name} Promotion`, get: (r) => compOf(r, c.id)?.promo || '' },
       ]),
       { header: 'Market Average', get: (r) => (r.marketAvg == null ? '' : r.marketAvg / 100) },
-      { header: 'Variance', get: (r) => (r.variancePct == null ? '' : `${(r.variancePct * 100).toFixed(1)}%`) },
+      { header: 'Variance', get: (r) => (r.variancePct == null ? '' : `${fixed(r.variancePct * 100, 1)}%`) },
     ];
     exportRows(format === 'xlsx' ? 'xls' : 'csv', { title: 'CMA', facility: v.facility, asOf: v.asOf, columns: cols, rows })
       .catch((err) => { console.error('Operations: CMA export failed', err); setError('The export could not be built. Try again.'); });

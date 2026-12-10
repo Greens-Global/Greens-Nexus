@@ -1837,7 +1837,8 @@ def _construction_change_orders(db: Session, user: dict, ctx: dict) -> list:
         if p is None or not _may_read(db, user, p) or not _may_review(db, user, p) or not _may_see_cost(db, user, p):
             continue
         who = (c.created_by or "").lower()
-        amount = f"{'-' if (c.amount or 0) < 0 else ''}${abs(c.amount or 0):,.2f}"
+        body = f"{abs(c.amount or 0):,.2f}"
+        amount = f"{minus(c.amount, body)}${body}"
         out.append(row("construction_change_order", c.id, person_email=who,
                        person_name=_name(db, ctx, who) if who else "",
                        title=" - ".join(x for x in ("Change Order", c.number or "", c.title or "") if x),
@@ -1935,6 +1936,7 @@ def _hr_packets_to_verify(db: Session, user: dict, ctx: dict) -> list:
 # (workflows/approvals.py) and registers itself on import.
 GROUPS.append(("workflows", "Workflows"))
 import workflows.approvals  # noqa: E402,F401 - registers the "workflow" source
+from number_text import minus
 
 
 

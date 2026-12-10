@@ -20,6 +20,7 @@
 import { formatDate } from '../lib/datetime';
 import { emailToName } from '../lib/utils';
 import { localISO, todayISO, fieldsForTask } from './lib';
+import { noMinusZero } from '../lib/numberText';
 
 export const MAX_LENGTH = 2000;
 const MAX_TOKENS = 600;
@@ -725,10 +726,10 @@ export function formatNumberAs(n, fmt) {
   const { format, decimals } = normalizeFormat(fmt);
   if (typeof n !== 'number' || !Number.isFinite(n)) return '';
   if (format === 'currency') {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n);
+    return noMinusZero(new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n));
   }
   if (format === 'percent') {
-    return new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n);
+    return noMinusZero(new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n));
   }
   if (format === 'text') return plainNumber(n);
   return new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: format === 'date' ? 0 : decimals }).format(n);

@@ -23,22 +23,32 @@ export function money(v, opt = {}) {
             maximumFractionDigits: opt.cents ? 2 : 0,
         });
     }
+    // The sign follows what is shown: -0.30 with no cents reads "$0", never "-$0".
+    const neg = x < 0 && /[1-9]/.test(s);
     s = (inr ? "₹" : "$") + s;
-    if (x < -0.004)
+    if (neg)
         return opt.paren ? `(${s})` : `-${s}`;
     return s;
 }
-/** "+12.3%" / "-4.0%" */
+/** toFixed without a minus on a figure that rounds to zero: -0.004 -> "0.00", never "-0.00". */
+export function fixed(v, digits = 0) {
+    const s = v.toFixed(digits);
+    return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s;
+}
+/** "+12.3%" / "-4.0%"; a change that rounds to zero is "0.0%", never "-0.0%" or "+0.0%". */
 export function pct(v) {
     if (!Number.isFinite(v))
         return "-";
-    return `${v >= 0 ? "+" : "-"}${Math.abs(v * 100).toFixed(1)}%`;
+    const s = fixed(Math.abs(v * 100), 1);
+    if (!/[1-9]/.test(s))
+        return `${s}%`;
+    return `${v > 0 ? "+" : "-"}${s}%`;
 }
-/** "12.3%" (unsigned) */
+/** "12.3%" (no plus sign); a share that rounds to zero is "0%", never "-0%". */
 export function pctTxt(v, digits = 1) {
     if (!Number.isFinite(v))
         return "-";
-    return `${(v * 100).toFixed(digits)}%`;
+    return `${fixed(v * 100, digits)}%`;
 }
 /** Relative change; null when there is no base to compare against. */
 export function change(now, prev) {

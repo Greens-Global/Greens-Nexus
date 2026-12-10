@@ -3,6 +3,7 @@
 // block (GET /third-party/ops-facilities), so the screen's arithmetic adds
 // them in unchanged. These helpers are the few places they read differently.
 import { formatDate } from '../lib/datetime';
+import { fixed } from '../lib/numberText';
 
 export const isThirdParty = (f) => !!f?.thirdParty;
 
@@ -57,6 +58,6 @@ const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD',
 export function previewCell(field, v) {
   if (v === null || v === undefined || v === '') return '-';
   if (MONEY.has(field)) return usd.format(v);
-  if (field.startsWith('pct_')) return `${Number(v).toFixed(1)}%`;
+  if (field.startsWith('pct_')) return `${fixed(v, 1)}%`;
   return Number(v).toLocaleString('en-US');
 }

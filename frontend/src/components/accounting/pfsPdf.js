@@ -4,6 +4,7 @@ import { BAND, BRAND, INK, MARGIN, MUTED, RULE, clean, fit } from './reportPdf';
 import { conditionOf, refSuffix } from './pfsCondition';
 import { pfsExtraPdf } from './pfsAffiliatedExport';
 import { addressLine, normalizePfsDetails } from './pfsAddress';
+import { showsZero } from '../../lib/numberText';
 
 // A personal financial statement as a PDF (Neil, Sep 25: "an enterprise grade,
 // a professional PFS that comes out in a beautiful PDF"). The order is the one
@@ -27,7 +28,7 @@ const KIND = { individual: 'Individual', joint: 'Joint', trust: 'Trust' };
 const money = (n) => {
   const v = Number(n) || 0;
   const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return v < 0 ? `(${s})` : s;
+  return v < 0 && !showsZero(s) ? `(${s})` : s;
 };
 const pct = (n) => `${(Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
 

@@ -15,9 +15,10 @@ import { useRole } from '../contexts/RoleContext';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { money } from './model';
 import OpsGrid from './OpsGrid';
+import { signOf, signedFixed } from '../lib/numberText';
 
 const cash = (c) => (c === null || c === undefined ? '-' : money(c, { exact: true }));
-const signed = (c) => (c === null || c === undefined ? '' : `${c > 0 ? '+' : c < 0 ? '-' : ''}${cash(Math.abs(c))}`);
+const signed = (c) => (c === null || c === undefined ? '' : `${signOf(c / 100, 2)}${cash(Math.abs(c))}`);
 function stayWords(months) {
   if (months == null) return '';
   const y = Math.floor(months / 12);
@@ -80,7 +81,7 @@ export default function TenantHistory({ facilityId, tenantKey, name, onClose, zI
             <span className="ops-headline-sep"> - </span><span>standard rate</span> <strong>{cash(t.street)}</strong>
             {under != null && (
               <><span className="ops-headline-sep"> - </span>
-                <strong style={under < 0 ? { color: 'var(--bad-fg)' } : undefined}>{`${under > 0 ? '+' : ''}${under.toFixed(1)}%`}</strong> <span>{under < 0 ? 'under' : 'over'} it</span></>
+                <strong style={under < 0 ? { color: 'var(--bad-fg)' } : undefined}>{`${signedFixed(under, 1)}%`}</strong> <span>{under < 0 ? 'under' : 'over'} it</span></>
             )}
             <span className="ops-headline-sep"> - </span><span>{t.unitType}, {d.facility}</span>
             {t.moveIn && <><span className="ops-headline-sep"> - </span><span>moved in {formatDate(t.moveIn)}{t.monthsStayed != null ? `, ${stayWords(t.monthsStayed)}` : ''}</span></>}

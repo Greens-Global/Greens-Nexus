@@ -123,7 +123,7 @@ def log_reading(db, user: dict, job, lk, value: float, day: str, person: str) ->
     label, unit = maintenance_services.METERS[meter][2], maintenance_services.METERS[meter][1]
     name = (a.payload or {}).get("name") or a.name or ""
     was = maintenance_services.asset_reading(db, a, meter)
-    shown = f"{value:,.1f}".rstrip("0").rstrip(".")
+    shown = f"{value:z,.1f}".rstrip("0").rstrip(".")
     note = f"From the job {job.name or ''}".strip()
     entry = {"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": _now(), "user": person, "propertyId": a.id,
              "property": name, "item": name, "reason": note}

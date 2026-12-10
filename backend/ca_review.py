@@ -122,7 +122,7 @@ def _mins(m) -> str:
 
 
 def _money(v) -> str:
-    return f"${float(v or 0):,.2f}"
+    return f"${float(v or 0):z,.2f}"
 
 
 def _short(iso: str) -> str:
@@ -395,7 +395,7 @@ def min_wage_flags(days: list, min_wage: float, period_start: str) -> list:
     mins = sum(_worked(d) for d in lowd)
     owed = round(sum((float(min_wage) - float(d["rate"])) * _worked(d) / 60 for d in lowd), 2)
     return [_flag("min_wage", first,
-                  f"Pay rate ${low[0]:.2f}/hr is below the California minimum wage (${float(min_wage):.2f}/hr)",
+                  f"Pay rate ${low[0]:z.2f}/hr is below the California minimum wage (${float(min_wage):z.2f}/hr)",
                   {"r": low, "m": float(min_wage)}, detail=period_start, kind="min_wage",
                   what=(f"Paid {_money(low[0])}/hr on {len(lowd)} day{'' if len(lowd) == 1 else 's'} - the California "
                         f"minimum is {_money(min_wage)}/hr."),

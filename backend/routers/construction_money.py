@@ -414,7 +414,7 @@ def _file(url, project_id: str) -> str:
 
 
 def _dollars(v) -> str:
-    return f"${float(v or 0):,.2f}"
+    return f"${float(v or 0):z,.2f}"
 
 
 def _cost_code(v) -> str:

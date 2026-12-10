@@ -362,7 +362,7 @@ def _accrual_reasons(span: str, q: dict, n_acc: float, mine: list, vp: dict, sta
     if abs(rate_part) > TOL:
         why = f" ({lb._years_on(start, date.fromisoformat(since))} years on {_us(since)})" if since else ""
         out.append({"bucket": "vacation", "kind": "rate", "hours": rate_part, "period": span,
-                    "text": f"{span}: QuickBooks earns {q_rate:.0f}h a year, the policy {n_rate:.0f}h a year{why}."})
+                    "text": f"{span}: QuickBooks earns {q_rate:z.0f}h a year, the policy {n_rate:z.0f}h a year{why}."})
     if abs(hours_part) > TOL:
         word = "paid" if vp.get("basis") == "paid" else "worked"
         out.append({"bucket": "vacation", "kind": "hours", "hours": hours_part, "period": span,
