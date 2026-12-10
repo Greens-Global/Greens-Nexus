@@ -12474,3 +12474,5 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    the reader can see which parts go further down. */
 .acct-explain .acct-drill { text-decoration: underline; text-decoration-color: var(--border-color); text-underline-offset: 3px; }
 .acct-explain .acct-drill:hover, .acct-explain .acct-drill:focus-visible { color: var(--wk-brand, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
+/* The panel body takes focus when it opens so Escape and the keys reach it; it is not a Tab stop, so it draws no ring of its own (its figures do). */
+.acct-explain[tabindex="-1"]:focus { outline: none; }

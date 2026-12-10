@@ -93,7 +93,7 @@ function Explanation({ ex, act, backLink, onBack, onClose }) {
   };
   return (
     <SidePanel label="How this is worked out" title={ex.title} caption={ex.caption} onClose={onClose}>
-      <div ref={ref} tabIndex={-1} data-testid="pfs-explain" className="acct-explain" style={{ outline: 'none', display: 'grid', gap: 16, fontSize: 13 }}>
+      <div ref={ref} tabIndex={-1} data-testid="pfs-explain" className="acct-explain" style={{ display: 'grid', gap: 16, fontSize: 13 }}>
         {backLink}
         {ex.lead ? <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{ex.lead}</p> : null}
         {ex.sections.map((s, si) => (
