@@ -366,8 +366,9 @@ def _get_deal(db, user, rid):
     import models
     if not _may_open_deals(db, user):
         return None
+    from routers.underwriting import _mine_or_real
     d = db.get(models.UwDeal, rid)
-    return _deal_row(d) if d is not None and not d.deleted_at else None
+    return _deal_row(d) if d is not None and not d.deleted_at and _mine_or_real(d, user) else None
 
 
 def _find_deal(db, user, text, limit):
@@ -376,7 +377,8 @@ def _find_deal(db, user, text, limit):
         return []
     D = models.UwDeal
     like = f"%{text.lower()}%"
-    rows = (db.query(D).filter(D.deleted_at == "")
+    from routers.underwriting import visible_deals
+    rows = (visible_deals(db.query(D), user).filter(D.deleted_at == "")
             .filter(func.lower(D.name).like(like) | func.lower(D.city).like(like) | func.lower(D.address).like(like))
             .order_by(D.updated_at.desc()).limit(40).all())
     return _rank([_deal_row(d) for d in rows], text)[:limit]

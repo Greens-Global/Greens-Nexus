@@ -3,7 +3,7 @@
 // person, and what comparable properties sold for. The study belongs to the deal (every scenario reads the same
 // one) and saves by itself. Figures come from engine/market.js alone.
 import { useEffect, useMemo, useState } from 'react';
-import { BookmarkPlus, Building2, ClipboardPaste, Download, Library, Plus } from 'lucide-react';
+import { BookmarkPlus, Building2, ClipboardPaste, Download, Library, Plus, Scale, Store, Users } from 'lucide-react';
 import { api } from '../../api';
 import { Modal, DateField } from '../../tasks/components';
 import { LoadingState } from '../../components/AsyncState';
@@ -259,7 +259,7 @@ function ComparableSales({ market, figs, canEdit, updateMarket, onTab }) {
     if (at >= 0) dialog.undo(`${gone[0].name.trim() || 'The sale'} removed`, () => updateMarket((m) => { if (!m.sales.some((x) => x.id === gone[0].id)) m.sales.splice(Math.min(at, m.sales.length), 0, gone[0]); }));
   };
   return (
-    <Section title="Comparable Sales" hint="Recent sales of properties like this one, from a broker, a county record or a data service. They hold our price and our exit cap rate against what buyers have paid nearby.">
+    <Section icon={Scale} title="Comparable Sales" hint="Recent sales of properties like this one, from a broker, a county record or a data service. They hold our price and our exit cap rate against what buyers have paid nearby.">
       <div data-testid="uw-sales">
         {read.length > 0 && (
           <p data-testid="uw-sales-read" style={{ ...BODY, maxWidth: 760, margin: '10px 0 6px' }}>
@@ -424,7 +424,7 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
         </p>
       )}
 
-      <Section title="Competitors" hint="Each one's newest rate for every size tracked. Open a competitor to record a survey or see how its rates moved." actions={bringIn}>
+      <Section icon={Store} title="Competitors" hint="Each one's newest rate for every size tracked. Open a competitor to record a survey or see how its rates moved." actions={bringIn}>
         {open.length > 0 ? (
           <DataTable minWidth={440 + lines.length * 88}
             head={['Competitor', 'Miles', 'Sq Ft', ...lines.map((l) => l.label || 'Size'), 'Occupied', 'Surveyed']}
@@ -509,7 +509,7 @@ export default function MarketTab({ model, market, updateMarket, update, canEdit
 
       <ComparableSales market={market} figs={figs} canEdit={canEdit} updateMarket={updateMarket} onTab={onTab} />
 
-      <Section title="The Trade Area" hint="Who lives around it. From a demographics report or the census - Nexus does not look these up.">
+      <Section icon={Users} title="The Trade Area" hint="Who lives around it. From a demographics report or the census - Nexus does not look these up.">
         <div style={READING}>
         <Fields>
           <Field label="Radius in Miles">{(id) => <Num id={id} kind="num" value={area.radiusMiles} disabled={!canEdit} min={0} onChange={setArea('radiusMiles')} />}</Field>

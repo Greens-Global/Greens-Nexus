@@ -13,12 +13,14 @@ import { applyOffering, offeringWords } from './engine/market';
 import { AiOff } from './ai';
 import { applyItem, defaultPlaybook, describe } from './library';
 import { Field, Fields, Num, Pick } from './ui';
+import { KindMark } from './marks';
 import { BODY, ERR, H3, HINT, US_STATES, money, problemOf } from './lib';
 
-function Choice({ name, value, checked, onPick, title, hint }) {
+function Choice({ name, value, checked, onPick, title, hint, mark }) {
   return (
     <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '9px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
-      <input type="radio" name={name} value={value} checked={checked} onChange={() => onPick(value)} style={{ marginTop: 3 }} />
+      <input type="radio" name={name} value={value} checked={checked} onChange={() => onPick(value)} style={{ marginTop: mark ? 10 : 3 }} />
+      {mark}
       <span style={{ minWidth: 0 }}>
         <span style={{ ...BODY, fontWeight: 600, display: 'block' }}>{title}</span>
         {hint && <span style={{ ...HINT, display: 'block' }}>{hint}</span>}
@@ -158,7 +160,7 @@ export default function NewDealSheet({ me, onClose, onCreated, toastErr, start =
 
         <h3 style={H3}>Kind of Deal</h3>
         <div role="radiogroup" aria-label="Kind of deal">
-          {DEAL_KINDS.map((k) => <Choice key={k.key} name="uw-kind" value={k.key} checked={kind === k.key} onPick={setKind} title={k.label} hint={k.hint} />)}
+          {DEAL_KINDS.map((k) => <Choice key={k.key} name="uw-kind" value={k.key} checked={kind === k.key} onPick={setKind} title={k.label} hint={k.hint} mark={<KindMark kind={k.key} size={32} />} />)}
         </div>
 
         <h3 style={H3}>Start From</h3>

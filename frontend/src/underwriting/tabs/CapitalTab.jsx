@@ -1,6 +1,6 @@
 // Capital: the loans, the sale, and how the equity and its profit are split.
 import { useMemo } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowLeftRight, Landmark, Plus } from 'lucide-react';
 import { LOAN_FUNDINGS, LOAN_SIZINGS, loan, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, MenuButton, Num, Pick, Section } from '../ui';
 import { H3, HINT, TONE, money, monthWords, mult, pct } from '../lib';
@@ -109,7 +109,7 @@ export default function CapitalTab({ deal, model, result, update, replace, canEd
 
   return (
     <div>
-      <Section first title="Loans"
+      <Section first icon={Landmark} title="Loans"
         hint="An acquisition loan at closing, construction draws for a build, a refinance later - as many as the deal needs. No loans means all equity."
         actions={<>
           <StrategyMenu model={model} canEdit={canEdit} addScenario={addScenario} replace={replace} toastOk={toastOk} toastErr={toastErr} groups={['capital']} label="Try It Another Way" />
@@ -132,7 +132,7 @@ export default function CapitalTab({ deal, model, result, update, replace, canEd
           note="Net operating income over that year's debt service. Under 1.00x the property does not cover its loan." />
       </Section>
 
-      <Section title="Sources and Uses" hint="Everything the deal costs, and who pays for it.">
+      <Section icon={ArrowLeftRight} title="Sources and Uses" hint="Everything the deal costs, and who pays for it.">
         <FigureRow min={380}>
           <Figure spec={stack} />
           <Figure title="Where the Money Goes" spec={uses} />

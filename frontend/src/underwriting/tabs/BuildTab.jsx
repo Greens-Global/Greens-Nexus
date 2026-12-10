@@ -2,7 +2,7 @@
 // clock (a set month, or "when what is open is 85% full") and its own spend
 // curve; the units it adds are on Income, marked "Opens With" the phase.
 import { useMemo, useState } from 'react';
-import { Plus, Shuffle } from 'lucide-react';
+import { HardHat, Plus, Shuffle } from 'lucide-react';
 import { BUDGET_BASES, BUDGET_CATEGORIES, BUDGET_TIMINGS, SPEND_CURVES, budgetLine, phase, uid } from '../engine/defaults';
 import { applyStrategy, strategiesFor } from '../engine/strategies';
 import { EditTable, Field, Fields, Lines, MenuButton, Notes, Num, Pick, Section } from '../ui';
@@ -123,7 +123,7 @@ export default function BuildTab({ deal, model, result, update, replace, canEdit
   const budget = useMemo(() => budgetSpec(result), [result]);
   return (
     <div>
-      <Section first title="Phases"
+      <Section first icon={HardHat} title="Phases"
         hint="Anything we build, expand or convert. A phase with no units on Income adds cost and no rent, so mark what it opens on the Income tab."
         actions={<>
           {model.phases.length > 0 && <StrategyMenu model={model} canEdit={canEdit} addScenario={addScenario} replace={replace} toastOk={toastOk} toastErr={toastErr} groups={['phasing']} label="Try a Phasing Strategy" />}

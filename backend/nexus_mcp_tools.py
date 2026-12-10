@@ -265,13 +265,13 @@ def _uw(user: dict, db: Session, need: int = 1) -> int:
 def _uw_deal_row(d, headline: dict) -> dict:
     keep = ("verdict", "targetPrice", "price", "totalCost", "stabilizedNoi", "capIn", "yoc", "leveredIrr", "equityMultiple", "dscrMin")
     return {"id": d.id, "name": d.name, "kind": d.kind, "stage": d.status, "city": d.city, "state": d.state,
-            "address": d.address, "updatedAt": d.updated_at,
+            "address": d.address, "updatedAt": d.updated_at, "demo": bool(d.demo),
             "headline": {k: headline[k] for k in keep if k in (headline or {})}}
 
 
 def _uw_deals(args, user, db):
     _uw(user, db)
-    q = db.query(models.UwDeal).filter(models.UwDeal.deleted_at == "")
+    q = uw.visible_deals(db.query(models.UwDeal), user).filter(models.UwDeal.deleted_at == "")
     words = (args.get("query") or "").strip().lower()
     if words:
         like = f"%{words}%"
@@ -295,7 +295,7 @@ def _uw_package_rows(db, deal_id: str) -> list:
 
 def _uw_deal(args, user, db):
     _uw(user, db)
-    d = uw._deal_or_404(db, args["id"])
+    d = uw._deal_or_404(db, args["id"], user)
     base = db.get(models.UwScenario, d.base_scenario_id) if d.base_scenario_id else None
     model = (base.model if base else None) or {}
     units = []
@@ -317,7 +317,7 @@ def _uw_packages(args, user, db):
     _uw(user, db)
     deal_id = (args.get("deal_id") or "").strip()
     if deal_id:
-        uw._deal_or_404(db, deal_id)
+        uw._deal_or_404(db, deal_id, user)
     return {"packages": _uw_package_rows(db, deal_id)}
 
 

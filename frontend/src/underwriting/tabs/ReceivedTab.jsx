@@ -12,7 +12,7 @@
 // (routers/underwriting_books.py - offered only to someone the server says
 // may read that entity's ledger). Neither is ever worded as the seller's.
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenText, Upload, Warehouse } from 'lucide-react';
+import { BookOpenText, Inbox, Upload, Warehouse } from 'lucide-react';
 import { LoadingState } from '../../components/AsyncState';
 import { FS } from '../../lib/typeScale';
 import { AiOff } from '../ai';
@@ -109,7 +109,7 @@ export default function ReceivedTab({ deal, model, result, market, canEdit, me, 
   return (
     <div data-testid="uw-received" {...door.drop} style={door.over ? { outline: '2px dashed var(--wk-brand-ink, var(--pine))', outlineOffset: 8, borderRadius: 8 } : undefined}>
       <input {...door.box} accept={PACKAGE_ACCEPT} data-testid="uw-package-files" />
-      <Section first title="Packages Received"
+      <Section first icon={Inbox} title="Packages Received"
         hint="What a seller or broker sent - an offering memorandum, a rent roll, a trailing twelve months. Nexus reads what it can into figures, each with the page or cell it came from, and nothing goes into the deal until you tick it."
         actions={canEdit && (
           <>
