@@ -103,7 +103,8 @@ const JobOpenings = lazy(() => import('../components/hiring/JobOpenings'));
 const HeadcountRequests = lazy(() => import('../components/hiring/HeadcountRequests'));
 // Performance (Oct 27 2026): HR's review cycles and company goals - lazy.
 const PerformanceAdmin = lazy(() => import('../performance/PerformanceAdmin'));
-// A person's Performance on their profile (Oct 29 2026) lives on Overview (people/OverviewTab.jsx).
+// A person's Performance on their profile (Oct 29 2026) - its own tab (Neil, 12/10/2026).
+const PersonPerformanceSection = lazy(() => import('../performance/PersonPerformanceSection'));
 // People Analytics and Exits (Oct 27 2026) load with their tab - their own chunks.
 const HrAnalytics = lazy(() => import('../components/HrAnalytics'));
 const ExitsTab = lazy(() => import('../components/ExitsTab'));
@@ -973,21 +974,26 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // Seven tabs (Neil, 11/08/2026): Checklist rides on Job, Work Logs on
   // Time, Reimbursements on Pay, Compliance on Documents; Access and Assets
   // stay their own. The old keys still land (LEGACY_TAB).
+  // Order (Neil, 12/10/2026): Overview, Job, Pay, Time & Scheduling, Access,
+  // Performance (out of Overview into its own tab), Assets, Documents.
+  const perf = !isRemoved && !!e.workEmail && ['performance', 'Performance'];
   const tabs = (teamView ? [
     ['overview', 'Overview'],
     ['job', 'Job'],
-    ['time', 'Time & Scheduling'],
     directReport && ['pay', 'Pay'],
+    ['time', 'Time & Scheduling'],
     ['access', 'Access'],
+    perf,
     ['assets', 'Assets'],
   ] : [
     ['overview', 'Overview'],
     ['job', 'Job'],
-    ['time', 'Time & Scheduling'],
     canSeeComp && ['pay', 'Pay'],
-    ['documents', 'Documents'],
+    ['time', 'Time & Scheduling'],
     ['access', 'Access'],
+    perf,
     ['assets', 'Assets'],
+    ['documents', 'Documents'],
   ]).filter(Boolean);
   const shownTab = tabs.some(([id]) => id === tab) ? tab : 'overview';
   const expiry = nextExpiry(e);
@@ -1185,7 +1191,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           </div>
 
           {shownTab === 'overview' && (
-            <OverviewTab e={e} employees={employees} canEdit={canEdit} canSync={canEdit} isRemoved={isRemoved}
+            <OverviewTab e={e} employees={employees} canEdit={canEdit} canSync={canEdit}
               readOnlyCustom={teamView || isRemoved || !canEditProfile}
               onSaved={onEmployeeUpdated} toastOk={toastOk} toastErr={toastErr} />
           )}
@@ -1256,6 +1262,12 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               {/* Started only from Offboard / Change Status; here is just the result. */}
               <MailboxExportResult employeeId={e.id} toastErr={toastErr} />
             </>
+          )}
+
+          {shownTab === 'performance' && (
+            <Suspense fallback={<LoadingState label="Loading performance" compact />}>
+              <PersonPerformanceSection email={e.workEmail} name={fullName(e)} toastOk={toastOk} toastErr={toastErr} />
+            </Suspense>
           )}
 
           {shownTab === 'assets' && <AssetsSection employee={e} />}

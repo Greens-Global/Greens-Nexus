@@ -55,17 +55,24 @@ describe('PromoteModal', () => {
     expect(screen.getByPlaceholderText(/unchanged/)).toBeTruthy();
   });
 
-  it('Increase By adds to their pay now and New Pay shows the sum (hourly 20 + 10 = 30)', async () => {
+  it('shows their existing pay read only beside New Pay - no Increase By, no title or responsibilities to type', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: { base: 20, payBasis: 'hourly', currency: 'USD' } });
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
-    await waitFor(() => expect(screen.getByText('Now USD 20 an hour')).toBeTruthy());
-    expect(screen.getByDisplayValue('Hourly')).toBeTruthy();          // the new pay starts on their footing
-    fireEvent.change(screen.getByLabelText('Increase By'), { target: { value: '10' } });
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toBe('USD 20 an hour'));
+    expect(screen.getByLabelText('Existing Pay')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Pay Type').value).toBe('hourly');   // the new pay starts on their footing
+    expect(screen.queryByLabelText('Increase By')).toBeNull();
+    expect(screen.queryByText('Title In The Letter')).toBeNull();
+    expect(screen.queryByText('New Responsibilities')).toBeNull();
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '30' } });
     expect(screen.getByLabelText('New Pay').value).toBe('30');
-    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '32.5' } });
-    expect(screen.getByLabelText('Increase By').value).toBe('12.5');  // typed the other way, it still adds up
-    fireEvent.change(screen.getByDisplayValue('Hourly'), { target: { value: 'salary' } });
-    expect(screen.getByLabelText('Increase By')).toBeDisabled();      // salary from hourly is not an increase
+  });
+
+  it('starts the currency from their pay on file, never USD for someone paid in rupees', async () => {
+    getCompensation.mockResolvedValueOnce({ compensation: {}, payroll: { country: 'IN' } });
+    render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    await waitFor(() => expect(screen.getByLabelText('Currency').value).toBe('INR'));
+    expect(screen.getByLabelText('Existing Pay').value).toBe('Not on file');
   });
 
   it('offers any currency, not only USD and INR', () => {

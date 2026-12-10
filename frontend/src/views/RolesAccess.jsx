@@ -587,7 +587,7 @@ export default function RolesAccess({ embedded = false }) {
                   {embedded && (
                     <div role="tablist" aria-label="Role sections" className="scroll-tabs"
                       style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--line)', margin: '14px 0 0' }}>
-                      {[['access', 'Access & People'], ['jd', 'Job Description / Documents']].map(([key, label]) => {
+                      {[['access', 'Access & People'], ['jd', 'Documents']].map(([key, label]) => {
                         const on = roleTab === key;
                         return (
                           <button key={key} type="button" role="tab" aria-selected={on} onClick={() => setRoleTab(key)}
@@ -600,7 +600,7 @@ export default function RolesAccess({ embedded = false }) {
                   )}
                   {embedded && roleTab === 'jd' ? (
                     <div role="tabpanel">
-                      <RoleHiringDocs key={selected.id} role={selected} toastOk={toastOk} toastErr={toastErr}
+                      <RoleHiringDocs key={selected.id} role={selected} roles={jobRoles || []} toastOk={toastOk} toastErr={toastErr}
                         onSaved={saved => setJobRoles(list => (list || []).map(x => (x.id === saved.id ? { ...x, ...saved } : x)))} />
                     </div>
                   ) : (<>
