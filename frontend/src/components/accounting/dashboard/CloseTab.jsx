@@ -77,8 +77,13 @@ export default function CloseTab({ canEdit, meName = '' }) {
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
-      <Toolbar right={state ? <Chip tone={state.status === 'Behind' ? 'bad' : state.status === 'Closed' ? 'ok' : 'neutral'}>{state.status}{state.late.length ? ` · ${state.late.length} Past Due` : ''}</Chip> : null} />
-      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Close · {monthLong(period)}{state ? ` · Business Day ${state.dayN} · Target Close Day ${TARGET_CLOSE_DAY} (${md(state.targetDate)})` : ''}</div>
+      <Toolbar />
+      {/* How the close stands is part of the sentence, in its own color - it was a
+          pill in the toolbar, which a narrow window folded away under More. */}
+      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+        Close · {monthLong(period)}{state ? ` · Business Day ${state.dayN} · Target Close Day ${TARGET_CLOSE_DAY} (${md(state.targetDate)})` : ''}
+        {state ? <>{' · '}<Chip tone={state.status === 'Behind' ? 'bad' : state.status === 'Closed' ? 'ok' : 'neutral'} icon={false} style={{ fontSize: 13 }}>{state.status}{state.late.length ? ` · ${state.late.length} Past Due` : ''}</Chip></> : null}
+      </div>
       {isLoading || !state ? <LoadingBox height={84} failed={failed} /> : state.n ? (
         <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
           <Tile label="Tasks Complete" value={`${state.nDone}/${state.n}`} sub={pctTxt(state.nDone / state.n, 0)} />

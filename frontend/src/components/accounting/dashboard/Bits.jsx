@@ -28,19 +28,16 @@ export const pill = (active) => ({
   color: active ? BRAND_INK : 'var(--text-secondary)',
 });
 
-const CHIP = {
-  ok: { background: 'rgba(21,128,61,0.12)', color: OK, border: '1px solid transparent' },
-  bad: { background: 'rgba(220,38,38,0.1)', color: BAD, border: '1px solid transparent' },
-  wait: { background: 'var(--warn-bg)', color: WARN, border: '1px solid transparent' },
-  fyi: { background: 'transparent', color: 'var(--text-muted)', border: '1px dashed var(--border-color)' },
-  neutral: { background: 'var(--bg-secondary)', color: 'var(--text-secondary)', border: '1px solid transparent' },
-};
+// A state is colored WORDS, never a pill (Neil, 11/17/2026: no pill or tag box
+// around a count or a state; step 4 of the 12/06/2026 Accounting plan). The
+// name stays so every widget keeps its one way to say a state; a warning
+// still carries its icon (DESIGN.md "Live accent": never color alone).
+const CHIP = { ok: OK, bad: BAD, wait: WARN, fyi: 'var(--text-muted)', neutral: 'var(--text-secondary)' };
 
-export function Chip({ tone = 'neutral', children, title, style }) {
+export function Chip({ tone = 'neutral', children, title, style, icon = true }) {
   return (
-    <span title={title} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, height: 20, padding: '0 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', ...CHIP[tone], ...style }}>
-      {/* A warning is never color alone (DESIGN.md "Live accent"): the yellow chip carries the icon. */}
-      {tone === 'wait' ? <AlertTriangle size={11} aria-hidden="true" style={{ flexShrink: 0 }} /> : null}
+    <span title={title} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', color: CHIP[tone], ...style }}>
+      {tone === 'wait' && icon ? <AlertTriangle size={12} aria-hidden="true" style={{ flexShrink: 0 }} /> : null}
       {children}
     </span>
   );
@@ -61,8 +58,10 @@ export function Delta({ v, goodUp = true, suffix, style, text }) {
   );
 }
 
+// A tile's or a figure's label: Title Case words at the label size - it was
+// 11px spaced capitals (an "uppercase eyebrow", retired 11/17/2026).
 export function Eyebrow({ children, style }) {
-  return <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: 'var(--text-muted)', ...style }}>{children}</div>;
+  return <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', ...style }}>{children}</div>;
 }
 
 /** The framed card every widget and page panel renders inside. */
@@ -73,7 +72,9 @@ export function Panel({ title, sub, right, children, style, bodyStyle, flash, on
     <div style={{ ...card, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden', outline: flash ? `2px solid ${BRAND}` : 'none', ...style }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: 'var(--dash-head-pad, 12px 16px)', borderBottom: '1px solid var(--border-color)' }}>
         <div style={{ minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</h3>
+          {/* A title is read whole: it takes a second line before it is cut ("Net
+              Income · MTD" and "Net Income · YTD" both read "Net Income..."). */}
+          <h3 title={typeof title === 'string' ? title : undefined} style={{ margin: 0, fontSize: 14, fontWeight: 700, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflowWrap: 'anywhere' }}>{title}</h3>
           {sub ? <div style={{ marginTop: 2, fontSize: 12, color: 'var(--text-muted)' }}>{sub}</div> : null}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
@@ -142,12 +143,15 @@ export function Dot({ color }) {
 }
 
 /** In-page section switcher: one section at a time, no scrolling between them. */
+// Plain words with the open one underlined, like every other Accounting
+// sub-tab (.acct-tabs; Neil, 12/02/2026: "no filled pills"). A count beside a
+// name is a plain number.
 export function SectionTabs({ tabs, value, onChange, style }) {
   return (
-    <div role="tablist" aria-label="Section" className="scroll-tabs" style={{ display: 'flex', gap: 6, ...style }}>
+    <div role="tablist" aria-label="Section" className="scroll-tabs acct-tabs" style={{ borderBottom: '1px solid var(--border-color)', ...style }}>
       {tabs.map((t) => (
-        <button key={t.id} type="button" role="tab" aria-selected={t.id === value} onClick={() => onChange(t.id)} style={pill(t.id === value)}>
-          {t.label}{t.badge != null ? <span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.8 }}>{t.badge}</span> : null}
+        <button key={t.id} type="button" role="tab" aria-selected={t.id === value} onClick={() => onChange(t.id)}>
+          {t.label}{t.badge != null ? <span style={{ marginLeft: 6, fontWeight: 400, color: 'var(--text-muted)' }}>{t.badge}</span> : null}
         </button>
       ))}
     </div>
@@ -158,7 +162,7 @@ export function SectionTabs({ tabs, value, onChange, style }) {
 export function GroupRow({ title, cols }) {
   return (
     <tr style={{ background: 'var(--bg-secondary)' }}>
-      <td colSpan={cols} style={{ padding: '6px 10px', fontSize: 11, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>{title}</td>
+      <td colSpan={cols} style={{ padding: '6px 10px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>{title}</td>
     </tr>
   );
 }

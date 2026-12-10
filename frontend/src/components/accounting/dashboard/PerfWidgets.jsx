@@ -143,7 +143,7 @@ export function YtdVarianceWidget() {
       </div>
       {hasBudget ? (
         <div style={{ marginTop: 12 }}>
-          <Eyebrow>Largest variances</Eyebrow>
+          <Eyebrow>Largest Variances</Eyebrow>
           <div style={{ marginTop: 4 }}>
             {y.largest.map((l, i) => (
               <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 13, borderTop: i ? '1px solid var(--border-color)' : 'none' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><span style={mono}>{l.gl}</span>{l.name}</span><span style={{ flexShrink: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: toneColor(l.v >= 0) }}><ExplainFigure label={`${l.name} variance, year to date`} onOpen={() => explain((c) => accountVarianceExplain(c, l, span))}>{m(l.v, { paren: true })}</ExplainFigure></span></div>
