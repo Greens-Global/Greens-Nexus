@@ -9,6 +9,7 @@ import { CashChart, PhaseTimeline } from '../charts';
 import { dealRead } from '../read';
 import { AiAction, MemoSheet } from '../ai';
 import DealPlaces from '../DealPlaces';
+import DealRaise from '../DealRaise';
 import KeyDates from '../KeyDates';
 import { H2, HINT, MONTH_NAMES, TONE, US_STATES, activityWords, money, pct, problemOf, when } from '../lib';
 
@@ -68,7 +69,7 @@ function Read({ deal, model, result }) {
   );
 }
 
-export default function SummaryTab({ deal, model, result, update, canEdit, patchDeal, activity, me, toastOk, toastErr }) {
+export default function SummaryTab({ deal, model, result, update, canEdit, patchDeal, activity, me, toastOk, toastErr, scenarios, flush }) {
   const [memo, setMemo] = useState(false);
   // The questions still open that no task was made for yet (Make Tasks never makes one twice).
   const toTask = useMemo(() => model.checklist.filter((r) => !r.done && !r.task && r.text.trim()), [model.checklist]);
@@ -97,6 +98,7 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
     <div>
       <Read deal={deal} model={model} result={result} />
       <DealPlaces deal={deal} />
+      <DealRaise deal={deal} scenarioId={(scenarios || []).find((x) => x.isOpen)?.id || ''} prepare={flush} toastOk={toastOk} />
       {result.holdYears?.length > 0 && k.noi_y1 !== 0 && (
         <div style={{ margin: '18px 0 4px' }}>
           <CashChart result={result} height={190} />
