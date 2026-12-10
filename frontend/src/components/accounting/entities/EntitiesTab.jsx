@@ -20,6 +20,7 @@ import { wholeGraph } from './structureModel';
 // drills on to its ledger lines (Neil, 12/10/2026).
 
 export const ENTITY_SUB = 'entity-';
+const NARROW = { type: 84, formed: 84, owned: 96, deal: 76 };
 const STATUS_WORDS = { active: 'Active', inactive: 'Inactive', dissolved: 'Dissolved', sold: 'Sold' };
 const COLS = [
   { key: 'code', label: 'Entity', width: 100 },
@@ -66,6 +67,15 @@ export default function EntitiesTab({ onOpen }) {
 
   const rows = useMemo(() => data?.entities || [], [data]);
   const legal = useMemo(() => rows.filter((r) => r.kind === 'entity'), [rows]);
+  // 12/10/2026 (UI/UX pass, step 5): a column with nothing in it yet starts at
+  // its heading's width. Type, Formed, Owned By and Deal were empty on all 257
+  // entities and pushed Cash, Liabilities and Book Equity off the right edge.
+  // A width the person dragged wins, and so does the first value typed.
+  const blank = useMemo(() => ({
+    type: !legal.some((r) => r.typeLine), formed: !legal.some((r) => r.formedState || r.formedOn),
+    owned: !legal.some((r) => r.ownedBy), deal: !legal.some((r) => r.deal),
+  }), [legal]);
+  const widthOf = (c) => { const w = cols.width(c.key); return blank[c.key] && w === c.width ? NARROW[c.key] : w; };
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = useMemo(() => {
     const ended = (r) => ['dissolved', 'sold'].includes(r.status);
@@ -150,11 +160,11 @@ export default function EntitiesTab({ onOpen }) {
 
       {view === 'list' ? (
         <div className="ent-table-wrap">
-          <table className="ent-table" style={{ minWidth: COLS.reduce((s, c) => s + cols.width(c.key), 0) }}>
+          <table className="ent-table" style={{ minWidth: COLS.reduce((s, c) => s + widthOf(c), 0) }}>
             <thead>
               <tr>
                 {COLS.map((c) => (
-                  <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined} style={{ width: cols.width(c.key) }}>
+                  <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined} style={{ width: widthOf(c) }}>
                     {c.label}<ColumnResizer {...cols.resizer(c.key, c.label)} />
                   </th>
                 ))}
@@ -174,7 +184,8 @@ export default function EntitiesTab({ onOpen }) {
                       {loc && r.name && <span className="ent-muted"> - {r.name}</span>}
                       {endedRow && <span style={{ color: 'var(--text-secondary)' }}> - {STATUS_WORDS[r.status]}</span>}
                     </td>
-                    <td className="ent-muted">{loc ? '' : r.typeLine || 'Not set yet'}</td>
+                    {/* The sentence over the table counts the entities with no legal record; a row says it with a dash. */}
+                    <td className="ent-muted">{loc ? '' : r.typeLine || <span title="Not set yet">-</span>}</td>
                     <td>{[r.formedState, r.formedOn ? formatDate(r.formedOn) : ''].filter(Boolean).join(' ')}</td>
                     <td>{r.ownedBy}</td>
                     <td>{r.deal ? <span className="ent-green">{r.deal.name}</span> : ''}</td>

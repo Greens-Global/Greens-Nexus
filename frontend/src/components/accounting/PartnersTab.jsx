@@ -118,7 +118,7 @@ const seenNote = (r) => Object.entries(r.intacctCheck || {}).filter(([, v]) => v
 const changedInIntacctText =(changed = {}) => Object.entries(changed)
   .map(([f, v]) => `${FIELD_LABEL[f] || f} - Intacct has ${v.intacct || 'blank'} (Nexus approved ${v.approved || 'blank'}${v.approvedAt ? ` on ${formatDate(v.approvedAt)}` : ''})`).join('; ');
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
-const th = { textAlign: 'left', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)' };
+const th = { textAlign: 'left', padding: '6px 8px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)' };
 const td = { padding: '5px 8px', borderBottom: '1px solid var(--border-color)', fontSize: 13, verticalAlign: 'top' };
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
 // The house status label (11/11/2026 Accounting pass, picture 12).

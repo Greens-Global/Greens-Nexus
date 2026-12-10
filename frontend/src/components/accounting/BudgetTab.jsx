@@ -47,7 +47,7 @@ import { intacctBudgetFile } from './budgetExport';
 // cells stay plain - they ARE the entered figures, typed right there.
 
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
-const th = { textAlign: 'right', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)', position: 'sticky', top: 0, background: 'var(--bg-card)' };
+const th = { textAlign: 'right', padding: '6px 8px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)', position: 'sticky', top: 0, background: 'var(--bg-card)' };
 const td = { padding: '2px 4px', borderBottom: '1px solid var(--border-color)', fontVariantNumeric: 'tabular-nums' };
 const cellInput = { ...control, width: 104, textAlign: 'right', padding: '3px 6px', height: 26, fontSize: 13 };
 // A cell reads 12,345.00 at rest and the plain number while it is being typed in.

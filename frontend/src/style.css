@@ -11706,7 +11706,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .ent-summary { margin: 6px 0 10px; font-size: var(--fs-body, 13px); color: var(--text-secondary); }
 .ent-table-wrap { overflow-x: auto; }
 .ent-table { border-collapse: collapse; table-layout: fixed; font-size: var(--fs-body, 13px); font-variant-numeric: tabular-nums; }
-.ent-table th { position: relative; text-align: left; font-weight: 500; font-size: var(--fs-label, 12px); color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border-hover); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ent-table th { position: relative; text-align: left; font-weight: 600; font-size: var(--fs-label, 12px); color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border-hover); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ent-table td { padding: 8px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ent-table th.acct-num, .ent-table td.acct-num { text-align: right; }
 .ent-table tbody tr { cursor: pointer; }
