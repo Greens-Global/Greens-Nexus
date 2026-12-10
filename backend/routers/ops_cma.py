@@ -104,12 +104,11 @@ def _usd(c) -> str:
 
 
 def _role_ok(user: dict, role: str, db: Session) -> bool:
-    # QUESTION FOR NEIL (12/09/2026 review, unchanged on purpose): with the
+    # Neil, 12/09/2026: an Operations Full grant counts as the Owner. With the
     # grant "Owner" level retired (Pranshu, 11/12/2026 - a stored :owner reads
-    # as Full), an Operations Full grant passes BOTH roles below, so a Full
-    # grant holder can approve a change that "needs the Owner" (over 10%, or
-    # below the market low). Whether the Owner role should be level 4 only is
-    # Neil's call - do not change it without him.
+    # as Full), a Full grant passes BOTH roles below, so a Full grant holder
+    # may approve a change that "needs the Owner" (over 10%, or below the
+    # market low). Keep it - do not narrow the Owner to a tier without Neil.
     lvl = user.get("level", 0)
     try:
         grant = auth._module_level(user["email"], "operations", db)
@@ -1673,7 +1672,8 @@ def _who_can_act(db: Session, fid: str, gone: str) -> list[str]:
     Group grant at Full (`_role_ok`) - who still work here and whose
     Operations reach (ops_access.reach) includes the facility. (The level-3
     door is every Manager in the company, so it is not used to pick bell
-    recipients.) Nobody = the Super Administrators. Never the approver."""
+    recipients.) Nobody = the Super Administrators. Never the approver.
+    (Neil, 12/09/2026: these are the right people.)"""
     import ops_access
     full = auth._MODULE_LEVEL_RANK["full"]
     gids = []

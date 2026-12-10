@@ -8,6 +8,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const list = vi.fn();
 const one = vi.fn();
+const create = vi.fn();
+const submit = vi.fn();
 const catalog = {
   categories: [{ key: 'attendance', label: 'Attendance and Timekeeping', group: 'attendance', expect: 'Arrive on time.', needsEvidence: false },
     { key: 'coworkers', label: 'Behavior With Coworkers', group: 'conduct', expect: 'Be respectful.', needsEvidence: true }],
@@ -30,6 +32,8 @@ vi.mock('../api', () => ({
     incidentSuggest: () => Promise.resolve({ priors: [], suggested: 'coaching' }),
     incidentNoticePdf: vi.fn(),
     incidentIssue: vi.fn(),
+    incidentCreate: (...a) => create(...a),
+    incidentSubmit: (...a) => submit(...a),
   },
 }));
 vi.mock('../components/ModuleTabs', () => ({ ModuleActions: ({ children }) => <div>{children}</div> }));
@@ -80,6 +84,9 @@ describe('HR > Incidents', () => {
     render(<IncidentsPage />);
     fireEvent.click(await screen.findByTestId('incident-row'));
     expect(await screen.findByText('Send in Nexus Sign')).toBeTruthy();
+    // The sheet leads with the person and the stage the case is at.
+    expect(screen.getByRole('img', { name: /Stage: Notice Ready\. 1 of 6 done/ })).toBeTruthy();
+    expect(screen.getByText(/Reports to Jordan Avery - Works in CA/)).toBeTruthy();
     expect(screen.getByText('Print for Signature')).toBeTruthy();
     expect(screen.getByText('Back to Draft')).toBeTruthy();
     expect(screen.queryByText('HR Review')).toBeNull();
@@ -93,5 +100,48 @@ describe('HR > Incidents', () => {
     fireEvent.click(await screen.findByLabelText('Final Written Warning', { exact: false }));
     expect(await screen.findByText('This one goes to HR first.')).toBeTruthy();
     expect(await screen.findByText('Send to HR First')).toBeTruthy();
+  });
+
+  // 12/09/2026, "it isn't pulling everybody": the picker lists only the people
+  // the caller may report on and never the caller - and now says so.
+  it('the picker says who it lists and that you are never on it', async () => {
+    render(<IncidentsPage />);
+    await screen.findByText('Maria Delgado');
+    fireEvent.click(screen.getByTestId('incident-new'));
+    const box = await screen.findByRole('combobox', { name: 'Employee' });
+    expect(screen.getByText(/You are not on it: a report about you is written by your manager or HR/)).toBeTruthy();
+    fireEvent.focus(box);
+    expect(screen.getByText(/You are never on your own list/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'zzz' } });
+    expect(screen.getByText(/Nobody matches\. Only the people you may report on are listed/)).toBeTruthy();
+  });
+
+  // 12/09/2026, "highlight what is missing so nobody hunts for it": a problem
+  // Continue finds is marked on its own field, and the bar says which part.
+  it('marks each problem on its field and clears it when the field is fixed', async () => {
+    create.mockReset().mockResolvedValue({ id: 'new1', evidence: [] });
+    submit.mockReset().mockRejectedValue({ status: 422, message: 'x', detail: { problems: ['Describe what you saw.', 'Pick the level.'],
+      fields: [{ field: 'facts', message: 'Describe what you saw.' }, { field: 'level', message: 'Pick the level.' }] } });
+    render(<IncidentsPage />);
+    await screen.findByText('Maria Delgado');
+    fireEvent.click(screen.getByTestId('incident-new'));
+    // Continue with nobody picked: the mark is on the Employee field, and nothing is saved.
+    fireEvent.click(await screen.findByText('Continue to the Notice'));
+    expect(await screen.findByText('Pick the employee.')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+    const box = screen.getByRole('combobox', { name: 'Employee' });
+    fireEvent.focus(box);
+    fireEvent.click(screen.getByRole('option', { name: /Maria Delgado/ }));
+    expect(screen.queryByText('Pick the employee.')).toBeNull();
+    fireEvent.click(screen.getByText('Continue to the Notice'));
+    expect(await screen.findByText('Describe what you saw.')).toBeTruthy();
+    expect(screen.getByText('Pick the level.')).toBeTruthy();
+    expect(screen.getByText('2 things to fix before this can go on.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Facts and Evidence, 1 to fix' })).toBeTruthy();
+    expect(screen.getByLabelText('Facts').closest('.nx-inc-field').className).toContain('is-bad');
+    // Typing in the field takes its mark off; the other one stays.
+    fireEvent.change(screen.getByLabelText('Facts'), { target: { value: 'Arrived 47 minutes late with no call.' } });
+    expect(screen.queryByText('Describe what you saw.')).toBeNull();
+    expect(screen.getByText('1 thing to fix before this can go on.')).toBeTruthy();
   });
 });

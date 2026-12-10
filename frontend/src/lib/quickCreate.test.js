@@ -26,6 +26,18 @@ describe('ACTIONS', () => {
     expect(keys({ ...base, onJobsite: true })).toContain('daily-log');
   });
 
+  it('offers New Deal only to someone who may start one in Underwriting (the grant at Editor, or an Administrator)', () => {
+    expect(ACTIONS.find((it) => it.key === 'deal')).toMatchObject({ group: 'new', module: 'underwriting', level: 'editor', go: ['underwriting', 'uw-deals:new'] });
+    const rank = { viewer: 1, editor: 2, full: 3 };
+    const role = (level, admin = false) => {
+      const granted = new Map(level ? [['underwriting', level]] : []);
+      return { can: (t) => admin || t === 'employee', myGrantedModules: granted,
+        canAccessModule: (m, minRole, min) => admin || (rank[granted.get(m)] || 0) >= rank[min] };
+    };
+    const has = (r) => visibleActions(r).some((it) => it.key === 'deal');
+    expect([has(role('')), has(role('viewer')), has(role('editor')), has(role('full')), has(role('', true))]).toEqual([false, false, true, true, true]);
+  });
+
   it('keeps three groups, and every action sits in one of them with a way to start', () => {
     expect(GROUPS.map((g) => g.label)).toEqual(['New', 'Request', 'Send']);
     const groups = new Set(GROUPS.map((g) => g.key));
@@ -43,7 +55,7 @@ describe('ACTIONS', () => {
     expect(tiles.map((t) => t.label)).toEqual(['New Task', 'New Ticket', 'New Note', 'New Board']);
     expect(rows.map((r) => r.label)).toEqual(['New', 'Request', 'Send']);
     expect(rows[1].hint).toBe('Time Off, Reimbursement, Purchase Request, Item, Fill a Form, Time Sheet Fix, Report a Problem');
-    expect(rows[0].hint).toBe('Task, Ticket, Note, Board, Document, Sheet, Daily Log');
+    expect(rows[0].hint).toBe('Task, Ticket, Note, Board, Document, Sheet, Daily Log, Deal');
     expect(rows[2].hint).toBe('Email, Event, Kudos, Announcement');
   });
 

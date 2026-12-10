@@ -28,7 +28,7 @@ import { PhotoGallery } from './PhotoGallery.jsx';
 import { SiteModelSection, useSiteModel, siteModelInventory } from './SiteModelSection.jsx';
 import { AssetLocationMap, mapTargets } from './PropertyMapLink.jsx';
 import { PropertyTicketComposer } from '../maintenance/ticketMounts.jsx';
-import { MarketingLines, OnSiteLines, OpenMarketing, OpenOperations, OperationsLines, PlaceTasks } from './PlaceLines.jsx';
+import { MarketingLines, OnSiteLines, OpenMarketing, OpenOperations, OperationsLines, PlaceTasks, UnderwritingLines } from './PlaceLines.jsx';
 import { TONE_COLOR } from '../shared/StatusBadge.jsx';
 import MentionedIn from '../../../components/MentionedIn';
 import RecordForms from '../../../components/RecordForms';
@@ -140,6 +140,11 @@ export function AssetOverviewPage({ asset, store, editing = false, onTab, onGoTo
                 {place?.marketing && (
                   <RailBlock title="Marketing" action={<OpenMarketing />}>
                     <MarketingLines marketing={place.marketing} />
+                  </RailBlock>
+                )}
+                {place?.underwriting && (
+                  <RailBlock title="Underwriting">
+                    <UnderwritingLines underwriting={place.underwriting} />
                   </RailBlock>
                 )}
                 <RailBlock title="Financing">

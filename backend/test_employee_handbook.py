@@ -94,6 +94,17 @@ class EmployeeHandbook(unittest.TestCase):
         self.assertEqual(eh.link_for(self.db, self.person(country="US", state="")), LINK)       # the company is in California
         self.assertEqual(eh.link_for(self.db, self.person(country="US", state="", company="ent-us")), "")   # unknown = not shown
 
+    def test_no_state_picked_reads_the_street_address(self):
+        # Pranshu, 12/10/2026: a record with no State, only "P.O. Box 100, Springfield, CA 90000".
+        self.assertEqual(eh.link_for(self.db, self.person(country="", state="", company="ent-us",
+                                                          street_address="P.O. Box 100, Springfield, CA 90000")), LINK)
+        # The address outranks the company's: a Texas address at the California company is not shown.
+        self.assertEqual(eh.link_for(self.db, self.person(country="US", state="", street_address="500 Congress Ave, Austin, TX 78701")), "")
+        # Where they work (here the Office field) still outranks an address, and a State picked decides.
+        self.assertEqual(eh.link_for(self.db, self.person(country="US", state="", company="ent-us", location="Austin, TX",
+                                                          street_address="P.O. Box 100, Springfield, CA 90000")), "")
+        self.assertEqual(eh.link_for(self.db, self.person(country="US", state="TX", street_address="P.O. Box 100, Springfield, CA 90000")), "")
+
     def test_a_guest_or_external_is_not_an_employee(self):
         self.assertEqual(eh.link_for(self.db, self.person(country="US", state="CA", identity_type="guest")), "")
         self.assertEqual(eh.link_for(self.db, self.person(country="US", state="CA", identity_type="external")), "")

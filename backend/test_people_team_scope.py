@@ -322,5 +322,68 @@ class TeamScopeTests(unittest.TestCase):
         finally:
             db.close()
 
+    # ── a backup manager stands in for the manager ───────────────────────────
+    # Pranshu, 12/09/2026: "the backup manager should have the same People
+    # module access as the managers have ... and can see only the people whom
+    # they are backup manager of." Amy has no Manager tier and no People grant
+    # of her own - she backs up Mia, whose manager (Valinda) has People.
+    AMY = "amy.area" + D
+
+    def _amy_backs_up(self, who):
+        db = database.SessionLocal()
+        if not db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == self.AMY).first():
+            db.add(models.NexusEmployee(id="e-amy", first_name="amy", last_name="T", work_email=self.AMY, manager_email="",
+                                        company=CO, status="active", deleted_at=""))
+        db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == who).update({"backup_manager_email": self.AMY})
+        db.commit()
+        db.close()
+        auth._role_cache.clear()
+        auth._stand_in_cache.clear()
+
+    def test_a_backup_manager_gets_the_managers_people_view_over_those_they_back_up(self):
+        self._amy_backs_up(MID)
+        me = self._get("/roles/me", self.AMY).json()
+        self.assertTrue(me["hr_team"])
+        self.assertEqual(me["stand_in_grants"], {"hr": "editor"})            # Valinda's own level, borrowed
+        people = self._get("/hr/employees", self.AMY)
+        self.assertEqual(people.status_code, 200, people.text)
+        self.assertEqual({p["workEmail"] for p in people.json()}, {MID})     # only the person she backs up
+        self.assertEqual(self._get(f"/hr/employees/{self.ids[MID]}/assets", self.AMY).status_code, 200)
+        # Not Valinda's whole team, not anyone else's, and never the rest of People.
+        for other in (LOW, OUT, VAL):
+            self.assertEqual(self._get(f"/hr/employees/{self.ids[other]}/assets", self.AMY).status_code, 404, other)
+        self.assertEqual(self._get(f"/hr/life-events?employee_id={self.ids[MID]}", self.AMY).status_code, 403)
+        os.environ["NEXUS_DEV_EMAIL"] = self.AMY
+        self.assertEqual(self.client.put(f"/hr/employees/{self.ids[MID]}/compensation", json={}).status_code, 403)   # read only, like a manager
+        # Hiring opens, for the company of the people she backs up; Exits by its own rule.
+        self.assertEqual(self._get("/hr/candidates", self.AMY).status_code, 200)
+        self.assertEqual(self._get("/exit-statements", self.AMY).status_code, 200)
+
+    def test_the_borrowed_level_is_never_the_persons_own_grant(self):
+        # ~40 readers ask _module_level for the People grant (confidential HR
+        # tickets, Time Sheet edits, leave ...): a stand-in must read as none.
+        self._amy_backs_up(MID)
+        db = database.SessionLocal()
+        try:
+            self.assertEqual(auth.stand_in(self.AMY, db)["rank"], auth._MODULE_LEVEL_RANK["editor"])
+            self.assertEqual(auth._module_level(self.AMY, "hr", db), 0)
+            self.assertEqual(auth.people_level({"email": self.AMY, "level": 1}, db), 0)        # not marked: nothing
+        finally:
+            db.close()
+        # Pay is not borrowed, and Time's team routes stay shut below the Manager tier.
+        self.assertEqual(self._get(f"/hr/employees/{self.ids[MID]}/compensation", self.AMY).status_code, 403)
+        self.assertIn(self._get("/timeclock/team", self.AMY).status_code, (401, 403))
+
+    def test_nothing_is_borrowed_from_a_manager_with_no_people_access(self):
+        self._amy_backs_up(LOW)             # Leo's manager is Mia, who has no People access
+        me = self._get("/roles/me", self.AMY).json()
+        self.assertEqual((me["hr_team"], me["stand_in_grants"]), (False, {}))
+        self.assertEqual(self._get("/hr/employees", self.AMY).status_code, 403)
+
+    def test_someone_with_their_own_people_grant_is_not_touched(self):
+        self._amy_backs_up(MID)
+        me = self._get("/roles/me", PEER).json()                              # supervisor tier + own grant
+        self.assertEqual((me["hr_team"], me["stand_in_grants"]), (False, {}))
+
 if __name__ == "__main__":
     unittest.main()

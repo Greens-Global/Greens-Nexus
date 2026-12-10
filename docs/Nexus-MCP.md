@@ -7,8 +7,24 @@ Build Mode only.
 ## What It Is
 
 - Address: `<Nexus API>/nexus-mcp/mcp` (Streamable HTTP, plain JSON).
-- Read only. Tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
-  `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`.
+- Reads by default (writing: see Making Changes). Read tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
+  `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`, and for holders of
+  the Underwriting grant `underwriting_deals`, `underwriting_deal`,
+  `underwriting_packages`, `underwriting_package_file`,
+  `underwriting_reading_format`.
+- **Underwriting's one writing tool** (Neil, 12/09/2026: "Token route is
+  good"): `underwriting_file_reading` files what an assistant read out of a
+  package received as a DRAFT reading - on a package, or as a new package on a
+  deal or on none. It sits behind the same three gates as every other change
+  (Making Changes, below) and takes Editor in Underwriting. It changes no
+  deal, no model and no market study: a person reviews the draft in Nexus and
+  keeps what they tick (`docs/Underwriting.md`, "Packages received"). Never
+  widen it.
+- A package's file is handed over as its TEXT, in parts, or - for a scan - as
+  one page's picture. A file link never leaves through this server.
+- The ledger stays in: there is no tool for a deal's twelve months from the
+  books, and a reading leaves as counts, never its lines. A figure a person
+  kept into a deal's model is the deal's from then on.
 - A person sees what their own Nexus access shows them, decided by each
   module's own rule. Never: confidential (Ask HR) tickets, internal ticket
   notes, unpublished pages, HR, pay, Time Sheets, Passwords, personal
@@ -30,7 +46,34 @@ The first deploy creates `nexus_mcp_tokens`: confirm its Row Level Security is
 on with `get_advisors`, on dev and on prod. On prod, set both settings on the
 staging slot too, or the next swap drops them.
 
-## Connect (Each Person)
+## Connect From Claude (Each Person, 12/07/2026)
+
+1. Nexus > Profile > Security > Connect an AI Assistant > Copy Address.
+2. In Claude's own Connectors (desktop, claude.ai or the phone), choose
+   Add Custom Connector, paste the address, click Connect.
+3. Nexus opens, signs you in, names the app and the account, and offers
+   Can Make Changes where writing is on for you. Allow - and you are back in
+   Claude, connected. Disconnect under Profile > Security.
+
+How it works (`routers/nexus_mcp_oauth.py`, OAuth 2.1 as the MCP spec asks):
+the MCP endpoint's 401 points to `/.well-known/oauth-protected-resource`;
+registration stores nothing (the client id is signed) and accepts only
+Claude's return addresses (`https://claude.ai/api/mcp/auth_callback`,
+`https://claude.com/...`) and `http://localhost` / `127.0.0.1` - add exact
+others with `NEXUS_MCP_OAUTH_REDIRECTS`; authorize sends the browser to the
+app's `/connect-ai` page; the code is one-use, five minutes, PKCE S256 only;
+a grant (`nexus_mcp_grants`, RLS by the startup sweep - check `get_advisors`
+on dev and prod) keeps a refresh token's hash only, rotated on every use,
+30 days from last use; access tokens (`nxmcpa_`) are signed, one hour, and
+re-read the grant each call. Every step re-checks the read list; writing
+needs Make Changes on the grant AND the write list. The person gets a bell
+when an app connects. With Claude Team or Enterprise, an admin can add the
+connector once for the organization; each person still signs in.
+
+The register / token / well-known routes are in `SHARED_SOURCE_PREFIXES`
+(Claude's servers call them for everyone from shared addresses).
+
+## Connect With a Token (Claude Code and Other Tools)
 
 1. Nexus > Profile > Security > Connect an AI Assistant > Make a Token.
 2. Copy Command and run it in a terminal:
@@ -44,12 +87,49 @@ claude mcp add --transport http greens-nexus <Nexus API>/nexus-mcp/mcp --header 
 A token is shown once, dies 30 days after its last use, and is revoked on the
 same screen. Never paste one into a chat or a repo file.
 
-claude.ai's own connector list signs in with OAuth, which this server does not
-offer yet: it works with clients that can send a header.
+
+## Making Changes (12/07/2026)
+
+Off unless ALL of these hold: `NEXUS_MCP_WRITE` = `true` on the API,
+the person is in `NEXUS_MCP_WRITE_USERS` (its own list, or `everyone`), and
+their token was made with **Can Make Changes** ticked. Tokens made before
+stay read only. Taking someone off the list ends it at their next call.
+On prod, set the settings on the staging slot too.
+
+Code: `backend/nexus_mcp_write.py`. Every write goes through the module's
+own route function as the person, so the same permission checks, company
+wall, bells and emails apply.
+
+| Level | Tools | How |
+|---|---|---|
+| 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `undo_last` | Runs at once |
+| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket` | Preview first, then a confirm code |
+| 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
+
+Underwriting's `underwriting_file_reading` (in `nexus_mcp_tools.py`, not a row
+above) needs the same three and runs at once: it files a draft a person
+reviews in Nexus, so there is nothing to preview and nothing to undo.
+
+- **Confirm code:** signed with the server key, names the person, the tool
+  and a hash of the arguments, dies in 10 minutes, used once (its claim is a
+  row in `nexus_idempotency_keys`). A refused write frees it to try again.
+- **Daily cap:** `NEXUS_MCP_WRITE_DAILY` records a day per person
+  (default 100, UTC day; an import counts its rows).
+- **Undo:** `undo_last` takes back the latest change for 15 minutes - tasks
+  to the Trash, fields back, comment removed, off My Day, note to the Trash.
+  A ticket or a reply has been emailed: no undo, and the preview says so.
+- **Marked:** comments and ticket replies end with "(via AI assistant)".
+  Every write leaves an AuditLog row `nexus_mcp_did_<tool>` with the record
+  id and how to undo it, never the words.
+- **Never:** deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
+  Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
 
 ## Adding a Tool
 
 In `backend/nexus_mcp_tools.py`. Call the module's own read rule, never a
 second one; return only the fields needed; add a test in `test_nexus_mcp.py`
 that someone without access gets nothing. A tool that writes, or that reaches
-a module in the "Never" list, needs Neil's decision first.
+a module in the "Never" list, needs Neil's decision first. A handler that
+writes commits itself (`_call` rolls the session back after every call) and
+is registered with `write=True`, so clients are told it is not read-only;
+`test_one_tool_writes_and_the_list_is_the_list` names every tool that may.

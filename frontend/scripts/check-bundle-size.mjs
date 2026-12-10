@@ -369,7 +369,15 @@ const NX_SRC_ON    = process.env.CF_PAGES_BRANCH === 'dev' || !!process.env.VITE
 // failed and dev.nexus kept the earlier frontend while its API moved on. All
 // of it is lazy Operations code; first paint 1,828 KB (FIRST_PAINT_KB guards
 // it). 1 MB of headroom again, per Neil's 11/04 "raise it when needed".
-const TOTAL_KB     = 22400 + (NX_SRC_ON ? 350 : 0);
+// Dec 9, 2026: 22400 -> 23400. Underwriting (Neil, 12/08/2026): the module's
+// screens, its engine, the package builder and the readers for packages
+// received put a local build at 22,351 KB - 49 KB under the cap, and
+// Cloudflare's clean install runs ~200 KB above a local build, so the next
+// dev build would have failed here and left dev.nexus on the old frontend, as
+// on 11/04, 11/10 and 11/23. All of it is lazy Underwriting code; first paint
+// 2,225 KB (FIRST_PAINT_KB guards it). 1 MB of headroom again, per Neil's
+// 11/04 "raise it when needed".
+const TOTAL_KB     = 23400 + (NX_SRC_ON ? 350 : 0);
 
 // Named exemptions, so one oversized lazy chunk does not force the cap up for
 // EVERY chunk. An entry here is a deliberate decision with a reason, not a

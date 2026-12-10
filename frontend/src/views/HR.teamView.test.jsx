@@ -20,7 +20,7 @@ const ACCESS = { email: 'leo@x.com', tier: 'employee', job_role: { name: 'Techni
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   ...(await importOriginal()),
-  useRole: () => ({ hrTeam: true, hrScope: [], can: () => false, canAccessModule: () => true, myEmail: 'val@x.com',
+  useRole: () => ({ hrTeam: true, myLevel: 3, hrScope: [], can: () => false, canAccessModule: () => true, myEmail: 'val@x.com',
     myRole: 'supervisor', myGrantedModules: new Map([['hr', 'editor']]), isExternal: false }),
 }));
 const calls = [];
@@ -49,6 +49,10 @@ describe('People limited to my team', () => {
     expect(screen.queryByRole('button', { name: /Add Person/ })).toBeNull();
     expect(screen.getAllByText('Time').length).toBeGreaterThan(0);   // the strip is there...
     expect(screen.getByRole('button', { name: 'Hiring' })).toBeTruthy();   // Hiring in full (Pranshu, 12/08/2026)
+    // In this order (Neil, 12/09/2026: "hiring, incidents ... exits should go at the end").
+    const tabs = ['People', 'Hiring', 'Incidents', 'Time', 'Exits'];
+    const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => tabs.includes(x));
+    expect([...new Set(seen)]).toEqual(tabs);
     for (const gone of ['Organizational Chart', 'Leave', 'Checklists', 'Analytics']) {   // ...without these
       expect(screen.queryByRole('button', { name: gone })).toBeNull();
     }

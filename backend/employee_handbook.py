@@ -18,8 +18,12 @@ The setting is ONE value, in one of two forms:
 
 Where a person works: the State on their People record when one is picked;
 with none, what work_state.resolve works out (work sites, punches, location,
-the company) - the answer the California Review already uses. Unknown = not
-shown, and HR picks the State.
+the company) - the answer the California Review already uses - except that
+the Street Address on the record (the address Microsoft 365 shows, e.g.
+"P.O. Box 100, Springfield, CA 90000") comes before the company's sites and
+address (Pranshu, 12/10/2026: "if the state field is not given, Nexus should
+read street address"). For the handbook only: pay rules keep resolve as it
+is. Unknown = not shown, and HR picks the State.
 """
 from __future__ import annotations
 
@@ -92,7 +96,11 @@ def applies(db: Session, emp) -> bool:
     own = (emp.state or "").strip()
     if own:   # a State HR picked always decides, whatever the company's address says
         return (work_state.STATES.get(own.lower()) or own.upper()) == "CA"
-    return work_state.resolve(db, emp)["state"] == "CA"
+    found = work_state.resolve(db, emp)
+    if found["source"] in ("site", "punches", "location"):   # where they actually work outranks an address
+        return found["state"] == "CA"
+    street = work_state.state_from_address(getattr(emp, "street_address", "") or "")
+    return (street or found["state"]) == "CA"
 
 
 def link_for(db: Session, emp) -> str:

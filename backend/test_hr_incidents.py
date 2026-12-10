@@ -234,6 +234,35 @@ class ManagerTests(Case):
         out = self.continued(facts=FACTS + " She always has an attitude.")
         self.assertTrue(out["result"]["warnings"])
 
+    def test_every_problem_names_the_field_it_is_fixed_in(self):
+        # 12/09/2026: "highlight what is missing so nobody hunts for it".
+        d = self.draft(items=[{"code": "late_arrival", "details": {}}], facts="Late again.", employeeAsked=False,
+                       screenAnswer="", level="", expectations="")
+        e = self.refused(lambda: api.submit(d["id"], U(MGR), self.db), 422)
+        fields = {f["field"]: f["message"] for f in e.detail["fields"]}
+        self.assertEqual(set(fields), {"details:0", "facts", "employeeAsked", "level"})
+        self.assertIn("Minutes late", fields["details:0"])
+        self.assertEqual([f["message"] for f in e.detail["fields"]], e.detail["problems"])    # same words, same order
+        d2 = self.draft(level="written", expectations="", employeeAsked=True, discussedDate="", screenAnswer="")
+        e = self.refused(lambda: api.submit(d2["id"], U(MGR), self.db), 422)
+        self.assertEqual({f["field"] for f in e.detail["fields"]},
+                         {"discussedDate", "screenAnswer", "levelReason", "expectations"})
+
+    def test_the_manager_hears_of_a_signature_when_hr_filed_and_delivered_it(self):
+        # 12/09/2026: HR AND the manager are told when it is signed. Before
+        # this, a report HR wrote and delivered told the manager nothing.
+        c = self.continued(who=HR)
+        api.issue(c["id"], api.IssueIn(mode="paper"), _Req(), U(HR), self.db)
+        api.record_result(c["id"], api.ResultIn(result="signed"), U(HR), self.db)
+        self.assertIn("Corrective Action Signed", self.bells(MGR))
+        self.assertNotIn("Corrective Action Signed", self.bells(EMP))             # never the employee
+        self.assertNotIn("Corrective Action Signed", self.bells(HR))              # nor whoever just recorded it
+        # A refusal reaches the manager too.
+        c2 = self.continued(who=HR, emp="id-Pat")
+        api.issue(c2["id"], api.IssueIn(mode="paper"), _Req(), U(HR), self.db)
+        api.record_result(c2["id"], api.ResultIn(result="refused", witness="Bea Test"), U(HR), self.db)
+        self.assertIn("Corrective Action Not Signed", self.bells(MGR))
+
     def test_the_manager_issues_and_hr_gets_a_copy(self):
         c = self.continued()
         self.assertEqual((c["status"], c["state"]["text"]), ("decided", "Documented Coaching - Ready to Issue"))
