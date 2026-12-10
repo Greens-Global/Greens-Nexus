@@ -166,9 +166,9 @@ select.uw-text { appearance: none; padding-right: 20px; cursor: pointer; backgro
 .uw-ladder i { display: block; width: 12px; height: 3px; border-radius: 2px; background: var(--uw-track); }
 .uw-ladder i.is-on { background: var(--wk-brand, var(--pine)); }
 .uw-ladder.is-passed i.is-on { background: var(--muted); }
-/* A line drawing from the one library (kb/components/drawings.jsx), accented in the kind's hue. */
-.uw-draw { --kb-green: var(--uw-hue, var(--uw-k-acq)); --kb-green-soft: color-mix(in srgb, var(--uw-hue, var(--uw-k-acq)) 14%, var(--paper));
-  --kb-ink: var(--ink); --kb-dim: var(--muted); --kb-line: var(--line); --kb-paper: var(--paper); --kb-card: var(--card); }
-.uw-demo-row { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
-.uw-demo-row svg { width: 132px; height: auto; display: block; }
+.uw-demo-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
 .uw-h-icon { color: var(--wk-brand, var(--pine)); opacity: .85; margin-right: 8px; vertical-align: -2px; }
+/* A rule's mark beside its figure in the rail, in the figure's own color. */
+.uw-rules .uw-line > span:last-child { white-space: nowrap; }
+.uw-need { display: block; font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
+.uw-check svg { vertical-align: -2px; margin-right: 5px; }

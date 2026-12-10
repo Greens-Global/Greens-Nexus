@@ -11311,6 +11311,10 @@ class UwDeal(Base):
     # {id, kind, label, on (yyyy-mm-dd), note, done}. The deal's, saved with the deal's
     # own rev (PATCH /underwriting/deals/{id}); never a scenario's and never a reminder.
     dates             = Column(JSON, default=list)
+    # A demo deal (12/10/2026, Underwriting > New > Demo Deal): a filled-in example
+    # to explore, seen only by the person who added it (routers.underwriting
+    # visible_deals / _mine_or_real) and never tied to one of our places.
+    demo              = Column(Boolean, default=False)
 
 
 class UwScenario(Base):

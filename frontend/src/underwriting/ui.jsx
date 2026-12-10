@@ -2,7 +2,7 @@
 // box that reads "8.4m", an editable table of rows, a labeled field grid and
 // plain hairline lists of figures - so each tab is only what it asks for.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, CalendarClock, CircleHelp, Copy, FileText, History, Lightbulb, MapPin, MoreHorizontal, Plus, Receipt, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { FS } from '../lib/typeScale';
 import { H2, HINT } from './lib';
@@ -80,11 +80,12 @@ export function Pick({ value, onChange, options, disabled, ariaLabel, id, field 
 
 // ── Layout ───────────────────────────────────────────────────────────────
 
-/** A section: its title, one quiet line of what it is, and its buttons on the right. */
-// PROTOTYPE: a quiet brand-green icon before a section's title.
-const SECTION_ICON = { Purchase: Receipt, Timing: CalendarClock, 'As Presented': FileText, Thesis: Lightbulb, 'Open Questions': CircleHelp, 'Deal Details': MapPin, Activity: History };
-export function Section({ title, hint, actions, children, first = false, id }) {
-  const Icon = SECTION_ICON[title];
+/**
+ * A section: its title, one quiet line of what it is, and its buttons on the right.
+ * `icon` (a lucide icon) is the quiet brand-green mark before the title of a main
+ * section (Neil, 12/10/2026) - an icon in the title's own line, never a tile or a bar.
+ */
+export function Section({ title, hint, actions, children, first = false, id, icon: Icon = null }) {
   return (
     <section id={id} style={{ marginTop: first ? 0 : 6 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
@@ -117,9 +118,9 @@ export function Field({ label, hint, children, span = 1 }) {
 }
 
 /** label -> value rows, parted by hairlines. `rows`: [label, value, tone?] (a falsy row is skipped). */
-export function Lines({ rows, style }) {
+export function Lines({ rows, style, className = '' }) {
   return (
-    <div className="uw-lines" style={style}>
+    <div className={`uw-lines ${className}`.trim()} style={style}>
       {rows.filter(Boolean).map(([label, value, tone, title], i) => (
         <div className="uw-line" key={typeof label === 'string' ? label : i} title={title || undefined}>
           <span>{label}</span><span style={tone ? { color: tone } : undefined}>{value}</span>

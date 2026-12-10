@@ -7,6 +7,7 @@ import { LoadingState } from '../components/AsyncState';
 import { Figure } from './charts';
 import { DEAL_STATUSES, statusLabel } from './engine/defaults';
 import { Pick } from './ui';
+import { KindMark, VerdictIcon } from './marks';
 import { compareSpec } from './viz/specs';
 import { ERR, HINT, count, money, mult, pct, plural, problemOf, verdictTone, verdictWords } from './lib';
 
@@ -101,10 +102,18 @@ export default function ComparePage({ onOpen }) {
               {rows.map((d) => (
                 <tr key={d.id}>
                   <td style={{ paddingRight: 18 }}>
-                    <button type="button" className="uw-link" style={{ color: 'var(--ink)' }} onClick={() => onOpen(d.id)}>{d.name}</button>
-                    <div style={HINT}>{[statusLabel(d.status), [d.city, d.state].filter(Boolean).join(', ')].filter(Boolean).join(' - ')}</div>
+                    <span className="uw-namecell">
+                      <KindMark kind={d.kind} size={28} />
+                      <span style={{ minWidth: 0 }}>
+                        <button type="button" className="uw-link" style={{ color: 'var(--ink)' }} onClick={() => onOpen(d.id)}>{d.name}</button>
+                        {d.demo && <span style={{ color: 'var(--muted)' }}> - Demo</span>}
+                        <div style={HINT}>{[statusLabel(d.status), [d.city, d.state].filter(Boolean).join(', ')].filter(Boolean).join(' - ')}</div>
+                      </span>
+                    </span>
                   </td>
-                  <td style={{ color: verdictTone(d.headline?.verdict), textAlign: 'left', whiteSpace: 'nowrap' }}>{verdictWords(d.headline?.verdict, d.headline?.targetPrice)}</td>
+                  <td style={{ color: verdictTone(d.headline?.verdict), textAlign: 'left', whiteSpace: 'nowrap' }}>
+                    <span className="uw-verdict"><VerdictIcon verdict={d.headline?.verdict || 'none'} size={14} />{verdictWords(d.headline?.verdict, d.headline?.targetPrice)}</span>
+                  </td>
                   {COLS.slice(2).map((c) => { const v = c.get(d); return <td key={c.key}>{v === null || v === undefined || Number.isNaN(v) ? '-' : c.show(v)}</td>; })}
                 </tr>
               ))}

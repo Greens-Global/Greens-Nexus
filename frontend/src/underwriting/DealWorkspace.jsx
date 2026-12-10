@@ -185,10 +185,11 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
         ]} />
         <LibraryMenu kind="playbook" label="Playbook" model={model} dealKind={deal.kind} canEdit={canEdit} onApply={d.replace} toastOk={toastOk} />
         {canEdit && !trashed && <MenuButton iconOnly ariaLabel="More" items={[
-          { key: 'ours', label: tied ? 'Change Which Place This Is...' : 'This Is One of Ours...', hint: 'Tie the deal to its facility or property', Icon: Warehouse, onPick: () => setPlacing(true) },
+          // A demo is made up, so it is never tied to one of our places (the server refuses it too).
+          !deal.demo && { key: 'ours', label: tied ? 'Change Which Place This Is...' : 'This Is One of Ours...', hint: 'Tie the deal to its facility or property', Icon: Warehouse, onPick: () => setPlacing(true) },
           tied && { key: 'untie', label: 'Not One of Ours', hint: 'Take the tie off. No number changes', Icon: Unlink, onPick: untie },
-          { key: 'trash', sep: true, label: 'Move to Trash', hint: 'It can be restored from the Trash', Icon: Trash2, onPick: trash },
-        ]} />}
+          { key: 'trash', sep: !deal.demo, label: 'Move to Trash', hint: 'It can be restored from the Trash', Icon: Trash2, onPick: trash },
+        ].filter(Boolean)} />}
       </ModuleActions>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '2px 0 14px' }}>
@@ -199,7 +200,7 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
         <SaveWords {...bothSaves(d)} canEdit={canEdit} />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...HINT, fontSize: FS.body }}>
-        {(kind || where) && <span>{[kind, where].filter(Boolean).join(' - ')} -</span>}
+        {(kind || where) && <span>{[deal.demo ? `${kind} Demo` : kind, where].filter(Boolean).join(' - ')} -</span>}
         {canEdit && !trashed ? (
           <Pick value={deal.status} onChange={setStatus} options={DEAL_STATUSES} ariaLabel="Stage"
             style={{ width: `calc(${(stage || '').length}ch + 26px)`, fontWeight: 600, padding: '2px 6px', marginLeft: -6 }} />

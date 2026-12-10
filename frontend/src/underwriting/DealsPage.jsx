@@ -5,6 +5,7 @@
 // playbook. The figures are the base scenario's, kept at its last save.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Briefcase, FlaskConical, Inbox, RotateCcw, Search, Trash2, Warehouse } from 'lucide-react';
+import { dialog } from '../ui/dialog';
 import { api } from '../api';
 import { ModuleActions } from '../components/ModuleTabs';
 import NewButton from '../components/NewButton';
@@ -19,7 +20,6 @@ import OwnFacilitySheet from './intake/OwnFacilitySheet';
 import { MenuButton } from './ui';
 import { KindMark, StageLadder, VerdictIcon } from './marks';
 import DemoSheet from './DemoSheet';
-import Drawing from '../kb/components/drawings';
 import { dateWords, datedRows, isLate, nextDate } from './dealDates';
 import { BODY, ERR, HINT, NUMS, count, day, money, mult, pct, plural, problemOf, verdictTone, verdictWords } from './lib';
 
@@ -40,7 +40,9 @@ function sentence(deals) {
   if (n('lower')) parts.push(`${n('lower')} ${n('lower') === 1 ? 'works' : 'work'} at a lower price`);
   if (n('pass')) parts.push(`${n('pass')} ${n('pass') === 1 ? 'does' : 'do'} not work`);
   if (n('none')) parts.push(`${n('none')} not judged yet`);
-  return `${plural(open.length, 'open deal')}. ${parts.join(', ')}.`.replace(/\. ([a-z0-9])/, (_, c) => `. ${c.toUpperCase()}`);
+  const demos = open.filter((d) => d.demo).length;
+  const which = !demos ? '' : demos === open.length ? (demos === 1 ? ', a demo' : ', all demos') : `, ${demos} of them ${demos === 1 ? 'a demo' : 'demos'}`;
+  return `${plural(open.length, 'open deal')}${which}. ${parts.join(', ')}.`.replace(/\. ([a-z0-9])/, (_, c) => `. ${c.toUpperCase()}`);
 }
 
 const SOON_DAYS = 14;
@@ -67,7 +69,9 @@ function Row({ d, onOpen }) {
       <span className="uw-namecell">
         <KindMark kind={d.kind} />
         <span style={{ minWidth: 0 }}>
-          <span style={{ ...BODY, fontWeight: 600, display: 'block' }}>{d.name}</span>
+          <span style={{ ...BODY, fontWeight: 600, display: 'block' }}>
+            {d.name}{d.demo && <span style={{ fontWeight: 400, color: 'var(--muted)' }} data-testid="uw-demo-word"> - Demo</span>}
+          </span>
           <span style={{ ...HINT, display: 'block' }}>{[kindLabel(d.kind), where].filter(Boolean).join(' - ')}</span>
         </span>
       </span>
@@ -111,8 +115,9 @@ function TrashSheet({ me, onClose, onChanged, toastErr }) {
           <div style={{ ...HINT, marginBottom: 8 }}>A deal here keeps everything. Restore brings it back as it was.</div>
           {rows.map((d) => (
             <div key={d.id} style={{ display: 'flex', gap: 12, alignItems: 'center', borderTop: '1px solid var(--line)', padding: '10px 0', flexWrap: 'wrap' }}>
+              <KindMark kind={d.kind} size={30} />
               <div style={{ flex: 1, minWidth: 200 }}>
-                <div style={{ ...BODY, fontWeight: 600 }}>{d.name}</div>
+                <div style={{ ...BODY, fontWeight: 600 }}>{d.name}{d.demo && <span style={{ fontWeight: 400, color: 'var(--muted)' }}> - Demo</span>}</div>
                 <div style={HINT}>Moved here {day(d.deletedAt)}{d.deletedByName ? ` by ${d.deletedByName}` : ''} - {plural(d.scenarioCount, 'scenario')}</div>
               </div>
               {me.canEdit && <button type="button" className="secondary-btn" onClick={() => restore(d.id)}><RotateCcw size={14} aria-hidden="true" />Restore</button>}
@@ -176,12 +181,27 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr, startNew = fa
       `${d.name} ${d.city} ${d.state} ${d.address} ${kindLabel(d.kind)} ${statusLabel(d.status)} ${d.source} ${verdictWords(d.headline?.verdict)}`.toLowerCase().includes(w)));
   }, [rows, queue, q]);
   const dates = useMemo(() => datesSentence(rows), [rows]);
+  const demos = useMemo(() => rows.filter((d) => d.demo), [rows]);
+  // Remove Demo Deals: one press, nothing lost - they wait in the Trash, and Undo brings them back.
+  const removeDemos = async () => {
+    try {
+      const { trashed } = await api.uwTrashDemos();
+      await load();
+      dialog.undo(`${plural(trashed.length, 'demo deal')} moved to the Trash`, async () => {
+        try { for (const id of trashed) await api.uwRestoreDeal(id); } catch (e) { toastErr?.(problemOf(e)); }
+        load();
+      });
+    } catch (e) { toastErr?.(problemOf(e, 'Could not remove the demo deals.')); }
+  };
   const queues = QUEUES.filter((x) => x.key === 'open' || rows.some((d) => inQueue(d, x.key)));
 
   return (
     <div>
       <ModuleActions>
-        <MenuButton iconOnly ariaLabel="More" items={[{ key: 'trash', label: 'Trash', hint: 'Deals moved out of the list', Icon: Trash2, onPick: () => setTrash(true) }]} />
+        <MenuButton iconOnly ariaLabel="More" items={[
+          { key: 'trash', label: 'Trash', hint: 'Deals moved out of the list', Icon: Trash2, onPick: () => setTrash(true) },
+          me.canEdit && demos.length > 0 && { key: 'demos', label: 'Remove Demo Deals', hint: `Move your ${plural(demos.length, 'demo')} to the Trash`, Icon: FlaskConical, onPick: removeDemos },
+        ].filter(Boolean)} />
         {me.canEdit && (
           <NewButton testId="uw-new" title="Start a deal"
             items={[
@@ -235,9 +255,8 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr, startNew = fa
             <div role="list" aria-label="Deals">{shown.map((d) => <Row key={d.id} d={d} onOpen={onOpen} />)}</div>
           ) : (
             rows.length === 0 && me.canEdit ? (
-              <div className="uw-draw" style={{ display: 'flex', gap: 28, alignItems: 'center', padding: '36px 4px', maxWidth: 820, flexWrap: 'wrap' }}>
-                <Drawing name="building-drive-up" title="A storage facility" style={{ width: 220, height: 'auto' }} />
-                <div style={{ flex: 1, minWidth: 280 }}>
+              <div style={{ padding: '36px 4px', maxWidth: 720 }}>
+                <div>
                   <div style={{ fontSize: FS.section, fontWeight: 700, color: 'var(--ink)' }}>No deals yet</div>
                   <div style={{ ...BODY, marginTop: 6 }}>Use + New to start one: pick the kind of deal, type the price, and Underwriting opens a working model - income, expenses, construction phases, the loan and the returns - with a package to review at the end.</div>
                   <div style={{ marginTop: 12 }}><button type="button" className="uw-link" style={{ fontSize: FS.body }} onClick={() => setDemo(true)}>Explore a demo of each kind of deal</button></div>
@@ -283,7 +302,7 @@ export default function DealsPage({ me, onOpen, toastOk, toastErr, startNew = fa
         <OwnFacilitySheet facilities={own} busyId={picking === true ? '' : picking} onPick={startFromOwn} onClose={() => setPicking(false)}
           lead="Pick the facility the deal is about. The deal starts with its name and place, and the units that exist today - by size and type, with what tenants pay and what we ask - wait on the Received tab for you to go through." />
       )}
-      {demo && <DemoSheet onClose={() => setDemo(false)} />}
+      {demo && <DemoSheet added={demos} onClose={() => setDemo(false)} onAdded={load} onOpen={onOpen} toastErr={toastErr} />}
       {trash && <TrashSheet me={me} onClose={() => setTrash(false)} onChanged={load} toastErr={toastErr} />}
     </div>
   );

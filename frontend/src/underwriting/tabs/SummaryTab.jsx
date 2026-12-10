@@ -2,7 +2,7 @@
 // year by year - then what we are paying, when, what the seller says it earns
 // beside what we think it earns, and why we like it.
 import { Suspense, lazy, useMemo, useState } from 'react';
-import { ListPlus } from 'lucide-react';
+import { CalendarClock, CircleHelp, FileText, History, Lightbulb, ListPlus, MapPin, Tag } from 'lucide-react';
 import { DEAL_KINDS, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Notes, Num, Pick, Section } from '../ui';
 import { CashChart, PhaseTimeline } from '../charts';
@@ -104,7 +104,7 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         </div>
       )}
 
-      <Section title="Purchase" hint="What it costs to own it on day one. Construction is on Build; the loan is on Capital.">
+      <Section icon={Tag} title="Purchase" hint="What it costs to own it on day one. Construction is on Build; the loan is on Capital.">
         <Fields>
           <Field label="Purchase Price" hint={k.price_per_sf ? `${money(k.price_per_sf, { cents: true })} a sq ft${k.price_per_unit ? ` - ${money(k.price_per_unit)} a unit` : ''}` : 'You can type "8.4m".'}>
             {(id) => <Num id={id} kind="money" value={P.price} onChange={setP('price')} />}
@@ -122,7 +122,7 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         <Lines rows={[['Paid at Closing, Before the Loan', money(result.acq.acqUses + P.workingCapital)]]} />
       </Section>
 
-      <Section title="Timing">
+      <Section icon={CalendarClock} title="Timing">
         <Fields>
           <Field label="Closing Month" hint="Optional. With it, months read as dates.">
             {(id) => <Pick id={id} field value={String(startMonth)} options={[{ key: '0', label: 'Not set' }, ...MONTH_NAMES.map((n, i) => ({ key: String(i + 1), label: n }))]} onChange={(v) => setStart(Number(v), startYear)} />}
@@ -136,7 +136,7 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
 
       <KeyDates key={deal.id} deal={deal} canEdit={canEdit} patchDeal={patchDeal} toastErr={toastErr} />
 
-      <Section title="As Presented" hint={deal.propertyAssetId || deal.facilityId
+      <Section icon={FileText} title="As Presented" hint={deal.propertyAssetId || deal.facilityId
         ? 'What the seller or broker says it earns - or, for a place of ours, the trailing twelve months our own books show. It is only compared with our numbers - it never feeds them.'
         : 'What the seller or broker says it earns. It is only compared with our numbers - it never feeds them.'}>
         <Fields>
@@ -161,12 +161,12 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
         </div>
       </Section>
 
-      <Section title="Thesis" hint="Why this deal, in a few sentences. It leads the package."
+      <Section icon={Lightbulb} title="Thesis" hint="Why this deal, in a few sentences. It leads the package."
         actions={<AiAction me={me} label="Draft With AI" off="Drafting the thesis and the questions with AI" onRun={() => setMemo(true)} />}>
         <div style={{ marginTop: 8 }}><Notes value={model.thesis} onChange={(v) => update((m) => { m.thesis = v; })} ariaLabel="Thesis" placeholder="What is the opportunity, what has to go right, and what would make us walk away?" /></div>
       </Section>
 
-      <Section title="Open Questions" hint="What we still need from the broker or have to check ourselves."
+      <Section icon={CircleHelp} title="Open Questions" hint="What we still need from the broker or have to check ourselves."
         actions={canEdit && toTask.length > 0 ? (
           <button type="button" className="secondary-btn" onClick={() => setTasking(toTask)} data-testid="uw-make-tasks">
             <ListPlus size={14} aria-hidden="true" />Make {toTask.length === 1 ? 'a Task' : `${toTask.length} Tasks`}
@@ -178,7 +178,7 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
           makeRow={() => ({ id: uid('q'), text: '', done: false, task: false })} addLabel="Add a Question" empty="Nothing open." />
       </Section>
 
-      <Section title="Deal Details" hint="The name, the place and where it came from. The state sets the property tax starting point.">
+      <Section icon={MapPin} title="Deal Details" hint="The name, the place and where it came from. The state sets the property tax starting point.">
         <DealFacts key={`${deal.id}:${deal.rev}`} deal={deal} canEdit={canEdit} patchDeal={patchDeal} update={update} toastOk={toastOk} toastErr={toastErr} />
       </Section>
 
@@ -195,7 +195,7 @@ export default function SummaryTab({ deal, model, result, update, canEdit, patch
       </Suspense>
 
       {activity?.length > 0 && (
-        <Section title="Activity">
+        <Section icon={History} title="Activity">
           <div style={{ marginTop: 6 }}>
             {activity.slice(0, 12).map((a) => (
               <div key={a.id} style={{ borderTop: '1px solid var(--line)', padding: '7px 0', ...HINT, fontSize: 'var(--fs-body)' }}>

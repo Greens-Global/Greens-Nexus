@@ -1,5 +1,6 @@
 // Expenses: the operating lines, and the property tax rule - the one line
 // most broker packages get wrong, because the tax follows the price we pay.
+import { Receipt } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { EXPENSE_BASES, EXPENSE_CATEGORIES, expenseLine, stateTax, uid } from '../engine/defaults';
 import { DataTable, EditTable, Field, Fields, Lines, Num, Pick, Section, Txt } from '../ui';
@@ -45,7 +46,7 @@ export default function ExpensesTab({ deal, model, result, update, replace, canE
 
   return (
     <div>
-      <Section first title="Operating Expenses"
+      <Section first icon={Receipt} title="Operating Expenses"
         hint="Each line is figured the way you choose. Press a line's category to set when it starts; a line can wait for a phase to open, and a reserve comes out below net operating income."
         actions={<LibraryMenu kind="expenses" model={model} dealKind={deal.kind} canEdit={canEdit} onApply={replace} toastOk={toastOk} />}>
         <EditTable rows={model.expenses} onChange={(rows) => update((m) => { m.expenses = rows; })} 

@@ -135,7 +135,7 @@ def _one(db: Session, p: models.UwPackage) -> dict:
 def add_package(db: Session, user: dict, *, deal_id: str, name: str, sender: str = "", note: str = "",
                 files: Optional[list] = None) -> models.UwPackage:
     if deal_id:
-        _deal_or_404(db, deal_id)
+        _deal_or_404(db, deal_id, user)
         live = (db.query(models.UwPackage)
                 .filter(models.UwPackage.deal_id == deal_id, models.UwPackage.removed_at == "").count())
         if live >= MAX_PACKAGES:
@@ -245,7 +245,7 @@ class PackageIn(BaseModel):
 def list_packages(deal_id: str = "", user: dict = Depends(can_read), db: Session = Depends(get_db)):
     """A deal's packages with their readings; no deal_id = the ones waiting on no deal yet."""
     if deal_id:
-        _deal_or_404(db, deal_id, trashed=None)
+        _deal_or_404(db, deal_id, user, trashed=None)
     return {"packages": packages_of(db, deal_id)}
 
 
@@ -277,7 +277,7 @@ def patch_package(package_id: str, body: PackagePatch, user: dict = Depends(can_
     if body.dealId is not None and body.dealId.strip() != (p.deal_id or ""):
         target = body.dealId.strip()
         if target:
-            _deal_or_404(db, target)
+            _deal_or_404(db, target, user)
             _log(db, target, user, "package_added", p.name)
         if p.deal_id:
             _log(db, p.deal_id, user, "package_moved", p.name)

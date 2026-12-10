@@ -7,7 +7,7 @@ import { VerdictIcon } from './marks';
 import { Check, X, Minus } from 'lucide-react';
 import { HINT, TONE, count, fmtBy, money, monthWords, mult, pct, verdictTone, verdictWords } from './lib';
 
-const ruleWords = (c) => `${fmtBy(c.fmt, c.value, { asRule: true })} - needs ${fmtBy(c.fmt, c.target, { asRule: true })} or ${c.op === '>=' ? 'more' : 'less'}`;
+const needWords = (c) => `needs ${fmtBy(c.fmt, c.target, { asRule: true })} or ${c.op === '>=' ? 'more' : 'less'}`;
 
 export default function ResultsRail({ result, model, onGo }) {
   if (!result) return null;
@@ -27,12 +27,14 @@ export default function ResultsRail({ result, model, onGo }) {
       </div>
 
       {v.checks.length > 0 && (
-        <Lines style={{ marginTop: 10 }} rows={v.checks.map((c) => [
-          <span key="l" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-            {c.value === null ? <Minus size={14} aria-hidden="true" /> : c.pass ? <Check size={14} strokeWidth={2.5} style={{ color: TONE.good }} aria-label="Clears" /> : <X size={14} strokeWidth={2.5} style={{ color: c.must ? TONE.bad : TONE.muted }} aria-label="Misses" />}
-            {`${c.label}${c.must ? '' : ' (nice to have)'}`}
+        <Lines className="uw-rules" style={{ marginTop: 10 }} rows={v.checks.map((c) => [
+          `${c.label}${c.must ? '' : ' (nice to have)'}`,
+          // The mark rides beside the figure and what the rule needs sits under it, so the rule's name keeps its line.
+          <span key="v" className="uw-check">
+            {c.value === null ? <Minus size={13} aria-hidden="true" /> : c.pass ? <Check size={13} strokeWidth={2.5} aria-label="Clears" /> : <X size={13} strokeWidth={2.5} aria-label="Misses" />}
+            {c.value === null ? 'No figure yet' : fmtBy(c.fmt, c.value, { asRule: true })}
+            {c.value !== null && <span className="uw-need">{needWords(c)}</span>}
           </span>,
-          c.value === null ? 'No figure yet' : ruleWords(c),
           c.value === null ? TONE.muted : c.pass ? TONE.good : (c.must ? TONE.bad : TONE.ink),
         ])} />
       )}

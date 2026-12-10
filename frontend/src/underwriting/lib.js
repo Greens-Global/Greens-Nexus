@@ -100,12 +100,13 @@ export function activityWords(a) {
   const status = (k) => ({ screening: 'Screening', underwriting: 'Underwriting', loi: 'LOI Out', contract: 'Under Contract', closed: 'Closed', passed: 'Passed' }[k] || k);
   switch (a.action) {
     case 'created': return 'started this deal';
+    case 'demo_added': return 'added this demo deal';
     case 'status': { const [from, to] = String(a.detail).split(' -> '); return `moved it from ${status(from)} to ${status(to)}`; }
     case 'scenario_added': return `added the scenario "${a.detail}"`;
     case 'scenario_renamed': { const [from, to] = String(a.detail).split(' -> '); return `renamed "${from}" to "${to}"`; }
     case 'scenario_removed': return `removed the scenario "${a.detail}"`;
     case 'base_changed': return `made "${a.detail}" the base case`;
-    case 'trashed': return 'moved it to the Trash';
+    case 'trashed': return a.detail === 'demo' ? 'removed the demo deals' : 'moved it to the Trash';
     case 'restored': return 'brought it back from the Trash';
     case 'dates': return `updated the key dates (${a.detail})`;
     case 'market_updated': return `updated the market study (${a.detail})`;
