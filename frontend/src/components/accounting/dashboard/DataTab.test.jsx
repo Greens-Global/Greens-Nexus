@@ -51,9 +51,13 @@ describe('DataTab', () => {
     render(<DataTab only={['intercompany']} />);
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Seed Defaults' })).toBeNull();
-    expect(screen.getByText(/Due-from and due-to pairs/).className).toBe('acct-tabs-lead');
+    expect(screen.getByText(/Due-from and due-to pairs/).closest('.acct-tabs-lead')).not.toBeNull();
     expect(screen.getByText('Nothing here yet. Start a row with New.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New Intercompany Row' })).toBeTruthy();
+    // How it works is one link away, not a paragraph over the grid (step 3).
+    expect(screen.queryByText(/Edits save when you leave a field/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'How This Table Works' }));
+    expect(screen.getByText(/Matched when both sides agree.*Edits save when you leave a field/)).toBeTruthy();
   });
 
   it('says inline, not in an alert, when a schedule is not JSON', async () => {

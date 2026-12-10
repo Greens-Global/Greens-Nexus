@@ -564,11 +564,14 @@ ${FILTER_CSS}`}</style>
                   return (
                     <tr key={r.id} style={loading ? { opacity: 0.6 } : undefined}>
                       {viewCells(view, {
-                      entity: <td style={cellStyle(w('entity'), { fontWeight: 600 })} title={name}>
+                      // Step 3 of the 12/06/2026 plan: with no width dragged, the two
+                      // entity columns keep room for a name (it wrapped onto four lines
+                      // in 71 px while Fee took 380).
+                      entity: <td style={cellStyle(w('entity'), w('entity') ? { fontWeight: 600 } : { fontWeight: 600, minWidth: 190 })} title={name}>
                         {name}
                         {failed && <> <Chip tone="bad" title={r.error}>Not Read</Chip></>}
                       </td>,
-                      manager: <td style={cellStyle(w('manager'))} title={entityText(entities, r.managerEntityCode) || undefined}>{r.managerEntityCode ? entityText(entities, r.managerEntityCode) : dash}</td>,
+                      manager: <td style={cellStyle(w('manager'), w('manager') ? null : { minWidth: 170 })} title={entityText(entities, r.managerEntityCode) || undefined}>{r.managerEntityCode ? entityText(entities, r.managerEntityCode) : dash}</td>,
                       status: <td style={cellStyle(w('status'))}><Chip tone={STATUS_TONE[r.status] || 'muted'}>{r.status}</Chip></td>,
                       fee: <td style={cellStyle(w('fee'), { whiteSpace: 'nowrap' })} title={feeText(r)}>{feeText(r)}</td>,
                       gross: <td style={cellStyle(w('gross'), num)}

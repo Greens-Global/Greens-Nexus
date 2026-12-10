@@ -4,7 +4,7 @@ import { api } from '../../api';
 import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
 import Amount from './Amount';
-import { BarMore, ColumnResizer, ControlBar, CustomizeButton, EntitiesPicker, ExportMenu, PeriodStepper, SyncButton, Toggle, control, fitSelect } from './reportControls';
+import { BarMore, ColumnResizer, ControlBar, CustomizeButton, EntitiesPicker, ExportMenu, PeriodStepper, SyncButton, TableNote, Toggle, control, fitSelect } from './reportControls';
 import { useColumnWidths, useFitHeight } from './tableHooks';
 import { cellStyle, headStyle } from './columnStyles';
 import LinesPanel from './LinesPanel';
@@ -262,11 +262,14 @@ export default function PayrollSummary() {
         </div>
       </ControlBar>
 
-      <div role="note" style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '0 4px' }}>
-        From the QuickBooks payroll imported into the {PAYROLL_SUMMARY_JOURNAL} journal, by pay date. Each row is a payroll item&apos;s account; what counts as gross pay, withheld, deducted or employer-paid follows the import&apos;s account mapping until Charmi&apos;s QuickBooks Payroll Summary is matched line by line.
+      {/* What the table is, in one line; how its rows are sorted is one link
+          away (step 3 of the 12/06/2026 plan). */}
+      <TableNote style={{ margin: '0 4px' }} howLabel="How the Rows Are Sorted"
+        how={<>Each row is a payroll item&apos;s account. What counts as gross pay, withheld, deducted or employer-paid follows the import&apos;s account mapping until Charmi&apos;s QuickBooks Payroll Summary is matched line by line.</>}>
+        From the QuickBooks payroll in the {PAYROLL_SUMMARY_JOURNAL} journal, by pay date.
         {hasNoEmployee && ' Lines with no employee on them are under No Employee on the Line.'}
         {res.data?.fallback ? ` ${res.data.fallback}` : ''}
-      </div>
+      </TableNote>
       {res.error && <div role="alert" style={{ ...card, padding: 12, color: 'var(--bad-fg, #dc2626)', fontSize: 13 }}>{res.error}</div>}
       {loading && !res.data && <div role="status" aria-label="Reading the payroll journal" style={{ ...card, padding: 12 }}><SkeletonBlocks count={6} /></div>}
 

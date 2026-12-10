@@ -1078,7 +1078,8 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
       {/* The General Ledger reads the lines account by account - the skeleton stays for the whole run (item 31). */}
       {!searching && loading && (!shown || glBusy) && (
         <div role="status" aria-label="Loading the report" style={{ ...card, padding: 12, display: 'grid', gap: 8 }}>
-          {glBusy && <span style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Loader2 size={14} className="spin" /> Reading the ledger lines...</span>}
+          {/* Data on its way is the skeleton and one quiet line, never a ring (11/29/2026). */}
+          {glBusy && <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Reading the ledger lines...</span>}
           <SkeletonBlocks count={4} />
         </div>
       )}
