@@ -4340,3 +4340,10 @@ api.statusMeToo = (id, on = true) => req(`/status/${encodeURIComponent(id)}/me-t
 // Places and jobs (12/10/2026): what the post sheet offers, and how many a post would tell.
 api.statusPlaces = () => req('/status/places');
 api.statusAudience = (data) => req('/status/audience', { method: 'POST', body: JSON.stringify(data) });
+// Start the Raise (Neil, 12/10/2026, routers/ir_underwriting.py): an Underwriting deal under
+// contract becomes an Investor Relations deal. The plan kept with it is read only by people who
+// also have Underwriting.
+api.irRaiseForDeal = (dealId) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}`);
+api.irStartRaise = (dealId, data) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}/raise`, { method: 'POST', body: JSON.stringify(data) });
+api.irUnderwritten = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`);
+api.irUpdateUnderwritten = (fundId, data) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`, { method: 'POST', body: JSON.stringify(data) });

@@ -149,7 +149,8 @@ export default function DealWorkspace({ dealId, tab, me, toastOk, toastErr, onTa
     market: d.market, updateMarket: d.updateMarket,
     scenarios: d.scenarios, activity: d.activity, patchDeal: d.patchDeal, addScenario: d.addScenario, switchTo: d.switchTo,
     saveScenarioMeta: d.saveScenarioMeta, makeBase: d.makeBase, removeScenario: d.removeScenario, reload: d.reload, onReceived: setReceived,
-  }), [deal, model, result, d.update, d.replace, canEdit, me, toastOk, toastErr, onTab, d.market, d.updateMarket, d.scenarios, d.activity, d.patchDeal, d.addScenario, d.switchTo, d.saveScenarioMeta, d.makeBase, d.removeScenario, d.reload]);
+    flush: d.flush,
+  }), [deal, model, result, d.update, d.replace, canEdit, me, toastOk, toastErr, onTab, d.market, d.updateMarket, d.scenarios, d.activity, d.patchDeal, d.addScenario, d.switchTo, d.saveScenarioMeta, d.makeBase, d.removeScenario, d.reload, d.flush]);
 
   if (d.error) {
     return (
