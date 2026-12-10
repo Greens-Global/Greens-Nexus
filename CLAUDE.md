@@ -645,7 +645,7 @@ keep the diff minimal.
   `warn` for a real warning in the warning color with its icon) drawn as a
   quiet line - never a boxed strip - and a new consumer reads `note.text`, never
   the note as a string. A comparison column is NAMED (`compareNames`: "Nov
-  2026, Full Month", "2025 Same Days", "Prior 342 Days"); the dates stay in the
+  2026, Full Month", "2025 Same Days", "Prior 8 Days"); the dates stay in the
   line under the title. The toolbar is the shared `ControlBar keepWords` with
   Export `trailing`: a button keeps its word and the least used controls move
   into More. Flux has no wash and no pill: the review state is a colored word
@@ -657,8 +657,16 @@ keep the diff minimal.
   Entry or an amount; the export keeps every column) and pin the amounts right
   when the lines are still wider than the box. Kept on purpose: the filter box
   under every heading (10/22), the banding (12/02), Book where each screen has
-  it (12/06). Not decided here: what Flux's Year-to-Date compares with, and
-  the 811xx accounts inside Operating Expenses - ask Neil or Charmi.
+  it (12/06). Two calls Neil made after it (12/09/2026): "vs
+  Prior Period" is the last EQUIVALENT period - ONE rule,
+  `reportModel.priorRange`, read by the Income Statement, Flux Analysis and
+  Report Builder: the month, quarter or run of days just before, and for a
+  year to date (the Year-to-Date period, or typed dates from January 1) the
+  same days of the year before, never "the 342 days before". And the 811xx
+  accounts (interest, dividends, other income) are Other Income, never
+  Operating Expenses: an account's section is the accounting app's
+  (`intacct_accounts.section` / `chart_of_accounts.report_section`) and is
+  corrected THERE - never re-sectioned in a Nexus screen.
 - **Settings saves one way (Oct 23 2026):** a switch, a select, a chip list
   or a reorder saves on change, with a toast; a form with typed fields keeps
   a draft beside the saved value (`lib/useDraft.js`) and has ONE Save row at
