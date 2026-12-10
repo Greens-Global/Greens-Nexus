@@ -3229,6 +3229,9 @@ def _render_payload(db: Session, req: HrSignRequest, party: HrSignParty) -> dict
     payload["consentAt"] = party.consent_at or ""
     payload["otpChannels"] = sign_otp.channels_for(party) if gate == _GATE_OTP else []
     payload["sender"] = _sender_identity(db, req)
+    payload["verifiedUntil"] = (sign_otp.verified_until(db, party)
+                                if not gate and req.status == "pending" and _role_of(party) in _ACTING_ROLES
+                                else "")
     if gate:
         payload["parties"] = others
         return payload
