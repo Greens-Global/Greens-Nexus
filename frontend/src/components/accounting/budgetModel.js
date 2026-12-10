@@ -7,6 +7,7 @@
 // debit, credit }, signed here the way the income statement reads them -
 // revenue as credit minus debit, costs as debit minus credit.
 
+import { fixed } from '../../lib/numberText';
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const INCOME = new Set(['revenue', 'other_income']);
@@ -77,4 +78,4 @@ export function budgetVsActual(rows, actuals, through) {
   return { rows: out, totals: { ...totals, pct: totals.budget ? round2((totals.variance / Math.abs(totals.budget)) * 100) : null }, through: n };
 }
 
-export const pctText = (v) => (v == null ? '' : v < 0 ? `(${Math.abs(v).toFixed(1)}%)` : `${v.toFixed(1)}%`);
+export const pctText = (v) => { if (v == null) return ''; const t = fixed(v, 1); return t.startsWith('-') ? `(${t.slice(1)}%)` : `${t}%`; };

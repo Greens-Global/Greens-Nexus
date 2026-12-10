@@ -36,6 +36,7 @@ import math
 from datetime import date, datetime, timedelta, timezone
 
 import cubby
+from number_text import minus
 
 DEFAULT_NOTICE_DAYS = 30
 MAX_NOTICE_DAYS = 365
@@ -112,7 +113,8 @@ def us_date(iso) -> str:
 
 def money(cents) -> str:
     c = int(cents or 0)
-    return f"{'-' if c < 0 else ''}${abs(c) / 100:,.2f}"
+    body = f"{abs(c) / 100:,.2f}"
+    return f"{minus(c, body)}${body}"
 
 
 def notice_date(effective: date, notice_days: int) -> date:
@@ -349,8 +351,8 @@ def merge_rows(batch, changes) -> list[list]:
         inc = (c.new_cents or 0) - (c.current_cents or 0)
         out.append([
             batch.facility_name, c.tenant_name, c.unit_name, c.unit_type,
-            f"{(c.current_cents or 0) / 100:.2f}", f"{(c.new_cents or 0) / 100:.2f}", f"{inc / 100:.2f}",
-            f"{inc / c.current_cents * 100:.1f}%" if c.current_cents else "",
+            f"{(c.current_cents or 0) / 100:z.2f}", f"{(c.new_cents or 0) / 100:z.2f}", f"{inc / 100:z.2f}",
+            f"{inc / c.current_cents * 100:z.1f}%" if c.current_cents else "",
             us_date(batch.notice_date), us_date(change_day(c, batch)),
             CHANGE_STATUS.get(c.status, c.status), "Yes" if c.status in IN_CUBBY else "",
             cubby._tenant_url(c.customer_id),

@@ -84,8 +84,9 @@ export const REPORT_MENU_PLACEMENT = {
 
 // CR-05 (confirmed by team, 23 Oct): the comparisons a builder report can
 // add. Chosen (assumption, Charmi to confirm): prior period (the same length
-// just before) and prior year (the same dates a year back) - the two the
-// statements already offer. As of a date: the prior month-end and the same
+// just before; for a year to date, last year's year to date - Neil,
+// 12/09/2026, reportModel.priorRange) and prior year (the same dates a year
+// back) - the two the statements already offer. As of a date: the prior month-end and the same
 // date last year.
 export const BUILDER_COMPARE_OPTIONS = [
   { key: 'prior_period', label: 'vs Prior Period', short: 'Prior Period' },

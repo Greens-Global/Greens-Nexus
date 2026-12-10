@@ -17,8 +17,9 @@ import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { useRole } from '../contexts/RoleContext';
 import { formatDate, formatDateTime, formatTime } from '../lib/datetime';
 import { count, money, pct } from './model';
+import { showsZero } from '../lib/numberText';
 
-const signed = (cents) => `${cents > 0 ? '+' : cents < 0 ? '-' : ''}${money(Math.abs(cents))}`;
+const signed = (cents) => { const t = money(Math.abs(cents)); return `${showsZero(t) ? '' : cents > 0 ? '+' : '-'}${t}`; };
 const sizeLabel = (r) => `${r.width} x ${r.depth}${r.parking ? ' Parking' : ''}`;
 
 function Kpi({ label, value, sub }) {

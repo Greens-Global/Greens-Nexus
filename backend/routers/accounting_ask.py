@@ -330,7 +330,7 @@ def _short(s: str, n: int = 140) -> str:
 
 def _line_label(t: models.AccountingAmaThread) -> str:
     amount = _r2((t.debit or 0) - (t.credit or 0))
-    parts = [f"Entry {t.entry_no}" if t.entry_no else "", f"GL {t.account_no}" if t.account_no else "", f"${abs(amount):,.2f}" if amount else ""]
+    parts = [f"Entry {t.entry_no}" if t.entry_no else "", f"GL {t.account_no}" if t.account_no else "", f"${abs(amount):z,.2f}" if amount else ""]
     return " · ".join(p for p in parts if p) or "a ledger line"
 
 
@@ -921,7 +921,7 @@ async def relink(thread_id: str, body: RelinkBody, who: dict = Depends(caller)):
                 setattr(t, col, _text(getattr(body, k), 200) or getattr(t, col, "") or "")
             t.reclassed_at, t.updated_at = "", now
             after = _r2((t.debit or 0) - (t.credit or 0))
-            _add_msg(db, t, me, "event", f"Moved from Intacct's batch summary line ({before:,.2f}) to the card charge {_short(t.memo or t.description, 120)} ({after:,.2f})", now)
+            _add_msg(db, t, me, "event", f"Moved from Intacct's batch summary line ({before:z,.2f}) to the card charge {_short(t.memo or t.description, 120)} ({after:z,.2f})", now)
             db.commit()
             return _detail(db, t)
         finally:

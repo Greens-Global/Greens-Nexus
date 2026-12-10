@@ -18,11 +18,12 @@ import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { count, money } from './model';
+import { fixed, signedFixed } from '../lib/numberText';
 
 const dash = '-';
 const $ = (c) => (c == null ? dash : money(c, { exact: c % 100 !== 0 }));
-const pct = (x, digits = 0) => (x == null ? dash : `${(x * 100).toFixed(digits)}%`);
-const signedPct = (x, digits = 1) => (x == null ? dash : `${x > 0 ? '+' : ''}${(x * 100).toFixed(digits)}%`);
+const pct = (x, digits = 0) => (x == null ? dash : `${fixed(x * 100, digits)}%`);
+const signedPct = (x, digits = 1) => (x == null ? dash : `${signedFixed(x * 100, digits)}%`);
 const num = { textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
 const stickyCell = { position: 'sticky', left: 0, zIndex: 1, background: 'var(--card, #fff)', minWidth: 170, maxWidth: 240 };
 

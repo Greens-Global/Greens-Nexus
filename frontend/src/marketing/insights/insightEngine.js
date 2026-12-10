@@ -1,6 +1,7 @@
 import { topicFrequency } from '../reputation/replyTemplates'
 import { pctChange, formatCurrency, formatNumber, monthCoverageFraction, parseISO, thisMonth, todayISO } from '../shared/utils'
 import { formatMonthName } from '../../lib/datetime'
+import { fixed } from '../../lib/numberText'
 
 // Findings on Marketing > Insights (Neil, 12/02/2026): rules, no AI, over
 // CONNECTED sources only - never a sample figure, on any host.
@@ -86,7 +87,7 @@ function costPerLeadFinding({ leads, spend }) {
   let actions
   let impact
   if (isWorse) {
-    if (spendDelta > 5 && leadsDelta < spendDelta - 5) why = `Ad spend rose ${spendDelta.toFixed(0)}% but leads only moved ${leadsDelta.toFixed(0)}% - spend is outpacing the leads it brings.`
+    if (spendDelta > 5 && leadsDelta < spendDelta - 5) why = `Ad spend rose ${spendDelta.toFixed(0)}% but leads only moved ${fixed(leadsDelta, 0)}% - spend is outpacing the leads it brings.`
     else if (leadsDelta < -5) why = `Leads fell ${Math.abs(leadsDelta).toFixed(0)}% while spend held steady, so each remaining lead cost more.`
     else why = 'Spend and leads both shifted enough to raise the cost of each lead.'
     actions = ['Lower the budget on your lowest-converting campaigns', 'Move budget toward the campaigns that convert best', 'Review targeting and keywords for wasted spend']

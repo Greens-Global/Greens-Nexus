@@ -1,5 +1,6 @@
 import { formatDate } from '../../lib/datetime';
 import { T12_INCLUDE_CURRENT_MONTH, T12_MONTHS } from './assumptions';
+import { showsZero } from '../../lib/numberText';
 
 // The logic behind Accounting -> Reports, free of React so the screen, the CSV
 // export and the reporting-package PDF all read a statement the same way.
@@ -257,7 +258,7 @@ export const parse = (s) => new Date(`${s}T00:00:00`);
 export const money = (n) => {
   const v = Number(n) || 0;
   const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return v < 0 ? `(${s})` : s;
+  return v < 0 && !showsZero(s) ? `(${s})` : s;
 };
 export const pct = (cur, prev) => {
   if (Math.abs(prev) < 0.005) return '';
@@ -267,7 +268,8 @@ export const pct = (cur, prev) => {
 export function share(v) {
   if (!Number.isFinite(v)) return '';
   const p = v * 100;
-  return `${p < 0 ? '(' : ''}${Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%${p < 0 ? ')' : ''}`;
+  const t = Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return p < 0 && !showsZero(t) ? `(${t}%)` : `${t}%`;
 }
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const endOfMonth = (y, m) => new Date(y, m + 1, 0);
@@ -340,6 +342,42 @@ export function priorPeriod(from, to) {
   const pt = new Date(f.getTime() - 86_400_000);
   return [iso(new Date(pt.getTime() - (days - 1) * 86_400_000)), iso(pt)];
 }
+/**
+ * Whether a period is a year to date: the Year-to-Date period itself, or
+ * custom dates that run from January 1 to a later day of the same year. A
+ * named month, quarter or year is never one (Quarter-to-Date in February
+ * has a quarter before it), and neither are custom dates that are January
+ * alone or exactly the first quarter - those have a month and a quarter
+ * before them.
+ */
+export function isYearToDate(from, to, preset) {
+  if (preset === 'ytd') return true;
+  if (preset && preset !== 'custom') return false;
+  if (!from || !to || to < from) return false;
+  const f = parse(from);
+  const t = parse(to);
+  if (f.getMonth() !== 0 || f.getDate() !== 1 || f.getFullYear() !== t.getFullYear()) return false;
+  if (t.getMonth() === 0) return false;
+  return !(t.getMonth() === 2 && isMonthEnd(to));
+}
+/**
+ * The period a comparison sets beside the config's own, { from, to, mode }.
+ * "vs Prior Year" is the same dates a year back. "vs Prior Period" is the
+ * last EQUIVALENT period (Neil, 12/09/2026: "Should compare with the last
+ * equivalent period so previous year YTD"): the month, quarter or run of
+ * days just before, and for a year to date the same days of the year before
+ * - it was the 342 days before, which ran 01/24 to 12/31 and compared a year
+ * that starts in January with one that starts mid-winter. `mode` is how the
+ * column is named (compareNames): prior_year whenever the dates are a year
+ * back. ONE rule for the Income Statement, Flux Analysis and Report Builder.
+ */
+export function priorRange(config, mode = 'prior_period') {
+  if (mode === 'prior_year' || isYearToDate(config.from, config.to, config.preset)) {
+    return { from: yearBack(config.from), to: yearBack(config.to), mode: 'prior_year' };
+  }
+  const [from, to] = priorPeriod(config.from, config.to);
+  return { from, to, mode: 'prior_period' };
+}
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /**
  * A period as a column heading names it (Neil, 12/09/2026, the readability
@@ -398,8 +436,8 @@ const FULL_WORD = { month: 'Full Month', quarter: 'Full Quarter', year: 'Full Ye
  * The two headings of a comparison, [current, other]: each period by its
  * name, and the other side saying what it is beside the current one - the
  * same days a year back ("2025 Same Days"), a whole period beside one still
- * running ("Nov 2026, Full Month"), or the run of days before ("Prior 342
- * Days"). `mode` = prior_year | prior_period.
+ * running ("Nov 2026, Full Month"), or the run of days before ("Prior 8
+ * Days"). `mode` = prior_year | prior_period, as priorRange answers it.
  */
 export function compareNames(range, prior, mode, now = new Date()) {
   const cur = periodName(range.from, range.to, now);
@@ -821,11 +859,11 @@ async function readColumns(api, config, entities = []) {
   }
   if (isCompare(mode)) {
     let prior;
+    let named = mode;
     if (isBs) prior = { asof: mode === 'prior_year' ? yearBack(config.asof) : mode === 'year_end' ? lastYearEnd(config.asof) : priorMonthEnd(config.asof) };
-    else if (mode === 'prior_year') prior = { from: yearBack(config.from), to: yearBack(config.to) };
-    else { const [from, to] = priorPeriod(config.from, config.to); prior = { from, to }; }
+    else ({ mode: named, ...prior } = priorRange(config, mode));
     // A balance sheet's two dates read well as they are; a period is named.
-    const [current, other] = isBs ? [rangeText(range), rangeText(prior)] : compareNames(range, prior, mode);
+    const [current, other] = isBs ? [rangeText(range), rangeText(prior)] : compareNames(range, prior, named);
     const cols = await Promise.all([one(range, current, book, 'cur'), one(prior, other, book, 'other')]);
     return { cols, derived: 'compare', mode: 'compare', otherLabel: rangeText(prior) };
   }
@@ -1672,7 +1710,8 @@ async function accountActivity(api, config, book, drillCur) {
 }
 
 // ── Flux Analysis ────────────────────────────────────────────────────────────
-// This period against the one before it (or the same period last year), per
+// This period against the one before it (or the same period last year; a
+// year to date is always against last year's - priorRange), per
 // income statement account: the two figures, Variance $ and Variance %, a
 // flag when BOTH thresholds are passed (10% and $5,000 to start - the usual
 // audit rule; one alone flags every small account or every big one), and an
@@ -1707,11 +1746,11 @@ export function fluxRows(cur, prior, { fluxPct = FLUX_DEFAULTS.fluxPct, fluxAmou
 }
 async function fluxAnalysis(api, config, book) {
   const range = { from: config.from, to: config.to };
-  const prior = activeColumns(config) === 'prior_year' ? { from: yearBack(config.from), to: yearBack(config.to) } : (([from, to]) => ({ from, to }))(priorPeriod(config.from, config.to));
+  const { mode: named, ...prior } = priorRange(config, activeColumns(config) === 'prior_year' ? 'prior_year' : 'prior_period');
   const [a, b] = await Promise.all([fetchStatement(api, { ...config, report: 'pnl' }, range, book), fetchStatement(api, { ...config, report: 'pnl' }, prior, book)]);
   const rangeText = (r) => `${formatDate(r.from)} - ${formatDate(r.to)}`;
   const drillOf = (r) => ({ from: r.from, to: r.to, book });
-  const [curName, priorName] = compareNames(range, prior, activeColumns(config) === 'prior_year' ? 'prior_year' : 'prior_period');
+  const [curName, priorName] = compareNames(range, prior, named);
   const columns = [
     { key: 'cur', label: curName, type: 'amount', drill: drillOf(range) },
     { key: 'prior', label: priorName, type: 'amount', drill: drillOf(prior) },

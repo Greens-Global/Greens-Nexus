@@ -268,7 +268,7 @@ def _cell(v) -> str:
     if v is None:
         return ""
     if isinstance(v, float):
-        return str(int(v)) if v.is_integer() else f"{v:.2f}"
+        return str(int(v)) if v.is_integer() else f"{v:z.2f}"
     return _SPACE_RE.sub(" ", str(v)).strip()
 
 

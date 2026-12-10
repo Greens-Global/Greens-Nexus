@@ -389,9 +389,9 @@ def summary_line(o: dict) -> str:
     """One sentence about a group-day, for the bell, the note and Teams."""
     window = f"{_t12(o['windowStart'])} - {_t12(o['windowEnd'])}"
     if o["band"] == "warning":
-        return f"{', '.join(o['alerts'])} in force. Rain {o['chance']}%, {o['inches']:.2f} in during {window}."
+        return f"{', '.join(o['alerts'])} in force. Rain {o['chance']}%, {o['inches']:z.2f} in during {window}."
     what = "Thunderstorms" if o.get("storm") else "Major rain" if o["band"] == "major" else "Rain likely"
-    return f"{what}: {o['chance']}% chance, {o['inches']:.2f} in expected during {window}."
+    return f"{what}: {o['chance']}% chance, {o['inches']:z.2f} in expected during {window}."
 
 
 def _place_part(place: str) -> str:
@@ -478,7 +478,7 @@ def _email_html(group_name: str, site_name: str, day: str, o: dict, hours: list,
     rows = "".join(
         f"<tr><td style='padding:6px 10px;border-top:1px solid #e5e7eb;font-size:13px;white-space:nowrap'>{escape(_t12(_minutes(h['time'][11:16])))}</td>"
         f"<td style='padding:6px 10px;border-top:1px solid #e5e7eb;font-size:13px;text-align:right'>{h['chance']}%</td>"
-        f"<td style='padding:6px 10px;border-top:1px solid #e5e7eb;font-size:13px;text-align:right'>{h['inches']:.2f} in</td></tr>"
+        f"<td style='padding:6px 10px;border-top:1px solid #e5e7eb;font-size:13px;text-align:right'>{h['inches']:z.2f} in</td></tr>"
         for h in hours)
     th = "padding:6px 10px;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#374151;text-align:left;background:#f9fafb"
     html = f"""<div style="background:#f3f4f6;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">

@@ -35,6 +35,7 @@ from statistics import median
 import ops_market
 import ops_revenue
 import ops_unit_classes as uc
+from number_text import minus
 
 # Cubby's own Standard Rates chips (Pricing > Standard rates).
 SPIKE_NET = 3                 # > 3 net move-ins (or move-outs) in the last 7 days
@@ -86,7 +87,8 @@ CONNECT = "Connect StorTrack to compare with the market"
 def usd(cents) -> str:
     c = int(round(cents or 0))
     whole = c % 100 == 0
-    return f"{'-' if c < 0 else ''}${abs(c) / 100:,.{0 if whole else 2}f}"
+    body = f"{abs(c) / 100:,.{0 if whole else 2}f}"
+    return f"{minus(c, body)}${body}"
 
 
 def plural(n: int, word: str) -> str:

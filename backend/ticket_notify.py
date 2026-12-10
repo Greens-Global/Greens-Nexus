@@ -651,8 +651,8 @@ def _duration(start_iso: str, end_iso: str) -> str:
     if hours < 1:
         return f"{int(delta.total_seconds() / 60)} min"
     if hours < 48:
-        return f"{hours:.1f} hours"
-    return f"{hours / 24:.1f} days"
+        return f"{hours:z.1f} hours"
+    return f"{hours / 24:z.1f} days"
 
 
 # ── Main entry point - called from routers/tickets.py via BackgroundTasks ──

@@ -210,15 +210,15 @@ def text_of(v, t: str) -> str:
             return str(v)
         if round(v) == 0:
             return "-"
-        s = f"${abs(v) / 100:,.2f}"
+        s = f"${abs(v) / 100:z,.2f}"
         return f"({s})" if v < 0 else s
     if t == "pct":
-        return f"{v:.1f}%" if isinstance(v, (int, float)) else str(v)
+        return f"{v:z.1f}%" if isinstance(v, (int, float)) else str(v)
     if t in ("int", "area"):
         return f"{round(v):,}" if isinstance(v, (int, float)) else str(v)
     if t == "num":
         if isinstance(v, (int, float)):
-            return f"{v:,.2f}" if not float(v).is_integer() else f"{v:,.0f}"
+            return f"{v:z,.2f}" if not float(v).is_integer() else f"{v:z,.0f}"
         return str(v)
     s = str(v)
     if _ISO_DAY.match(s[:10]) and (len(s) == 10 or s[10] == "T"):
@@ -262,11 +262,11 @@ def _csv_cell(v, t: str) -> str:
     if isinstance(v, bool):
         return "Yes" if v else "No"
     if t == "money" and isinstance(v, (int, float)):
-        return f"{v / 100:.2f}"
+        return f"{v / 100:z.2f}"
     if t in ("int", "area") and isinstance(v, (int, float)):
         return str(round(v))
     if t == "pct" and isinstance(v, (int, float)):
-        return f"{v:.1f}"
+        return f"{v:z.1f}"
     if t == "num" and isinstance(v, (int, float)):
         return f"{round(v, 4):g}"
     s = text_of(v, "text")

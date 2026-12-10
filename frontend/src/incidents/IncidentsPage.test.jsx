@@ -126,7 +126,11 @@ describe('HR > Incidents', () => {
     await screen.findByText('Maria Delgado');
     fireEvent.click(screen.getByTestId('incident-new'));
     // Continue with nobody picked: the mark is on the Employee field, and nothing is saved.
-    fireEvent.click(await screen.findByText('Continue to the Notice'));
+    // The button waits for the form's lists (it is disabled until they land): click it once it is live,
+    // or on a loaded runner the click hits a disabled button and nothing happens.
+    const go = (await screen.findByText('Continue to the Notice')).closest('button');
+    await waitFor(() => expect(go.disabled).toBe(false));
+    fireEvent.click(go);
     expect(await screen.findByText('Pick the employee.')).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
     const box = screen.getByRole('combobox', { name: 'Employee' });

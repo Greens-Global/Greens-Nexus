@@ -5,6 +5,7 @@
 // A sentence is a list of parts: a string, or { b: 'figure' } for a number the
 // eye should land on. `readText` flattens it for the PDF.
 import { count, day, fmtBy, money, monthWords, mult, pct } from './lib';
+import { fixed } from '../lib/numberText';
 
 const NOUNS = { acquisition: 'An acquisition', development: 'A ground-up development', expansion: 'An expansion', conversion: 'A conversion', refinance: 'A hold review' };
 const b = (text) => ({ b: text });
@@ -69,7 +70,7 @@ export function dealRead({ deal, model, result }) {
     const s = result.stabilizes ? [`It stabilizes in ${monthWords(model, result.stabMonth)} at `] : ['It does not stabilize during the hold; the best year earns '];
     s.push(b(money(k.stabilized_noi)), ' of NOI');
     if (k.yoc !== null) s.push(`, ${an(pct(k.yoc))} `, b(`${pct(k.yoc)} yield on cost`));
-    if (k.dev_spread !== null && built.length) s.push(` (${(k.dev_spread * 100).toFixed(1)} pts ${k.dev_spread >= 0 ? 'over' : 'under'} the exit cap)`);
+    if (k.dev_spread !== null && built.length) s.push(` (${fixed(Math.abs(k.dev_spread * 100), 1)} pts ${k.dev_spread >= 0 ? 'over' : 'under'} the exit cap)`);
     s.push('.');
     out.push(s);
   }

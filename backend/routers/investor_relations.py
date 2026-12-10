@@ -154,7 +154,7 @@ def _require_enum(value: str, allowed: tuple, field: str) -> str:
 
 
 def _fmt_money(x: float) -> str:
-    return f"${(x or 0):,.2f}"
+    return f"${(x or 0):z,.2f}"
 
 
 def _notify(db: Session, *, type: str, recipient: str, title: str, body: str,

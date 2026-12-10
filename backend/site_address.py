@@ -116,7 +116,7 @@ def _nominatim_reverse(lat: float, lng: float) -> Optional[dict]:
             "User-Agent": "GreensNexus/1.0 (location setup; one lookup per pasted link)",
             "Accept": "application/json"}) as c:
         r = c.get("https://nominatim.openstreetmap.org/reverse",
-                  params={"format": "jsonv2", "lat": f"{lat:.6f}", "lon": f"{lng:.6f}",
+                  params={"format": "jsonv2", "lat": f"{lat:z.6f}", "lon": f"{lng:z.6f}",
                           "zoom": 18, "addressdetails": 1})
         return r.json() if r.status_code == 200 else None
 

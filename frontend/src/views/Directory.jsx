@@ -15,6 +15,8 @@
 // wall applied server-side, with today's availability (time off, leave,
 // holiday, clocked in / on break / out, scheduled shift) recomputed on every
 // call. Availability is refreshed here every minute while the tab is visible.
+import FilterSelect from '../components/filters/FilterSelect';
+import FilterCount from '../components/filters/FilterCount';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, Users, Network, ListTree, Building2, MapPin, ChevronDown, ChevronRight, MessageSquare, Phone, Mail,
@@ -138,6 +140,9 @@ export default function Directory({ embedded = false }) {
     return rows;
   }, [people, company, office, quick, me, pins]);
   const filtered = useMemo(() => searchPeople(base, query), [base, query]);
+  // A filter or search is on: the count says "12 of 40 people" (Neil, 12/10/2026).
+  const dirFiltered = !!company || !!office || quick !== 'all' || !!query.trim();
+  const clearDirFilters = () => { setCompany(''); setOffice(''); setQuick('all'); setQuery(''); setCursor(-1); };
 
   const chart = lens === 'chart';
   const searching = query.trim().length > 0;
@@ -299,18 +304,21 @@ export default function Directory({ embedded = false }) {
       {(companies.length > 1 || offices.length > 1) && (
         <div style={{ display: 'flex', gap: 6, flex: horizontal ? '0 0 auto' : undefined }}>
           {companies.length > 1 && (
-            <select className="form-input" value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company" style={{ flex: 1, minWidth: 0, width: horizontal ? 150 : undefined, fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={company} onChange={setCompany} label="Company" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Companies</option>
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </FilterSelect>
           )}
           {offices.length > 1 && (
-            <select className="form-input" value={office} onChange={(e) => setOffice(e.target.value)} aria-label="Office" style={{ flex: 1, minWidth: 0, width: horizontal ? 150 : undefined, fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={office} onChange={setOffice} label="Office" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Offices</option>
               {offices.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
+            </FilterSelect>
           )}
         </div>
+      )}
+      {data && dirFiltered && (
+        <FilterCount shown={filtered.length} total={people.length} one="person" many="people" filtered onClear={clearDirFilters} />
       )}
       {tools && horizontal && <div style={{ marginLeft: 'auto' }}>{tools}</div>}
     </div>
@@ -345,7 +353,7 @@ export default function Directory({ embedded = false }) {
         <div className="view-title-group">
           <PageTrail title="Directory" />
           <h2>Directory</h2>
-          <p>{data ? `${people.length} ${people.length === 1 ? 'person' : 'people'}` : 'Find and reach anyone in the company'}</p>
+          <p>{data ? (dirFiltered ? `${filtered.length} of ${people.length} people` : `${people.length} ${people.length === 1 ? 'person' : 'people'}`) : 'Find and reach anyone in the company'}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {gaps && (

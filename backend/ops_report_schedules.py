@@ -218,7 +218,7 @@ def send(row, to: list[str] | None = None, today: date | None = None) -> dict:
     result, data, media, fname = build(row, today)
     if len(data) > MAX_ATTACH_BYTES:
         raise graph_mail.GraphMailError(
-            f"The file is {len(data) / 1048576:.1f} MB, more than email takes ({MAX_ATTACH_BYTES // 1048576} MB); "
+            f"The file is {len(data) / 1048576:z.1f} MB, more than email takes ({MAX_ATTACH_BYTES // 1048576} MB); "
             "pick fewer facilities, a shorter period or the XLSX format")
     subject, html = render_email(row, result, fname)
     graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=recipients, cc=None, subject=subject, html=html,

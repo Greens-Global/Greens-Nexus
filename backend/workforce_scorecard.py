@@ -794,7 +794,7 @@ def build_report(db: Session, scope, cfg: dict, ws: date, kind: str = "", comple
 # ── Email ─────────────────────────────────────────────────────────────────
 
 def _hrs(minutes: int) -> str:
-    return f"{minutes / 60:.1f}h"
+    return f"{minutes / 60:z.1f}h"
 
 
 def _fmt(d: str) -> str:

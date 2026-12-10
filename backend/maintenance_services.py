@@ -380,7 +380,7 @@ def meter_label(field: str, value) -> str:
     v = _num(value)
     if v is None:
         return ""
-    return f"{v:,.0f} {unit}".strip()
+    return f"{v:z,.0f} {unit}".strip()
 
 
 def schedule_label(svc) -> str:

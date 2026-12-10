@@ -353,7 +353,7 @@ def _graph_for(ctx: dict, visible: list, reach) -> dict:
 
 def _fee_words(a) -> str:
     if a.fee_basis == "flat" and a.flat_amount is not None:
-        return f"Manager - ${a.flat_amount:,.0f} {str(a.billing_frequency or 'Monthly').lower()}"
+        return f"Manager - ${a.flat_amount:z,.0f} {str(a.billing_frequency or 'Monthly').lower()}"
     if a.fee_rate is not None:
         return f"Manager - {a.fee_rate:g}% of revenue"
     return "Manager"

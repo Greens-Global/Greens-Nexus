@@ -646,7 +646,7 @@ def _us(iso: str) -> str:
 
 
 def _dollars(cents) -> str:
-    return f"{(cents or 0) / 100:.2f}"
+    return f"{(cents or 0) / 100:z.2f}"
 
 
 def lookup(q: str, limit: int = 12) -> list[dict]:

@@ -80,10 +80,10 @@ class RecordsAuditTests(unittest.TestCase):
         self.db.commit()
         return self.db.query(models.NexusEmployee).filter_by(id=pid).first()
 
-    def _doc(self, emp_id, kind, expires="", created="2026-01-01T00:00:00", name=None):
-        self.db.add(models.HrDocument(id=f"doc-{emp_id}-{kind}-{created}", employee_id=emp_id, kind=kind,
+    def _doc(self, emp_id, kind, expires="", created="2026-01-01T00:00:00", name=None, title=""):
+        self.db.add(models.HrDocument(id=f"doc-{emp_id}-{kind}-{created}-{title}", employee_id=emp_id, kind=kind,
                                       file_name=name or f"{kind}.pdf", storage_path="x", expires_on=expires,
-                                      created_at=created))
+                                      created_at=created, title=title))
         self.db.commit()
 
     def _bells(self):
@@ -115,15 +115,19 @@ class RecordsAuditTests(unittest.TestCase):
         emp = self._person(compliance={"status": "verified", "expiryDate": PAST},
                            contractor={"contract_end": PAST})
         self._doc(emp.id, "id", PAST)
-        self._doc(emp.id, "certificate", PAST, name="OSHA 30.pdf")
+        self._doc(emp.id, "certificate", PAST, name="scan_0042.pdf", title="OSHA 30")
         self._doc(emp.id, "other", PAST, name="Forklift.pdf")
         self.assertEqual(ra.gaps(self.db, emp), [
             f"Picture ID expired {_us(PAST)}", f"Work authorization expired {_us(PAST)}",
-            f"Certificate \"OSHA 30.pdf\" expired {_us(PAST)}", f"Document \"Forklift.pdf\" expired {_us(PAST)}",
+            f"Certification \"OSHA 30\" expired {_us(PAST)}", f"Document \"Forklift.pdf\" expired {_us(PAST)}",
             f"Contract ended {_us(PAST)}"])
-        # A renewed ID or certificate clears the old one; an undated ID is a good ID.
+        # A renewed ID clears the old one; an undated ID is a good ID. A
+        # certification is renewed by NAME (12/10/2026): a new CPR card does
+        # not clear an expired OSHA 30, a new OSHA 30 card does.
         self._doc(emp.id, "id", "", created="2026-06-01T00:00:00")
-        self._doc(emp.id, "certificate", FUTURE, created="2026-06-01T00:00:00")
+        self._doc(emp.id, "certificate", FUTURE, created="2026-06-01T00:00:00", title="CPR / First Aid")
+        self.assertIn(f"Certification \"OSHA 30\" expired {_us(PAST)}", ra.gaps(self.db, emp))
+        self._doc(emp.id, "certificate", "", created="2026-07-01T00:00:00", title="osha  30")
         self.assertNotIn(f"Picture ID expired {_us(PAST)}", ra.gaps(self.db, emp))
         self.assertFalse(any("OSHA" in g for g in ra.gaps(self.db, emp)))
 

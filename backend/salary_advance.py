@@ -132,7 +132,7 @@ def us_date(iso: str) -> str:
 
 def money(amount, currency: str = "USD") -> str:
     from currency import money_prefix
-    return f"{money_prefix((currency or 'USD').upper())}{float(amount or 0):,.2f}"
+    return f"{money_prefix((currency or 'USD').upper())}{float(amount or 0):z,.2f}"
 
 
 def person(db: Session, email: str):

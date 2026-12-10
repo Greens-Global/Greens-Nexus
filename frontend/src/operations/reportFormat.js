@@ -3,6 +3,7 @@
 // text, tenant, unit, money (cents), int, num, pct (already x100), area, date.
 import { formatDate } from '../lib/datetime';
 import { money } from './model';
+import { fixed, noMinusZero } from '../lib/numberText';
 
 export const NUMERIC_TYPES = new Set(['money', 'int', 'num', 'pct', 'area']);
 
@@ -13,10 +14,10 @@ export function cellText(v, type) {
   if (v === null || v === undefined || v === '') return '';
   switch (type) {
     case 'money': return money(v, { exact: true });
-    case 'pct': return `${Number(v).toFixed(1)}%`;
+    case 'pct': return `${fixed(v, 1)}%`;
     case 'int':
-    case 'area': return Math.round(Number(v)).toLocaleString('en-US');
-    case 'num': return Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    case 'area': return (Math.round(Number(v)) || 0).toLocaleString('en-US');
+    case 'num': return noMinusZero(Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }));
     case 'date': return formatDate(v);
     default: {
       const s = String(v);

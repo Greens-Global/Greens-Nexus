@@ -382,7 +382,7 @@ def property_for(db, short: str):
 
 
 def _usd(c) -> str:
-    return "-" if c is None else f"${c / 100:,.2f}"
+    return "-" if c is None else f"${c / 100:z,.2f}"
 
 
 def rate_history(db, short_name: str, unit_type: str) -> dict:

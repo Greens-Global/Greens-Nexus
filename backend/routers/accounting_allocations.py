@@ -195,7 +195,7 @@ def build_preview(db: Session, month: str, mapping: dict, cards: dict[str, dict]
                 entry["lines"].append({"type": "debit", "email": p["email"], "name": p["name"], "employee_id": p.get("employeeId") or "",
                                        "acct_no": m.get("account") or "", "location_id": m.get("entity") or "", "dept_id": p.get("department") or "",
                                        "source_entity": paying.get("entity") or "", "debit": amt, "credit": None, "mapped": mapped,
-                                       "memo": f"{p['name']} - {x.get('workSite') or 'No location'} - {int(x.get('workedMin') or 0) / 60:.2f} h of {total_min / 60:.2f} h ({pct}%)"})
+                                       "memo": f"{p['name']} - {x.get('workSite') or 'No location'} - {int(x.get('workedMin') or 0) / 60:z.2f} h of {total_min / 60:z.2f} h ({pct}%)"})
         else:
             # Salaried with no site hours this month: stays with the payer.
             mapped = bool(paying.get("entity") and paying.get("wageAccount"))

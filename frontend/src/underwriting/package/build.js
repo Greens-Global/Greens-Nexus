@@ -26,6 +26,7 @@ import {
   budgetSpec, capitalStackSpec, cashSpec, coverageSpec, equityFlowSpec, expensesSpec, fundingSpec, occupancySpec, phasesSpec,
   SALES_DRAWN, profitBridgeSpec, ratesSpec, rentBridgeSpec, salesSpec, supplySpec, tornadoSpec, unitMixSpec, usesSpec, whenToSellSpec,
 } from '../viz/specs';
+import { signOf } from '../../lib/numberText';
 
 const row = (cells, o = {}) => ({ cells, total: !!o.total, quiet: !!o.quiet });
 /** A chart block, or nothing when the spec has nothing to draw. */
@@ -197,7 +198,7 @@ function market({ result }) {
       type: 'table', head: ['Size', 'Ours', 'Their Average', 'Low', 'High', 'Surveyed', 'We Are', 'Since the Survey Before'],
       align: ['left', 'right', 'right', 'right', 'right', 'right', 'left', 'right'],
       rows: compared.map((l) => row([l.label || '-', l.ours ? money(l.ours) : '-', l.avg ? money(l.avg) : '-', l.low ? money(l.low) : '-', l.high ? money(l.high) : '-',
-        l.n ? `${l.n} of ${f.open.length}` : '-', gap(l.gap), l.change === null ? '-' : `${l.change >= 0 ? '+' : '-'}${pct(Math.abs(l.change), 1)}`])),
+        l.n ? `${l.n} of ${f.open.length}` : '-', gap(l.gap), l.change === null ? '-' : `${signOf(l.change * 100, 1)}${pct(Math.abs(l.change), 1)}`])),
       note: f.rentGap !== null ? `Weighted by our own units, street rates are ${gap(f.rentGap).toLowerCase()}${Math.abs(f.rentGap) < 0.005 ? ' with' : ''} the competitors' average.` : '',
     });
   }

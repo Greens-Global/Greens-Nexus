@@ -150,7 +150,7 @@ def _hours(db: Session, emails: list, start: str, end: str, today: str) -> dict:
         wk += timedelta(days=7)
     res = {}
     for em, (expected, covered) in tot.items():
-        res[em] = {"hours": _out("hours", _pct(covered, expected), detail=f"{covered / 60:.0f} of {expected / 60:.0f} hours")
+        res[em] = {"hours": _out("hours", _pct(covered, expected), detail=f"{covered / 60:z.0f} of {expected / 60:z.0f} hours")
                    if expected else _out("hours")}
     return res
 

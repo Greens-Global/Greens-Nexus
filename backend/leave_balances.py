@@ -865,7 +865,7 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
     span = f"{start} - {end}"
     if earned > 0:
         out.append({"bucket": "vacation", "hours": round(earned, 4), "kind": "accrual", "date": end,
-                    "note": f"Earned in pay period {span} on {on_hours:.2f} h "
+                    "note": f"Earned in pay period {span} on {on_hours:z.2f} h "
                             f"{'paid' if paid_basis else 'worked'}"
                             f"{', overtime not counted' if no_ot else ''}"})
     for (b, _y), (h, last) in sorted(used.items()):

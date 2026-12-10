@@ -1616,7 +1616,7 @@ def _item_out(i: models.HrIncidentItem) -> dict:
             continue
         if f["type"] == "money":
             try:
-                v = f"${float(v):,.2f}"
+                v = f"${float(v):z,.2f}"
             except (TypeError, ValueError):
                 pass
         elif f["type"] == "number":

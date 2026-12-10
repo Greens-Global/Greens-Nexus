@@ -257,7 +257,7 @@ def _save_sync(user: dict, name: str, loan: dict, period: str, body: SaveBody, s
             if r.statement_balance is None:
                 raise HTTPException(status_code=400, detail="Type the statement's ending balance first.")
             if not balanced(r.difference):
-                raise HTTPException(status_code=400, detail=f"The difference is {r.difference:,.2f}. A month can be marked Reconciled only when the difference is 0.00.")
+                raise HTTPException(status_code=400, detail=f"The difference is {r.difference:z,.2f}. A month can be marked Reconciled only when the difference is 0.00.")
             r.status = "reconciled"
             r.reconciled_by, r.reconciled_at = name, at
             _log(db, r, "reconciled", email, name, at, figures)

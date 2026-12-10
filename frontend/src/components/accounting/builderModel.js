@@ -1,6 +1,6 @@
 import { formatDate } from '../../lib/datetime';
 import {
-  BOOKS, DIM_KINDS, EMPTY_DIMS, bucketDrill, bucketLabel, fetchBuckets, isUserBook, iso, monthKeys, pct, presetLabel, priorMonthEnd, priorPeriod, resolveConfig, sortKeys,
+  BOOKS, DIM_KINDS, EMPTY_DIMS, bucketDrill, bucketLabel, fetchBuckets, isUserBook, iso, monthKeys, pct, presetLabel, priorMonthEnd, priorRange, resolveConfig, sortKeys,
   trialBalanceLines, yearBack,
 } from './reportModel';
 import { BUILDER_COMPARE_OPTIONS, BUILDER_DEFAULT_COMPARE, BUILDER_VARIANCE_COLUMNS } from './assumptions';
@@ -113,7 +113,7 @@ export function compareRanges(c) {
       const asof = key === 'prior_year' ? yearBack(c.asof) : priorMonthEnd(c.asof);
       return { key, short: o.short, asof, label: `As of ${formatDate(asof)}` };
     }
-    const [from, to] = key === 'prior_year' ? [yearBack(c.from), yearBack(c.to)] : priorPeriod(c.from, c.to);
+    const { from, to } = priorRange(c, key);
     return { key, short: o.short, from, to, label: `${formatDate(from)} - ${formatDate(to)}` };
   });
 }

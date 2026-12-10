@@ -1756,6 +1756,8 @@ def _run_migrations():
             "ALTER TABLE nexus_mcp_tokens ADD COLUMN can_write BOOLEAN DEFAULT 0",
             # A deal's key dates (12/09/2026). models.UwDeal.
             "ALTER TABLE uw_deals ADD COLUMN dates JSON",
+            # A certification's name (12/10/2026, hr_certifications.py). models.HrDocument.
+            "ALTER TABLE hr_documents ADD COLUMN title VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4239,6 +4241,8 @@ def _run_migrations():
         "ALTER TABLE nexus_mcp_tokens ADD COLUMN IF NOT EXISTS can_write BOOLEAN DEFAULT FALSE",
         # A deal's key dates (12/09/2026). models.UwDeal.
         "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS dates JSON",
+        # A certification's name (12/10/2026, hr_certifications.py). models.HrDocument.
+        "ALTER TABLE hr_documents ADD COLUMN IF NOT EXISTS title VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
