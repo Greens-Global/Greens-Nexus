@@ -6,7 +6,8 @@ import { useState } from 'react';
 // redrawn 11/11/2026, picture 2): Dashboard (Overview / Cash / Performance /
 // Close), Reports (Report Center, Report Builder, Packages, then one flyout per
 // group - Financial Statements, Ledger & Banking, Budget vs. Actual, Review,
-// Payroll, Tax - never a flyout inside a flyout), Trackers (the working
+// Payroll, Tax - and since 12/10/2026 the Income Statement's views in one
+// flyout inside Financial Statements), Trackers (the working
 // tools), Financing, Records and Tools. The picked page never widens the bar.
 // The sub keys did not change, so old links land; the ledger search sits in
 // the header on every tab.
@@ -198,10 +199,18 @@ describe('Accounting navigation', () => {
     expect(menuLabels('Reports')).toEqual(['Report Center', 'Report Builder', 'Packages', 'Financial Statements', 'Ledger & Banking', 'Budget vs. Actual', 'Review', 'Payroll', 'Tax']);
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Financial Statements' }));
     expect(menuLabels('Financial Statements')).toEqual([
-      'Income Statement', 'Balance Sheet', 'Trial Balance', 'Income Statement - Last 12 Months', 'Income Statement - Year to Date vs. Prior Year',
-      'Income Statement - This Month vs. Last Month', 'Income Statement by Customer', 'Income Statement by Job',
-      'Income Statement by Department', 'Statement of Cash Flows', 'Cash Position', 'Personal Financial Statements',
+      'Income Statement', 'Balance Sheet', 'Trial Balance', 'Statement of Cash Flows', 'Cash Position', 'Personal Financial Statements',
     ]);
+    // 12/10/2026 (Neil): every Income Statement view is one flyout under Income Statement.
+    fireEvent.mouseEnter(within(screen.getByRole('menu', { name: 'Financial Statements' })).getByRole('menuitem', { name: 'Income Statement' }));
+    expect(menuLabels('Income Statement')).toEqual([
+      'Income Statement', 'Last 12 Months', 'Year to Date vs. Prior Year', 'This Month vs. Last Month', 'By Customer', 'By Job', 'By Department',
+    ]);
+    // Pointing at a plain row closes it again, after the short grace that lets
+    // the pointer cross the rows under it on its way into the flyout.
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Balance Sheet' }));
+    expect(screen.getByRole('menu', { name: 'Income Statement' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Income Statement' })).toBeNull());
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Ledger & Banking' }));
     expect(screen.queryByRole('menu', { name: 'Financial Statements' })).toBeNull();
     expect(menuLabels('Ledger & Banking')).toEqual(['General Ledger', 'Spend by Vendor', 'Bank Activity', 'Credit Card Activity', 'Manual Journal Entries']);
@@ -221,11 +230,15 @@ describe('Accounting navigation', () => {
     render(<Harness start="overview" />);
     await choose(/^Reports/, 'Financial Statements', 'Trial Balance');
     expect((await screen.findByTestId('tab-reports')).getAttribute('data-report')).toBe('trial-balance');
-    await choose(/^Reports/, 'Financial Statements', 'Income Statement - Year to Date vs. Prior Year');
+    await choose(/^Reports/, 'Financial Statements', 'Income Statement', 'Year to Date vs. Prior Year');
     expect(screen.getByTestId('sub').textContent).toBe('rpt-pnl-ytd-py');
     const tab = screen.getByTestId('tab-reports');
     expect(tab.getAttribute('data-report')).toBe('pnl');
     expect(tab.getAttribute('data-view')).toBe('pnl-ytd-py');
+    // The lit Reports tab names the page in full, not the flyout's short name.
+    expect(screen.getByRole('button', { name: /^Reports/ }).textContent).toContain('Income Statement - Year to Date vs. Prior Year');
+    await choose(/^Reports/, 'Financial Statements', 'Income Statement', 'Income Statement');
+    expect(screen.getByTestId('sub').textContent).toBe('rpt-pnl');
   });
 
   it('opens Credit Card Activity and Bank Activity, and lands a link carrying an account (Oct 22, item 07)', async () => {
@@ -292,7 +305,8 @@ describe('Accounting navigation', () => {
     expect(screen.queryByRole('menuitem', { name: 'Payroll' })).toBeNull();
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Financial Statements' }));
     expect(screen.queryByRole('menuitem', { name: 'Personal Financial Statements' })).toBeNull();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Income Statement - Last 12 Months' }));
+    fireEvent.mouseEnter(within(screen.getByRole('menu', { name: 'Financial Statements' })).getByRole('menuitem', { name: 'Income Statement' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Last 12 Months' }));
     expect(screen.getByTestId('sub').textContent).toBe('rpt-pnl-t12');
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
     expect(screen.getByRole('menuitem', { name: 'Monthly Recurring Expenses' })).toBeTruthy();

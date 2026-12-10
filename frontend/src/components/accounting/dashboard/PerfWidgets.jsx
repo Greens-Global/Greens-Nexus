@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { api } from '../../../api';
 import { incomeStatement, isPl, isRevenue, plGroup } from '../../../accounting/dashboard/model/ledger';
-import { monthLabel, monthsBetween, mShort, shiftKey } from '../../../accounting/dashboard/model/months';
+import { mEnd, monthLabel, monthLong, monthsBetween, mShort, mStart, shiftKey } from '../../../accounting/dashboard/model/months';
 import { pctTxt } from '../../../accounting/dashboard/model/money';
 import { Dot, EmptyBox, Eyebrow, Footnote, LoadingBox, Meter, RTh, SERIES_2, mono, num, seriesColor, toneColor, useDashCols } from './Bits';
 import { Bars, Donut } from './Charts';
@@ -12,26 +12,45 @@ import { usePerf, useTrend } from './hooks';
 import { FOLD_COLORS, FOLD_MIN_SHARE, breakdownRows, foldSmall, isAmaRow } from './foldSmall';
 import { useDashNav } from './nav';
 import { DrillFigure, useLineDrill, useStatementOpen, useWindow } from './LineDrill';
+import { ExplainFigure } from './CashExplain';
+import { useLazyExplain } from './PerfExplain';
+import { accountBudgetExplain, accountVarianceExplain, monthExplain, noiMarginExplain, noiTotalExplain } from './perfExplanations';
+import { requestStatement } from '../drill';
 
 // Performance widgets: revenue vs expense bars, NOI by entity, budget
 // variances (month and year to date), and the income / expense breakdowns.
+// Every figure opens its ledger lines, its Income Statement or how it is worked
+// out (Neil, 12/10/2026: "It's critical we can drill down everything and see
+// how these numbers are calculated") - perfExplanations.js.
+
+/** open(code): one entity's Income Statement on Reports for the dashboard's month. */
+function useEntityStatement() {
+  const { period, book } = useDash();
+  return (code) => requestStatement({ entities: [code], from: mStart(period), to: mEnd(period), book: book === 'all' ? '' : book });
+}
 
 export function RevExpWidget() {
   const { loading } = useDash();
   const trend = useTrend();
+  const statement = useStatementOpen();
+  const [explain, panel] = useLazyExplain();
   if (loading) return <LoadingBox />;
-  const data = trend.slice(-6).map((t) => ({ label: monthLabel(t.month), revenue: Math.round(t.revenue), expense: Math.round(t.expense) }));
+  const data = trend.slice(-6).map((t) => ({ month: t.month, label: monthLabel(t.month), revenue: Math.round(t.revenue), expense: Math.round(t.expense) }));
   if (!data.length) return <EmptyBox title="No activity in this period" />;
   return (
     <div>
-      <Bars data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
+      {panel}
+      {/* A month opens its revenue and expenses. */}
+      <Bars onPick={(i) => explain((c) => monthExplain(c, data[i].month, statement))} data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
       <div style={{ marginTop: 8, display: 'flex', gap: 16, fontSize: 11, color: 'var(--text-muted)' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="var(--wk-brand, #2b45e1)" />Revenue</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={SERIES_2} />Expense</span></div>
     </div>
   );
 }
 
 export function NoiPropWidget() {
-  const { noiRows, m, loading, noiLoading, noiDown } = useDash();
+  const { noiRows, m, period, loading, noiLoading, noiDown } = useDash();
+  const statementFor = useEntityStatement();
+  const [explain, panel] = useLazyExplain();
   // A failed NOI read is "Could not load", never "No operating entities" (11/12/2026).
   if (loading || noiLoading) return <LoadingBox failed={noiDown} />;
   const rows = noiRows.filter((r) => r.revenue > 0);
@@ -40,13 +59,14 @@ export function NoiPropWidget() {
   const total = rows.reduce((t, r) => t + r.noi, 0);
   return (
     <div>
-      <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><Eyebrow>Total NOI</Eyebrow><span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: toneColor(total >= 0) }}>{m(total)}</span></div>
+      {panel}
+      <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><Eyebrow>Total NOI</Eyebrow><span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: toneColor(total >= 0) }}><ExplainFigure label="Total NOI" onOpen={() => explain((c) => noiTotalExplain(c, { rows, month: period, statementFor }))}>{m(total)}</ExplainFigure></span></div>
       <div style={{ display: 'grid', gap: 8 }}>
         {rows.slice(0, 10).map((r) => (
           <div key={r.code} style={{ fontSize: 13, color: r.isPartner ? 'var(--text-muted)' : 'inherit' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}{r.assetType ? <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--text-muted)' }}>{r.assetType}</span> : null}</span>
-              <span style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, fontVariantNumeric: 'tabular-nums' }}><span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.revenue ? pctTxt(r.noi / r.revenue, 0) : '-'} margin</span><span style={{ fontWeight: 600, color: toneColor(r.noi >= 0) }}>{m(r.noi, { compact: true })}</span></span>
+              <span style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, fontVariantNumeric: 'tabular-nums' }}><span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.revenue ? <ExplainFigure label={`${r.name} NOI margin`} onOpen={() => explain((c) => noiMarginExplain(c, { row: r, month: period, statementFor }))}>{pctTxt(r.noi / r.revenue, 0)}</ExplainFigure> : '-'} margin</span><span style={{ fontWeight: 600, color: toneColor(r.noi >= 0) }}>{r.code ? <DrillFigure onOpen={() => statementFor(r.code)} title={`Open the Income Statement for ${r.name}, ${monthLong(period)}`}>{m(r.noi, { compact: true })}</DrillFigure> : m(r.noi, { compact: true })}</span></span>
             </div>
             <Meter height={6} style={{ marginTop: 4 }} segments={[{ share: Math.abs(r.noi) / mx, color: r.noi >= 0 ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--dk-red-ink, #dc2626)' }]} />
           </div>
@@ -58,9 +78,11 @@ export function NoiPropWidget() {
 }
 
 export function VarianceWidget() {
-  const { m, loading } = useDash();
+  const { m, loading, fromKey, period } = useDash();
   const perf = usePerf();
   const [drill, lines] = useLineDrill();
+  const [explain, panel] = useLazyExplain();
+  const span = { from: fromKey, to: period };
   const cols = useDashCols('variance');
   if (loading || !perf) return <LoadingBox />;
   const rows = perf.variances.filter((v) => v.budget).slice(0, 6);
@@ -68,6 +90,7 @@ export function VarianceWidget() {
   return (
     <div className="req-table-wrapper">
       {lines}
+      {panel}
       <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
         <thead><tr><RTh cols={cols} id="account" label="Account" /><RTh cols={cols} id="actual" label="Actual" style={num} /><RTh cols={cols} id="budget" label="Budget" style={num} /><RTh cols={cols} id="variance" label="Variance" style={num} /></tr></thead>
         <tbody>
@@ -75,8 +98,8 @@ export function VarianceWidget() {
             <tr key={r.id}>
               <td><span style={mono}>{r.gl}</span>{r.name}</td>
               <td style={num}><DrillFigure onOpen={() => drill(r)}>{m(r.actual, { report: true })}</DrillFigure></td>
-              <td style={{ ...num, color: 'var(--text-muted)' }}>{m(r.budget, { report: true })}</td>
-              <td style={{ ...num, fontWeight: 600, color: toneColor(r.good) }}>{m(r.v, { report: true })}</td>
+              <td style={{ ...num, color: 'var(--text-muted)' }}><ExplainFigure label={`${r.name} budget`} onOpen={() => explain((c) => accountBudgetExplain(c, r, span))}>{m(r.budget, { report: true })}</ExplainFigure></td>
+              <td style={{ ...num, fontWeight: 600, color: toneColor(r.good) }}><ExplainFigure label={`${r.name} variance`} onOpen={() => explain((c) => accountVarianceExplain(c, r, span))}>{m(r.v, { report: true })}</ExplainFigure></td>
             </tr>
           ))}
         </tbody>
@@ -86,10 +109,12 @@ export function VarianceWidget() {
 }
 
 export function YtdVarianceWidget() {
-  const { m, loading } = useDash();
+  const { m, loading, period } = useDash();
   const perf = usePerf();
   const openStatement = useStatementOpen();
+  const [explain, panel] = useLazyExplain();
   if (loading || !perf) return <LoadingBox />;
+  const span = { from: `${period.slice(0, 4)}-01`, to: period };
   const y = perf.ytd;
   if (!y.lines.length) return <EmptyBox title="No activity this year" />;
   const hasBudget = y.lines.some((l) => l.budget);
@@ -109,6 +134,7 @@ export function YtdVarianceWidget() {
   };
   return (
     <div>
+      {panel}
       <div className="req-table-wrapper">
         <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><th /><th style={num}>Actual</th><th style={num}>Budget</th><th style={num}>Variance</th><th style={num}>%</th></tr></thead>
@@ -120,7 +146,7 @@ export function YtdVarianceWidget() {
           <Eyebrow>Largest variances</Eyebrow>
           <div style={{ marginTop: 4 }}>
             {y.largest.map((l, i) => (
-              <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 13, borderTop: i ? '1px solid var(--border-color)' : 'none' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><span style={mono}>{l.gl}</span>{l.name}</span><span style={{ flexShrink: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: toneColor(l.v >= 0) }}>{m(l.v, { paren: true })}</span></div>
+              <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 13, borderTop: i ? '1px solid var(--border-color)' : 'none' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><span style={mono}>{l.gl}</span>{l.name}</span><span style={{ flexShrink: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: toneColor(l.v >= 0) }}><ExplainFigure label={`${l.name} variance, year to date`} onOpen={() => explain((c) => accountVarianceExplain(c, l, span))}>{m(l.v, { paren: true })}</ExplainFigure></span></div>
             ))}
           </div>
         </div>
@@ -173,7 +199,8 @@ function useBreakdown(kind) {
 const Label = ({ children }) => <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>{children}</div>;
 
 function Breakdown({ kind }) {
-  const { m, noiRows, periodLabel, fromKey, period } = useDash();
+  const { m, noiRows, periodLabel, fromKey, period, isRange } = useDash();
+  const statementFor = useEntityStatement();
   const nav = useDashNav();
   const d = useBreakdown(kind);
   const [drill, lines] = useLineDrill();
@@ -190,8 +217,14 @@ function Breakdown({ kind }) {
   const mx = Math.max(...d.rows.map((r) => Math.abs(r.amt))) || 1;
   // % of the side's total; a side that nets to nothing or less has no meaningful share.
   const share = (v) => (d.tot > 0 ? pctTxt(v / d.tot, 0) : '-');
-  const groups = ['Cost of Revenue', 'Operating Expenses', 'Other'].map((g) => ({ g: g === 'Other' ? 'Interest & Depreciation' : g, v: d.rows.filter((r) => plGroup(r.account) === g).reduce((t, r) => t + r.amt, 0) })).filter((x) => Math.abs(x.v) >= 0.005);
+  const groups = ['Cost of Revenue', 'Operating Expenses', 'Other'].map((g) => {
+    const rs = d.rows.filter((r) => plGroup(r.account) === g);
+    return { g: g === 'Other' ? 'Interest & Depreciation' : g, v: rs.reduce((t, r) => t + r.amt, 0), gls: rs.map((r) => r.gl) };
+  }).filter((x) => Math.abs(x.v) >= 0.005);
   const otherName = inc ? 'Other Income' : 'Other Expenses';
+  const entityRev = noiRows.filter((r) => r.revenue > 0);
+  const entityTot = entityRev.reduce((t, r) => t + r.revenue, 0);
+  const entityShare = (v) => (entityTot > 0 ? v / entityTot : 0);
   const diffCell = (cur, prev) => {
     if (!prev) return <td style={{ ...num, color: 'var(--text-muted)' }}>-</td>;
     const diff = cur - prev;
@@ -230,7 +263,7 @@ function Breakdown({ kind }) {
             </>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
-              {groups.map((g) => <div key={g.g} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>{g.g}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}><span style={{ fontWeight: 600 }}>{m(g.v)}</span><span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>{share(g.v)}</span></span></div>)}
+              {groups.map((g) => <div key={g.g} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>{g.g}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}><span style={{ fontWeight: 600 }}><DrillFigure onOpen={() => drill({ name: g.g, gls: g.gls })} title={`See the ledger lines of the ${g.gls.length} ${g.g} accounts`}>{m(g.v)}</DrillFigure></span><span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>{share(g.v)}</span></span></div>)}
             </div>
           )}
         </div>
@@ -264,12 +297,14 @@ function Breakdown({ kind }) {
           </tbody>
         </table>
       </div>
-      {inc && noiRows.length ? (
+      {inc && entityRev.length ? (
         <div>
-          <Label>Income by Entity</Label>
-          <Meter height={10} style={{ marginTop: 6 }} segments={noiRows.filter((r) => r.revenue > 0).map((r, i) => ({ share: d.tot ? r.revenue / d.tot : 0, color: seriesColor(i), title: `${r.name}: ${m(r.revenue)}` }))} />
+          {/* The entity revenue is the NOI read's, for the dashboard's month only: each share is of the
+              entities' own total for that month (12/10/2026: it was over the whole picked range's income). */}
+          <Label>Income by Entity{isRange ? ` - ${monthLong(period)}` : ''}</Label>
+          <Meter height={10} style={{ marginTop: 6 }} segments={entityRev.map((r, i) => ({ share: entityShare(r.revenue), color: seriesColor(i), title: `${r.name}: ${m(r.revenue)}` }))} />
           <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 11, color: 'var(--text-muted)' }}>
-            {noiRows.filter((r) => r.revenue > 0).slice(0, 8).map((r, i) => <span key={r.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={seriesColor(i)} />{r.name} <span style={{ fontVariantNumeric: 'tabular-nums' }}>{m(r.revenue, { compact: true })}</span></span>)}
+            {entityRev.slice(0, 8).map((r, i) => <span key={r.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={seriesColor(i)} />{r.name} <span style={{ fontVariantNumeric: 'tabular-nums' }}>{r.code ? <DrillFigure onOpen={() => statementFor(r.code)} title={`Open the Income Statement for ${r.name}, ${monthLong(period)}`}>{m(r.revenue, { compact: true })}</DrillFigure> : m(r.revenue, { compact: true })}</span></span>)}
           </div>
         </div>
       ) : null}

@@ -56,6 +56,7 @@ vi.mock('../../api', () => ({
 // Export hands its file to downloadBlob; caught here so a test can read what was written (10/27).
 vi.mock('./reportModel', async (importOriginal) => ({ ...(await importOriginal()), downloadBlob: vi.fn() }));
 
+import { formatAmount } from './Amount';
 import LeasingTab, { leaseTermLabel, parseLeaseTerm, fitRollHeight } from './LeasingTab';
 import { downloadBlob } from './reportModel';
 import fs from 'node:fs';
@@ -640,36 +641,48 @@ describe('LeasingTab shared controls', () => {
     expect(api.updateLeasingLease.mock.calls[0][1].entityCode).toBe('12000');
   });
 
-  it('the Total of a ledger income account opens its lines in Reports', async () => {
+  it('the Total of a ledger income account opens how it is worked out, its posted lines read in every entity picked', async () => {
+    // 12/10/2026: posted to the account less what the sources here count; the
+    // lines in place, and with several entities picked they are all passed (an
+    // empty entity used to open every entity's lines).
     const y = new Date().getFullYear();
     api.getAccountingBucketsFor.mockResolvedValue({ rows: [{ account_no: '45100', title: 'Interest Income', section: 'other_income', bucket: `${y}-02-01`, credit: 125, debit: 0 }] });
-    const seen = [];
-    const onDrill = (e) => seen.push(e.detail);
-    window.addEventListener('nexus:accounting-drill', onDrill);
-    try {
-      render(<LeasingTab canEdit />);
-      fireEvent.click(await screen.findByRole('button', { name: /Ledger lines behind the total of 45100 Interest Income/ }));
-      expect(seen[0]).toMatchObject({ account: '45100', from: `${y}-01-01`, to: `${y}-12-31`, entity: '' });
-    } finally {
-      window.removeEventListener('nexus:accounting-drill', onDrill);
-    }
+    api.searchAccountingLedger.mockClear();
+    render(<LeasingTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Ledger lines behind the total of 45100 Interest Income/ }));
+    const panel = await screen.findByTestId('acct-explain');
+    expect(within(panel).getByText('Posted to 45100')).toBeTruthy();
+    expect(screen.getByTestId('acct-explain-result').textContent).toBe('125.00');
+    fireEvent.click(within(panel).getByRole('button', { name: /Posted to 45100: 125.00/ }));
+    await waitFor(() => expect(api.searchAccountingLedger).toHaveBeenCalled());
+    expect(api.searchAccountingLedger.mock.calls[0][0]).toMatchObject({ account: '45100', from: `${y}-01-01`, to: `${y}-12-31` });
+    api.getAccountingBucketsFor.mockResolvedValue({ rows: [] });
   });
 
-  it("a lease's Total and Balance open its ledger lines in Reports", async () => {
-    // Oct 14 (Charmi: "In MRI, we should be able to drill down").
+  it("a lease's Total opens its ledger lines in place; its Balance opens how it is worked out", async () => {
+    // Oct 14 (Charmi: "In MRI, we should be able to drill down"); 12/10/2026 (Neil).
     const y = new Date().getFullYear();
-    const seen = [];
-    const onDrill = (e) => seen.push(e.detail);
-    window.addEventListener('nexus:accounting-drill', onDrill);
-    try {
-      render(<LeasingTab canEdit />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Ledger lines behind the total of 910 SECR - Ste 100, San Clemente' }));
-      expect(seen[0]).toMatchObject({ account: '41101', party: { kind: 'customer', code: 'C00498' }, from: `${y}-01-01`, to: `${y}-12-31`, entity: '15000' });
-      fireEvent.click(screen.getByRole('button', { name: 'Ledger lines behind the balance of 910 SECR - Ste 100, San Clemente' }));
-      expect(seen[1]).toMatchObject({ party: { kind: 'customer', code: 'C00498' } });
-    } finally {
-      window.removeEventListener('nexus:accounting-drill', onDrill);
-    }
+    api.searchAccountingLedger.mockClear();
+    render(<LeasingTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ledger lines behind the total of 910 SECR - Ste 100, San Clemente' }));
+    await waitFor(() => expect(api.searchAccountingLedger).toHaveBeenCalled());
+    expect(api.searchAccountingLedger.mock.calls[0][0]).toMatchObject({ account: '41101', party_kind: 'customer', party: 'C00498', location: '15000', from: `${y}-01-01`, to: `${y}-12-31` });
+    fireEvent.click(screen.getByRole('button', { name: 'How the balance of 910 SECR - Ste 100, San Clemente is worked out' }));
+    const panel = await screen.findByTestId('acct-explain');
+    expect(within(panel).getByText('Less Received')).toBeTruthy();
+    expect(screen.getByTestId('acct-explain-result').textContent).toBe(formatAmount(3600));
+  });
+
+  it("Outstanding's Balance Due and Late Fees open the months behind, adding up to the figure", async () => {
+    render(<LeasingTab canEdit />);
+    await screen.findByText('910 SECR - Ste 100, San Clemente');
+    fireEvent.click(screen.getByRole('button', { name: /^Outstanding/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Balance due of 910 SECR/ }));
+    const panel = await screen.findByTestId('acct-explain');
+    expect(within(panel).getByText('Feb 2026')).toBeTruthy();
+    expect(within(panel).getByText('Apr 2026')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Late fees of 910 SECR/ }));
+    expect(await screen.findByText(/the late fee typed on the lease/)).toBeTruthy();
   });
 
   // Oct 15 (Charmi + Neil): Lease Term is a pick, never free text.

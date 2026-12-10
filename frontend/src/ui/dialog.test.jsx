@@ -127,3 +127,18 @@ describe('the dialog keeps its keys and its focus', () => {
     expect(document.activeElement).toBe(opener);
   });
 });
+
+// A third answer (Nexus Sign, 12/10/2026): Save as Draft / Discard / Keep
+// Editing. The extra button resolves 'extra'; Escape still means Cancel.
+describe('dialog.confirm extraText', () => {
+  it('resolves extra, true or false by the button pressed', async () => {
+    render(<DialogHost />);
+    let box = await open(() => dialog.confirm('Close?', { confirmText: 'Save as Draft', extraText: 'Discard', cancelText: 'Keep Editing' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(await box.result).toBe('extra');
+    box = await open(() => dialog.confirm('Close?', { confirmText: 'Save as Draft', extraText: 'Discard', cancelText: 'Keep Editing' }));
+    await waitFor(() => screen.getByRole('button', { name: 'Keep Editing' }));
+    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(await box.result).toBe(false);
+  });
+});

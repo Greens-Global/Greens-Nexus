@@ -60,8 +60,10 @@ export function standardEntries(groups) {
   const walk = (items, group, prefix) => items.forEach((t) => {
     if (t.items) { walk(t.items, group, [...prefix, t.label]); return; }
     if (t.key === 'reports') return;
-    // "Income Statement, Income Statement by Job" reads as the item's own name.
-    const label = prefix.length && t.label.startsWith(prefix[prefix.length - 1]) ? [...prefix.slice(0, -1), t.label].join(', ') : [...prefix, t.label].join(', ');
+    // "Income Statement, Income Statement by Job" reads as the item's own name;
+    // a short flyout name reads by its full one (`pageLabel`, 12/10/2026).
+    const own = t.pageLabel || t.label;
+    const label = prefix.length && own.startsWith(prefix[prefix.length - 1]) ? [...prefix.slice(0, -1), own].join(', ') : [...prefix, own].join(', ');
     out.push({ key: t.key, label, group: group.label, groupKey: group.key, ...(STANDARD_ABOUT[t.key] ? { about: STANDARD_ABOUT[t.key] } : {}) });
   });
   groups.forEach((g) => (g.items ? walk(g.items, g, []) : null));

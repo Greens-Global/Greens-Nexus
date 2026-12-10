@@ -6,6 +6,7 @@ import { formatDate } from '../../../lib/datetime';
 import Amount from '../Amount';
 import { BarSearchSlot, ColumnResizer } from '../reportControls';
 import { useColumnWidths } from '../tableHooks';
+import { requestStatement } from '../drill';
 import StructureChart from './StructureChart';
 import { wholeGraph } from './structureModel';
 
@@ -14,7 +15,9 @@ import { wholeGraph } from './structureModel';
 // the legal record (type, where and when formed, status), who owns it, its
 // deal in Investor Relations and its live cash, liabilities and book equity.
 // Structure draws the same entities as one legal structure chart, from the
-// top owners down. A row or a shape opens the entity (`entity-<code>`).
+// top owners down. A row or a shape opens the entity (`entity-<code>`); a
+// figure opens that entity's Balance Sheet on the same day, where every line
+// drills on to its ledger lines (Neil, 12/10/2026).
 
 export const ENTITY_SUB = 'entity-';
 const STATUS_WORDS = { active: 'Active', inactive: 'Inactive', dissolved: 'Dissolved', sold: 'Sold' };
@@ -41,6 +44,7 @@ export default function EntitiesTab({ onOpen }) {
   const [error, setError] = useState('');
   const [graph, setGraph] = useState(null);
   const [figures, setFigures] = useState({});
+  const [figuresDay, setFiguresDay] = useState('');
   const [q, setQ] = useState('');
   const [view, setView] = useState('list');
   const [showLocations, setShowLocations] = useState(false);
@@ -84,7 +88,7 @@ export default function EntitiesTab({ onOpen }) {
     const t = setTimeout(() => {
       setFigures((f) => ({ ...f, ...Object.fromEntries(wanted.map((c) => [c, f[c] || null])) }));
       api.getLegalEntityFigures(wanted)
-        .then((d) => { if (alive) setFigures((f) => ({ ...f, ...(d?.figures || {}) })); })
+        .then((d) => { if (!alive) return; setFigures((f) => ({ ...f, ...(d?.figures || {}) })); if (d?.asOf) setFiguresDay(d.asOf); })
         .catch(() => { if (alive) setFigures((f) => ({ ...f, ...Object.fromEntries(wanted.map((c) => [c, { error: 'Not read' }])) })); });
     }, 150);
     return () => { alive = false; clearTimeout(t); };
@@ -104,6 +108,12 @@ export default function EntitiesTab({ onOpen }) {
   const notRecorded = legal.filter((r) => !r.recorded).length;
   const locCount = rows.length - legal.length;
   const open = (code) => onOpen?.(code);
+  const balanceSheet = (ev, code) => {
+    ev.stopPropagation();
+    const to = figuresDay || new Date().toISOString().slice(0, 10);
+    requestStatement({ entities: [code], from: `${to.slice(0, 4)}-01-01`, to, report: 'balance-sheet' });
+  };
+  const FIG_WORDS = { cash: 'cash', liabilities: 'liabilities', bookEquity: 'book equity' };
 
   return (
     <div className="ent-page">
@@ -170,7 +180,9 @@ export default function EntitiesTab({ onOpen }) {
                     <td>{r.deal ? <span className="ent-green">{r.deal.name}</span> : ''}</td>
                     {['cash', 'liabilities', 'bookEquity'].map((k) => (
                       <td key={k} className="acct-num">
-                        {loc ? '' : f === undefined ? '' : f === null ? <span className="ent-muted">...</span> : f.error ? <span className="ent-muted" title={f.error}>Not read</span> : <Amount value={f[k]} zero="dash" />}
+                        {loc ? '' : f === undefined ? '' : f === null ? <span className="ent-muted">...</span> : f.error ? <span className="ent-muted" title={f.error}>Not read</span> : Math.abs(Number(f[k]) || 0) < 0.005 ? <Amount value={f[k]} zero="dash" />
+                          : <button type="button" className="acct-drill" aria-label={`Balance Sheet behind the ${FIG_WORDS[k]} of ${r.name}`} title="Open the Balance Sheet"
+                            onClick={(ev) => balanceSheet(ev, r.code)} onKeyDown={(ev) => ev.stopPropagation()}><Amount value={f[k]} zero="dash" /></button>}
                       </td>
                     ))}
                   </tr>

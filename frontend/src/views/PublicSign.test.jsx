@@ -282,8 +282,12 @@ describe('Nexus Sign external signing page', () => {
     queue.push(openPayload);
     render(<PublicSign token="tok" />);
     const bar = await screen.findByTestId('finish-bar');
-    expect(bar.style.position).toBe('sticky');
-    expect(bar.style.top).toBe('0px');
+    // At the right of the title row, which stays at the top of the window -
+    // never a card floating over the document (Neil, 12/10/2026).
+    const row = document.querySelector('[data-title-row]');
+    expect(row.contains(bar)).toBe(true);
+    expect(row.style.position).toBe('sticky');
+    expect(row.style.top).toBe('0px');
     expect(bar.textContent).toMatch(/0 of 2 fields/);
     const finish = within(bar).getByRole('button', { name: /Finish/i });
     expect(finish.disabled).toBe(true);

@@ -761,7 +761,9 @@ describe('the readability pass', () => {
     ], total: 112.5 }));
     const r = await runReport(api, resolveConfig({ report: 'cash-position' }, NOW));
     expect(r.summary.map((f) => [f.label, f.value])).toEqual([['Cash', '112.50'], ['Accounts With a Balance', '2'], ['At Zero', '1']]);
-    expect(cashPositionSummary(r.rows, 112.5)).toEqual(r.summary);
+    // The figures are the rows' own; Cash also carries how it adds up (12/10/2026).
+    expect(cashPositionSummary(r.rows, 112.5)).toEqual(r.summary.map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'how'))));
+    expect(r.summary[0].how.parts.map((p) => [p.label, p.value, p.drill.account])).toEqual([['10100 Operating', 12.5, '10100'], ['10300 Reserve', 100, '10300']]);
     // Off by default: every account is listed.
     expect(hideZeroCash(r, false)).toBe(r);
     const folded = hideZeroCash(r, true);

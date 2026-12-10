@@ -8,13 +8,21 @@ import { useDash } from './DashContext';
 import { Toolbar } from './Filters';
 import { useNotes, usePerf, usePeriodDraft, useTrend } from './hooks';
 import { DrillFigure, useLineDrill, useStatementOpen, useWindow } from './LineDrill';
+import { ExplainFigure } from './CashExplain';
+import { useLazyExplain } from './PerfExplain';
+import {
+  TILE_LINES, accountBudgetExplain, accountVarianceExplain, accountYoyExplain, compareExplain, lastYearLinesOf, monthExplain,
+  plCompareExplain, plTotalExplain, shiftSpan, tileExplain, whatMovedExplain,
+} from './perfExplanations';
 import { WidgetPanel } from './registry';
 import { WarnMark } from '../warnMark';
 import { dialog } from '../../../ui/dialog';
 
 // Performance tab: actuals against budget and prior year, ranked by what
 // matters, with the month's commentary shared with everyone. One section at
-// a time; the tiles stay on top.
+// a time; the tiles stay on top. Every figure opens how it is worked out
+// (Neil, 12/10/2026: "It's critical we can drill down everything and see how
+// these numbers are calculated") - perfExplanations.js in the Cash tab's panel.
 
 const SECTIONS = [
   { id: 'summary', label: 'Summary' },
@@ -24,8 +32,10 @@ const SECTIONS = [
 ];
 
 export default function PerformanceTab({ canEdit }) {
-  const { m, period, periodLabel, loading, act } = useDash();
+  const { m, period, fromKey, ledger, lines, periodLabel, loading, act } = useDash();
   const openStatement = useStatementOpen();
+  const [explain, explainPanel] = useLazyExplain();
+  const span = { from: fromKey, to: period };
   const win = useWindow();
   const perf = usePerf();
   const trend = useTrend();
@@ -45,21 +55,33 @@ export default function PerformanceTab({ canEdit }) {
   const discard = async () => {
     if (await dialog.confirm('Discard your draft and show the saved commentary?', { title: 'Discard Draft', confirmText: 'Discard', danger: true })) draft.discard();
   };
-  const last12 = trend.slice(-12).map((t) => ({ label: monthLabel(t.month), revenue: Math.round(t.revenue), revenueBudget: t.budgetRevenue ? Math.round(t.budgetRevenue) : null, net: Math.round(t.net), netBudget: t.budgetRevenue || t.budgetExpense ? Math.round(t.budgetRevenue - t.budgetExpense) : null }));
+  const last12 = trend.slice(-12).map((t) => ({ month: t.month, label: monthLabel(t.month), revenue: Math.round(t.revenue), revenueBudget: t.budgetRevenue ? Math.round(t.budgetRevenue) : null, net: Math.round(t.net), netBudget: t.budgetRevenue || t.budgetExpense ? Math.round(t.budgetRevenue - t.budgetExpense) : null }));
   const material = perf?.variances.filter((v) => v.material && v.budget).slice(0, 6) ?? [];
   const hasBudget = !!perf?.variances.some((v) => v.budget);
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 14 };
   const wide = useMedia('(min-width: 1000px)');   // follows the viewport, so a phone turned sideways re-lays out
   const halfWide = wide ? { gridColumn: 'span 6' } : { gridColumn: 'span 12' };
+  // A tile's figure is many accounts: it opens them, by group, each opening its lines.
+  const tileOpen = (t) => () => explain((c) => tileExplain(c, { tile: t.name, lines, span, statement: openStatement }));
+  const pyLines = ledger ? lastYearLinesOf(ledger, span) : null;
+  const vsOpen = (t, budget) => () => explain((c) => plCompareExplain(c, {
+    key: `tile:${t.name}`, title: t.name, lines, span, statement: openStatement, test: TILE_LINES[t.name].test, sign: TILE_LINES[t.name].sign,
+    ...(budget ? { budget: true } : { other: pyLines, otherLabel: 'last year' }),
+  }));
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      {explainPanel}
       <Toolbar right={<button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => openStatement(win())}>Open Income Statement</button>} />
       {loading || !perf ? <LoadingBox height={84} /> : (
         <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
           {perf.tiles.map((t) => (
-            <Tile key={t.name} label={t.name} value={m(t.actual, { compact: true })}
-              sub={<span><span style={{ color: t.vsBudget != null ? toneColor(t.goodBudget) : undefined }}>{t.vsBudget != null ? pct(t.vsBudget) : '-'} vs budget</span> · <span style={{ color: t.vsPrior != null ? toneColor(t.goodPrior) : undefined }}>{t.vsPrior != null ? pct(t.vsPrior) : '-'} vs last year</span></span>} />
+            <Tile key={t.name} label={t.name} value={TILE_LINES[t.name] ? <ExplainFigure onOpen={tileOpen(t)} label={t.name}>{m(t.actual, { compact: true })}</ExplainFigure> : m(t.actual, { compact: true })}
+              sub={<span>
+                <span style={{ color: t.vsBudget != null ? toneColor(t.goodBudget) : undefined }}>{t.vsBudget != null && TILE_LINES[t.name] ? <ExplainFigure onOpen={vsOpen(t, true)} label={`${t.name} vs budget`}>{pct(t.vsBudget)}</ExplainFigure> : '-'} vs budget</span>
+                {' · '}
+                <span style={{ color: t.vsPrior != null ? toneColor(t.goodPrior) : undefined }}>{t.vsPrior != null && TILE_LINES[t.name] && pyLines ? <ExplainFigure onOpen={vsOpen(t, false)} label={`${t.name} vs last year`}>{pct(t.vsPrior)}</ExplainFigure> : t.vsPrior != null ? pct(t.vsPrior) : '-'} vs last year</span>
+              </span>} />
           ))}
         </div>
       )}
@@ -70,7 +92,8 @@ export default function PerformanceTab({ canEdit }) {
           <Panel title="Revenue and Net Income · 12 Months" style={halfWide}>
             {loading ? <LoadingBox /> : last12.length < 2 ? <EmptyBox title="Not enough history" /> : (
               <>
-                <Lines data={last12} height={200} zero={false} series={[
+                {/* A month opens its revenue, expenses and net income. */}
+                <Lines data={last12} height={200} zero={false} onPick={(i) => explain((c) => monthExplain(c, last12[i].month, openStatement))} series={[
                   { key: 'revenueBudget', label: 'Revenue Budget', color: '#0998c3', dashed: true },
                   { key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' },
                   { key: 'netBudget', label: 'Net Income Budget', color: SERIES_2, dashed: true },
@@ -86,7 +109,7 @@ export default function PerformanceTab({ canEdit }) {
                 {material.map((v, i) => (
                   <div key={v.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', fontSize: 13, borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
                     <span style={{ marginTop: 6, width: 8, height: 8, flexShrink: 0, borderRadius: 99, background: v.good ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)' }} />
-                    <span style={{ minWidth: 0, flex: 1 }}><b>{v.name}</b> {v.text}</span>
+                    <span style={{ minWidth: 0, flex: 1 }}><b>{v.name}</b> <ExplainFigure onOpen={() => explain((c) => whatMovedExplain(c, v, span))} label={`${v.name}: ${v.text}`}>{v.text}</ExplainFigure></span>
                   </div>
                 ))}
               </div>
@@ -129,31 +152,48 @@ export default function PerformanceTab({ canEdit }) {
 }
 
 function BvaTable({ rows }) {
-  const { m } = useDash();
+  const { m, fromKey, period } = useDash();
   const [drill, lines] = useLineDrill();
+  const [explain, explainPanel] = useLazyExplain();
   const openStatement = useStatementOpen();
   const win = useWindow();
   const cols = useDashCols('bva');
+  const span = { from: fromKey, to: period };
   if (!rows.length) return <EmptyBox title="No activity this month" style={{ margin: 16 }} />;
   const sections = [['Revenue', 'Revenue'], ['Cost of Revenue', 'Cost of Revenue'], ['Operating Expenses', 'Operating Expenses'], ['Other', 'Interest and Depreciation']];
   const sum = (ls, k) => ls.reduce((t, l) => t + l[k], 0);
   const py = (ls) => ls.reduce((t, l) => t + (l.py ?? 0), 0);
   const hasPy = rows.some((r) => r.py != null);
-  // `open`: the figure is posted, so it opens its lines (11/11/2026); budget and variance are worked out.
+  // `open`: the figure is posted, so it opens its lines (11/11/2026); budget and variance are worked
+  // out, so they open how (12/10/2026) - `explained` draws them as figures that open their explanation.
   const cell = (v, color, open) => <td style={{ ...num, color }}>{v == null ? '-' : open ? <DrillFigure onOpen={open}>{m(v, { report: true })}</DrillFigure> : m(v, { report: true })}</td>;
+  const explained = (words, build, { color, small } = {}) => (
+    <td style={{ ...num, color, ...(small ? { fontSize: 12 } : null) }}>{build ? <ExplainFigure onOpen={() => explain(build)}>{words}</ExplainFigure> : words}</td>
+  );
   const totals = (label, ls, strong) => {
     const a = sum(ls, 'actual'), b = sum(ls, 'budget'), p = py(ls), v = a - b;
+    const t = label.replace(/^Total /, '');
+    const budget = (c) => plTotalExplain(c, { key: label, title: `${t} Budget`, lines: ls, field: 'budget', span });
+    const vsBudget = (c) => plCompareExplain(c, { key: `bva:${label}`, title: t, lines: ls, span, statement: openStatement, budget: true, words: pctTxt });
+    const vsPy = (c) => compareExplain(c, {
+      key: `bva-yoy:${label}`, title: `${t} vs Last Year`, lead: 'This period less the same months a year earlier, on these accounts.',
+      a: { label: 'This period', amount: a, open: { kind: 'explain', build: () => plTotalExplain(c, { key: label, title: t, lines: ls, span, statement: openStatement }) } },
+      b: { label: 'last year', amount: p, open: { kind: 'explain', build: () => plTotalExplain(c, { key: label, title: `${t} - Last Year`, lines: ls, field: 'py', span: shiftSpan(span, 12) }) } },
+    });
     return (
       <tr style={{ fontWeight: 700, borderTop: strong ? '2px solid var(--border-color)' : '1px solid var(--border-color)' }}>
         {/* A total is many accounts: it opens the Income Statement for the same months (and last year's). */}
-        <td>{label}</td>{cell(a, strong ? toneColor(a >= 0) : undefined, () => openStatement(win()))}{cell(b || null)}{cell(b ? v : null, b ? toneColor(v >= 0) : undefined)}
-        <td style={{ ...num, fontSize: 12, color: b ? toneColor(v >= 0) : undefined }}>{b ? pctTxt(v / Math.abs(b)) : '-'}</td>
-        {cell(hasPy ? p : null, undefined, () => openStatement(win(12)))}<td style={{ ...num, fontSize: 12, color: hasPy && p ? toneColor(a - p >= 0) : undefined }}>{hasPy && p ? pct((a - p) / Math.abs(p)) : '-'}</td>
+        <td>{label}</td>{cell(a, strong ? toneColor(a >= 0) : undefined, () => openStatement(win()))}
+        {explained(b ? m(b, { report: true }) : '-', b ? budget : null)}
+        {explained(b ? m(v, { report: true }) : '-', b ? vsBudget : null, { color: b ? toneColor(v >= 0) : undefined })}
+        {explained(b ? pctTxt(v / Math.abs(b)) : '-', b ? vsBudget : null, { color: b ? toneColor(v >= 0) : undefined, small: true })}
+        {cell(hasPy ? p : null, undefined, () => openStatement(win(12)))}
+        {explained(hasPy && p ? pct((a - p) / Math.abs(p)) : '-', hasPy && p ? vsPy : null, { color: hasPy && p ? toneColor(a - p >= 0) : undefined, small: true })}
       </tr>
     );
   };
   return (
-    <div className="req-table-wrapper">{lines}<table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+    <div className="req-table-wrapper">{lines}{explainPanel}<table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
       <thead><tr>{[['line', 'Line'], ['actual', 'Actual'], ['budget', 'Budget'], ['var', 'Var $'], ['varPct', 'Var %'], ['py', 'Last Year'], ['yoy', 'YoY']].map(([id, label], i) => <RTh key={id} cols={cols} id={id} label={label} style={i ? num : undefined} />)}</tr></thead>
       <tbody>
         {sections.map(([g, label]) => {
@@ -164,9 +204,12 @@ function BvaTable({ rows }) {
               {ls.map((r) => (
                 <tr key={r.id} style={!r.material ? { color: 'var(--text-muted)' } : undefined}>
                   <td><span style={mono}>{r.gl}</span>{r.name}{r.material && r.budget ? <Chip tone={r.good ? 'ok' : 'bad'} style={{ marginLeft: 8 }}>Material</Chip> : null}</td>
-                  {cell(r.actual, undefined, () => drill(r))}{cell(r.budget || null)}{cell(r.budget ? r.v : null, r.budget ? toneColor(r.good) : undefined)}
-                  <td style={{ ...num, fontSize: 12, color: r.budget ? toneColor(r.good) : undefined }}>{r.budget ? pctTxt(r.p) : '-'}</td>
-                  {cell(hasPy ? r.py : null, undefined, r.py ? () => drill(r, { yearsAgo: 1 }) : undefined)}<td style={{ ...num, fontSize: 12, color: r.py != null ? toneColor(r.actual - r.py >= 0) : undefined }}>{r.py ? pct((r.actual - r.py) / Math.abs(r.py)) : '-'}</td>
+                  {cell(r.actual, undefined, () => drill(r))}
+                  {explained(r.budget ? m(r.budget, { report: true }) : '-', r.budget ? (c) => accountBudgetExplain(c, r, span) : null)}
+                  {explained(r.budget ? m(r.v, { report: true }) : '-', r.budget ? (c) => accountVarianceExplain(c, r, span) : null, { color: r.budget ? toneColor(r.good) : undefined })}
+                  {explained(r.budget ? pctTxt(r.p) : '-', r.budget ? (c) => accountVarianceExplain(c, r, span) : null, { color: r.budget ? toneColor(r.good) : undefined, small: true })}
+                  {cell(hasPy ? r.py : null, undefined, r.py ? () => drill(r, { yearsAgo: 1 }) : undefined)}
+                  {explained(r.py ? pct((r.actual - r.py) / Math.abs(r.py)) : '-', r.py ? (c) => accountYoyExplain(c, r, span, r.py) : null, { color: r.py != null ? toneColor(r.actual - r.py >= 0) : undefined, small: true })}
                 </tr>
               ))}
               {totals(`Total ${label}`, ls, false)}
