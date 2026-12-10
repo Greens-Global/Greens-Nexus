@@ -70,14 +70,16 @@ export function Eyebrow({ children, style }) {
 export function Panel({ title, sub, right, children, style, bodyStyle, flash, onOpenReport, reportLabel = 'Open Report' }) {
   return (
     <div style={{ ...card, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden', outline: flash ? `2px solid ${BRAND}` : 'none', ...style }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: 'var(--dash-head-pad, 12px 16px)', borderBottom: '1px solid var(--border-color)' }}>
-        <div style={{ minWidth: 0 }}>
+      {/* In a narrow panel the controls drop under the title before the title is
+          squeezed to a letter a line (the Close checklist at 1,024 px). */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px 12px', padding: 'var(--dash-head-pad, 12px 16px)', borderBottom: '1px solid var(--border-color)' }}>
+        <div style={{ minWidth: 0, flex: `1 1 ${sub ? 220 : 84}px` }}>
           {/* A title is read whole: it takes a second line before it is cut ("Net
               Income · MTD" and "Net Income · YTD" both read "Net Income..."). */}
-          <h3 title={typeof title === 'string' ? title : undefined} style={{ margin: 0, fontSize: 14, fontWeight: 700, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflowWrap: 'anywhere' }}>{title}</h3>
+          <h3 title={typeof title === 'string' ? title : undefined} style={{ margin: 0, fontSize: 14, fontWeight: 700, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflowWrap: 'break-word' }}>{title}</h3>
           {sub ? <div style={{ marginTop: 2, fontSize: 12, color: 'var(--text-muted)' }}>{sub}</div> : null}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginLeft: 'auto', maxWidth: '100%' }}>
           {right}
           {onOpenReport ? (
             <button type="button" onClick={onOpenReport} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: BRAND_INK, fontFamily: 'inherit' }}>
