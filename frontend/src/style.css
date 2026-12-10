@@ -12471,3 +12471,18 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-view-switch button + button { border-left: 1px solid var(--border-color); }
 .acct-view-switch button[aria-checked="true"] { background: var(--wk-brand-tint, #e8ecfd); color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .acct-flow-link, .acct-flow-node { transition: none; } }
+
+/* ── Accounting tables: calmer headings (Neil, 12/06/2026 plan, step 3 - plan
+   https://claude.ai/artifact/VUxomWVHbTDdEvx8F2Sztb) ── Looks only - no
+   figure, filter or column changes. The 12/09 readability pass gave the
+   Reports table and the ledger lines Title Case headings; every other
+   Accounting table follows here (Report Center, Payroll Summary, both Monthly
+   Recurring grids, Management Fees, Intercompany, Investments, Reference Data,
+   General Ledger Accounts, Access, Packages, a journal's lines). The
+   Dashboard tabs keep theirs until step 4 comes back to Neil as a drawing. */
+.acct-module :is(.acct-report, .acct-lines, .req-table):not(.acct-dash *) th { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
+/* The last heading's resize handle stays inside the table. Straddling the
+   edge like the others it stuck out 6px and gave a table that fits its box a
+   sideways scroll bar (GL Accounts). */
+.acct-module th:last-child > .acct-col-resizer { right: 0 !important; width: 7px !important; }
+.acct-module th:last-child > .acct-col-resizer::after { left: auto; right: 0; transform: none; }

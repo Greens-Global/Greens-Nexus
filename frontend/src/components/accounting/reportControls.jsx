@@ -810,6 +810,24 @@ export function Pager({ page, pages, from, to, total, setPage, style = null }) {
   );
 }
 
+// One quiet line over a table, the how-to one link away (Neil, 12/06/2026
+// plan, step 3: "how-to text moves behind a help link"). It is a report's
+// own note look (.acct-notes, the 12/09 readability pass) - never a boxed
+// strip, never a paragraph that stays on screen.
+export function TableNote({ children, how, howLabel = 'How This Table Works', className = 'acct-notes', style }) {
+  const [open, setOpen] = useState(false);
+  if (!children && !how) return null;
+  return (
+    <div role="note" className={className} style={style}>
+      <div className="acct-note-line">
+        {children}
+        {how && <>{children ? ' ' : null}<button type="button" className="acct-note-why" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{howLabel}</button></>}
+        {how && open && <div className="acct-note-more">{how}</div>}
+      </div>
+    </div>
+  );
+}
+
 // The drag handle on a report column's right edge (Oct 7, item 32). Put it
 // inside the <th> (which needs position: relative) and spread what
 // `useColumnWidths(...).resizer(key)` (./tableHooks) returns:

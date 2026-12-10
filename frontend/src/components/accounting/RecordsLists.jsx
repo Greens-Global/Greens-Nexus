@@ -117,14 +117,17 @@ function RecordsTable({ tableKey, title, about, columns, rows, loading, error, n
 }
 
 const yes = (v) => (v === false || v === 'false' ? 'Inactive' : 'Active');
+// Widths, step 3 of the 12/06/2026 plan: "Normal Balance" reads in full (it was
+// "NORMAL B..."), and the seven columns fit the 1,136 px box of a 1440 window
+// with the menu open, so the list no longer scrolls sideways by a few pixels.
 const ACCOUNT_COLUMNS = [
-  { key: 'account', label: 'Account', width: 110, text: (r) => String(r.account_no || '') },
+  { key: 'account', label: 'Account', width: 100, text: (r) => String(r.account_no || '') },
   { key: 'title', label: 'Title', width: 300, text: (r) => r.title || '' },
-  { key: 'section', label: 'Section', width: 170, text: (r) => SECTION_LABEL[r.section] || r.section || '' },
+  { key: 'section', label: 'Section', width: 160, text: (r) => SECTION_LABEL[r.section] || r.section || '' },
   { key: 'type', label: 'Type', width: 150, text: (r) => r.account_type || '' },
-  { key: 'normal', label: 'Normal Balance', width: 130, text: (r) => (r.normal_balance ? String(r.normal_balance).charAt(0).toUpperCase() + String(r.normal_balance).slice(1) : '') },
+  { key: 'normal', label: 'Normal Balance', width: 140, text: (r) => (r.normal_balance ? String(r.normal_balance).charAt(0).toUpperCase() + String(r.normal_balance).slice(1) : '') },
   { key: 'category', label: 'Category', width: 180, text: (r) => r.category || r.group || '' },
-  { key: 'status', label: 'Status', width: 100, text: (r) => yes(r.active) },
+  { key: 'status', label: 'Status', width: 90, text: (r) => yes(r.active) },
 ];
 
 export function GlAccountsTab() {

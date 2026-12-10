@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { SkeletonBlocks } from '../../AsyncState';
 import { EmptyBox, card, input } from './Bits';
 import { useDash } from './DashContext';
-import { BarSearchSlot, EntityPicker } from '../reportControls';
+import { BarSearchSlot, EntityPicker, TableNote } from '../reportControls';
 import NewButton from '../../NewButton';
 import { DateField } from '../../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
@@ -60,6 +60,9 @@ const GRIDS = [
 // longer carries Loans (Loans & Financing is the loan screen), Intercompany or
 // Investments - those two open from the Loans & Financing menu, one grid each
 // (`only`). `exclude` drops grids from the full Data screen.
+// A grid's description: its first sentence says what the grid is, the rest how it works.
+const splitLead = (desc) => { const i = desc.indexOf('. '); return i < 0 ? [desc, ''] : [desc.slice(0, i + 1), desc.slice(i + 2)]; };
+
 export default function DataTab({ only = null, exclude = null }) {
   const { tables, tablesLoading, tablesDown, act, ix } = useDash();
   const grids = GRIDS.filter((g) => (!only || only.includes(g.id)) && !(exclude || []).includes(g.id));
@@ -74,7 +77,10 @@ export default function DataTab({ only = null, exclude = null }) {
     setSeedProblem('');
     try { await act('seed'); } catch (e) { setSeedProblem(e?.message || 'Could not seed the defaults.'); } finally { setSeeding(false); }
   };
-  const lead = `${def.desc} Edits save when you leave a field.`;
+  // What the grid is stays on the line; how it works is one link away (Neil,
+  // 12/06/2026 plan, step 3 - it was one paragraph over every grid).
+  const [what, more] = splitLead(def.desc);
+  const how = `${more ? `${more} ` : ''}Edits save when you leave a field.`;
   const ready = !tablesLoading && !tablesDown;
   return (
     <div style={{ display: 'grid', gap: 12 }}>
@@ -83,7 +89,7 @@ export default function DataTab({ only = null, exclude = null }) {
           <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Reference Data">
             {grids.map((g) => <button key={g.id} type="button" role="tab" aria-selected={g.id === def.id} onClick={() => { setTab(g.id); setAdding(null); }}>{g.title}</button>)}
           </div>
-        ) : <p className="acct-tabs-lead">{lead}</p>}
+        ) : <TableNote key={def.id} className="acct-tabs-lead" how={how}>{what}</TableNote>}
         <div className="acct-tabs-actions">
           {!only && <button type="button" className="secondary-btn" style={{ fontSize: 13, height: 30, padding: '0 12px' }} disabled={seeding || !tables} onClick={seed}>{seeding ? 'Seeding...' : 'Seed Defaults'}</button>}
           {ready && <NewButton items={[{ key: 'row', label: `${def.title} Row` }]} onPick={() => setAdding(def.blank())} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />}
@@ -91,9 +97,9 @@ export default function DataTab({ only = null, exclude = null }) {
         </div>
       </div>
       {seedProblem ? <div role="alert" style={{ fontSize: 12, color: 'var(--bad-fg, #dc2626)' }}>{seedProblem}</div> : null}
-      {grids.length > 1 && <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{lead}</p>}
+      {grids.length > 1 && <TableNote key={def.id} how={how} style={{ margin: 0 }}>{what}</TableNote>}
       {/* A failed read is never an empty grid to fill in (11/12/2026). */}
-      {tablesLoading ? <SkeletonBlocks count={1} height={200} /> : tablesDown ? <EmptyBox title="Could not load" body="The reference data could not be read. Refresh to try again." />
+      {tablesLoading ? <div style={{ ...card, padding: 12 }}><SkeletonBlocks count={5} /></div> : tablesDown ? <EmptyBox title="Could not load" body="The reference data could not be read. Refresh to try again." />
         : <Grid key={def.id} def={def} rows={tables?.[def.key] ?? []} act={act} ix={ix} adding={adding} setAdding={setAdding} canSeed={!only} />}
     </div>
   );
