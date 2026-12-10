@@ -30,7 +30,9 @@ const OPTIONS = { companies: COMPANIES, departments: DEPTS, groups: [{ id: 'g1',
 const companiesBox = () => within(document.querySelector('[data-scope="companies"]'));
 const deptsBox = () => within(document.querySelector('[data-scope="departments"]'));
 const groupsBox = () => within(document.querySelector('[data-scope="groups"]'));
-const form = (props = {}) => render(<CredentialForm cred={null} people={PEOPLE} myEmail="me@x.com" nameOf={(e) => e} companies={COMPANIES} onClose={() => {}} onSave={vi.fn()} {...props} />);
+const bare = (props = {}) => render(<CredentialForm cred={null} people={PEOPLE} myEmail="me@x.com" nameOf={(e) => e} companies={COMPANIES} onClose={() => {}} onSave={vi.fn()} {...props} />);
+// Most tests here are about the whole form, so More Options (folded on a new login since 12/08/2026) is opened.
+const form = (props = {}) => { const r = bare(props); const more = document.querySelector('[data-more-options]'); if (more.getAttribute('aria-expanded') === 'false') fireEvent.click(more); return r; };
 const fillBasics = () => {
   fireEvent.change(screen.getByPlaceholderText('e.g. Stripe Dashboard'), { target: { value: 'Wi-Fi' } });
   fireEvent.change(screen.getByPlaceholderText('Enter or generate a password'), { target: { value: 'Corr3ct-Horse!' } });
@@ -207,6 +209,58 @@ describe('Checks and dates', () => {
     expect(screen.getByText('Ben Builder')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove ben@x.com' }));
     expect(screen.queryByText('Ben Builder')).toBeNull();
+  });
+});
+
+// Ankush, 12/08/2026: "adding a password is not clear" and "they should only
+// be able to select their own department".
+describe('Add Login, the short way', () => {
+  it('a new login asks for what it needs and folds the rest under More Options', async () => {
+    const onSave = vi.fn().mockResolvedValue({});
+    calls.cvAudienceOptions.mockResolvedValue({ ...OPTIONS, me: { companyId: 'co-a', dept: 'IT', anyDept: true, depts: [] } });
+    bare({ onSave });
+    await waitFor(() => expect(deptsBox().getByRole('button', { name: 'IT' }).getAttribute('aria-pressed')).toBe('true'));   // my own company and department, filled in
+    const more = document.querySelector('[data-more-options]');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(more.textContent.trim()).toBe('More OptionsPassword - Standard - rotates every 90 days - you own it');
+    for (const hidden of ['Tier', 'Notes', 'Rotate Every', 'Backup Owner', 'Who Can Access', 'Authenticator Key']) expect(screen.queryByText(hidden)).toBeNull();
+    expect(document.querySelector('[data-scope="groups"]')).toBeNull();
+    fillBasics();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Login' }));          // saves without ever opening the fold
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0]).toMatchObject({ name: 'Wi-Fi', dept: 'IT', companyId: 'co-a', type: 'Password', tier: 'Standard', rotationMax: 90,
+      audiences: [{ kind: 'department', value: 'co-a:IT', level: 'open' }] });
+    fireEvent.click(more);
+    expect(screen.getByText('Who Can Access')).toBeTruthy();
+    expect(more.textContent.trim()).toBe('More Options');
+  });
+  it('an edit opens with everything in sight', async () => {
+    const cred = { id: 'c1', name: 'AWS', dept: 'IT', type: 'Password', tier: 'High', username: 'root', url: '', owner: 'me@x.com', backupOwner: '', rotationMax: 90, companyId: 'co-a', audiences: [] };
+    bare({ cred });
+    await waitFor(() => expect(companiesBox().getByRole('button', { name: 'Greens' })).toBeTruthy());
+    expect(document.querySelector('[data-more-options]').getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Who Can Access')).toBeTruthy();
+  });
+  it('someone who is not an administrator is offered their own department only', async () => {
+    calls.cvAudienceOptions.mockResolvedValue({ ...OPTIONS, me: { companyId: 'co-a', dept: 'Accounting', anyDept: false, depts: [{ companyId: 'co-a', name: 'Accounting' }] } });
+    bare();
+    await waitFor(() => expect(deptsBox().getByRole('button', { name: 'Accounting' })).toBeTruthy());
+    expect(companiesBox().getAllByRole('button').map((b) => b.textContent)).toEqual(['Greens']);      // no All Companies, not the other company
+    expect(deptsBox().getAllByRole('button').map((b) => b.textContent)).toEqual(['Accounting']);     // no All Departments, not IT
+    expect(document.querySelector('[data-own-dept]').textContent).toMatch(/You file a login under your own department/);
+  });
+  it('an edit by them keeps a department the login already has, and the refusal lands on Department', async () => {
+    calls.cvAudienceOptions.mockResolvedValue({ ...OPTIONS, me: { companyId: 'co-a', dept: 'Accounting', anyDept: false, depts: [{ companyId: 'co-a', name: 'Accounting' }] } });
+    const refusal = Object.assign(new Error('refused'), { detail: { code: 'dept_not_yours', field: 'depts', message: 'You can file a login under your own department only.' } });
+    const onSave = vi.fn().mockRejectedValue(refusal);
+    const cred = { id: 'c1', name: 'Shared Drive', dept: 'Accounting', type: 'Password', tier: 'Standard', username: 'u', url: '', owner: 'me@x.com', backupOwner: '', rotationMax: 90, companyId: 'co-a',
+      audiences: [{ kind: 'department', value: 'co-a:Accounting', level: 'open', label: 'x' }, { kind: 'department', value: 'co-a:IT', level: 'open', label: 'y' }] };
+    bare({ cred, onSave });
+    await waitFor(() => expect(deptsBox().getByRole('button', { name: 'IT' })).toBeTruthy());
+    expect(deptsBox().getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['IT', 'true'], ['Accounting', 'true']]);   // IT stays listed: the login has it
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(await screen.findByText('You can file a login under your own department only.')).toBeTruthy();
+    expect(document.querySelector('[data-scope="departments"]').className).toContain('is-error');
   });
 });
 
