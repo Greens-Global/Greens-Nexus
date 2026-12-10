@@ -1092,7 +1092,12 @@ export function ClearButton({ onClick, label }) {
 // '0' folds every action word but the kept ones (.acct-bar-label-keep: Saved Reports, Memorize, Customize).
 const FOLDS = ['', '0', '1', '2'];
 const SUMMARY_MIN = 120;   // px a summary keeps before a control moves into More
-const SLACK = 12;          // room a level needs beyond its own width to come back
+// Room a level needs beyond its own width to come back. 12 until 12/10/2026:
+// the first fit runs before the font has loaded (wider text), so on the Income
+// Statement at a 1280 window Refresh left the row and then stayed in More with
+// 7 px to spare. A level that comes back and has to leave again is not tried
+// twice at one width (`blocked`), so the margin only has to cover rounding.
+const SLACK = 4;
 const LINE = 46;           // a box taller than this has wrapped inside itself (a control is 30 px)
 const MORE_W = 38;         // the More button and its gap, before it is drawn
 const BarContext = createContext(null);
