@@ -39,7 +39,7 @@ Sealed (esign's `hr_letter` link hook -> on_completed), the letter is
 Issued: it shows in the employee's My HR > My Documents and on their People
 profile (esign files every sealed envelope with an employee onto it), and
 the filing pass (`process_filing`, every minute in life_events_loop's
-worker thread) files it into their Egnyte person folder under "HR Letters",
+worker thread) files it into their Egnyte person folder under Employment Documents,
 best-effort with backoff.
 
 Notifications are server-side and ONE per request and recipient, updated in
@@ -74,7 +74,7 @@ _HR_ACTION = {"view": "myhr", "sub": "ask-hr"}
 
 def _hr_action_for(req) -> dict:
     return {"view": "myhr", "sub": f"ask-hr:letter:{req.id}"}
-EGNYTE_SUBFOLDER = "HR Letters"
+EGNYTE_SUBFOLDER = "Employment Documents"   # one of the six (egnyte_wiring.person_subfolder)
 FILING_BACKOFF_MIN = (1, 5, 15, 60, 180, 360)
 
 LETTER_TYPES = (
@@ -962,8 +962,7 @@ def file_one(db: Session, req: HrLetterRequest) -> tuple:
         folder = egnyte_wiring.provision_person_folder(emp, db)
     except ValueError as e:
         return False, str(e)
-    target = svc.norm(f"{folder}/{EGNYTE_SUBFOLDER}")
-    svc.create_folder(target)
+    target = egnyte_wiring.person_subfolder(folder, EGNYTE_SUBFOLDER)
     blob = esign._storage_fetch(esign._DOC_BUCKET, env.final_pdf_path)
     if not blob.is_success:
         return False, "Could not read the signed letter from storage."

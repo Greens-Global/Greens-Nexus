@@ -593,9 +593,9 @@ def person_folder_point(email: str, body: PersonFolderIn,
 @router.post("/person/{email}/provision")
 def person_folder_provision(email: str, user: dict = Depends(_require_hr_edit),
                             db: Session = Depends(get_db)):
-    """Create the person's standard folder set (person folder + Contractor
-    Documents + Confidential) under the wired location. Idempotent - an
-    existing folder just gains any missing subfolders."""
+    """Create the person's standard folder set (the person folder and its six
+    subfolders, people.person-subfolders) under the wired location.
+    Idempotent - an existing folder just gains any missing subfolders."""
     _guard()
     emp = _emp_or_404(email, db)
     _assert_person_scope(emp, user, db)

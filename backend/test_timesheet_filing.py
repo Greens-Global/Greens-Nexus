@@ -259,7 +259,10 @@ class FolderAndNameTests(ReviewCase):
         self.assertEqual(made, [])
         emp = self.db.query(models.NexusEmployee).filter(models.NexusEmployee.last_name == "Test").first()
         egnyte_wiring.provision_person_folder(emp, self.db, subfolders=True)     # HR's own Create Folder
-        self.assertTrue(any(p.endswith("/Contractor Documents") for p in made))
+        # ...adds the missing ones of the six (12/09/2026), never a twin of the two there.
+        self.assertEqual(sorted(p.rsplit("/", 1)[1] for p in made),
+                         ["1. Employment Documents", "2. Paystubs & Compensation", "4. Performance Reviews",
+                          "5. Training & Certificates"])
 
     def test_the_file_name(self):
         req = self._req()

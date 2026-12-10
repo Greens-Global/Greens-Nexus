@@ -150,6 +150,7 @@ class LifeEventCase(unittest.TestCase):
                          (esign, "_send_sealed_email", esign._send_sealed_email),
                          (esign, "_storage_configured", esign._storage_configured),
                          (egnyte_wiring, "provision_person_folder", egnyte_wiring.provision_person_folder),
+                         (egnyte_wiring, "_list_children", egnyte_wiring._list_children),
                          (svc, "configured", svc.configured), (svc, "create_folder", svc.create_folder),
                          (svc, "upload_file", svc.upload_file)]
         esign.sign_otp._send_email = lambda to, code, title, sender: self.codes.__setitem__(to, code) or ""
@@ -171,7 +172,8 @@ class LifeEventCase(unittest.TestCase):
         esign._send_sealed_email = send_sealed
         esign._storage_configured = lambda: False          # local files only - never the shared buckets
         egnyte_wiring.provision_person_folder = (
-            lambda emp, db: f"/Shared/#Entities/Greens Test Co/Human Resources/Employees/{emp.first_name} {emp.last_name}")
+            lambda emp, db, **_k: f"/Shared/#Entities/Greens Test Co/Human Resources/Employees/{emp.first_name} {emp.last_name}")
+        egnyte_wiring._list_children = lambda parent: []        # an empty person folder
         svc.configured = lambda: True
         svc.create_folder = lambda path, token=None: self.folders.append(path) or {}
         svc.upload_file = upload
@@ -256,7 +258,7 @@ class HiringPacketTests(LifeEventCase):
         ev = self._ev(ev.id)
         self.assertEqual(ev.filing_status, "filed", ev.filing_error)
         path, size = self.uploads[0]
-        self.assertTrue(path.startswith("/Shared/#Entities/Greens Test Co/Human Resources/Employees/Jane Doe/Hiring Documents/"))
+        self.assertTrue(path.startswith("/Shared/#Entities/Greens Test Co/Human Resources/Employees/Jane Doe/1. Employment Documents/"))
         self.assertIn("Hiring Packet - Jane Doe (signed).pdf", path)
         self.assertGreater(size, 0)
         notes = [n.recipient for n in self.db.query(models.NexusNotification).all()]
@@ -486,7 +488,7 @@ class HiringPacketTests(LifeEventCase):
         # Oct 15 2026: the entity's HR folders are missing, so automatic filing
         # fails; HR names a folder that exists and the packet is filed there.
         real_prov, real_match = egnyte_wiring.provision_person_folder, egnyte_wiring._match_path
-        def no_parent(emp, db):
+        def no_parent(emp, db, **_k):
             raise ValueError("The parent folder for this person (/Shared/#Entities/X/Human Resources/Employees) "
                              "does not exist in Egnyte yet - create the entity's HR folders there first.")
         egnyte_wiring.provision_person_folder = no_parent
@@ -721,7 +723,7 @@ class PromotionTests(LifeEventCase):
         self.assertIn((MGR, "Promotion Signed - Erin Lee"), bells)
         # Filed in Erin's folder under Promotion Documents
         self._run_filing_now()
-        self.assertIn("/Promotion Documents/", self.uploads[0][0])
+        self.assertIn("/1. Employment Documents/", self.uploads[0][0])   # one of the six (12/09/2026)
 
     def test_a_promotion_template_with_only_the_person_is_refused(self):
         """Countersigned (Pranshu, Oct 23 2026): a one-signer promotion letter
@@ -1017,7 +1019,7 @@ class OffboardTests(LifeEventCase):
         ev = self._ev(ev.id)
         self.assertEqual((ev.status, ev.apply_status), ("completed", "applied"))
         self._run_filing_now()
-        self.assertIn("/Separation Documents/", self.uploads[0][0])
+        self.assertIn("/1. Employment Documents/", self.uploads[0][0])   # one of the six (12/09/2026)
 
     def test_future_last_day_goes_to_work_email_and_applies_the_morning_after(self):
         ev, _r = self._off("2099-01-31")
