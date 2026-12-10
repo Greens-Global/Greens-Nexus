@@ -2,7 +2,7 @@
 // (storage, parking) or a rent roll of named leases (a house, an office, a
 // tower) - and the other income that rides on it.
 import { useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Coins, Plus, Warehouse } from 'lucide-react';
 import { COMPONENT_TYPES, INCOME_BASES, LEASEUP_CURVES, component, componentType, incomeLine, leaseRow, uid, unitRow } from '../engine/defaults';
 import { EditTable, Field, Fields, MenuButton, Num, Pick, Section, Txt } from '../ui';
 import { H3, HINT, TONE, count, money, pct } from '../lib';
@@ -161,7 +161,7 @@ export default function IncomeTab({ deal, model, result, update, replace, canEdi
   const add = (type) => update((m) => { m.components.push(component({ type })); });
   return (
     <div>
-      <Section first title="What Earns Rent"
+      <Section first icon={Warehouse} title="What Earns Rent"
         hint="One block for each kind of income on the property. Storage and parking are a unit mix that fills up; everything else is a list of leases."
         actions={<MenuButton label="Add Income" Icon={Plus} items={COMPONENT_TYPES.map((t) => ({ key: t.key, label: t.label, hint: t.mode === 'units' ? 'A unit mix that fills up' : 'Named leases', onPick: () => add(t.key) }))} />}>
         {model.components.length === 0 && <div style={{ ...HINT, padding: '12px 0' }}>Nothing earns rent yet. Add self storage, RV and boat storage, a house, an office, a cell tower or any other income.</div>}
@@ -170,7 +170,7 @@ export default function IncomeTab({ deal, model, result, update, replace, canEdi
         ))}
       </Section>
 
-      <Section title="Other Income" hint="Tenant insurance, fees, truck rental, retail sales - anything that is not rent."
+      <Section icon={Coins} title="Other Income" hint="Tenant insurance, fees, truck rental, retail sales - anything that is not rent."
         actions={<LibraryMenu kind="income" model={model} dealKind={deal.kind} canEdit={canEdit} onApply={replace} toastOk={toastOk} />}>
         <EditTable rows={model.otherIncome} onChange={(rows) => update((m) => { m.otherIncome = rows; })} minWidth={720}
           columns={[

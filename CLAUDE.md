@@ -2916,6 +2916,15 @@ carry, with construction and phase planning.
   shortest hold is said as a trade against profit and no year is offered.
   Open Questions become tasks ONLY through `tasks/AddSeveralModal.jsx` (the
   import engine) - never a loop of task creates, never by themselves.
+- **Demo deals (Neil, 12/10/2026, `engine/demos.js`, `DemoSheet.jsx`).**
+  + New > Demo Deal adds a made-up example of each kind (model, market
+  study, key dates, a Downside) through the ordinary routes. A demo
+  (`uw_deals.demo`) is its ADDER'S ALONE - every deal read goes through
+  `visible_deals` / `_deal_or_404(db, id, user)`, so no list, search, chip,
+  MCP tool or route shows anyone else's - and is never tied to one of our
+  places. Remove Demo Deals moves the caller's own to the Trash. The kind
+  marks, verdict icons and stage ladder (`marks.jsx`) are the module's look -
+  icons in a line, never a tile or a pill.
 - Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
   `uw_packages`, `uw_readings`): made on dev and prod with RLS on
   (12/09/2026, ahead of the first deploy). A NEW `uw_` table still needs RLS

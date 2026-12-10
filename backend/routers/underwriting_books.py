@@ -64,7 +64,7 @@ def _property(db: Session, user: dict, d: models.UwDeal):
 
 
 def _ctx(db: Session, user: dict, deal_id: str) -> dict:
-    d = _deal_or_404(db, deal_id)
+    d = _deal_or_404(db, deal_id, user)
     start, end = books.window(maintenance_services.local_today(db))
     ctx = {"db": db, "user": user, "dealId": d.id, "entity": "", "why": "", "start": start, "end": end,
            "allowed": None}
@@ -124,7 +124,7 @@ async def deal_books(ctx: dict = Depends(_read_ctx)):
 
 
 def _file(db: Session, user: dict, deal_id: str, name: str, data: dict) -> dict:
-    _deal_or_404(db, deal_id, lock=True)              # one at a time on a deal, so a double press makes one package
+    _deal_or_404(db, deal_id, user, lock=True)              # one at a time on a deal, so a double press makes one package
     pkg = (db.query(models.UwPackage)
            .filter(models.UwPackage.deal_id == deal_id, models.UwPackage.removed_at == "",
                    models.UwPackage.name == name, models.UwPackage.sender == SENDER).first())

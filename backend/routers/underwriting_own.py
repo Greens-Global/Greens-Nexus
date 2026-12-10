@@ -112,7 +112,7 @@ def file_own_reading(facility_id: str, body: OwnReadingIn, user: dict = Depends(
     """The facility's unit mix and rents as they stand, filed on the deal as a DRAFT reading.
     Asked for twice on one day with nothing changed, it is the same reading (`again`)."""
     fac = _facility_or_404(db, user, facility_id)
-    _deal_or_404(db, body.dealId, lock=True)          # one at a time on a deal, so a double press makes one package
+    _deal_or_404(db, body.dealId, user, lock=True)          # one at a time on a deal, so a double press makes one package
     data = _reading(db, user, fac, _place(db, user, fac))
     if not data["units"]:
         raise HTTPException(400, "Operations has no units for this facility yet")

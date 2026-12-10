@@ -4327,6 +4327,8 @@ api.uwOwnReading = (facilityId, dealId) => _uwSend('POST', `/ops/own/${encodeURI
 // Twelve months from our own books (12/09/2026, routers/underwriting_books.py): Accounting grant and entity access; a draft reading.
 api.uwDealBooks = (dealId) => req(_uw(`/deals/${encodeURIComponent(dealId)}/books`));
 api.uwBooksReading = (dealId) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/books/reading`);
+// Demo deals (12/10/2026): Remove Demo Deals moves the caller's own demos to the Trash.
+api.uwTrashDemos = () => _uwSend('POST', '/demos/trash');
 // Nexus Status (Neil, 12/10/2026, routers/status.py): incidents and planned
 // windows, What's New > Status. Everyone inside reads; the `status` grant posts.
 api.status = () => req('/status');

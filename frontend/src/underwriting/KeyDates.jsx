@@ -4,6 +4,7 @@
 // next), then the rows. They are the deal's, so they save by themselves with
 // the deal's rev, a moment after the typing stops - never on the Undo trail,
 // and they move no number.
+import { CalendarDays } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DateField } from '../tasks/components';
 import { EditTable, Pick, Section, Txt } from './ui';
@@ -49,7 +50,7 @@ export default function KeyDates({ deal, canEdit, patchDeal, toastErr }) {
 
   const read = SETTLED.has(deal.status) ? [] : datesRead(rows);
   return (
-    <Section title="Key Dates" hint="The days this deal has to hit. They are kept with the deal and change no number.">
+    <Section icon={CalendarDays} title="Key Dates" hint="The days this deal has to hit. They are kept with the deal and change no number.">
       {read.length > 0 && (
         <p style={{ ...BODY, margin: '8px 0 6px' }} data-testid="uw-dates-read">
           {read.map((s, i) => <span key={i} style={s.late ? { color: TONE.bad } : undefined}>{s.text}{' '}</span>)}
