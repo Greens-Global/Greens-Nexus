@@ -42,6 +42,16 @@ jobs:
           source antenv/bin/activate
           pip install -r backend/requirements.txt
 
+      # The Nexus Map's server side (What's New > Map > Under the Hood, for IT;
+      # Neil, 12/09/2026): the names the public map never carries - server
+      # files, routes, tables - read from THIS commit and kept beside the
+      # server's code, never in the website. It also tells the server which
+      # modules an open pull request touches. A reader that fails never fails
+      # a deploy: the server ships without the file and the map says so.
+      - name: Draw the server side of the Nexus Map
+        continue-on-error: true
+        run: node frontend/scripts/nexus-map/detail.mjs backend/nexus_map_detail.json
+
       - name: Upload artifact for deployment jobs
         uses: actions/upload-artifact@v4
         with:

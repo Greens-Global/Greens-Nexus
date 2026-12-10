@@ -641,13 +641,19 @@ export function TourHost({ view }) {
     return () => window.clearTimeout(t);
   }, [view]);
   useEffect(() => {
-    const on = (e) => { if (e?.detail?.id) begin(e.detail.id); };
+    // A screen's own LOCAL tour (the Nexus Map's) comes whole in the event:
+    // nothing to fetch, nothing recorded when it ends.
+    const on = (e) => {
+      const t = e?.detail?.tour;
+      if (t?.steps?.length) { setTour(t); setI(0); return; }
+      if (e?.detail?.id) begin(e.detail.id);
+    };
     window.addEventListener(TOUR_EVENT, on);
     return () => window.removeEventListener(TOUR_EVENT, on);
   }, []);
   if (!tour) return null;
   const close = () => setTour(null);
-  const finish = () => { api.finishChangelogTour(tour.id).catch(() => {}); setTour(null); };
+  const finish = () => { if (!tour.local) api.finishChangelogTour(tour.id).catch(() => {}); setTour(null); };
   return <TourStep key={i} tour={tour} index={i} onBack={() => setI((n) => Math.max(0, n - 1))}
     onNext={() => (i + 1 >= tour.steps.length ? finish() : setI((n) => n + 1))} onClose={close} />;
 }

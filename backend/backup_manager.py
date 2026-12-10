@@ -10,8 +10,10 @@ Who the backup is, in order:
   3. otherwise the HR contact of the employee's company (People -> Companies).
 
 Nobody is their own backup, and a backup who is already the employee's manager
-adds nothing. The level gate is unchanged: a backup still needs the manager
-tier (or an HR grant) to open the team screens, exactly like a manager does.
+adds nothing. People (Pranshu, 12/09/2026): a backup with no People access of
+their own holds the manager's People level over the people they back up
+(auth.stand_in) - until then a backup needed the Manager tier and the People
+grant themselves, and one without them saw no People at all.
 """
 from sqlalchemy.orm import Session
 

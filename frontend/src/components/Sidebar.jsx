@@ -8,7 +8,7 @@ import {
   LayoutDashboard, ShoppingCart, CheckSquare,
   Monitor, Wifi, Home, LayoutGrid, FileText,
   ClipboardCheck, Calculator,
-  FileSpreadsheet, Landmark, BarChart3,
+  FileSpreadsheet, Landmark, BarChart3, ChartNoAxesCombined,
   Users, LogIn, PenTool, Files, Megaphone, Handshake,
   Settings, ChevronLeft, Pin,
   HelpCircle, Store, Calendar, Package, Contact, HandCoins, Warehouse, ListChecks, Scale, TrendingUp,
@@ -192,6 +192,16 @@ export const NAV = [
       { subview: "investor-reports",       label: "Capital Accounts", icon: FileSpreadsheet },
       { subview: "investor-documents",     label: "Documents",        icon: Files },
       { subview: "investor-updates",       label: "Updates",          icon: Megaphone },
+    ],
+  },
+  {
+    // Underwriting (Neil, 12/08/2026): deal analysis and phase planning. An
+    // open deal's own tabs take the header; these three are the module's.
+    view: "underwriting", code: "UW", label: "Underwriting", icon: ChartNoAxesCombined, minRole: 'supervisor',
+    sub: [
+      { subview: "uw-deals",   label: "Deals",   icon: Briefcase },
+      { subview: "uw-compare", label: "Compare", icon: BarChart3 },
+      { subview: "uw-library", label: "Library", icon: Files },
     ],
   },
   {

@@ -19,6 +19,51 @@ export const when = (iso) => (iso ? formatDateTime(/[zZ]|[+-]\d\d:\d\d$/.test(is
 
 export const first = (name) => String(name || '').split(' ')[0] || name || '';
 
+// "09:20" as the server keeps it -> "9:20 AM" (12-hour everywhere a person reads a time).
+export const clock = (hhmm) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+  if (!m) return '';
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+};
+
+// Where a case stands, as the stages it passes through - drawn as the ladder on
+// the case sheet. Display only: the server's `status` is the fact, this just
+// names the path. HR Review shows only on a case that went to HR first.
+export function stagesOf(c) {
+  const s = c.status;
+  if (s === 'voided' || s === 'draft') return [];
+  const viaHr = ['submitted', 'hold'].includes(s) || (c.trail || []).some((t) => ['sent_to_hr', 'hold'].includes(t.action));
+  const noNotice = s === 'closed' && !c.notice;
+  const names = ['Reported', ...(viaHr ? ['HR Review'] : []), ...(noNotice ? [] : ['Notice Ready', 'Delivered',
+    s === 'refused' || c.notice?.refused ? 'Refused to Sign' : 'Signed', ...(c.notice?.followUpDate || s !== 'closed' ? ['Follow-Up'] : [])]), 'Closed'];
+  const at = { submitted: 'HR Review', hold: 'HR Review', decided: 'Notice Ready', issued: 'Delivered',
+    acknowledged: 'Follow-Up', refused: 'Follow-Up', closed: '' }[s];
+  const now = at === 'Follow-Up' && !names.includes('Follow-Up') ? 'Closed' : at;
+  const i = s === 'closed' ? names.length : Math.max(0, names.indexOf(now));
+  return names.map((name, k) => ({ name, state: k < i ? 'done' : k === i ? (name === 'Refused to Sign' ? 'stop' : 'now') : 'todo' }));
+}
+
+// Which section of the New Incident sheet a problem's field sits in.
+export const SECTION_OF = {
+  employee: 'who', incidentDate: 'who', discoveredDate: 'who',
+  item: 'what', facts: 'facts', evidence: 'facts',
+  employeeAsked: 'side', discussedDate: 'side', screenAnswer: 'side',
+  level: 'action', levelReason: 'action', expectations: 'action', followUpDate: 'action',
+};
+export const sectionOf = (field) => (String(field).startsWith('details:') ? 'what' : SECTION_OF[field] || '');
+
+/** A 422 from Continue: { field: message } for the fields the sheet knows,
+ * and the rest (a problem with no field of its own) as plain lines. */
+export function fieldProblemsOf(e) {
+  const rows = e?.detail && typeof e.detail === 'object' && Array.isArray(e.detail.fields) ? e.detail.fields : null;
+  if (!rows) return { fields: {}, other: problemsOf(e) };
+  const fields = {};
+  const other = [];
+  rows.forEach((r) => { if (r.field && sectionOf(r.field) && !fields[r.field]) fields[r.field] = r.message; else other.push(r.message); });
+  return { fields, other };
+}
+
 // The queues the list offers, in order. `drafts` and `closed` stand apart.
 export const QUEUES = [
   { key: 'open', label: 'All Open' },

@@ -141,6 +141,7 @@ describe('Header Quick Actions menu', () => {
     await step('New');
     expect(rows()).toContain('Sheet');
     expect(rows()).not.toContain('Daily Log');
+    expect(rows()).not.toContain('Deal');        // an Underwriting deal is for an Editor of Underwriting (12/09/2026)
     await step('Back to Quick Actions');
     await step('Request');
     expect(rows()).not.toContain('Report a Problem');
@@ -156,7 +157,7 @@ describe('Header Quick Actions menu', () => {
     header();
     await open();
     await step('New');
-    expect(rows().slice(-2)).toEqual(['Sheet', 'Daily Log']);
+    expect(rows().slice(-3)).toEqual(['Sheet', 'Daily Log', 'Deal']);
     await step('Back to Quick Actions');
     await step('Request');
     expect(rows()).toContain('Report a Problem');

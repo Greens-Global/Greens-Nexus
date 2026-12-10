@@ -1,7 +1,8 @@
 // The whole place on a property's page (One Place, Neil, 12/05/2026, merge 2).
 // What the property is connected to, said once under its name, and one quiet
 // block per module on the Overview's rail: Operations, On Site Today, the
-// tasks filed at the place and Marketing. Words and hairlines only (Neil,
+// tasks filed at the place, Marketing and the Underwriting deals about it.
+// Words and hairlines only (Neil,
 // 11/17/2026): no tiles, no pills, a state as plain colored text in its own
 // line. The server sends null for a section this person may not see
 // (backend/place_view.py) and the page draws nothing for it. Every line opens
@@ -137,6 +138,23 @@ export function MarketingLines({ marketing }) {
           Google Ads: <span style={adsOver(marketing.ads) ? red : undefined}>{adsWords(marketing.ads)}</span>
         </p>
       )}
+    </div>
+  );
+}
+
+/** The Underwriting deals about this place: a name, its kind and its stage - never a figure. */
+export function UnderwritingLines({ underwriting }) {
+  const deals = underwriting?.deals || [];
+  if (!deals.length) return null;
+  return (
+    <div aria-label="Deals About This Place">
+      {deals.map((d) => (
+        <button key={d.id} type="button" onClick={() => go('underwriting', `d:${d.id}`)}
+          style={{ display: 'block', width: '100%', textAlign: 'left', padding: '5px 0', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
+          <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'hsl(var(--color-green))' }}>{d.name}</span>
+          <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>{[d.kind, d.stage].filter(Boolean).join(' - ')}</span>
+        </button>
+      ))}
     </div>
   );
 }

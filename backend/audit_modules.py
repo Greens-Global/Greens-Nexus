@@ -40,6 +40,7 @@ MODULES: list[tuple[str, str]] = [
     ("system", "System"),
     ("other", "Other"),
     ("workflows", "Workflows"),   # Oct 28 2026 - appended, never reordered
+    ("underwriting", "Underwriting"),   # 12/08/2026 - appended
 ]
 MODULE_LABELS = dict(MODULES)
 MODULE_KEYS = [k for k, _ in MODULES]
@@ -95,6 +96,7 @@ _RESOURCES: dict[str, str] = {
     "credentials": "vault", "vault": "vault", "credvault": "vault",
     # Investors
     "investor-relations": "investors",
+    "underwriting": "underwriting",
     # Purchasing
     "purchase-requests": "purchasing", "purchases": "purchasing",
     # Settings & Admin
@@ -165,7 +167,7 @@ _TABLE_PREFIXES: list[tuple[str, str]] = [
     ("hr_sign_", "documents"), ("hr_document", "people"), ("hr_", "people"),
     ("time_", "time"), ("shift_", "time"), ("shifts", "time"),
     ("task_ticket", "tickets"), ("ticket_", "tickets"), ("task_", "tasks"), ("qa_", "tasks"),
-    ("kb_", "knowledge"), ("pfs_", "pfs"), ("vault_", "vault"), ("ir_", "investors"),
+    ("kb_", "knowledge"), ("pfs_", "pfs"), ("vault_", "vault"), ("ir_", "investors"), ("uw_", "underwriting"),
     ("accounting_", "accounting"), ("marketing_", "marketing"), ("review_bonus_", "marketing"), ("ops_", "operations"),
     ("cubby_", "operations"), ("weather_", "operations"), ("construction_", "operations"),
     ("third_party_", "assets"), ("changelog_", "settings"), ("egnyte_", "documents"),

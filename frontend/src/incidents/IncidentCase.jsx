@@ -11,10 +11,15 @@
 //     then record Signed or Refused to Sign (a witness for a refusal) and,
 //     if wanted, attach a scan.
 // A notice out in Nexus Sign can be printed instead at any time.
+//
+// 12/09/2026 rework (looks only): the sheet opens on the PERSON, what
+// happened and a ladder of the stages the case passes through; short facts
+// sit side by side instead of one long label column; sections are divided by
+// a hairline. Every action and rule is as it was.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Download, ExternalLink, Paperclip, PenLine, Printer, Send } from 'lucide-react';
+import { Download, ExternalLink, Paperclip, PenLine, Printer, Send } from 'lucide-react';
 import { api } from '../api';
-import { Modal, DateField } from '../tasks/components';
+import { Avatar, Modal, DateField } from '../tasks/components';
 import { SkeletonBlocks } from '../components/AsyncState';
 import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
@@ -22,33 +27,24 @@ import { printPdf } from '../lib/printPdf';
 import { openPersonProfile } from '../lib/personNav';
 import { uploadToSupabase } from '../investor/lib/upload';
 import { filesFromPaste } from '../tasks/lib';
-import { FS } from '../lib/typeScale';
-import { BODY, ERR, H2, HAIR, HINT, LABEL, TONE, day, first, problemsOf, when } from './lib';
+import { BODY, ERR, HAIR, HINT, LABEL, TONE, clock, day, first, problemsOf, stagesOf, when } from './lib';
+import { Facts, Ladder, Seg, Warn } from './parts';
 
 const LINK = { marginTop: 0, color: 'var(--wk-brand-ink)' };
-const ROW = { display: 'flex', gap: 12, alignItems: 'baseline', padding: '6px 0', ...HAIR };
 const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 const todayIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-function Line({ label, children }) {
+// A longer piece of writing under its own quiet label (the facts, a reason, a note).
+function Prose({ label, children }) {
   if (children == null || children === '' || children === false) return null;
   return (
-    <div style={ROW}>
-      <span style={{ ...HINT, width: 150, flexShrink: 0 }}>{label}</span>
-      <span style={{ ...BODY, flex: 1, minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{children}</span>
-    </div>
-  );
-}
-
-function Warn({ children }) {
-  return (
-    <div style={{ display: 'flex', gap: 8, ...BODY, margin: '8px 0' }}>
-      <AlertTriangle size={15} aria-hidden="true" style={{ color: '#ca8a04', flexShrink: 0, marginTop: 2 }} />
-      <span>{children}</span>
-    </div>
+    <>
+      <span className="nx-inc-prose-label">{label}</span>
+      <p className="nx-inc-prose">{children}</p>
+    </>
   );
 }
 
@@ -85,9 +81,9 @@ function HrReview({ c, catalog, act, busy }) {
   const canReview = c.can.review;
 
   return (
-    <section aria-label="HR Review">
-      <h3 style={H2}>HR Review</h3>
-      <div style={{ ...HINT, marginBottom: 6 }}>Only HR sees this section. None of it is printed on the notice.</div>
+    <section aria-label="HR Review" className="nx-inc-sec">
+      <h3>HR Review</h3>
+      <div className="nx-inc-sub">Only HR sees this section. None of it is printed on the notice.</div>
       {!!hr.holdReasons.length && (
         <>
           <span style={LABEL}>Why it came to HR first</span>
@@ -97,16 +93,16 @@ function HrReview({ c, catalog, act, busy }) {
 
       <span style={{ ...LABEL, marginTop: 12 }}>Protected-reason check</span>
       <div style={{ ...HINT, marginBottom: 6 }}>Mark anything that applies to this incident. If one does, it cannot count against the employee.</div>
-      <div role="group" aria-label="Protected reasons">
+      <div role="group" aria-label="Protected reasons" className="nx-inc-checks">
         {catalog.protected.map((p) => (
-          <label key={p.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '5px 0', ...HAIR, ...BODY }}>
-            <input type="checkbox" checked={protectedOn.includes(p.key)} disabled={!canReview || busy} onChange={() => toggle(p.key)} style={{ marginTop: 3 }} />
+          <label key={p.key}>
+            <input type="checkbox" checked={protectedOn.includes(p.key)} disabled={!canReview || busy} onChange={() => toggle(p.key)} />
             <span>{p.label}</span>
           </label>
         ))}
-        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '7px 0', ...HAIR, ...BODY, fontWeight: 600 }}>
+        <label style={{ fontWeight: 700 }}>
           <input type="checkbox" checked={!!rv.noneConfirmed} disabled={!canReview || busy || protectedOn.length > 0}
-            onChange={(e) => act('review', () => api.incidentReview(c.id, { noneConfirmed: e.target.checked }))} style={{ marginTop: 3 }} />
+            onChange={(e) => act('review', () => api.incidentReview(c.id, { noneConfirmed: e.target.checked }))} />
           <span>None of These</span>
         </label>
       </div>
@@ -114,14 +110,8 @@ function HrReview({ c, catalog, act, busy }) {
       {hr.sickCase && (
         <div style={{ marginTop: 12 }}>
           <span style={LABEL}>Did the call-ins go beyond the protected paid sick balance, or come with no notice at all?</span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {['yes', 'no'].map((v) => (
-              <button key={v} type="button" disabled={!canReview || busy} className={rv.sickBeyond === v ? 'primary-btn' : 'secondary-btn'}
-                style={{ padding: '5px 14px' }} onClick={() => act('review', () => api.incidentReview(c.id, { sickBeyond: v }))}>
-                {v === 'yes' ? 'Yes' : 'No'}
-              </button>
-            ))}
-          </div>
+          <Seg name="Beyond the protected sick balance" value={rv.sickBeyond || ''} disabled={!canReview || busy}
+            onChange={(v) => act('review', () => api.incidentReview(c.id, { sickBeyond: v }))} />
           <div style={{ ...HINT, marginTop: 4 }}>Sick time within the balance can never count as an occurrence.</div>
         </div>
       )}
@@ -140,13 +130,16 @@ function HrReview({ c, catalog, act, busy }) {
       )}
 
       <span style={{ ...LABEL, marginTop: 16 }}>Earlier incidents in this category (12 months)</span>
-      {hr.priors.length ? hr.priors.map((p) => (
-        <div key={p.id} style={ROW}>
-          <span style={{ ...BODY, width: 96 }}>{day(p.date)}</span>
-          <span style={{ ...BODY, flex: 1 }}>{p.item}{p.levelLabel ? ` - ${p.levelLabel}` : ''}</span>
-          <span style={HINT}>{p.caseNo} - {p.state}</span>
+      {hr.priors.length ? (
+        <div className="nx-inc-list">
+          {hr.priors.map((p) => (
+            <div key={p.id} className="nx-inc-trail">
+              <span>{p.item}{p.levelLabel ? ` - ${p.levelLabel}` : ''} <span style={{ color: 'var(--muted)' }}>- {p.caseNo}, {p.state}</span></span>
+              <time>{day(p.date)}</time>
+            </div>
+          ))}
         </div>
-      )) : <div style={HINT}>None.</div>}
+      ) : <div style={HINT}>None.</div>}
 
       {canReview && (
         <>
@@ -160,11 +153,13 @@ function HrReview({ c, catalog, act, busy }) {
             Nexus suggests <strong>{levelLabel(hr.suggested)}</strong>
             {hr.priors.some((p) => p.level) ? ', the next step after the earlier notices.' : hr.priors.length >= 2 ? ', because this happened before.' : ', the first step.'}
           </div>
-          <div role="radiogroup" aria-label="Decision" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', columnGap: 16 }}>
+          <div role="radiogroup" aria-label="Decision" className="nx-inc-levels">
             {[...catalog.levels, ...catalog.closeDecisions].map((l) => (
-              <label key={l.key} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '5px 0', ...BODY }}>
+              <label key={l.key} className={decision === l.key ? 'is-on' : ''}>
                 <input type="radio" name={`decision-${c.id}`} checked={decision === l.key} onChange={() => setDecision(l.key)} />
-                <span>{l.label}{l.key === hr.suggested ? ' (suggested)' : ''}{l.needsApproval ? ' - needs approval' : ''}</span>
+                <span>{l.label}</span>
+                {l.key === hr.suggested && <span className="is-suggested">Suggested</span>}
+                {l.needsApproval && <span className="is-note">Needs approval</span>}
               </label>
             ))}
           </div>
@@ -207,12 +202,11 @@ function HrReview({ c, catalog, act, busy }) {
       )}
       {!canReview && rv.decision && (
         <>
-          <Line label="Decision">{levelLabel(rv.decision)}{rv.decidedBy ? ` - ${rv.decidedBy}, ${when(rv.decidedAt)}` : ''}</Line>
-          <Line label="Nexus suggested">{rv.suggested ? levelLabel(rv.suggested) : ''}</Line>
-          <Line label="Why different">{rv.overrideReason}</Line>
-          <Line label="HR's reasoning">{rv.rationale}</Line>
-          <Line label="Approved by">{rv.approvedBy}</Line>
-          <Line label="HR notes">{rv.notes}</Line>
+          <Facts rows={[['Decision', `${levelLabel(rv.decision)}${rv.decidedBy ? ` - ${rv.decidedBy}, ${when(rv.decidedAt)}` : ''}`],
+            ['Nexus suggested', rv.suggested ? levelLabel(rv.suggested) : ''], ['Approved by', rv.approvedBy]]} />
+          <Prose label="Why different">{rv.overrideReason}</Prose>
+          <Prose label="HR's reasoning">{rv.rationale}</Prose>
+          <Prose label="HR notes">{rv.notes}</Prose>
         </>
       )}
     </section>
@@ -273,8 +267,8 @@ function NoticeSection({ c, act, busy, toastErr }) {
   );
 
   return (
-    <section aria-label="Notice">
-      <h3 style={H2}>Notice - {n.levelLabel}</h3>
+    <section aria-label="Notice" className="nx-inc-sec">
+      <h3>Notice - {n.levelLabel}</h3>
       {c.can.editNotice ? (
         <>
           <div style={{ ...HINT, marginBottom: 8 }}>What {name} receives. Keep it to dated facts and clear expectations - none of HR's review is printed.</div>
@@ -313,11 +307,12 @@ function NoticeSection({ c, act, busy, toastErr }) {
         </>
       ) : (
         <>
-          <Line label="What happened">{n.summary}</Line>
-          <Line label="What is expected">{n.expectations}</Line>
-          <Line label="Suspension">{n.suspensionFrom ? `${day(n.suspensionFrom)} through ${day(n.suspensionTo)}` : ''}</Line>
-          <Line label="Follow-up review">{day(n.followUpDate)}</Line>
-          <Line label="Delivered by">{n.issuerName}</Line>
+          <Prose label="What happened">{n.summary}</Prose>
+          <Prose label="What is expected">{n.expectations}</Prose>
+          <div style={{ marginTop: 14 }}>
+            <Facts rows={[['Suspension', n.suspensionFrom ? `${day(n.suspensionFrom)} through ${day(n.suspensionTo)}` : ''],
+              ['Follow-up review', day(n.followUpDate)], ['Delivered by', n.issuerName]]} />
+          </div>
           {!c.can.issue && c.status === 'decided' && <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>{printButtons}</div>}
         </>
       )}
@@ -401,11 +396,11 @@ function NoticeSection({ c, act, busy, toastErr }) {
 
       {['acknowledged', 'refused', 'closed'].includes(c.status) && n.delivery && (
         <div style={{ marginTop: 12 }}>
-          <Line label="Delivered">{n.delivery === 'sign' ? `Nexus Sign, meeting ${day(n.meetingDate)}` : `On paper, meeting ${day(n.meetingDate)}`}</Line>
-          <Line label="Signed">{n.acknowledgedAt ? day(n.acknowledgedAt) : ''}</Line>
-          <Line label="Refused to sign">{n.refused ? `${day(n.refusedOn)} - witness: ${n.witness}` : ''}</Line>
-          <Line label="Employee comments">{n.statement}</Line>
-          <Line label="Follow-up">{n.followUpResult ? `${n.followUpResult === 'met' ? 'Met' : 'Not met'}${n.followUpNote ? ` - ${n.followUpNote}` : ''}` : ''}</Line>
+          <Facts rows={[['Delivered', n.delivery === 'sign' ? `Nexus Sign, meeting ${day(n.meetingDate)}` : `On paper, meeting ${day(n.meetingDate)}`],
+            ['Signed', n.acknowledgedAt ? day(n.acknowledgedAt) : ''],
+            ['Refused to sign', n.refused ? `${day(n.refusedOn)} - witness: ${n.witness}` : ''],
+            ['Follow-up', n.followUpResult ? `${n.followUpResult === 'met' ? 'Met' : 'Not met'}${n.followUpNote ? ` - ${n.followUpNote}` : ''}` : '']]} />
+          <Prose label="Employee comments">{n.statement}</Prose>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
             {n.delivery === 'sign' && n.signState === 'signed' && <Btn icon={ExternalLink} onClick={signed}>Open the Signed Copy</Btn>}
             {n.signedCopyUrl && <Btn icon={ExternalLink} onClick={() => window.open(n.signedCopyUrl, '_blank', 'noopener')}>Open the Scan{n.signedCopyName ? ` (${n.signedCopyName})` : ''}</Btn>}
@@ -506,90 +501,107 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
     <Modal title={c ? `${c.caseNo} - ${c.employee.name}` : 'Incident'} onClose={onClose} footer={footer}>
       {err ? <div style={ERR}>{err}</div> : !c || !catalog ? <SkeletonBlocks count={5} height={52} /> : (
         <div className="nx-cascade">
-          <div style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: FS.section, fontWeight: 700, color: 'var(--ink)' }}>{c.itemLabel || 'Incident'}</span>
-            <span style={{ fontSize: FS.body, fontWeight: 600, color: TONE[c.state.tone] }}>{c.state.text}</span>
+          <div className="nx-inc-person">
+            <Avatar email={c.employee.email} name={c.employee.name} size={46} card={false} />
+            <div style={{ minWidth: 0 }}>
+              <button type="button" className="nx-inc-person-name" title="Open their profile" onClick={() => openPersonProfile(c.employee.email)}>{c.employee.name}</button>
+              <div className="nx-inc-sub">
+                {[c.employee.jobTitle, c.employee.site, c.employee.managerName && `Reports to ${c.employee.managerName}`,
+                  c.jurisdiction ? `Works in ${c.jurisdiction}` : 'Work state unknown'].filter(Boolean).join(' - ')}
+              </div>
+            </div>
           </div>
-          <div style={{ ...HINT, marginTop: 2 }}>
-            {[c.categoryLabel, day(c.incidentDate) + (c.incidentTime ? ` at ${c.incidentTime}` : ''), `Reported by ${c.reportedByName}`,
-              c.submittedAt && `sent ${when(c.submittedAt)}`, c.jurisdiction ? `Works in ${c.jurisdiction}` : 'Work state unknown'].filter(Boolean).join(' - ')}
+          <div className="nx-inc-what">
+            <span className="nx-inc-what-title">{c.itemLabel || 'Incident'}</span>
+            <span className="nx-inc-what-state" style={{ color: TONE[c.state.tone] }}>{c.state.text}</span>
           </div>
+          <div className="nx-inc-sub" style={{ marginTop: 2 }}>
+            {[c.categoryLabel, day(c.incidentDate) + (c.incidentTime ? ` at ${clock(c.incidentTime) || c.incidentTime}` : ''), `Reported by ${c.reportedByName}`,
+              c.submittedAt && `sent ${when(c.submittedAt)}`].filter(Boolean).join(' - ')}
+          </div>
+          <Ladder stages={stagesOf(c)} />
           {c.holdMessage && <Warn>{c.holdMessage}</Warn>}
-          {noticeFirst && <NoticeSection key={`${c.status}-${c.notice.delivery}-${c.notice.signState}`} c={c} act={act} busy={!!busy} toastErr={toastErr} />}
           {c.linkedFromId && (
             <div style={{ ...HINT, marginTop: 6 }}>
               Started from a follow-up that was not met. <button type="button" className="link-btn" style={LINK} onClick={() => onOpenCase?.(c.linkedFromId)}>Open the earlier case</button>
             </div>
           )}
+          {noticeFirst && <NoticeSection key={`${c.status}-${c.notice.delivery}-${c.notice.signState}`} c={c} act={act} busy={!!busy} toastErr={toastErr} />}
 
-          <h3 style={H2}>Employee</h3>
-          <Line label="Name">
-            <button type="button" className="link-btn" style={{ ...LINK, fontSize: FS.body }} onClick={() => openPersonProfile(c.employee.email)}>{c.employee.name}</button>
-          </Line>
-          <Line label="Job title">{c.employee.jobTitle}</Line>
-          <Line label="Work site">{c.employee.site}</Line>
-          <Line label="Manager">{c.employee.managerName}</Line>
-
-          <h3 style={H2}>What Happened</h3>
-          {c.items.map((it) => (
-            <div key={it.code} style={{ ...ROW, display: 'block' }}>
-              <div style={{ ...BODY, fontWeight: 600 }}>{it.label}{it.primary ? '' : ' (related)'}</div>
-              {!!it.detailWords.length && <div style={HINT}>{it.detailWords.map((d) => `${d.label}: ${d.value}`).join(' - ')}</div>}
+          <section className="nx-inc-sec" aria-label="What happened">
+            <h3>What Happened</h3>
+            <div className="nx-inc-list">
+              {c.items.map((it) => (
+                <div key={it.code}>
+                  <div style={{ ...BODY, fontWeight: 600 }}>{it.label}{it.primary ? '' : ' (related)'}</div>
+                  {!!it.detailWords.length && <div style={HINT}>{it.detailWords.map((d) => `${d.label.replace(/\?$/, '')}: ${d.value}`).join(' - ')}</div>}
+                </div>
+              ))}
             </div>
-          ))}
-          <Line label="Facts">{c.facts}</Line>
-          <Line label="Discovered">{c.discoveredDate && c.discoveredDate !== c.incidentDate ? day(c.discoveredDate) : ''}</Line>
-          {!!c.guidance.length && (
-            <ol style={{ ...BODY, margin: '8px 0 0', paddingLeft: 20 }}>{c.guidance.map((g) => <li key={g}>{g}</li>)}</ol>
-          )}
+            <Prose label="The facts">{c.facts}</Prose>
+            {c.discoveredDate && c.discoveredDate !== c.incidentDate && <div style={{ marginTop: 14 }}><Facts rows={[['Discovered', day(c.discoveredDate)]]} /></div>}
+            {!!c.guidance.length && (
+              <>
+                <span className="nx-inc-prose-label">How to handle it</span>
+                <ol style={{ ...BODY, margin: '2px 0 0', paddingLeft: 20, maxWidth: '82ch' }}>{c.guidance.map((g) => <li key={g} style={{ marginBottom: 3 }}>{g}</li>)}</ol>
+              </>
+            )}
+          </section>
 
-          <h3 style={H2}>The Employee's Side</h3>
-          {c.employeeAsked ? (
-            <>
-              <Line label="Asked on">{day(c.discussedDate)}</Line>
-              <Line label="Their reason">{c.employeeReason || 'No reason given.'}</Line>
-              <Line label="Mentioned a protected reason">{c.screenAnswer === 'yes' ? `Yes${c.screenNote ? ` - ${c.screenNote}` : ''}` : 'No'}</Line>
-            </>
-          ) : <div style={HINT}>Not asked yet.</div>}
+          <section className="nx-inc-sec" aria-label="The employee's side">
+            <h3>The Employee&apos;s Side</h3>
+            {c.employeeAsked ? (
+              <>
+                <Facts rows={[['Asked on', day(c.discussedDate)],
+                  ['Mentioned a protected reason', c.screenAnswer === 'yes' ? `Yes${c.screenNote ? ` - ${c.screenNote}` : ''}` : 'No']]} />
+                <Prose label="Their reason">{c.employeeReason || 'No reason given.'}</Prose>
+              </>
+            ) : <div style={HINT}>Not asked yet.</div>}
+          </section>
 
-          <h3 style={H2}>Evidence</h3>
-          {c.evidence.length ? c.evidence.map((e) => (
-            <div key={e.id} style={ROW}>
-              <span style={{ ...BODY, fontWeight: 600, width: 150, flexShrink: 0 }}>{e.kindLabel}</span>
-              <span style={{ ...BODY, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                {[e.note, e.reference && `Ref ${e.reference}`, e.witness && `Witness: ${e.witness}`].filter(Boolean).join(' - ')}
-                {e.fileUrl && <> {' '}<a href={e.fileUrl} target="_blank" rel="noopener noreferrer">{e.fileName || 'Open the file'}</a></>}
-              </span>
-              <span style={HINT}>{e.addedBy}</span>
-            </div>
-          )) : <div style={HINT}>None.</div>}
-          {c.can.addEvidence && c.status !== 'draft' && <AddEvidence c={c} catalog={catalog} act={act} busy={!!busy} />}
+          <section className="nx-inc-sec" aria-label="Evidence">
+            <h3>Evidence</h3>
+            {c.evidence.length ? (
+              <div className="nx-inc-list">
+                {c.evidence.map((e) => (
+                  <div key={e.id} className="nx-inc-trail">
+                    <span>
+                      <strong style={{ fontWeight: 600 }}>{e.kindLabel}</strong>
+                      {[e.note, e.reference && `Ref ${e.reference}`, e.witness && `Witness: ${e.witness}`].filter(Boolean).map((x) => ` - ${x}`).join('')}
+                      {e.fileUrl && <> {' '}<a href={e.fileUrl} target="_blank" rel="noopener noreferrer">{e.fileName || 'Open the file'}</a></>}
+                    </span>
+                    <time>{e.addedBy}</time>
+                  </div>
+                ))}
+              </div>
+            ) : <div style={HINT}>None.</div>}
+            {c.can.addEvidence && c.status !== 'draft' && <AddEvidence c={c} catalog={catalog} act={act} busy={!!busy} />}
+          </section>
 
           {c.time && (
-            <>
-              <h3 style={H2}>Time Clock on {day(c.time.date)}</h3>
-              <Line label="Scheduled">{c.time.schedule.length ? c.time.schedule.map((s) => `${s.start}${s.end ? ` to ${s.end}` : ''}`).join(', ') : 'No shift scheduled'}</Line>
-              {c.time.punches.length ? c.time.punches.map((p, i) => (
-                <Line key={i} label={p.kind}>{p.at}{p.site ? ` - ${p.site}` : ''}{p.edited ? ' - edited' : ''}</Line>
-              )) : <Line label="Punches">None that day</Line>}
-            </>
+            <section className="nx-inc-sec" aria-label="Time clock">
+              <h3>Time Clock on {day(c.time.date)}</h3>
+              <Facts rows={[['Scheduled', c.time.schedule.length ? c.time.schedule.map((s) => `${s.start}${s.end ? ` to ${s.end}` : ''}`).join(', ') : 'No shift scheduled'],
+                ...(c.time.punches.length ? c.time.punches.map((p, i) => [`${p.kind}${c.time.punches.filter((x) => x.kind === p.kind).length > 1 ? ` ${c.time.punches.slice(0, i + 1).filter((x) => x.kind === p.kind).length}` : ''}`,
+                  `${p.at}${p.site ? ` - ${p.site}` : ''}${p.edited ? ' - edited' : ''}`]) : [['Punches', 'None that day']])]} />
+            </section>
           )}
 
           {!!c.payNotes.length && (
-            <>
-              <h3 style={H2}>Pay</h3>
-              <div style={{ ...HINT, marginBottom: 4 }}>Pay is never part of discipline. The Time Sheet prices everything below.</div>
-              {c.payNotes.map((p) => <div key={p} style={{ ...ROW, ...BODY, display: 'block' }}>{p}</div>)}
-            </>
+            <section className="nx-inc-sec" aria-label="Pay">
+              <h3>Pay</h3>
+              <div className="nx-inc-sub">Pay is never part of discipline. The Time Sheet prices everything below.</div>
+              <div className="nx-inc-list">{c.payNotes.map((p) => <div key={p} style={BODY}>{p}</div>)}</div>
+            </section>
           )}
 
           {c.hr && c.can.review && <HrReview key={`${c.status}-${c.hr.review.decidedAt}`} c={c} catalog={catalog} act={act} busy={!!busy} />}
           {c.hr && !c.can.review && <HrNotes c={c} act={act} busy={!!busy} />}
 
           {c.can.approve && (
-            <section aria-label="Approval">
-              <h3 style={H2}>Approval</h3>
-              <div style={{ ...BODY, marginBottom: 8 }}>HR chose {c.decision?.label} for {c.employee.name}. A suspension or a termination needs a Super Administrator's approval.</div>
+            <section aria-label="Approval" className="nx-inc-sec">
+              <h3>Approval</h3>
+              <p className="nx-inc-prose" style={{ marginBottom: 10 }}>HR chose {c.decision?.label} for {c.employee.name}. A suspension or a termination needs a Super Administrator&apos;s approval.</p>
               <div style={{ display: 'flex', gap: 8 }}>
                 <Btn primary disabled={!!busy} onClick={() => act('approve', () => api.incidentApprove(c.id, true), 'Approved.')}>Approve</Btn>
                 <Btn disabled={!!busy} onClick={async () => {
@@ -601,26 +613,32 @@ export default function IncidentCase({ id, onClose, onChanged, onEdit, onOpenCas
           )}
 
           {c.decision && !c.hr && (
-            <>
-              <h3 style={H2}>HR's Decision</h3>
-              <Line label="Decision">{c.decision.label}{c.decision.approvalNeeded && !c.decision.approved ? ' - waiting on approval' : ''}</Line>
-            </>
+            <section className="nx-inc-sec" aria-label="HR's decision">
+              <h3>HR&apos;s Decision</h3>
+              <Facts rows={[['Decision', `${c.decision.label}${c.decision.approvalNeeded && !c.decision.approved ? ' - waiting on approval' : ''}`]]} />
+            </section>
           )}
 
           {c.notice && !noticeFirst && <NoticeSection key={`${c.status}-${c.notice.delivery}-${c.notice.signState}`} c={c} act={act} busy={!!busy} toastErr={toastErr} />}
 
-          {c.outcomeNote && c.status === 'closed' && <><h3 style={H2}>Outcome</h3><Line label={c.state.text}>{c.outcomeNote}</Line></>}
+          {c.outcomeNote && c.status === 'closed' && (
+            <section className="nx-inc-sec" aria-label="Outcome"><h3>Outcome</h3><Prose label={c.state.text}>{c.outcomeNote}</Prose></section>
+          )}
 
-          <h3 style={H2}>History</h3>
-          {c.trail.map((t, i) => (
-            <div key={i} style={ROW}>
-              <span style={{ ...HINT, width: 150, flexShrink: 0 }}>{when(t.at)}</span>
-              <span style={{ ...BODY, flex: 1, minWidth: 0 }}>
-                <strong style={{ fontWeight: 600 }}>{t.byName}</strong> {TRAIL[t.action] || t.action.replace(/_/g, ' ')}
-                {t.note ? <span style={{ color: 'var(--muted)' }}> - {t.note}</span> : null}
-              </span>
+          <section className="nx-inc-sec" aria-label="History">
+            <h3>History</h3>
+            <div className="nx-inc-list">
+              {c.trail.map((t, i) => (
+                <div key={i} className="nx-inc-trail">
+                  <span>
+                    <strong style={{ fontWeight: 600 }}>{t.byName}</strong> {TRAIL[t.action] || t.action.replace(/_/g, ' ')}
+                    {t.note ? <span style={{ color: 'var(--muted)' }}> - {t.note}</span> : null}
+                  </span>
+                  <time>{when(t.at)}</time>
+                </div>
+              ))}
             </div>
-          ))}
+          </section>
         </div>
       )}
     </Modal>
@@ -664,9 +682,9 @@ function HrNotes({ c, act, busy }) {
   const [notes, setNotes] = useState(c.hr.review.notes || '');
   const saved = c.hr.review.notes || '';
   return (
-    <section aria-label="HR notes">
-      <h3 style={H2}>HR Notes</h3>
-      <div style={{ ...HINT, marginBottom: 6 }}>HR's copy. Only HR sees these notes; they are never on the notice.</div>
+    <section aria-label="HR notes" className="nx-inc-sec">
+      <h3>HR Notes</h3>
+      <div className="nx-inc-sub">HR&apos;s copy. Only HR sees these notes; they are never on the notice.</div>
       {!!c.hr.priors.length && (
         <div style={{ ...BODY, marginBottom: 8 }}>
           Earlier in this category: {c.hr.priors.map((p) => `${day(p.date)} ${p.levelLabel || p.item}`).join(', ')}.

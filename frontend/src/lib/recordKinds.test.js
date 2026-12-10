@@ -12,14 +12,14 @@ beforeEach(() => { vi.clearAllMocks(); __clearPendingOpen(); });
 
 describe('record kinds', () => {
   it('lists the kinds in the server\'s order, each with a name, an icon and a way to open', () => {
-    expect(KIND_KEYS).toEqual(['note', 'task', 'job', 'kb', 'ticket', 'property', 'facility', 'person', 'document', 'vendor', 'entry', 'expense']);
+    expect(KIND_KEYS).toEqual(['note', 'task', 'job', 'kb', 'ticket', 'property', 'facility', 'person', 'document', 'vendor', 'entry', 'expense', 'deal']);
     for (const k of KIND_KEYS) {
       expect(KIND[k].label, k).toBeTruthy();
       expect(KIND[k].plural, k).toBeTruthy();
       expect(RECORD_META[k].icon, k).toBeTruthy();
       expect(typeof KIND[k].open, k).toBe('function');
     }
-    expect(FOUND_KINDS).toEqual(['property', 'facility', 'person', 'document', 'vendor']);
+    expect(FOUND_KINDS).toEqual(['property', 'facility', 'person', 'document', 'vendor', 'deal']);
   });
 
   it('takes a ref of a known kind and nothing else', () => {

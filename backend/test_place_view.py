@@ -83,7 +83,7 @@ class PlaceViewTests(unittest.TestCase):
                   models.ScheduledShift, models.ShiftGroup, models.TaskProject, models.Task,
                   models.MarketingGbpLocation, models.MarketingAdsCampaign, models.MarketingAdsDaily,
                   models.MarketingAdBudget, models.TaskTicket, models.ConstructionProject, models.Lease,
-                  models.LeaseRate):
+                  models.LeaseRate, models.UwDeal):
             db.query(m).execution_options(include_deleted=True).delete()
         db.add(models.HrEntity(id="co-greens", name="Greens Storage, LLC"))
         for u in PEOPLE:
@@ -345,6 +345,36 @@ class PlaceViewTests(unittest.TestCase):
         self.assertIsNone(PV.marketing(self.db, STAFF, self._p()))
         self.assertIsNone(PV.marketing(self.db, ADMIN, self._p("bare")))
 
+    # ── Underwriting ──────────────────────────────────────────────────────
+
+    def test_a_propertys_deals_are_for_underwriting_and_never_a_figure(self):
+        db = self.db
+        db.add(models.NexusGroup(id="g-uw", name="g-uw", allowed_modules="underwriting:viewer"))
+        for em in (MARKETER["email"], GUEST["email"]):
+            db.add(models.NexusGroupMember(group_id="g-uw", email=em))
+        deal = lambda did, name, **kw: models.UwDeal(id=did, name=name, kind=kw.pop("kind", "expansion"),   # noqa: E731
+                                                     status=kw.pop("status", "screening"), **kw)
+        db.add(deal("uw-1", "Temecula Phase Two", property_asset_id="tem", updated_at="2026-12-08T10:00:00"))
+        db.add(deal("uw-2", "Temecula Refinance", kind="refinance", status="loi", facility_id="fac_TEM",
+                    updated_at="2026-12-09T10:00:00"))                                   # tied to the facility it is
+        db.add(deal("uw-3", "Temecula, Passed On", property_asset_id="tem", deleted_at="2026-12-01T10:00:00"))
+        db.add(deal("uw-4", "Somewhere Else", property_asset_id="bare", facility_id="fac_ELS"))
+        db.add(deal("uw-5", "Tied to Nothing"))                                          # no place: never matched by a blank
+        db.commit()
+        cache.module_grants.invalidate()
+        got = PV.underwriting(db, MARKETER, self._p(), "fac_TEM")
+        self.assertEqual(got, {"deals": [
+            {"id": "uw-2", "name": "Temecula Refinance", "kind": "Refinance or Hold Review", "stage": "LOI Out"},
+            {"id": "uw-1", "name": "Temecula Phase Two", "kind": "Expansion or Modification", "stage": "Screening"}]})
+        self.assertEqual([d["id"] for d in PV.for_property(db, SUPER, self._p())["underwriting"]["deals"]], ["uw-2", "uw-1"])
+        # Without Underwriting it is not drawn - whatever else the person holds - and never for an outside guest.
+        for who in (STAFF, SUPERVISOR, PLANNER, GUEST):
+            self.assertIsNone(PV.underwriting(db, who, self._p(), "fac_TEM"), who["email"])
+        self.assertIsNone(PV.for_property(db, STAFF, self._p())["underwriting"])
+        # A property no deal is about draws nothing, and a property with no facility never matches the unplaced deal.
+        self.assertIsNone(PV.underwriting(db, SUPER, self._p("vault"), ""))
+        self.assertEqual([d["id"] for d in PV.underwriting(db, SUPER, self._p("bare"), "")["deals"]], ["uw-4"])
+
     # ── One read, and its route ───────────────────────────────────────────
 
     def test_one_person_gets_only_their_own_sections(self):
@@ -371,7 +401,7 @@ class PlaceViewTests(unittest.TestCase):
     def test_the_route_answers_for_a_property_the_caller_may_open(self):
         r = self._client(STAFF).get("/property-assets/tem/place")
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(set(r.json()), {"connected", "operations", "onSite", "tasks", "marketing"})
+        self.assertEqual(set(r.json()), {"connected", "operations", "onSite", "tasks", "marketing", "underwriting"})
         self.assertEqual(self._client(SUPER).get("/property-assets/tem/place").json()["operations"]["unitsRented"], 412)
 
     def test_the_route_never_names_what_the_caller_cannot_open(self):

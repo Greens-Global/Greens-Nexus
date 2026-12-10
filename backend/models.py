@@ -11264,3 +11264,146 @@ class AppRatingCompany(Base):
     rating     = Column(String, default="neutral")        # productive | neutral | unproductive
     updated_by = Column(String, default="")
     updated_at = Column(String, default="")
+
+
+class UwDeal(Base):
+    """Underwriting (Neil, 12/08/2026, routers/underwriting.py,
+    docs/Underwriting.md): one deal - an acquisition, a ground-up build, an
+    expansion or a change to a property we own. The numbers live on its
+    scenarios; the row here is what the deals list reads. `status`:
+    screening | underwriting | loi | contract | closed | passed. A deal is
+    moved to the Trash (`deleted_at`), never deleted by a click. New table -
+    main._enable_rls_everywhere turns RLS on at startup; the Postgres
+    migration list carries the explicit line too."""
+    __tablename__ = "uw_deals"
+    id                = Column(String, primary_key=True)             # uuid
+    name              = Column(String, default="")
+    kind              = Column(String, default="acquisition")        # acquisition | development | expansion | conversion | refinance
+    status            = Column(String, default="screening", index=True)
+    address           = Column(String, default="")
+    city              = Column(String, default="")
+    state             = Column(String, default="")                   # two letters
+    property_asset_id = Column(String, default="")                   # an Asset Management property, when it is one of ours
+    source            = Column(String, default="")                   # broker, listing, off market - as typed
+    base_scenario_id  = Column(String, default="")
+    rev               = Column(Integer, default=1)
+    created_by        = Column(String, default="", index=True)
+    created_at        = Column(String, default="")
+    updated_by        = Column(String, default="")
+    updated_at        = Column(String, default="", index=True)
+    deleted_at        = Column(String, default="", index=True)       # '' = live
+    deleted_by        = Column(String, default="")
+    # The market study (12/09/2026): the people who live nearby, the competitors
+    # and every rate survey of them, and what is being built. It belongs to the
+    # deal, not to a scenario - a competitor's rate is a fact, not an assumption -
+    # and is saved by itself with its own rev (PUT /underwriting/deals/{id}/market).
+    market            = Column(JSON, default=dict)
+    market_rev        = Column(Integer, default=0)
+    # One of OUR facilities, when the deal is about a place we already run
+    # (12/09/2026, routers/underwriting_own.py): a Cubby facility id. Set only by
+    # someone who has that facility in Operations.
+    facility_id       = Column(String, default="")
+    # The deal's key dates (12/09/2026): offers due, the LOI, the contract, the end
+    # of due diligence, the day the deposit goes hard, financing, closing - a list of
+    # {id, kind, label, on (yyyy-mm-dd), note, done}. The deal's, saved with the deal's
+    # own rev (PATCH /underwriting/deals/{id}); never a scenario's and never a reminder.
+    dates             = Column(JSON, default=list)
+
+
+class UwScenario(Base):
+    """One version of a deal's numbers. `model` is the whole input model the
+    browser's engine runs (frontend/src/underwriting/engine); `results` is
+    the handful of headline figures that engine worked out at the last save,
+    kept so the deals list and Compare never have to run a model. The server
+    stores both and computes neither. A save carries the `rev` it was read
+    with; a mismatch is a conflict, never an overwrite."""
+    __tablename__ = "uw_scenarios"
+    id         = Column(String, primary_key=True)
+    deal_id    = Column(String, default="", index=True)
+    name       = Column(String, default="Base Case")
+    note       = Column(Text, default="")
+    model      = Column(JSON, default=dict)
+    results    = Column(JSON, default=dict)
+    sort       = Column(Integer, default=0)
+    rev        = Column(Integer, default=1)
+    created_by = Column(String, default="")
+    created_at = Column(String, default="")
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")
+
+
+class UwLibraryItem(Base):
+    """Something worth keeping for the next deal: a whole playbook, a unit
+    mix, an expense load, a build budget, a capital stack, a set of rules or
+    custom logic. `shared` = everyone with Underwriting sees and may apply
+    it; otherwise it is its owner's alone. `is_default` marks the playbook a
+    new deal of `default_for` (a deal kind, '' = any) starts from."""
+    __tablename__ = "uw_library"
+    id          = Column(String, primary_key=True)
+    kind        = Column(String, default="playbook", index=True)
+    name        = Column(String, default="")
+    description = Column(Text, default="")
+    data        = Column(JSON, default=dict)
+    shared      = Column(Boolean, default=False)
+    is_default  = Column(Boolean, default=False)
+    default_for = Column(String, default="")
+    owner       = Column(String, default="", index=True)
+    created_at  = Column(String, default="")
+    updated_by  = Column(String, default="")
+    updated_at  = Column(String, default="")
+
+
+class UwActivity(Base):
+    """A deal's trail, append-only: created, status moved, a scenario added
+    or removed or made the base, trashed, restored. Model edits are not
+    logged row by row - the scenario carries who saved it last and when."""
+    __tablename__ = "uw_activity"
+    id      = Column(String, primary_key=True)
+    deal_id = Column(String, default="", index=True)
+    at      = Column(String, default="")
+    by      = Column(String, default="")
+    action  = Column(String, default="")
+    detail  = Column(String, default="")
+
+
+class UwPackage(Base):
+    """Underwriting: a package RECEIVED from a seller or broker (Neil,
+    12/09/2026, routers/underwriting_packages.py) - an offering memorandum, a
+    rent roll, a trailing twelve months. `deal_id` '' = received and not on a
+    deal yet. `files` is a list of {id, name, url, size, type, addedBy,
+    addedAt}; the bytes are in the private `task-files` bucket under
+    `underwriting/`. Removed = `removed_at`, never a deleted row. New table:
+    RLS on dev and prod (the Postgres migration list carries the line)."""
+    __tablename__ = "uw_packages"
+    id         = Column(String, primary_key=True)
+    deal_id    = Column(String, default="", index=True)
+    name       = Column(String, default="")
+    sender     = Column(String, default="")              # who sent it, as typed
+    note       = Column(Text, default="")
+    files      = Column(JSON, default=list)
+    created_by = Column(String, default="", index=True)
+    created_at = Column(String, default="")
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")
+    removed_at = Column(String, default="", index=True)  # '' = live
+    removed_by = Column(String, default="")
+
+
+class UwReading(Base):
+    """What was read out of a package, in the one reading format
+    (underwriting_reading.clean). `source`: rules | assistant | nexus_ai.
+    `status`: draft | kept | set_aside - a reading is a DRAFT until a person
+    goes through it; `kept` records what they ticked. It never changes a
+    model by itself. `digest` makes the same reading filed twice one row."""
+    __tablename__ = "uw_readings"
+    id         = Column(String, primary_key=True)
+    package_id = Column(String, default="", index=True)
+    source     = Column(String, default="rules")
+    reader     = Column(String, default="")              # the person whose browser or assistant read it
+    data       = Column(JSON, default=dict)
+    digest     = Column(String, default="", index=True)
+    status     = Column(String, default="draft", index=True)
+    kept       = Column(JSON, default=dict)
+    decided_by = Column(String, default="")
+    decided_at = Column(String, default="")
+    created_at = Column(String, default="")

@@ -19,6 +19,7 @@ import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import DetailsFormFields from './DetailsFormFields';
 import SignOnceModal from './SignOnceModal';
+import OwnWordingSheet from './hiring/OwnWordingSheet';
 import { REPORTS_TO } from './OfferModal';
 import { DateField } from '../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -97,6 +98,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   // Unfilled details sent on purpose for the new hire to fill while signing (12/07/2026).
   const [anyLeft, setAnyLeft] = useState(false);
   const [signing, setSigning] = useState(null);        // a Signs Once step being signed (Oct 14)
+  const [rewording, setRewording] = useState(null);    // the job description being reworded for this candidate (12/09/2026)
   const regenerated = useRef(false);
 
   const load = () => api.getPacketReview(eventId).then(setData).catch(e => { toastErr?.(e?.message || 'Could not load the packet.'); onClose(); });
@@ -201,7 +203,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   );
   const todo = ev.status === 'intake' ? `Waiting for ${first} to fill in their details - the documents are generated the moment they do.`
     : inReview && data.isVerifier ? 'Read each document, check what is printed in it, then confirm and send.'
-      : inReview ? `Waiting for ${v.name || 'the verifier'} (${v.roleLabel || 'HR'}) to check and send it.`
+      : inReview ? `Waiting for ${v.name || 'the verifier'} (${v.roleLabel || 'HR'})${isOffer ? ' or whoever made the offer' : ''} to check and send it.`
         : `Sent${ev.verifiedBy ? ` after ${ev.verifiedBy} checked it` : ''}. What went out is in Nexus Sign and is never edited.`;
 
   return (
@@ -237,6 +239,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                   {doc.unresolved?.length > 0 && <Chip tone="orange">{doc.unresolved.length} Unfilled</Chip>}
                 </div>
               )}
+              {doc.reworded && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>Reworded for {first} only - the role&apos;s own job description is unchanged.</div>}
               {/* Not on the intake form: the new hire types these in the document while signing (Nov 3 2026). */}
               {doc.atSigning?.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }} data-testid={`at-signing-${doc.documentId}`}>
@@ -244,6 +247,12 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                 </div>
               )}
             </div>
+            {doc.canReword && doc.canOpen && (
+              <button type="button" className="secondary-btn" onClick={() => setRewording(doc)} disabled={!!busy || !!editing}
+                title={`Change the job description for ${first} only`} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Pencil size={13} /> Edit For {first}
+              </button>
+            )}
             {doc.canOpen
               ? <button type="button" className="primary-btn" onClick={() => setPreview(doc)} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Eye size={13} /> Open</button>
               : <span style={{ fontSize: 12, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Lock size={12} /> Needs Pay & Benefits Access</span>}
@@ -347,7 +356,9 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
             </div>
           ))}
           <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 8 }}>
-            Checked and sent by {v.name ? <b style={{ color: 'var(--ink)' }}>{v.name}</b> : 'nobody yet'} ({v.roleLabel || 'HR'}).
+            {data.sendsAs
+              ? <>Checked and sent by <b style={{ color: 'var(--ink)' }}>{data.sendsAs.name}</b>, who {data.sendsAs.roleLabel}.</>
+              : <>Checked and sent by {v.name ? <b style={{ color: 'var(--ink)' }}>{v.name}</b> : 'nobody yet'} ({v.roleLabel || 'HR'}).</>}
           </div>
         </div>
 
@@ -414,6 +425,11 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
         )}
       </div>
       {preview && <DocPreview eventId={eventId} doc={preview} onClose={() => setPreview(null)} toastErr={toastErr} />}
+      {rewording && (
+        <OwnWordingSheet eventId={eventId} doc={rewording} firstName={first === 'them' ? '' : first} toastOk={toastOk} toastErr={toastErr}
+          onClose={() => setRewording(null)}
+          onSaved={(review) => { setRewording(null); setData(review); setChecked(false); }} />
+      )}
       {signing && (
         <SignOnceModal packetId={data.packetId} entityId={data.entityId} step={signing} packetName={data.packetName}
           companyName={data.companyName} toastErr={toastErr} onClose={() => setSigning(null)}

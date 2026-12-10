@@ -33,6 +33,7 @@
 //               timeclock / timesheet                the Time Sheet, where a day is corrected
 //               timeclock / performance:kudos:new    Performance with Give Kudos open
 //               timeclock / form:pick                Workday's form picker
+//               underwriting / uw-deals:new          Underwriting > Deals with New Deal open
 //
 // Who sees a row is the left menu's own rule (Sidebar's isNavItemVisible)
 // for the module it lands in, plus the grant level that module's own New
@@ -54,7 +55,7 @@
 import {
   CheckSquare, NotebookPen, FilePlus2, Package, Mail, CalendarPlus, ClipboardList,
   CalendarClock, Receipt, ShoppingCart, Timer, Award, Plus, Hand, Send,
-  Sheet as SheetIcon, HardHat, Wrench, Megaphone,
+  Sheet as SheetIcon, HardHat, Wrench, Megaphone, ChartNoAxesCombined,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import TicketToken from '../components/icons/TicketToken';
@@ -90,6 +91,9 @@ export const ACTIONS = [
   // when the person is on one jobsite; with several, Site Activity asks which.
   { key: 'sheet', group: 'new', label: 'New Sheet', short: 'Sheet', Icon: SheetIcon, module: 'documents', go: ['documents', 'documents-new-sheet'] },
   { key: 'daily-log', group: 'new', label: 'New Daily Log', short: 'Daily Log', Icon: HardHat, module: 'ops', jobsite: true, go: ['ops', 'construction-activity:log'] },
+  // New Deal (12/09/2026): Underwriting's own New Deal sheet, for the people who may start one
+  // (the Underwriting grant at Editor, or an Administrator - the module's own "+ New").
+  { key: 'deal', group: 'new', label: 'New Deal', short: 'Deal', Icon: ChartNoAxesCombined, module: 'underwriting', level: 'editor', go: ['underwriting', 'uw-deals:new'] },
 
   { key: 'time-off', group: 'request', label: 'Request Time Off', short: 'Time Off', Icon: CalendarClock, module: 'myhr', go: ['timeclock', 'timeoff'] },
   { key: 'reimbursement', group: 'request', label: 'New Reimbursement', short: 'Reimbursement', Icon: Receipt, module: 'myhr', go: ['timeclock', 'reimbursements:new'] },
