@@ -987,6 +987,45 @@ keep the diff minimal.
   `backend/nexus_map_home_cases.json`: change the rule, add the case, change
   both. The reader's tables stay in `config.mjs`; the server never keeps a
   copy of them (it reads the `homes` table out of the detail file).
+  **Round 2 (Neil, 12/09/2026: "Build it", plan
+  https://claude.ai/artifact/8VAedKnexrTivHk6dUpdcZ, PR #1411) - for people
+  who are not engineers.** It supersedes the three views above: Changed
+  Lately and Being Built are ONE view, **Changes** (`show=changes`; the old
+  words still land on it) - being built (open pull requests, the live
+  accent), testing (merged to `dev`, not on `main`: `testing` on `GET
+  /nexus-map/pulls`, from GitHub's compare in the same two-minute read, a
+  merged pull request's files asked once; without it, the updates still on
+  the dev site) and live (updates in production, by `stageOf`), with one
+  strip of the three counts. Testing is a dashed ring in the brand color and
+  live a filled one - orange stays "being built" only, and copy never names
+  the brand color. The top sentence is words (modules, pages, one server and
+  one database, the outside systems most used); routes, records, lines and
+  tests live in Behind It and How to Read This Map's foot. A tie keeps its
+  DIRECTION: the reader writes `ab` / `ba` on each link (`HOW_ORDER`: what a
+  gets from b), the panel says **Gets From** / **Gives To** in the words of
+  what the giving module keeps (`about.js KEEPS`, one phrase per module,
+  enforced by `reader.test.js` like `ABOUT`), and a picked module draws its
+  six strongest flows each way with arrowheads (`LINES_EACH_WAY`). Nothing
+  is drawn at rest (Neil's decision) - one sentence says what most of Nexus
+  leans on (`leansOn`, flows weighed). An update made from a change is
+  stamped when What's New publishes it (`nexus_map.stamp` in
+  `generate_changelog_from_commits`): `mapModules` (its files through
+  `home_of`, no extra GitHub call) and `mapChanges` (the map note's own
+  lines, read back from the hidden `<!-- nexus-map-data {...} -->` line
+  `note.mjs` ends the comment with - keep the two in step);
+  `backfill_updates` stamps 10 older ones (last 90 days) a run, and a map
+  that cannot be read never stops a publish. Every update has **See on the
+  Map** (`?tab=map&update=<id>`: its modules lit, at most four that lean on
+  each outlined) and "On the Map: ..." lines; the panel lists **How the Map
+  Changed**. **Follow <Module>** saves `map:<key>` among What's New's
+  follows (`changelog_reach._matches` matches it against `mapModules`).
+  Every term is explained where it appears (`Term.jsx` over `about.js
+  GLOSSARY`, placed on the page so a panel cannot cut it off); the map has a
+  List view (`MapList.jsx`, `as=list`; a phone opens on it); a module's tabs
+  open from its Pages; and **Take the Tour** is a LOCAL tour
+  (`nexusMap/tour.js`, offered once a browser) run by What's New's
+  `TourHost`, which takes a whole tour in the event and records nothing for
+  one marked `local`.
 
 ## Domain rules
 
