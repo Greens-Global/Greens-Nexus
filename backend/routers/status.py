@@ -17,6 +17,22 @@ Access Group grant posts (Editor) and removes (Full), an Administrator by
 tier; everyone inside sees every module's state; a Down incident sends ONE
 Teams message and ONE email to the grant holders (never a text message).
 
+Places, systems and jobs (Neil, 12/10/2026, the same day): a post may be
+about one or more WORK SITES from the Location Library (`scope` place - the
+internet, the phones, a gate, the power) or ONE CONSTRUCTION JOB (`scope`
+job), not only Nexus. Status Editors post on Nexus and on places; a job's
+own managers (construction._may_review) post on their job, and a job post is
+read only by those who may open the job. A place or job post may TELL THE
+PEOPLE AFFECTED (`notify`: none | bell | teams | email): the people who work
+at the site (their allowed work sites, the members of the site's shift
+groups) or on the job (managers, crew, executives, superintendent), plus the
+people the poster adds - never a tenant, never an outside guest. ONE bell a
+person a post (the bell is the push), rewritten in place by each update, and
+ONE "Fixed" word when it is resolved; Teams messages (as the poster) and
+emails go out with the bell when asked, off the request. `told` keeps who
+heard, so Fixed reaches them all. A place or job post is not in the module
+marks, the Down alert or the copy outside Nexus - those are Nexus's.
+
 Rules: nothing is resolved by code. A planned window's phase is worked out
 when read - no loop runs. One "Fixed" bell per Me Too person, sent by the
 server when a person resolves it, the rows locked so two resolves cannot both
@@ -64,6 +80,18 @@ HISTORY_DAYS = 90
 RECENT_DAYS = 30
 KNOWN_ISSUES_KEY = "help_known_issues"
 IMPORTED_KEY = "status.known_issues_imported"
+SCOPES = ("nexus", "place", "job")
+NOTIFY = ("none", "bell", "teams", "email")
+# What broke, beyond Nexus (keep in step with statusModel.js SYSTEMS).
+SYSTEMS = {
+    "internet": "Internet", "phones": "Phones", "wifi": "Wi-Fi", "gate": "Gate and Access",
+    "power": "Power", "water": "Water", "hvac": "Heating and Cooling", "cameras": "Cameras and Alarm",
+    "lights": "Lights", "doors": "Doors and Locks", "computers": "Computers", "printers": "Printers",
+    "microsoft": "Email and Microsoft 365", "cubby": "Cubby", "intacct": "Intacct", "other": "Something Else",
+}
+MAX_SITES = 40
+MAX_ALSO = 50
+MAX_TOLD = 3000
 
 
 # ── time ─────────────────────────────────────────────────────────────────────
@@ -134,6 +162,56 @@ can_post = _need("editor")
 can_remove = _need("full")
 
 
+def _job(db: Session, job_id: str):
+    if not job_id:
+        return None
+    return (db.query(models.ConstructionProject)
+            .filter(models.ConstructionProject.id == job_id, models.ConstructionProject.deleted_at == "").first())
+
+
+def _runs_job(db: Session, user: dict, p) -> bool:
+    """A job's own managers (construction's review rule: the job's manager
+    list, or a Manager and above inside its company) and its superintendent."""
+    from routers import construction
+    me = (user.get("email") or "").lower()
+    return construction._may_review(db, user, p) or (
+        bool(me) and me == (getattr(p, "superintendent_email", "") or "").strip().lower())
+
+
+def _reads_job(db: Session, user: dict, p) -> bool:
+    from routers import construction
+    return construction._may_read(db, user, p)
+
+
+def _may_change(db: Session, user: dict, row: models.StatusIncident, rank: int) -> bool:
+    """Post an update on it, edit it: a job's runners on a job post, else a
+    Status Editor."""
+    if (row.scope or "nexus") == "job":
+        p = _job(db, row.job_id)
+        return p is not None and _runs_job(db, user, p)
+    return rank >= _MODULE_LEVEL_RANK["editor"]
+
+
+def _may_remove(db: Session, user: dict, row: models.StatusIncident, rank: int) -> bool:
+    if rank >= _MODULE_LEVEL_RANK["full"]:
+        return True
+    if (row.scope or "nexus") == "job":
+        p = _job(db, row.job_id)
+        return p is not None and _runs_job(db, user, p)
+    return False
+
+
+def _may_see(db: Session, user: dict, row: models.StatusIncident, jobs: dict) -> bool:
+    """A job post is read only by those who may open the job (its name never
+    leaks past the wall); everything else by everyone inside."""
+    if (row.scope or "nexus") != "job":
+        return True
+    if row.job_id not in jobs:
+        p = _job(db, row.job_id)
+        jobs[row.job_id] = (p, p is not None and _reads_job(db, user, p))
+    return jobs[row.job_id][1]
+
+
 # ── shapes ───────────────────────────────────────────────────────────────────
 
 def _clean_modules(mods) -> list[str]:
@@ -185,6 +263,8 @@ def _ended_at(row: models.StatusIncident, now: datetime) -> Optional[datetime]:
 def _out(row: models.StatusIncident, now: datetime, counts: dict, mine: set) -> dict:
     return {"id": row.id, "kind": row.kind, "title": row.title, "impact": row.impact,
             "modules": list(row.modules or []), "stage": row.stage, "phase": _phase(row, now),
+            "scope": row.scope or "nexus", "siteIds": list(row.site_ids or []), "jobId": row.job_id or "",
+            "systems": list(row.systems or []), "notify": row.notify or "none",
             "updates": list(row.updates or []), "nextUpdateAt": row.next_update_at or "",
             "startsAt": row.starts_at or "", "endsAt": row.ends_at or "", "resolvedAt": row.resolved_at or "",
             "createdBy": row.created_by or "", "rev": row.rev or 1,
@@ -289,11 +369,21 @@ def import_known_issues_once(db: Session) -> int:
 
 # ── reads ────────────────────────────────────────────────────────────────────
 
-def snapshot(db: Session, email: str = "") -> dict:
+def snapshot(db: Session, user: Optional[dict] = None) -> dict:
+    """The page. With no `user` (the copy outside Nexus) only the Nexus posts;
+    with one, every post they may see, each saying whether it was told to
+    them and whether they may change or remove it."""
     now = _now_dt()
     since = _iso(now - timedelta(days=HISTORY_DAYS + 1))
     rows = (_live(db).filter((models.StatusIncident.resolved_at == "") | (models.StatusIncident.resolved_at >= since))
             .order_by(models.StatusIncident.starts_at.desc()).all())
+    email = ((user or {}).get("email") or "").lower()
+    jobs: dict = {}
+    if user is None:
+        rows = [r for r in rows if (r.scope or "nexus") == "nexus"]
+    else:
+        rows = [r for r in rows if _may_see(db, user, r, jobs)]
+    rank = _rank(user, db) if user is not None else 0
     ids = [r.id for r in rows]
     counts: dict = {}
     mine: set = set()
@@ -305,9 +395,15 @@ def snapshot(db: Session, email: str = "") -> dict:
                 mine.add(iid)
     recent_since = now - timedelta(days=RECENT_DAYS)
     open_, planned, recent = [], [], []
+    site_ids: set = set()
     for r in rows:
         ph = _phase(r, now)
         d = _out(r, now, counts, mine)
+        site_ids.update(r.site_ids or [])
+        if user is not None:
+            d["forMe"] = bool(email) and email in (r.told or [])
+            d["canEdit"] = _may_change(db, user, r, rank)
+            d["canRemove"] = _may_remove(db, user, r, rank)
         if ph == "open":
             open_.append(d)
         elif ph in ("upcoming", "in_progress"):
@@ -318,15 +414,22 @@ def snapshot(db: Session, email: str = "") -> dict:
                 recent.append(d)
     planned.sort(key=lambda d: d["startsAt"])
     recent.sort(key=lambda d: d["resolvedAt"] or d["endsAt"], reverse=True)
-    return {"open": open_, "planned": planned, "recent": recent, "history": _history(rows, now),
-            "historyDays": HISTORY_DAYS, "now": _iso(now), "today": now.astimezone(COMPANY_ZONE).date().isoformat()}
+    places = {}
+    if site_ids:
+        places = {i: n for i, n in db.query(models.HrWorkSite.id, models.HrWorkSite.name)
+                  .filter(models.HrWorkSite.id.in_(sorted(site_ids))).all()}
+    job_names = {jid: p.name for jid, (p, ok) in jobs.items() if ok and p is not None}
+    return {"open": open_, "planned": planned, "recent": recent,
+            "history": _history([r for r in rows if (r.scope or "nexus") == "nexus"], now),
+            "historyDays": HISTORY_DAYS, "now": _iso(now), "today": now.astimezone(COMPANY_ZONE).date().isoformat(),
+            "places": places, "jobs": job_names}
 
 
 @router.get("")
 def read_status(user: dict = Depends(_inside), db: Session = Depends(get_db)):
     import_known_issues_once(db)
     rank = _rank(user, db)
-    out = snapshot(db, (user["email"] or "").lower())
+    out = snapshot(db, user)
     out.update({"canPost": rank >= _MODULE_LEVEL_RANK["editor"], "canRemove": rank >= _MODULE_LEVEL_RANK["full"]})
     return out
 
@@ -343,6 +446,12 @@ class PostIn(BaseModel):
     nextUpdateAt: str = ""
     startsAt: str = ""
     endsAt: str = ""
+    scope: str = "nexus"
+    siteIds: list[str] = []
+    jobId: str = ""
+    systems: list[str] = []
+    notify: str = "none"
+    alsoTell: list[str] = []
 
 
 class EditIn(BaseModel):
@@ -353,6 +462,10 @@ class EditIn(BaseModel):
     startsAt: Optional[str] = None
     endsAt: Optional[str] = None
     nextUpdateAt: Optional[str] = None
+    siteIds: Optional[list[str]] = None
+    systems: Optional[list[str]] = None
+    notify: Optional[str] = None
+    alsoTell: Optional[list[str]] = None
 
 
 class UpdateIn(BaseModel):
@@ -360,6 +473,13 @@ class UpdateIn(BaseModel):
     stage: str
     body: str
     nextUpdateAt: str = ""
+
+
+class AudienceIn(BaseModel):
+    scope: str = "place"
+    siteIds: list[str] = []
+    jobId: str = ""
+    alsoTell: list[str] = []
 
 
 def _window(kind: str, starts: str, ends: str) -> tuple[str, str]:
@@ -372,11 +492,213 @@ def _window(kind: str, starts: str, ends: str) -> tuple[str, str]:
     return starts, ends
 
 
+def _clean_systems(keys) -> list[str]:
+    out: list[str] = []
+    for k in keys or []:
+        k = str(k or "").strip().lower()
+        if k not in SYSTEMS:
+            raise HTTPException(422, "Pick what is affected from the list")
+        if k not in out:
+            out.append(k)
+    return out
+
+
+def _clean_sites(db: Session, ids) -> list[str]:
+    out = [str(i or "").strip() for i in ids or [] if str(i or "").strip()]
+    out = list(dict.fromkeys(out))
+    if len(out) > MAX_SITES:
+        raise HTTPException(422, f"At most {MAX_SITES} locations")
+    if out:
+        have = {i for (i,) in db.query(models.HrWorkSite.id).filter(models.HrWorkSite.id.in_(out)).all()}
+        if set(out) - have:
+            raise HTTPException(422, "Pick the locations from the list")
+    return out
+
+
+def _clean_also(db: Session, emails, facts: Optional[dict] = None) -> list[str]:
+    import form_audience
+    out = list(dict.fromkeys((str(e or "").strip().lower() for e in emails or [] if str(e or "").strip())))
+    if len(out) > MAX_ALSO:
+        raise HTTPException(422, f"At most {MAX_ALSO} people added by hand")
+    facts = facts if facts is not None else form_audience.people_facts(db)
+    if any(not form_audience.eligible(facts.get(e)) for e in out):
+        raise HTTPException(422, "Pick people from the People list")
+    return out
+
+
+def _clean_notify(v: str, scope: str) -> str:
+    v = (v or "none").strip().lower()
+    if v not in NOTIFY:
+        raise HTTPException(422, "Tell is None, Bell, Bell and Teams or Bell and Email")
+    # A Nexus post is told by the line on every screen and the Down alert.
+    return v if scope != "nexus" else "none"
+
+
+def _scope_check(db: Session, user: dict, rank: int, scope: str, site_ids: list, job_id: str):
+    """Who may post where; returns the job for a job post."""
+    if scope not in SCOPES:
+        raise HTTPException(422, "Where is Nexus, locations or a job")
+    if scope == "job":
+        p = _job(db, job_id)
+        if p is None or not _reads_job(db, user, p):
+            raise HTTPException(404, "Job not found")
+        if not _runs_job(db, user, p):
+            raise HTTPException(403, "Only the job's managers can post a known issue on it")
+        return p
+    if rank < _MODULE_LEVEL_RANK["editor"]:
+        raise HTTPException(403, "Posting on Status needs the Status grant")
+    if scope == "place" and not site_ids:
+        raise HTTPException(422, "Pick at least one location")
+    return None
+
+
+# ── who is affected ──────────────────────────────────────────────────────────
+
+def audience(db: Session, row_or_scope, site_ids=None, job=None, also=None, facts: Optional[dict] = None) -> list[str]:
+    """Everyone a place or job post reaches: the people who work at the sites
+    (their allowed work sites - form_audience's site rule - and the members of
+    the sites' shift groups) or on the job (managers, crew, executives,
+    superintendent), plus the people added by hand. Internal people still here
+    only - never a guest, never a tenant."""
+    import form_audience
+    if isinstance(row_or_scope, models.StatusIncident):
+        row = row_or_scope
+        scope, site_ids, also = row.scope or "nexus", list(row.site_ids or []), list(row.also_tell or [])
+        job = _job(db, row.job_id) if scope == "job" else None
+    else:
+        scope = row_or_scope
+    if scope == "nexus":
+        return []
+    facts = facts if facts is not None else form_audience.people_facts(db)
+    out: set = set()
+
+    def add(em):
+        em = (em or "").strip().lower()
+        if em and form_audience.eligible(facts.get(em)):
+            out.add(em)
+    if scope == "place" and site_ids:
+        sites = set(site_ids)
+        for em, f in facts.items():
+            if sites & set(f.get("sites") or []):
+                add(em)
+        groups = [g for (g,) in db.query(models.ShiftGroup.id).filter(
+            models.ShiftGroup.work_site_id.in_(sorted(sites)),
+            (models.ShiftGroup.archived == 0) | (models.ShiftGroup.archived.is_(None))).all()]
+        if groups:
+            for (em,) in db.query(models.ShiftGroupMember.employee_email).filter(
+                    models.ShiftGroupMember.group_id.in_(groups)).all():
+                add(em)
+    if scope == "job" and job is not None:
+        for field in (job.manager_emails, job.worker_emails, job.executive_emails):
+            for em in field or []:
+                add(em if isinstance(em, str) else "")
+        add(getattr(job, "superintendent_email", "") or "")
+    for em in also or []:
+        add(em)
+    return sorted(out)[:MAX_TOLD]
+
+
+def _where_words(db: Session, row: models.StatusIncident) -> str:
+    """'At Austin North - Internet' / 'On Smith Remodel - Power'."""
+    parts = []
+    if (row.scope or "nexus") == "place" and row.site_ids:
+        names = [n for (n,) in db.query(models.HrWorkSite.name).filter(models.HrWorkSite.id.in_(list(row.site_ids))).all()]
+        if names:
+            parts.append("At " + (", ".join(sorted(names)[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")))
+    if (row.scope or "nexus") == "job":
+        p = _job(db, row.job_id)
+        if p is not None:
+            parts.append(f"On {p.name}")
+    systems = [SYSTEMS[k] for k in row.systems or [] if k in SYSTEMS]
+    if systems:
+        parts.append(", ".join(systems))
+    return " - ".join(parts)
+
+
+def _bell_words(db: Session, row: models.StatusIncident) -> tuple[str, str]:
+    lead = "Planned" if row.kind == "planned" else {"down": "Down", "slow": "Known Issue", "info": "Notice"}.get(row.impact, "Known Issue")
+    last = (row.updates or [])[-1]["body"] if row.updates else ""
+    where = _where_words(db, row)
+    body = " ".join(x for x in (f"{where}." if where else "", last.split("\n")[0]) if x)
+    return f"{lead}: {row.title}"[:200], body[:300]
+
+
+_OPEN_STATUS = json.dumps({"view": "whats-new", "sub": "status"})
+
+
+def _tell_new(db: Session, row: models.StatusIncident, poster: str) -> list[str]:
+    """One bell to each affected person not told yet (the bell is the push);
+    the caller commits. Returns who was just told."""
+    if (row.notify or "none") == "none" or row.resolved_at:
+        return []
+    told = set(row.told or [])
+    new = [e for e in audience(db, row) if e not in told and e != poster]
+    if not new:
+        return []
+    title, body = _bell_words(db, row)
+    now = _now()
+    for em in new:
+        db.add(models.NexusNotification(
+            id=str(uuid.uuid4()), type="status_notice", recipient=em, title=title, body=body,
+            ref_id=f"status:{row.id}", item_name="", requested_by=poster, action=_OPEN_STATUS,
+            actioned=False, read_by="", company="", created_at=now))
+    row.told = sorted(told | set(new))
+    return new
+
+
+def _refresh_bells(db: Session, row: models.StatusIncident) -> None:
+    """Each update rewrites the bells already sent, in place - never a second bell."""
+    if not row.told:
+        return
+    title, body = _bell_words(db, row)
+    (db.query(models.NexusNotification)
+     .filter(models.NexusNotification.type == "status_notice", models.NexusNotification.ref_id == f"status:{row.id}")
+     .update({"title": title, "body": body}, synchronize_session=False))
+
+
+# ── writes ───────────────────────────────────────────────────────────────────
+
+@router.get("/places")
+def places(user: dict = Depends(_inside), db: Session = Depends(get_db)):
+    """What the post sheet offers: the Location Library's sites to a Status
+    Editor, and the jobs the caller runs."""
+    rank = _rank(user, db)
+    sites = []
+    if rank >= _MODULE_LEVEL_RANK["editor"]:
+        sites = [{"id": i, "name": n or "Unnamed Site"} for i, n in
+                 db.query(models.HrWorkSite.id, models.HrWorkSite.name).order_by(models.HrWorkSite.name).all()]
+    jobs = [{"id": p.id, "name": p.name} for p in
+            db.query(models.ConstructionProject).filter(models.ConstructionProject.deleted_at == "",
+                                                        models.ConstructionProject.archived.isnot(True))
+            .order_by(models.ConstructionProject.name).all()
+            if _runs_job(db, user, p)]
+    return {"sites": sites, "jobs": jobs, "systems": [{"key": k, "label": v} for k, v in SYSTEMS.items()]}
+
+
+@router.post("/audience")
+def audience_count(body: AudienceIn, user: dict = Depends(_inside), db: Session = Depends(get_db)):
+    """How many people a place or job post would tell - a count, never names."""
+    import form_audience
+    rank = _rank(user, db)
+    sites = _clean_sites(db, body.siteIds)
+    # A count before any location is picked is simply 0, never a refusal.
+    p = _scope_check(db, user, rank, body.scope, sites or ["-"], body.jobId)
+    facts = form_audience.people_facts(db)
+    also = _clean_also(db, body.alsoTell, facts)
+    who = audience(db, body.scope, site_ids=sites, job=p, also=also, facts=facts)
+    me = (user["email"] or "").lower()
+    return {"count": len([e for e in who if e != me])}
+
+
 @router.post("")
-def post(body: PostIn, tasks: BackgroundTasks, user: dict = Depends(can_post), db: Session = Depends(get_db)):
+def post(body: PostIn, tasks: BackgroundTasks, user: dict = Depends(_inside), db: Session = Depends(get_db)):
     kind = body.kind if body.kind in KINDS else None
     if kind is None:
         raise HTTPException(422, "Kind is an incident or a planned window")
+    rank = _rank(user, db)
+    scope = (body.scope or "nexus").strip().lower()
+    sites = _clean_sites(db, body.siteIds) if scope == "place" else []
+    job = _scope_check(db, user, rank, scope, sites, body.jobId)
     impact = "maintenance" if kind == "planned" else body.impact
     if kind == "incident" and impact not in IMPACTS:
         raise HTTPException(422, "Impact is Info, Slow or Down")
@@ -389,28 +711,57 @@ def post(body: PostIn, tasks: BackgroundTasks, user: dict = Depends(can_post), d
     text_ = _clean_text(body.body, BODY_MAX, "The first update")
     row = models.StatusIncident(
         id=uuid.uuid4().hex, kind=kind, title=_clean_text(body.title, TITLE_MAX, "A title", required=True),
-        impact=impact, modules=_clean_modules(body.modules), stage=stage,
+        impact=impact, modules=_clean_modules(body.modules) if scope == "nexus" else [], stage=stage,
         updates=[{"id": uuid.uuid4().hex[:12], "at": now, "by": email, "stage": stage, "body": text_}] if text_ else [],
         next_update_at=_when(body.nextUpdateAt, "Next update"), starts_at=starts, ends_at=ends,
-        created_by=email, created_at=now, updated_by=email, updated_at=now, rev=1)
+        scope=scope, site_ids=sites, job_id=job.id if job is not None else "", systems=_clean_systems(body.systems),
+        notify=_clean_notify(body.notify, scope), also_tell=_clean_also(db, body.alsoTell) if scope != "nexus" else [],
+        told=[], created_by=email, created_at=now, updated_by=email, updated_at=now, rev=1)
     db.add(row)
+    new = _tell_new(db, row, email)
     db.commit()
-    _after_change(db, row, user, tasks)
+    _after_change(db, row, user, tasks, told=new)
     return read_status(user=user, db=db)
 
 
+def _get_for(db: Session, iid: str, user: dict, lock: bool = False) -> models.StatusIncident:
+    row = _get(db, iid, lock=lock)
+    if not _may_see(db, user, row, {}):
+        raise HTTPException(404, "Not found")
+    return row
+
+
+def _need_change(db: Session, user: dict, row: models.StatusIncident) -> None:
+    if not _may_change(db, user, row, _rank(user, db)):
+        raise HTTPException(403, "Only the job's managers can change this post" if (row.scope or "nexus") == "job"
+                            else "Posting on Status needs the Status grant")
+
+
 @router.patch("/{iid}")
-def edit(iid: str, body: EditIn, tasks: BackgroundTasks, user: dict = Depends(can_post), db: Session = Depends(get_db)):
-    row = _get(db, iid, lock=True)
+def edit(iid: str, body: EditIn, tasks: BackgroundTasks, user: dict = Depends(_inside), db: Session = Depends(get_db)):
+    row = _get_for(db, iid, user, lock=True)
+    _need_change(db, user, row)
     _check_rev(row, body.rev)
+    scope = row.scope or "nexus"
     if body.title is not None:
         row.title = _clean_text(body.title, TITLE_MAX, "A title", required=True)
     if body.impact is not None and row.kind == "incident":
         if body.impact not in IMPACTS:
             raise HTTPException(422, "Impact is Info, Slow or Down")
         row.impact = body.impact
-    if body.modules is not None:
+    if body.modules is not None and scope == "nexus":
         row.modules = _clean_modules(body.modules)
+    if body.siteIds is not None and scope == "place":
+        sites = _clean_sites(db, body.siteIds)
+        if not sites:
+            raise HTTPException(422, "Pick at least one location")
+        row.site_ids = sites
+    if body.systems is not None:
+        row.systems = _clean_systems(body.systems)
+    if body.alsoTell is not None and scope != "nexus":
+        row.also_tell = _clean_also(db, body.alsoTell)
+    if body.notify is not None:
+        row.notify = _clean_notify(body.notify, scope)
     if body.startsAt is not None or body.endsAt is not None:
         starts = _when(body.startsAt, "Start") if body.startsAt is not None else row.starts_at
         ends = _when(body.endsAt, "End") if body.endsAt is not None else row.ends_at
@@ -418,16 +769,20 @@ def edit(iid: str, body: EditIn, tasks: BackgroundTasks, user: dict = Depends(ca
     if body.nextUpdateAt is not None and not row.resolved_at:
         row.next_update_at = _when(body.nextUpdateAt, "Next update")
     row.rev = (row.rev or 1) + 1
-    row.updated_by, row.updated_at = (user["email"] or "").lower(), _now()
+    email = (user["email"] or "").lower()
+    row.updated_by, row.updated_at = email, _now()
+    _refresh_bells(db, row)
+    new = _tell_new(db, row, email)       # a location or person added now hears too
     db.commit()
-    _after_change(db, row, user, tasks)
+    _after_change(db, row, user, tasks, told=new)
     return read_status(user=user, db=db)
 
 
 @router.post("/{iid}/updates")
-def add_update(iid: str, body: UpdateIn, tasks: BackgroundTasks, user: dict = Depends(can_post),
+def add_update(iid: str, body: UpdateIn, tasks: BackgroundTasks, user: dict = Depends(_inside),
                db: Session = Depends(get_db)):
-    row = _get(db, iid, lock=True)
+    row = _get_for(db, iid, user, lock=True)
+    _need_change(db, user, row)
     _check_rev(row, body.rev)
     if row.resolved_at:
         raise HTTPException(409, "This one is resolved. Post a new incident if it is back.")
@@ -447,16 +802,21 @@ def add_update(iid: str, body: UpdateIn, tasks: BackgroundTasks, user: dict = De
         row.next_update_at = _when(body.nextUpdateAt, "Next update")
     row.rev = (row.rev or 1) + 1
     row.updated_by, row.updated_at = email, now
+    fixed: list[str] = []
     if body.stage == "resolved":
-        _fixed_bells(db, row, text_)
+        fixed = _fixed_bells(db, row, text_, email)
+    else:
+        _refresh_bells(db, row)
     db.commit()
-    _after_change(db, row, user, tasks)
+    _after_change(db, row, user, tasks, fixed=fixed)
     return read_status(user=user, db=db)
 
 
 @router.delete("/{iid}")
-def remove(iid: str, user: dict = Depends(can_remove), db: Session = Depends(get_db)):
-    row = _get(db, iid, lock=True)
+def remove(iid: str, user: dict = Depends(_inside), db: Session = Depends(get_db)):
+    row = _get_for(db, iid, user, lock=True)
+    if not _may_remove(db, user, row, _rank(user, db)):
+        raise HTTPException(403, "Only Status Full can remove a post")
     row.removed_at, row.removed_by = _now(), (user["email"] or "").lower()
     db.commit()
     _mirror_later(db)
@@ -465,7 +825,7 @@ def remove(iid: str, user: dict = Depends(can_remove), db: Session = Depends(get
 
 @router.post("/{iid}/me-too")
 def me_too(iid: str, user: dict = Depends(_inside), db: Session = Depends(get_db)):
-    row = _get(db, iid)
+    row = _get_for(db, iid, user)
     if row.kind != "incident" or row.resolved_at:
         raise HTTPException(409, "This one is not open")
     email = (user["email"] or "").lower()
@@ -482,7 +842,7 @@ def me_too(iid: str, user: dict = Depends(_inside), db: Session = Depends(get_db
 
 @router.delete("/{iid}/me-too")
 def me_too_undo(iid: str, user: dict = Depends(_inside), db: Session = Depends(get_db)):
-    _get(db, iid)
+    _get_for(db, iid, user)
     email = (user["email"] or "").lower()
     db.query(models.StatusMeToo).filter(models.StatusMeToo.incident_id == iid, models.StatusMeToo.email == email,
                                         models.StatusMeToo.notified_at == "").delete(synchronize_session=False)
@@ -497,25 +857,36 @@ def _me_too_out(db: Session, iid: str, email: str) -> dict:
 
 # ── the "Fixed" bell ─────────────────────────────────────────────────────────
 
-def _fixed_bells(db: Session, row: models.StatusIncident, note: str) -> int:
-    """One bell to each Me Too person not told yet; the caller commits. The rows
-    are locked, so a second resolve racing this one finds them already stamped."""
+def _fixed_bells(db: Session, row: models.StatusIncident, note: str, poster: str = "") -> list[str]:
+    """One bell to each person waiting on it - the Me Too people not told yet
+    and, on a place or job post, everyone told about it - ONE bell a person
+    even when they are both. The caller commits. The Me Too rows are locked and
+    `fixed_told_at` is stamped, so a second resolve racing this one sends
+    nothing. Returns the people told about the post (for Teams / email)."""
     who = (db.query(models.StatusMeToo).filter(models.StatusMeToo.incident_id == row.id,
                                                models.StatusMeToo.notified_at == "")
            .with_for_update().all())
     now = _now()
+    told = [] if row.fixed_told_at else [e for e in (row.told or []) if e != poster]
+    if told:
+        row.fixed_told_at = now
     first = (note or "").strip().split("\n")[0][:300] or "It is working again."
+    where = _where_words(db, row) if (row.scope or "nexus") != "nexus" else ""
+    body = (f"{where}. {first}" if where else first)[:300]
+    sent: set = set()
     for m in who:
         m.notified_at = now
+        sent.add(m.email)
+    for em in sorted(sent | set(told)):
         db.add(models.NexusNotification(
-            id=str(uuid.uuid4()), type="status_fixed", recipient=m.email,
-            title=f"Fixed: {row.title}"[:200], body=first, ref_id=f"status:{row.id}", item_name="",
-            requested_by="", action=json.dumps({"view": "whats-new", "sub": "status"}),
-            actioned=False, read_by="", company="", created_at=now))
-    return len(who)
+            id=str(uuid.uuid4()), type="status_fixed", recipient=em,
+            title=f"Fixed: {row.title}"[:200], body=body, ref_id=f"status:{row.id}", item_name="",
+            requested_by="", action=_OPEN_STATUS, actioned=False, read_by="", company="", created_at=now))
+    return told
 
 
-# ── the Down alert: one Teams message and one email to the grant holders ─────
+# ── Teams and email: the Down alert to the grant holders, and a place or job
+#    post's word to the people affected ─────────────────────────────────────
 
 def grant_holders(db: Session, min_level: str = "editor") -> list[str]:
     """Everyone an Access Group gives the Status grant at `min_level` or above."""
@@ -547,35 +918,64 @@ def _alert_text(row: models.StatusIncident) -> str:
     return last or "IT is looking into it."
 
 
-def teams_html(row: models.StatusIncident, poster: str) -> str:
+# (lead word, its color, the line under it) for each kind of message.
+_LEADS = {
+    "down": ("Down", "#b91c1c", "You get this because you hold the Status grant."),
+    "posted": ("Known Issue", "#b45309", "You get this because it affects where you work."),
+    "fixed": ("Fixed", "#15803d", "You get this because you were told about it."),
+}
+
+
+def _message_words(db: Session, row: models.StatusIncident, moment: str, note: str = "") -> tuple[str, str, str]:
+    lead = _LEADS[moment][0]
+    if moment == "posted" and row.kind == "planned":
+        lead = "Planned"
+    elif moment == "posted" and row.impact == "down":
+        lead = "Down"
+    where = _where_words(db, row) if (row.scope or "nexus") != "nexus" else ""
+    text_ = note or (_alert_text(row) if moment != "fixed" else "It is working again.")
+    return lead, where, text_
+
+
+def teams_html(row: models.StatusIncident, poster: str, moment: str = "down", where: str = "",
+               text_: str = "", lead: str = "") -> str:
     import teams_post
     link = _open_url()
-    html = (f"<p><b>Down: {escape(row.title)}</b></p><p>{escape(_alert_text(row))}</p>"
+    lead = lead or _LEADS[moment][0]
+    html = (f"<p><b>{escape(lead)}: {escape(row.title)}</b></p>"
+            + (f"<p>{escape(where)}</p>" if where else "")
+            + f"<p>{escape(text_ or _alert_text(row))}</p>"
             f"<p>Posted by {escape(poster)} on Status.</p>"
             + (f'<p><a href="{escape(link)}">Open Status in Nexus</a></p>' if link else ""))
     return teams_post.with_signature(html)
 
 
-def email_html(db: Session, row: models.StatusIncident, poster: str, recipient: str) -> str:
+def email_html(db: Session, row: models.StatusIncident, poster: str, recipient: str, moment: str = "down",
+               where: str = "", text_: str = "", lead: str = "") -> str:
     import email_theme
     th = email_theme.current()
     accent = th.color("#166534")
     font = "Inter, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
     link = _open_url()
+    word, color, why = _LEADS[moment]
+    lead = lead or word
     button = (f'<tr><td style="padding:20px 28px 24px"><a href="{escape(link)}" style="display:inline-block;background:{accent};'
               f'color:#ffffff;text-decoration:none;font-family:{font};font-size:14px;font-weight:600;padding:10px 18px;'
               f'border-radius:8px">Open Status</a></td></tr>') if link else ""
+    where_row = (f'<tr><td style="padding:8px 28px 0;font-family:{font};font-size:14px;font-weight:600;color:#374151">'
+                 f'{escape(where)}</td></tr>') if where else ""
     return (
         f'<div style="background:#f6f7f9;padding:24px 12px">'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;'
         f'background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden">'
         f'<tr><td style="{th.band()};padding:16px 28px">{th.logo_block(email_theme.logo_for(db, "", recipient))}</td></tr>'
         f'<tr><td style="padding:22px 28px 0;font-family:{font};font-size:22px;line-height:1.3;font-weight:700;color:#111827">'
-        f'<span style="color:#b91c1c">Down:</span> {escape(row.title)}</td></tr>'
+        f'<span style="color:{color}">{escape(lead)}:</span> {escape(row.title)}</td></tr>'
+        f'{where_row}'
         f'<tr><td style="padding:12px 28px 0;font-family:{font};font-size:15px;line-height:1.6;color:#1f2937">'
-        f'{escape(_alert_text(row))}</td></tr>'
+        f'{escape(text_ or _alert_text(row))}</td></tr>'
         f'<tr><td style="padding:10px 28px 0;font-family:{font};font-size:13px;color:#6b7280">'
-        f'Posted by {escape(poster)} on Status. You get this because you hold the Status grant.</td></tr>'
+        f'Posted by {escape(poster)} on Status. {why}</td></tr>'
         f'{button}'
         f'<tr><td style="padding:0 28px 22px">{th.footer_lines("#9ca3af")}</td></tr>'
         f'</table></div>')
@@ -589,47 +989,55 @@ def _name(db: Session, email: str) -> str:
         return email
 
 
-def alert_down(db: Session, row: models.StatusIncident, poster: str) -> dict:
-    """Queue the Teams messages (posted as the person who posted, like any
-    ticket DM) and send the emails, once per incident (`alerted_at`). The
-    caller holds the row; runs after the response, off the request."""
+def _send(db: Session, row: models.StatusIncident, poster: str, who: list[str], *, teams: bool, mail: bool,
+          moment: str, note: str = "") -> dict:
+    """Teams messages as the poster (like any ticket DM - no live sign-in, no
+    messages, and one bell to the poster saying so) and themed emails, one
+    each. Off the request; a failure on one person never stops the rest."""
     out = {"teams": 0, "email": 0}
-    if row.alerted_at or row.kind != "incident" or row.impact != "down":
-        return out
-    row.alerted_at = _now()
-    db.commit()
-    who = [e for e in grant_holders(db) if e != poster]
+    who = [e for e in who if e and e != poster]
     if not who:
         return out
     name = _name(db, poster)
-    try:
-        import bff_session
-        can_teams = bool(bff_session.graph_token_for_email(db, poster))
-    except Exception:
-        can_teams = False
+    lead, where, text_ = _message_words(db, row, moment, note)
     queued = []
-    if can_teams:
-        html = teams_html(row, name)
-        for em in who:
-            m = models.TicketTeamsMessage(id=str(uuid.uuid4()), ticket_id=f"status:{row.id}", agent_email=poster,
-                                          requester_email=em, html=html, created_at=_now(), kind="status")
-            db.add(m)
-            queued.append(m.id)
-        db.commit()
-        out["teams"] = len(queued)
-    try:
-        import graph_mail
-        from announcements_publish import _from_mailbox
-        sender = _from_mailbox(db)
-        for em in who:
-            try:
-                graph_mail.send_mail(from_email=sender, to=[em], cc=None, subject=f"Down: {row.title}",
-                                     html=email_html(db, row, name, em))
-                out["email"] += 1
-            except Exception as e:  # noqa: BLE001 - an email never fails a post
-                print(f"[status] email to {em} failed for {row.id}: {e}")
-    except Exception as e:  # noqa: BLE001
-        print(f"[status] email skipped for {row.id}: {e}")
+    if teams:
+        try:
+            import bff_session
+            can_teams = bool(bff_session.graph_token_for_email(db, poster))
+        except Exception:
+            can_teams = False
+        if can_teams:
+            html = teams_html(row, name, moment, where, text_, lead)
+            for em in who:
+                m = models.TicketTeamsMessage(id=str(uuid.uuid4()), ticket_id=f"status:{row.id}", agent_email=poster,
+                                              requester_email=em, html=html, created_at=_now(), kind="status")
+                db.add(m)
+                queued.append(m.id)
+            db.commit()
+            out["teams"] = len(queued)
+        elif moment != "down":
+            db.add(models.NexusNotification(
+                id=str(uuid.uuid4()), type="status_notice", recipient=poster,
+                title=f"Teams Messages Not Sent: {row.title}"[:200],
+                body="Nexus could not send them as you - sign in to Nexus again. The bells went out.",
+                ref_id=f"status:{row.id}:teams", item_name="", requested_by="", action=_OPEN_STATUS,
+                actioned=False, read_by="", company="", created_at=_now()))
+            db.commit()
+    if mail:
+        try:
+            import graph_mail
+            from announcements_publish import _from_mailbox
+            sender = _from_mailbox(db)
+            for em in who:
+                try:
+                    graph_mail.send_mail(from_email=sender, to=[em], cc=None, subject=f"{lead}: {row.title}",
+                                         html=email_html(db, row, name, em, moment, where, text_, lead))
+                    out["email"] += 1
+                except Exception as e:  # noqa: BLE001 - an email never fails a post
+                    print(f"[status] email to {em} failed for {row.id}: {e}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[status] email skipped for {row.id}: {e}")
     if queued:
         from routers.tickets import _deliver_teams_dm
         for mid in queued:
@@ -637,23 +1045,56 @@ def alert_down(db: Session, row: models.StatusIncident, poster: str) -> dict:
     return out
 
 
-def _alert_later(row_id: str, poster: str) -> None:
+def alert_down(db: Session, row: models.StatusIncident, poster: str) -> dict:
+    """The Down alert on a Nexus incident: one Teams message and one email to
+    each grant holder, once per incident (`alerted_at`). The caller holds the
+    row; runs after the response, off the request."""
+    if row.alerted_at or row.kind != "incident" or row.impact != "down" or (row.scope or "nexus") != "nexus":
+        return {"teams": 0, "email": 0}
+    row.alerted_at = _now()
+    db.commit()
+    return _send(db, row, poster, grant_holders(db), teams=True, mail=True, moment="down")
+
+
+def tell_affected(db: Session, row: models.StatusIncident, poster: str, who: list[str], moment: str) -> dict:
+    """The Teams / email word to the people affected by a place or job post,
+    as its `notify` asks (the bells were written in the request)."""
+    mode = row.notify or "none"
+    if mode not in ("teams", "email") or not who:
+        return {"teams": 0, "email": 0}
+    note = ""
+    if moment == "fixed":
+        note = ((row.updates or [])[-1]["body"] if row.updates else "") or "It is working again."
+    return _send(db, row, poster, who, teams=mode == "teams", mail=mode == "email", moment=moment, note=note)
+
+
+def _later(row_id: str, poster: str, told: list, fixed: list) -> None:
     from database import SessionLocal
     db = SessionLocal()
     try:
         row = db.query(models.StatusIncident).filter(models.StatusIncident.id == row_id).with_for_update().first()
-        if row is not None:
-            alert_down(db, row, poster)
+        if row is None:
+            return
+        alert_down(db, row, poster)
+        if told:
+            tell_affected(db, row, poster, told, "posted")
+        if fixed:
+            tell_affected(db, row, poster, fixed, "fixed")
     except Exception as e:  # noqa: BLE001 - the post stands whatever the alert does
-        print(f"[status] alert failed for {row_id}: {e}")
+        print(f"[status] sending failed for {row_id}: {e}")
     finally:
         db.close()
 
 
-def _after_change(db: Session, row: models.StatusIncident, user: dict, tasks: BackgroundTasks) -> None:
-    if row.kind == "incident" and row.impact == "down" and not row.alerted_at and not row.resolved_at:
-        tasks.add_task(_alert_later, row.id, (user["email"] or "").lower())
-    _mirror_later(db)
+def _after_change(db: Session, row: models.StatusIncident, user: dict, tasks: BackgroundTasks,
+                  told: Optional[list] = None, fixed: Optional[list] = None) -> None:
+    down = (row.kind == "incident" and row.impact == "down" and not row.alerted_at and not row.resolved_at
+            and (row.scope or "nexus") == "nexus")
+    talk = (row.notify or "none") in ("teams", "email") and (told or fixed)
+    if down or talk:
+        tasks.add_task(_later, row.id, (user["email"] or "").lower(), list(told or []), list(fixed or []))
+    if (row.scope or "nexus") == "nexus":
+        _mirror_later(db)
 
 
 # ── the copy outside Nexus (Cloudflare, docs/Nexus-Status.md) ────────────────

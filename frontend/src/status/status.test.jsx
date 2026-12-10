@@ -11,14 +11,17 @@ vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   useRole: () => role,
 }));
 
-const calls = { meToo: [], post: [], update: [] };
-const state = { snap: null };
+const calls = { meToo: [], post: [], update: [], audience: [] };
+const state = { snap: null, places: { sites: [], jobs: [], systems: [] } };
 vi.mock('../api', () => {
   const named = {
     status: () => Promise.resolve(state.snap),
     statusMeToo: (id, on) => { calls.meToo.push({ id, on }); return Promise.resolve({ id, meToo: on ? 3 : 2, mine: on }); },
     statusPost: (d) => { calls.post.push(d); return Promise.resolve(state.snap); },
     statusAddUpdate: (id, d) => { calls.update.push({ id, ...d }); return Promise.resolve(state.snap); },
+    statusPlaces: () => Promise.resolve(state.places),
+    statusAudience: (d) => { calls.audience.push(d); return Promise.resolve({ count: 14 }); },
+    getPeopleDirectory: () => Promise.resolve([{ email: 'dm@example.com', name: 'Dana Manager' }]),
   };
   return { api: new Proxy({}, { get: (_, k) => named[k] || (() => Promise.resolve([])) }) };
 });
@@ -46,7 +49,8 @@ const snapOf = (over = {}) => ({
 });
 
 beforeEach(() => {
-  calls.meToo = []; calls.post = []; calls.update = [];
+  calls.meToo = []; calls.post = []; calls.update = []; calls.audience = [];
+  state.places = { sites: [], jobs: [], systems: [] };
   state.snap = snapOf();
   role.isExternal = false;
   __resetStatus();
@@ -99,7 +103,7 @@ describe('statusModel', () => {
 describe('the Status tab', () => {
   it('reads in sentences and shows every module with its words', async () => {
     render(<StatusTab />);
-    expect(await screen.findByText('2 things are being worked on.')).toBeTruthy();
+    expect(await screen.findByText('2 things in Nexus are being worked on.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Happening Now' })).toBeTruthy();
     expect(screen.getByText('Time Clock Is Not Loading')).toBeTruthy();
     expect(screen.getByText(/A database is slow/)).toBeTruthy();
@@ -202,5 +206,70 @@ describe('the post sheet', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post and Resolve' })); });
     await waitFor(() => expect(calls.update).toHaveLength(1));
     expect(calls.update[0]).toMatchObject({ id: 'i1', rev: 3, stage: 'resolved', body: 'Fixed.', nextUpdateAt: '' });
+  });
+});
+
+// ── locations, systems and jobs (Neil, 12/10/2026) ─────────────────────────
+const PLACE = {
+  ...INCIDENT, id: 'x1', title: 'Internet Is Out', impact: 'down', modules: [], scope: 'place', siteIds: ['s1'], jobId: '',
+  systems: ['internet', 'phones'], notify: 'bell', forMe: true, canEdit: false, canRemove: false,
+};
+describe('locations and jobs', () => {
+  it('names the place and the systems, and keeps Nexus words to Nexus', () => {
+    const snap = snapOf({ open: [INCIDENT, PLACE], planned: [], places: { s1: 'Austin North' } });
+    expect(model.whereWords(PLACE, snap)).toBe('At Austin North - Internet, Phones');
+    expect(model.whereWords({ ...PLACE, scope: 'job', siteIds: [], jobId: 'j1', systems: ['power'] }, { jobs: { j1: 'Smith Remodel' } }))
+      .toBe('On Smith Remodel - Power');
+    expect(model.headline(snap).text).toBe('1 thing in Nexus is being worked on: Time Clock Is Not Loading. 1 known issue at locations and jobs.');
+    expect(model.headline(snapOf({ open: [PLACE], planned: [] })).text).toBe('Everything in Nexus is working. 1 known issue at locations and jobs.');
+    expect(model.stateOf('myhr', snapOf({ open: [PLACE], planned: [] }))).toBe('ok');
+  });
+
+  it('shows a place post on every screen of the people told, and nowhere else', () => {
+    const snap = snapOf({ open: [PLACE], planned: [] });
+    expect(model.forView('tickets', snap).map((p) => p.id)).toEqual(['x1']);
+    expect(model.forView('tickets', snapOf({ open: [{ ...PLACE, forMe: false }], planned: [] }))).toEqual([]);
+  });
+
+  it('the line says where', async () => {
+    state.snap = snapOf({ open: [PLACE], planned: [], places: { s1: 'Austin North' } });
+    await act(async () => { await loadStatus(true); });
+    render(<StatusLine view="tasks" onOpen={() => {}} />);
+    expect(await screen.findByText(/At Austin North - Internet, Phones/)).toBeTruthy();
+  });
+
+  it("a job's manager posts a known issue on the job and sees how many it tells", async () => {
+    render(<StatusSheet mode="new" scope="job" jobId="j1" canNexus={false}
+      places={{ sites: [], jobs: [{ id: 'j1', name: 'Smith Remodel' }] }} onClose={() => {}} />);
+    expect(screen.getByText(/On Smith Remodel/)).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Where' })).toBeNull();     // a job's manager posts on the job only
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Power Is Off on Site' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Power' }));
+    expect(await screen.findByText(/It tells 14 people: the job's managers, crew and executives/)).toBeTruthy();
+    expect(calls.audience.at(-1)).toMatchObject({ scope: 'job', jobId: 'j1' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Bell and Teams' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post' })); });
+    await waitFor(() => expect(calls.post).toHaveLength(1));
+    expect(calls.post[0]).toMatchObject({ scope: 'job', jobId: 'j1', systems: ['power'], notify: 'teams', title: 'Power Is Off on Site' });
+    expect(calls.post[0].modules).toBeUndefined();
+  });
+
+  it('IT picks locations; a post with none is refused before it is sent', async () => {
+    render(<StatusSheet mode="new" scope="place" canNexus places={{ sites: [{ id: 's1', name: 'Austin North' }, { id: 's2', name: 'Dallas East' }], jobs: [] }} onClose={() => {}} />);
+    expect(screen.getByText('Post a Known Issue')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Gate Is Stuck' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post' })); });
+    expect(await screen.findByText('Pick at least one location.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Austin North' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post' })); });
+    await waitFor(() => expect(calls.post).toHaveLength(1));
+    expect(calls.post[0]).toMatchObject({ scope: 'place', siteIds: ['s1'], notify: 'bell' });
+  });
+
+  it("offers + New to a job's manager without the Status grant", async () => {
+    state.places = { sites: [], jobs: [{ id: 'j1', name: 'Smith Remodel' }], systems: [] };
+    await act(async () => { await loadStatus(true); });
+    render(<StatusTab />);
+    expect(await screen.findByRole('button', { name: /New/ })).toBeTruthy();
   });
 });

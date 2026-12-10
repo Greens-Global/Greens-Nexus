@@ -5,6 +5,11 @@
 //
 // The modules are the left menu's (Sidebar NAV, in its order) - never a
 // second list of places. "*" is All of Nexus.
+//
+// A post may also be about LOCATIONS (work sites from the Location Library,
+// scope 'place') or ONE CONSTRUCTION JOB (scope 'job') and the systems there
+// (internet, phones, a gate...). Those tell the people affected, show on
+// every screen to the people told (`forMe`) and never touch the module marks.
 import { NAV } from '../components/Sidebar';
 import { orderNav } from '../components/navOrder';
 import { formatDate, formatDateTime, formatTime } from '../lib/datetime';
@@ -44,6 +49,41 @@ export const STAGES = [
 ];
 export const stageWord = (s) => STAGES.find((x) => x.key === s)?.label || 'Investigating';
 
+// What broke beyond Nexus - keep in step with routers/status.py SYSTEMS.
+export const SYSTEMS = [
+  { key: 'internet', label: 'Internet' }, { key: 'phones', label: 'Phones' }, { key: 'wifi', label: 'Wi-Fi' },
+  { key: 'gate', label: 'Gate and Access' }, { key: 'power', label: 'Power' }, { key: 'water', label: 'Water' },
+  { key: 'hvac', label: 'Heating and Cooling' }, { key: 'cameras', label: 'Cameras and Alarm' }, { key: 'lights', label: 'Lights' },
+  { key: 'doors', label: 'Doors and Locks' }, { key: 'computers', label: 'Computers' }, { key: 'printers', label: 'Printers' },
+  { key: 'microsoft', label: 'Email and Microsoft 365' }, { key: 'cubby', label: 'Cubby' }, { key: 'intacct', label: 'Intacct' },
+  { key: 'other', label: 'Something Else' },
+];
+const SYSTEM_LABELS = Object.fromEntries(SYSTEMS.map((x) => [x.key, x.label]));
+
+// Who hears about a place or job post, beyond the page.
+export const NOTIFY_CHOICES = [
+  { key: 'none', label: 'Status Only', hint: 'It shows on Status and the ticket form; nobody is sent anything' },
+  { key: 'bell', label: 'Bell', hint: 'One bell each (a phone push where Nexus is installed), changed in place by each update' },
+  { key: 'teams', label: 'Bell and Teams', hint: 'The bell, and a Teams message from you' },
+  { key: 'email', label: 'Bell and Email', hint: 'The bell, and an email' },
+];
+
+export const scopeOf = (i) => i?.scope || 'nexus';
+export const isNexus = (i) => scopeOf(i) === 'nexus';
+
+/** "At Austin North - Internet, Phones" / "On Smith Remodel - Power" / "". */
+export function whereWords(i, snap) {
+  const parts = [];
+  if (scopeOf(i) === 'place') {
+    const names = (i.siteIds || []).map((id) => snap?.places?.[id]).filter(Boolean);
+    if (names.length) parts.push(`At ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`);
+  }
+  if (scopeOf(i) === 'job' && snap?.jobs?.[i.jobId]) parts.push(`On ${snap.jobs[i.jobId]}`);
+  const sys = (i.systems || []).map((k) => SYSTEM_LABELS[k]).filter(Boolean);
+  if (sys.length) parts.push(sys.join(', '));
+  return parts.join(' - ');
+}
+
 /** The level an incident or window shows as. */
 export const levelOf = (i) => (i?.kind === 'planned' ? 'maintenance' : (LEVELS[i?.impact] ? i.impact : 'info'));
 
@@ -70,11 +110,12 @@ export function stateOf(key, snap) {
 }
 
 /** The posts the notice line shows on a screen: what is live there now, and
- *  a window that starts within the next 24 hours. */
+ *  a window that starts within the next 24 hours - a Nexus post on the
+ *  modules it names, a place or job post on every screen of the people told. */
 export function forView(view, snap, now = Date.now()) {
   const key = componentOf(view);
   const soon = (snap?.planned || []).filter((p) => p.phase === 'upcoming' && Date.parse(p.startsAt) - now < 24 * 3600_000);
-  return [...liveNow(snap), ...soon].filter((i) => touches(i, key));
+  return [...liveNow(snap), ...soon].filter((i) => (isNexus(i) ? touches(i, key) : !!i.forMe));
 }
 
 /** The latest update's words, for one line. */
@@ -127,11 +168,13 @@ export function daysWords(days) {
 
 /** The page's opening sentence. */
 export function headline(snap) {
-  const live = liveNow(snap);
-  if (!live.length) return { level: 'ok', text: 'Everything in Nexus is working.' };
+  const live = liveNow(snap).filter(isNexus);
+  const away = liveNow(snap).length - live.length;
+  const more = away ? ` ${away} ${away === 1 ? 'known issue' : 'known issues'} at locations and jobs.` : '';
+  if (!live.length) return { level: 'ok', text: `Everything in Nexus is working.${more}` };
   const worst = live.reduce((w, i) => (LEVELS[levelOf(i)].rank > LEVELS[w].rank ? levelOf(i) : w), 'info');
   const n = live.length;
-  return { level: worst, text: n === 1 ? `1 thing is being worked on: ${live[0].title}.` : `${n} things are being worked on.` };
+  return { level: worst, text: (n === 1 ? `1 thing in Nexus is being worked on: ${live[0].title}.` : `${n} things in Nexus are being worked on.`) + more };
 }
 
 // ── words ────────────────────────────────────────────────────────────────

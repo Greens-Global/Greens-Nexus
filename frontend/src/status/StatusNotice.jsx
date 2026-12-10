@@ -1,8 +1,9 @@
 // Nexus Status where people work (Neil, 12/10/2026).
 //
 //   StatusLine    the one quiet line at the top of a module a live post names
-//                 (or a window that starts within a day). Hide puts it away
-//                 until the post's next update.
+//                 (or a window that starts within a day), and on every screen
+//                 of the people a location or job post told. Hide puts it
+//                 away until the post's next update.
 //   StatusNotice  the Help panel and the ticket form: every open incident,
 //                 one line each, with Me Too - so nobody files a ticket for
 //                 what IT already knows. It took over from Known Issues.
@@ -15,7 +16,7 @@ import { CircleAlert, CircleSlash, Info, Wrench, X } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { applyMeToo, useStatus } from './statusStore';
-import { LEVELS, forView, lastUpdate, levelOf, oneLine, postWords } from './statusModel';
+import { LEVELS, forView, lastUpdate, levelOf, oneLine, postWords, whereWords } from './statusModel';
 
 const ICONS = { down: CircleSlash, slow: CircleAlert, maintenance: Wrench, info: Info };
 
@@ -71,6 +72,7 @@ export function StatusNotice({ style }) {
             <div style={{ minWidth: 0, flex: 1 }}>
               <div>
                 <b>Known Issue: {i.title}</b> <span style={{ color: LEVELS[lv].color, fontWeight: 600 }}>{LEVELS[lv].word}</span>
+                {whereWords(i, snap) ? <span style={{ color: 'var(--muted)' }}> - {whereWords(i, snap)}</span> : null}
                 {lastUpdate(i)?.body ? ` - ${oneLine(lastUpdate(i).body, 120)}` : ''}
                 <span style={{ color: 'var(--muted)' }}> No need to file a ticket for this.</span>
               </div>
@@ -128,6 +130,7 @@ export function StatusLine({ view, onOpen }) {
             <div style={{ flex: 1, minWidth: 0, color: 'var(--ink)' }}>
               <span style={{ color: LEVELS[lv].color, fontWeight: 700 }}>{i.kind === 'planned' ? 'Planned Work' : LEVELS[lv].word}</span>{' '}
               <b>{i.title}</b>
+              {whereWords(i, snap) ? <span style={{ color: 'var(--ink)' }}> - {whereWords(i, snap)}</span> : null}
               <span style={{ color: 'var(--muted)' }}> - {postWords(i)}</span>{' '}
               <button type="button" onClick={() => onOpen?.(i)} style={LINK}>Details</button>
               {i.kind === 'incident' && <span style={{ marginLeft: 10 }}><MeToo post={i} compact /></span>}

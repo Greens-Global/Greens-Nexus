@@ -2,14 +2,15 @@
 //
 // Read in sentences, then titled sections over hairlines (the 11/17 rule):
 //   the opening sentence and, for the Status grant, "+ New" at its end
-//   Happening Now   open incidents, every update, Me Too
+//   Happening Now   open incidents, every update, Me Too - Nexus, locations
+//                   (the internet, phones, a gate...) and construction jobs
 //   Planned         windows coming up or under way
 //   Every Module    each left-menu module: its state in words, 90 days of
 //                   marks worked out from the posts (never measured), and
 //                   the share of that time it was up
 //   Past 30 Days    what was resolved, newest first
 // Nothing here is resolved or changed by code: a person posts each step.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleSlash, Info, Wrench } from 'lucide-react';
 import NewButton from '../components/NewButton';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
@@ -19,7 +20,7 @@ import { dialog } from '../ui/dialog';
 import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { api } from '../api';
 import { applyStatus, loadStatus, useStatus } from './statusStore';
-import { COMPONENTS, LEVELS, daysFor, daysWords, headline, labelOf, levelOf, stageWord, stateOf, uptime, windowWords } from './statusModel';
+import { COMPONENTS, LEVELS, NOTIFY_CHOICES, daysFor, daysWords, headline, isNexus, labelOf, levelOf, stageWord, stateOf, uptime, whereWords, windowWords } from './statusModel';
 import { MeToo } from './StatusNotice';
 import StatusSheet from './StatusSheet';
 
@@ -28,7 +29,12 @@ const H2 = { fontSize: 15, fontWeight: 700, color: 'var(--ink)', margin: '28px 0
 const QUIET = { fontSize: 12, color: 'var(--muted)' };
 const LINK = { border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--nx-blue-ink, #2563eb)', cursor: 'pointer' };
 
-const whereWords = (mods) => (!mods?.length ? '' : mods.map(labelOf).join(', '));
+const modulesWords = (mods) => (!mods?.length ? '' : mods.map(labelOf).join(', '));
+const toldWords = (p) => {
+  if (isNexus(p) || !p.notify || p.notify === 'none') return '';
+  const how = NOTIFY_CHOICES.find((c) => c.key === p.notify)?.label || 'Bell';
+  return `The people affected were told (${how}).`;
+};
 
 function Updates({ post, all }) {
   const list = [...(post.updates || [])].reverse();
@@ -74,16 +80,21 @@ function Post({ post, snap, onUpdate, onEdit, focus }) {
               {post.resolvedAt ? 'Resolved' : post.kind === 'planned' ? 'Planned Work' : LEVELS[lv].word}
             </span>
           </div>
+          {!isNexus(post) && whereWords(post, snap) && (
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', marginTop: 2 }}>{whereWords(post, snap)}</div>
+          )}
           <div style={{ ...QUIET, fontSize: 13, marginTop: 2 }}>
-            {when}{whereWords(post.modules) ? ` ${whereWords(post.modules)}.` : ''}
+            {when}{isNexus(post) && whereWords(post, snap) ? ` ${[modulesWords(post.modules), whereWords(post, snap)].filter(Boolean).join(' - ')}.`
+              : isNexus(post) && modulesWords(post.modules) ? ` ${modulesWords(post.modules)}.` : ''}
+            {toldWords(post) ? ` ${toldWords(post)}` : ''}
           </div>
           <Updates post={post} all={all} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginTop: 8 }}>
             <MeToo post={post} />
             {more && <button type="button" onClick={() => setAll((v) => !v)} style={LINK}>{all ? 'Latest Update Only' : `All ${(post.updates || []).length} Updates`}</button>}
-            {snap.canPost && live && <button type="button" onClick={() => onUpdate(post)} style={LINK}>Post Update</button>}
-            {snap.canPost && live && <button type="button" onClick={() => onEdit(post)} style={LINK}>Edit</button>}
-            {snap.canRemove && <button type="button" onClick={remove} style={{ ...LINK, color: 'var(--muted)' }}>Remove</button>}
+            {(post.canEdit ?? snap.canPost) && live && <button type="button" onClick={() => onUpdate(post)} style={LINK}>Post Update</button>}
+            {(post.canEdit ?? snap.canPost) && live && <button type="button" onClick={() => onEdit(post)} style={LINK}>Edit</button>}
+            {(post.canRemove ?? snap.canRemove) && <button type="button" onClick={remove} style={{ ...LINK, color: 'var(--muted)' }}>Remove</button>}
           </div>
         </div>
       </div>
@@ -138,6 +149,15 @@ export default function StatusTab({ focusId = '' }) {
   const { status, snap } = useStatus(true);
   const [sheet, setSheet] = useState(null);   // { mode, kind?, post? }
   const [past, setPast] = useState(false);
+  // The sites and jobs the post sheet offers (sites for the Status grant, the
+  // jobs the caller runs) - read once, so a job's manager sees + New too.
+  const [places, setPlaces] = useState(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.statusPlaces?.()).then((r) => { if (live && r) setPlaces(r); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const mayPost = !!snap.canPost || (places?.jobs || []).length > 0;
 
   if (status === 'idle') return <LoadingState label="Loading Status" minHeight={320} />;
   if (status === 'error') return <div style={{ padding: 16 }}><ErrorBanner message="Status could not be loaded." onRetry={() => loadStatus(true)} /></div>;
@@ -152,17 +172,20 @@ export default function StatusTab({ focusId = '' }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <HeadIcon size={20} aria-hidden="true" style={{ color: LEVELS[head.level].color, flexShrink: 0 }} />
         <p style={{ margin: 0, fontSize: phone ? 15 : 18, fontWeight: 700, color: 'var(--ink)', flex: 1, minWidth: 200 }}>{head.text}</p>
-        {snap.canPost && (
+        {mayPost && (
           <NewButton
             items={[
-              { key: 'incident', label: 'Incident', hint: 'Something is broken or slow now' },
-              { key: 'planned', label: 'Planned Window', hint: 'Work that will interrupt a module' },
+              ...(snap.canPost ? [{ key: 'incident', label: 'Incident', hint: 'Something in Nexus is broken or slow now' }] : []),
+              { key: 'place', label: 'Known Issue', hint: snap.canPost ? 'Internet, phones, a gate, power - at locations or on a job' : 'Tell a job\'s people what is out on site' },
+              { key: 'planned', label: 'Planned Window', hint: 'Work that will interrupt Nexus, a location or a job' },
             ]}
-            onPick={(k) => setSheet({ mode: 'new', kind: k })} />
+            onPick={(k) => setSheet(k === 'place'
+              ? { mode: 'new', kind: 'incident', scope: snap.canPost ? 'place' : 'job' }
+              : { mode: 'new', kind: k, scope: snap.canPost ? 'nexus' : 'job' })} />
         )}
       </div>
       <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
-        What IT is working on, and what is planned. Something here already? Press Me Too instead of filing a ticket - you get one bell when it is fixed.
+        What IT, Maintenance and the job sites are working on, and what is planned. Something here already? Press Me Too instead of filing a ticket - you get one bell when it is fixed.
       </p>
 
       {(snap.open || []).length > 0 && (
@@ -203,7 +226,8 @@ export default function StatusTab({ focusId = '' }) {
           onUpdate={() => {}} onEdit={() => {}} />)}
       </section>
 
-      {sheet && <StatusSheet mode={sheet.mode} kind={sheet.kind} post={sheet.post} onClose={() => setSheet(null)} />}
+      {sheet && <StatusSheet mode={sheet.mode} kind={sheet.kind} post={sheet.post} scope={sheet.scope} places={places}
+        canNexus={!!snap.canPost} onClose={() => setSheet(null)} />}
     </div>
   );
 }

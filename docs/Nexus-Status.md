@@ -25,6 +25,51 @@ on the first read after the release (`status.known_issues_imported` mark).
 The 90-day marks and the "up" share come from the posts themselves - nothing
 measures Nexus. Only Down counts against "up"; Slow and planned work do not.
 
+## Locations, systems and jobs (Neil, 12/10/2026)
+
+"If location has a known issue we should be able to have IT post a known
+issue and communicate to all parties affected. Not just as it relates to
+nexus but anything in maintenance or IT" - and "a construction manager can
+post a known issue to the affected people".
+
+A post has a **Where**:
+
+| Where      | Who posts | Who reads it | Who is told |
+|------------|-----------|--------------|-------------|
+| Nexus      | Status Editors | everyone inside | the line on the modules it names; the Down alert to the grant holders |
+| Locations  | Status Editors (IT and Maintenance) | everyone inside | the people who work there |
+| A Job      | the job's managers (its manager list, a Manager and above in its company) and its superintendent | only those who may open the job | the job's people |
+
+**What Is Affected** names the systems beyond Nexus - Internet, Phones,
+Wi-Fi, Gate and Access, Power, Water, Heating and Cooling, Cameras and Alarm,
+Lights, Doors and Locks, Computers, Printers, Email and Microsoft 365, Cubby,
+Intacct, Something Else (`SYSTEMS`, the same list in `statusModel.js`).
+
+**Tell the People Affected** (a location or job post): Status Only, Bell,
+Bell and Teams, Bell and Email. The sheet shows how many it will tell - a
+count, never names - before it is posted.
+
+- **Who works at a location:** People whose allowed work sites include it
+  (`routers.hr.allowed_site_ids`, the Forms and Announcements site rule) and
+  the members of the shift groups at that site. Someone with no allowed
+  sites is not counted - add them with **Also Tell**.
+- **A job's people:** its managers, crew, executives and superintendent.
+- **Also Tell:** anyone on the People list (a district manager, the property's
+  manager). Never an outside guest, never a tenant, never someone who left.
+- ONE bell a person a post (the bell is the phone push), rewritten in place by
+  every update - never a second bell. Resolving sends ONE "Fixed" bell to
+  everyone told and everyone who pressed Me Too (once each). With Teams or
+  Email, the same word goes out when posted and when fixed: Teams messages
+  from the poster's own Teams (no live Nexus session = no messages, and one
+  bell to the poster saying so), emails from the task-notification mailbox.
+- Adding a location or a person to a live post tells only the new people.
+- A person told sees the post's line on every screen until they hide it or
+  it is resolved.
+- A location or job post is not in the module marks, the Down alert or the
+  copy outside Nexus - those are about Nexus.
+- On a construction job, **Post a Known Issue** (beside Edit Job) opens the
+  same sheet on that job.
+
 ## Who posts
 
 The `status` Access Group grant (Roles & Access, Admin & IT family):
@@ -32,7 +77,7 @@ The `status` Access Group grant (Roles & Access, Admin & IT family):
 | Level  | Can |
 |--------|-----|
 | Viewer | read, like everyone inside |
-| Editor | post an incident or a planned window, add updates, resolve, edit; gets the Down alert |
+| Editor | post an incident, a location's known issue or a planned window, add updates, resolve, edit; gets the Down alert |
 | Full   | also remove a post made in error |
 
 An Administrator is Full by tier, with no grant.
@@ -47,7 +92,10 @@ resolved or changed by code.
 1. Two new tables, `status_incidents` and `status_me_too`, are made by
    `create_all` on boot. The startup RLS sweep turns RLS on, but CHECK it on
    dev AND prod after the deploy (`get_advisors`).
-2. Give the `status` grant (Editor) to whoever posts - the IT team.
+2. Give the `status` grant (Editor) to whoever posts - the IT team and the
+   Maintenance team (a location's known issues). A job's managers need no grant.
+3. Check that people's allowed work sites (People > Job) and the shift groups'
+   work sites are filled in - they decide who hears about a location.
 
 ## The copy outside Nexus (Visesh)
 

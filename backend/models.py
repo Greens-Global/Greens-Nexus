@@ -11439,6 +11439,20 @@ class StatusIncident(Base):
     updated_at     = Column(String, default="")
     removed_at     = Column(String, default="", index=True)
     removed_by     = Column(String, default="")
+    # Places, systems and jobs (Neil, 12/10/2026: "if location has a known
+    # issue ... communicate to all parties affected. Not just as it relates to
+    # nexus but anything in maintenance or IT"; "a construction manager can
+    # post a known issue to the affected people"). scope: nexus (the modules
+    # above, everyone inside) | place (work sites from the Location Library) |
+    # job (one construction job, read only by those who may open it).
+    scope          = Column(String, default="nexus")
+    site_ids       = Column(JSON, default=list)
+    job_id         = Column(String, default="", index=True)
+    systems        = Column(JSON, default=list)               # routers/status.SYSTEMS keys
+    notify         = Column(String, default="none")           # none | bell | teams | email
+    also_tell      = Column(JSON, default=list)               # people the poster added by hand
+    told           = Column(JSON, default=list)               # everyone belled about it, so Fixed reaches them
+    fixed_told_at  = Column(String, default="")               # the Fixed word went to `told`
 
 
 class StatusMeToo(Base):

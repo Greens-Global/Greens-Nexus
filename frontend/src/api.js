@@ -4335,3 +4335,6 @@ api.statusEdit = (id, data) => req(`/status/${encodeURIComponent(id)}`, { method
 api.statusAddUpdate = (id, data) => req(`/status/${encodeURIComponent(id)}/updates`, { method: 'POST', body: JSON.stringify(data) });
 api.statusRemove = (id) => req(`/status/${encodeURIComponent(id)}`, { method: 'DELETE' });
 api.statusMeToo = (id, on = true) => req(`/status/${encodeURIComponent(id)}/me-too`, { method: on ? 'POST' : 'DELETE' });
+// Places and jobs (12/10/2026): what the post sheet offers, and how many a post would tell.
+api.statusPlaces = () => req('/status/places');
+api.statusAudience = (data) => req('/status/audience', { method: 'POST', body: JSON.stringify(data) });

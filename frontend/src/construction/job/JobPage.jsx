@@ -9,7 +9,7 @@
 // an Approvals row lands on RFIs And Submittals. Lazy: its own chunk, and the
 // Schedule tab (the Tasks timeline) a chunk of its own beyond that.
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Pencil, Flag, ClipboardList, CheckSquare, Users, Ticket, Building2, Inbox, ExternalLink, NotebookPen, ShieldCheck } from 'lucide-react';
+import { Pencil, Megaphone, Flag, ClipboardList, CheckSquare, Users, Ticket, Building2, Inbox, ExternalLink, NotebookPen, ShieldCheck } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, ModalLoading, SkeletonBlocks } from '../../components/AsyncState';
 import { dialog } from '../../ui/dialog';
@@ -39,6 +39,8 @@ import MentionedIn from '../../components/MentionedIn';
 import PapersLink from '../../components/PapersLink';
 
 const ScheduleTab = lazy(() => import('./ScheduleTab'));
+// A known issue on the job's site, told to its people (Nexus Status, 12/10/2026).
+const StatusSheet = lazy(() => import('../../status/StatusSheet'));
 // Field and Closeout (11/03/2026, phase 3): each its own chunk, beyond the
 // Job page's - a manager opening Overview never downloads the field tickets.
 const PhotosTab = lazy(() => import('./PhotosTab'));
@@ -307,6 +309,7 @@ function dayGap(fromISO, toISO) {
 // ── The page ────────────────────────────────────────────────────────────────
 export default function JobPage({ project, tab = 'overview', onTab, onBack, onChanged }) {
   const [editing, setEditing] = useState(false);
+  const [posting, setPosting] = useState(false);
   // Money shows only when the server says this caller may see it; a link
   // straight to the tab waits for that answer instead of falling to Overview.
   const money = useJobMoney(project);
@@ -338,7 +341,11 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
           </div>
         </div>
         {project.canEdit && (
-          <button className="secondary-btn" onClick={() => setEditing(true)}><Pencil size={14} />Edit Job</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="secondary-btn" onClick={() => setPosting(true)}
+              title="Tell the job's managers, crew and executives what is out on site - power, water, a gate, the internet"><Megaphone size={14} />Post a Known Issue</button>
+            <button className="secondary-btn" onClick={() => setEditing(true)}><Pencil size={14} />Edit Job</button>
+          </div>
         )}
       </div>
 
@@ -385,6 +392,13 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
         {active === 'closeout' && <Suspense fallback={tabWait}><CloseoutTab project={project} onChanged={onChanged} /></Suspense>}
       </ViewErrorBoundary>
 
+      {posting && (
+        <Suspense fallback={<ModalLoading />}>
+          <StatusSheet mode="new" kind="incident" scope="job" jobId={project.id} canNexus={false}
+            places={{ sites: [], jobs: [{ id: project.id, name: project.name }] }}
+            onClose={() => setPosting(false)} />
+        </Suspense>
+      )}
       {editing && (
         <EditJobSheet project={project} money={money} onClose={() => setEditing(false)}
           onSaved={() => { setEditing(false); money.reload(); onChanged?.(); }} />
