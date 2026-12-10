@@ -1,0 +1,74 @@
+name: Nexus Map note
+
+# One comment on every pull request saying which modules it touches and what
+# it changes on the Nexus Map (What's New > Map; Neil, 12/09/2026: "a map note
+# posted on each pull"). The map is read twice by the SAME reader - the base
+# branch as it is, and the base with this pull request merged - by rules, no
+# AI (frontend/scripts/nexus-map/note.mjs). The comment is rewritten in place
+# on every push, never added again.
+#
+# It is a note, not a check: every step may fail without failing the pull
+# request, and nothing here is a required status.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [dev, main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: nexus-map-note-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  note:
+    name: Map note
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    continue-on-error: true
+    steps:
+      # The pull request as it would land: the merge of its head into the
+      # base. Its first parent is the base it was merged into.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Read the map before and after
+        id: read
+        env:
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          if [ ! -f frontend/scripts/nexus-map/note.mjs ]; then
+            echo "This branch was cut before the Nexus Map: no note."
+            exit 0
+          fi
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          node frontend/scripts/nexus-map/note.mjs \
+            --before "$RUNNER_TEMP/base" --after . \
+            --changed "$RUNNER_TEMP/changed.txt" --branch "$HEAD_BRANCH" \
+            --out "$RUNNER_TEMP/note.md"
+          cat "$RUNNER_TEMP/note.md"
+          echo "written=true" >> "$GITHUB_OUTPUT"
+
+      # The token is given to this step alone, after the pull request's own
+      # code has finished running.
+      - name: Post the note, or rewrite the one already there
+        if: steps.read.outputs.written == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          ID=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.body | startswith("<!-- nexus-map-note -->"))][0].id // empty')
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$RUNNER_TEMP/note.md" --silent
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/note.md" --silent
+          fi

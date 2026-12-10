@@ -73,6 +73,7 @@ const BusinessIntelligence = lazy(() => import("./views/BusinessIntelligence"));
 const HR                  = lazy(() => import("./views/HR"));
 const Documents           = lazy(() => import("./views/Documents"));
 const InvestorRelations   = lazy(() => import("./views/InvestorRelations"));
+const Underwriting        = lazy(() => import("./views/Underwriting"));
 const Marketing           = lazy(() => import("./views/Marketing"));
 const AdminConsole         = lazy(() => import("./views/AdminConsole"));
 // External Links folded into Dashboard as a tab (Sep 3) - Dashboard.jsx lazy-
@@ -149,6 +150,7 @@ const VIEW_MIN_ROLES = {
   'bi':                 'supervisor',
   'accounting':         'supervisor',
   'investor-relations': 'supervisor',
+  'underwriting':       'supervisor',
   'hr':                 'supervisor',
   'documents':          'supervisor',
   'marketing':          'supervisor',
@@ -414,6 +416,7 @@ function ProtectedView({ activeView, activeSub, onSubChange, onNavigate, onBounc
     case "bi":                 return <BusinessIntelligence />;
     case "accounting":         return <Accounting activeSub={activeSub} onSubChange={onSubChange} />;
     case "investor-relations": return <InvestorRelations activeSub={activeSub} onSubChange={onSubChange} />;
+    case "underwriting": return <Underwriting activeSub={activeSub} onSubChange={onSubChange} />;
     case "hr":                 return <HR activeSub={activeSub} onSubChange={onSubChange} />;
     case "documents":          return <Documents activeSub={activeSub} onSubChange={onSubChange} />;
     case "marketing":          return <Marketing activeSub={activeSub} onSubChange={onSubChange} />;
@@ -539,6 +542,7 @@ const DEFAULT_SUBS = {
   hr:                "hr-ms",
   documents:         "documents-files",   // Files opens on Browse Files (Neil, 11/10/2026); a documents-only grant gets its first tab
   "investor-relations": "investor-dashboard",
+  underwriting:      "uw-deals",
   marketing:         "marketing-ads",
   accounting:        "overview",
   shifts:            "shifts",    // Team opens on the group's Shifts; Contact is last (Oct 15 2026)

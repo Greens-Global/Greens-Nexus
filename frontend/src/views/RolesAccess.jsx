@@ -57,7 +57,7 @@ const FAMILIES = [
   // dropdown), but it still gets its own audit column here for a clean review.
   { id: 'everyday', label: 'Everyday',      modules: ['dashboard', 'manager-dashboard', 'timeclock', 'myhr', 'tasks', 'tickets'] },
   { id: 'company',  label: 'Company',       modules: ['sop', 'hr', 'documents', 'external-links', 'support'] },
-  { id: 'money',    label: 'Money',         modules: ['accounting', 'investor-relations'] },
+  { id: 'money',    label: 'Money',         modules: ['accounting', 'investor-relations', 'underwriting'] },
   { id: 'field',    label: 'Field & assets', modules: ['inventory', 'property-asset', 'ops', 'operations'] },
   { id: 'growth',   label: 'Growth',        modules: ['marketing'] },
   { id: 'adminit',  label: 'Admin & IT',    modules: ['it', 'testing', 'credvault', 'admin-console'] },

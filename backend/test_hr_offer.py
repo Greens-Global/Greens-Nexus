@@ -575,14 +575,15 @@ class InPersonTests(OfferCase):
 
 
 class SubmitAndContinueTests(OfferCase):
-    """Submit And Continue (Pranshu, 11/04/2026) never skips what HR's check
-    would stop on: a Signs Once nobody adopted keeps the packet for review."""
+    """Submit And Continue (Pranshu, 11/04/2026): the packet opens for the new
+    hire the moment their details are in. Since 12/09/2026 (Neil: "why not
+    send them the packet instantly?") a company signature nobody adopted yet
+    no longer sends it to HR's review - that signer signs when their turn
+    comes. What only HR can settle still waits for HR."""
 
-    def test_a_packet_hr_must_still_finish_waits_for_review(self):
+    def _details_in(self, **setting):
         db = database.SessionLocal()
-        db.query(models.HrPacketSetting).filter_by(id="s-hire").update({"flow": [
-            {"key": "company", "role": "hr", "action": "sign", "once": True},
-            {"key": "employee", "role": "employee", "action": "sign"}]})
+        db.query(models.HrPacketSetting).filter_by(id="s-hire").update(setting)
         db.commit()
         db.close()
         offer = self._offer().json()
@@ -593,10 +594,24 @@ class SubmitAndContinueTests(OfferCase):
             "first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["signUrl"], "")
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
-        self.assertEqual(self._ev(packet.id).status, "review")
-        self.assertTrue(self._ev(packet.id).intake.get("first_name"))         # their details are kept
+        return r.json(), self._ev(packet.id)
+
+    def test_a_company_signature_not_adopted_yet_does_not_hold_the_packet(self):
+        out, packet = self._details_in(flow=[{"key": "company", "role": "hr", "action": "sign", "once": True},
+                                             {"key": "employee", "role": "employee", "action": "sign"}])
+        self.assertTrue(out["signUrl"])                                       # straight on to signing
+        self.assertEqual(packet.status, "sent")
+        self.assertTrue(packet.intake.get("first_name"))                      # their details are kept
+        # The company signer is asked to Sign Once, and signs this one after the person.
+        titles = [n.title for n in self.db.query(models.NexusNotification).filter_by(recipient=HR).all()]
+        self.assertTrue(any(t.startswith("Sign Once - ") for t in titles), titles)
+        parties = {p.email: p.status for p in self.db.query(models.HrSignParty).filter_by(request_id=packet.sign_request_id)}
+        self.assertNotEqual(parties.get(HR), "signed")                        # nobody signs before the person
+
+    def test_a_packet_that_must_be_verified_by_someone_else_still_waits_for_hr(self):
+        out, packet = self._details_in(verify_distinct=1)
+        self.assertEqual((out["signUrl"], packet.status), ("", "review"))
 
 
 class WelcomeEmailTests(OfferCase):
@@ -654,6 +669,142 @@ class RoleJdFromDocumentsTests(OfferCase):
         ev = self._ev(r.json()["id"])
         self.assertEqual(ev.inputs["jd_template_id"], "t-jd-admin")
         self.assertIn("t-jd-admin", [d["templateId"] for d in ev.documents])
+
+
+
+class HrHearsAndOwnWordingTests(OfferCase):
+    """Neil and Charmi, 12/09/2026: the manager makes the offer and HR takes
+    it from there - so HR is told, and gets the signed copy; and a job
+    description may be reworded for one candidate without touching the role's."""
+    CONTACT = "hr.contact@greensglobal.com"
+
+    def setUp(self):
+        super().setUp()
+        db = database.SessionLocal()
+        db.query(models.HrEntity).filter_by(id=CO).update({"hr_contact_email": self.CONTACT})
+        db.add(models.NexusEmployee(id="e-contact", work_email=self.CONTACT, first_name="Hema", last_name="Contact",
+                                    company=CO, status="active"))
+        # The HR contact checks the offer, so they hold Pay & Benefits like any HR contact.
+        db.add(models.NexusGroupMember(group_id="g-comp", email=self.CONTACT))
+        db.commit()
+        db.close()
+        import cache
+        cache.module_grants.invalidate()
+
+    def _bells(self, to):
+        db = database.SessionLocal()
+        try:
+            return [(n.title, __import__("json").loads(n.action or "{}").get("sub", ""))
+                    for n in db.query(models.NexusNotification).filter_by(recipient=to).all()]
+        finally:
+            db.close()
+
+    def test_hr_hears_of_the_offer_then_of_the_signature_and_gets_the_signed_copy(self):
+        import routers.esign as esign
+        copies = []
+        esign._send_sealed_email = lambda *a, **k: copies.append(a[1]) or (True, "")
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn(("Moved To Offer - Jen Doe", "hr-hiring-cand-1"), self._bells(self.CONTACT))
+        # The packet's Verified By is HR: the HR contact checks and sends it.
+        import os
+        was = os.environ.get("NEXUS_DEV_EMAIL")
+        os.environ["NEXUS_DEV_EMAIL"] = self.CONTACT
+        try:
+            self._send_and_sign(r.json()["id"])
+        finally:
+            os.environ["NEXUS_DEV_EMAIL"] = was
+        # The bell opens the candidate's own card, where the hiring packet is.
+        self.assertIn(("Jen Doe Accepted the Offer", "hr-hiring-cand-1"), self._bells(self.CONTACT))
+        self.assertIn(self.CONTACT, copies)
+
+    # Pranshu, 12/09/2026: "It should not be only HR who can send the offer
+    # letter. If a manager is hiring, they should have the right to verify and send."
+    def test_whoever_made_the_offer_checks_and_sends_it(self):
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        review = self._review(eid)
+        self.assertEqual(review["verifier"]["email"], self.CONTACT)          # HR is still the packet's verifier
+        self.assertEqual((review["isVerifier"], review["canVerify"]), (True, True))
+        self.assertEqual(review["sendsAs"]["roleLabel"], "made this offer")
+        # HR is told it moved to Offer, but is not asked to check a letter its maker sends.
+        self.assertEqual([t for t, _ in self._bells(self.CONTACT)], ["Moved To Offer - Jen Doe"])
+        self.assertEqual(self._verify(eid, review).status_code, 200)
+        ev = self._ev(eid)
+        self.assertEqual((ev.status, ev.verified_by), ("sent", HR))
+
+    def test_a_packet_that_wants_a_second_person_still_waits_for_the_verifier(self):
+        db = database.SessionLocal()
+        db.query(models.HrPacketSetting).filter_by(id="s-offer").update({"verify_distinct": 1})
+        db.commit()
+        db.close()
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        review = self._review(eid)
+        self.assertEqual((review["isVerifier"], review["canVerify"], review["sendsAs"]), (False, False, None))
+        self.assertIn("Ready to Verify - Offer Letter for Jen Doe", [t for t, _ in self._bells(self.CONTACT)])
+        r = self._verify(eid, review)
+        self.assertEqual(r.status_code, 403, r.text)
+        self.assertIn("Only Hema Contact (HR) can verify and send", r.json()["detail"])
+
+    # Pranshu, 12/09/2026: "while making an offer, manager can just enter the
+    # pay and can send the offer letter" - without the Pay & Benefits grant.
+    def test_the_maker_enters_the_pay_and_sends_with_no_pay_and_benefits_grant(self):
+        from test_hr_packet_review import PLAIN
+        self._as(PLAIN)                       # People editor, no Pay & Benefits
+        r = self._offer(worker_type="contractor", employment_type="contractor", country="IN")
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        review = self._review(eid)
+        self.assertTrue(review["printsPay"])                                   # the letter prints the fee they typed
+        self.assertTrue(all(d["canOpen"] for d in review["documents"]))
+        self.assertEqual((review["isVerifier"], review["canVerify"]), (True, True), review["problems"])
+        self.assertEqual(self._verify(eid, review).status_code, 200)
+        self.assertEqual(self._ev(eid).status, "sent")
+        # Their own offer only: someone else in People with no Pay & Benefits still cannot open it.
+        db = database.SessionLocal()
+        db.add(models.NexusGroupMember(group_id="g-hr", email="olga.other@greensglobal.com"))
+        db.commit()
+        db.close()
+        import cache
+        cache.module_grants.invalidate()
+        self._as("olga.other@greensglobal.com")
+        other = self._review(eid)
+        self.assertFalse(any(d["canOpen"] for d in other["documents"] if d["printsPay"]))
+        pdf = self.client.get(f"/hr/life-events/{eid}/documents/{other['documents'][0]['documentId']}/pdf")
+        self.assertEqual(pdf.status_code, 403)
+
+    def test_the_job_description_is_reworded_for_this_candidate_only(self):
+        r = self._offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        docs = {d["templateId"]: d for d in self._review(eid)["documents"]}
+        self.assertEqual((docs["t-jd"]["canReword"], docs["t-letter"]["canReword"]), (True, False))
+        jd, letter = docs["t-jd"]["documentId"], docs["t-letter"]["documentId"]
+        mine = _doc(_p("Duties: ", "{{role_description}}"), _p("Your hours are 7:00 AM - 3:00 PM."))
+        r = self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": mine})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue({d["templateId"]: d for d in r.json()["documents"]}["t-jd"]["reworded"])
+        got = self.client.get(f"/hr/life-events/{eid}/documents/{jd}/wording").json()
+        self.assertIn("7:00 AM - 3:00 PM", str(got["content"]))
+        # A regenerate keeps it, and the template in Documents is as it was.
+        self.client.post(f"/hr/life-events/{eid}/regenerate")
+        self.assertIn("7:00 AM - 3:00 PM", str(self.client.get(f"/hr/life-events/{eid}/documents/{jd}/wording").json()["content"]))
+        db = database.SessionLocal()
+        try:
+            self.assertNotIn("7:00 AM", str(db.get(models.DocTemplate, "t-jd").content))
+        finally:
+            db.close()
+        # Only the job description, and never a new signature spot.
+        self.assertEqual(self.client.put(f"/hr/life-events/{eid}/documents/{letter}/wording", json={"content": mine}).status_code, 409)
+        signed = _doc(_p("Duties."), _sig("company"))
+        self.assertEqual(self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": signed}).status_code, 400)
+        # Back to the role's own wording.
+        r = self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": None})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotIn("7:00 AM", str(self.client.get(f"/hr/life-events/{eid}/documents/{jd}/wording").json()["content"]))
 
 
 if __name__ == "__main__":

@@ -1747,6 +1747,15 @@ def _run_migrations():
             # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
             "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_at VARCHAR DEFAULT ''",
             "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_by VARCHAR DEFAULT ''",
+            # Underwriting's market study (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN market JSON",
+            "ALTER TABLE uw_deals ADD COLUMN market_rev INTEGER DEFAULT 0",
+            # A deal about one of our own facilities (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN facility_id VARCHAR DEFAULT ''",
+            # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+            "ALTER TABLE nexus_mcp_tokens ADD COLUMN can_write BOOLEAN DEFAULT 0",
+            # A deal's key dates (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN dates JSON",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4213,6 +4222,23 @@ def _run_migrations():
         # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
         "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_at VARCHAR DEFAULT ''",
         "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_by VARCHAR DEFAULT ''",
+        # Underwriting (Neil, 12/08/2026, routers/underwriting.py): four new tables.
+        "ALTER TABLE uw_deals ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_scenarios ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_library ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_activity ENABLE ROW LEVEL SECURITY",
+        # Underwriting's market study (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market JSON",
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market_rev INTEGER DEFAULT 0",
+        # Underwriting: packages received and their readings (12/09/2026). Two new tables.
+        "ALTER TABLE uw_packages ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_readings ENABLE ROW LEVEL SECURITY",
+        # A deal about one of our own facilities (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS facility_id VARCHAR DEFAULT ''",
+        # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+        "ALTER TABLE nexus_mcp_tokens ADD COLUMN IF NOT EXISTS can_write BOOLEAN DEFAULT FALSE",
+        # A deal's key dates (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS dates JSON",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6486,3 +6512,14 @@ from routers import hr_handover as hr_handover_router  # noqa: E402 - no new tab
 app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)
 from routers import hr_incidents as hr_incidents_router  # noqa: E402
 app.include_router(hr_incidents_router.router)  # /hr-incidents: Corrective Action - incident reports, HR review, the notice (Neil, 12/07/2026)
+
+from routers import nexus_map as nexus_map_router  # noqa: E402 - no table: GitHub and a file the deploy wrote
+app.include_router(nexus_map_router.router)  # GET /nexus-map/pulls, /detail: open pull requests on the map, Under the Hood for IT (Neil, 12/09/2026)
+from routers import underwriting as underwriting_router  # noqa: E402
+app.include_router(underwriting_router.router)  # /underwriting: deal analysis, phase planning, the Library (Neil, 12/08/2026)
+from routers import underwriting_packages as underwriting_packages_router  # noqa: E402
+app.include_router(underwriting_packages_router.router)  # /underwriting/packages: packages received and what was read out of them (Neil, 12/09/2026)
+from routers import underwriting_own as underwriting_own_router  # noqa: E402
+app.include_router(underwriting_own_router.router)  # /underwriting/ops/own: start a deal from one of our own facilities - Operations' unit mix as a draft reading (12/09/2026)
+from routers import underwriting_books as underwriting_books_router  # noqa: E402
+app.include_router(underwriting_books_router.router)  # /underwriting/deals/{id}/books: twelve months from our own books as a draft reading - Accounting grant and entity access (Neil, 12/09/2026)

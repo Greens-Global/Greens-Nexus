@@ -58,7 +58,7 @@ describe('railSections', () => {
     expect(got.map((g) => g.kicker)).toEqual(['My Desk', 'Work', 'Operations', 'Finance', 'Company', 'System']);
     const by = Object.fromEntries(got.map((g) => [g.kicker, g.labels]));
     expect(by.Operations).toEqual(['Asset Management', 'Construction', 'IT', 'Item Management', 'Operations']);
-    expect(by.Finance).toEqual(['Accounting', 'Investor Relations']);
+    expect(by.Finance).toEqual(['Accounting', 'Investor Relations', 'Underwriting']);
     expect(by.Company).toEqual(['Marketing', 'People']);
     expect(by.Work).toEqual(['Tasks', 'Tickets', 'Files']);
     expect(by.System).toEqual(['Help Center', 'Workflows', 'Settings']);

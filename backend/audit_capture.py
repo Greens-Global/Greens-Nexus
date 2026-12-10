@@ -173,6 +173,10 @@ NOISE_TABLES: frozenset[str] = frozenset({
     # the Workflows wait queue and the per-subject / dedupe marks: claimed
     # and deleted by the runner every tick
     "workflow_waits", "workflow_subject_marks",
+    # Underwriting (12/08/2026): a scenario is saved as it is typed (the
+    # whole model, every few seconds) and the deal keeps its own trail
+    # (uw_activity) of what a person did - deals and the Library are captured.
+    "uw_scenarios", "uw_activity",
 })
 NOISE_PREFIXES: tuple[str, ...] = ("cubby_", "asana_", "third_party_fetch")
 
