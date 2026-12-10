@@ -1586,6 +1586,8 @@ export const api = {
   getDocUrl:         (docId)        => req(`/hr/documents/${docId}/url`),
   uploadEmployeePhoto: (empId, form) => req(`/hr/employees/${empId}/photo`, { method: 'POST', body: form }),
   deleteEmployeeDoc: (docId)        => req(`/hr/documents/${docId}`, { method: 'DELETE' }),
+  // Name or re-date a certification (12/10/2026, people/Certifications.jsx).
+  updateEmployeeDoc: (docId, body)  => req(`/hr/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) }),
 
   // HR - provisioning
   getProvisionSkus:  ()             => req('/hr/provision/skus'),

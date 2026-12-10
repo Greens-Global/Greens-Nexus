@@ -68,6 +68,7 @@ import AddPersonSheet from '../people/AddPersonSheet';
 import FromHiringSheet from '../people/FromHiringSheet';
 import NewButton from '../components/NewButton';
 import AccessTab from '../people/AccessTab';
+import Certifications from '../people/Certifications';
 import { US_STATE_NAMES } from '../lib/usStates';
 import { ChecklistSection, ChecklistSettings, ChecklistBoard, ChecklistChip } from '../components/HrChecklists';
 import RecordsAudit from '../components/RecordsAudit';
@@ -223,7 +224,8 @@ function useIsMobile(bp = 900) {
 }
 
 // ── Documents (Phase 3) - private bucket, viewed via short-lived signed URLs ──
-const DOC_KINDS = [['resume', 'Resume'], ['id', 'ID'], ['contract', 'Contract'], ['certificate', 'Certificate'], ['other', 'Other']];
+// A certificate is filed under Certifications (people/Certifications.jsx, 12/10/2026), not here.
+const DOC_KINDS = [['resume', 'Resume'], ['id', 'ID'], ['contract', 'Contract'], ['other', 'Other']];
 
 // Live read of what a person holds in Item Management (Section B5). No data is
 // stored here - Items stays the single source of truth; this deep-links into it.
@@ -405,7 +407,8 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr }) {
   const [loadError, setLoadError] = useState('');
   const load = useCallback(() => {
     setLoadError(''); setDocs(null);
-    api.getEmployeeDocs(employeeId).then(setDocs).catch(e => setLoadError(e?.message || 'Could not load documents.'));
+    // Certifications have their own section above (people/Certifications.jsx).
+    api.getEmployeeDocs(employeeId).then(rows => setDocs((rows || []).filter(d => d.kind !== 'certificate'))).catch(e => setLoadError(e?.message || 'Could not load documents.'));
   }, [employeeId]);
   useEffect(() => { load(); }, [load]);
 
@@ -716,7 +719,7 @@ function EmployeeRequestsPanel({ toastOk, toastErr }) {
             style={{ fontSize: 12, padding: '3px 22px 3px 8px', height: 'auto' }}>
             <option value="id">ID</option>
             <option value="contract">Contract</option>
-            <option value="certificate">Certificate</option>
+            <option value="certificate">Certification</option>
             <option value="resume">Resume</option>
             <option value="other">Other</option>
           </select>
@@ -1231,6 +1234,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           {shownTab === 'documents' && !teamView && (
             <>
               <ComplianceTab e={e} canEdit={canEdit} paperworkKey={eventsKey} onSaved={onEmployeeUpdated} toastErr={toastErr} />
+              {/* Certifications (Neil, 12/10/2026): named, dated, the person and their manager reminded. */}
+              <Certifications employeeId={e.id} canEdit={canEdit} toastOk={toastOk} toastErr={toastErr} />
               <h3 className="pr-h3">Documents</h3>
               {/* Everything in Documents about this person - envelopes and documents - in one list (12/05/2026). */}
               {!isRemoved && <div style={{ fontSize: 13, margin: '-4px 0 8px' }}><PapersLink refKey={`person:${e.id}`}>See Their Papers in Documents</PapersLink></div>}
