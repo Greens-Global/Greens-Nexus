@@ -21,6 +21,7 @@ import { useFitHeight } from '../tableHooks';
 import { formatDate, formatDateTime } from '../../../lib/datetime';
 import { useRole } from '../../../contexts/RoleContext';
 import ReconPanel from './ReconPanel';
+import { isReconBehind, peekReconFocus, remainingParts, takeReconFocus } from './reconFocus';
 
 // Close and controls widgets: the close card, reconciliations, activity,
 // intercompany, balance-sheet flux, and the filing calendar.
@@ -176,8 +177,16 @@ function useWidthOf() {
 
 export function ReconWidget({ compact, onNavigate }) {
   const { period, fromKey, book, scope, reconAccounts, m, ix, invalidate } = useDash();
-  const { rows: allRows, reconciled, remaining, isLoading, failed } = useRecon();
+  const { rows: allRows, reconciled, isLoading, failed } = useRecon();
   const rows = useMemo(() => allRows || [], [allRows]);
+  // 'behind': only the accounts the Overview's "N accounts behind" counts -
+  // that link lands here showing them (reconFocus.js); "N behind" in the line
+  // below shows them too, Show All brings every account back.
+  const [show, setShow] = useState(() => peekReconFocus() || 'all');
+  useEffect(() => { takeReconFocus(); }, []);
+  const parts = useMemo(() => remainingParts(rows), [rows]);
+  const behindOnly = show === 'behind';
+  const listRows = useMemo(() => (behindOnly ? rows.filter(isReconBehind) : rows), [rows, behindOnly]);
   const role = useRole();
   const can = (lvl) => !!role?.canAccessModule?.('accounting', 'administrator', lvl);
   const [openKey, setOpenKey] = useState(null);
@@ -193,7 +202,7 @@ export function ReconWidget({ compact, onNavigate }) {
   const folds = !!compact || narrow;
   const columns = useMemo(() => reconColumns(entityOf), [entityOf]);
   const filterColumns = useMemo(() => reconColumns(entityOf, folds), [entityOf, folds]);
-  const boxes = useColumnFilters(rows, filterColumns);
+  const boxes = useColumnFilters(listRows, filterColumns);
   const tv = useTableView('dash-recon', columns, boxes.rows, { widthsKey: 'dash-recon' });
   // A person who hid the Entity column still sees it under the name.
   const entityUnder = folds || !tv.columns.some((c) => c.key === 'entity');
@@ -209,10 +218,22 @@ export function ReconWidget({ compact, onNavigate }) {
   const groups = RECON_TYPES.map((t) => ({ t, rows: tv.rows.filter((r) => r.type === t) })).filter((g) => g.rows.length);
   const cols = shownCols.length;
   const shown = tv.rows.length;
-  const narrowed = shown !== rows.length;
+  const narrowed = shown !== listRows.length;
   const open = openKey ? rows.find((r) => r.key === openKey) ?? null : null;
   const toggleGroup = (t) => setFolded((cur) => { const next = new Set(cur); if (next.has(t)) next.delete(t); else next.add(t); return next; });
-  const clearAll = () => { boxes.clear(); if (tv.count) tv.setState({ picks: {}, rules: [] }); };
+  const clearAll = () => { boxes.clear(); setShow('all'); if (tv.count) tv.setState({ picks: {}, rules: [] }); };
+  const quietLink = { border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' };
+  // "100 remaining - 92 behind, 8 in progress": the split is said whenever
+  // both kinds are there, so this count and the Overview's agree on sight.
+  const behindWords = `${parts.behind} behind`;
+  const remainingLine = (
+    <>
+      {parts.remaining} remaining
+      {parts.behind && parts.inProgress ? (
+        <>{' - '}{behindOnly ? behindWords : <button type="button" onClick={() => setShow('behind')} title="Show only the accounts behind" style={quietLink}>{behindWords}</button>}, {parts.inProgress} in progress</>
+      ) : null}
+    </>
+  );
 
   const exportAs = async (format) => {
     if (busy) return;
@@ -221,7 +242,7 @@ export function ReconWidget({ compact, onNavigate }) {
       const table = viewTable(tv.rows, tv.columns, {
         title: 'Account Reconciliations',
         period: `Through ${fmtMDY(mEnd(period))}`,
-        subtitle: `${shown.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')} accounts · ${reconciled} reconciled`,
+        subtitle: `${shown.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')} accounts${behindOnly ? ' (behind only)' : ''} · ${reconciled} reconciled`,
       });
       const file = await linesFile(table, format);
       downloadBlob(file.name, file);
@@ -273,9 +294,14 @@ export function ReconWidget({ compact, onNavigate }) {
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
         <div>
           <span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{reconciled}/{rows.length} completed</span>{' '}
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>| {remaining} remaining · through {fmtMDY(mEnd(period))}{rows.some((r) => r.source === 'intacct') ? ' · bank and card status from Intacct' : ''}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>| {remainingLine} · through {fmtMDY(mEnd(period))}{rows.some((r) => r.source === 'intacct') ? ' · bank and card status from Intacct' : ''}</span>
+          {behindOnly ? (
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }} data-testid="recon-behind-only">{' · '}showing the {parts.behind} {parts.behind === 1 ? 'account' : 'accounts'} behind{' '}
+              <button type="button" onClick={() => setShow('all')} style={quietLink}>Show All</button>
+            </span>
+          ) : null}
           {narrowed ? (
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{' · '}showing {shown} of {rows.length}{' '}
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{' · '}showing {shown} of {listRows.length}{' '}
               <button type="button" onClick={clearAll} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline' }}>Clear Filters</button>
             </span>
           ) : null}

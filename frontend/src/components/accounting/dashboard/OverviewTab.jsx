@@ -10,6 +10,7 @@ import { dashDensityOf, useAccountingPrefs } from '../prefs';
 import { CustomizeButton } from '../reportControls';
 import { dialog } from '../../../ui/dialog';
 import { SIZE_LABEL, SIZES, WIDGET_CATS, WIDGET_LIST, WIDGETS, WidgetPanel, useDashNav } from './registry';
+import { requestReconFocus } from './reconFocus';
 import { HOLD_MAJOR_MS } from '../../../ui/HoldButton';
 
 // Overview tab: the attention bar and a customizable widget grid with shared
@@ -244,7 +245,7 @@ export default function OverviewTab({ canEdit: mayEdit }) {
             <>
               <AlertTriangle size={14} style={{ color: 'var(--warn-fg)' }} />
               {shown.map((a, i) => (
-                <button key={i} type="button" onClick={() => goFor(a.target)} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer' }}>
+                <button key={i} type="button" onClick={() => { if (a.target === 'recon') requestReconFocus('behind'); goFor(a.target); }} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer' }}>
                   <Chip tone={a.severity === 0 ? 'bad' : 'wait'}>{a.text}</Chip>
                 </button>
               ))}

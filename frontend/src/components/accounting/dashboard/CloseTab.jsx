@@ -9,6 +9,7 @@ import { useDash } from './DashContext';
 import { Toolbar } from './Filters';
 import { useCloseState, useFlux, useNotes } from './hooks';
 import { WidgetPanel, useDashNav } from './registry';
+import { peekReconFocus } from './reconFocus';
 import { TaskViewSwitch, useCloseViews } from './closeViews';
 import { fluxSpan } from './CloseWidgets';
 import { DrillFigure, useLineDrill } from './LineDrill';
@@ -36,7 +37,8 @@ export default function CloseTab({ canEdit, meName = '' }) {
   // Typed explanations by month AND account (11/12/2026): a draft never follows the account into another month.
   const [drafts, setDrafts] = useState({});
   const draftKey = (r) => `${period}|${r.gl}`;
-  const [section, setSection] = useState('checklist');
+  // The Overview's "N accounts behind" opens on Reconciliations (reconFocus.js).
+  const [section, setSection] = useState(() => (peekReconFocus() ? 'recon' : 'checklist'));
 
   // A write the server refused says why; nothing reverts silently (11/12/2026).
   const tell = (title) => (e) => dialog.alert(e?.message || 'That could not be saved. Try again.', { title });
