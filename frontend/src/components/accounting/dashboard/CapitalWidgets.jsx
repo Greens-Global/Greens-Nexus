@@ -6,6 +6,8 @@ import { BAD, Chip, Dot, EmptyBox, Footnote, GroupRow, LoadingBox, Meter, num, T
 import { ColoredBars } from './Charts';
 import { useDash } from './DashContext';
 import { useLoans, usePartners, useValuation } from './hooks';
+import { ExplainFigure, useExplain } from './CashExplain';
+import { debtExplain, debtServiceExplain } from './cashExplanations';
 
 // Debt and capital widgets: loans and covenants, partner capital and
 // distributions, portfolio valuation, and maturities.
@@ -16,8 +18,11 @@ const tiles = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(1
 export function DebtWidget() {
   const { m, ix, period } = useDash();
   const { loans, isLoading, failed } = useLoans();
+  const [explain, explainPanel] = useExplain();
   if (isLoading) return <LoadingBox failed={failed} />;
   if (!loans.length) return <EmptyBox title="No loans for this scope" body="Record mortgages and credit lines under Financing > Loans." setUp={['loans', 'Financing > Loans']} />;
+  // A loan's balance opens how it is kept (12/10/2026): its GL account's lines, or Financing > Loans.
+  const openLoan = (l) => explain((c) => { const ex = debtExplain(c); const row = ex.sections[0].rows.find((r) => r.key === String(l.id)); return row?.open?.kind === 'lines' ? row.open : ex; });
   return (
     <div className="req-table-wrapper">
       <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -28,7 +33,7 @@ export function DebtWidget() {
             return (
               <tr key={l.id} style={ix.isPartner(l.entity_code) ? { color: 'var(--text-muted)' } : undefined}>
                 <td><div>{l.lender}</div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ix.byCode.get(l.entity_code)?.name || l.entity_code}</div></td>
-                <td style={num}>{m(l.balance, { compact: true })}</td>
+                <td style={num}><ExplainFigure label={`${l.lender} balance`} onOpen={() => openLoan(l)}>{m(l.balance, { compact: true })}</ExplainFigure></td>
                 <td style={num}>{l.rate_pct ? `${l.rate_pct.toFixed(2)}%` : <span style={{ color: 'var(--text-muted)' }}>Not Set</span>}</td>
                 <td style={{ fontSize: 13 }}>{matLabel(l.maturity)}{maturingSoon(l, period) ? <Chip tone="wait" style={{ marginLeft: 8 }}>Within {MATURITY_SOON_MONTHS} Mo</Chip> : null}</td>
                 <td>{cov === 'n/a' ? <span style={{ color: 'var(--text-muted)' }}>-</span> : <Chip tone={cov === 'Below' ? 'bad' : cov === 'Near' ? 'wait' : 'ok'}>{l.dscr?.toFixed(2)}x / {l.covenant_min?.toFixed(2)}x min</Chip>}</td>
@@ -37,6 +42,7 @@ export function DebtWidget() {
           })}
         </tbody>
       </table>
+      {explainPanel}
     </div>
   );
 }
@@ -106,6 +112,7 @@ export function ValuationWidget() {
 export function MaturityWidget() {
   const { m, period } = useDash();
   const { loans, isLoading, failed } = useLoans();
+  const [explain, explainPanel] = useExplain();
   if (isLoading) return <LoadingBox failed={failed} />;
   if (!loans.length) return <EmptyBox title="No loans for this scope" setUp={['loans', 'Financing > Loans']} />;
   const s = maturitySummary(loans, period);
@@ -125,15 +132,16 @@ export function MaturityWidget() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={tiles}>
-        <Tile label="Total debt" value={compact(s.total)} />
+        <Tile label="Total debt" value={<ExplainFigure label="Total debt" onOpen={() => explain((c) => debtExplain(c))}>{compact(s.total)}</ExplainFigure>} />
         <Tile label="Weighted rate" value={rate == null ? '-' : `${rate.toFixed(2)}%`} sub={unrated ? `Rate not set on ${unrated} loan${unrated === 1 ? '' : 's'}` : undefined} />
-        <Tile label="Annual debt service" value={compact(s.annualService)} />
+        <Tile label="Annual debt service" value={<ExplainFigure label="Annual debt service" onOpen={() => explain((c) => debtServiceExplain(c, { months: 12, every: true, title: 'Annual Debt Service', lead: 'Twelve months of the principal and interest payment kept on each loan under Financing > Loans.' }))}>{compact(s.annualService)}</ExplainFigure>} />
         <Tile label={`Maturing within ${MATURITY_SOON_MONTHS} mo`} value={compact(soon)} />
       </div>
       {undated ? <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Maturity date not set on {undated} of {loans.length} loan{loans.length === 1 ? '' : 's'}{years.length ? ' - they are not in the chart.' : ', so there is nothing to chart yet.'} Set it under Financing &gt; Loans.</div> : null}
       {years.length ? <ColoredBars data={years.map((y) => ({ label: String(y.year), value: y.balance, color: y.soon ? WARN : '#0998c3' }))} height={150} valueLabel={compact} /> : null}
       <div style={{ display: 'flex', gap: 16, fontSize: 11, color: 'var(--text-muted)' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: WARN }}><WarnMark size={11} />Maturing within {MATURITY_SOON_MONTHS} months</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="#0998c3" />Later maturities</span></div>
       <Footnote>Refinance conversations typically start 12 to 18 months before maturity.</Footnote>
+      {explainPanel}
     </div>
   );
 }

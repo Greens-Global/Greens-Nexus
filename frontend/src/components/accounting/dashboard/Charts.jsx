@@ -24,11 +24,13 @@ export function Sparkline({ values, color = BRAND, height = 36 }) {
   );
 }
 
-export function AreaTrend({ data, series, height = 180, zero = true }) {
+// `onPick(index)`: a click on the chart picks that point's row of `data`.
+export function AreaTrend({ data, series, height = 180, zero = true, onPick }) {
+  const pick = onPick ? (st) => { const i = Number(st?.activeTooltipIndex ?? st?.activeIndex); if (Number.isInteger(i) && i >= 0 && i < data.length) onPick(i); } : undefined;
   return (
-    <div style={{ height, width: '100%' }}>
+    <div style={{ height, width: '100%', cursor: onPick ? 'pointer' : undefined }}>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+        <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} onClick={pick}>
           <CartesianGrid vertical={false} strokeOpacity={0.15} />
           <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={false} interval="preserveStartEnd" />
           <YAxis tick={tick} tickLine={false} axisLine={false} tickFormatter={(v) => compact(Number(v))} width={58} domain={zero ? [0, 'auto'] : ['auto', 'auto']} />

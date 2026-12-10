@@ -12468,3 +12468,9 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-view-switch button + button { border-left: 1px solid var(--border-color); }
 .acct-view-switch button[aria-checked="true"] { background: var(--wk-brand-tint, #e8ecfd); color: var(--wk-brand-ink, #2b45e1); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .acct-flow-link, .acct-flow-node { transition: none; } }
+
+/* Dashboard > Cash, "how is this worked out" (12/10/2026): in the explanation
+   panel every amount that opens something shows a faint underline at rest, so
+   the reader can see which parts go further down. */
+.acct-explain .acct-drill { text-decoration: underline; text-decoration-color: var(--border-color); text-underline-offset: 3px; }
+.acct-explain .acct-drill:hover, .acct-explain .acct-drill:focus-visible { color: var(--wk-brand, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
