@@ -3,10 +3,10 @@
 // A dedicated personal view: "Tasks" header, List/Board/Calendar/
 // Dashboard/Files tabs, and a List grouped into the four due-date buckets with
 // inline "Add task" rows, a "Task visibility" column, and "Add section".
-import { Fragment, Suspense, lazy, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Plus, List as ListIcon, Columns3, Calendar as CalIcon, LayoutDashboard, Paperclip, Circle, CheckCircle2, XCircle, CornerDownRight, Check, Minus, Clock, Palette, Sun } from 'lucide-react';
+import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Plus, List as ListIcon, Columns3, Calendar as CalIcon, LayoutDashboard, Paperclip, Circle, CheckCircle2, XCircle, CornerDownRight, Check, Minus, Clock, Palette, Sun, Hourglass } from 'lucide-react';
 import { useTasks } from './TasksContext';
-import { EMPTY_FILTER, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject } from './lib';
+import { EMPTY_FILTER, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject, waitingOnOthers } from './lib';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, PRIORITY_META, input as inputStyle, isMissed, MISSED_TITLE } from './theme';
 import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople } from './components';
 import { ProductivityBar, MobileFilters } from './productivity';
@@ -35,6 +35,9 @@ import { RowColorLegend } from './RowColors';
 import ColorRulesEditor from './ColorRulesEditor';
 import { LabelStrip } from './labels';
 import { LoadingState } from '../components/AsyncState';
+import WaitingView from './WaitingView';
+import CleanUpSheet from './CleanUpSheet';
+import { isTypingTarget } from '../lib/keys';
 // My Day is a tab of its own, opened by choice - its screen loads with it
 // (a ring while it arrives, never a blank body).
 const MyDayView = lazy(() => import('./MyDayView'));
@@ -45,6 +48,8 @@ const VIEW_TABS = [
   // (useTableValue below; List for someone who never picked one).
   { key: 'myday', label: 'My Day', icon: Sun },
   { key: 'list', label: 'List', icon: ListIcon },
+  // Waiting On Others (12/10/2026): what I handed to someone else - WaitingView.jsx.
+  { key: 'waiting', label: 'Waiting On Others', icon: Hourglass },
   { key: 'board', label: 'Board', icon: Columns3 },
   { key: 'calendar', label: 'Calendar', icon: CalIcon },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -102,7 +107,8 @@ const dueColor = (iso, completed) => {
   if (!iso || completed) return NX.faint;
   const today = todayISO();
   if (iso < today) return NX.red;
-  if (iso === today) return NX.amber;
+  // Today is ink, never orange - orange means "in progress / now" (Live accent).
+  if (iso === today) return NX.ink;
   return NX.dim;
 };
 
@@ -204,13 +210,6 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
   // (click-through) rather than offering a select that would re-home the subtask.
   const parent = t.parentTaskId ? rootParent(t, store.taskById) : null;
   const projectId = parent ? effectiveProjectId(t, store.taskById) : t.projectId;
-  // Due date reads as a tinted pill (kit grammar), not bare colored text -
-  // red tint overdue, amber tint today, quiet gray otherwise.
-  const today = todayISO();
-  const dueBg = !t.dueOn || t.completed ? 'transparent'
-    : t.dueOn < today ? 'rgba(220,38,38,0.10)'
-    : t.dueOn === today ? 'rgba(232,163,61,0.16)'
-    : NX.surface2;
   const rowBg = selected ? 'rgba(37,99,235,0.10)' : band ? NX.zebra : 'transparent';
   // The person's own row colors (Oct 22 2026) - accent bar + faint tint.
   const rc = useRowColor(t.id);
@@ -244,9 +243,9 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
       // the row's right edge instead of the left-aligned default, so it isn't
       // stranded in a sea of empty space between it and the name column.
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, ...(isMobilePortrait ? { justifyContent: 'flex-end', width: '100%' } : null) }}>
-        <DateField value={t.dueOn || ''} onChange={(v) => store.updateTask(t.id, { dueOn: v })} noPast color={onTint(dueColor(t.dueOn, t.completed), rc)}
-          title="Due Date" compact
-          style={t.dueOn ? { fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 12, background: dueBg, width: 'fit-content' } : undefined} />
+        <DateField value={t.dueOn || ''} onChange={(v) => store.updateTask(t.id, { dueOn: v })} noPast quick color={onTint(dueColor(t.dueOn, t.completed), rc)}
+          title="Due Date" compact relative
+          style={t.dueOn ? { fontSize: 13, fontWeight: t.dueOn <= todayISO() && !t.completed ? 600 : 400, width: 'fit-content' } : undefined} />
         <DueBadge task={t} nameOf={store.nameOf} compact />
       </div>
     ),
@@ -306,7 +305,7 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
         e.preventDefault();
         onPick(t.id, e);
       }}
-      className={`stack-table-row nx-row-hover${rcAttrs.className ? ` ${rcAttrs.className}` : ''}`} data-selected={selected ? 'true' : undefined} data-task-row data-row-color={rc?.id} style={{ position: 'relative', display: 'grid', gridTemplateColumns: ROW_GRID, alignItems: 'center', gap: 8, padding: '5px 16px', boxShadow: `inset 0 -1px 0 ${NX.border}`, fontSize: 13, cursor: 'pointer', background: rowBg, ...rcAttrs.style }}>
+      className={`stack-table-row nx-row-hover${rcAttrs.className ? ` ${rcAttrs.className}` : ''}`} data-selected={selected ? 'true' : undefined} data-task-row data-task-id={t.id} data-row-color={rc?.id} style={{ position: 'relative', display: 'grid', gridTemplateColumns: ROW_GRID, alignItems: 'center', gap: 8, padding: '5px 16px', boxShadow: `inset 0 -1px 0 ${NX.border}`, fontSize: 13, cursor: 'pointer', background: rowBg, ...rcAttrs.style }}>
       <ChangeFlash value={`${t.status}:${!!t.completed}`} color={store.statusMeta?.[t.status]?.color} isFresh={() => changedRecently(t.id)} />
       <SelectBox checked={selected} onClick={(e) => onPick(t.id, e)} title={selected ? 'Deselect' : 'Select'} />
       {cols.map((c) => <Fragment key={c.key}>{cells[c.key]}</Fragment>)}
@@ -322,6 +321,14 @@ export default function MyTasksView({ onNavigate, actions }) {
   // coming back to a screen you have to re-set every time is the same
   // complaint as re-hiding columns every morning.
   const [view, setView] = useTableValue('mytasks', 'view', 'list');
+  // Tasks Home's "See All" under Waiting On Others asks for that view once,
+  // through this key; it is read and removed on the way in.
+  useLayoutEffect(() => {
+    let asked = '';
+    try { asked = localStorage.getItem('nx.tasks.mine.view') || ''; localStorage.removeItem('nx.tasks.mine.view'); } catch { /* blocked storage */ }
+    if (asked && VIEW_TABS.some((v) => v.key === asked)) setView(asked);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [group, setGroup] = useTableValue('mytasks', 'group', 'date');
   const [filters, setFilters] = useState(EMPTY_FILTER);
   const [sort, setSort] = useTableValue('mytasks', 'sort', DEFAULT_SORT);
@@ -352,6 +359,8 @@ export default function MyTasksView({ onNavigate, actions }) {
   useLayoutEffect(clearTaskIdFromUrl, []);
   // New task: TaskCreate.jsx picks the form (the phone composer or the full form).
   const [creating, setCreating] = useState(null);
+  // Clean Up's list: the Overdue group's tasks when it was opened.
+  const [cleaning, setCleaning] = useState(null);
   const isMobile = useIsMobile();
   // Mobile → lightweight quick-add sheet; desktop → the full form. Same context defaults either way.
   const openCreate = (defs) => setCreating({ ...(defs || {}) });
@@ -403,7 +412,8 @@ export default function MyTasksView({ onNavigate, actions }) {
     [mine, tasks, filters, myEmail, store.taskById],
   );
   // Board renders allMine (completed included); every other view renders `mine`.
-  const shownCount = view === 'board' ? allMine.length : mine.length;
+  const waitingCount = useMemo(() => (view === 'waiting' ? waitingOnOthers(tasks, myEmail).length : 0), [view, tasks, myEmail]);
+  const shownCount = view === 'board' ? allMine.length : view === 'waiting' ? waitingCount : mine.length;
   // Custom grouping: the person's own sections (customSections.js) - theirs
   // alone, saved with their My Tasks settings.
   const sec = useCustomSections('');
@@ -447,6 +457,27 @@ export default function MyTasksView({ onNavigate, actions }) {
     setAnchor({ anchorId: next.anchorId, focusId: next.focusId });
   };
   const clearSel = () => setPicked(new Set());
+  // "D" opens a row's due date (Tasks Round 4): the row under the pointer,
+  // else the one row picked. Only on the list, never while typing or with a
+  // task, a form or Clean Up open. It opens the same calendar as a click.
+  useEffect(() => {
+    if (view !== 'list' || openId || creating || cleaning) return undefined;
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'd') return;
+      if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return;
+      if (document.querySelector('[data-nx-calendar], [role="dialog"]')) return;
+      const one = selected.size === 1 ? [...selected][0] : null;
+      const row = document.querySelector('[data-task-row]:hover')
+        || (one ? document.querySelector(`[data-task-row][data-task-id="${CSS.escape(String(one))}"]`) : null);
+      const box = row?.querySelector('button[title="Due Date"]');
+      if (!box) return;
+      e.preventDefault();
+      box.focus();
+      box.click();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [view, openId, creating, cleaning, selected]);
   const allSel = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
   const someSel = !allSel && selected.size > 0;
   const selectAll = () => setPicked(allSel ? new Set() : new Set(visibleIds));
@@ -484,21 +515,21 @@ export default function MyTasksView({ onNavigate, actions }) {
             the two sources. */}
         {/* My Day counts its own rows (its progress), so no count here. */}
         {view === 'myday' ? <span style={{ marginLeft: 'auto' }} /> : <span title={`${shownCount} ${shownCount === 1 ? 'task' : 'tasks'} in this view`}
-          style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 600, color: NX.dim, background: NX.surface2, border: `1px solid ${NX.border2}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
+          style={{ marginLeft: 'auto', fontSize: 13, color: NX.dim, whiteSpace: 'nowrap' }}>
           {shownCount} {shownCount === 1 ? 'Task' : 'Tasks'}
         </span>}
         {/* Next to the count rather than in the List toolbar below: the rows
             being exported are the same whichever view is on screen, and the
             project workspace's Export is not gated to List either - so looking
             for it on Board and not finding it would be the odd one out. */}
-        {!isMobile && view !== 'myday' && (
+        {!isMobile && view !== 'myday' && view !== 'waiting' && (
           <ExportMenu
             title="Tasks" subtitle={`${exportRows.length} task${exportRows.length === 1 ? '' : 's'} including subtasks, as filtered`}
             filenameBase="my-tasks" rows={exportRows} compact
             columns={MY_TASK_EXPORT_COLS(store, nameOf)}
           />
         )}
-        {!isMobile && view !== 'myday' && (
+        {!isMobile && view !== 'myday' && view !== 'waiting' && (
           <button type="button" onClick={() => setColorsOpen(true)} title="Color your rows by their data - only you see these"
             style={{ ...btn('outline'), padding: '0 10px', height: CONTROL_H, fontSize: CONTROL_FS, color: NX.dim, gap: 5 }}>
             <Palette size={13} />Row Colors
@@ -577,10 +608,14 @@ export default function MyTasksView({ onNavigate, actions }) {
                     <div key={g.key} {...sectionDrop(g)}
                       style={dropGroup === g.key ? { boxShadow: `inset 0 0 0 2px ${NX.blue}` } : undefined}>
                       <div style={{ display: 'flex', alignItems: 'center', background: NX.surface2, boxShadow: `inset 0 -1px 0 ${NX.border}`, paddingRight: 10 }}>
-                        <button onClick={() => toggleGroup(g.key)} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, padding: '6px 16px', border: 'none', background: 'transparent', fontSize: 13, fontWeight: 700, color: NX.ink, cursor: 'pointer', textAlign: 'left', fontFamily: FONT }}>
+                        <button onClick={() => toggleGroup(g.key)} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, padding: '6px 16px', border: 'none', background: 'transparent', fontSize: 13, fontWeight: 700, color: g.tone === 'late' ? NX.red : NX.ink, cursor: 'pointer', textAlign: 'left', fontFamily: FONT }}>
                           <ChevronDown size={14} style={{ color: NX.faint, transform: isCol ? 'rotate(-90deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }} />
                           {g.label} <span style={{ color: NX.faint, fontWeight: 600, fontSize: 12 }}>{g.tasks.length} item{g.tasks.length !== 1 ? 's' : ''}</span>
                         </button>
+                        {g.key === 'overdue' && group === 'date' && g.tasks.length > 0 && (
+                          <button type="button" onClick={() => setCleaning(g.tasks)} title="Go through the overdue tasks one at a time"
+                            style={{ ...btn('ghost'), padding: '4px 8px', color: NX.blueInk }}>Clean Up</button>
+                        )}
                         {g.section && <SectionMenu sec={sec} group={g} />}
                       </div>
                       {!isCol && g.tasks.map((t, i) => (
@@ -606,6 +641,8 @@ export default function MyTasksView({ onNavigate, actions }) {
                 "+". Nothing is lost: the form defaults a new task's assignee to
                 whoever creates it (CreateTaskModal). */}
           </div>
+        ) : view === 'waiting' ? (
+          <WaitingView tasks={tasks} myEmail={myEmail} nameOf={nameOf} projectName={store.projectName} onOpen={setOpenId} isMobile={isMobile} />
         ) : view === 'calendar' ? (
           <CalendarView tasks={mine} store={store} dueFiltered={dueFilterHidesUndated(filter)} onOpen={setOpenId} onCreate={(iso) => openCreate({ assigneeId: myEmail, dueOn: iso })} />
         ) : view === 'files' ? (
@@ -661,6 +698,10 @@ export default function MyTasksView({ onNavigate, actions }) {
         />
       )}
 
+      {cleaning && (
+        <CleanUpSheet tasks={cleaning} store={store} people={directory} myEmail={myEmail}
+          onOpen={(id) => { setCleaning(null); setOpenId(id); }} onClose={() => setCleaning(null)} />
+      )}
       {creating && <TaskCreate defaults={creating} onClose={() => setCreating(null)} />}
       {openId && <TaskDetailDrawer taskId={openId} onClose={() => setOpenId(null)} />}
     </div>

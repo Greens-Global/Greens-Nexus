@@ -42,6 +42,12 @@ beforeEach(() => {
   });
 });
 
+// The less-used fields sit under the fields column's More Details (Tasks Round 2).
+const openMore = () => {
+  const more = screen.getByRole('button', { name: /More Details/ });
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+};
+
 const title = () => screen.getAllByRole('textbox').find((el) => el.value === parent.title || el.value === sub.title)?.value;
 
 describe('a subtask in the task drawer', () => {
@@ -197,6 +203,7 @@ describe('the Section row', () => {
         { id: 's1', projectId: 'proj', name: 'Annual Recurring', position: 1, custom: true },
       ] };
     render(<TaskDetailDrawer taskId="p" onClose={() => {}} />);
+    openMore();
     const box = screen.getByLabelText('Section');
     // The imported Asana section is not offered, so the task reads as unfiled.
     expect(box.value).toBe('');
@@ -209,6 +216,7 @@ describe('the Section row', () => {
     const t = { ...parent, projectId: 'proj' };
     state = { ...makeStore(), tasks: [t], taskById: { p: t }, sections: [] };
     render(<TaskDetailDrawer taskId="p" onClose={() => {}} />);
+    openMore();
     expect(screen.queryByLabelText('Section')).toBeNull();
   });
 });
@@ -223,17 +231,20 @@ describe('folding sections on the Overview', () => {
     render(<TaskDetailDrawer taskId="p" onClose={() => {}} />);
   };
 
+  // On a computer since Tasks Round 2 the conversation is always in view, and
+  // an approval not yet asked for is a row under More Details - one under
+  // way stands on the page.
   it('are folded when empty', () => {
     openTask({ approvalStatus: 'none', commentIds: [] });
     expect(expanded('Subtasks')).toBe(false);
-    expect(expanded('Approval')).toBe(false);
-    expect(expanded('Comments')).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Approval' })).toBeNull();
+    expect(screen.getByTestId('task-composer')).toBeTruthy();
   });
 
   it('open when they have content', () => {
     openTask({ approvalStatus: 'pending', commentIds: ['c1', 'c2'] });
-    expect(expanded('Approval')).toBe(true);
-    expect(expanded('Comments')).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Approval' })).toBeTruthy();
+    expect(screen.getByTestId('task-thread')).toBeTruthy();
   });
 });
 
@@ -426,6 +437,7 @@ describe('subtasks follow the main task', () => {
 
   it('changing the Entity on the main task offers it to the subtasks', () => {
     openMain();
+    openMore();
     fireEvent.change(screen.getByDisplayValue('RJK'), { target: { value: 'aus' } });
     expect(state.updateTask).toHaveBeenCalledWith('p', { customFieldValues: { ent: 'aus' } });
     expect(screen.getByText('Change Entities on the 1 subtask too?')).toBeTruthy();

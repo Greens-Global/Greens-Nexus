@@ -1,0 +1,64 @@
+/* A task on a computer (Tasks Round 2): the conversation on the left, the
+   fields in a column on the right, the comment box always in view at the foot
+   of the conversation. The 11/17/2026 rule: no boxes around sections, no
+   pills, no colored bars, no uppercase - type size and weight, whitespace and
+   hairlines. Every size is on the type scale (--fs-*). Phones never get this
+   (TaskDetailDrawer.jsx keeps its own stack under 641px). */
+.tsk { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--nx-ink); font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+.tsk button { font-family: inherit; }
+
+.tsk-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 14px 10px 24px; border-bottom: 1px solid var(--nx-border); }
+
+/* ── The two columns ────────────────────────────────────────────────────── */
+.tsk-body { flex: 1; min-height: 0; display: flex; }
+.tsk-conv { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.tsk-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 28px 12px; }
+
+.tsk-titlerow { display: flex; align-items: flex-start; gap: 6px; }
+.tsk-title { flex: 1; min-width: 0; resize: none; overflow: hidden; border: 0; padding: 2px 4px; margin: 0 0 0 -4px; background: transparent; font-family: inherit; font-size: var(--fs-page); line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+.tsk-sentence { margin: 6px 0 0; font-size: var(--fs-read); line-height: 1.5; color: var(--nx-dim); }
+.tsk-quiet { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: var(--fs-body); color: var(--nx-dim); min-width: 0; }
+.tsk-origin { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; font-size: var(--fs-body); }
+.tsk-neg:empty { display: none; }
+.tsk-neg { margin-top: 12px; }
+
+.tsk-sec { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--nx-border); }
+.tsk-h { margin: 0 0 9px; display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-body); font-weight: 700; color: var(--nx-ink); }
+.tsk-count { font-weight: 500; color: var(--nx-faint); font-variant-numeric: tabular-nums; }
+
+/* The conversation's heading and its view switch - words, not tabs. */
+.tsk-thead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.tsk-views { display: inline-flex; align-items: center; gap: 14px; }
+.tsk-views button { border: 0; background: transparent; padding: 2px 0; font-size: var(--fs-label); font-weight: 500; color: var(--nx-dim); cursor: pointer; border-bottom: 1px solid transparent; }
+.tsk-views button:hover { color: var(--nx-ink); }
+.tsk-views button[aria-pressed="true"] { color: var(--nx-ink); font-weight: 600; border-bottom-color: var(--nx-ink); }
+
+.tsk-thread { display: flex; flex-direction: column; gap: 10px; }
+.tsk-pinned { display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--nx-border2); }
+.tsk-day { display: flex; align-items: center; gap: 14px; margin: 4px 0; font-size: var(--fs-label); color: var(--nx-faint); }
+.tsk-day::before, .tsk-day::after { content: ""; flex: 1; height: 1px; background: var(--nx-border2); }
+.tsk-ev { display: flex; align-items: flex-start; gap: 8px; padding-left: 8px; font-size: var(--fs-label); line-height: 1.5; color: var(--nx-faint); }
+.tsk-ev svg { flex: none; margin-top: 3px; }
+.tsk-ev-words { min-width: 0; overflow-wrap: anywhere; }
+.tsk-ev-words b { font-weight: 600; color: var(--nx-dim); }
+.tsk-ev-change { display: inline-flex; margin-left: 8px; vertical-align: middle; }
+.tsk-ev-when { color: var(--nx-faint); }
+
+/* ── The comment box: always in view ────────────────────────────────────── */
+.tsk-compw { flex: none; padding: 10px 28px 16px; border-top: 1px solid var(--nx-border); background: var(--nx-surface); container-type: inline-size; }
+.tsk-crow { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.tsk-hint { flex: 1; min-width: 0; font-size: var(--fs-meta); color: var(--nx-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 520px) { .tsk-hint { display: none; } }
+
+/* ── The fields column: no boxes, hairlines between its parts ────────────── */
+.tsk-det { flex: none; width: min(340px, 44%); min-height: 0; overflow-y: auto; border-left: 1px solid var(--nx-border); padding: 18px 20px 28px 18px; font-size: var(--fs-body); }
+.tsk-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; border: 0; background: transparent; padding: 6px 0; font-size: var(--fs-body); font-weight: 600; color: var(--nx-dim); cursor: pointer; }
+.tsk-more:hover { color: var(--nx-ink); }
+.tsk-more svg { transition: transform .13s; }
+.tsk-more[aria-expanded="true"] svg { transform: rotate(90deg); }
+.tsk-morebody { padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--nx-border2); }
+.tsk-dates { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--nx-border2); font-size: var(--fs-label); line-height: 1.6; color: var(--nx-faint); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tsk-more svg { transition: none; }
+}
