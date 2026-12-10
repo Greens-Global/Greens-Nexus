@@ -361,6 +361,16 @@ def verified_challenge(db: Session, party) -> HrSignOtpChallenge | None:
     return row
 
 
+def verified_until(db: Session, party) -> str:
+    """When the code that authorizes this party stops authorizing it (ISO,
+    UTC), or "" when none does. The signing screen watches it so a signer who
+    set the phone down is told their session timed out BEFORE they press
+    Finish, not by a refusal after it (Neil, 12/10/2026)."""
+    row = verified_challenge(db, party)
+    at = _parse(row.consumed_at or "") if row is not None else None
+    return _iso(at + timedelta(seconds=VERIFY_TTL_SEC)) if at is not None else ""
+
+
 def summary_for_certificate(db: Session, party) -> dict:
     """What the certificate says about this party's OTP, read from the row that
     actually authorized the signature. Empty dict when none did - the

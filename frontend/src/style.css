@@ -8186,6 +8186,9 @@ tr.nx-needs-you > td:first-child::before, tr.nx-needs-you--row > td:first-child:
    the bar would never pin on the public signing page - clip instead (same
    clipping, no container), only while the bar shows. */
 body:has(.nx-finish-bar) { overflow-x: clip; }
+/* The same for the phone's consent step, whose I Agree panel pins to the foot
+   of the screen (Neil, 12/10/2026). */
+body:has([data-consent-actions]) { overflow-x: clip; }
 /* Task labels (tasks/labels.js, Oct 22 2026): each tone's text, tint and
    border, light and dark. labels.js LABEL_TONES holds the same values and
    labels.test.js keeps the two in step (and checks the contrast). */
