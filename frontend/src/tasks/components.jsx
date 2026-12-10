@@ -1695,7 +1695,10 @@ export function SearchSelect({
 // `options` is [{ id, label }]; `value`/`onChange` are arrays of ids.
 // `placeholderInk`: the placeholder reads as a value ("All Companies" = all), not
 // as a hint; `triggerStyle` lines the trigger up with the selects beside it.
-export function ChipMultiSelect({ value, onChange, options, placeholder = 'Select…', searchPlaceholder = 'Search…', emptyText = 'Nothing to choose from.', placeholderInk = false, triggerStyle }) {
+// `filter` (a list filter, Neil 12/10/2026): with anything picked the trigger
+// turns the brand color and its arrow becomes an X that takes every pick off -
+// the same look as components/filters/FilterSelect.jsx. `label` names it.
+export function ChipMultiSelect({ value, onChange, options, placeholder = 'Select…', searchPlaceholder = 'Search…', emptyText = 'Nothing to choose from.', placeholderInk = false, triggerStyle, filter = false, label }) {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
   const touch = useTouchUi();
@@ -1706,6 +1709,8 @@ export function ChipMultiSelect({ value, onChange, options, placeholder = 'Selec
   const filtered = q ? options.filter((o) => (o.label || '').toLowerCase().includes(q.toLowerCase())) : options;
   const toggle = (id) => onChange(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   const triggerRef = useRef(null);
+  const filterOn = filter && ids.length > 0;
+  const onStyle = filterOn ? { borderColor: 'var(--wk-brand)', background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)' } : null;
   const nav = useListNav(filtered, {
     open, query: q,
     onPick: (o) => { toggle(o.id); setQ(''); },
@@ -1724,23 +1729,36 @@ export function ChipMultiSelect({ value, onChange, options, placeholder = 'Selec
           if (e.key === 'Backspace' && ids.length) { e.preventDefault(); onChange(ids.slice(0, -1)); return; }
           openPickerOnKey(e, (k) => { setQ(k); setOpen(true); });
         }}
-        style={{ ...btn('outline'), width: '100%', justifyContent: 'space-between', height: 'auto', minHeight: 36, padding: '5px 10px', textAlign: 'left', ...triggerStyle }}>
+        aria-label={filter && label ? (filterOn ? `${label}: ${ids.map(labelFor).join(', ')}` : placeholder) : undefined}
+        style={{ ...btn('outline'), width: '100%', justifyContent: 'space-between', height: 'auto', minHeight: 36, padding: '5px 10px', textAlign: 'left', ...triggerStyle, ...onStyle }}>
         <span className="nx-scroll" style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', maxHeight: 96, overflowY: 'auto' }}>
           {ids.length === 0 && <span style={{ color: placeholderInk ? NX.ink : NX.faint, fontWeight: 400 }}>{placeholder}</span>}
-          {ids.map((id) => (
-            <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 7px', fontSize: 12, color: NX.ink, maxWidth: '100%' }}>
+          {/* One pick in a filter reads as plain words, like a FilterSelect. */}
+          {filterOn && ids.length === 1 && (
+            <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{labelFor(ids[0])}</span>
+          )}
+          {!(filterOn && ids.length === 1) && ids.map((id) => (
+            <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: filterOn ? 'var(--card)' : NX.surface2, border: `1px solid ${filterOn ? 'var(--wk-brand)' : NX.border}`, borderRadius: 20, padding: '2px 7px', fontSize: 12, color: filterOn ? 'var(--wk-brand-ink)' : NX.ink, fontWeight: filterOn ? 600 : undefined, maxWidth: '100%' }}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{labelFor(id)}</span>
               {/* A span, not a button - this sits inside the dropdown trigger button. */}
               <span role="button" tabIndex={-1} title={`Remove ${labelFor(id)}`}
                 onClick={(e) => { e.stopPropagation(); toggle(id); }}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); toggle(id); } }}
-                style={{ display: 'inline-flex', cursor: 'pointer', color: NX.faint, flexShrink: 0 }}>
+                style={{ display: 'inline-flex', cursor: 'pointer', color: filterOn ? 'inherit' : NX.faint, flexShrink: 0 }}>
                 <X size={11} />
               </span>
             </span>
           ))}
         </span>
-        <ChevronDown size={15} style={{ color: NX.faint, flexShrink: 0 }} />
+        {filterOn ? (
+          /* A span, not a button - it sits inside the trigger button. */
+          <span role="button" tabIndex={-1} aria-label={`Clear ${label || 'Filter'}`} title={`Clear ${label || 'Filter'}`}
+            onClick={(e) => { e.stopPropagation(); onChange([]); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); onChange([]); } }}
+            className="nx-filt-x" style={{ position: 'static', transform: 'none', flexShrink: 0 }}>
+            <X size={13} strokeWidth={2.4} />
+          </span>
+        ) : <ChevronDown size={15} style={{ color: NX.faint, flexShrink: 0 }} />}
       </button>
       {open && (
         <SelectMenu anchorRef={ref} onClose={() => { setOpen(false); setQ(''); }}>

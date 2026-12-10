@@ -4,6 +4,8 @@
 // the server scoped the rows before they got here (company walls, the
 // manager tier's team), so the reports can never show more than People does.
 // Download CSV writes exactly the filtered table. No pay anywhere.
+import FilterSelect from './filters/FilterSelect';
+import FilterCount from './filters/FilterCount';
 import { useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { formatDate } from '../lib/datetime';
@@ -120,6 +122,11 @@ export default function PeopleReports({ employees, externals, entities }) {
     });
   }, [def, everyone, q, company, dept, status, ctx]);
 
+  // The report's size before the filters, for "12 of 40 people" (Neil, 12/10/2026).
+  const reportTotal = useMemo(() => def.rows({ people: everyone }).filter(e => (e.status || 'active') === 'active').length, [def, everyone]);
+  const reportFiltered = !!q.trim() || !!company || !!dept || status !== 'active';
+  const clearReportFilters = () => { setQ(''); setCompany(''); setDept(''); setStatus('active'); };
+
   const exportCsv = () => {
     downloadCsv(
       csvName(def.file, ctx.entityName(company) || '', new Date().toISOString().slice(0, 10)),
@@ -150,20 +157,22 @@ export default function PeopleReports({ employees, externals, entities }) {
           <input className="form-input" style={{ width: '100%', fontSize: 13, padding: '6px 8px 6px 28px' }}
             value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, email, title, code" aria-label="Search the report" />
         </div>
-        <select className="form-input" style={SELECT} value={company} onChange={e => setCompany(e.target.value)} aria-label="Company">
+        <FilterSelect style={SELECT} value={company} onChange={setCompany} label="Company">
           <option value="">Every Company</option>
           {(entities || []).map(en => <option key={en.id} value={en.id}>{en.name}</option>)}
-        </select>
-        <select className="form-input" style={SELECT} value={dept} onChange={e => setDept(e.target.value)} aria-label="Department">
+        </FilterSelect>
+        <FilterSelect style={SELECT} value={dept} onChange={setDept} label="Department">
           <option value="">Every Department</option>
           {departments.map(d => <option key={d} value={d}>{d}</option>)}
-        </select>
-        <select className="form-input" style={SELECT} value={status} onChange={e => setStatus(e.target.value)} aria-label="Status">
+        </FilterSelect>
+        {/* Active is where the report starts; any other status shows as a filter that goes back to Active. */}
+        <FilterSelect style={SELECT} value={status} onChange={setStatus} allValue="active" label="Status">
           <option value="">Every Status</option>
           {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
+        </FilterSelect>
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{rows.length} {rows.length === 1 ? 'person' : 'people'}</span>
+        <FilterCount shown={rows.length} total={reportFiltered ? reportTotal : rows.length} one="person" many="people"
+          filtered={reportFiltered} onClear={clearReportFilters} />
         <button className="secondary-btn" onClick={exportCsv} disabled={rows.length === 0}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
           <Download size={14} /> Download CSV
