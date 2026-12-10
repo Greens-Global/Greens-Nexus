@@ -1879,7 +1879,7 @@ def _storage_headers():
 def _ser_doc(d: HrDocument) -> dict:
     return {"id": d.id, "employeeId": d.employee_id, "kind": d.kind, "fileName": d.file_name,
             "sizeBytes": d.size_bytes, "expiresOn": d.expires_on, "uploadedBy": d.uploaded_by,
-            "createdAt": d.created_at}
+            "createdAt": d.created_at, "title": d.title or ""}
 
 
 def _has_comp(user: dict, db: Session) -> bool:
@@ -1900,12 +1900,16 @@ def list_documents(eid: str, user: dict = Depends(require_hr_read), db: Session 
     # comp-restricted - hidden from plain hr viewers/editors.
     if not _has_comp(user, db):
         rows = [d for d in rows if d.kind not in ("paystub", "settlement")]
-    return [_ser_doc(d) for d in rows]
+    # Certifications (12/10/2026): one filed later under the same name
+    # replaced this one - kept on file, shown as Replaced (hr_certifications).
+    import hr_certifications
+    replaced = hr_certifications.replaced_ids(rows)
+    return [{**_ser_doc(d), "replaced": d.id in replaced} for d in rows]
 
 
 @router.post("/employees/{eid}/documents")
 def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("other"),
-                    expires_on: str = Form(""),
+                    expires_on: str = Form(""), title: str = Form(""),
                     user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     # Plain `def` on purpose (as are the other uploads in this file): the
     # storage POST and the queries are blocking, and FastAPI runs a `def`
@@ -1917,6 +1921,12 @@ def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("ot
     _assert_scope(emp, hr_scope(user, db))
     if kind not in _DOC_KINDS:
         raise HTTPException(400, f"kind must be one of {_DOC_KINDS}")
+    import hr_certifications
+    title = hr_certifications.clean_title(title) if kind == hr_certifications.KIND else ""
+    if kind == hr_certifications.KIND and not title:
+        raise HTTPException(400, "Name the certification.")
+    if hr_certifications.clean_date(expires_on) is None:
+        raise HTTPException(400, "The expiry date is not a date.")
     data = file.file.read()
     if len(data) > _MAX_DOC_BYTES:
         raise HTTPException(400, "File too large (max 15 MB)")
@@ -1931,7 +1941,7 @@ def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("ot
         raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
     row = HrDocument(id=str(uuid.uuid4()), employee_id=eid, kind=kind,
                      file_name=file.filename or safe_name, storage_path=path,
-                     size_bytes=len(data), expires_on=expires_on.strip(),
+                     size_bytes=len(data), expires_on=expires_on.strip(), title=title,
                      uploaded_by=user["email"], created_at=datetime.now(timezone.utc).isoformat())
     db.add(row)
     import hr_checklists
@@ -1989,6 +1999,39 @@ def document_url(did: str, user: dict = Depends(require_hr_read), db: Session = 
     if not resp.is_success:
         raise HTTPException(502, f"Could not sign URL: {resp.text[:200]}")
     return {"url": f"{_SUPABASE_URL}/storage/v1{resp.json()['signedURL']}", "expiresIn": 300}
+
+
+class CertificationUpdate(BaseModel):
+    title:      Optional[str] = None
+    expires_on: Optional[str] = None
+
+
+@router.patch("/documents/{did}")
+def update_certification(did: str, body: CertificationUpdate, user: dict = Depends(require_hr_write),
+                         db: Session = Depends(get_db)):
+    """Name or re-date a certification (12/10/2026, hr_certifications) - one
+    filed before names existed, an Ask HR attachment, or a typo. The file
+    stays; a renewed card is filed as a new certification under the same
+    name, which replaces this one."""
+    import hr_certifications
+    row = db.query(HrDocument).filter(HrDocument.id == did).first()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    _assert_scope(db.query(NexusEmployee).filter(NexusEmployee.id == row.employee_id).first(), hr_scope(user, db))
+    if row.kind != hr_certifications.KIND:
+        raise HTTPException(400, "Only a certification is changed here.")
+    if body.title is not None:
+        title = hr_certifications.clean_title(body.title)
+        if not title:
+            raise HTTPException(400, "Name the certification.")
+        row.title = title
+    if body.expires_on is not None:
+        day = hr_certifications.clean_date(body.expires_on)
+        if day is None:
+            raise HTTPException(400, "The expiry date is not a date.")
+        row.expires_on = day
+    db.commit()
+    return _ser_doc(row)
 
 
 @router.delete("/documents/{did}")
