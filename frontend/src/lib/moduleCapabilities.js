@@ -179,6 +179,12 @@ export const MODULE_CAPABILITIES = {
     full:   "Also change, dismiss, reopen and check anyone's pins, and rename anyone's session.",
     tiers:  { super: 'Build Mode without a grant, and purging its media' },
   },
+  status: {
+    viewer: "Read What's New > Status like everyone inside the company. The grant matters from Editor.",
+    editor: 'Also post an incident or a planned window, add its updates, resolve it, and get the Teams message and email when something is Down.',
+    full:   'Also remove a post made in error.',
+    tiers:  { administrator: 'everything, with no grant' },
+  },
   workflows: {
     viewer: 'See workflows, their runs and the automations list.',
     editor: 'Also build, test, publish and pause their own.',

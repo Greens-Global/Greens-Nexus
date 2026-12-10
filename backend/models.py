@@ -11414,3 +11414,58 @@ class UwReading(Base):
     decided_by = Column(String, default="")
     decided_at = Column(String, default="")
     created_at = Column(String, default="")
+
+
+# ── Nexus Status (Neil, 12/10/2026, plan https://claude.ai/artifact/NxH8dvarVc2NXHxorNEj8L) ──
+class StatusIncident(Base):
+    """One posted incident or planned window (routers/status.py). It names the
+    modules it affects (the left menu's module ids; "*" = all of Nexus, none =
+    no screen in particular) and carries its updates on the row, newest last.
+    A planned window starts and ends by its own times, worked out when read -
+    no job runs. Nothing is deleted: a post made in error is `removed_at`."""
+    __tablename__ = "status_incidents"
+    id             = Column(String, primary_key=True)
+    kind           = Column(String, default="incident")       # incident | planned
+    title          = Column(String, default="")
+    impact         = Column(String, default="slow")           # info | slow | down | maintenance (planned)
+    modules        = Column(JSON, default=list)
+    stage          = Column(String, default="investigating")  # investigating | identified | monitoring | resolved
+    updates        = Column(JSON, default=list)               # [{id, at, by, stage, body}]
+    next_update_at = Column(String, default="")               # UTC iso; '' = none promised
+    starts_at      = Column(String, default="", index=True)   # incident: when it began; planned: window start
+    ends_at        = Column(String, default="")               # planned: window end
+    resolved_at    = Column(String, default="", index=True)
+    alerted_at     = Column(String, default="")               # the Down alert (Teams + email) went out
+    rev            = Column(Integer, default=1)
+    created_by     = Column(String, default="")
+    created_at     = Column(String, default="")
+    updated_by     = Column(String, default="")
+    updated_at     = Column(String, default="")
+    removed_at     = Column(String, default="", index=True)
+    removed_by     = Column(String, default="")
+    # Places, systems and jobs (Neil, 12/10/2026: "if location has a known
+    # issue ... communicate to all parties affected. Not just as it relates to
+    # nexus but anything in maintenance or IT"; "a construction manager can
+    # post a known issue to the affected people"). scope: nexus (the modules
+    # above, everyone inside) | place (work sites from the Location Library) |
+    # job (one construction job, read only by those who may open it).
+    scope          = Column(String, default="nexus")
+    site_ids       = Column(JSON, default=list)
+    job_id         = Column(String, default="", index=True)
+    systems        = Column(JSON, default=list)               # routers/status.SYSTEMS keys
+    notify         = Column(String, default="none")           # none | bell | teams | email
+    also_tell      = Column(JSON, default=list)               # people the poster added by hand
+    told           = Column(JSON, default=list)               # everyone belled about it, so Fixed reaches them
+    fixed_told_at  = Column(String, default="")               # the Fixed word went to `told`
+
+
+class StatusMeToo(Base):
+    """A person counted in on an incident instead of filing a ticket. They get
+    ONE bell when it is resolved (`notified_at`)."""
+    __tablename__ = "status_me_too"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, nullable=False, index=True)
+    email       = Column(String, nullable=False, index=True)
+    created_at  = Column(String, default="")
+    notified_at = Column(String, default="")
+    __table_args__ = (UniqueConstraint("incident_id", "email", name="ux_status_me_too"),)

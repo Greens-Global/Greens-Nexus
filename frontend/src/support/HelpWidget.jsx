@@ -35,7 +35,7 @@ import { TICKET_STATUS_META, ticketNoShort } from '../tickets/ticketMeta';
 // failed-search record and "Expect a reply by".
 import AskNexus from './AskNexus';
 import HelpFeedback from './HelpFeedback';
-import { KnownIssuesNotice } from './KnownIssues';
+import { StatusNotice } from '../status/StatusNotice';
 import { useSearchMissLogger } from './helpLog';
 import { ticketSeedFor } from './ticketSeed';
 import ExpectReply from './ExpectReply';
@@ -126,7 +126,7 @@ function HomeTab({ firstName, pageDoc, liveTour, otherTours, onSearch, onAsk, on
         <h2 className="hw-title">How can we help?</h2>
       </div>
       <div className="hw-cards">
-        <KnownIssuesNotice style={{ margin: 0 }} />
+        <StatusNotice style={{ margin: 0 }} />
         <button type="button" className="hw-card" onClick={onSearch}>
           <span className="hw-card-text"><span className="hw-card-title">Search for Help</span></span>
           <Search size={18} style={{ color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }} />

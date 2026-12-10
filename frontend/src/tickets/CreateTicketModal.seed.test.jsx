@@ -16,7 +16,9 @@ vi.mock('../api', () => {
   const empty = () => Promise.resolve([]);
   const named = {
     helpSearchLog: (q, results, source) => { logged.push({ q, results, source }); return Promise.resolve(null); },
-    helpKnownIssues: () => Promise.resolve({ issues: [{ id: 'i1', title: 'Email Is Delayed', note: '', severity: 'warning', until: '' }], canEdit: false }),
+    // Nexus Status took over from Known Issues (12/10/2026): an open incident shows here.
+    status: () => Promise.resolve({ open: [{ id: 'i1', kind: 'incident', title: 'Email Is Delayed', impact: 'slow', modules: [], stage: 'investigating',
+      phase: 'open', updates: [], meToo: 0, mine: false }], planned: [], recent: [], history: {}, historyDays: 90 }),
   };
   return { api: new Proxy({}, { get: (_, k) => named[k] || empty }) };
 });

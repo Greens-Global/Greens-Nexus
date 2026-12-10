@@ -26,7 +26,7 @@ import {
   Link2, Maximize2, Minimize2, Pencil, Send, Bug, Flame, ShieldAlert, TrendingUp,
   Wrench, ArrowUpCircle, Upload, Eye, GitPullRequest, Trash2, AlertTriangle,
   RefreshCw, MessageSquare, Pin, Copy, Lightbulb, Server,
-  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints,
+  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -51,11 +51,12 @@ import {
   MyRequestsDialog, IssueChip, IssueBanner, IssueDialog, issueOf, DeprecationChip, DeprecationNotice, StageChip, stageOf,
   AttentionStrip, MediaEditor, AttachmentList, TourEditor, TakeTourButton, uploadWhatsNewFile, readAsDataUrl as readFileAsDataUrl,
 } from './changelogLifecycle';
-import KnownIssuesBanner from '../support/KnownIssues';
+import { StatusSummary } from '../status/StatusNotice';
 import PageTrail, { useTrailCrumbs } from '../components/PageTrail';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import WidgetBoundary from '../components/WidgetBoundary';
+const StatusTab = lazy(() => import('../status/StatusTab'));
 
 // The Map (Neil, 12/09/2026) is its own lazy chunk: nobody pays for it until
 // they open the tab.
@@ -179,10 +180,15 @@ const TABS = [
   // A picture of this copy of Nexus, drawn from its own code at build (Neil,
   // 12/09/2026, nexusMap/). Not for an outside guest: it names every module.
   { key: 'map', label: 'Map', icon: Waypoints, inside: true },
+  // What IT is working on and what is planned (Neil, 12/10/2026, status/):
+  // it took over from Known Issues. Everyone inside reads it.
+  { key: 'status', label: 'Status', icon: Activity, inside: true },
 ];
 const TAB_KEYS = new Set(TABS.map((t) => t.key));
 // The Map's own address keys, dropped when another tab is opened.
 const MAP_QUERY = { at: '', show: '', span: '', update: '', as: '' };
+// A Status bell opens /whats-new/status (the "Fixed" bell, the Down message).
+const STATUS_SUB = 'status';
 const MAP_LINKS = { read: readQuery, write: writeQuery };
 const whenReleased = (entry) => instant(releasedKey(entry));
 
@@ -209,7 +215,8 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
 
   const [entries, setEntries] = useState([]);
   const tabs = useMemo(() => TABS.filter((t) => !t.inside || !isExternal), [isExternal]);
-  const [tabState, setTabState] = useState(() => { const t = readQuery().get('tab'); return TAB_KEYS.has(t) ? t : 'whats-new'; });
+  const [tabState, setTabState] = useState(() => { const t = readQuery().get('tab'); return activeSub === STATUS_SUB ? 'status' : TAB_KEYS.has(t) ? t : 'whats-new'; });
+  useEffect(() => { if (activeSub === STATUS_SUB) setTabState('status'); }, [activeSub]);
   const tab = tabs.some((t) => t.key === tabState) ? tabState : 'whats-new';
   const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'whats-new' ? '' : t, ...(t === 'map' ? null : MAP_QUERY) }); };
   // This reader: since when updates are new to them, and what they follow.
@@ -221,8 +228,9 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   // One update open in full - from a shared link (?entry=), a related
   // update, the Most Reacted list, or a screen's "See What's Changed".
   // A bell notice opens /whats-new/<id> (the update is the view's sub).
-  const [openId, setOpenId] = useState(() => readQuery().get('entry') || activeSub || null);
-  useEffect(() => { if (activeSub) setOpenId(activeSub); }, [activeSub]);
+  const entrySub = activeSub === STATUS_SUB ? null : activeSub;
+  const [openId, setOpenId] = useState(() => readQuery().get('entry') || entrySub || null);
+  useEffect(() => { if (entrySub) setOpenId(entrySub); }, [entrySub]);
   const openEntry = (id) => { setOpenId(id); writeQuery({ entry: id }); };
   const closeEntry = () => { setOpenId(null); writeQuery({ entry: '' }); if (activeSub) onSubChange?.(null); };
   // The Map's "See All in the Timeline": the Timeline reads its filter from
@@ -499,7 +507,15 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
               <ErrorBanner message={loadError} onRetry={() => { setLoaded(false); reload(); }} />
             </div>
           )}
-          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
+          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded}
+            onOpenStatus={isExternal ? undefined : () => setTab('status')} />}
+          {!managing && tab === 'status' && (
+            <WidgetBoundary name="nexus-status" resetKey={tab} fallback={<ErrorBanner message="Status could not be drawn." onRetry={() => window.location.reload()} />}>
+              <Suspense fallback={<LoadingState label="Loading Status" minHeight={320} />}>
+                <StatusTab />
+              </Suspense>
+            </WidgetBoundary>
+          )}
           {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
           {!managing && tab === 'map' && (
             <WidgetBoundary name="nexus-map" resetKey={tab} fallback={<ErrorBanner message="The map could not be drawn." onRetry={() => window.location.reload()} />}>
@@ -646,7 +662,7 @@ function WhatsNewSkeleton({ isMobile }) {
   );
 }
 
-function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false }) {
+function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus }) {
   const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
   // For You (the modules you use) and New Since Your Last Visit (Oct 16 2026).
   const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
@@ -699,7 +715,7 @@ function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetSta
       {/* What is broken right now (Neil, 11/04/2026: moved here from the
           Help Center), then open known issues and coming removals on
           updates, whatever their day (Oct 18 2026). */}
-      <KnownIssuesBanner />
+      <StatusSummary onOpen={onOpenStatus} />
       <AttentionStrip entries={allPublished} onOpen={openEntry} />
       <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
         <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly((v) => !v); writeQuery({ for: mineOnly ? '' : 'me' }); }} style={toggle(mineOnly)}>

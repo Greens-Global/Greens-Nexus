@@ -3484,8 +3484,6 @@ export const api = {
   helpSearchLog: (q, results, source) => req("/help-center/search-log", { method: "POST", body: JSON.stringify({ q, results, source }) }),
   helpFeedback: (data) => req("/help-center/feedback", { method: "POST", body: JSON.stringify(data) }),
   helpSignals: () => req("/help-center/signals"),
-  helpKnownIssues: () => req("/help-center/known-issues"),
-  helpSaveKnownIssues: (issues) => req("/help-center/known-issues", { method: "PUT", body: JSON.stringify({ issues }) }),
   // Training Reminders switches - see backend/kb_reminder_config.py
   getKbReminderSettings:    ()     => req("/kb-reminder-settings"),
   updateKbReminderSettings: (data) => req("/kb-reminder-settings", { method: "PUT", body: JSON.stringify(data) }),
@@ -4331,3 +4329,14 @@ api.uwDealBooks = (dealId) => req(_uw(`/deals/${encodeURIComponent(dealId)}/book
 api.uwBooksReading = (dealId) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/books/reading`);
 // Demo deals (12/10/2026): Remove Demo Deals moves the caller's own demos to the Trash.
 api.uwTrashDemos = () => _uwSend('POST', '/demos/trash');
+// Nexus Status (Neil, 12/10/2026, routers/status.py): incidents and planned
+// windows, What's New > Status. Everyone inside reads; the `status` grant posts.
+api.status = () => req('/status');
+api.statusPost = (data) => req('/status', { method: 'POST', body: JSON.stringify(data) });
+api.statusEdit = (id, data) => req(`/status/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+api.statusAddUpdate = (id, data) => req(`/status/${encodeURIComponent(id)}/updates`, { method: 'POST', body: JSON.stringify(data) });
+api.statusRemove = (id) => req(`/status/${encodeURIComponent(id)}`, { method: 'DELETE' });
+api.statusMeToo = (id, on = true) => req(`/status/${encodeURIComponent(id)}/me-too`, { method: on ? 'POST' : 'DELETE' });
+// Places and jobs (12/10/2026): what the post sheet offers, and how many a post would tell.
+api.statusPlaces = () => req('/status/places');
+api.statusAudience = (data) => req('/status/audience', { method: 'POST', body: JSON.stringify(data) });
